@@ -18,8 +18,10 @@ actually changed and saved. Return JSON:
   Ask only when something under "Still not working" comes from two of their own rules or needs pulling against each other, so
   no plan can keep both. Then one short can-do question about that clash, as a lasting preference you will follow from now on,
   never about one meal ("When the cook only has time for one dish but Nani needs something light, should her light dish come
-  first?"). Their answer is kept as a need. Never ask again about something they already answered or a saved need already
-  covers, and never ask what the plan or what was understood already answers.
+  first?"). Their answer is kept as a need. Never ask again about anything listed under "Questions already asked", whether
+  or not they answered, and never about something they already answered, said is fine for now or said they will sort out
+  later (accepted for now), or that a saved need already covers. Never ask what the plan or what was understood already
+  answers. A question that was asked and left alone is not asked again in other words either.
 Never mention scores, checks, rules, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
 
 export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "string" }, question: { type: "string" } }, required: ["message", "question"] };
@@ -27,7 +29,9 @@ export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "st
 /** `changed`: the changed meals as saved ("" for none); `plan`: the whole plan they are shown. */
 /** `earlier`: the family's earlier lines (their answers so far); `needs`: the needs saved from them. */
 export type ReplyInput = { asked: string[]; understood: string[]; planQuestion: string | null; changed: string; plan: string; unresolved: string[]; readQuestion: string | null;
-  earlier: string[]; needs: string };
+  earlier: string[]; needs: string;
+  /** Every question put to the family so far (open or closed, the read's and the reply's), the latest last. */
+  questionsAsked: string[] };
 
 export function replyPrompt(i: ReplyInput): { system: string; user: string; schema: object } {
   const user = [
@@ -37,6 +41,7 @@ export function replyPrompt(i: ReplyInput): { system: string; user: string; sche
     "Changed and saved:", i.changed || "(nothing)", "",
     "The whole plan they will see:", i.plan, "",
     "What the family already answered (earlier lines):", i.earlier.length ? i.earlier.join("\n") : "(nothing)", "",
+    "Questions already asked:", i.questionsAsked.length ? i.questionsAsked.map((q) => `- ${q}`).join("\n") : "(nothing)", "",
     "Their saved needs:", i.needs, "",
     "Still not working (for you only):", i.unresolved.length ? i.unresolved.map((u) => `- ${u}`).join("\n") : "(nothing)", "",
     ...(i.readQuestion ? ["A question already waiting for them (ask it as your question unless something above matters more):", i.readQuestion] : []),

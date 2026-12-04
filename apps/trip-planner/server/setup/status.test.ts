@@ -209,3 +209,36 @@ describe("the trip's setup status", () => {
     expect(k.error).toContain("planet");
   });
 });
+
+describe("usable and share_with in the status", () => {
+  const stop = (kit: any, id: string, day: string, status = "planned") => kit.sqlite.prepare(
+    "INSERT INTO stops (id, day, kind, title, status, created_at, updated_at, updated_by) VALUES (?, ?, 'activity', 'Beach', ?, 'x', 'x', 'app')").run(id, day, status);
+  const book = (kit: any, names: string[]) => kit.sqlite.prepare(
+    "INSERT INTO bookings (id, kind, provider, ref, key, status, travellers, source, created_at, updated_at, updated_by) VALUES ('b1', 'flight', 'IndiGo', 'R1', 'indigo:R1', 'booked', ?, 'chat', 'x', 'x', 'app')").run(JSON.stringify(names));
+
+  it("not usable with no day saved, no share list", async () => {
+    const b = await boot();
+    const s = await b.ops.status({ person: "Shiva" }, b.ctx) as any;
+    expect(s.usable).toBe(false);
+    expect(s.share_with).toBeUndefined();
+  });
+
+  it("usable once a day is saved; the other travellers are listed, never the person talking", async () => {
+    const b = await boot();
+    stop(b.kit, "s1", "2026-12-10");
+    book(b.kit, ["Shiva", "Ankita", "Tara"]);
+    const s = await b.ops.status({ person: "Shiva" }, b.ctx) as any;
+    expect(s.usable).toBe(true);
+    expect(s.share_with).toEqual([{ name: "Ankita", relation: "traveller" }, { name: "Tara", relation: "traveller" }]);
+  });
+
+  it("a cancelled day alone is not a plan", async () => {
+    const b = await boot();
+    stop(b.kit, "s1", "2026-12-10", "cancelled");
+    expect(((await b.ops.status({}, b.ctx)) as any).usable).toBe(false);
+  });
+
+  it("declares why to share it", () => {
+    expect(JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8")).family).toEqual({ shareReason: "so they can look at the plan too" });
+  });
+});

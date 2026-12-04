@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0
+
+- Calendar Desk keeps the PA's own events: `add_event`, `update_event` and `cancel_event`. They are rows of source `flock` in the same table; a ref already held updates its row instead of adding one, and a cancelled event is kept with status `cancelled` (`update_event` leaves it cancelled; `status: null` brings it back), and `update_event` refuses a ref another event holds.
+- `list_upcoming` items carry `status` and `refs`. Calendar Desk keeps no private mark: ownership decides privacy. An event the PA holds stays with it, and goes to a group only when the person asks in their chat.
+- Memory facts no longer become events. Existing `fact:` rows stay listed until their date passes and are never written or withdrawn again.
+- `cancel_event` takes `reason: "handed_over"`, called by Flock itself once a hand-over completes (never by the PA): the row is kept with status `handed_over`, out of `list_upcoming`, the widget and the planner, and a later `add_event` or `update_event` on it answers `HANDED_OVER` (409) instead of bringing it back. `cancel_event` on it answers `HANDED_OVER` too: the cancellation goes to the group with `send_event_to_group`.
+- `add_event` and `update_event` take `endDate`, the last day of an event that spans days (new `end_date` column).
+- `cancel_event` by a ref that more than one live event holds answers `AMBIGUOUS` (409) with their `eventKeys`; by a ref no live event holds it answers `NOT_FOUND` (404). Neither changes anything.
+- Needs Flock 0.26.0-beta.1, the release that routes events to their owners.
+
 ## 2.0.4
 
 - The plan_events and meeting_prep instructions make their calls with the api tool, the body a JSON object, not `flock-api` with a heredoc or a single-quoted string.

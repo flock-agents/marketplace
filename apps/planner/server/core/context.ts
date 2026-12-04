@@ -23,10 +23,12 @@ export function needsAt(h: Household, date: string, meal: string): (Need & { nod
   return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n);
 }
 
-/** Who eats a meal, by name, and who is not at it: "eating: Yogesh (packed), Kritika (packed); not at this meal: Evani". */
+/** Who eats a meal, each by the id their plate is given under and their name, and who is not at it: "eating: yogesh (Yogesh,
+ *  packed), kritika (Kritika, packed); not at this meal: Evani". A prompt that lists who eats always gives their ids: a plate
+ *  is stored under its id, so a plate the model can only write under a name is lost. */
 export function eatersText(h: Household, date: string, meal: string): string {
   const present = presentAt(h.tree, h.routine.where, date, meal);
-  const names = present.map((e) => `${nameOf(h.tree, e.who)}${e.packed ? " (packed)" : ""}`);
+  const names = present.map((e) => `${e.who} (${[nameOf(h.tree, e.who), ...(e.packed ? ["packed"] : [])].join(", ")})`);
   const away = h.tree.filter((n) => n.kind !== "household" && !present.some((p) => p.who === n.id) && !h.tree.some((c) => c.parent === n.id)).map((n) => n.name);
   return `eating: ${names.join(", ") || "nobody"}${away.length ? `; not at this meal: ${away.join(", ")}` : ""}`;
 }

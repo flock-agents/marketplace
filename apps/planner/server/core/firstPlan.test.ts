@@ -74,7 +74,7 @@ describe("M2: the first plan", () => {
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
     expect(revise).toContain("- 2026-12-02|Dinner\n  now: Phulka, Dal, Bhindi sabzi");
-    expect(revise).toContain("  eating: Shiva, Ankita, Appa, Agastya\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: shiva: Dal is a category");
+    expect(revise).toContain("  eating: shiva (Shiva), ankita (Ankita), appa (Appa), agastya (Agastya)\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: shiva: Dal is a category");
     // Small and focused: each need that holds there once, the other meals by their dishes only; no household dump, no ideas.
     expect(revise).toContain("Needs (by id):\n- no-eggs (Household): vegetarian, no eggs at home [hard]");
     expect(revise).toContain("Fixed meals (dishes only, for variety; do not return them):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only), Coconut chutney, Ragi dosa (appa only)");
@@ -131,8 +131,8 @@ describe("M2: the first plan", () => {
     const plan = model.calls[0];
     expect(plan.system).toContain("never a category of food");
     expect(plan.user).toContain("nothing with nuts");
-    expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: Shiva, Ankita, Appa, Agastya");
-    expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: Shiva (packed), Ankita (packed), Appa, Agastya (packed)");
+    expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: shiva (Shiva), ankita (Ankita), appa (Appa), agastya (Agastya)");
+    expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: shiva (Shiva, packed), ankita (Ankita, packed), appa (Appa), agastya (Agastya, packed)");
     const second = model.calls[3].user;
     const toScore = second.slice(second.indexOf("Plates to score:"), second.indexOf("\n\n", second.indexOf("Plates to score:")));
     expect(toScore.split("\n").filter((l) => !l.startsWith("  ")).join("\n")).toBe("Plates to score:\n2026-12-02 Lunch:\n2026-12-02 Dinner:");

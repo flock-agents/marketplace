@@ -1,6 +1,7 @@
 // Plan, score, revise: the asked meals are planned, the whole range is scored, and the meals the scorer says fail go back to the
-// planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names; a repeat
-// or an effort finding on another meal never rewrites it. A round is kept only when the household-weighted score is higher; a
+// planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names, when the
+// need is new or changed in this message (or the plan is new); an older unmet need, a repeat or an effort finding on another
+// meal never rewrites it. A round is kept only when the household-weighted score is higher; a
 // round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
 // scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
 // their score. Scoring is the scorer handed in (score.ts llmScorer, or decide.ts decisionScorer).
@@ -22,6 +23,9 @@ export type LoopInput = {
   /** Meals the planner may not change (the family's own edits, past days). */
   locked: ReadonlySet<string>;
   history: PlannedMeal[]; dishNotes: string[]; newDishesPerWeek: number;
+  /** The needs this message saved, changed or removed: only these may rewrite a meal not asked for. `null` is a new plan,
+   *  where every unmet need may revise. */
+  changedNeeds: ReadonlySet<string> | null;
 };
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[] }
   | { ok: false; code: string; message: string; trace: string[] };
@@ -83,7 +87,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  dropped, never a meal the family eats out or orders in. */
   const tried = new Set<string>();
   const revisable = (s: Scores): [string, string[]][] => [...failing(s)].filter(([k]) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k && m.status === "cook")
-    && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k))));
+    && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
   let dropped: Scores | null = null;
 
   for (let round = 1; round <= MAX_REVISE_ROUNDS; round++) {

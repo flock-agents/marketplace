@@ -9,6 +9,7 @@
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
+  "minFlockVersion": "0.26.0-beta.1",
   "_comment": "Runs OUT OF PROCESS like Slack Desk, on @flock/app-sdk (platform-supplied into node_modules). Two clocks: the platform's hourly app-relay tick does the heavy, lease-taking work (scrape); the app's own 1-minute loop evaluates the meeting-prep window from the local store. Reminders are Flock TODOs, not this app's.",
   "config": {
     "requires": {
@@ -91,7 +92,7 @@
       },
       {
         "name": "list_upcoming",
-        "description": "Calendar events in the next {days:14} days.",
+        "description": "Calendar events in the next {days:14} days: Google events, your own (source 'flock') and older memory ones (source 'fact'). Each item has eventKey, date, time, title, source, status ('cancelled' or null) and refs.",
         "invoke": "ops/list_upcoming"
       },
       {
@@ -108,9 +109,24 @@
         "name": "meeting_prep_done",
         "description": "Report that you skipped a meeting_prep occurrence: {eventKey, verdict, reason}. verdict is skip_once (only this occurrence) or skip_series (every later occurrence of the same event, until it changes). A prep needs no report.",
         "invoke": "ops/meeting_prep_done"
+      },
+      {
+        "name": "add_event",
+        "description": "Put an event on the person's own calendar (their own Calendar Desk, not Google): {title, date:'YYYY-MM-DD', endDate?:'YYYY-MM-DD' (the last day, when it spans days), time?:'HH:MM', endTime?, location?, refs?:[...], people?:[...]}. refs are the ids Flock gave you for where it came from (mail, chat). If a ref is already on an event you hold, that event is updated instead of added twice. HANDED_OVER: that ref's event was handed to a group earlier; forward the update with send_event_to_group instead. Look in list_upcoming first; never add what Google Calendar already shows.",
+        "invoke": "ops/add_event"
+      },
+      {
+        "name": "update_event",
+        "description": "Change an event you hold: {eventKey or ref, title?, date?, endDate? (null clears it), time?, endTime?, location?, refs?, people?}. Only the fields you send change; never adds a row, and a cancelled event stays cancelled (status:null on purpose brings it back). A ref another of your events already holds is refused (REF_HELD). HANDED_OVER: the event was handed to a group; forward the update with send_event_to_group. NOT_FOUND when it is not one of yours.",
+        "invoke": "ops/update_event"
+      },
+      {
+        "name": "cancel_event",
+        "description": "Drop an event you hold because it is off: {eventKey or ref}; by ref: if more than one live event holds it, answers AMBIGUOUS with their eventKeys. The row is kept with status 'cancelled'. Never call this after send_event_to_group: Flock itself calls it with reason 'handed_over' once a hand-over completes (the row is kept as 'handed_over', leaves your lists, and is never added back; a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
+        "invoke": "ops/cancel_event"
       }
     ],
-    "instructions": "'What's on my calendar' or 'what's coming up' is list_upcoming — answer from it, never by opening the calendar. A note about what to do before a meeting is set_event_note. refresh_calendar re-reads Google Calendar when the user asks; if an account comes back `running`, tell the user it is still reading and the events land within a minute — never that nothing changed; `skipped: cap` means today's reads are used up. Reminders and to-dos are not handled here; they belong on the user's Flock to-do list."
+    "instructions": "'What's on my calendar' or 'what's coming up' is list_upcoming — answer from it, never by opening the calendar. A note about what to do before a meeting is set_event_note. refresh_calendar re-reads Google Calendar when the user asks; if an account comes back `running`, tell the user it is still reading and the events land within a minute — never that nothing changed; `skipped: cap` means today's reads are used up. Reminders and to-dos are not handled here; they belong on the user's Flock to-do list.\n\nCalendar updates: Flock sends you events it found in the person's mail and chats in a quiet side thread titled \"Calendar updates\". Look in your own store first: list_upcoming (it includes Google rows); never add an event Google Calendar already shows. Then add_event, update_event or cancel_event: an event that exists is changed, never added twice. These events stay with you, even when one now names people of a group the person is in: add or update it here, and never hand it to a group from Calendar updates. An event goes to a group only when the person asks in their chat (\"Shall I add this to the <group> calendar?\" and they say yes): then hand it over with send_event_to_group; Flock marks your copy handed over itself, so do not cancel_event it. If add_event, update_event or cancel_event answers HANDED_OVER, the group already owns that event: forward the update with send_event_to_group (not a hand-over), and add nothing. Post at most one line in the main chat, only for a change that matters now, never for an event already told and unchanged; otherwise reply NOTHING_NEW."
   },
   "lifecycle": {
     "initialize": true,

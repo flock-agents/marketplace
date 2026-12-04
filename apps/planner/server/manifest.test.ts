@@ -147,6 +147,35 @@ describe("the agent's interface", () => {
   });
 
 
+  // 5.1.0-beta.3: shared into a family group, Flock writes the intro ("<who> has set up the Meal Planner here for ...") and
+  // follows it with this app's group question, so the question stands alone: which grocery apps they order on, offering to
+  // connect them, with no intro sentence and no link. The DM path is as before.
+  it("a group joiner's question is the grocery-apps question alone, with no intro and no link; the DM path is as before", () => {
+    type JoinerQ = SetupQ & { then?: unknown[]; yes?: unknown[]; no?: unknown[] };
+    const all = joiner as JoinerQ[];
+    const group = all.filter((q) => (q.when ?? "").split(/\s+and\s+/).includes("ctx.group"));
+    expect(group).toHaveLength(1);
+    const [intro] = group;
+    expect(all.filter((q) => !q.when || !/!ctx\.group/.test(q.when)).map((q) => q.id)).toEqual([intro.id]);
+    expect(intro.fixed).toBe(true);
+    const ask = intro.ask ?? "";
+    expect(ask.startsWith("Which apps do you order groceries on")).toBe(true);
+    expect(ask).not.toContain("Meal Planner");
+    for (const app of ["Zepto", "Blinkit", "Instamart", "BigBasket", "Amazon"]) expect(ask).toContain(app);
+    expect(ask).toContain("past orders");
+    expect(ask).toContain("Nothing is ordered without your yes");
+    expect(ask).not.toMatch(/\{\{(offerLink|appLink|sharedAppLink)\}\}|https?:/);
+    expect(intro.fills).toEqual(["person.groceryApps:list"]);
+    expect(intro.then).toEqual([{ do: "connect", each: "person.groceryApps" }]);
+    expect(intro.default).toEqual([]);
+    expect((intro.reask ?? "").length).toBeGreaterThan(0);
+    // The DM path: the intro with its link, then the consent whose yes moves them to the group and connects.
+    const dm = all.filter((q) => q.when === "!ctx.group");
+    expect(dm.map((q) => q.id)).toEqual(["intro", "connectOwn"]);
+    expect(dm[0].ask).toContain("{{offerLink}}");
+    expect(dm[1].yes).toEqual(["moveChatToGroup", "connect"]);
+  });
+
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
   // target's payload, reading `help`. So an ask is the line a person reads, and a help speaks to that reader, not the Butler.
   it("every setup line is the exact line a person reads, and every help is how to read the reply", () => {
@@ -342,6 +371,15 @@ describe("the agent's interface", () => {
     expect(guide.trimEnd().split("\n").length).toBeLessThanOrEqual(150);
   });
 
+  // 5.1.1 (Butler 1.13.0: its SOUL is personality only): dietary awareness and numbered cart lines moved here.
+  it("food needs are per person: an item a stored need rules out is checked gently, never blocked; a cart is numbered", () => {
+    const g = guide.replace(/\s+/g, " ");
+    expect(g).toContain("**Each person's food needs:** the needs the family told the app are per person");
+    expect(g).toContain("When someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer");
+    expect(g).toContain("Never block it.");
+    expect(g).toContain('**A cart in a message** is a numbered list, one line per item, so the family can say "take off 3".');
+  });
+
   it("a line the app does not have today moves to the fallback app (guide and the sync-cart ask)", () => {
     const sync = manifest.agentInterface.intents.find((i: { name: string }) => i.name === "sync-cart").instructions as string;
     for (const text of [guide, sync]) {
@@ -386,10 +424,22 @@ describe("the agent's interface", () => {
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
+  it("the Butler sends every tell message as written, asks tell about the plan in any chat, and never reads the planner's data", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    const g = guide.replace(/\s+/g, " ");
+    for (const text of [g, setupSkill]) {
+      expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
+    }
+    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
+    expect(g).toContain("(only the household read below is allowed), and never write a plan in your own words; operations are fine.");
+    expect(g).not.toContain("api/_data");
+    expect(setupSkill).not.toMatch(/who else eats/i);
+  });
+
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
-    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
+    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
     const verb = /^(set|plan|save|import|place|ask|add|record|cancel|remember|get|list|answer|edit|move|skip|ack|search|write|remove|have)_[a-z_]+$/;
     for (const text of [guide, instructions])
       for (const [word] of text.matchAll(/\b[a-z]+_[a-z_]+\b/g))

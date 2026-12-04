@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.6.1
+
+Butler's own notes now hold only its personality (Butler 1.13.0), so the calendar says these itself:
+
+- **A reminder is a to-do, not an event.** "Remind us" becomes a to-do in the chat it was asked in, never a calendar event.
+- **A trip asked for in chat** becomes a new Trip Planner at once, never a plan, a card or a mini app in the chat.
+- **The trip offer steps are up to date.** The guide said Butler sends each offer line itself after a wake. The calendar has posted its own offer lines since 3.3.0. Now the guide, `trip_offers` and `trip_offer_answer` say so: never send an offer line yourself, find the offer an answer is to with `trip_offers`, and answer it with `trip_offer_answer`.
+
+## 3.6.0
+
+Release of 3.6.0-beta.1 (owner-tested 2026-12-03).
+
+### 3.6.0-beta.1
+
+- **A question for someone who joins the family group** (owner 2026-12-03). Flock says who set up Family Calendar there and
+  what it is for, then asks the calendar's one `setupJoiner` question, plain, with no link: shall family updates from their
+  email and the kids' school and class WhatsApp groups land here too. Only school, class and family dates and to-dos come to
+  the calendar, never the rest of their mail or chats. A yes has their own Personal Assistant connect Gmail and WhatsApp
+  privately (`{ do: "connect_private", services: ["gmail", "whatsapp"] }`); a no asks nothing more. The owner's setup is
+  unchanged.
+- 3.5.3 (not tagged) gave the family group a `family.joinLine`.
+
+## 3.5.2
+
+- The setup status says when the calendar is `usable` (its first real event is on it) and gives `share_with`, so Flock can offer to share it "so you both get reminders from the family calendar".
+
 ## 3.5.1
 
 - To-dos are published as prepared: the agent already decided each step, its due day and why, so Flock shows them on Home at once and no Personal Assistant sorts them again.

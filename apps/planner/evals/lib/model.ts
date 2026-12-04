@@ -79,7 +79,8 @@ export async function chat(o: { model: string; system: string; user: string; max
       spend.calls++; spend.in += j?.usage?.prompt_tokens ?? 0; spend.out += j?.usage?.completion_tokens ?? 0; spend.cost += j?.usage?.cost ?? 0;
       if (o.usage) { o.usage.out += j?.usage?.completion_tokens ?? 0; o.usage.think += j?.usage?.completion_tokens_details?.reasoning_tokens ?? 0; o.usage.cost += j?.usage?.cost ?? 0; }
       if (r.ok && typeof content === "string" && content.trim()) return content;
-      last = JSON.stringify(j?.error ?? j).slice(0, 300);
+      last = j?.error ? JSON.stringify(j.error).slice(0, 300)
+        : `no answer: finish ${j?.choices?.[0]?.finish_reason ?? "?"}, provider ${j?.provider ?? "?"}, out ${j?.usage?.completion_tokens ?? "?"} (think ${j?.usage?.completion_tokens_details?.reasoning_tokens ?? "?"})`;
     } catch (e) { last = String(e); }
     await Bun.sleep(2000 * (i + 1));
   }
@@ -91,12 +92,12 @@ export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; 
 /** The app's ModelCall as Flock gives it, over OpenRouter: `upstream` per tier, temperature 0.4, the schema in the system
  *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. `tokenCap`: the most reply
  *  tokens a call may ask for (16000 unless a replay tries more). */
-export function appModel(o: { upstream: { balanced: string; fast: string; best?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
+export function appModel(o: { upstream: { balanced: string; fast: string; best?: string; "balanced-reasoning"?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
   return async (req0: ModelRequest): Promise<ModelResult> => {
     const req = o.retier ? o.retier(req0) : req0;
     const t0 = Date.now(), upstream = (req.tier === "best" ? o.upstream.best : o.upstream[req.tier]) ?? o.upstream.balanced;
-    // As Flock's own routes run them: balanced thinks a little (reasoning low), fast does not think.
-    const reasoning = o.prodTiers ? (req.tier === "fast" ? { enabled: false } : { effort: "low" }) : undefined;
+    // As Flock's own routes run them: balanced and balanced-reasoning think a little (reasoning low), best medium, fast does not think.
+    const reasoning = o.prodTiers ? (req.tier === "fast" ? { enabled: false } : { effort: req.tier === "best" ? "medium" : "low" }) : undefined;
     const system = req.schema ? `${req.system}\n\nOutput ONLY one JSON value matching this JSON Schema: no prose, no code fence.\n${JSON.stringify(req.schema)}` : req.system;
     let problem = "", attempts = 0;
     const usage: Usage = { out: 0, think: 0, cost: 0 };
@@ -118,6 +119,8 @@ export function appModel(o: { upstream: { balanced: string; fast: string; best?:
       const ps = schemaProblems(req.schema, json);
       if (!ps.length) return done({ ok: true, json, model: upstream });
       problem = `it does not match the schema: ${ps.join("; ")}`;
+      // A replay may keep each unusable answer to see why (MODEL_DUMP_DIR, never committed).
+      if (process.env.MODEL_DUMP_DIR) await Bun.write(`${process.env.MODEL_DUMP_DIR}/${req.purpose ?? "call"}-${Date.now()}.txt`, text);
     }
     return done({ ok: false, code: "invalid_output", message: problem });
   };

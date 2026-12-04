@@ -847,14 +847,13 @@ describe("the one-off booking re-read", () => {
   const todosIn = (state: { imports: any[]; published: any[] }) =>
     state.imports.flatMap((p) => p.items.flatMap((i: any) => (i.todos ?? []).map((t: any) => t.title))).concat(state.published.map((t) => t.title));
 
-  test("re-reading a thread whose to-dos were already made makes none again; its journey, now an event, is pushed", async () => {
+  test("re-reading a thread asks Flock for facts only; this app pushes nothing to a family calendar", async () => {
     const state = { items: [] as any[], imports: [] as any[], published: [] as any[], fixed: false };
-    // The first read: the journey is a state (not pushed); its to-do becomes a deadline of its own on the trip's day.
+    // The first read: Flock routes the family items now, so nothing is imported or published from here.
     const first = fake({ mailbox: "family.home@gmail.com", inbox: [chat], lookback: [train], platformExtra: flock(state) });
     await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com");
-    expect(todosIn(state)).toEqual([TODO.title]);
-    expect(state.imports).toHaveLength(1);
-    expect(state.imports[0].items.map((i: any) => [i.ref, i.kind])).toEqual([[`gmail-thread:t-train#${TRIP}`, "deadline"]]);
+    expect(todosIn(state)).toEqual([]);
+    expect(state.imports).toHaveLength(0);
     expect(stateOf("t-train")?.state).toBe("extracted");
 
     // The re-read, once Flock is fixed.
@@ -872,12 +871,9 @@ describe("the one-off booking re-read", () => {
     expect(again[0].hints).toEqual({ extractTasks: false });
     expect(again[0].context.tasksOff).toBe("booking_reread");
     expect(again[0].text).not.toContain("[EARLIER");
-    // The journey is pushed under the first read's ref (Family Calendar updates that item); no to-do made twice.
-    expect(state.imports).toHaveLength(2);
-    expect(state.imports[1].items).toHaveLength(1);
-    expect(state.imports[1].items[0]).toMatchObject({ ref: `gmail-thread:t-train#${TRIP}`, kind: "event", start_time: "22:00" });
-    expect(state.imports[1].items[0].todos).toBeUndefined();
-    expect(todosIn(state)).toEqual([TODO.title]);
+    // Still nothing pushed from this app.
+    expect(state.imports).toHaveLength(0);
+    expect(todosIn(state)).toEqual([]);
     expect(stateOf("t-train")?.state).toBe("extracted");
     expect([...rereadThreads(db, ACCOUNT)]).toEqual([]);
   });

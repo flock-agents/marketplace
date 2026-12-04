@@ -11,6 +11,7 @@ import { nameOf } from "./core/context";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
 import { dishesFor, notesFor } from "./core/render";
+import { inSlotOrder } from "./core/slots";
 import type { TreeNode } from "./core/types";
 
 export type IngredientView = { id: string; item: string; amount: number | null; unit: string | null };
@@ -51,10 +52,12 @@ export type WeekDeps = { plans: PlanStore; households: HouseholdStore };
 
 export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const meals = d.plans.list(weekStart, addDays(weekStart, 6));
-  const views = mealViews(db, meals, d.households.load().household.tree);
+  const { tree, routine } = d.households.load().household;
+  const views = mealViews(db, meals, tree);
   const planned = meals.map((m) => m.created_at).sort()[0] ?? null;
+  // A day's meals in the family's slot order (Lunch before Dinner), not the order they were saved in.
   return { week_start: weekStart, status: meals.length ? "final" : null, planned_at: planned,
-    days: weekDates(weekStart).map((date) => ({ date, meals: views.filter((m) => m.date === date) })) };
+    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot) })) };
 }
 
 // ── What was sent, checked ──

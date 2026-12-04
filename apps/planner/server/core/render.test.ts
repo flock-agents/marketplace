@@ -43,12 +43,26 @@ describe("a meal as the family reads it", () => {
 });
 
 describe("notes", () => {
-  it("a person's own instruction shows with their own dish; a meal note never shows", () => {
+  it("a note on a plate with a dish of its own never shows in the chat (the dish says it); a meal note never shows", () => {
     const m: PlannedMeal = { ...meal(["Phulka", "Toor dal tadka", "Plain khichdi"], [{ who: "yogesh", dishes: ["Phulka", "Toor dal tadka"] },
       { who: "kritika", dishes: ["Phulka", "Toor dal tadka"] }, { who: "evani", dishes: ["Plain khichdi"], note: "soft, less salt today" }]), note: "soak the dal the night before" };
     const text = mealText(m, TREE);
-    expect(text).toBe("Dinner: Phulka, Toor dal tadka, Plain khichdi for Evani. soft, less salt today for Evani");
+    expect(text).toBe("Dinner: Phulka, Toor dal tadka, Plain khichdi for Evani");
     expect(text).not.toContain("soak");
+  });
+
+  it("a note restating a person's own dish is not shown twice (the live run's eggs and parathas)", () => {
+    const shared = ["Steamed rice", "Toor dal tadka"];
+    const m = meal([...shared, "Boiled eggs", "Plain paratha"], [{ who: "kritika", dishes: shared },
+      { who: "yogesh", dishes: [...shared, "Boiled eggs"], note: "Four boiled eggs" }, { who: "appa", dishes: ["Plain paratha", "Toor dal tadka"], note: "Two parathas" }], "Lunch");
+    expect(mealText(m, TREE)).toBe("Lunch: Steamed rice, Toor dal tadka, Boiled eggs for Yogesh, Plain paratha for Appa");
+  });
+
+  it("a note still shows for a plate that only leaves out a shared dish, beside another person's own dish", () => {
+    const all = ["Steamed rice", "Phulka", "Toor dal tadka"];
+    const m = meal([...all, "Curd rice"], [{ who: "yogesh", dishes: all }, { who: "kritika", dishes: all },
+      { who: "evani", dishes: [...all, "Curd rice"], note: "a small bowl of curd rice" }, { who: "appa", dishes: ["Phulka", "Toor dal tadka"], note: "no rice" }]);
+    expect(mealText(m, TREE)).toBe("Dinner: Steamed rice, Phulka, Toor dal tadka, Curd rice for Evani. no rice for Appa");
   });
 
   it("standing needs written as notes on plates like everyone's never show (the owner run's 'less oil' on every meal)", () => {

@@ -94,6 +94,20 @@ const migrations: (string | (() => void))[] = [
   // 2026-10-19: series (same title, same calendar) the prep agent judged will never need prep: later occurrences are skipped without the agent.
   // The judged occurrence's shape is kept: an occurrence that differs from it in any way clears the skip.
   `CREATE TABLE IF NOT EXISTS skipped_series (account_id TEXT NOT NULL, series_key TEXT NOT NULL, shape_json TEXT NOT NULL, reason TEXT, event_key TEXT NOT NULL, decided_at INTEGER NOT NULL, PRIMARY KEY (account_id, series_key))`,
+  // The PA's own events (source 'flock'): status (cancelled rows are kept), the refs that tie a row to the mail/chat it came from, and who it involves.
+  function addOwnEventColumns() {
+    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").get()) return;
+    const have = new Set((db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name));
+    for (const [name, ddl] of [["status", "TEXT"], ["refs_json", "TEXT"], ["people_json", "TEXT"]] as const) {
+      if (!have.has(name)) db.exec(`ALTER TABLE events ADD COLUMN ${name} ${ddl}`);
+    }
+  },
+  // The last day of an own event that spans days (a trip): NULL for a one-day event and for every Google row.
+  function addEndDateColumn() {
+    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'").get()) return;
+    const have = new Set((db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name));
+    if (!have.has("end_date")) db.exec("ALTER TABLE events ADD COLUMN end_date TEXT");
+  },
 ];
 
 /** Index of the kinds migration (tests build a database from before it). */
@@ -123,10 +137,12 @@ export interface EventGuest { email: string; name?: string; rsvp?: "yes" | "no" 
 export interface EventDetails { guests?: EventGuest[]; guestSummary?: string; location?: string; description?: string; meetLink?: string }
 
 /** `guests === null` means the details were never read (not "no guests"). */
-export interface EventRow { accountId: string; eventKey: string; calendar: string | null; title: string; startAt: number | null; endAt: number | null; allDay: boolean; localDate: string; attendeesText: string | null; location: string | null; rawTimeText: string | null; firstSeenAt: number; lastSeenAt: number; missingSince: number | null; missingConfirmed: boolean; source: "google" | "fact"; factId: number | null; sourceLink: string | null;
-  googleEventId: string | null; guests: EventGuest[] | null; guestSummary: string | null; description: string | null; meetLink: string | null; detailsAt: number | null }
+export interface EventRow { accountId: string; eventKey: string; calendar: string | null; title: string; startAt: number | null; endAt: number | null; allDay: boolean; localDate: string; attendeesText: string | null; location: string | null; rawTimeText: string | null; firstSeenAt: number; lastSeenAt: number; missingSince: number | null; missingConfirmed: boolean; source: "google" | "fact" | "flock"; factId: number | null; sourceLink: string | null;
+  googleEventId: string | null; guests: EventGuest[] | null; guestSummary: string | null; description: string | null; meetLink: string | null; detailsAt: number | null;
+  status: string | null; refs: string[]; people: string[];
+  /** An own event's last day (YYYY-MM-DD) when it spans days; null otherwise. */ endDate: string | null }
 /** What a scrape writes: everything but the store's own bookkeeping and the details (saveEventDetails). */
-export type ScrapedEventRow = Omit<EventRow, "accountId" | "firstSeenAt" | "lastSeenAt" | "missingSince" | "missingConfirmed" | "source" | "factId" | "sourceLink" | "googleEventId" | "guests" | "guestSummary" | "description" | "meetLink" | "detailsAt"> & { googleEventId?: string | null }
+export type ScrapedEventRow = Omit<EventRow, "accountId" | "firstSeenAt" | "lastSeenAt" | "missingSince" | "missingConfirmed" | "source" | "factId" | "sourceLink" | "googleEventId" | "guests" | "guestSummary" | "description" | "meetLink" | "detailsAt" | "status" | "refs" | "people" | "endDate"> & { googleEventId?: string | null }
 function rowToEvent(r: any): EventRow {
   return {
     accountId: r.account_id, eventKey: r.event_key, calendar: r.calendar, title: r.title,
@@ -136,6 +152,7 @@ function rowToEvent(r: any): EventRow {
     source: r.source ?? "google", factId: r.fact_id ?? null, sourceLink: r.source_link ?? null,
     googleEventId: r.google_event_id ?? null, guests: r.guests_json ? JSON.parse(r.guests_json) : null, guestSummary: r.guest_summary ?? null,
     description: r.description ?? null, meetLink: r.meet_link ?? null, detailsAt: r.details_at ?? null,
+    status: r.status ?? null, refs: r.refs_json ? JSON.parse(r.refs_json) : [], people: r.people_json ? JSON.parse(r.people_json) : [], endDate: r.end_date ?? null,
   };
 }
 
@@ -277,7 +294,7 @@ export function markMissingEvents(accountId: string, localDates: string[], prese
   return gone.length;
 }
 
-export function listEvents(opts: { fromDate: string; toDate: string; accountId?: string; includeMissing?: boolean; source?: "google" | "fact" }): EventRow[] {
+export function listEvents(opts: { fromDate: string; toDate: string; accountId?: string; includeMissing?: boolean; source?: "google" | "fact" | "flock" }): EventRow[] {
   const where = ["local_date BETWEEN ? AND ?"];
   const args: (string | number)[] = [opts.fromDate, opts.toDate];
   if (opts.accountId) { where.push("account_id = ?"); args.push(opts.accountId); }
@@ -309,6 +326,56 @@ export function listFactEvents(): EventRow[] {
 }
 export function deleteFactEvent(accountId: string, eventKey: string): void {
   db.query("DELETE FROM events WHERE source = 'fact' AND account_id = ? AND event_key = ?").run(accountId, eventKey);
+}
+
+// ── the PA's own events (source 'flock') ───────────────────────────────────────────────
+
+/** The owner's own events have no Google account; they share this account id. */
+const OWN_ACCOUNT = "";
+export const flockEventKey = (uuid: string) => `flock:${uuid}`;
+/** Statuses of an own event that is off this calendar: called off, or handed to a group (it lives on the group's calendar now). */
+export const OFF_STATUSES: readonly string[] = ["cancelled", "handed_over"];
+export const isOff = (status: string | null | undefined): boolean => !!status && OFF_STATUSES.includes(status);
+export interface FlockEventInput { title: string; localDate: string; endDate?: string | null; startAt?: number | null; endAt?: number | null; location?: string | null; refs?: string[]; people?: string[];
+  /** On an update: leave a cancelled row cancelled (the default brings it back, as a fresh add of the same ref does). */ keepStatus?: boolean }
+const ownRows = () => db.query("SELECT * FROM events WHERE source = 'flock'").all() as any[];
+/** The row that holds any of these refs (an exact match; titles are never compared). */
+export function findOwnEventByRef(refs: string[]): EventRow | null {
+  if (!refs.length) return null;
+  const want = new Set(refs);
+  const hit = ownRows().find((r) => (JSON.parse(r.refs_json ?? "[]") as string[]).some((x) => want.has(x)));
+  return hit ? rowToEvent(hit) : null;
+}
+/** Every own row that holds any of these refs (exact match), in table order. */
+export function findOwnEventsByRef(refs: string[]): EventRow[] {
+  if (!refs.length) return [];
+  const want = new Set(refs);
+  return ownRows().filter((r) => (JSON.parse(r.refs_json ?? "[]") as string[]).some((x) => want.has(x))).map(rowToEvent);
+}
+/** Adds the event, or, when a row already holds one of its refs, updates that row. Refs are merged; a cancelled row comes back,
+ *  a handed-over one never does. */
+export function upsertFlockEvent(r: FlockEventInput, at: number, eventKey?: string): { eventKey: string; result: "inserted" | "updated" } {
+  const refs = r.refs ?? [];
+  const prev = eventKey ? getEvent(OWN_ACCOUNT, eventKey) : findOwnEventByRef(refs);
+  if (prev && prev.source === "flock") {
+    const merged = [...new Set([...prev.refs, ...refs])];
+    // A handed-over row is the group's now: never brought back here (the ops refuse first; this is the store's own guard).
+    const status = `CASE WHEN status = 'handed_over' THEN status ELSE ${r.keepStatus ? "status" : "NULL"} END`;
+    db.query(`UPDATE events SET title = ?, local_date = ?, end_date = ?, start_at = ?, end_at = ?, all_day = ?, location = ?, refs_json = ?, people_json = ?, status = ${status}, last_seen_at = ? WHERE account_id = ? AND event_key = ?`)
+      .run(r.title, r.localDate, r.endDate === undefined ? prev.endDate : r.endDate, r.startAt ?? null, r.endAt ?? null, r.startAt == null ? 1 : 0, r.location ?? null, JSON.stringify(merged), JSON.stringify(r.people ?? prev.people), at, OWN_ACCOUNT, prev.eventKey);
+    return { eventKey: prev.eventKey, result: "updated" };
+  }
+  const key = flockEventKey(crypto.randomUUID());
+  db.query(`INSERT INTO events (account_id, event_key, calendar, title, start_at, end_at, all_day, local_date, end_date, attendees_text, location, raw_time_text, first_seen_at, last_seen_at, missing_since, source, refs_json, people_json)
+    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, NULL, 'flock', ?, ?)`)
+    .run(OWN_ACCOUNT, key, r.title, r.startAt ?? null, r.endAt ?? null, r.startAt == null ? 1 : 0, r.localDate, r.endDate ?? null, r.location ?? null, at, at, JSON.stringify(refs), JSON.stringify(r.people ?? []));
+  return { eventKey: key, result: "inserted" };
+}
+/** The row is kept, with status 'cancelled' (or 'handed_over' when it went to a group), so the sorter and the planner can see
+ *  it was dropped. False when there is no such own event, or it was handed over (never changed). */
+export function cancelOwnEvent(eventKey: string, status: "cancelled" | "handed_over" = "cancelled"): boolean {
+  // A handed-over row is the group's: its status never changes here (a cancellation goes to the group instead).
+  return db.query("UPDATE events SET status = ? WHERE source = 'flock' AND event_key = ? AND (status IS NULL OR status != 'handed_over')").run(status, eventKey).changes > 0;
 }
 
 export function getEvent(accountId: string, eventKey: string): EventRow | null {

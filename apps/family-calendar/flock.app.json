@@ -1,9 +1,10 @@
 {
   "name": "Family Calendar",
   "usage": "app",
+  "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.5.1",
+  "version": "3.6.1",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -60,6 +61,26 @@
       "A personal task list (use checklist)"
     ]
   },
+  "setupJoiner": [
+    {
+      "id": "ownUpdates",
+      "when": "ctx.group",
+      "fixed": true,
+      "ask": "Want family updates from your email and from the kids' school and class WhatsApp groups to land here too? Only school, class and family dates and to-dos come to the calendar, never the rest of your mail or chats. Your Personal Assistant connects them with you privately.",
+      "reask": "Shall your Personal Assistant connect your email and the school WhatsApp groups, for family updates only?",
+      "yes": [
+        {
+          "do": "connect_private",
+          "services": [
+            "gmail",
+            "whatsapp"
+          ]
+        }
+      ],
+      "no": [],
+      "help": "yes: they want their email and/or WhatsApp groups to feed the family calendar (only family-related updates are shared, never the whole mailbox or chats); their own Personal Assistant connects them privately. no / later: nothing more."
+    }
+  ],
   "routines": [
     {
       "id": "due-reminders",
@@ -147,7 +168,7 @@
       },
       {
         "name": "trip_offer_answer",
-        "description": "Store the family's answer to a trip-offer wake's offer, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no, next? }: on yes, `next` is the step to take now (make the trip's app in this chat); do it at once."
+        "description": "Store the family's answer to a trip offer the app posted, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no, next? }: on yes, `next` is the step to take now (make the trip's app in this chat); do it at once."
       },
       {
         "name": "trip_offer_events",
@@ -171,9 +192,9 @@
       },
       {
         "name": "trip_offers",
-        "description": "List the trip offers the family was asked about, for an answer that comes in another chat than the wake that asked. Read only. {}. Answers { offers: [{ offer_id, state: asked | yes, line, first_date, last_date }] }, by date: match the family's answer to the offer whose line they answered, and pass its offer_id to trip_offer_answer and trip_offer_events."
+        "description": "List the trip offers the app posted for the family, to find the one an answer is to (the app posts each offer's line itself; never send one yourself or ask twice). Read only. {}. Answers { offers: [{ offer_id, state: asked | yes, line, first_date, last_date }] }, by date: match the family's answer to the offer whose line they answered, and pass its offer_id to trip_offer_answer and trip_offer_events."
       }
     ],
-    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you every 15 minutes with the nudges that are due and the words to send: set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead (who is home or away), get_events. Call guide before you first add anything. Setting up: follow the calendar-setup skill and status."
+    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. A \"remind us\" is a todos TODO in the chat it was asked in, never add_events. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you every 15 minutes with the nudges that are due and the words to send: set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead, get_events. Call guide before you first add anything. A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: \"trip-planner\", new_copy: true, name }), never a plan, card or mini app in chat. Setting up: follow the calendar-setup skill and status."
   }
 }

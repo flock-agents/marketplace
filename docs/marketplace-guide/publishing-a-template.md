@@ -4,6 +4,10 @@ A template is a pre-configured agent: identity, instructions, the connectors it 
 pairs, and any routines it creates. Installing one gives the user a working agent instead of a
 blank one.
 
+**A template only creates agents.** Flock reads it once, when an agent is made, and never updates an existing agent from a newer
+version, because the family customises its agents and an update would clash with their changes. So a new version reaches new
+agents only. Put rules in the skills and apps the agent uses, which do update; `SOUL.md` holds only its personality.
+
 Templates are **hand-authored**. There is no `packageTemplate` helper (unlike skills and apps) —
 you write the two files below, add a catalog entry, and tag.
 
@@ -166,8 +170,9 @@ before anything is installed.
 1. Bump `version` in `flock.template.json` (major = breaking, minor = new capability, patch = fix)
 2. Update the entry in `catalog.json`: `latestVersion`, `latestTag`, `updatedAt`, and the top-level
    `updatedAt`
-3. Commit to the branch Flock serves (**`v2`**)
-4. Tag `<slug>-v<version>` at that commit and push the tag — the installer downloads
+3. Merge it into **`stage`** by PR; production Flocks read **`v2`**, which gets it when `stage` is promoted
+   (see "Branches: `stage` and `v2`" in [updates-and-versioning.md](updates-and-versioning.md))
+4. Tag `<slug>-v<version>` at the merge commit and push the tag: the installer downloads
    `tarball/<latestTag>`, so **a missing tag means a broken install**
 
 Never rename a `slug`: identity is `(type, storageKey)`, and renaming orphans every existing

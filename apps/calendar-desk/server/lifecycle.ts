@@ -3,7 +3,6 @@ import { listInit, markInitStarted } from "./store";
 import { syncAccount, lastSyncAt, lastFault, faultKind } from "./sync";
 import { storeRoutineState, routineKey } from "./scheduler";
 import { runPlanning } from "./planner";
-import { syncFactEvents } from "./facts";
 import { completeFirstRead, retryUnfinishedInits, storeInitRoutines, planAfterFirstRead } from "./init-retry";
 
 const SCHEDULED_SCRAPE_HOURS = [6, 13];
@@ -23,7 +22,6 @@ export const calendarDeskHooks: AppLifecycleHooks = {
       const r = await syncAccount(a, { platform: ctx.platform }, "init");
       if ((await completeFirstRead(ctx.platform, a, r, clock, ids, { defer: true })) === "done") anyDone = true;
     }
-    try { await syncFactEvents(ctx.platform, now); } catch (err: any) { console.warn(`[calendar-desk] fact events: ${err?.message ?? err}`); }
     // First read done: plan now instead of waiting for the hourly routine. Only when the owner has planning on
     // (the enabled routines; without them, the last tick's snapshot or the stored list decides), through runPlanning
     // so its guards (open plan, give-up, limits) still apply, and with a fresh clock: the first read can take minutes.
@@ -46,7 +44,6 @@ export const calendarDeskHooks: AppLifecycleHooks = {
       // the daily cap is not spent, so most ticks do nothing. This is how an event made after 13:00 is seen.
       if (now.getHours() >= 7 && now.getHours() < 21) await syncAccount(rec.accountId, { platform: ctx.platform, now: () => now }, "light");
     }
-    try { await syncFactEvents(ctx.platform, now); } catch (err: any) { console.warn(`[calendar-desk] fact events: ${err?.message ?? err}`); }
     // Planning runs after this tick's read (initialize also plans once, right after a first read), when the tick names the routine (it names only due, enabled routines; Run now is a tick too).
     if (ctx.readRoutines.some((r) => routineKey(r) === "event-planning")) {
       try { await runPlanning(ctx.platform, clock()); } catch (err: any) { console.warn(`[calendar-desk] planning: ${err?.message ?? err}`); }

@@ -1,5 +1,68 @@
 # Changelog
 
+## 5.1.1
+
+- **Each person's food needs, checked gently.** When someone asks to add an item that a need they told the Meal Planner rules out (no nuts for one person, say), Butler checks once and does what they answer. It never refuses. This used to live in Butler's own notes (Butler 1.13.0).
+- **A cart in a message is a numbered list**, so anyone can say "take off 3".
+
+## 5.1.0
+
+Release of 5.1.0-beta.1 to beta.3 below (owner-tested 2026-12-03).
+
+### 5.1.0-beta.3
+
+- Shared into a family group, Flock now says who set up the Meal Planner there and what it is for; the Meal Planner's own
+  message to someone new is only its question: which grocery apps they order on, offering to connect them.
+- The Week page lists a day's meals in your order (Breakfast, Lunch, Dinner), not the order they were planned in.
+
+### 5.1.0-beta.2
+
+- A day nobody cooks no longer keeps setup open: when Sunday dinner is ordered in on the cook's day off, it is saved as
+  ordered in and shows so on the Week page, and a day with none of your meals on it counts as planned. Setup goes on to your
+  grocery apps instead of offering to finish the week again.
+- Shared into a family group, the Meal Planner's first message to someone new says what it is and asks which grocery apps
+  they order on, offering to connect them, in one plain message with no link.
+
+### 5.1.0-beta.1
+
+On top of 5.0.0. Builds 5.0.0-beta.5 to beta.8 below were test builds of these changes.
+
+### 5.0.0-beta.8
+
+- A meal made especially for someone always says who it's for: no more "Paratha rolls for ," with a blank name, and a
+  child's box or your own lunch is no longer lost when a plan is fixed up.
+- When you tell me about your own meals ("I pack the lunch we make at home"), you're added to the family right away, so your
+  lunch is planned before you've even told me your name.
+- When I fix a few meals, I keep in mind how your week runs, like the cook's day off.
+
+### 5.0.0-beta.7
+
+- Once you've given feedback on the first plan and moved on, I can offer to share it with your partner, even if you never
+  said "looks good".
+- "We have a cook" is enough to start asking about her: which meals she makes, when she comes and how much time she has.
+- After you sign in to a grocery app, your past orders are read quietly in the background, all the way back, not just the
+  latest page. Amazon orders are read too; something bought only once never lands on your list.
+
+### 5.0.0-beta.6
+
+- A person's own dish says how much in its name ("Four boiled eggs"), and the plan no longer repeats it as a note after the meal.
+
+### 5.0.0-beta.5
+
+- "Looks good" moves things on, also when you ask something else in the same breath ("this looks good, what next?").
+  "Let's go with this for now" and "we'll decide on Saturday" accept the plan as it is and save nothing else.
+- Ask for more days ("the whole week", "till next Saturday") and I plan them, in the same message as any change.
+- Talk that isn't about food (school, classes, sign-ins, sharing) never changes your plan, and a meal you've already seen
+  changes only when you ask, or when something you just told me breaks it. Every change comes with its message.
+- What you buy and how often is never turned into a meal rule: order history stays with the shopping lists.
+- A change for this week stays this week's. A new wish about something I already know updates it instead of adding a second
+  one, and when two wishes clash I ask you once which one stands.
+- I never ask again about something I've asked, you've answered, or you've settled for now.
+- Your usual roti or rice at a meal is never counted as the same dish too often.
+- "What's the plan?" gets the app's plan, in any chat.
+- Once you accept your first plan, I can offer to share it with your partner, so you both can plan the weekly meals together.
+- The "Evening reminder" that ran as Zepto connected was Flock's (reading the new orders under the reminder's name), fixed in
+  Flock; nothing changed here for it.
 ## 5.0.0
 
 - The new Meal Planner, released: everything in 5.0.0-beta.1 to 5.0.0-beta.4, unchanged.

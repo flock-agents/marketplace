@@ -53,14 +53,14 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const apps = shoppingApps(d.db);
     return saved ? [apps.main, ...(apps.fallback ? [apps.fallback] : [])] : [];
   };
-  const status = async (stored: Stored = d.households.load()): Promise<SetupStatus> => setupStatus({
-    stored, facts: householdFacts(await d.household().catch(() => null)), planned: plannedDates(),
+  const status = async (stored: Stored = d.households.load(), person?: string): Promise<SetupStatus> => setupStatus({
+    person, stored, facts: householdFacts(await d.household().catch(() => null)), planned: plannedDates(),
     apps: { named: namedApps(), connected: shoppingApps(d.db).connected }, now: d.now() });
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */
-  const statusNow = async () => {
+  const statusNow = async (person?: string) => {
     const stored = d.households.load();
-    const s = await status(stored);
+    const s = await status(stored, person);
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
     const done = s.stage === "done" && !stored.setup.doneAt;
     if (handed.length || done) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
@@ -78,7 +78,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   // status: where the setup is and what to ask next.
-  hono.post("/api/setup/status", async (c) => c.json(setupFocus(await statusNow())));
+  hono.post("/api/setup/status", async (c) => {
+    const b = await c.req.json().catch(() => null) as { person?: unknown } | null;
+    return c.json(setupFocus(await statusNow(typeof b?.person === "string" ? b.person : undefined)));
+  });
 
   // tell { lines?: [{ id?, text, who? }], chat?: [{ id, who, text }] }: everything the family says about food or the plan,
   // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids

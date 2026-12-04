@@ -1,6 +1,6 @@
 {
   "name": "trip-planner",
-  "version": "0.10.8",
+  "version": "0.10.11",
   "minFlockVersion": "0.25.0-beta.10",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
   "objects": [

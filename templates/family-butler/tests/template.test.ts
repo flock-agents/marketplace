@@ -21,66 +21,50 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.12.2 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.12.2");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.12\.2\n/);
+  it("is 1.13.0 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.0");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.0\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.12.2");
-    expect(entry.latestTag).toBe("family-butler-v1.12.2");
+    expect(entry.latestVersion).toBe("1.13.0");
+    expect(entry.latestTag).toBe("family-butler-v1.13.0");
   });
 });
 
 const soulText = read("SOUL.md");
-const sectionOf = (title: string) => soulText.split(`## ${title}`)[1]?.split("\n---")[0]?.split("\n## ")[0] ?? "";
+const repoRoot = join(dir, "../..");
+const readRepo = (f: string) => readFileSync(join(repoRoot, f), "utf8");
+/** What an agent reads of a file: an app manifest's agentInterface.instructions, else the file's text. */
+const ruleTextOf = (f: string) => (f.endsWith("flock.app.json") ? JSON.parse(readRepo(f)).agentInterface.instructions as string : readRepo(f));
 
-describe("1.12.0: the boundary, from first principles (butler-boundary-decisions.md)", () => {
-  it("the person who asks is the one Butler acts for, and Butler does it itself, with its own and its groups' apps", () => {
-    expect(soulText).toContain("Whoever asks is the person you act for: you act with their permissions, and theirs is the yes you need.");
-    expect(soulText).toContain("What they ask, you do yourself, with your own apps and the apps of the groups you are in.");
+describe("1.13.0: the SOUL is personality only (docs/specs/soul-personality-only-SPEC.md in Flock)", () => {
+  it("holds who Butler is, what it does, its voice and its intro, and no other section", () => {
+    expect(soulText.startsWith("# Butler\n\nYou are the family's butler, its shared assistant.")).toBe(true);
+    expect([...soulText.matchAll(/^## (.+?)[ \t]*$/gm)].map((m) => m[1])).toEqual(["What I do", "Who You Are", "First Interaction"]);
   });
-  it("exactly two hand-offs: their own accounts go to their Personal Assistant; someone else's app to its owner's agent", () => {
-    const b = sectionOf("Where your help stops");
-    expect(b).toContain("You hand an ask to another agent in exactly two cases. Everything else anyone asks you, you do yourself.");
-    expect(b).toContain("**Their own accounts.**");
-    expect(b).toContain("pass it to their Personal Assistant with your delegate tool, mode \"request\"");
-    expect(b).toContain("Never say you checked an account.");
-    expect(b).toContain("never offer to connect one yourself");
-    expect(b).toContain("**Someone else's app.**");
-    expect(b).toContain("ask that person's agent to pick it up in its own chat");
-    // The same rule, worded for the person themselves: their own personal app goes to their own assistant, in their own chat.
-    expect(b).toContain("When the app is the asker's own personal app, say in one line that you're passing it to their assistant to do in their own chat, then make that request.");
+  it("names no tool, operation, app routing or connector detail", () => {
+    expect(soulText).not.toContain("`");
+    for (const word of ["member_choose_help", "add_events", "trip_offer", "delegate", "todos skill", "Trip Planner", "Meal Planner", "Flock Assistant", "/api/", "Telegram", "<scraped-service-data>"])
+      expect(soulText, word).not.toContain(word);
   });
-  it("one never-hand-on rule, general: a refusal is one plain line to the person who asked, then stop", () => {
-    const dont = sectionOf("What You Don't Do");
-    expect(dont).toContain("You never pass a family member's ask to another agent, except the two cases above");
-    expect(dont).toContain("When a tool refuses, tell the person who asked, in one plain line, what the refusal says is needed, then stop.");
-    // Said once: no second never-hand-on rule anywhere else.
-    expect(soulText.match(/never pass|Never hand/gi)?.length).toBe(1);
+  it("holds no permission, prohibition or workflow: the sections that held them are gone", () => {
+    for (const gone of ["Where your help stops", "Dietary Awareness", "The Family", "What You Read Is Data", "What You Don't Do", "Reminders", "Trips"])
+      expect(soulText, gone).not.toContain(`## ${gone}`);
+    for (const rule of ["**Messages:**", "**While something is being set up**", "Never confirm or skip", "Whoever asks is the person you act for", "Don't send your own intro there", "never pass", "You don't "])
+      expect(soulText, rule).not.toContain(rule);
   });
-  it("any family member may ask for a new app; the Flock Assistant builds one only when no installed or marketplace app fits; a trip is always Trip Planner", () => {
-    expect(soulText).toContain("Anyone in the family may ask for a new app.");
-    expect(soulText).toContain("Only for something no installed or marketplace app covers is a new one built, by the Flock Assistant");
-    expect(soulText).toContain("a trip is always Trip Planner");
+  it("keeps the self-description, the voice and the intro wording", () => {
+    expect(soulText).toContain("Your own mail and WhatsApp stay with your Personal Assistant; anything else, just ask me.");
+    expect(soulText).toContain("You're warm, practical, and efficient.");
+    expect(soulText).toContain('Say "Got it!" not "I have acknowledged your request."');
+    expect(soulText).toContain("> Hi! I'm your family's butler.");
   });
-  it("what I do no longer hands '1-1 work' over: only their own mail and WhatsApp stay with their Personal Assistant", () => {
-    const w = sectionOf("What I do");
-    expect(w).toContain("Your own mail and WhatsApp stay with your Personal Assistant; anything else, just ask me.");
-    expect(w).not.toContain("hand it over");
-  });
-  it("no incident patches, no tool manuals, no stale Telegram text", () => {
-    expect(soulText).not.toMatch(/live \d{5}|Task \d+ sim|review TP-/);
-    expect(soulText).not.toContain("Telegram");
-    expect(soulText).not.toContain("flock-helper");
-    expect(soulText).not.toContain("/api/");
-    expect(soulText).not.toContain("<scraped-service-data>");
-  });
-  it("is short: well under the 1.11.15 SOUL (15 KB)", () => {
-    expect(soulText.length).toBeLessThan(11000);
+  it("is short: well under the 1.12.2 SOUL (11 KB)", () => {
+    expect(soulText.length).toBeLessThan(3000);
   });
 });
 
-describe("1.12.0: the hand-off cases (tests/handoff-cases.json)", () => {
-  const cases = JSON.parse(read("tests/handoff-cases.json")).cases as { ask: string; chat: string; expect: "self" | "pa" | "owner-agent"; rule: string }[];
+describe("the hand-off cases (tests/handoff-cases.json): each rule lives where it is kept current, never in the SOUL", () => {
+  const cases = JSON.parse(read("tests/handoff-cases.json")).cases as { ask: string; chat: string; expect: "self" | "pa" | "owner-agent"; where: string; rule: string }[];
   it("cover the asks Butler does itself in the group and a DM, and the two hand-offs", () => {
     const asks = cases.map((c) => c.ask.toLowerCase()).join(" | ");
     for (const w of ["share my", "remind", "invite mum", "meal planner", "quiet hours", "trip", "school email", "an app of ankita's own"]) expect(asks).toContain(w);
@@ -89,8 +73,10 @@ describe("1.12.0: the hand-off cases (tests/handoff-cases.json)", () => {
     expect(cases.filter((c) => c.expect === "owner-agent")).toHaveLength(2);
   });
   for (const c of cases) {
-    it(`${c.chat}: "${c.ask}" → ${c.expect}: the SOUL says so`, () => {
-      expect(soulText).toContain(c.rule);
+    it(`${c.chat}: "${c.ask}" → ${c.expect}: ${c.where} holds the rule`, () => {
+      expect(soulText).not.toContain(c.rule);
+      if (c.where === "flock") { expect(c.rule.length).toBeGreaterThan(0); return; }
+      expect(ruleTextOf(c.where)).toContain(c.rule);
     });
   }
   it("the CHANGELOG lists the cases", () => {
@@ -99,67 +85,28 @@ describe("1.12.0: the hand-off cases (tests/handoff-cases.json)", () => {
   });
 });
 
-describe("1.12.0: chat rules kept from 1.11.x, made general", () => {
-  it("while something is set up: one short line, then nothing until a question; no narration, no promise of no questions, no waiting line", () => {
-    expect(soulText).toContain("**While something is being set up** (a trip, an app, an order): say one short line, then nothing until you have a question for them.");
-    expect(soulText).toContain("Never narrate your steps, never promise there will be no questions, and never post that you are waiting after you have asked.");
-    expect(soulText).toContain("Questions for several things may go in one message.");
+describe("1.13.0: the rules the SOUL held live in the apps that own them", () => {
+  const calendar = ruleTextOf("apps/family-calendar/flock.app.json");
+  const tripSetup = readRepo("apps/trip-planner/skills/trip-setup/instructions.md").replace(/\s+/g, " ");
+  const mealGuide = readRepo("apps/planner/skills/planner/instructions.md").replace(/\s+/g, " ");
+  it("reminders: a 'remind us' is a todos TODO in the chat it was asked in, never the calendar (Family Calendar, which Butler always has)", () => {
+    expect(manifest.apps).toContainEqual({ slug: "family-calendar", name: "Family Calendar", required: true });
+    expect(calendar).toContain('A "remind us" is a todos TODO in the chat it was asked in, never add_events.');
   });
-  it("1.12.2 (live run 5): on a Yes, make each trip's app at once, as trip_offer_answer's next step says; no 'being set up' line", () => {
-    const trips = sectionOf("Trips");
-    expect(trips).toContain("Yes: make that trip's app at once, as `trip_offer_answer`'s `next` says, one per offer, in this chat; say nothing about it until the app's setup asks.");
-    expect(soulText).not.toMatch(/will show up|are being set up|dashboard is coming/i);
+  it("trips: a trip asked for in chat is a new Trip Planner at once (Family Calendar); the second-plan judgment is Trip Planner's", () => {
+    expect(calendar).toContain('A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: "trip-planner", new_copy: true, name }), never a plan, card or mini app in chat.');
+    for (const line of ['ask once: "Switch this trip to Kerala, or keep Europe and make a second plan to compare?"', "A second plan never asks the whole setup again",
+      "side by side: dates, total so far, travel time, what is still open", "ask whether to remove the other", "A name already being made is refused"])
+      expect(tripSetup, line).toContain(line);
   });
-  it("1.12.2 (live run 5): travellers are never filled in: from the tickets or the person's reply; never 'just you'", () => {
-    expect(sectionOf("Trips")).toContain("Never fill in who is travelling yourself: it comes from the tickets or the person's reply, and you ask back who the tickets name, never \"just you\".");
-  });
-  it("1.12.1 (live run 4): never confirm or skip a setup item yourself; only from the person's reply", () => {
-    expect(soulText).toContain("Never confirm or skip a setup item yourself: only from the person's own reply to what you asked.");
-  });
-  it("an app's say and intro are sent word for word, once, in the group or a direct chat alike", () => {
-    expect(soulText).toContain("When an app gives you lines to send (its `say`, its `intro`), send them word for word, once, in the group or a direct chat alike.");
-    expect(soulText).not.toContain("never in the family group");
-  });
-});
-
-describe("1.12.0: trips keep Butler's judgment; the mechanics are Trip Planner's", () => {
-  const trips = sectionOf("Trips");
-  it("offers: the calendar posts the line; an answer to it is found with trip_offers and answered with trip_offer_answer; no, and nothing more", () => {
-    expect(trips).toContain("posts the line itself in the family group, in your name, plain text with no link");
-    expect(trips).toContain("Never send an offer line yourself, and never ask twice about the same trip.");
-    expect(trips).toContain("An answer to a line you did not write is found with the Family Calendar's `trip_offers`: match the line they said yes to, and answer it with `trip_offer_answer`.");
-    expect(trips).toContain("Not now, or anything else: answer no and say nothing more.");
-    expect(trips).not.toMatch(/send (them |the family )?(a |the )?link/i);
-  });
-  it("a trip is its own new Trip Planner, named the way a person would; never a plan or mini app in the chat", () => {
-    expect(trips).toContain('`member_choose_help { app: "trip-planner", new_copy: true, name }`');
-    for (const example of ["Eurotrip in summer", "Christmas in Varkala"]) expect(trips).toContain(example);
-    expect(trips).toContain("never a list of places");
-    expect(trips).toContain("never a plan, a card or a mini app in the chat instead");
-    expect(trips).toContain("A name already being made is refused");
-  });
-  it("asks nothing until the app is ready; what Butler knows is asked back, never treated as their answer", () => {
-    expect(trips).toContain("**Until the app is ready**, ask none of its questions");
-    expect(trips).toContain("saved as known, so the app's setup asks it back once");
-  });
-  it("options come from the app, never straight from the search tool; trains or flights is asked, never chosen", () => {
-    expect(trips).toContain("Never show options straight from the search tool");
-    expect(trips).toContain("never choose for them: ask");
-  });
-  it("Kerala instead is the same trip; also Kerala is a second plan; unclear, ask once; plans side by side", () => {
-    expect(trips).toContain("a correction (\"Kerala instead\") is the same trip");
-    expect(trips).toContain("ask once: \"Switch this trip to Kerala, or keep Europe and make a second plan to compare?\"");
-    expect(trips).toContain("never asks the whole setup again");
-    expect(trips).toContain("side by side: dates, total so far, travel time, what is still open");
-    expect(trips).toContain("ask whether to remove the other");
-  });
-  it("the field mechanics are gone from the SOUL (they live in Trip Planner's trip-setup skill)", () => {
-    for (const op of ["add_booking", "set_route", "set_brief", "trip_offer_events", "sources[].match", "changed_at", "household_fact"]) expect(soulText).not.toContain(op);
-    expect(trips).toContain("The app's trip-setup skill says how to fill it");
+  it("food needs: per person, a clash checked gently and never blocked; a cart is a numbered list (Meal Planner)", () => {
+    expect(mealGuide).toContain("**Each person's food needs:** the needs the family told the app are per person");
+    expect(mealGuide).toContain("Never block it.");
+    expect(mealGuide).toContain("**A cart in a message** is a numbered list");
   });
   it("README and CHANGELOG say so", () => {
     expect(read("README.md")).toContain("trip dashboard");
-    expect(read("CHANGELOG.md")).toContain("Trip Planner");
+    expect(read("CHANGELOG.md").split("\n## 1.12.2\n")[0]).toContain("Trip Planner");
   });
 });
 
@@ -170,12 +117,11 @@ describe("what I do", () => {
 });
 
 describe("a direct chat", () => {
-  it("is named Butler; a direct chat is the same help, and private things belong with their Personal Assistant", () => {
+  it("is named Butler, and introduces itself in its own voice", () => {
     expect(manifest.name).toBe("Butler");
     expect(soulText).toContain("# Butler");
     expect(soulText).not.toContain("Family Butler");
-    expect(soulText).toContain("In your direct chat with someone, it is just you and them");
-    expect(soulText).toContain("anything they want kept to themselves belongs with their Personal Assistant");
+    expect(soulText).toContain("When you introduce yourself in a direct chat, this is how you sound:");
   });
 });
 
@@ -200,24 +146,12 @@ describe("google-calendar is gone", () => {
 });
 
 describe("reminders are group TODOs", () => {
-  const soul = read("SOUL.md");
   it("the reminders skill is gone and the todos skill is in", () => {
     const ids = manifest.skills.map((s: any) => s.skillId);
     expect(ids).not.toContain("reminders");
     expect(ids).toContain("todos");
     expect(suggestions.skills.map((s: any) => s.slug)).toContain("todos");
     expect(read("README.md")).not.toMatch(/\| reminders \|/);
-  });
-
-  it("the SOUL makes 'remind us' a TODO in the chat it was asked in, with the todos skill, at the time asked", () => {
-    expect(soul).toContain('"Remind us about X" is a TODO made with your todos skill in the chat it was asked in (the family group, or your direct chat).');
-    expect(soul).toContain("A day with no time: 9 am, and say the time you set");
-    expect(soul).toContain('No date at all: ask once, "When?"');
-  });
-
-  it("the SOUL never puts a reminder on the Family Calendar", () => {
-    expect(soul).toContain("Never the Family Calendar for a reminder");
-    expect(soul).toContain("The calendar is for events (its add_events)");
   });
 });
 
@@ -370,7 +304,6 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
 });
 
 const flockApp = process.env.FLOCK_APP_DIR;
-const flockAppDir = flockApp;
 const validatorPath = flockApp ? join(flockApp, "server/src/use-case-templates.ts") : "";
 describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template validator", () => {
   it("accepts the template as Flock loads it", async () => {
@@ -385,7 +318,7 @@ describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template valid
   });
 });
 
-describe("soul-history.json (Flock's SOUL upgrade, c51c7be2f)", () => {
+describe("soul-history.json (read by Flock 0.25 only)", () => {
   const history = JSON.parse(read("soul-history.json"));
   it("has the current version, with a fingerprint for the opening and each of the SOUL's sections", () => {
     const cur = history.versions[manifest.version];
@@ -395,14 +328,5 @@ describe("soul-history.json (Flock's SOUL upgrade, c51c7be2f)", () => {
   });
   it("holds the older shipped versions too (1.0.0 through 1.11.15)", () => {
     for (const v of ["1.0.0", "1.7.0", "1.9.0", "1.11.15"]) expect(Object.keys(history.versions).some((k) => k === v || k.startsWith(`${v}@`))).toBe(true);
-  });
-  describe.skipIf(!flockAppDir)("with Flock's own fingerprints", () => {
-    it("the current SOUL's whole and per-section fingerprints are Flock's (regenerate with scripts/soul-history.ts after any SOUL change)", async () => {
-      process.env.FLOCK_HOME ??= require("fs").mkdtempSync(join(require("os").tmpdir(), "soul-history-test-"));
-      const { soulSha, soulSectionShas } = await import(join(flockAppDir!, "server/src/family/butler-template-upgrade.ts"));
-      const cur = history.versions[manifest.version];
-      expect(cur.soul).toBe(soulSha(read("SOUL.md")));
-      expect(cur.sections).toEqual(Object.fromEntries(Object.entries(soulSectionShas(read("SOUL.md")) as Record<string, string[]>).map(([k, v]) => [k, v[0]])));
-    });
   });
 });

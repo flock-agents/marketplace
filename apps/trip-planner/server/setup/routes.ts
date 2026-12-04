@@ -3,7 +3,7 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import type { Route } from "../search/ops";
-import { setupStatus } from "./status";
+import { setupStatus, shareStatus } from "./status";
 import { confirmKeys, recordAsks, skipKey, syncOwnStays, turnOf } from "./items";
 import { who } from "../route/routes";
 import { applySetup, type SetupModel } from "./apply";
@@ -54,10 +54,10 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // A status the agent is shown (Flock's setup-focus block, the status op, a save's setup_now) asks what it lists, from now: a
   // confirm or skip counts only from the person's reply after that. A peek (before a save, to see whether it closes) asks nothing.
   hono.post("/api/setup/status", async (c) => {
-    const body = (await readJson(c)) as { peek?: unknown; shown?: unknown };
+    const body = (await readJson(c)) as { peek?: unknown; shown?: unknown; person?: unknown };
     const { asked, ...st } = setupStatus(kit);
     if ((body.peek !== true || body.shown === true) && asked?.length) recordAsks(kit, asked);
-    return c.json(st);
+    return c.json({ ...st, ...shareStatus(kit, body.person) });
   });
   // The closing save's say and intro (agentOps adds them to the save that closed the setup).
   hono.get("/api/setup/closing", (c) => {

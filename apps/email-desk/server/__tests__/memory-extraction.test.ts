@@ -16,12 +16,12 @@ import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import {
   memoryExtraction, runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone, bookingLookbackKey,
   bookingLookbackOwed, bookingLookbackState, LOOKBACK_BACKOFF_MS, LOOKBACK_MAX_TRIES, LOOKBACK_WAIT_MS,
-  readHeldFamily, wakeLine, EXTRACT_SERVABLE_ITEMS, FAMILY_HELD_MAX_MS, _setLogForTesting, newMessagesOf,
+  wakeLine, EXTRACT_SERVABLE_ITEMS, _setLogForTesting, newMessagesOf,
 } from "../routines/memory-extraction";
 import { noteTickCadence, _resetTickCadenceForTesting } from "../routines/harvest-schedule";
 import { recordHarvestRun } from "../platform-ops";
 import { EARLIER_MESSAGE_MARK, type GatherResult, type KeptMail } from "../routines/gather";
-import type { FamilyBlockWire, ImportPayload, MemoryExtractAnswer } from "@flock/app-sdk";
+import type { ImportPayload, MemoryExtractAnswer } from "@flock/app-sdk";
 
 type ExtractAnswer = Partial<MemoryExtractAnswer>;
 
@@ -176,7 +176,7 @@ describe("memory-extraction: into memory", () => {
     const personal = fake({ kept: [kept(2, { mailboxKind: "personal" })], family: {} });
     await personal.run();
     expect(personal.extracts[0]!.items[0].context.mailboxKind).toBe("personal");
-    expect(personal.extracts[0]!.source.familyCandidates).toBe(true);
+    expect(personal.extracts[0]!.source.familyCandidates).toBeUndefined();
   });
 
   test("a thread only the person wrote carries selfAuthored; every item carries its sender kind", async () => {
@@ -391,88 +391,18 @@ describe("memory-extraction: the wake", () => {
   });
 });
 
-describe("memory-extraction: the family calendar", () => {
-  const today = new Date().toLocaleDateString("en-CA");
-  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const EVENT_DAY = inDays(18), DUE = inDays(11);
-  const annual = (threadKey: string): FamilyBlockWire => ({
-    blockId: threadKey,
-    facts: [{ content: `Agastya's Annual Day is on ${EVENT_DAY} at 10:00 at Greenwood High.`, kind: "event", salience: 0.8, dateRole: "occasion", audience: "family",
-      category: "event", domain: "family", relationships: [], scope: "wiki", validFrom: null, validUntil: null,
-      entities: [{ name: "Agastya", type: "person" }, { name: "Annual Day", type: "event" }], when: { date: EVENT_DAY, time: "10:00" } }],
-    factIds: [`${threadKey}-f0`], prevRef: null,
-    heldTasks: [{ title: "Buy Agastya's farmer costume", detail: null, due: DUE, audience: "family" }],
-    ctx: { threadKey, messageId: null, mailDate: new Date().toISOString(), sender: "info@greenwoodhigh.edu.in" },
-  });
-
-  test("family items imported once per ref", async () => {
-    const mails = [kept(1, { mailboxKind: "personal" }), kept(2, { mailboxKind: "personal" }), kept(3, { mailboxKind: "personal" })];
+describe("memory-extraction: Flock routes family items now", () => {
+  test("the extract call never asks for family candidates and nothing is pushed", async () => {
     const f = fake({
-      kept: mails,
-      family: {},
-      // Every call hands back the same mail's family items (a mail met more than once in one run).
-      extract: () => ({ ok: true, data: { family: { blocks: [annual("t-1")] } } }),
+      kept: [kept(1, { mailboxKind: "personal" })], family: {},
+      extract: () => ({ ok: true, data: { family: { blocks: [{ blockId: "t-1", facts: [], heldTasks: [] }] } } as any }),
     });
     await f.run();
-    expect(f.extracts).toHaveLength(3);
-    expect(f.imports).toHaveLength(1);
-    expect(f.imports[0]!.items).toHaveLength(1);
-    expect(f.imports[0]!.items[0]).toMatchObject({ ref: `gmail-thread:t-1#${EVENT_DAY}`, title: "Annual Day", who: "Agastya", start_time: "10:00",
-      todos: [{ title: "Buy Agastya's farmer costume", due: DUE }] });
-    expect(f.imports[0]).toMatchObject({ source: "email:email-desk-p1", label: "Shiva's email" });
-    // The facts it came from, so Flock marks them imported (R24).
-    expect(f.imports[0]!.items[0]!.factIds).toEqual(["t-1-f0"]);
-    // The run's one naming call, on the Fast tier.
-    expect(f.models).toHaveLength(1);
-    expect(f.models[0]).toMatchObject({ tier: "fast" });
-    // Pushed: nothing on Home.
-    expect(f.published).toEqual([]);
-    // Flock asked once per run where the family's items may go (R14).
-    expect(f.targetsCalls).toBe(1);
-  });
-
-  test("nowhere to push (R14): no family candidates asked for, nothing imported, no app TODOs", async () => {
-    const f = fake({ kept: [kept(1, { mailboxKind: "personal" })], family: { targets: [] } });
-    await f.run();
-    expect(f.targetsCalls).toBe(1);
-    expect(f.extracts[0]!.source.familyCandidates).toBeFalsy();
-    // Still read as a personal mailbox.
-    expect(f.extracts[0]!.items[0].context.mailboxKind).toBe("personal");
-    expect(f.imports).toEqual([]);
-    expect(f.published).toEqual([]);
-    expect(f.models).toEqual([]);
-  });
-
-  test("a Flock with no family import asks for no candidates", async () => {
-    const f = fake({ kept: [kept(1, { mailboxKind: "personal" })] });
-    await f.run();
-    expect(f.extracts[0]!.source.familyCandidates).toBeFalsy();
-  });
-
-  test("a refused item's held to-dos go on Home", async () => {
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: (p) => ({ results: p.items.map((i) => ({ ref: i.ref, id: "x", result: "refused", reason: "bad date" })) }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [annual("t-1")] } } }),
-    });
-    await f.run();
-    expect(f.published).toHaveLength(1);
-    expect(f.published[0]).toMatchObject({ title: "Buy Agastya's farmer costume", sourceRef: "todo:t-1#buy-agastyas-farmer-costume" });
-  });
-
-  test("a failed import puts the held to-dos on Home; the run still ends ok", async () => {
-    const f = fake({ kept: [kept(1, { mailboxKind: "personal" })], family: { importAnswer: () => ({ nope: true }) }, extract: () => ({ ok: true, data: { family: { blocks: [annual("t-1")] } } }) });
-    await f.run();
-    expect(f.imports).toHaveLength(1);
-    expect(f.published.map((t) => t.title)).toEqual(["Buy Agastya's farmer costume"]);
-    expect(f.handed.flat()).toEqual(["m-1"]);
-  });
-
-  test("a work mailbox never asks for family candidates nor imports", async () => {
-    const f = fake({ kept: [kept(1)], family: {} });
-    await f.run();
-    expect(f.extracts[0]!.source.familyCandidates).toBeFalsy();
-    expect(f.imports).toEqual([]);
+    expect(f.extracts).toHaveLength(1);
+    expect("familyCandidates" in f.extracts[0]!.source).toBe(false);
+    expect(f.imports).toHaveLength(0);
+    expect(f.targetsCalls).toBe(0);
+    expect(f.handed).toEqual([["m-1"]]);
   });
 });
 
@@ -642,139 +572,6 @@ describe("memory-extraction: the first read leaves the morning run owed (R27)", 
   });
 });
 
-// The missed IndiGo push (live 2026-11-29): an import that did not reach the calendar must not lose the mail's family items,
-// because the mail is handed over and never read again. Expectations from the brief: the facts are kept in app_meta, like
-// the draft offers, and sent again on the next run; their to-dos go on Home at once, as before, so nothing is minted twice.
-describe("memory-extraction: family facts a failed import kept", () => {
-  const today = new Date().toLocaleDateString("en-CA");
-  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const FLIGHT_DAY = inDays(5);
-  const flight = (threadKey: string, day = FLIGHT_DAY, withTask = true): FamilyBlockWire => ({
-    blockId: threadKey,
-    facts: [{ content: `IndiGo flight 6E 6404 Bengaluru to Hyderabad on ${day} at 13:35, PNR CY7L7M, for the family.`, kind: "event", salience: 0.9,
-      dateRole: "occasion", audience: "family", category: "event", domain: "family", relationships: [], scope: "wiki", validFrom: null, validUntil: null,
-      entities: [{ name: "Flight to Hyderabad", type: "event" }], when: { date: day, time: "13:35" } }],
-    factIds: [`${threadKey}-f0`], prevRef: null,
-    heldTasks: withTask ? [{ title: "Web check-in for the Hyderabad flight", detail: null, due: day, audience: "family" }] : [],
-    ctx: { threadKey, messageId: null, mailDate: new Date().toISOString(), sender: "noreply@goindigo.in" },
-  });
-  const heldRow = () => db.query("SELECT value FROM app_meta WHERE key = ?").get(`family-held:${ACCOUNT}`) as { value: string } | null;
-
-  test("a failed import keeps the facts; the next run sends them again, once, and clears them", async () => {
-    let down = true;
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
-    });
-    await f.run();
-    expect(f.imports).toHaveLength(1);
-    // The to-do went on Home as before; the mail was handed over.
-    expect(f.published.map((t) => t.title)).toEqual(["Web check-in for the Hyderabad flight"]);
-    expect(f.handed.flat()).toEqual(["m-1"]);
-    const held = readHeldFamily(ACCOUNT)!;
-    expect(held.blocks).toHaveLength(1);
-    expect(held.blocks[0]!.tasks).toEqual([]);
-    expect(held.blocks[0]!.facts[0]!.content).toContain("CY7L7M");
-
-    // The next run reads no new mail: the kept facts go alone.
-    down = false;
-    f.next.kept = [];
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-    expect(f.imports[1]!.items).toHaveLength(1);
-    expect(f.imports[1]!.items[0]).toMatchObject({ ref: `gmail-thread:t-1#${FLIGHT_DAY}`, date: FLIGHT_DAY, factIds: ["t-1-f0"] });
-    expect(f.imports[1]!.items[0]!.todos).toBeUndefined();
-    expect(f.published).toHaveLength(1);
-    expect(heldRow()).toBeNull();
-
-    // Nothing kept: the run after imports nothing.
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-  });
-
-  test("kept facts ride in the next run's own import, with that run's items", async () => {
-    let down = true;
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
-      extract: (items) => ({ ok: true, data: { family: { blocks: [flight(items[0].id, items[0].id === "t-1" ? FLIGHT_DAY : inDays(9), false)] } } }),
-    });
-    await f.run();
-    down = false;
-    f.next.kept = [kept(2, { mailboxKind: "personal" })];
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-    expect(f.imports[1]!.items.map((i) => i.ref).sort()).toEqual([`gmail-thread:t-1#${FLIGHT_DAY}`, `gmail-thread:t-2#${inDays(9)}`]);
-    expect(heldRow()).toBeNull();
-  });
-
-  test("with no Family Calendar yet the kept facts wait, then go once it is there", async () => {
-    let targets: string[] = ["family-calendar"];
-    let down = true;
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { targets: () => targets, importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
-    });
-    await f.run();
-    targets = [];
-    down = false;
-    f.next.kept = [];
-    await f.run();
-    expect(f.imports).toHaveLength(1);
-    expect(readHeldFamily(ACCOUNT)).not.toBeNull();
-    targets = ["family-calendar"];
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-    expect(readHeldFamily(ACCOUNT)).toBeNull();
-  });
-
-  test("a run with no read owed (the hour's run already done) still sends the kept facts", async () => {
-    let down = true;
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
-    });
-    await f.run();
-    recordHarvestRun(ACCOUNT, Date.now());
-    down = false;
-    f.ctx.trigger = "event";
-    await f.run();
-    // No mail read (gated), but the import went.
-    expect(f.extracts).toHaveLength(1);
-    expect(f.imports).toHaveLength(2);
-    expect(readHeldFamily(ACCOUNT)).toBeNull();
-  });
-
-  test("kept facts are dropped after FAMILY_HELD_MAX_MS", async () => {
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: () => ({ nope: true }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
-    });
-    await f.run();
-    const held = readHeldFamily(ACCOUNT)!;
-    db.run("UPDATE app_meta SET value = ? WHERE key = ?", [JSON.stringify({ ...held, since: Date.now() - FAMILY_HELD_MAX_MS }), `family-held:${ACCOUNT}`]);
-    f.next.kept = [];
-    await f.run();
-    expect(f.imports).toHaveLength(1);
-    expect(heldRow()).toBeNull();
-    expect(logs.some((l) => l.includes("family_push_held_dropped"))).toBe(true);
-  });
-
-  test("a refused item is the calendar's answer: nothing is kept", async () => {
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })],
-      family: { importAnswer: (p) => ({ results: p.items.map((i) => ({ ref: i.ref, id: "x", result: "refused", reason: "bad date" })) }) },
-      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
-    });
-    await f.run();
-    expect(heldRow()).toBeNull();
-  });
-});
-
 describe("memory-extraction: the booking lookback is marked done once it ran", () => {
   const read = (over: Partial<GatherResult>) => async () => ({ kept: [kept(1)], skipped: 0, cursor: "1", deferred: 0, ...over } as GatherResult);
 
@@ -857,83 +654,6 @@ describe("memory-extraction: the booking lookback is marked done once it ran", (
     expect(f.wakes).toEqual([]);
     expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`last_harvest:${ACCOUNT}`)).toBeNull();
     expect(bookingLookbackDone(ACCOUNT)).toBe(true);
-  });
-});
-
-// Owner, 2026-11-29: a booking pushed in one run is cancelled by a mail read in a later run (the ledger of pushed bookings).
-describe("memory-extraction: a later run's cancellation takes an earlier run's booking off", () => {
-  const today = new Date().toLocaleDateString("en-CA");
-  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const TRIP = inDays(26);
-  const base = { category: "event", domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], audience: "family" } as const;
-  const booking = (key: string): FamilyBlockWire => ({ blockId: key, facts: [{ ...base, content: `Asha has a confirmed train booking (PNR 1234567890, train 06555) from City A to City B on ${TRIP}, departing 22:00.`, kind: "event", salience: 0.95, dateRole: "travel", when: { date: TRIP, time: "22:00" } } as any],
-    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } });
-  const cancellation = (key: string): FamilyBlockWire => ({ blockId: key, facts: [{ ...base, content: "Asha's train ticket against PNR Number 1234567890 was cancelled on 2026-11-26.", kind: "event", salience: 0.6, dateRole: "milestone", when: { date: today } } as any],
-    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-26T10:00:00Z", sender: "rail@example.com" } });
-
-  test("a cancellation read before its booking is kept, and cancels the booking when a later run pushes it", async () => {
-    const f = fake({
-      kept: [kept(2, { mailboxKind: "personal" })], family: {},
-      extract: (items) => ({ ok: true, data: { family: { blocks: [items[0].id === "t-1" ? booking("t-1") : cancellation("t-2")] } } }),
-    });
-    await f.run();
-    expect(f.imports).toEqual([]);
-    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`family-cancels-pending:${ACCOUNT}`)).not.toBeNull();
-    f.next.kept = [kept(1, { mailboxKind: "personal" })];
-    await f.run();
-    expect(f.imports[0]!.items.map((i: any) => [i.ref, !!i.cancelled])).toEqual([[`gmail-thread:t-1#${TRIP}`, false], [`gmail-thread:t-1#${TRIP}`, true]]);
-    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`family-cancels-pending:${ACCOUNT}`)).toBeNull();
-  });
-
-  test("the booking is remembered when the calendar takes it; the cancellation, a run later, cancels it under its ref", async () => {
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })], family: {},
-      extract: (items) => ({ ok: true, data: { family: { blocks: [items[0].id === "t-1" ? booking("t-1") : cancellation("t-2")] } } }),
-    });
-    await f.run();
-    expect(f.imports[0]!.items.map((i: any) => [i.ref, !!i.cancelled])).toEqual([[`gmail-thread:t-1#${TRIP}`, false]]);
-    f.next.kept = [kept(2, { mailboxKind: "personal" })];
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-    expect(f.imports[1]!.items).toEqual([expect.objectContaining({ ref: `gmail-thread:t-1#${TRIP}`, date: TRIP, cancelled: true })]);
-  });
-});
-
-// Live 35871 round 4: the mail says the booking was cancelled; the model's fact did not. The mail's own words cancel it.
-describe("memory-extraction: a cancellation the mail states, read in code", () => {
-  const today = new Date().toLocaleDateString("en-CA");
-  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const TRIP = inDays(26);
-  test("a booking pushed again with fewer ids keeps the ids it was recorded with", async () => {
-    const block = (key: string, content: string): FamilyBlockWire => ({ blockId: key, facts: [{ content, kind: "event", salience: 0.95, dateRole: "travel", audience: "family", category: "event",
-      domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], when: { date: TRIP, time: "22:00" } } as any],
-      factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } });
-    let round = 0;
-    const f = fake({ kept: [kept(1, { mailboxKind: "personal" })], family: {},
-      extract: () => ({ ok: true, data: { family: { blocks: [block("t-1", round++ === 0
-        ? `Asha has a confirmed train booking (PNR 2222222222, train 06555) from City A to City B on ${TRIP}, departing 22:00.`
-        : `Asha's train from City A to City B on ${TRIP} departs at 22:00 from platform 4.`)] } } }) });
-    await f.run();
-    await f.run();
-    const rows = Object.values(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(`family-pushed:${ACCOUNT}`) as { value: string }).value)) as any[];
-    expect(rows.find((r) => r.ref === `gmail-thread:t-1#${TRIP}`).match).toContain("2222222222");
-  });
-
-  test("an IRCTC cancellation mail cancels the pushed booking even when extraction gave no family fact for it", async () => {
-    const bookingBlock: FamilyBlockWire = { blockId: "t-1", facts: [{ content: `Asha has a confirmed train booking (PNR 2222222222, train 06555) from City A to City B on ${TRIP}, departing 22:00.`,
-      kind: "event", salience: 0.95, dateRole: "travel", audience: "family", category: "event", domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], when: { date: TRIP, time: "22:00" } } as any],
-      factIds: ["t-1-f0"], prevRef: null, heldTasks: [], ctx: { threadKey: "t-1", messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } };
-    const cancelMail = kept(2, { mailboxKind: "personal", date: "2026-11-26T15:49:00.000Z",
-      body: "From: ticketadmin@irctc.co.in\nDear Customer,\nWe wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request. Please collect Rs. 3841.08 from agent" });
-    const f = fake({
-      kept: [kept(1, { mailboxKind: "personal" })], family: {},
-      extract: (items) => ({ ok: true, data: items[0].id === "t-1" ? { family: { blocks: [bookingBlock] } } : { family: { blocks: [] } } }),
-    });
-    await f.run();
-    f.next.kept = [cancelMail];
-    await f.run();
-    expect(f.imports).toHaveLength(2);
-    expect(f.imports[1]!.items).toEqual([expect.objectContaining({ ref: `gmail-thread:t-1#${TRIP}`, cancelled: true })]);
   });
 });
 
