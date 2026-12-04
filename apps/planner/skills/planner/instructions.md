@@ -110,6 +110,10 @@ Each shopping app has one open cart (`get_cart`), shown on the Shopping page.
 - **Add, change, take off:** `set_cart_line { item, qty }` (qty 0 takes it off); the app picks the shopping app. Put the
   same change on that app's own cart with its connector and `sync_cart` what it holds, in the same turn. With a product you
   picked, send its `image` link as the app gives it: the Pantry and Shopping pages show it (never in a message).
+- **Each person's food needs:** the needs the family told the app are per person (`GET /a/<this app>/api/family`). When
+  someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer: "Just
+  checking, you said no nuts for <name>. Still add the almonds?" Never block it.
+- **A cart in a message** is a numbered list, one line per item, so the family can say "take off 3".
 - **A cart being ordered:** only lower or remove one of its lines ("remove the ghee"); anything else goes to the open
   cart, which `set_cart_line` does for you. **The `sync-cart` ask** (edits on the Cart page): make the app's cart hold
   exactly its lines, then `sync_cart`.

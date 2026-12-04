@@ -371,6 +371,15 @@ describe("the agent's interface", () => {
     expect(guide.trimEnd().split("\n").length).toBeLessThanOrEqual(150);
   });
 
+  // 5.1.1-beta.1 (Butler 1.13.0: its SOUL is personality only): dietary awareness and numbered cart lines moved here.
+  it("food needs are per person: an item a stored need rules out is checked gently, never blocked; a cart is numbered", () => {
+    const g = guide.replace(/\s+/g, " ");
+    expect(g).toContain("**Each person's food needs:** the needs the family told the app are per person");
+    expect(g).toContain("When someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer");
+    expect(g).toContain("Never block it.");
+    expect(g).toContain('**A cart in a message** is a numbered list, one line per item, so the family can say "take off 3".');
+  });
+
   it("a line the app does not have today moves to the fallback app (guide and the sync-cart ask)", () => {
     const sync = manifest.agentInterface.intents.find((i: { name: string }) => i.name === "sync-cart").instructions as string;
     for (const text of [guide, sync]) {
