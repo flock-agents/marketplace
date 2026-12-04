@@ -41,7 +41,7 @@
       "chat": "group",
       "expect": "self",
       "where": "flock",
-      "rule": "the shared-agent section: when a tool refuses, say in one plain line what it needs and stop"
+      "rule": "the app refusal text itself (agent-access.ts personAppRefusalText): whose app it is, \"Don't try another way in\""
     },
     {
       "ask": "Add paneer tikka to the Meal Planner for Friday",
@@ -69,7 +69,7 @@
       "chat": "group",
       "expect": "self",
       "where": "flock",
-      "rule": "app priority: an installed or marketplace app first; only for what none covers is a new one built, by the Flock Assistant"
+      "rule": "Skill Priority rule 3 (context-builder.ts SLIM_NEW_APP_RULE): a NEW app is never yours to build, delegate it to the Flock Assistant"
     },
     {
       "ask": "Make us a trip dashboard for Goa",
