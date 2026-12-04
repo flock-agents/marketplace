@@ -9,7 +9,7 @@ const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const json = (f: string) => JSON.parse(read(f));
 const manifest = json("flock.app.json");
 const market = json("flock.marketplace.json");
-const SEMVER = /^\d+\.\d+\.\d+$/;
+const SEMVER = /^\d+\.\d+\.\d+(-beta\.\d+)?$/;
 
 describe("family-calendar package", () => {
   it("is a private fullstack kit app that assembles, with the platform fields the installer expects", () => {

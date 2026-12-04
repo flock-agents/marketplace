@@ -161,6 +161,17 @@ describe("the trip-setup skill", () => {
     const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
     expect(desc).toContain('{op: \"set_mode\", leg: \"out\" | \"back\" | row id, mode: \"fly\" | \"train\" | \"bus\" | \"drive\" | \"ferry\"}');
   });
+  // 0.10.11-beta.1 (Butler 1.13.0: its SOUL is personality only): the Trips lines the skill lacked move here from the SOUL.
+  it("another destination: unclear is asked once; a second plan asks only what is new; plans side by side; pick one, ask about the other", () => {
+    const s = skill.replace(/\s+/g, " ");
+    expect(s).toContain('When it is unclear which, ask once: "Switch this trip to Kerala, or keep Europe and make a second plan to compare?"');
+    expect(s).toContain("A second plan never asks the whole setup again: fill it from what you know, and ask only what is new for the new place.");
+    expect(s).toContain("put the plans side by side: dates, total so far, travel time, what is still open");
+    expect(s).toContain("When they pick one, ask whether to remove the other.");
+  });
+  it("a name already being made is refused: that trip's app is on its way, so no second one", () => {
+    expect(skill.replace(/\s+/g, " ")).toContain("A name already being made is refused: that trip's app is on its way, so make no second one.");
+  });
   it("(review I3) change_route declares set_stay", () => {
     const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
     expect(desc).toContain('{op: \"set_stay\", stop, stay: \"own\" | \"book\"}');

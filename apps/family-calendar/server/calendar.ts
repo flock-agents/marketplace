@@ -868,7 +868,7 @@ export const TRIP_OFFER_ANSWER_FIELDS = ["offer_id", "answer"];
 /** The family's answer to an offer, stored once: yes or no (Not now). A second answer is refused. */
 export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_id: string; state: TripOfferState; next?: string } | OpError {
   const o = offerOf(cal.kit.sqlite, p.offer_id);
-  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use an offer_id from trip_offers", 404);
   if (p.answer !== "yes" && p.answer !== "no") return refuse("answer must be \"yes\" or \"no\" (Not now, or anything that is not a yes, is no)");
   if (o.state === "yes" || o.state === "no") return refuse(`this offer was already answered ${o.state}: an answer is final`, 409);
   if (o.state === "void") return refuse("this offer was withdrawn before it was sent (its travel is now covered by a trip, or cancelled): nothing to answer", 409);
@@ -915,7 +915,7 @@ export const TRIP_OFFER_EVENTS_FIELDS = ["offer_id"];
 export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
   const { sqlite, db } = cal.kit;
   const o = offerOf(sqlite, p.offer_id);
-  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use an offer_id from trip_offers", 404);
   const types = typesOf(sqlite);
   let ids: string[] = [];
   try { ids = JSON.parse(o.event_ids); } catch { /* none */ }

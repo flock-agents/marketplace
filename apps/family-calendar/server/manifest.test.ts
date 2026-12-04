@@ -109,6 +109,27 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup).toMatchObject({ skill: "calendar-setup" });
   });
 
+  // 3.6.1-beta.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
+  // and trip rules its old SOUL held live here, and the guide says how the app's own offer lines are answered.
+  it("a 'remind us' is a todos TODO, never add_events; a trip asked in chat is a new Trip Planner at once", () => {
+    const g = guide.replace(/\s+/g, " ");
+    expect(instructions).toContain('A "remind us" is a todos TODO in the chat it was asked in, never add_events.');
+    expect(g).toContain("is a TODO made with your todos skill in the chat it was asked in, never an event: never `add_events` for it.");
+    expect(instructions).toContain('A trip asked for in chat is a new Trip Planner at once (member_choose_help { app: "trip-planner", new_copy: true, name }), never a plan, card or mini app in chat.');
+    expect(g).toContain('**A trip asked for in chat** is the same: a new Trip Planner at once, with `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.');
+  });
+
+  it("the app posts its trip offers itself: the guide never has the agent send one, and an answer is found with trip_offers", () => {
+    const g = guide.replace(/\s+/g, " ");
+    expect(g).toContain("The app posts the offer's `line` itself in the family group, in your name, plain text with no link");
+    expect(g).toContain("Never send an offer line yourself, and never ask twice about the same trip.");
+    expect(g).toContain("match the line they said yes to, and answer it with `trip_offer_answer`");
+    expect(g).toContain("Yes: make that trip's app at once, as its `next` says, one per offer, in that chat");
+    expect(g).toContain("Not now, or anything else: answer no and say nothing more.");
+    expect(g).not.toMatch(/wakes you with each offer|Send it to the family as plain text/);
+    for (const t of [guide, desc("trip_offer_answer"), desc("trip_offers"), FIELDS_SECTION]) expect(t).not.toContain("trip-offer wake");
+  });
+
   it("plan-prep never posts: its final reply is exactly NOTHING_NEW, never a bookkeeping line (owner 2026-11-29)", () => {
     expect(prompt).toContain("end your turn with exactly `NOTHING_NEW`");
     expect(prompt).not.toContain("Planned 3 events");
