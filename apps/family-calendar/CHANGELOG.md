@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.6.1-beta.1
+
+Butler's own notes now hold only its personality (Butler 1.13.0), so the calendar says these itself:
+
+- **A reminder is a to-do, not an event.** "Remind us" becomes a to-do in the chat it was asked in, never a calendar event.
+- **A trip asked for in chat** becomes a new Trip Planner at once, never a plan, a card or a mini app in the chat.
+- **The trip offer steps are up to date.** The guide said Butler sends each offer line itself after a wake. The calendar has posted its own offer lines since 3.3.0. Now the guide, `trip_offers` and `trip_offer_answer` say so: never send an offer line yourself, find the offer an answer is to with `trip_offers`, and answer it with `trip_offer_answer`.
+
 ## 3.6.0
 
 Release of 3.6.0-beta.1 (owner-tested 2026-12-03).
