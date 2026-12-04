@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.1.1-beta.1
+## 5.1.1
 
 - **Each person's food needs, checked gently.** When someone asks to add an item that a need they told the Meal Planner rules out (no nuts for one person, say), Butler checks once and does what they answer. It never refuses. This used to live in Butler's own notes (Butler 1.13.0).
 - **A cart in a message is a numbered list**, so anyone can say "take off 3".

@@ -4,6 +4,10 @@ A template is a pre-configured agent: identity, instructions, the connectors it 
 pairs, and any routines it creates. Installing one gives the user a working agent instead of a
 blank one.
 
+**A template only creates agents.** Flock reads it once, when an agent is made, and never updates an existing agent from a newer
+version, because the family customises its agents and an update would clash with their changes. So a new version reaches new
+agents only. Put rules in the skills and apps the agent uses, which do update; `SOUL.md` holds only its personality.
+
 Templates are **hand-authored**. There is no `packageTemplate` helper (unlike skills and apps) —
 you write the two files below, add a catalog entry, and tag.
 

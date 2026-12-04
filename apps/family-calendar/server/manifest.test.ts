@@ -109,7 +109,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup).toMatchObject({ skill: "calendar-setup" });
   });
 
-  // 3.6.1-beta.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
+  // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
   // and trip rules its old SOUL held live here, and the guide says how the app's own offer lines are answered.
   it("a 'remind us' is a todos TODO, never add_events; a trip asked in chat is a new Trip Planner at once", () => {
     const g = guide.replace(/\s+/g, " ");

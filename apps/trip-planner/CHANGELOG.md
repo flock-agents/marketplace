@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.10.11-beta.1
+## 0.10.11
 
 - **Another place for the trip, asked about once.** When it is not clear whether "Kerala" means switching this trip or comparing a second plan, Butler asks once. A second plan asks only what is new for that place, never the whole setup again. Asked which is better, Butler puts the plans side by side (dates, total so far, travel time, what is still open), and once the family picks one, asks whether to remove the other.
 - **One app per trip name.** A trip whose app is already being made is not made twice.
 - These used to live in Butler's own notes (Butler 1.13.0).
-- The versions line up again: the app, the marketplace file and the catalog all say 0.10.11-beta.1 (the app said 0.10.10, the others 0.10.8 and 0.10.7), and the catalog needs Flock 0.25.0-beta.10, as the app does.
+- The versions line up again: the app, the marketplace file and the catalog all say 0.10.11 (the app said 0.10.10, the others 0.10.8 and 0.10.7), and the catalog needs Flock 0.25.0-beta.10, as the app does.
 
 ## 0.10.10
 
