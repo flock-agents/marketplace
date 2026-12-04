@@ -11,6 +11,8 @@ apps/              App packages (one directory per app)
 templates/         Agent template packages (one directory per template)
 ```
 
+Two branches serve the catalog: `stage` (staging and test Flocks; betas while testing) and `v2` (every production Flock; plain release versions only). Changes reach `v2` only by promoting `stage`. See [docs/marketplace-guide/updates-and-versioning.md](docs/marketplace-guide/updates-and-versioning.md).
+
 Each package directory contains its manifest (`flock.skill.json`, `flock.app.json`, or `flock.template.json`) and source files. The Flock platform fetches `catalog.json` to discover available packages and downloads individual package tarballs on install.
 
 ## Kit apps
