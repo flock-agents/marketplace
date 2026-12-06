@@ -3,6 +3,7 @@ import { listInit, markInitStarted } from "./store";
 import { syncAccount, lastSyncAt, lastFault, faultKind } from "./sync";
 import { storeRoutineState, routineKey } from "./scheduler";
 import { runPlanning } from "./planner";
+import { withdrawFactEvents } from "./facts";
 import { completeFirstRead, retryUnfinishedInits, storeInitRoutines, planAfterFirstRead } from "./init-retry";
 
 const SCHEDULED_SCRAPE_HOURS = [6, 13];
@@ -13,7 +14,6 @@ export const calendarDeskHooks: AppLifecycleHooks = {
     for (const a of ctx.accountIds ?? []) { const rec = listInit().find((r) => r.accountId === a); if (!(rec?.finishedAt && rec.outcome === "done")) markInitStarted(a, "Reading your calendar"); }
     const todo = (ctx.accountIds?.length ? pending().filter((a) => ctx.accountIds!.includes(a)) : pending());
     const clock = () => ((ctx as any).now as (() => Date) | undefined)?.() ?? new Date();
-    const now = clock();
     // The platform's list of enabled routines (an older platform sends none): kept so a retried first read knows too.
     const ids = (ctx as any).enabledRoutines as string[] | undefined;
     storeInitRoutines(ids);
@@ -44,6 +44,8 @@ export const calendarDeskHooks: AppLifecycleHooks = {
       // the daily cap is not spent, so most ticks do nothing. This is how an event made after 13:00 is seen.
       if (now.getHours() >= 7 && now.getHours() < 21) await syncAccount(rec.accountId, { platform: ctx.platform, now: () => now }, "light");
     }
+    // Fact rows an older build made leave once their fact leaves the snapshot (a group took the event); none is made.
+    try { await withdrawFactEvents(ctx.platform); } catch (err: any) { console.warn(`[calendar-desk] fact events: ${err?.message ?? err}`); }
     // Planning runs after this tick's read (initialize also plans once, right after a first read), when the tick names the routine (it names only due, enabled routines; Run now is a tick too).
     if (ctx.readRoutines.some((r) => routineKey(r) === "event-planning")) {
       try { await runPlanning(ctx.platform, clock()); } catch (err: any) { console.warn(`[calendar-desk] planning: ${err?.message ?? err}`); }
