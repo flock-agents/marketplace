@@ -234,7 +234,7 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       if (res.ok) samples_cleared = Number(((await res.json().catch(() => null)) as any)?.cleared ?? 0);
     }
 
-    const changes: [string, string, "insert" | "update"][] = [];
+    const changes: [string, string, "insert" | "update" | "delete"][] = [];
     const out = db.transaction((tx) => {
       const family = tx.select().from(members).all();
       const added: string[] = [];
