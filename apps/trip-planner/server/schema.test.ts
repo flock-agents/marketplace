@@ -92,7 +92,7 @@ describe("the manifest", () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.10\.11\n/); continue; }
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.11\.0\n/); continue; }
       expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.11.0", MIN_FLOCK]);
     }
   });
