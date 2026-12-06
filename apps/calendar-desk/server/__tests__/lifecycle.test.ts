@@ -146,6 +146,13 @@ describe("tick — fact events", () => {
     await calendarDeskHooks.tick!({ readRoutines: [], platform: p.ctx, now: () => new Date(2026, 9, 5, 10, 0) } as any);
     expect(S.listFactEvents()).toHaveLength(0);
   });
+  test("the tick withdraws an older build's fact row once its fact leaves the snapshot, and keeps one still in it", async () => {
+    S.upsertFactEvent({ accountId: "", factId: 7, title: "Passport renewal appointment", localDate: "2026-10-20", startAt: null, sourceLink: null }, 1);
+    S.upsertFactEvent({ accountId: "", factId: 26, title: "Hotel booking at PADDLE CULT Varkala", localDate: "2026-10-26", startAt: null, sourceLink: null }, 1);
+    const p = platform(() => ok({ ok: true, events: [] }));
+    await calendarDeskHooks.tick!({ readRoutines: [], platform: p.ctx, now: () => new Date(2026, 9, 5, 10, 0) } as any);
+    expect(S.listFactEvents().map((e) => e.eventKey)).toEqual(["fact:7"]);
+  });
 });
 
 describe("progress", () => {

@@ -184,10 +184,12 @@ describe("fact events are no longer synced", () => {
     expect(r.facts).toBeUndefined();
     expect(S.listFactEvents()).toHaveLength(0);
   });
-  test("existing fact rows still list until their date passes, and are never withdrawn", async () => {
+  test("existing fact rows still list until their date passes, and stay while their fact is in the snapshot", async () => {
     S.upsertFactEvent({ accountId: "a", factId: 5, title: "Passport", localDate: "2099-10-10", startAt: null, sourceLink: null }, 1);
     S.upsertFactEvent({ accountId: "a", factId: 6, title: "Old", localDate: "2000-01-01", startAt: null, sourceLink: null }, 1);
-    await calendarDeskHooks.tick!({ readRoutines: [], platform: platform(), now: () => new Date(2026, 9, 5, 10, 0) } as any);
+    const p = platform();
+    (p.memory as any).eventFacts = async () => ok({ facts: [{ ...fact, id: 5 }, { ...fact, id: 6 }], snapshot: true });
+    await calendarDeskHooks.tick!({ readRoutines: [], platform: p, now: () => new Date(2026, 9, 5, 10, 0) } as any);
     expect((await call("list_upcoming", { days: 36500 })).items.map((i: any) => [i.eventKey, i.source])).toEqual([["fact:5", "fact"]]);
     expect(S.listFactEvents()).toHaveLength(2);
   });
