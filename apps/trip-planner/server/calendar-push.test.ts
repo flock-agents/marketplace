@@ -381,6 +381,11 @@ describe("0.11.0: the plan's approved places, travellers and photos go to the ca
     expect(last.map((i: any) => [i.ref, i.cancelled]).sort()).toEqual([[activityRef(APP, castle.id), true], [activityRef(APP, zoo.id), true]].sort());
     // Cancelled once: not again.
     expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+    // Approved again: sent once with cancelled: false, so the calendar brings it back; then nothing more.
+    t.kit.db.update(activities).set({ status: "approved" }).where(eq(activities.id, castle.id)).run();
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 1, waiting: 0 });
+    expect(t.fam.calls.at(-1)!.items).toEqual([expect.objectContaining({ ref: activityRef(APP, castle.id), cancelled: false, title: "Prague Castle" })]);
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
   });
 });
 
@@ -443,6 +448,11 @@ describe.skipIf(!fcSource)("through Family Calendar's real merge", () => {
     t.kit.db.update(activities).set({ status: "suggested" }).where(eq(activities.id, a.id)).run();
     await pushTrip(t.kit, t.push.family, APP);
     expect(castle().status).toBe("cancelled");
+    // Approved again: back on the calendar, the same event.
+    t.kit.db.update(activities).set({ status: "approved" }).where(eq(activities.id, a.id)).run();
+    await pushTrip(t.kit, t.push.family, APP);
+    expect(castle().status).toBe("active");
+    expect((fc.k.rows("events") as any[]).filter((e) => e.title === "Prague Castle").length).toBe(1);
   });
 
   it("a route edit keeps the booked events as they are", async () => {

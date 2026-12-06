@@ -16,7 +16,7 @@ import { tripTitleOf } from "./trip-name";
 /** One Family Calendar import_events item, as the trip app sends it (kind is always "event": plan-prep types it). */
 export type ImportItem = {
   ref: string; match: string[]; kind: "event"; title: string; date: string;
-  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; cancelled?: true; changed_at?: string;
+  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; /** true: taken off; false: back after this app took it off (Family Calendar 3.7.0 reopens it) */ cancelled?: boolean; changed_at?: string;
   /** Who is going: the booking's passengers, or for a thing not booked the trip's (its tickets' names). Family Calendar 3.5+. */
   travellers?: string[];
   /** An https link to a picture of its place; Family Calendar keeps its own copy (3.7.0). Declared here, not taken from the SDK. */
@@ -201,8 +201,13 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
     const known = new Map((kit.db.select().from(calendar_pushes).all() as (typeof calendar_pushes.$inferSelect)[]).map((o) => [o.ref, o]));
     const now = new Date().toISOString();
     const stamp = { updated_at: now, updated_by: "app" };
-    const keep = (it: ImportItem) => {
-      const o = known.get(it.ref), json = JSON.stringify(it);
+    const keep = (given: ImportItem) => {
+      const o = known.get(given.ref);
+      // Back in the plan after it was sent cancelled (approved again, re-added to the route): it says so, so the calendar
+      // brings its event back.
+      const wasOff = o ? typeof parse(o.item)?.cancelled === "boolean" : false;   // false stays, so the item's hash is steady
+      const it = !given.cancelled && wasOff ? { ...given, cancelled: false } : given;
+      const json = JSON.stringify(it);
       if (!o) kit.db.insert(calendar_pushes).values({ ref: it.ref, item: json, changed_at: it.changed_at ?? now, ...stamp } as any).run();
       else if (o.item !== json) kit.db.update(calendar_pushes).set({ item: json, changed_at: it.changed_at ?? now, ...stamp }).where(eq(calendar_pushes.ref, it.ref)).run();
     };

@@ -6,6 +6,7 @@
 - **Every item says who is going.** Each item carries its travellers: a booking's passengers from its ticket, and for a thing not booked, the trip's (the names on its tickets).
 - **Every item can carry a photo**, which Family Calendar 3.7.0 keeps its own copy of (the trip app stays private): a stay sends its chosen option's photo (else its stop's), a place or thing to do its own, a journey its destination's.
 - **What the plan lets go of comes off the calendar.** An item sent before that the plan no longer has (a route or day edit dropped it, an idea is no longer approved, a booking went) is sent once as cancelled. Before, a route edit left it on the calendar. Items that did not change are still not sent again.
+- **What comes back goes back.** An item taken off and then back in the plan (approved again, re-added to the route) is sent once with `cancelled: false`, and Family Calendar 3.7.0 brings its event back.
 - The app keeps all its pages, Bookings included, and stays private.
 
 ## 0.10.11

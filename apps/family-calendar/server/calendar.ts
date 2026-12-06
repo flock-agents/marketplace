@@ -419,6 +419,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   if (it.cancelled) {
     if (hit.status === "cancelled") return { ref: it.ref, id: hit.id, result: "unchanged" };
     db.update(events).set({ status: "cancelled", updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).run();
+    setMeta(sqlite, `cancelled_by:${hit.id}`, { source, ref: it.ref });   // only this source's own ref may reopen it
     withdrawTodos(db, hit.id, nowMs, by);
     logChange(sqlite, hit.id, nowMs, "cancelled");
     changes.push(["events", hit.id, "update"]);
@@ -452,7 +453,12 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   // A source's photo wins over one the calendar found (or none); over another source's only when this source may change the
   // event's fields. A trip's push may give an email's event its photo: the photo is not one of the details kept from the email.
   if (it.photo && it.photo !== hit.photo_url && (hit.photo_by !== "source" || changes_fields)) Object.assign(set, { photo_url: it.photo, photo_by: "source", photo: null, photo_for: null });
-  if (hit.status === "cancelled") for (const k of Object.keys(set)) delete (set as any)[k];
+  // A cancelled event comes back only when the source that cancelled it sends the same ref again with cancelled: false (a
+  // trip's place approved again); a cancellation by another source (the mail that cancelled the booking) still wins.
+  const was = hit.status === "cancelled" ? getMeta<{ source: string; ref: string }>(sqlite, `cancelled_by:${hit.id}`) : null;
+  const reopen = hit.status === "cancelled" && found!.by === "ref" && it.given.has("cancelled") && !it.cancelled && was?.source === source && was.ref === it.ref;
+  if (hit.status === "cancelled" && !reopen) for (const k of Object.keys(set)) delete (set as any)[k];
+  if (reopen) { set.status = "active"; sqlite.run("DELETE FROM fc_meta WHERE key = ?", [`cancelled_by:${hit.id}`]); logChange(sqlite, hit.id, nowMs, "added"); }
   // A trip moved by its own source without its last day keeps its length; a last day left on or before the new date is dropped.
   if (set.date !== undefined && set.end_date === undefined && hit.end_date) {
     const shifted = addDays(hit.end_date, Math.round((parseDate(set.date).getTime() - parseDate(hit.date).getTime()) / 86_400_000));
@@ -461,7 +467,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   if ((set.end_date ?? hit.end_date) && (set.end_date ?? hit.end_date)! <= (set.date ?? hit.date)) set.end_date = null;
   const moved = set.date !== undefined || set.start_time !== undefined;
   // The event keeps the time of the latest change it took (its own source's, or a booking's newer one).
-  const stampChange = hit.status !== "cancelled" && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
+  const stampChange = (hit.status !== "cancelled" || reopen) && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
   let row = hit;
   if (stampChange && !Object.keys(set).length) row = db.update(events).set({ changed_at: it.changed_at, updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
   if (Object.keys(set).length) {
