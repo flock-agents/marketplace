@@ -14,7 +14,7 @@ export type Selected = { table: string; id: string; label: string } | null;
 import { useCallback, useEffect, useState } from "react";
 import { REPEATS as REPEAT_LIST, MONTHLY_BY as MONTHLY_BY_LIST, COLOURS as COLOUR_LIST } from "../../server/db/constants";
 import { clockLabel, kitFetch, type ToneT } from "../flock/ui";
-import { lastDay, shortDate, spanLabel, weekday } from "./dates";
+import { lastDay, shortDate, spanLabel, spanPart, weekday } from "./dates";
 
 export const REPEATS: string[] = [...REPEAT_LIST];
 export const COLOURS: string[] = [...COLOUR_LIST];
@@ -24,16 +24,29 @@ export const MONTHLY_BY_LABELS: Record<string, string> = { date: "On the same da
 export const COLOUR_LABELS: Record<string, string> = { accent: "App colour", info: "Blue", success: "Green", warning: "Amber", danger: "Red" };
 
 /** The member's tone, for the dot beside their events; neutral for everyone or a name not in the family. */
-export const toneOf = (who: string | null, family: Member[]): ToneT => (family.find((m) => m.name === who)?.colour as ToneT | undefined) ?? "neutral";
-/** "⚽ Aarav" when the member has an emoji. */
-export const memberLabel = (who: string | null, family: Member[]): string => {
-  const m = family.find((x) => x.name === who);
-  return m?.emoji ? `${m.emoji} ${m.name}` : who ?? "";
+export const toneOf = (who: string | null, family: Member[]): ToneT => {
+  const names = namesOf(who);
+  // An event several people share takes the first one's colour.
+  return (family.find((m) => m.name === (names[0] ?? who))?.colour as ToneT | undefined) ?? "neutral";
 };
+/** The names in `who`: one, or several for an event they share ("Agastya, Amudha"). */
+const namesOf = (who: string | null): string[] => (who ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+/** "⚽ Aarav" when the member has an emoji; "⚽ Aarav, Amudha" for an event they share. */
+export const memberLabel = (who: string | null, family: Member[]): string =>
+  namesOf(who).map((n) => { const m = family.find((x) => x.name === n); return m?.emoji ? `${m.emoji} ${m.name}` : n; }).join(", ");
 
 /** "4:30 pm to 5:00 pm", "4:30 pm", or "All day". */
 export const timeLabel = (e: Pick<Event, "start_time" | "end_time">): string =>
   e.start_time ? `${clockLabel(e.start_time)}${e.end_time ? ` to ${clockLabel(e.end_time)}` : ""}` : "All day";
+/** An event over several days, on one of its days: the first day from its start ("From 1:00 pm"), a day between "All day",
+ *  the last day until its end ("Until 11:00 am"). `kept` is the event as it is kept (its first day in `date`); a one-day event
+ *  keeps timeLabel. */
+export const dayTimeLabel = (kept: Pick<Event, "date" | "repeat" | "end_date" | "start_time" | "end_time">, day: string): string => {
+  const part = spanPart(kept, day);
+  if (part === "first" && kept.start_time) return `From ${clockLabel(kept.start_time)}`;
+  if (part === "last" && kept.end_time) return `Until ${clockLabel(kept.end_time)}`;
+  return part ? "All day" : timeLabel(kept);
+};
 /** "Dec 20 to Dec 23" for an event over several days; empty for one day. */
 export const spanOf = (e: Pick<Event, "date" | "repeat" | "end_date">): string => { const last = lastDay(e); return last ? spanLabel(e.date, last) : ""; };
 /** "Thu Oct 16" */

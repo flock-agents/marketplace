@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.3
+
+- **A class both kids go to is one event.** Told a class was for "both" kids, the setup put it on once per kid, so every such class showed twice and was reminded twice. `add_events` now takes `who` as a list of names (or "Agastya and Amudha"), and an event shared by several people is one row naming them all ("Agastya, Amudha"). The same class sent once per kid in one call is kept once; one sent again for both folds the rows an earlier run made per kid into one, and one kid sent again doubles nothing. Different times or places stay separate events.
+- The setup, the agent guide and the reminder wake say so; the Week and Events pages show both names, in the first one's colour.
+- **A trip or stay over several days reads right on each day.** The Week page showed every day with the event's own times ("1:00 pm to 11:00 am" on each day of a stay). Now its first day says "From 1:00 pm", the days between "All day", and its last day "Until 11:00 am"; an overnight train reads "From 3:49 pm", then "Until 8:30 am" the next morning. Later days sit at the top of their day.
+
 ## 3.6.2
 
 - **Email is offered first.** The setup now opens with: "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Shall I connect it?" A yes connects it privately through their Personal Assistant, as before. A no or later is kept, with one line that they can say "connect my email" any time. Already connected: one line, and on to the next question.

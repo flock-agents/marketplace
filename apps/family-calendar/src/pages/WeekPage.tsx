@@ -3,8 +3,8 @@ import { Button, Empty, ErrorCard, Page, Schedule, Skeleton, scheduleAddKey, use
 import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
 import { FamilyList } from "./FamilyList";
-import { addDays, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
-import { dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, toneOf, undo, useExtras, type Event, type Member, type Selected } from "./shared";
+import { addDays, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
+import { dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, type Event, type Member, type Selected } from "./shared";
 
 /** What the editor is for, and `at`: where it opens in the week (under the event, or under the "+ Add" of a day). */
 type Target = { kind: "add"; date: string; at: string } | { kind: "edit"; event: Event; at: string };
@@ -29,7 +29,8 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
   // Each event once (a repeating one is in two reads), then on each of its days of these seven.
   const byId = new Map<string, Event>();
   for (const e of [...events.rows.filter((e) => !repeats(e)), ...repeating.rows, ...spanning.rows.filter((e) => !repeats(e))]) byId.set(e.id, e);
-  const rows = [...byId.values()].flatMap((e) => occurrences(e, from, end).map((date) => ({ ...e, date }))).sort(eventOrder);
+  // A later day of an event over several days sorts first on its day (it is on since midnight).
+  const rows = [...byId.values()].flatMap((e) => occurrences(e, from, end).map((date) => ({ ...e, date, start_time: date === e.date ? e.start_time : null }))).sort(eventOrder);
   // Where each event came from and its to-dos: read again when the events change.
   const { extras, reload } = useExtras(rows.map((e) => `${e.id}:${e.updated_at}`).join(","));
   /** The event as it is kept: a repeating one, or one over several days, is shown on its days of this week, and edited as the one
@@ -65,7 +66,7 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
         : rows.length === 0 && !target ? <Empty title="Nothing on these days" hint="Add the first event, or ask the assistant to." object="calendar" action={<Button onClick={() => add(from)}>Add an event</Button>} />
         : <Schedule
           key={from} rows={rows} rowKey={keyOf} from={from} days={7} today={now} showEarlier={end < now}
-          date={(e) => e.date} time={timeLabel} start={(e) => e.start_time ?? "00:00"}
+          date={(e) => e.date} time={(e) => dayTimeLabel(kept(e), e.date)} start={(e) => dayStart(kept(e), e.date)}
           // A cancelled event stays on its day, struck through.
           title={(e) => (e.status === "cancelled" ? <><s>{e.title}</s><span style={SR}> (cancelled)</span></> : e.title)}
           secondary={(e) => [spanOf(kept(e)), memberLabel(e.who, family.rows), e.location, sourceLine(e, extras), todoCount(e.id, extras)].filter(Boolean).join(" · ")}

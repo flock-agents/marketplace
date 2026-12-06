@@ -42,7 +42,9 @@ add_events { events: [
   members: [{ name: "Agastya", emoji: "🧒" }, { name: "Gowri Shankar", emoji: "👴" }], added_by: "Shiva" }
 ```
 
-- `title` is needed. `who` is the one family member the event is for, by name; leave it out for everyone. A name not in the
+- `title` is needed. `who` is the family member the event is for, by name; leave it out for everyone. An event several of them share
+  (a class both kids go to, at the same time and place) is one event with `who` a list of their names, `["Agastya", "Amudha"]`:
+  never one event each, which would show the class and send its reminder twice. A name not in the
   family yet is added as a member, so no separate step is needed. Who drops, picks up or comes along goes in `notes`.
 - **When:** `date` for an event on one day, or `weekdays` for one that happens every week (it starts on the first such day
   from today, or from `date` when you give one). From a date on: `date` with `repeat: "daily"`, `"weekly"`, `"monthly"` or

@@ -4,7 +4,7 @@
 import type { Context, Hono } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
-import { events, members, todos } from "./db/schema";
+import { event_sources, events, members, todos } from "./db/schema";
 import { COLOURS, KINDS, MONTHLY_BY, REPEATS } from "./db/constants";
 import { addDays, isoDate, monthlyByProblem, parseClock, parseDate, toMin, weekOfMonth } from "../src/pages/dates";
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
@@ -28,6 +28,17 @@ const realDate = (v: unknown): string | null => (typeof v === "string" && /^\d{4
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const same = (a: string | null, b: string | null): boolean => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+/** The names an event is for: `who` as a list, or as text ("Agastya, Amudha", "Agastya and Amudha", "Agastya & Amudha").
+ *  Empty for everyone. Each name once, whatever its capitals. */
+export const whoNames = (who: unknown): string[] => {
+  const parts = Array.isArray(who) ? who.flatMap((w) => whoNames(w)) : typeof who === "string" ? who.split(/\s*(?:,|&|\+|\band\b)\s*/i) : [];
+  const out: string[] = [];
+  for (const p of parts.map((x) => x.trim()).filter(Boolean)) if (!out.some((o) => same(o, p))) out.push(p);
+  return out;
+};
+/** An event shared by several people is one row, its `who` their names joined: "Agastya, Amudha" (owner 2026-12-06: a class
+ *  both kids go to is one class and one reminder, never one row each). */
+export const WHO_JOIN = ", ";
 
 /** One event's fields, exactly as add_events reads them: the guide and the manifest name the same. */
 export const EVENT_FIELDS = ["title", "who", "date", "end_date", "weekdays", "repeat", "monthly_by", "start_time", "end_time", "location", "notes", "reminder", "kind", "added_by"];
@@ -39,7 +50,7 @@ export const nudgedByDefault = (repeat: string | null | undefined): boolean => r
 export const MEMBER_FIELDS = ["name", "emoji", "colour"];
 
 /** An event as sent, checked: the rows it becomes (one per weekday for a weekly one). */
-type Checked = { title: string; who: string | null; dates: string[]; repeat: (typeof REPEATS)[number]; dated: boolean;
+type Checked = { title: string; /** the names it is for; empty for everyone */ who: string[]; dates: string[]; repeat: (typeof REPEATS)[number]; dated: boolean;
   /** a monthly event's reading: "weekday" or "last_weekday"; null by date; absent when the call left it out */ monthly_by?: "weekday" | "last_weekday" | null;
   /** the last day of an event over several days; null for one day; absent when the call left it out */ end_date?: string | null; start_time: string | null; end_time: string | null;
   location?: string | null; notes?: string | null; reminder_minutes?: number | null; kind?: (typeof KINDS)[number]; added_by?: string | null };
@@ -51,7 +62,8 @@ function checkEvent(v: unknown, today: string, near: (given: string, names: stri
   for (const k of Object.keys(v)) if (!EVENT_FIELDS.includes(k)) { const n = near(k, EVENT_FIELDS); errors.push(`${k} is not a field of an event${n ? ` (did you mean ${n}?)` : ""}; the fields: ${EVENT_FIELDS.join(", ")}`); }
   const title = text(v.title);
   if (!title) errors.push("title is required");
-  if (v.who != null && typeof v.who !== "string") errors.push("who must be one family member's name, or left out for everyone");
+  if (v.who != null && typeof v.who !== "string" && !(Array.isArray(v.who) && v.who.every((w) => typeof w === "string")))
+    errors.push("who must be a family member's name, or a list of names for an event several of them share (one event for them all), or left out for everyone");
 
   // When: one date, or every week on weekdays (from `date`, or from today), or from a date on as `repeat` says.
   const repeat = v.repeat == null ? null : (REPEATS as readonly unknown[]).includes(v.repeat) ? (v.repeat as (typeof REPEATS)[number]) : null;
@@ -117,7 +129,7 @@ function checkEvent(v: unknown, today: string, near: (given: string, names: stri
   if (errors.length) return { errors };
   const from = date ?? today;
   const uniqueDays = [...new Set(days)].sort((a, b) => a - b);
-  return { ok: { title: title!, who: text(v.who), repeat: uniqueDays.length ? "weekly" : repeat ?? "none", dated: date != null, ...(monthly_by !== undefined ? { monthly_by } : {}), ...(end_date !== undefined ? { end_date } : {}),
+  return { ok: { title: title!, who: whoNames(v.who), repeat: uniqueDays.length ? "weekly" : repeat ?? "none", dated: date != null, ...(monthly_by !== undefined ? { monthly_by } : {}), ...(end_date !== undefined ? { end_date } : {}),
     dates: uniqueDays.length ? uniqueDays.map((d) => firstOn(from, d)) : [from], ...times,
     ...(v.location !== undefined ? { location: text(v.location) } : {}), ...(v.notes !== undefined ? { notes: text(v.notes) } : {}),
     ...(reminder_minutes !== undefined ? { reminder_minutes } : {}), ...(kind ? { kind } : {}), ...(v.added_by !== undefined ? { added_by: text(v.added_by) } : {}) } };
@@ -134,6 +146,20 @@ function checkMember(v: unknown, near: (given: string, names: string[]) => strin
   if (v.colour != null && !(COLOURS as readonly unknown[]).includes(v.colour)) errors.push(`colour must be one of: ${COLOURS.join(", ")}`);
   if (errors.length) return { errors };
   return { ok: { name: name!, ...(v.emoji !== undefined ? { emoji: text(v.emoji) } : {}), ...(v.colour != null ? { colour: v.colour as string } : {}) } };
+}
+
+/** Events in one call that differ only by who (the same class sent once per kid) become one event naming them all. Rows
+ *  whose times, place or anything else differ stay apart: two kids at skating at different times are two events. */
+function sharedOnce(checked: Checked[]): Checked[] {
+  const out: Checked[] = [], keys: string[] = [];
+  for (const e of checked) {
+    const { who, added_by, ...rest } = e;
+    const key = JSON.stringify({ ...rest, title: rest.title.toLowerCase() }, Object.keys({ ...rest }).sort());
+    const i = who.length ? keys.indexOf(key) : -1;
+    if (i >= 0 && out[i].who.length) { for (const n of who) if (!out[i].who.some((m) => same(m, n))) out[i].who.push(n); continue; }
+    out.push({ ...e, who: [...who] }); keys.push(who.length ? key : "");
+  }
+  return out;
 }
 
 /** Who is writing: the agent Flock relayed, the person on the page, or the app itself. */
@@ -195,6 +221,7 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       if ("errors" in r) problems.push(...r.errors.map((x) => `members[${i}]: ${x}`)); else people.push(r.ok);
     });
     if (problems.length) return refuse(`Nothing was added. ${problems.join(". ")}. Fix these and send the whole call again.`);
+    const shared = sharedOnce(checked);
 
     const by = writer(c);
     // The sample family and its week give way to the real one: cleared through the kit's own route (one change the owner can
@@ -207,7 +234,7 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       if (res.ok) samples_cleared = Number(((await res.json().catch(() => null)) as any)?.cleared ?? 0);
     }
 
-    const changes: [string, string, "insert" | "update"][] = [];
+    const changes: [string, string, "insert" | "update" | "delete"][] = [];
     const out = db.transaction((tx) => {
       const family = tx.select().from(members).all();
       const added: string[] = [];
@@ -230,9 +257,11 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       const existing = tx.select().from(events).all();
       const rows: EventRow[] = [];
       let made = 0, updated = 0;
-      for (const e of checked) {
-        // `who` is written exactly as the member's name: the week view matches on it.
-        const who = e.who ? member({ name: e.who }).name : null;
+      /** Rows with to-dos or sources stay their own: folding them would cut those links. */
+      const linked = (id: string) => !!tx.select().from(todos).where(eq(todos.event_id, id)).get() || !!tx.select().from(event_sources).where(eq(event_sources.event_id, id)).get();
+      for (const e of shared) {
+        // Each name is written exactly as the member is named: the week view matches on it.
+        const names = e.who.map((n) => member({ name: n }).name);
         for (const date of e.dates) {
           // The same event: on the same day for a one-off, the same weekday for a weekly one, the same day of the month for a
           // monthly one (or the same weekday of the month, read as this call says: so a meeting first kept by date and sent again
@@ -242,14 +271,25 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
             return e.repeat === "weekly" ? parseDate(d).getDay() : e.repeat === "monthly" ? (reading === "weekday" ? `${weekOfMonth(d)}:${parseDate(d).getDay()}` : reading === "last_weekday" ? `last:${parseDate(d).getDay()}` : parseDate(d).getDate())
               : e.repeat === "yearly" ? d.slice(5) : e.repeat === "daily" ? 0 : d;
           };
-          const had = existing.find((x) => same(x.title, e.title) && same(x.who, who) && x.repeat === e.repeat && (x.start_time ?? null) === e.start_time && day(x.date, x) === day(date, x));
+          // The same event for anyone it names: a row for one kid, sent again for both kids, is that row, now for both; the
+          // rows a re-run finds one per kid (identical but for who) fold into one, so the class is on the calendar once.
+          const sameSlot = (x: EventRow) => same(x.title, e.title) && x.repeat === e.repeat && (x.start_time ?? null) === e.start_time && day(x.date, x) === day(date, x);
+          const forThem = (x: EventRow) => { const xs = whoNames(x.who); return names.length ? xs.some((n) => names.some((m) => same(n, m))) : !xs.length; };
+          const hits = existing.filter((x) => x.status !== "cancelled" && sameSlot(x) && forThem(x));
+          const had = hits[0] ?? existing.find((x) => sameSlot(x) && forThem(x));
+          const folded = hits.slice(1).filter((x) => !linked(x.id));
+          // The names the row had first, then the call's, then the folded rows'.
+          const all: string[] = [];
+          for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap((x) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
+          const who = all.length ? all.join(WHO_JOIN) : null;
           const set = { end_time: e.end_time, ...(e.monthly_by !== undefined ? { monthly_by: e.monthly_by } : {}), ...(e.end_date !== undefined ? { end_date: e.end_date } : {}), ...(e.location !== undefined ? { location: e.location } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}),
             ...(e.reminder_minutes !== undefined ? { reminder_minutes: e.reminder_minutes } : {}), ...(e.kind ? { kind: e.kind } : {}) };
           let row: EventRow;
           if (had) {
             // A repeating event already there keeps the day it began, unless this call says the date.
-            row = tx.update(events).set({ ...set, ...(e.repeat !== "none" && !e.dated ? {} : { date }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(events.id, had.id)).returning().get();
+            row = tx.update(events).set({ ...set, ...(e.repeat !== "none" && !e.dated ? {} : { date }), ...(who !== had.who ? { who } : {}), updated_at: new Date().toISOString(), updated_by: by }).where(eq(events.id, had.id)).returning().get();
             existing[existing.indexOf(had)] = row; updated++; changes.push(["events", row.id, "update"]);
+            for (const x of folded) { tx.delete(events).where(eq(events.id, x.id)).run(); existing.splice(existing.indexOf(x), 1); changes.push(["events", x.id, "delete"]); }
           } else {
             // A new timed event is nudged before it starts unless the call said otherwise, a weekly or daily routine never;
             // who asked is kept as added_by.
