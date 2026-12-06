@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.2.0",
+  "version": "5.2.1",
   "minFlockVersion": "0.25.0",
   "type": "fullstack",
   "access": "private",

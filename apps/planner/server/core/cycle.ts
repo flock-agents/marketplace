@@ -45,6 +45,26 @@ export const askedLines = (setup: Stored["setup"], skip: string | null): string[
     return line ? `${q.text} (closed; the family then said: ${line.who}: ${line.text})` : `${q.text} (closed)`;
   });
 
+/** When a line was said: Flock's line ids start with their time in ms (its event ids); a line without one (the Butler's
+ *  own, a test's) counts as said now. */
+const saidAt = (l: ChatLine): number => {
+  const m = /^(\d{12,})-/.exec(l.id ?? "");
+  return m ? Number(m[1]) : Infinity;
+};
+
+/** The handed-out questions a family line among `fresh` closes (any reply, said after it was handed out), and those still
+ *  open: the line that named the grocery apps came before the connect offer and never answers it; the next reply does
+ *  ("later", "no", anything else). */
+export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[]): { closed: string[]; open: string[] } {
+  const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
+  const closed: string[] = [], open: string[] = [];
+  for (const id of setup.handedOut ?? []) {
+    const at = setup.handedAt?.[id] ? Date.parse(setup.handedAt[id]) : NaN;
+    (Number.isNaN(at) || family.some((t) => t >= at) ? closed : open).push(id);
+  }
+  return { closed, open };
+}
+
 export type CycleDeps = {
   households: HouseholdStore;
   plans: PlanStore;
@@ -178,14 +198,16 @@ export function cycle(d: CycleDeps) {
     const household = await checked(stored.household, r.changes, fresh, today, trace);
     if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();
+    const handed = closeHandedOut(stored.setup, fresh);
     const next: Stored = {
       household,
       setup: {
         ...stored.setup,
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(stored.setup.handedOut ?? [])])],
-        handedOut: [],
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...handed.closed])],
+        handedOut: handed.open,
+        handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],

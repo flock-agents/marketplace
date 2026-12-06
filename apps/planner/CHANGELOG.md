@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.2.1
+
+- **Setup finishes after "later" on connecting a grocery app.** Once the offer to connect Zepto (or any named app) is
+  made, the family's next reply answers it, whatever it says ("later", "no", or something else), and the setup ends.
+  Connecting stays open: say "connect Zepto" any time.
+
 ## 5.2.0
 
 - **The evening reminder is two plain messages.** First tomorrow's meal plan, always Breakfast, Lunch, Dinner in that

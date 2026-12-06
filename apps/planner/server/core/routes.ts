@@ -63,8 +63,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const s = await status(stored, person);
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
     const done = s.stage === "done" && !stored.setup.doneAt;
+    const at = d.now().toISOString();
     if (handed.length || done) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
-      ...(done ? { doneAt: d.now().toISOString() } : {}) } }, "app");
+      handedAt: { ...stored.setup.handedAt, ...Object.fromEntries(handed.map((id) => [id, at])) },
+      ...(done ? { doneAt: at } : {}) } }, "app");
     return s;
   };
 

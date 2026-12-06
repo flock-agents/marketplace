@@ -26,6 +26,9 @@ export type SetupState = {
   recall?: Record<string, string>;
   /** Questions handed out by the status ("anything special?"): any reply from the family closes them. */
   handedOut?: string[];
+  /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
+   *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
+  handedAt?: Record<string, string>;
   firstPlan?: { from: string; to: string } | null;
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */

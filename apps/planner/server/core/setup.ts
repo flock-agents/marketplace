@@ -52,6 +52,12 @@ export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFac
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
+/** Connecting a named grocery app stays open after the setup: on a yes to the offer, or whenever they ask ("connect Zepto"). */
+export const connectStillOpen = (apps: string[]): string =>
+  `${andList(apps)} ${apps.length > 1 ? "are" : "is"} not connected yet: if they just said yes to connecting, or whenever they ask ("connect ${apps[0]}"), connect it here in this chat. Never offer it again yourself.`;
+const doneNext = (i: StatusInput): string =>
+  i.apps.named.length && !i.apps.connected.length ? `${HOW_IT_WORKS_NEXT}\n\n${connectStillOpen(i.apps.named)}` : HOW_IT_WORKS_NEXT;
+
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -203,7 +209,7 @@ function statusOf(i: StatusInput): SetupStatus {
     return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
   }
 
-  if (setup.doneAt) return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: HOW_IT_WORKS_NEXT };
+  if (setup.doneAt) return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
   const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
   if (mine.length) return { ...base, stage: "feedback", gaps: [], step: { do: "confirm", asks: mine } };
   if (!setup.feedbackAt) return { ...base, stage: "feedback", gaps: [], step: { do: "ask_feedback", pending: { shown: true } } };
@@ -212,6 +218,8 @@ function statusOf(i: StatusInput): SetupStatus {
   if (rest) return { ...base, stage: "feedback", gaps: [], step: setup.settledAt ? { do: "plan_rest", ...rest } : { do: "ask_feedback", pending: { shown: true } } };
   const groceryAsked = ["apps", "connectLater"].some((id) => closed(id)) || i.apps.named.length > 0 || i.apps.connected.length > 0;
   if (!groceryAsked) return { ...base, stage: "feedback", gaps: [], step: { do: "grocery_apps" } };
-  if (i.apps.named.length && !i.apps.connected.length && !closed("connectLater")) return { ...base, stage: "feedback", gaps: [], step: { do: "connect_apps", apps: i.apps.named } };
-  return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: HOW_IT_WORKS_NEXT };
+  // The connect offer is made once, from the turn this step is first shown: handed out, so the family's next reply answers it
+  // whatever it says ("later", "no", or something else); a yes connects in that same turn, and connecting stays open after.
+  if (i.apps.named.length && !i.apps.connected.length && !closed("connectLater")) return { ...base, stage: "feedback", gaps: [], step: { do: "connect_apps", apps: i.apps.named }, handOut: ["connectLater"] };
+  return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
 }
