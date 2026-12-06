@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- **The plan's places go on the family calendar, booked or not.** Each day's places and things to do the family approved (a must-do, or an idea kept on its day) now go to Family Calendar on their day, at their time when they have one. A suggestion stays in the planner.
+- **Every item says who is going.** Each item carries its travellers: a booking's passengers from its ticket, and for a thing not booked, the trip's (the names on its tickets).
+- **Every item can carry a photo**, which Family Calendar 3.7.0 keeps its own copy of (the trip app stays private): a stay sends its chosen option's photo (else its stop's), a place or thing to do its own, a journey its destination's.
+- **What the plan lets go of comes off the calendar.** An item sent before that the plan no longer has (a route or day edit dropped it, an idea is no longer approved, a booking went) is sent once as cancelled. Before, a route edit left it on the calendar. Items that did not change are still not sent again.
+- The app keeps all its pages, Bookings included, and stays private.
+
 ## 0.10.11
 
 - **Another place for the trip, asked about once.** When it is not clear whether "Kerala" means switching this trip or comparing a second plan, Butler asks once. A second plan asks only what is new for that place, never the whole setup again. Asked which is better, Butler puts the plans side by side (dates, total so far, travel time, what is still open), and once the family picks one, asks whether to remove the other.
