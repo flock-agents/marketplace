@@ -36,8 +36,25 @@ export function inPlace(subject: PhotoSubject, hit: { title?: string; descriptio
   return city.every((w) => said.has(w));
 }
 
-/** The lead picture of the best-matching Wikipedia article: its link, "" when none fits, null when Wikipedia could not be asked. */
-export async function findPhoto(query: string, fetcher: typeof fetch = fetch, subject?: PhotoSubject): Promise<string | null> {
+/** A picture that is not a photo of a place: a map, a route, a diagram, a logo, a locator, a flag, a seal, an emblem, an icon. */
+const NOT_A_PHOTO = /\b(map|maps|route|routes|diagram|logo|locator|location|flag|seal|emblem|coat of arms|icon|chart|schematic|svg)\b/i;
+/** Only a photograph: a .jpg, .jpeg or .webp file whose name says nothing of a map or a logo (a PNG is mostly a drawing). */
+export function isPlacePhoto(file: string): boolean {
+  const f = file.replace(/[_-]+/g, " ");
+  return /\.(jpe?g|webp)$/i.test(file.trim()) && !NOT_A_PHOTO.test(f.replace(/\.(jpe?g|webp)$/i, ""));
+}
+/** An article that is a station's, an airport's, a train's or a route's, not its town's. */
+const NOT_A_TOWN = /\b(railway|station|junction|airport|terminal|terminus|express|train|route|line|metro|bus stand)\b/i;
+/** The town a station's or an airport's article says it is in ("... a railway station serving the town of Varkala"). */
+export function townInExtract(extract: string | undefined): string | null {
+  const m = /\b(?:serv(?:es|ing)|located in|situated in|lies in|in the (?:town|city|village) of)\s+(?:the\s+)?(?:(?:town|city|village|municipality|district) of\s+)?(\p{Lu}[\p{L}-]+(?:\s\p{Lu}[\p{L}-]+)?)/u.exec(extract ?? "");
+  return m ? m[1] : null;
+}
+
+/** The lead picture of the best-matching Wikipedia article: its link, "" when none fits, null when Wikipedia could not be asked.
+ *  For a town (`kind: "city"`), a search that lands on its station's or airport's article goes on to the town that article
+ *  names, once. Only a photograph is taken (never a map, a route, a logo or a drawing). */
+export async function findPhoto(query: string, fetcher: typeof fetch = fetch, subject?: PhotoSubject, hops = 1): Promise<string | null> {
   const q = query.trim();
   if (!q) return "";
   const url = `${API}?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description|extracts&piprop=thumbnail|name&pithumbsize=960&exintro=1&explaintext=1&exchars=600`;
@@ -46,9 +63,14 @@ export async function findPhoto(query: string, fetcher: typeof fetch = fetch, su
     if (!res.ok) return null;
     const body = (await res.json()) as { query?: { pages?: { title?: string; pageimage?: string; description?: string; extract?: string; thumbnail?: { source?: string } }[] } };
     const page = body.query?.pages?.[0];
+    if (page && subject?.kind === "city" && NOT_A_TOWN.test(page.title ?? "")) {
+      const town = hops > 0 ? townInExtract(page.extract) : null;
+      return town ? findPhoto(town, fetcher, { name: town, kind: "city" }, hops - 1) : "";
+    }
     const src = page?.thumbnail?.source;
     if (!src) return "";
     const u = new URL(src);
+    if (!isPlacePhoto(page.pageimage ?? decodeURIComponent(u.pathname.split("/").pop() ?? ""))) return "";
     if (u.protocol !== "https:") return "";
     if (subject && !photoFits(subject, { title: page.title, file: page.pageimage ?? decodeURIComponent(u.pathname.split("/").pop() ?? ""), description: page.description })) return "";
     if (subject && !inPlace(subject, { title: page.title, description: page.description, extract: page.extract })) return "";

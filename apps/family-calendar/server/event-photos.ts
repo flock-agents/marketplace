@@ -10,7 +10,8 @@ import type { PhotoStore, Resolver } from "./photos";
 import type { KitLike } from "./calendar";
 
 type Row = typeof events.$inferSelect;
-export interface PhotoDeps { kit: KitLike; store: PhotoStore; now: () => Date; fetch?: typeof fetch; resolve?: Resolver; types?: () => Record<string, string> }
+export interface PhotoDeps { kit: KitLike; store: PhotoStore; now: () => Date; fetch?: typeof fetch; resolve?: Resolver; types?: () => Record<string, string>;
+  /** The household's home town, when Flock knows it (a trip is never photographed at home). */ home?: () => Promise<string | null> }
 
 const stamp = () => new Date().toISOString();
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -35,6 +36,7 @@ export async function fillEventPhotos(d: PhotoDeps): Promise<number> {
   const today = localDay(d.now());
   const all = db.select().from(events).all() as Row[];
   const types = d.types?.() ?? {};
+  const home = d.home ? await d.home().catch(() => null) : null;
   const seen = new Map<string, Promise<string | null>>();
   let n = 0;
   const save = (id: string, patch: Partial<Row>, guard: (now: Row) => boolean) => {
@@ -54,7 +56,7 @@ export async function fillEventPhotos(d: PhotoDeps): Promise<number> {
       }
       continue;
     }
-    const p = photoPlan(e, all, types);
+    const p = photoPlan(e, all, types, home);
     if (!p) {
       // No longer an event with a place worth a photo (its title changed): a found photo goes.
       if (e.photo_by) save(e.id, { photo: null, photo_url: null, photo_by: null, photo_for: null }, (r) => r.photo_by !== "source");
