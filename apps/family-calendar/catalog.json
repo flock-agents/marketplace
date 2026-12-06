@@ -1,6 +1,6 @@
 {
   "name": "family-calendar",
-  "version": "3.6.3-beta.3",
+  "version": "3.7.0-beta.1",
   "description": "Family events, schedules, and reminders at a glance",
   "objects": [
     "calendar"
@@ -140,6 +140,24 @@
           "required": false,
           "nullable": true,
           "note": "ISO date: the last day of an event over several days (a trip); empty for one day"
+        },
+        "photo": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "the calendar's own kept copy of the event's photo (a key, served at /api/photos/<key>); empty until kept"
+        },
+        "photo_url": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "the https link the photo came from (a source's, or one the calendar found)"
+        },
+        "photo_by": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "source (an import sent it: never replaced by a found one) | found | none (looked, nothing fits)"
         }
       }
     }

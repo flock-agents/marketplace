@@ -35,6 +35,11 @@ export const events = sqliteTable("events", {
   end_date: text("end_date"),                                 // ISO date: the last day of an event over several days (a trip); empty for one day
   changed_at: integer("changed_at"),                          // ms: when the latest change it took happened (an import's changed_at); empty when none said
   travellers: text("travellers"),                             // JSON string[]: a booking's passengers as its ticket names them (an import's travellers); empty when none said
+  // Its photo (3.7.0). All nullable, so the schema push adds them to existing copies.
+  photo: text("photo"),                                       // the calendar's own kept copy (a key; served at /api/photos/<key>); empty until kept
+  photo_url: text("photo_url"),                               // the https link the photo came from (a source's, or one the calendar found)
+  photo_by: text("photo_by"),                                 // source (an import sent it: never replaced by a found one) | found | none (looked, nothing fits)
+  photo_for: text("photo_for"),                               // what a found photo (or none) was looked up for: looked up again when it changes
 });
 
 /** Where an imported event was seen: one row per source and item. Two people's copies of one mail are one event, two rows. */

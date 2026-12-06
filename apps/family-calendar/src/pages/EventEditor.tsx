@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Card, Confirm, Form } from "../flock/ui";
 import { normaliseEvent, type EventPatch } from "./dates";
-import { eventFields, type Event } from "./shared";
+import { eventFields, photoSrc, type Event } from "./shared";
 
 interface Props {
   title: string;
@@ -27,6 +27,7 @@ export function EventEditor({ title, names, event, date, onSave, onCancel, onRem
   };
   return (
     <Card title={title} actions={onRemove ? <Button size="sm" variant="ghost" icon="trash" onClick={() => setAsking(true)}>Delete</Button> : undefined}>
+      {event && photoSrc(event) ? <img className="fc-photo" src={photoSrc(event)!} alt={`Photo for ${event.title}`} loading="lazy" /> : null}
       <Form fields={[...eventFields(names)]} initial={event ? { ...event } : { date }} errors={errors} submitLabel={event ? "Save" : "Add"} onSubmit={submit} onCancel={onCancel} />
       {onRemove ? <Confirm open={asking} title="Delete this event?" body="It comes off the calendar. You can undo it for a few seconds." confirmLabel="Delete" tone="danger" onConfirm={() => { setAsking(false); void onRemove(); }} onCancel={() => setAsking(false)} /> : null}
     </Card>

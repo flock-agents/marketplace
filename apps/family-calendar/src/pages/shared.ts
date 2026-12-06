@@ -2,6 +2,7 @@ export interface Member { id: string; name: string; colour: string; emoji: strin
 export interface Event {
   id: string; title: string; date: string; /** the last day of an event over several days (a trip) */ end_date?: string | null; repeat: string; /** a monthly event: null or "date" (the 6th), "weekday" (the 1st Sunday), "last_weekday" */ monthly_by?: string | null; start_time: string | null; end_time: string | null; who: string | null; location: string | null;
   notes: string | null; reminder_minutes: number | null; kind: string; status: string; added_by: string | null; imported: number;
+  /** the calendar's kept copy of its photo (a key), when it has one */ photo?: string | null;
   created_at: string; updated_at: string; updated_by: string | null; _sample?: boolean;
 }
 /** An event's to-do, as the app keeps it (GET /api/events/extras). */
@@ -34,6 +35,9 @@ const namesOf = (who: string | null): string[] => (who ?? "").split(",").map((n)
 /** "⚽ Aarav" when the member has an emoji; "⚽ Aarav, Amudha" for an event they share. */
 export const memberLabel = (who: string | null, family: Member[]): string =>
   namesOf(who).map((n) => { const m = family.find((x) => x.name === n); return m?.emoji ? `${m.emoji} ${m.name}` : n; }).join(", ");
+
+/** The event's photo as the page loads it: the calendar's own kept copy (relative: the app is served under its own path), or null. */
+export const photoSrc = (e: Pick<Event, "photo">): string | null => (e.photo && /^[a-f0-9]{64}$/.test(e.photo) ? `./api/photos/${e.photo}` : null);
 
 /** "4:30 pm to 5:00 pm", "4:30 pm", or "All day". */
 export const timeLabel = (e: Pick<Event, "start_time" | "end_time">): string =>
