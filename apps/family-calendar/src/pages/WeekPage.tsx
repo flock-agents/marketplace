@@ -4,7 +4,7 @@ import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
 import { FamilyList } from "./FamilyList";
 import { addDays, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
-import { dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, type Event, type Member, type Selected } from "./shared";
+import { dayLabel, dayTimeLabel, memberLabel, photoSrc, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, type Event, type Member, type Selected } from "./shared";
 
 /** What the editor is for, and `at`: where it opens in the week (under the event, or under the "+ Add" of a day). */
 type Target = { kind: "add"; date: string; at: string } | { kind: "edit"; event: Event; at: string };
@@ -68,7 +68,8 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
           key={from} rows={rows} rowKey={keyOf} from={from} days={7} today={now} showEarlier={end < now}
           date={(e) => e.date} time={(e) => dayTimeLabel(kept(e), e.date)} start={(e) => dayStart(kept(e), e.date)}
           // A cancelled event stays on its day, struck through.
-          title={(e) => (e.status === "cancelled" ? <><s>{e.title}</s><span style={SR}> (cancelled)</span></> : e.title)}
+          // An event with a photo shows a small one before its title.
+          title={(e) => { const src = photoSrc(e); return <>{src ? <img className="fc-thumb" src={src} alt="" loading="lazy" /> : null}{e.status === "cancelled" ? <><s>{e.title}</s><span style={SR}> (cancelled)</span></> : e.title}</>; }}
           secondary={(e) => [spanOf(kept(e)), memberLabel(e.who, family.rows), e.location, sourceLine(e, extras), todoCount(e.id, extras)].filter(Boolean).join(" · ")}
           tone={(e) => toneOf(e.who, family.rows)}
           selectedId={target?.kind === "edit" ? target.at : selected?.table === "events" ? selected.id : undefined}

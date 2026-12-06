@@ -3,7 +3,7 @@ import { Button, Empty, InlinePanel, Page, Search, Table, Value, useTable, useTo
 import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
 import { eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
-import { dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, undo, useExtras, type Event, type Member, type Selected } from "./shared";
+import { dayLabel, memberLabel, photoSrc, sourceLine, spanOf, timeLabel, todoCount, undo, useExtras, type Event, type Member, type Selected } from "./shared";
 
 /** Every event from today on, soonest first, with Add under the header and the picked event opened in place. An event that
  *  repeats is listed once, at the next day it falls on. */
@@ -46,9 +46,9 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
         empty={<Empty title="Nothing coming up" hint={q ? "Nothing matches. Clear the search." : "Add the first event, or ask the assistant to."} object="calendar" action={<Button onClick={() => setAdding(true)}>Add an event</Button>} />}
         columns={[
           { key: "title", label: "What", width: "wide", render: (e) => {
-            const line = sourceLine(e, extras);
+            const line = sourceLine(e, extras), src = photoSrc(e);
             // A cancelled event stays listed, struck through; the small line says where it came from or who added it.
-            return <span>{e.status === "cancelled" ? <><s>{e.title}</s> (cancelled)</> : e.title}{line ? <span className="fc-source">{line}</span> : null}</span>;
+            return <span>{src ? <img className="fc-thumb" src={src} alt="" loading="lazy" /> : null}{e.status === "cancelled" ? <><s>{e.title}</s> (cancelled)</> : e.title}{line ? <span className="fc-source">{line}</span> : null}</span>;
           } },
           // An event over several days says its days ("Dec 20 to Dec 23"); any other its date.
           { key: "date", label: "When", kind: "date", render: (e) => spanOf(e) || <Value kind="date" value={e.date} /> },
