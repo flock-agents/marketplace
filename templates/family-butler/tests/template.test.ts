@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.0 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.0");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.0\n/);
+  it("is 1.13.1-beta.1 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.1-beta.1");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.1-beta\.1\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.0");
-    expect(entry.latestTag).toBe("family-butler-v1.13.0");
+    expect(entry.latestVersion).toBe("1.13.1-beta.1");
+    expect(entry.latestTag).toBe("family-butler-v1.13.1-beta.1");
   });
 });
 
@@ -57,6 +57,11 @@ describe("1.13.0: the SOUL is personality only (docs/specs/soul-personality-only
     expect(soulText).toContain("You're warm, practical, and efficient.");
     expect(soulText).toContain('Say "Got it!" not "I have acknowledged your request."');
     expect(soulText).toContain("> Hi! I'm your family's butler.");
+  });
+  it("1.13.1: a picture of something that exists comes from the web first; on WhatsApp pictures are PNG or JPEG", () => {
+    expect(soulText).toContain("search the web first and send the best few results as links or a screenshot PNG, saying where they came from");
+    expect(soulText).toContain("Draw your own only when they ask for one or nothing is found.");
+    expect(soulText).toContain("On WhatsApp, send pictures as PNG or JPEG, never SVG or HTML.");
   });
   it("is short: well under the 1.12.2 SOUL (11 KB)", () => {
     expect(soulText.length).toBeLessThan(3000);
@@ -180,27 +185,28 @@ describe("the briefs", () => {
   });
 
   it("say nothing when every list is empty: NOTHING_NEW, which Flock never posts", () => {
-    for (const t of [morning, evening]) {
-      expect(t.prompt).toContain("`events`, `changed`, `new` and `todos_due` are all empty and you kept no group TODO, reply exactly NOTHING_NEW");
-    }
+    expect(morning.prompt).toContain("`events`, `changed`, `new` and `todos_due` are all empty and you kept no group TODO, reply exactly NOTHING_NEW");
+    expect(evening.prompt).toContain("`events`, `changed` and `new` are all empty, reply exactly NOTHING_NEW");
     expect(morning.prompt).toContain("Weather alone is never a brief");
   });
 
-  it("each also reads the group's own TODOs, from the brief's run in the group", () => {
-    for (const t of [morning, evening]) {
-      expect(t.prompt).toContain("`GET /api/internal/todos?upcoming=1`");
-      expect(t.prompt).toContain("`due` is epoch milliseconds");
-      expect(t.prompt).toContain("If this call fails, go on without them.");
-      expect(t.prompt).toContain("once each (a group TODO with the same title as a calendar to-do is one item)");
-    }
+  it("the morning one also reads the group's own TODOs, from the brief's run in the group", () => {
+    expect(morning.prompt).toContain("`GET /api/internal/todos?upcoming=1`");
+    expect(morning.prompt).toContain("`due` is epoch milliseconds");
+    expect(morning.prompt).toContain("If this call fails, go on without them.");
+    expect(morning.prompt).toContain("once each (a group TODO with the same title as a calendar to-do is one item)");
   });
 
-  it("morning: group TODOs due today or overdue join To do, 5 in all; evening: those due tomorrow join Due tomorrow", () => {
+  it("morning: group TODOs due today or overdue join To do, 5 in all", () => {
     expect(morning.prompt).toContain("Keep those due today or earlier");
     expect(morning.prompt).toContain("\"To do:\" each of `todos_due` and each group TODO you kept");
     expect(morning.prompt).toContain("At most 5 in all");
-    expect(evening.prompt).toContain("Keep those due on the brief's `day` (tomorrow)");
-    expect(evening.prompt).toContain("\"Due tomorrow:\" each of `todos_due` and each group TODO you kept");
+  });
+
+  it("evening: no to-dos at all, a to-do is its own reminder (owner 2026-12-06)", () => {
+    expect(evening.prompt).toContain("To-dos are never part of this brief");
+    expect(evening.prompt).toContain("read no TODOs");
+    for (const gone of ["/api/internal/todos", "Due tomorrow", "each of `todos_due`", "group TODO", "`todos.titles`"]) expect(evening.prompt, gone).not.toContain(gone);
   });
 
   it("weather stays in the morning one only", () => {
@@ -208,9 +214,10 @@ describe("the briefs", () => {
     expect(evening.prompt.toLowerCase()).not.toContain("weather");
   });
 
-  it("morning: the weather comes from WebSearch for the family's city, and is left out quietly without one", () => {
-    // Every regular Flock agent has the CLI's WebSearch (permissions.ts AGENT_BUILTIN_TOOLS); no weather skill exists.
-    expect(morning.prompt).toContain("Get it with your WebSearch tool");
+  it("morning: the weather comes from a web search for the family's city, and is left out quietly without one", () => {
+    // The tool is WebSearch on Claude and `search` on Flock Automatic: the prompt names neither. No weather skill exists.
+    expect(morning.prompt).toContain("Search the web with your search tool");
+    expect(morning.prompt).not.toContain("WebSearch");
     expect(morning.prompt).toContain("never guess the city from the brief's `timezone`");
     expect(morning.prompt).toContain("leave the line out and say nothing about it");
     expect(suggestions.skills.map((s: any) => s.slug)).not.toContain("weather");
@@ -219,7 +226,6 @@ describe("the briefs", () => {
   it("the evening one also tells the changes and new dates (its call moves the mark past them)", () => {
     expect(evening.prompt).toContain("each of `changed`");
     expect(evening.prompt).toContain("each of `new`");
-    expect(evening.prompt).toContain("each of `todos_due`");
   });
 
   it("go to the family group: deliverTo null, so Flock's binding of Family Butler's routines to the Family group decides", () => {
@@ -281,17 +287,16 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
         expect(n.date).toMatch(ymd);
         expect(Array.isArray(n.sources)).toBe(true);
       }
-      for (const t of p.todos_due) {
-        expect(t.due).toMatch(ymd);
-        if (s.kind === "evening") expect(t.due).toBe(p.day);
-      }
+      for (const t of p.todos_due) expect(t.due).toMatch(ymd);
+      // The calendar's evening brief names no to-dos (3.6.2), and the evening one reads no group TODOs.
+      if (s.kind === "evening") expect(p.todos_due).toEqual([]);
       for (const g of s.groupTodos ?? []) {
         expect(typeof g.id).toBe("string");
         expect(typeof g.title).toBe("string");
         expect(typeof g.due).toBe("number");
         expect(typeof g.dueTimed).toBe("boolean");
       }
-      const empty = ["events", "changed", "new", "todos_due"].every((k) => p[k].length === 0) && !(s.groupTodos ?? []).length;
+      const empty = ["events", "changed", "new", "todos_due"].every((k) => p[k].length === 0) && (s.kind === "evening" || !(s.groupTodos ?? []).length);
       expect(!!s.expect.nothing).toBe(empty);
       if (!empty) expect(s.expect.mentions?.length).toBeGreaterThan(0);
     });
@@ -299,7 +304,7 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
 
   it("cover an empty day, a busy day, a cancelled PTM and a new import", () => {
     const names = samples.map((s) => s.name).join(" | ");
-    for (const w of ["empty morning", "busy morning", "cancelled PTM", "new import", "group TODO"]) expect(names).toContain(w);
+    for (const w of ["empty morning", "busy morning", "cancelled PTM", "new import", "group TODO", "to-dos only in the evening"]) expect(names).toContain(w);
   });
 });
 
