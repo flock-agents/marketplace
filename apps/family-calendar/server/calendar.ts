@@ -72,7 +72,7 @@ const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // ---- Members ----------------------------------------------------------------------------------------------------------------
 
 /** The member of that name, whatever its capitals; made when there is none, with the next colour so each has their own. */
-export function memberNamed(db: Db, name: string, by: string, added: string[], changes: [string, string, "insert" | "update"][]): string {
+export function memberNamed(db: Db, name: string, by: string, added: string[], changes: [string, string, "insert" | "update" | "delete"][]): string {
   const family = db.select().from(members).all();
   const had = family.find((f) => same(f.name, name));
   if (had) return had.name;

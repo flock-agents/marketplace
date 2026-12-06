@@ -261,3 +261,44 @@ describe("add_events: an event over several days", () => {
   });
 });
 
+// Live run 2026-12-06: the owner said chess, keyboard, skating and arts were for "both" kids, and each landed once per kid, so
+// every class showed twice and was reminded twice. A class they share is one event naming both.
+describe("add_events: a class several kids share", () => {
+  const both = { title: "Chess", weekdays: ["Sat", "Sun"], start_time: "10:30", end_time: "11:30" };
+
+  it("is one event naming them all, by a list or by their names in text", async () => {
+    const k = await boot({ now: NOW });
+    const r = await k.op("add_events", { events: [{ ...both, who: ["Agastya", "Amudha"] }, { title: "Arts", who: "agastya and Amudha", weekdays: ["Fri"], start_time: "17:00" }] });
+    expect(r).toMatchObject({ added: 3, members_added: ["Agastya", "Amudha"] });
+    expect(k.rows("events").map((e) => [e.title, e.who, e.date])).toEqual([
+      ["Chess", "Agastya, Amudha", "2026-11-21"], ["Chess", "Agastya, Amudha", "2026-11-22"], ["Arts", "Agastya, Amudha", "2026-11-20"]]);
+    // Never a member named for the pair.
+    expect(k.rows("members").map((m) => m.name)).toEqual(["Agastya", "Amudha"]);
+  });
+
+  it("sent once per kid in one call, is still one event; other times or places stay apart", async () => {
+    const k = await boot({ now: NOW });
+    const r = await k.op("add_events", { events: [
+      { ...both, who: "Agastya" }, { ...both, who: "Amudha" },
+      { title: "Skating", who: "Agastya", weekdays: ["Tue"], start_time: "16:00" }, { title: "Skating", who: "Amudha", weekdays: ["Tue"], start_time: "17:00" },
+      { title: "Swimming", who: "Agastya", weekdays: ["Mon"], start_time: "07:00", location: "Club pool" }, { title: "Swimming", who: "Amudha", weekdays: ["Mon"], start_time: "07:00", location: "School pool" },
+    ] });
+    expect(r.added).toBe(6);
+    expect(k.rows("events").map((e) => [e.title, e.who, e.start_time, e.location])).toEqual([
+      ["Chess", "Agastya, Amudha", "10:30", null], ["Chess", "Agastya, Amudha", "10:30", null],
+      ["Skating", "Agastya", "16:00", null], ["Skating", "Amudha", "17:00", null],
+      ["Swimming", "Agastya", "07:00", "Club pool"], ["Swimming", "Amudha", "07:00", "School pool"]]);
+  });
+
+  it("sent again for both, folds the rows a run made one per kid into one; one kid sent again doubles nothing", async () => {
+    const k = await boot({ now: NOW });
+    await k.op("add_events", { events: [{ ...both, who: "Agastya" }] });
+    await k.op("add_events", { events: [{ ...both, who: "Amudha" }] });
+    expect(k.rows("events")).toHaveLength(4);   // the live shape: a row per kid per day
+    const r = await k.op("add_events", { events: [{ ...both, who: ["Agastya", "Amudha"] }] });
+    expect(r).toMatchObject({ added: 0, updated: 2 });
+    expect(k.rows("events").map((e) => [e.title, e.who, e.date])).toEqual([["Chess", "Agastya, Amudha", "2026-11-21"], ["Chess", "Agastya, Amudha", "2026-11-22"]]);
+    expect(await k.op("add_events", { events: [{ ...both, who: "Amudha" }] })).toMatchObject({ added: 0, updated: 2 });
+    expect(k.rows("events").map((e) => e.who)).toEqual(["Agastya, Amudha", "Agastya, Amudha"]);
+  });
+});
