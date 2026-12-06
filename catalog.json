@@ -430,9 +430,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.1.14",
-      "latestTag": "email-desk-v3.1.14",
-      "minFlockVersion": "0.25.0-beta.1",
+      "latestVersion": "3.2.0",
+      "latestTag": "email-desk-v3.2.0",
+      "minFlockVersion": "0.26.0-beta.1",
       "personalAssistant": {
         "always": true,
         "useCase": "email",
