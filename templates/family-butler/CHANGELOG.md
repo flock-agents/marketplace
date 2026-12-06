@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.1
+
+- **The evening reminder names no to-dos.** A to-do already reminds the family on its own, so the 9 pm message was a reminder for a reminder. It now says tomorrow's events and what changed or is new, and reads no to-dos at all. When that is all empty it sends nothing. The morning brief's "To do" line stays.
+- **The morning weather search works on every model.** The brief said "your WebSearch tool", but on Flock Automatic that tool is called `search`. It now says "search the web with your search tool".
+- **Pictures and ideas come from the web first.** Asked for a design, an idea or a picture of something that exists (a kolam, a recipe, decor), Butler searches the web and sends the best few as links or a screenshot, saying where they came from. It draws its own only when asked or when nothing is found. On WhatsApp, pictures go as PNG or JPEG, never SVG or HTML.
+- **New Butlers only**, as every template change since Flock 0.26: a Butler that exists keeps its own prompts and notes.
+- **soul-history.json** holds this version too.
+
 ## 1.13.0
 
 Butler's own notes now hold only who Butler is and how it talks. Every rule for how it does things lives in Flock and in the family's apps, which stay up to date.

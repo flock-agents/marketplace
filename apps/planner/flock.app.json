@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.1.1",
+  "version": "5.2.0",
   "minFlockVersion": "0.25.0",
   "type": "fullstack",
   "access": "private",
@@ -1019,7 +1019,7 @@
       },
       {
         "name": "answer_running_low",
-        "description": "The family's answers to \"still in stock?\". { answers: [{ item, answer: low | in_stock, days?: how many more days it will last }] }. low: it goes on the cart (answers { to_cart }). in_stock with days (\"fine for a week\": 7) is not asked again until then; in_stock without days (\"still have it\") waits a few days. Answers { to_cart: [items to add to the cart], items }.",
+        "description": "The family's answers to the reminder's numbered \"still in stock?\" list, every item in one call. { answers: [{ item, answer: low | in_stock, days?: how many more days it will last }] }. low: it goes on the cart (answers { to_cart }). in_stock with days (\"fine for a week\": 7) is not asked again until then; in_stock without days (\"still have it\") waits a few days. Answers { to_cart: [items to add to the cart], items }.",
         "use": "The family answered \"still in stock?\".",
         "input": {
           "type": "object",
@@ -1065,7 +1065,7 @@
       },
       {
         "name": "get_reminder",
-        "description": "The reminder to send now, built from the plan, the carts and what may be running low. { which: afternoon | evening, date?: the date the reminder's wake gave, YYYY-MM-DD (so a call after midnight builds that same reminder) }. afternoon is tonight's dinner, evening is tomorrow's meals; both put the daily items due tomorrow (by each item's cycle) on the cart and ask about at most 5 items that may be running low, each counted once per reminder however often you call it. Answers { which, date, meals, ask_ingredients, added, cart_items, asks: [{ item, days_ago }], delivery_gap, ordered: [{ order_id, app, message }], empty, text, app_text, block, carts: [{ order_id, app, status, lines, sync }] }. empty: send nothing. Send text on WhatsApp word for word, or app_text with block in the app chat. Read the connected apps' new orders into import_order_history before the first call. Copy each cart with sync: true to its app, then sync_cart, then call get_reminder again with the same which and date and send that answer. Check out every cart in ordered (Order without asking is on; a retry lists the same ones): say its message, check out, record_order.",
+        "description": "The reminder to send now, built from the plan, the carts and what may be running low. { which: afternoon | evening, date?: the date the reminder's wake gave, YYYY-MM-DD (so a call after midnight builds that same reminder) }. afternoon is tonight's dinner, evening is tomorrow's meals; both put the daily items due tomorrow (by each item's cycle) on the cart and ask about at most 5 items that may be running low, each counted once per reminder however often you call it. Answers { which, date, meals, added, cart_items, asks: [{ n, item, days_ago }], delivery_gap, ordered: [{ order_id, app, message }], empty, messages, carts: [{ order_id, app, status, lines, sync }] }. empty: send nothing. Send each of messages as its own message, in order, word for word, nothing added, in every chat (the plan, then the shopping); never a block. A reply to the shopping message's numbered list maps to asks by n. Read the connected apps' new orders into import_order_history before the first call. Copy each cart with sync: true to its app, then sync_cart, then call get_reminder again with the same which and date and send that answer. Check out every cart in ordered (Order without asking is on; a retry lists the same ones): say its message, check out, record_order.",
         "use": "A reminder wake: build the afternoon or evening reminder to send.",
         "input": {
           "type": "object",

@@ -1,33 +1,34 @@
-// The reminder at 15:00 (tonight's dinner) and 19:00 (tomorrow's meals): the ingredients to check, the daily items due put on
-// the cart, the items that may be running low asked together, and the texts the agent sends. Today is Monday 23 Nov 2026; the
+// The reminder at 15:00 (tonight's dinner) and 19:00 (tomorrow's meals): the daily items due put on the cart, the items that
+// may be running low asked together, and the two messages the agent sends (the plan, then the shopping). Today is Monday 23 Nov 2026; the
 // family has a final week, curd and bread bought every day (their stated cycles), and atta and toor dal bought a while ago.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { buildReminder } from "./reminder";
-import { STOCK_OPTIONS, stockBlock } from "./messages";
+import { PLAN_QUESTION, STOCK_REPLIES } from "./messages";
 
 const MON = "2026-11-23", TUE = "2026-11-24";
 
-const EVENING_SAMPLE = `Tomorrow:
+const REPLIES = "For each respond with: 1 - low add it; 2 - fine for 3 days; 3 - fine for a week; 4 - fine for 2 weeks; 5 - fine, not sure how long.\nA voice note is fine too.";
+const STALE = "A few other items were bought a while ago. Are they still in stock or should I add them to the cart?";
+const ATTA_DAL = "1. Atta, ordered 31 days ago\n2. Toor dal, ordered 26 days ago";
+
+const EVENING_SAMPLE = [`Tomorrow's meal plan:
 Breakfast: poha
 Lunch: rajma chawal, bhindi
-Do you have rajma and bhindi?
 
-I've added curd and bread to your cart.
-A few things were bought a while ago:
-1. Atta, 31 days ago
-2. Toor dal, 26 days ago
-Still in stock? If yes, when should I remind you?
-₹35 short of free delivery on Zepto.`;
+${PLAN_QUESTION}`, `Your shopping cart has curd and bread for tomorrow. ₹35 short of free delivery on Zepto. ${STALE}
 
-const AFTERNOON_SAMPLE = `Tonight: methi thepla, curd. Anything to change?
-Do you have methi?
+${ATTA_DAL}
 
-I've added curd and bread to your cart.
-A few things were bought a while ago:
-1. Atta, 31 days ago
-2. Toor dal, 26 days ago
-Still in stock? If yes, when should I remind you?`;
+${REPLIES}`];
+
+const AFTERNOON_SAMPLE = [`Tonight's dinner: methi thepla, curd
+
+${PLAN_QUESTION}`, `Your shopping cart has curd and bread for tomorrow. ${STALE}
+
+${ATTA_DAL}
+
+${REPLIES}`];
 
 const at = (day: number, hour: number) => new Date(2026, 10, day, hour).getTime();
 
@@ -85,14 +86,15 @@ const gap = async (k: K, rupees: number) => {
 };
 
 describe("the reminder", () => {
-  it("the evening reminder: tomorrow's meals, the ingredients to check, everyday items added, running-low batched", async () => {
+  it("the evening reminder: tomorrow's meals, everyday items added, running-low batched, as two messages", async () => {
     const k = await start();
     await gap(k, 35);
     const r = await k.reminder("evening");
-    expect(r.text).toBe(EVENING_SAMPLE);
+    expect(r.messages).toEqual(EVENING_SAMPLE);
+    for (const old of ["text", "app_text", "block", "ask_ingredients"]) expect(old in r, old).toBe(false);
     expect(k.rows("order_lines").filter((l) => l.source === "everyday").map((l) => l.item).sort()).toEqual(["bread", "curd"]);
-    expect(r).toMatchObject({ which: "evening", date: TUE, ask_ingredients: ["rajma", "bhindi"], cart_items: ["curd", "bread"], empty: false, ordered: [],
-      added: [{ app: "zepto", item: "curd" }, { app: "zepto", item: "bread" }], asks: [{ item: "atta", days_ago: 31 }, { item: "toor dal", days_ago: 26 }],
+    expect(r).toMatchObject({ which: "evening", date: TUE, cart_items: ["curd", "bread"], empty: false, ordered: [],
+      added: [{ app: "zepto", item: "curd" }, { app: "zepto", item: "bread" }], asks: [{ n: 1, item: "atta", days_ago: 31 }, { n: 2, item: "toor dal", days_ago: 26 }],
       delivery_gap: { app: "Zepto", rupees: 35 } });
     expect(r.meals.map((m: any) => m.slot)).toEqual(["Breakfast", "Lunch"]);
     // The everyday items are for tomorrow, as many packs as the remembered product needs; the asked items wait on the cart at 0.
@@ -101,9 +103,6 @@ describe("the reminder", () => {
       ["curd", 1, "everyday", TUE, null], ["bread", 1, "everyday", TUE, null],
       ["atta", 0, "low", null, "might be running low"], ["toor dal", 0, "low", null, "might be running low"]]);
     expect(lines[0]).toMatchObject({ product_id: "z-curd", price: 50 });
-    // The app chat gets the same text without the numbered lines, and the stock check as a block.
-    expect(r.app_text).toBe(EVENING_SAMPLE.replace("1. Atta, 31 days ago\n2. Toor dal, 26 days ago\n", ""));
-    expect(r.block).toMatchObject({ type: "Questions", id: "stock-2026-11-24-evening" });
     // The cart changed, so the agent copies it to Zepto.
     expect(r.carts).toEqual([expect.objectContaining({ order_id: openCarts(k)[0].id, app: "zepto", sync: true })]);
     expect(r.carts[0].lines).toHaveLength(4);
@@ -113,8 +112,8 @@ describe("the reminder", () => {
     const k = await start();
     k.clock(23, 15);
     const r = await k.reminder("afternoon");
-    expect(r.text).toBe(AFTERNOON_SAMPLE);
-    expect(r).toMatchObject({ which: "afternoon", date: MON, ask_ingredients: ["methi"], block: { id: "stock-2026-11-23-afternoon" } });
+    expect(r.messages).toEqual(AFTERNOON_SAMPLE);
+    expect(r).toMatchObject({ which: "afternoon", date: MON });
     expect(r.meals.map((m: any) => [m.date, m.slot])).toEqual([[MON, "Dinner"]]);
     // The everyday items are tomorrow's, whichever reminder puts them on.
     expect(k.rows("order_lines").filter((l) => l.source === "everyday").map((l) => l.for_date)).toEqual([TUE, TUE]);
@@ -122,14 +121,15 @@ describe("the reminder", () => {
     k.plan([{ date: MON, slot: "Dinner", ordered_in: true }]);
     const again = await k.reminder("afternoon");
     expect(again.meals).toEqual([]);
-    expect(again.text.split("\n")[0]).toBe("Your cart: curd and bread.");
+    expect(again.messages).toEqual([`Your shopping cart has curd and bread for tomorrow. ${STALE}\n\n${ATTA_DAL}\n\n${REPLIES}`]);
     k.clock(23, 19);
     const evening = await k.reminder("evening");
     expect(evening.added).toEqual([]);
-    expect(evening.text.split("\n").slice(0, 6)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
+    expect(evening.messages[0]).toBe(EVENING_SAMPLE[0]);
+    expect(evening.messages[1].split(". ")[0]).toBe("Your shopping cart has curd and bread for tomorrow");
   });
 
-  it("monthly and everyday items are never asked as ingredients; subscribed items never anywhere", async () => {
+  it("no ingredient is asked about; subscribed items are never anywhere", async () => {
     const k = await start({ lunch: [...tuesdayLunch,
       { name: "paneer bhurji", ingredients: [{ item: "paneer", amount: 200, unit: "g" }, { item: "Curd", amount: 100, unit: "g" }, { item: "milk", amount: 200, unit: "ml" }] }] });
     // Paneer comes from the dairy: it is due by its history but never asked, never on a cart. Milk is an everyday item from Country Delight.
@@ -141,12 +141,12 @@ describe("the reminder", () => {
     // Bhindi is already on the cart: not asked either.
     await k.op("set_cart_line", { item: "bhindi", qty: 1 });
     const r = await k.reminder("evening");
-    expect(r.ask_ingredients).toEqual(["rajma"]);
     expect(r.asks.map((a: any) => a.item)).toEqual(["atta", "toor dal"]);
     expect(k.rows("order_lines").map((l) => l.item)).not.toContain("paneer");
     expect(k.rows("order_lines").map((l) => l.item)).not.toContain("milk");
-    expect(r.text).toContain("Do you have rajma?");
-    expect(r.text).not.toContain("milk");
+    const text = r.messages.join("\n\n");
+    for (const said of ["Do you have", "rajma?", "milk"]) expect(text).not.toContain(said);
+    expect(r.messages[1]).not.toContain("paneer");
   });
 
   it("at most 5 running-low items, the ones running out first; the rest wait for the next reminder", async () => {
@@ -158,9 +158,9 @@ describe("the reminder", () => {
       { date: `2026-10-${10 + n}`, items: [{ item: s, pack: "100 g" }] }]) });
     const r = await k.reminder("evening");
     expect(r.asks.map((a: any) => a.item)).toEqual(spices.slice(0, 5));
-    expect(r.asks[0]).toEqual({ item: "cumin", days_ago: 44 });
-    expect(r.text).toContain("1. Cumin, 44 days ago\n2. Turmeric, 43 days ago\n3. Chilli powder, 42 days ago\n4. Coriander powder, 41 days ago\n5. Garam masala, 40 days ago\nStill in stock?");
-    expect(r.block.children).toHaveLength(5);
+    expect(r.asks[0]).toEqual({ n: 1, item: "cumin", days_ago: 44 });
+    expect(r.asks.map((a: any) => a.n)).toEqual([1, 2, 3, 4, 5]);
+    expect(r.messages[1]).toContain("1. Cumin, ordered 44 days ago\n2. Turmeric, ordered 43 days ago\n3. Chilli powder, ordered 42 days ago\n4. Coriander powder, ordered 41 days ago\n5. Garam masala, ordered 40 days ago\n\nFor each respond with:");
     // The rest were not asked, so not counted.
     for (const s of ["mustard seeds", "hing", "atta"]) expect(item(k, s).asks_unanswered).toBe(0);
     // She answers two of them: the next reminder asks the three left and the next two.
@@ -192,7 +192,7 @@ describe("the reminder", () => {
     k.clock(24, 15);
     const third = await k.reminder("afternoon");
     expect(third.asks).toEqual([]);
-    expect(third.text).not.toContain("Atta");
+    expect(third.messages.join("\n\n")).not.toContain("Atta");
     expect(item(k, "atta")).toMatchObject({ asks_unanswered: 0, snoozed_until: "2026-11-29" });
     expect(events(k, "atta", "ask")).toHaveLength(2);
     expect(events(k, "atta", "unanswered").map((e) => [e.date, e.tag])).toEqual([["2026-11-24", "not_counted"]]);
@@ -240,25 +240,20 @@ describe("the reminder", () => {
     k.clock(23, 19);
     const r = await k.reminder("evening");
     expect(r.asks).toEqual([]);
-    expect(r.text).not.toContain("bought a while ago");
-    expect(r.block).toBeNull();
+    expect(r.messages.join("\n\n")).not.toContain("bought a while ago");
     // Placed, toor dal's cycle restarts: still not asked the next day.
     await k.op("record_order", { order_id: k.rows("orders").find((o) => o.status === "ordering").id, placed: true });
     k.clock(24, 15);
     expect((await k.reminder("afternoon")).asks).toEqual([]);
   });
 
-  it("a Saturday with Sunday off has no meal lines, only the cart and running-low", async () => {
+  it("a Saturday with Sunday off has no plan message, only the shopping one", async () => {
     const k = await start();
     k.clock(28, 19);
     const r = await k.reminder("evening");
     expect(r.meals).toEqual([]);
-    expect(r.text).toBe([
-      "I've added curd and bread to your cart.",
-      "A few things were bought a while ago:",
-      "1. Atta, 36 days ago",
-      "2. Toor dal, 31 days ago",
-      "Still in stock? If yes, when should I remind you?"].join("\n"));
+    expect(r.messages).toEqual([
+      `Your shopping cart has curd and bread for tomorrow. ${STALE}\n\n1. Atta, ordered 36 days ago\n2. Toor dal, ordered 31 days ago\n\n${REPLIES}`]);
   });
 
   it("order without asking: the cart goes to ordering with confident running-low items, and the text says so", async () => {
@@ -269,16 +264,11 @@ describe("the reminder", () => {
     expect(cart.map((o) => [o.app, o.status])).toEqual([["zepto", "ordering"]]);
     expect(linesOn(k, cart[0].id).map((l) => [l.item, l.qty, l.source])).toEqual([["curd", 1, "everyday"], ["bread", 1, "everyday"], ["atta", 1, "low"], ["toor dal", 1, "low"]]);
     expect(r.asks).toEqual([]);
-    expect(r.block).toBeNull();
     expect(r.ordered).toEqual([{ order_id: cart[0].id, app: "zepto",
       message: "Ordering this now: Mother Dairy curd, Harvest Gold bread, atta, toor dal on Zepto" }]);
     // Nothing was asked, so nothing counted.
     expect(item(k, "atta").asks_unanswered).toBe(0);
-    expect(r.text).toBe([
-      "Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi",
-      "Do you have rajma and bhindi?",
-      "",
-      "I've ordered curd, bread, atta and toor dal on Zepto."].join("\n"));
+    expect(r.messages).toEqual([EVENING_SAMPLE[0], "I've ordered curd, bread, atta and toor dal on Zepto."]);
   });
 
   it("an app the family has not signed in to: its cart is filled but not marked to copy, and never ordered without asking", async () => {
@@ -331,7 +321,7 @@ describe("the reminder", () => {
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-15", items: [{ item: "eggs", pack: "30 pc" }] }] });
     expect(item(k, "eggs")).toMatchObject({ lasts_days: 7, run_out: "2026-11-22", confident: 1 });
     const r = await k.reminder("evening");
-    expect(r.asks).toEqual([{ item: "eggs", days_ago: 8 }]);
+    expect(r.asks).toEqual([{ n: 1, item: "eggs", days_ago: 8 }]);
     // Two more purchases ten days apart: the estimate goes by them now, and the stated cycle stays on the item.
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-05", items: [{ item: "eggs", pack: "30 pc" }] }] });
     expect(item(k, "eggs")).toMatchObject({ lasts_days: 10, stated_days: 7, run_out: "2026-11-25" });
@@ -349,7 +339,7 @@ describe("the reminder", () => {
     expect(open).toHaveLength(1);
     expect(linesOn(k, open[0].id).map((l) => [l.item, l.qty])).toEqual([["curd", 1], ["bread", 1], ["atta", 1], ["toor dal", 1]]);
     expect(r.carts.map((c: any) => [c.order_id, c.status])).toEqual([[first, "ordering"], [open[0].id, "open"]]);
-    expect(r.text).toContain("I've added curd, bread, atta and toor dal to your cart.");
+    expect(r.messages[1]).toBe("Your shopping cart has curd, bread, atta and toor dal for tomorrow.");
     // order_cart still answers the order being placed, through the same function.
     expect(await k.op("order_cart", { app: "zepto" })).toMatchObject({ order_id: first, already: true });
   });
@@ -362,7 +352,7 @@ describe("the reminder", () => {
     expect(r.carts.map((c: any) => [c.order_id, c.status])).toEqual([[r.ordered[0].order_id, "ordering"]]);
     const again = await k.reminder("evening");
     expect(again.ordered).toEqual(r.ordered);
-    expect(again.text).toBe(r.text);
+    expect(again.messages).toEqual(r.messages);
     expect(k.rows("orders").map((o) => o.status)).toEqual(["ordering"]);
     // Another reminder does not claim it.
     k.clock(24, 15);
@@ -379,7 +369,7 @@ describe("the reminder", () => {
     expect(dry).toMatchObject({ empty: false, added: [{ item: "curd" }, { item: "bread" }], asks: [{ item: "atta" }, { item: "toor dal" }] });
     // The same reminder for real says the same.
     const real = await k.reminder("evening");
-    expect(real.text).toBe(dry.text);
+    expect(real.messages).toEqual(dry.messages);
     expect(snap()).not.toBe(before);
   });
 
@@ -426,17 +416,28 @@ describe("the reminder", () => {
     expect(item(k, "paneer").run_out).toBe("2026-11-25");
   });
 
-  it("the stock-check block is a Choice for one item and a Questions of 2 to 5 Choice tabs, each with the five options", () => {
-    expect(STOCK_OPTIONS).toEqual(["Low, add it", "Fine for 3 days", "Fine for a week", "Fine for 2 weeks", "Fine, not sure how long"]);
-    expect(stockBlock([], "stock-x")).toBeNull();
-    expect(stockBlock([{ item: "atta", days_ago: 31 }], "stock-2026-11-24-evening")).toEqual(
-      { type: "Choice", id: "stock-2026-11-24-evening", props: { question: "Atta, 31 days ago. Still in stock?", options: STOCK_OPTIONS } });
-    const five = ["atta", "toor dal", "ghee", "rice", "oil"].map((item, n) => ({ item, days_ago: 30 - n }));
-    const b = stockBlock(five, "stock-2026-11-23-afternoon") as any;
-    expect(b).toMatchObject({ type: "Questions", id: "stock-2026-11-23-afternoon", props: { title: "Still in stock?", submitLabel: "Send" } });
-    expect(b.children).toHaveLength(5);
-    expect(b.children[1]).toEqual({ type: "Choice", props: { tab: "Toor dal", question: "Toor dal, 29 days ago", options: STOCK_OPTIONS } });
-    expect(stockBlock(five.slice(0, 2), "s")).toMatchObject({ type: "Questions", children: [{ props: { tab: "Atta" } }, { props: { tab: "Toor dal" } }] });
+  it("the stock check's replies are the five numbered options, each with its answer_running_low answer", () => {
+    expect(STOCK_REPLIES).toEqual([{ say: "low add it", answer: "low" }, { say: "fine for 3 days", answer: "in_stock", days: 3 },
+      { say: "fine for a week", answer: "in_stock", days: 7 }, { say: "fine for 2 weeks", answer: "in_stock", days: 14 }, { say: "fine, not sure how long", answer: "in_stock" }]);
+  });
+
+  it("the family's numbered reply saves every item in one answer_running_low call, with the days its option says", async () => {
+    const k = await start();
+    k.clock(23, 15);
+    const spices = ["cumin", "turmeric", "chilli powder", "coriander powder", "garam masala"];
+    await k.op("import_order_history", { app: "zepto", orders: spices.flatMap((s, n) => [
+      { date: `2026-09-${20 + n}`, items: [{ item: s, group: "monthly", pack: "100 g" }] },
+      { date: `2026-10-${10 + n}`, items: [{ item: s, pack: "100 g" }] }]) });
+    const r = await k.reminder("afternoon");
+    expect(r.asks.map((a: any) => a.item)).toEqual(spices);
+    // "1 3 2 5 4": item 1 is option 1, item 2 option 3, and so on; mapped by `n` as the guide says.
+    const reply = [1, 3, 2, 5, 4];
+    const answers = r.asks.map((a: any) => { const o = STOCK_REPLIES[reply[a.n - 1] - 1]; return { item: a.item, answer: o.answer, ...(o.days ? { days: o.days } : {}) }; });
+    expect((await k.op("answer_running_low", { answers })).to_cart).toEqual(["cumin"]);
+    expect(item(k, "turmeric").snoozed_until).toBe("2026-11-30");
+    expect(item(k, "chilli powder").snoozed_until).toBe("2026-11-26");
+    expect(item(k, "garam masala").snoozed_until).toBe("2026-12-07");
+    expect(item(k, "coriander powder").snoozed_until).not.toBeNull();
   });
 
   it("notes are never reminders: no night-before step, no meal, dish or plate note in a reminder (owner, v5-6)", async () => {
@@ -445,7 +446,7 @@ describe("the reminder", () => {
     k.kit.sqlite.run(`UPDATE slot_dishes SET note = 'soak overnight'`);
     for (const which of ["evening", "afternoon"] as const) {
       const r = await k.reminder(which);
-      expect(r.text).not.toMatch(/soak|less spicy|Tonight: (?!.*Anything)/i);
+      expect(r.messages.join("\n\n")).not.toMatch(/soak|less spicy/i);
       expect("prep" in r).toBe(false);
     }
   });
@@ -453,11 +454,11 @@ describe("the reminder", () => {
   it("nothing to say is empty", async () => {
     const k = await start({ regulars: false, history: false, plan: false });
     const r = await k.reminder("evening");
-    expect(r).toMatchObject({ empty: true, text: "", app_text: "", block: null, meals: [], asks: [], added: [], cart_items: [], ordered: [] });
+    expect(r).toMatchObject({ empty: true, messages: [], meals: [], asks: [], added: [], cart_items: [], ordered: [] });
     // A cart with something on it is something to say.
     await k.op("set_cart_line", { item: "rice", qty: 1 });
     const cart = await k.reminder("evening");
-    expect(cart).toMatchObject({ empty: false, text: "Your cart: rice." });
+    expect(cart).toMatchObject({ empty: false, messages: ["Your shopping cart has rice for tomorrow."] });
     // An unknown reminder is refused.
     expect((await k.op("get_reminder", { which: "night" })).code).toBe("APP_REFUSED");
   });

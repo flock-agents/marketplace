@@ -1,6 +1,15 @@
 {
   "about": "Every shipped Butler SOUL's fingerprints (Flock's soulSha / soulSectionShas), for Flock 0.25's SOUL upgrade. Flock 0.26 and newer never read it.",
   "versions": {
+    "1.13.1": {
+      "soul": "6ef32a158a297489",
+      "sections": {
+        "": "850477d6d7886c9f",
+        "What I do": "f5f411dc838dc6dd",
+        "Who You Are": "277ed49699364072",
+        "First Interaction": "c8c8aa6dd4675827"
+      }
+    },
     "1.13.0": {
       "soul": "66a359c864f009ba",
       "sections": {

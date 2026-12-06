@@ -93,13 +93,15 @@ describe("the agent's interface", () => {
   // 3.6.0-beta.1 (owner 2026-12-03): when someone joins the family group, Flock writes "<who> has set up Family Calendar here
   // for ..." and follows it with this question alone: no intro sentence, no link (a WhatsApp group message). Only family-related
   // updates come to the calendar, never the whole mailbox or chats; a yes has their own Personal Assistant connect them privately.
-  it("the family-group joiner gets one plain question: their email and school WhatsApp groups, family updates only, connected privately", () => {
+  it("the family-group joiner gets one plain question: their email first, then the school WhatsApp groups, family updates only, connected privately", () => {
     const joiner: { id: string; when?: string; fixed?: boolean; ask: string; reask?: string; yes?: unknown[]; no?: unknown[]; help?: string }[] = manifest.setupJoiner;
     expect(joiner.map((q) => [q.id, q.when, q.fixed])).toEqual([["ownUpdates", "ctx.group", true]]);
     const [q] = joiner;
-    expect(q.ask.startsWith("Want family updates from your email")).toBe(true);
+    // Owner 2026-12-06: email first, with the setup's own promise, then the school and class WhatsApp groups.
+    expect(q.ask.startsWith("Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.")).toBe(true);
     expect(q.ask).not.toContain("Family Calendar");
-    for (const w of ["school and class WhatsApp groups", "never the rest of your mail or chats", "Personal Assistant", "privately"]) expect(q.ask).toContain(w);
+    for (const w of ["school and class WhatsApp groups", "family updates only, never the rest of your chats", "Personal Assistant", "privately"]) expect(q.ask).toContain(w);
+    expect(q.ask.indexOf("email")).toBeLessThan(q.ask.indexOf("WhatsApp"));
     expect(`${q.ask} ${q.reask}`).not.toMatch(/\{\{|https?:|—/);
     expect((q.reask ?? "").length).toBeGreaterThan(0);
     expect(q.yes).toEqual([{ do: "connect_private", services: ["gmail", "whatsapp"] }]);
