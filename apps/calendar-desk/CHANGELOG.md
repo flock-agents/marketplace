@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1
+
+- An event a group now holds (sorted to Family, taken into a family trip, or handed over) leaves this calendar. The fact rows an older build made from memory are withdrawn once their fact leaves the platform's snapshot, and Flock leaves out of that snapshot every fact behind a group's event. Nothing is created or updated from facts, and a failed snapshot changes nothing.
+- Fix: an unused variable in `initialize` failed the type check.
+
 ## 2.2.0
 
 - Calendar Desk keeps the PA's own events: `add_event`, `update_event` and `cancel_event`. They are rows of source `flock` in the same table; a ref already held updates its row instead of adding one, and a cancelled event is kept with status `cancelled` (`update_event` leaves it cancelled; `status: null` brings it back), and `update_event` refuses a ref another event holds.
