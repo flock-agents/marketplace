@@ -24,12 +24,16 @@ export const MONTHLY_BY_LABELS: Record<string, string> = { date: "On the same da
 export const COLOUR_LABELS: Record<string, string> = { accent: "App colour", info: "Blue", success: "Green", warning: "Amber", danger: "Red" };
 
 /** The member's tone, for the dot beside their events; neutral for everyone or a name not in the family. */
-export const toneOf = (who: string | null, family: Member[]): ToneT => (family.find((m) => m.name === who)?.colour as ToneT | undefined) ?? "neutral";
-/** "⚽ Aarav" when the member has an emoji. */
-export const memberLabel = (who: string | null, family: Member[]): string => {
-  const m = family.find((x) => x.name === who);
-  return m?.emoji ? `${m.emoji} ${m.name}` : who ?? "";
+export const toneOf = (who: string | null, family: Member[]): ToneT => {
+  const names = namesOf(who);
+  // An event several people share takes the first one's colour.
+  return (family.find((m) => m.name === (names[0] ?? who))?.colour as ToneT | undefined) ?? "neutral";
 };
+/** The names in `who`: one, or several for an event they share ("Agastya, Amudha"). */
+const namesOf = (who: string | null): string[] => (who ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+/** "⚽ Aarav" when the member has an emoji; "⚽ Aarav, Amudha" for an event they share. */
+export const memberLabel = (who: string | null, family: Member[]): string =>
+  namesOf(who).map((n) => { const m = family.find((x) => x.name === n); return m?.emoji ? `${m.emoji} ${m.name}` : n; }).join(", ");
 
 /** "4:30 pm to 5:00 pm", "4:30 pm", or "All day". */
 export const timeLabel = (e: Pick<Event, "start_time" | "end_time">): string =>
