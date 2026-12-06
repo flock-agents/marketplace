@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.2.2
+
+- **Needs Flock 0.27.0.** The evening reminder relies on Flock splitting a reply on `---` lines, which first ships in Flock 0.27.0. Older Flocks keep 5.1.1 until they update. No other change from 5.2.1.
+
 ## 5.2.1
 
 - **Setup finishes after "later" on connecting a grocery app.** Once the offer to connect Zepto (or any named app) is
