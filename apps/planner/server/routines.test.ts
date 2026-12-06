@@ -279,8 +279,8 @@ describe("the reminders", () => {
     expect(k.wakes[5].data.since).toEqual({ zepto: "2026-11-01", "zepto:Zepto (Ankita)": "2026-11-05" });
     expect(flockRefusal(k.wakes[5].message, k.wakes[5].data)).toBeNull();
     for (const s of ["`account`", "since[\"app:account\"]"]) expect(message, s).toContain(s);
-    for (const s of ["get_reminder", "`date`", "import_order_history", "about 8 orders a call", "one app a call", "3 months", "`since`", "`empty`", "`text`", "word for word",
-      "`app_text`", "`block`", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "answer_running_low", "set_cart_line",
+    for (const s of ["get_reminder", "`date`", "import_order_history", "about 8 orders a call", "one app a call", "3 months", "`since`", "`empty`", "`messages`", "word for word",
+      "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "answer_running_low", "set_cart_line",
       "order_cart"]) expect(message, s).toContain(s);
     // The steps in their order: history, the reminder, copy its carts to the apps, the reminder again, send, check out, replies.
     // The carts are copied before anything is sent, so the delivery gap the sent text quotes is the app's cart as it now is.
@@ -291,7 +291,11 @@ describe("the reminders", () => {
       expect(steps.every((i) => i >= 0)).toBe(true);
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       expect(p).toContain("again with the same date");
-      expect(p).toContain("Send that answer's `text`");
+      expect(p).toContain("Send each of that answer's `messages` as its own message, in order, word for word, nothing added");
+      for (const old of ["`text`", "`app_text`", "`block` in"]) expect(p).not.toContain(old);
+      // The family's reply to the numbered stock check: by the items' order, all in one call, each option's answer.
+      for (const s of ["\"1 3 2 5 4\"", "\"ketchup low, rest fine for a week\"", "voice note", "by `n`", "ONE answer_running_low call", "1 is answer \"low\"",
+        "2 is \"in_stock\" with days 3", "3 is days 7", "4 is days 14", "5 is \"in_stock\" without days", "\"change Tuesday dinner\""]) expect(p, s).toContain(s);
       expect(p).not.toContain("\u2014");
       expect(p).not.toMatch(/about 20 orders/);
     }

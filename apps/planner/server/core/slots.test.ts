@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import { inSlotOrder, slotDays, slotsOf } from "./slots";
+import { inSlotOrder, slotDays, slotsOf, slotsToRead } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
 import type { ModelRequest } from "../model";
@@ -36,6 +36,28 @@ describe("a day's meals on the Week page", () => {
     k.planner.week.plans.save([cooked("Breakfast")], "test");
     const sunday = (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-06")}`)).body.days.find((d: { date: string }) => d.date === "2026-12-06").meals;
     expect(sunday.map((m: { slot: string }) => m.slot)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+  });
+
+  it("Breakfast, Lunch, Dinner always in that order, whatever times are saved (owner, 6 Dec)", () => {
+    const odd = [{ name: "Dinner", time: "07:00" }, { name: "Lunch", time: "06:00" }, { name: "Breakfast", time: "21:00" }];
+    const day = [{ slot: "dinner" }, { slot: "Lunch" }, { slot: "Breakfast" }];
+    expect(inSlotOrder(odd, day, (x) => x.slot).map((x) => x.slot)).toEqual(["Breakfast", "Lunch", "dinner"]);
+    // Names that match no saved slot (the bug: saved row order stood) are still the main meals.
+    expect(inSlotOrder([{ name: "Supper" }], day, (x) => x.slot).map((x) => x.slot)).toEqual(["Breakfast", "Lunch", "dinner"]);
+  });
+
+  it("another meal goes right after the main meal before it by its time; before breakfast, after breakfast; untimed, last", () => {
+    const meals = [{ name: "Dinner" }, { name: "Evening tea", time: "17:00" }, { name: "Leo's tiffin", time: "07:30" }, { name: "Bedtime milk", time: "22:00" },
+      { name: "Lunch" }, { name: "Late snack" }, { name: "Breakfast" }];
+    const day = meals.map((m) => ({ slot: m.name }));
+    expect(inSlotOrder(meals, day, (x) => x.slot).map((x) => x.slot))
+      .toEqual(["Breakfast", "Leo's tiffin", "Lunch", "Evening tea", "Dinner", "Bedtime milk", "Late snack"]);
+    // The Week page's rows read the same way; with nothing saved, the three main meals.
+    expect(slotsToRead(meals).map((m) => m.name)).toEqual(["Breakfast", "Leo's tiffin", "Lunch", "Evening tea", "Dinner", "Bedtime milk", "Late snack"]);
+    expect(slotsToRead([]).map((m) => m.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+    // A main meal's own saved time places the others around it: lunch at 14:30, a 14:00 snack is still before it.
+    expect(inSlotOrder([{ name: "Lunch", time: "14:30" }, { name: "Snack", time: "14:00" }], [{ slot: "Lunch" }, { slot: "Snack" }, { slot: "Breakfast" }], (x) => x.slot)
+      .map((x) => x.slot)).toEqual(["Breakfast", "Snack", "Lunch"]);
   });
 
   it("a meal under no saved slot's name goes after the family's slots, in its saved order", () => {

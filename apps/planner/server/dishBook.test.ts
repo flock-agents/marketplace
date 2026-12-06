@@ -121,11 +121,11 @@ describe("the messages", () => {
     await planned(k);
     const r = await k.op("get_reminder", { which: "evening" });
     expect(r.rate_today).toBeUndefined();
-    for (const said of ["How was", "did you", "Did you"]) expect(r.text).not.toContain(said);
+    for (const said of ["How was", "did you", "Did you"]) expect(r.messages.join("\n\n")).not.toContain(said);
     expect(REMINDER_PROMPT("evening")).not.toContain("how today's food went");
     const k2 = await start(15);
     await planned(k2);
-    expect((await k2.op("get_reminder", { which: "afternoon" })).text).not.toContain("How was");
+    expect((await k2.op("get_reminder", { which: "afternoon" })).messages.join("\n\n")).not.toContain("How was");
     // A day with only today's home food and nothing else to say: nothing to send.
     const k3 = await start();
     k3.plan([meal(MON, "Lunch", "Dal")]);
@@ -139,8 +139,11 @@ describe("the messages", () => {
     await k.op("set_dish_video", { dish: "Rajma chawal", url: RAJMA_VIDEO });
     await planned(k);
     const r = await k.op("get_reminder", { which: "evening" });
-    expect(r.text.split("\n").slice(0, 2)).toEqual(["Tomorrow: Rajma chawal, Jeera aloo", `Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`]);
-    expect(r.text).not.toContain("Jeera aloo, last time");
+    const plan = r.messages[0].split("\n");
+    expect(plan[0]).toBe("Tomorrow's meal plan:");
+    expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
+    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
+    expect(r.messages[0]).not.toContain("Jeera aloo, last time");
   });
 
 

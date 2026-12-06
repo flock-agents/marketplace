@@ -17,7 +17,7 @@ The app keeps the family's household (who eats at home, their food and rules, in
   row is in a state the call does not fit. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
 - **Words to the family are plain:** "what you buy every day", "your cart", "running low", never an operation's or a field's
   name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message`,
-  a reminder's `text`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
+  a reminder's `messages`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
 
 ## The two problems and the loop
 
@@ -91,13 +91,20 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 3. Copy each cart in `carts` with `sync: true` to its app with its connector, then `sync_cart` what the app's cart now
    holds (the delivery gap included).
 4. `get_reminder` again, same `which` and `date`: nothing is asked or added twice, and its `delivery_gap` is now the
-   app's cart. Send that answer: its `text` on WhatsApp word for word, or its `app_text` with its `block` in the app chat.
+   app's cart. Send each of that answer's `messages` as its own message, in order, word for word, nothing added: the
+   plan first, then the shopping (left out when there is none). The same in every chat (WhatsApp, the family group, the
+   app chat). Never send a block.
 5. Check out every cart in `ordered` (see the next section), and send its `message` first.
 
 ## What the family replies
 
-- **To "still in stock?":** `answer_running_low { answers: [{ item, answer: "low" | "in_stock", days? }] }`. The options are the app's `STOCK_OPTIONS`: "Low, add it" is `low`; "Fine for 3 days" is `in_stock` with `days: 3`; "Fine for a week" is 7;
-  "Fine for 2 weeks" is 14; "Fine, not sure how long" is `in_stock` without `days`. A numbered reply ("1 low, 2 fine for 2 weeks") numbers the items in the order asked: one call with every answer.
+- **To the shopping message's numbered items:** the answers come in the items' order ("1 3 2 5 4": item 1 is option 1,
+  item 2 is option 3, ...), or in words ("ketchup low, rest fine for a week"), or as a voice note's words. Match each to
+  its item in the reminder's `asks` by `n`, and save them all in ONE call: `answer_running_low { answers: [{ item, answer:
+  "low" | "in_stock", days? }] }`. The options are the app's `STOCK_REPLIES`: 1 "low add it" is `low`; 2 "fine for 3 days"
+  is `in_stock` with `days: 3`; 3 "fine for a week" is 7; 4 "fine for 2 weeks" is 14; 5 "fine, not sure how long" is
+  `in_stock` without `days`.
+- **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
 - **To "Yesterday's plan had <dish>..."**, a new dish's "OK to make it, or swap?", or how a dish went, said any time:
   `tell`, in their words. No reply: no call. Never ask whether the plan was cooked: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
