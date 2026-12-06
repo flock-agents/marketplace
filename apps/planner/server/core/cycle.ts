@@ -9,7 +9,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
-import { slotDays, slotsOf } from "./slots";
+import { slotDays, slotsToRead } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
 import { restOfWeek, SETUP_WEEK_DAYS } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
@@ -89,7 +89,7 @@ export function changedNeedIds(before: Household, after: Household, read: Change
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
-  const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsOf(stored.household.routine.meals).map((m) => m.name));
+  const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsToRead(stored.household.routine.meals).map((m) => m.name));
   /** The setup week's days still open, once the family is happy with its plan and setup is not done; else null. */
   const restOfSetupWeek = (stored: Stored, today: string): { from: string; days: number } | null => {
     const { firstPlan, settledAt, doneAt } = stored.setup;
@@ -128,7 +128,7 @@ export function cycle(d: CycleDeps) {
       locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
-    const order = slotsOf(o.stored.household.routine.meals).map((m) => m.name);
+    const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
     loop.changed = inDayOrder(loop.changed, order);
     loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));

@@ -1,7 +1,7 @@
 // The reminder: what the 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) messages say and do. Each one is whole on its
-// own: the meals it covers and the ingredients to check, the daily items due tomorrow (milk, curd: by each item's own cycle)
-// put on the cart, and the other items that may be
-// running low asked together (at most ESTIMATE.maxAsks, each counted once per reminder; after two unanswered asks an item is
+// own, sent as two messages (owner, 6 Dec): the plan (the meals it covers, Breakfast, Lunch, Dinner in that order, and "change
+// any of this?"), then the shopping (the cart and the items bought a while ago, one numbered list). The daily items due tomorrow
+// (milk, curd: by each item's own cycle) put on the cart, and the other items that may be running low asked together (at most ESTIMATE.maxAsks, each counted once per reminder; after two unanswered asks an item is
 // snoozed instead). With "Order without asking" on, the confident ones go on the cart and every open cart is ordered. A dry
 // run (the routine's "anything to say?") answers the same and changes nothing. Lines put on while an app's cart is being
 // ordered go to a new open cart of that app (cart.ts setLine). The meals' dishes carry last time's note and their video link
@@ -22,13 +22,14 @@ import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
 import { dailyDue, isDue, pickAsks } from "./estimate";
 import { cartOf, cartsView, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
-import { reminderText, stockBlock } from "./messages";
+import { reminderMessages } from "./messages";
 
 export const WHICH = ["afternoon", "evening"] as const;
 export type Which = (typeof WHICH)[number];
 export type Reminder = { which: Which; date: string /* the meals' date: today (afternoon) or tomorrow (evening) */;
-  meals: MealView[]; ask_ingredients: string[]; added: { app: GroceryApp; item: string }[]; cart_items: string[];
-  asks: { item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
+  meals: MealView[]; added: { app: GroceryApp; item: string }[]; cart_items: string[];
+  /** The items that may be running low, as the shopping message numbers them (`n`): the family's reply "1 3 2" maps by it. */
+  asks: { n: number; item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: GroceryApp; message: string }[]; empty: boolean;
   /** Afternoon only: yesterday's untried dishes asked about (spec §5.7), each placement once, at most FEEDBACK_MAX (an older
    *  one carried over says its `day`); the answer goes to tell
@@ -37,7 +38,9 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); a swap or a no goes to
    *  tell, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
   new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
-  text: string /* WhatsApp: numbered */; app_text: string; block: object | null /* flock-ui JSON */;
+  /** What the agent sends, each its own message, in order, word for word: the plan, then the shopping (left out when there
+   *  is no cart and nothing to ask). No block: the stock check is the shopping message's numbered list, in every chat. */
+  messages: string[];
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
 
 const LOW_NOTE = "might be running low";
@@ -149,22 +152,11 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     const row = recomputeItem(tx, it.id, today);
     if (row.run_out !== it.run_out) changes.push(["items", it.id, "update", by]);
   }
-  const onCart = onCarts(tx, ["open", "ordering"]);
   // The daily items with a cycle (from the house's purchases, else as the family stated it): what goes on the cart by itself.
   const daily = tx.select().from(items).where(eq(items.group, "daily")).orderBy(asc(items.created_at), sql`rowid`).all().filter((i) => i.lasts_days != null);
 
-  // The meals, and their ingredients to check: not a daily item with a cycle, not monthly, not subscribed, not on a cart already.
+  // The meals, in the day's order (meals.ts weekView). Their ingredients are not asked about (owner, 6 Dec).
   const meals = coveredMeals(tx, d, which, date);
-  const everyday = new Set(daily.map((i) => i.item));
-  const ask_ingredients: string[] = [], seen = new Set<string>();
-  for (const m of meals) for (const d of m.dishes) for (const i of d.ingredients) {
-    const k = normItem(i.item);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const it = itemFor(tx, i.item);
-    if (everyday.has(k) || it?.group === "monthly" || it?.subscription || onCart.has(k)) continue;
-    ask_ingredients.push(i.item.trim());
-  }
 
   // The daily items due tomorrow by their cycle, at the usual amount, unless a line of the item for tomorrow is already on a
   // cart (her own qty there stands), or one she said yes to for an earlier day still lasts through tomorrow.
@@ -221,7 +213,7 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
         recomputeItem(tx, it.id, today);
         changes.push(["items", it.id, "update", by]);
       }
-      asks.push({ item: it.name, days_ago: daysBetween(it.last_bought ?? today, today) });
+      asks.push({ n: asks.length + 1, item: it.name, days_ago: daysBetween(it.last_bought ?? today, today) });
       // On its app's open cart at 0 (shown, not ordered) until she answers; a retry leaves the line as it is.
       const open = cartOf(tx, lineApp(tx, it), "open");
       if (!(open && lineFor(tx, open.id, it.name))) setLine(tx, { item: it.name, qty: 0, source: "low", for_note: LOW_NOTE }, by, opts);
@@ -248,12 +240,10 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const feedback = which === "afternoon" ? feedbackAsks(tx, addDays(today, -1), by, changes) : [];
   const new_dishes = which === "evening" && meals.length ? tomorrowNewDishes(tx, date) : [];
-  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes,
+  const r: Reminder = { which, date, meals, added, cart_items, asks, new_dishes,
     delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
-    empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, text: "", app_text: "", block: null, carts };
-  r.text = reminderText(r);
-  r.app_text = reminderText(r, { app: true });
-  r.block = stockBlock(asks, `stock-${date}-${which}`);
+    empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, messages: [], carts };
+  r.messages = reminderMessages(r);
   return r;
 }
 
