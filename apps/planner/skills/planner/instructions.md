@@ -91,7 +91,7 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 3. Copy each cart in `carts` with `sync: true` to its app with its connector, then `sync_cart` what the app's cart now
    holds (the delivery gap included).
 4. `get_reminder` again, same `which` and `date`: nothing is asked or added twice, and its `delivery_gap` is now the
-   app's cart. Send each of that answer's `messages` as its own message, in order, word for word, nothing added: the
+   app's cart. Send each of that answer's `messages` as its own message, in order, word for word, nothing added (in one reply, a line with only `---` between them; Flock sends each part as its own message): the
    plan first, then the shopping (left out when there is none). The same in every chat (WhatsApp, the family group, the
    app chat). Never send a block.
 5. Check out every cart in `ordered` (see the next section), and send its `message` first.

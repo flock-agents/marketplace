@@ -6,6 +6,8 @@
   made, the family's next reply answers it, whatever it says ("later", "no", or something else), and the setup ends.
   Connecting stays open: say "connect Zepto" any time.
 
+- **The evening reminder's two messages arrive as two.** The reminder tells the Butler to put a line with only `---` between them; Flock (with its routine split) sends each part as its own WhatsApp message.
+
 ## 5.2.0
 
 - **The evening reminder is two plain messages.** First tomorrow's meal plan, always Breakfast, Lunch, Dinner in that
