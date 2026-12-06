@@ -103,7 +103,7 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
 - **A trip asked for in chat** is the same: a new Trip Planner at once, with
   `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.
 - **Briefs.** The morning and evening briefs read the day with `brief` (`kind: "morning"` for today, `"evening"` for
-  tomorrow): the day's events, the to-dos to do, and what came in, moved or was cancelled since the last brief.
+  tomorrow): the day's events, the to-dos to do (morning only), and what came in, moved or was cancelled since the last brief.
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
   you never call it. The same thing seen in two people's mail is one event with two sources.
   On a booking both sides know (the same PNR from the mail and the trip app), the change that happened latest wins

@@ -87,7 +87,7 @@ export const todoRef = (eventId: string, key: string) => `event:${eventId}:${key
 const dayStart = (date: string) => parseDate(date).getTime();
 
 /** The task Flock is given for a to-do: due on its day, hidden until show_from, never past its event (maxDue). */
-function taskOf(t: TodoRow, e: EventRow | undefined): Record<string, unknown> {
+function taskOf(t: TodoRow, e: EventRow | undefined, appId: string): Record<string, unknown> {
   const day = e ? parseDate(e.date) : parseDate(t.due);
   const maxDue = e?.start_time ? day.getTime() + toMin(e.start_time) * 60_000 : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999).getTime();
   const reason = e ? `${e.title}, ${weekday(e.date)} ${shortDate(e.date)}${e.start_time ? ` ${e.start_time}` : ""}` : t.title;
@@ -97,7 +97,8 @@ function taskOf(t: TodoRow, e: EventRow | undefined): Record<string, unknown> {
     maxDue: Math.max(maxDue, due), maxDueReason: reason.length > 120 ? `${reason.slice(0, 119)}…` : reason,
     // Prepared: the agent already decided this step, its due day and why (plan_done, or the reader's import), so Flock puts it
     // on Home at once and no Personal Assistant sorts it again (owner 2026-12-01).
-    context: { app: "family-calendar", eventId: t.event_id, prepared: true, ...(t.kind ? { kind: t.kind } : {}), ...(t.why ? { why: t.why } : {}) },
+    // eventKey is the event's pointer `<appId>:<event id>` (plan-prep's format): Flock needs it to tie a cover to the event.
+    context: { app: "family-calendar", eventId: t.event_id, eventKey: `${appId}:${t.event_id}`, prepared: true, ...(t.kind ? { kind: t.kind } : {}), ...(t.why ? { why: t.why } : {}) },
     // A step that follows from the event or the family's habits is offered to Flock as a cover (Calendar Desk's): when the family
     // already has that TODO, Flock ties it to the event and makes nothing.
     ...(e && spec && spec.tier !== "judgement" ? { cover: { kind: spec.kind, eventTitle: e.title, ...(e.location ? { eventLocation: e.location } : {}), eventDate: e.date } } : {}) };
@@ -153,7 +154,7 @@ export async function syncTodos(cal: Cal): Promise<{ sent: number; left: number;
     const ref = todoRef(t.event_id, t.key);
     let r: Res, note: string | null = null;
     try {
-      if (t.status === "open") r = await platform.tasks.publish(taskOf(t, byId.get(t.event_id)));
+      if (t.status === "open") r = await platform.tasks.publish(taskOf(t, byId.get(t.event_id), cal.appId ?? "family-calendar"));
       else if (t.status === "done") ({ r, note } = await completeTask(platform, ref, t.done_by));
       else r = await platform.tasks.withdraw(ref, { reason: "Its event was cancelled" });
     } catch (err) { r = { ok: false, reason: (err as Error).message }; }
@@ -674,7 +675,7 @@ function stepRefusal(s: unknown, e: EventRow, type: K.EventType, now: Date, seen
 
 export const BRIEF_FIELDS = ["kind"];
 
-/** The day's events and to-dos for the family's morning or evening brief, with what imports added, moved or cancelled since the
+/** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
  *  last brief of either kind; the call moves that mark on. */
 export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError {
   if (p.kind !== "morning" && p.kind !== "evening") return refuse("kind must be \"morning\" (today) or \"evening\" (tomorrow)");
@@ -707,7 +708,9 @@ export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unkn
     if (first?.was_date && first.was_date !== e.date) changed.push({ id, title: e.title, date: e.date, status: "moved", was: first.was_date });
   }
 
-  const due = (p.kind === "morning" ? openTodos.filter((t) => t.show_from <= today) : openTodos.filter((t) => t.due === day))
+  // The morning's "To do": the to-dos already showing. The evening names none (owner 2026-12-06: a to-do is its own reminder,
+  // so the evening one would be a reminder for a reminder); the list stays, empty, so a reader of either kind sees one shape.
+  const due = (p.kind === "morning" ? openTodos.filter((t) => t.show_from <= today) : [])
     .sort((a, b) => a.due.localeCompare(b.due) || a.title.localeCompare(b.title))
     .map((t) => ({ title: t.title, due: t.due, event: byId.get(t.event_id)!.title }));
   setMeta(sqlite, "brief_mark", now.getTime());

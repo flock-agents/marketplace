@@ -26,7 +26,7 @@ ensureInternalTables(kit.sqlite);
 kitRef = kit;
 if (apply && kit.status.state !== "blocked") { finishV2Data(kit); finishV1Todos(kit); }
 // Many events in one call (add_events), the pages' extras and a tick; the pages and single-row edits use /api/_data.
-mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.platform as any });
+mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.platform as any, appId: flock.env.appId });
 flock.listen();
 // To-dos written while Flock was away (or carried over by the update) go once the app is up; the hourly plan-prep run retries.
-setTimeout(() => { void syncTodos({ kit, now, platform: () => flock.platform as any }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)); }, 5_000);
+setTimeout(() => { void syncTodos({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)); }, 5_000);

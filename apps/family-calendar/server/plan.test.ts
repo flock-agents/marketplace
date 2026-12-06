@@ -223,6 +223,16 @@ describe("plan_done: the rules the app keeps", () => {
     expect(re.refused[0].reason).toContain("never made again");
   });
 
+  it("every step carries context.eventKey `<appId>:<event id>`, so Flock can tie a cover to its event (and eventId stays)", async () => {
+    const k = await planned();
+    await report(k, { event: "e1", type: "deadline", steps: [step("pay", "2026-12-10")] },
+      { event: "e2", type: "occasion", steps: [{ key: "gift", kind: "gift", title: "Buy a gift", due: "2026-12-11" }] });
+    const fee = idOf(k, "Fee due"), day = idOf(k, "Annual Day");
+    const ctx = (ref: string) => k.tasks.published.find((x) => x.sourceRef.endsWith(ref))!.context;
+    expect(ctx(":pay")).toMatchObject({ eventId: fee, eventKey: `t:${fee}` });
+    expect(ctx(":gift")).toMatchObject({ eventId: day, eventKey: `t:${day}` });
+  });
+
   it("an open step re-sent with its key is re-dated, not doubled; a closed key is never made again", async () => {
     const k = await planned();
     await report(k, { event: "e2", type: "occasion", steps: [step("buy-costume", "2026-12-08"), step("rsvp", "2026-12-01")] });

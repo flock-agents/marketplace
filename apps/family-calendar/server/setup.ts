@@ -192,8 +192,8 @@ async function statusOf(cal: Cal): Promise<{ done: boolean; focus: string }> {
     step = gmailStep();
   } else if (!s.answered.activities) {
     step = [`Ask now, word for word: "${ACTIVITIES_QUESTION}"`,
-      "Every class needs its time, for its reminder: when any class they named has no time, add nothing yet and ask once, in one question, for the missing ones (\"What time are keyboard and skating?\"); only if they say they don't know, add those without a time. " +
-      "Put each on the calendar with add_events, all in one call: title, who (the kid's name), weekdays, start_time and end_time, and reminder: 60 (an hour before) unless they say otherwise. Then setup_answered { item: \"activities\" }. None at all, or they want to leave it: setup_answered { item: \"activities\", skipped: true }. Then call status and ask its next question in the same message."];
+      "Every class needs its time: when any class they named has no time, add nothing yet and ask once, in one question, for the missing ones (\"What time are keyboard and skating?\"); only if they say they don't know, add those without a time. " +
+      "Put each on the calendar with add_events, all in one call: title, who (the kid's name), weekdays, start_time and end_time; no reminder, since the morning and evening briefs already name each class (send one only when they ask for it). Then setup_answered { item: \"activities\" }. None at all, or they want to leave it: setup_answered { item: \"activities\", skipped: true }. Then call status and ask its next question in the same message."];
   } else if (activitiesOnWhatsApp(s) && !s.answered.whatsapp) {
     // They said the WhatsApp groups are for the activities: their login comes after the activities, never asked again how.
     step = whatsappStep("activities");

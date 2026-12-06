@@ -38,14 +38,14 @@ describe("brief", () => {
     expect(b.todos_due).toEqual([{ title: "Pack the swim kit", due: "2026-11-22", event: "Swimming gala" }, { title: "Sign the trip form", due: "2026-11-24", event: "School trip" }]);
   });
 
-  it("evening: tomorrow's events and the to-dos due tomorrow", async () => {
+  it("evening: tomorrow's events, and no to-dos due (a to-do is its own reminder)", async () => {
     const k = await start();
     await k.imp({ ref: "a", title: "PTM", date: "2026-11-23", start_time: "09:00", todos: [{ title: "Bring the report card", due: "2026-11-23" }] },
       { ref: "b", title: "Science fair", date: "2026-11-25", todos: [{ title: "Finish the model", due: "2026-11-24" }] });
     const b = await k.op("brief", { kind: "evening" });
     expect(b.day).toBe("2026-11-23");
     expect(b.events.map((e: any) => e.title)).toEqual(["PTM"]);
-    expect(b.todos_due).toEqual([{ title: "Bring the report card", due: "2026-11-23", event: "PTM" }]);
+    expect(b.todos_due).toEqual([]);
   });
 
   it("new and changed: imports added, moved or cancelled since the last brief of either kind; the call moves that mark", async () => {

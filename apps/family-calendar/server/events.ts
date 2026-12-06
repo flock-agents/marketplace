@@ -144,10 +144,10 @@ const writer = (c: Context): string => {
 
 /** `now`: the app's clock, for tests. `near`: the closest of a list of names to a mistyped one (agentOps.ts closest).
  *  `platform`: Flock's to-do list (the SDK's PlatformContext), for a to-do ticked on the page. */
-export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; emitChange: Emit }, deps: { now?: () => Date; near?: (given: string, names: string[]) => string | null; platform?: () => TasksPlatform | null } = {}) {
+export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; emitChange: Emit }, deps: { now?: () => Date; near?: (given: string, names: string[]) => string | null; platform?: () => TasksPlatform | null; appId?: string } = {}) {
   const { db } = kit;
   const near = deps.near ?? (() => null);
-  const cal: Cal = { kit, now: deps.now ?? (() => new Date()), platform: deps.platform ?? (() => null) };
+  const cal: Cal = { kit, now: deps.now ?? (() => new Date()), platform: deps.platform ?? (() => null), ...(deps.appId ? { appId: deps.appId } : {}) };
 
   // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
   mountWidget(hono, db, cal.now);

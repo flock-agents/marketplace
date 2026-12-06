@@ -62,7 +62,7 @@ wait until their Personal Assistant has shared the chats (Flock's line says whic
   `skipped: true`, and one plain line "You can sign in to MyClassBoard later: <the link>". They'd rather not hand the
   school app on at all: `setup_answered { item: "school_app", skipped: true }`.
 - Activities: a class named without its time gets nothing added yet; ask once, in one question, for the missing times. Then one `add_events` call with each of them, `weekdays` and `start_time` (and `end_time` when said), `who` the
-  kid's name, and `reminder: 60` (an hour before) unless they say otherwise. Then `setup_answered { item: "activities" }`. None at all: `setup_answered { item: "activities", skipped: true }`.
+  kid's name; no `reminder`, since the morning and evening briefs already name each class (one only when they ask). Then `setup_answered { item: "activities" }`. None at all: `setup_answered { item: "activities", skipped: true }`.
 - How the classes send updates: `setup_answered { item: "activities_updates", via: [whatsapp | app | email], words }`;
   nothing, or they leave it: `skipped: true`.
 - Something they want to leave: `setup_answered { item, skipped: true }`.

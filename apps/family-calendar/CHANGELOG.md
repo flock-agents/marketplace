@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.2-beta.1
+
+- **No hourly nudges on weekly classes.** The setup told Butler to add every class with a reminder an hour before, so each weekly class sent a message on top of the 8 am and 9 pm briefs. Now classes go on with no reminder, like any weekly or daily event; the briefs already name them. A one-off event still gets its nudge.
+- **Steps reach Flock again.** A step like check-in, a cab to the airport or station, or a PNR check was sent without the event's key, so Flock turned it down and the step never showed. Each step now carries its event's key (`<app id>:<event id>`).
+- **The evening brief has no to-dos.** `brief` with `{ kind: "evening" }` now answers `todos_due` empty: a to-do is its own reminder. The morning brief's to-dos are unchanged.
+
 ## 3.6.1
 
 Butler's own notes now hold only its personality (Butler 1.13.0), so the calendar says these itself:

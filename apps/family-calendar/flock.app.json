@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.6.1",
+  "version": "3.6.2-beta.1",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -160,7 +160,7 @@
       },
       {
         "name": "brief",
-        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }] }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
+        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
       },
       {
         "name": "get_events",

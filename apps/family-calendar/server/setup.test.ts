@@ -408,16 +408,17 @@ describe("status: one question at a time", () => {
     expect((await k.op("school_updates", { channels: ["app"] })).ok).toBe(true);
   });
 
-  it("activities go on weekly with a reminder an hour before unless they say otherwise; setup_answered closes the setup", async () => {
+  it("activities go on weekly with no reminder (the briefs name them); setup_answered closes the setup", async () => {
     const k = await boot({ now: () => new Date(2026, 10, 30, 10, 0) });
     k.tasks.setHousehold(KIDS);
     await k.op("school_updates", { channels: ["whatsapp"] });
     await k.op("setup_answered", { item: "whatsapp", skipped: true });
     const s = await k.op("status", {});
-    for (const w of ["add_events", "weekdays", "reminder: 60"]) expect(s.focus, w).toContain(w);
-    const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00", reminder: 60 }] });
+    for (const w of ["add_events", "weekdays", "no reminder"]) expect(s.focus, w).toContain(w);
+    expect(s.focus).not.toContain("reminder: 60");
+    const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00" }] });
     expect(added.error).toBeUndefined();
-    expect(k.rows("events").filter((e) => e.title === "Swimming").map((e) => [e.who, e.repeat, e.start_time, e.reminder_minutes])).toEqual([["Agastya", "weekly", "17:00", 60]]);
+    expect(k.rows("events").filter((e) => e.title === "Swimming").map((e) => [e.who, e.repeat, e.start_time, e.reminder_minutes])).toEqual([["Agastya", "weekly", "17:00", null]]);
     expect((await k.op("setup_answered", { item: "activities" })).ok).toBe(true);
     expect((await k.op("status", {})).focus).toContain(ACTIVITIES_UPDATES);
     await k.op("setup_answered", { item: "activities_updates", via: ["app"], words: "the swim school has an app" });
