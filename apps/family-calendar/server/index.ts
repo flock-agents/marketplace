@@ -33,7 +33,15 @@ mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.pl
 // Event photos (3.7.0): kept on disk and served same-origin; found in the background for journeys, trips, stays and outings.
 const photos = photoStore({ dir: join(flock.env.dataDir, "cache", "photos") });
 photoRoutes(flock.hono, photos);
-setPhotoJob({ kit, store: photos, now, types: () => typesOf(kit.sqlite) });
+// Home, when the household facts name a town for it: a trip's photo is of where it goes, never of home.
+const home = async (): Promise<string | null> => {
+  const h = (flock.platform as { household?: { get(): Promise<{ ok: boolean; data?: { household?: Record<string, unknown> } }> } }).household;
+  const facts = h ? await h.get().catch(() => null) : null;
+  const f = facts?.ok ? facts.data?.household ?? {} : {};
+  for (const k of ["household.city", "household.home_city", "household.town", "household.home"]) if (typeof f[k] === "string" && (f[k] as string).trim()) return (f[k] as string).trim();
+  return null;
+};
+setPhotoJob({ kit, store: photos, now, types: () => typesOf(kit.sqlite), home });
 flock.listen();
 setTimeout(() => { void kickPhotos(); }, 10_000);
 // To-dos written while Flock was away (or carried over by the update) go once the app is up; the hourly plan-prep run retries.

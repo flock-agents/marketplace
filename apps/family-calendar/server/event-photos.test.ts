@@ -6,7 +6,8 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { boot } from "./testkit";
 import { fillEventPhotos, setPhotoJob, kickPhotos } from "./event-photos";
-import { photoPlan, destinationOf, cityOf, type SubjectEvent } from "./photo-subject";
+import { photoPlan, destinationOf, cityOf, townOfStop, sameTown, type SubjectEvent } from "./photo-subject";
+import { findPhoto, isPlacePhoto } from "./photo-find";
 import { photoRoutes, photoStore } from "./photos";
 
 const NOW = () => new Date(2026, 11, 1, 10, 0);
@@ -146,7 +147,7 @@ describe("the calendar finds photos itself for places, never for ordinary events
   it("a found photo is kept and served; a dentist's event is never looked up; nothing found is remembered", async () => {
     const k = await start({ Budapest: BUDAPEST });
     await k.imp(EMAIL, { ref: "f1", title: "Flight to Budapest", date: "2026-12-20" }, { ref: "d1", title: "Dentist appointment", date: "2026-12-21", location: "Smile Clinic, Bengaluru" },
-      { ref: "z1", title: "Flight to Nowhereville", date: "2026-12-22" });
+      { ref: "z1", title: "Flight to Nowhereville", date: "2027-01-10" });
     expect(await k.fill()).toBe(2);
     expect(k.ev("Dentist appointment")).toMatchObject({ photo: null, photo_by: null });
     expect(k.ev("Flight to Nowhereville")).toMatchObject({ photo: null, photo_by: "none" });
@@ -175,5 +176,70 @@ describe("the photo store", () => {
     const html = photoStore({ dir: tmp(), fetch: page, resolve: PUBLIC });
     expect(await html.keep("https://example.com/a.jpg")).toBeNull();
     expect(await html.keep("http://example.com/a.jpg")).toBeNull();
+  });
+});
+
+// Live 2026-12-06 (Varkala trip): the onward train found none ("Varkalasivagiri"), the stay found none and never fell back to
+// the destination, and the return train got a route map of another train, for the home city.
+describe("a trip is photographed at its destination, from its live shapes", () => {
+  const onward = { id: "on", title: "Train 06555 SMVB TVCN SPL: SMVT Bengaluru to Varkalasivagiri (PNR 4560634299)", date: "2026-12-25", end_date: "2026-12-26", start_time: "22:00",
+    location: "SMVT Bengaluru (SMVB) to Varkalasivagiri (VAK)", notes: "PNR 4560634299", kind: "event", repeat: "none", status: "active" };
+  const stay = { id: "st", title: "Stay at PADDLE CULT Varkala", date: "2026-12-26", end_date: "2026-12-29", start_time: "13:00",
+    location: "PADDLE CULT Varkala, Black beach road Thiruvambadi, beach, Varkala, Kerala 695141", notes: "Ref 44907768926723363433", kind: "event", repeat: "none", status: "active" };
+  const back = { id: "bk", title: "Train 06524 TVCN SMVB SPL: Varkalasivagiri to SMVT Bengaluru (PNR 4702259554)", date: "2026-12-29", end_date: "2026-12-30", start_time: "15:49",
+    location: "Varkalasivagiri (VAK) to SMVT Bengaluru (SMVB)", notes: "PNR 4702259554", kind: "event", repeat: "none", status: "active" };
+  const all = [onward, stay, back];
+  const types = { on: "journey", st: "stay", bk: "journey" };
+
+  it("every event of the trip, the journey back included, asks for Varkala; never Bengaluru (home)", () => {
+    expect(photoPlan(onward, all, types)!.asks).toEqual([{ query: "Varkala", subject: { name: "Varkala", kind: "city" } }]);
+    expect(photoPlan(back, all, types)!.asks).toEqual([{ query: "Varkala", subject: { name: "Varkala", kind: "city" } }]);
+    // The stay: its own name, then the destination.
+    expect(photoPlan(stay, all, types)!.asks.at(-1)).toEqual({ query: "Varkala", subject: { name: "Varkala", kind: "city" } });
+    // Home from the household wins over the first journey's origin; a trip with only codes and stations still never shows home.
+    expect(photoPlan(back, [onward, back], types, "Bengaluru")!.asks).toEqual([{ query: "Varkalasivagiri", subject: { name: "Varkalasivagiri", kind: "city" } }]);
+  });
+
+  it("reads towns from stations and addresses", () => {
+    expect(cityOf(stay.location)).toBe("Varkala");
+    expect(townOfStop("SMVT Bengaluru (SMVB)")).toBe("Bengaluru");
+    expect(townOfStop("Kochi International Airport")).toBe("Kochi");
+    expect(sameTown("SMVT Bengaluru", "Bengaluru")).toBe(true);
+  });
+
+  it("a map or a route is never a photo; a station's article goes on to its town", async () => {
+    expect(isPlacePhoto("Mumbai_CSMT_-_SMVT_Bengaluru_Vande_Bharat_Sleeper_Express_Route_map.jpg")).toBe(false);
+    expect(isPlacePhoto("Kerala_locator_map.svg")).toBe(false);
+    expect(isPlacePhoto("Varkala_Beach.jpg")).toBe(true);
+    const web = fakeWeb({});
+    const wiki = (async (url: string) => {
+      const q = new URL(url).searchParams.get("gsrsearch");
+      const page = q === "Varkalasivagiri" ? { title: "Varkala Sivagiri railway station", pageimage: "Varkala_station.jpg", thumbnail: { source: "https://upload.wikimedia.org/a/960px-Varkala_station.jpg" }, extract: "Varkala Sivagiri railway station is a railway station serving the town of Varkala in Kerala." }
+        : q === "Varkala" ? { title: "Varkala", pageimage: "Varkala_Beach.jpg", thumbnail: { source: "https://upload.wikimedia.org/a/960px-Varkala_Beach.jpg" }, extract: "Varkala is a town." }
+        : q === "SMVT Bengaluru" ? { title: "Vande Bharat Sleeper Express", pageimage: "Mumbai_CSMT_-_SMVT_Bengaluru_Vande_Bharat_Sleeper_Express_Route_map.jpg", thumbnail: { source: "https://upload.wikimedia.org/a/960px-Route_map.jpg" }, extract: "A train." }
+        : null;
+      return new Response(JSON.stringify({ query: { pages: page ? [page] : [] } }), { headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    void web;
+    expect(await findPhoto("Varkalasivagiri", wiki, { name: "Varkalasivagiri", kind: "city" })).toBe("https://upload.wikimedia.org/a/960px-Varkala_Beach.jpg");
+    expect(await findPhoto("SMVT Bengaluru", wiki, { name: "SMVT Bengaluru", kind: "city" })).toBe("");
+  });
+
+  it("rows that got none or a bad photo under the old rule are looked up again; a source's photo never", async () => {
+    const k = await start({ Varkala: { title: "Varkala", img: "https://upload.wikimedia.org/a/960px-Varkala_Beach.jpg" } });
+    await k.imp(EMAIL, { ref: "on", title: onward.title, date: onward.date, end_date: onward.end_date, start_time: "22:00", location: onward.location },
+      { ref: "st", title: stay.title, date: stay.date, end_date: stay.end_date, start_time: "13:00", location: stay.location },
+      { ref: "bk", title: back.title, date: back.date, end_date: back.end_date, start_time: "15:49", location: back.location },
+      { ref: "x", title: "Flight to Goa", date: "2026-12-27", photo: "https://img.example.com/goa.jpg" });
+    // As the old rule left them.
+    k.kit.sqlite.run(`UPDATE events SET photo_by = 'none', photo_for = 'travel|Varkalasivagiri' WHERE title LIKE 'Train 06555%'`);
+    k.kit.sqlite.run(`UPDATE events SET photo_by = 'none', photo_for = 'stay|PADDLE CULT Varkala Varkalasivagiri|PADDLE CULT Varkala|Varkalasivagiri' WHERE title LIKE 'Stay%'`);
+    k.kit.sqlite.run(`UPDATE events SET photo_by = 'found', photo_for = 'travel|SMVT Bengaluru', photo_url = 'https://upload.wikimedia.org/a/Route_map.jpg', photo = NULL WHERE title LIKE 'Train 06524%'`);
+    await k.fill();
+    for (const t of ["Train 06555", "Stay at", "Train 06524"]) {
+      const e = k.rows("events").find((r: any) => r.title.startsWith(t));
+      expect([t, e.photo_by, e.photo_url]).toEqual([t, "found", "https://upload.wikimedia.org/a/960px-Varkala_Beach.jpg"]);
+    }
+    expect(k.ev("Flight to Goa")).toMatchObject({ photo_by: "source", photo_url: "https://img.example.com/goa.jpg" });
   });
 });
