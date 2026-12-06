@@ -39,13 +39,37 @@ const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.
 export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] =>
   meals.length ? [...meals].sort((a, b) => placeOf(a) - placeOf(b)) : SLOTS.map((name) => ({ name }));
 
-/** A day's meals in the family's slot order (`slotsOf`), whatever order they were saved in; a meal under no saved slot's name
- *  goes after them, in its saved order. */
-export function inSlotOrder<T>(meals: readonly RoutineMeal[], items: readonly T[], slotOf: (x: T) => string): T[] {
+const MAIN_MEALS = ["breakfast", "lunch", "dinner"] as const;
+
+/** A meal's place in the day as a person reads it (owner, 6 Dec): Breakfast, Lunch, Dinner always in that order, whatever
+ *  times are saved; any other meal right after the main meal before it by its own time (one before breakfast goes after
+ *  breakfast: "Leo's tiffin" at 7:30), one with no readable time after dinner, in the saved order. Saved times only place
+ *  the other meals; a main meal's own saved time (else its default) is where it stands for that. */
+export function mealRank(meals: readonly RoutineMeal[]): (name: string) => number {
   const key = (name: string) => name.trim().toLowerCase();
-  const rank = new Map(slotsOf(meals).map((s, i) => [key(s.name), i] as const));
-  const at = (x: T) => rank.get(key(slotOf(x))) ?? rank.size;
-  return [...items].sort((a, b) => at(a) - at(b));
+  const saved = meals.map((s) => key(s.name));
+  const anchors = MAIN_MEALS.map((n) => minutesOf(meals.find((s) => key(s.name) === n)?.time) ?? MAIN_MEAL_AT[n]);
+  return (name: string) => {
+    const k = key(name), main = (MAIN_MEALS as readonly string[]).indexOf(k);
+    if (main >= 0) return main * 10_000;
+    const at = saved.indexOf(k), t = at >= 0 ? minutesOf(meals[at].time) : null;
+    if (t == null) return 2 * 10_000 + 1 + UNTIMED + (at >= 0 ? at : saved.length);
+    let after = 0;
+    anchors.forEach((a, i) => { if (a <= t) after = i; });
+    return after * 10_000 + 1 + t;
+  };
+}
+
+/** The family's slots in the order a person reads them (`mealRank`), for the Week page's rows; the three main meals when none
+ *  is saved yet. Planning keeps `slotsOf` (time order). */
+export const slotsToRead = (meals: readonly RoutineMeal[]): RoutineMeal[] =>
+  meals.length ? inSlotOrder(meals, meals, (s) => s.name) : SLOTS.map((name) => ({ name }));
+
+/** A day's meals in the order a person reads them (`mealRank`): Breakfast, Lunch, Dinner, each other meal after the main meal
+ *  before it; ties keep the order they came in. Used by the Week page and the reminders alike. */
+export function inSlotOrder<T>(meals: readonly RoutineMeal[], items: readonly T[], slotOf: (x: T) => string): T[] {
+  const rank = mealRank(meals);
+  return [...items].sort((a, b) => rank(slotOf(a)) - rank(slotOf(b)));
 }
 
 /** Is there a slot-day: the slot happens that date, or the family said it is not cooked that date (an off day). A cook's

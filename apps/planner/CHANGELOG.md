@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.2.2
+
+- **Needs Flock 0.27.0.** The evening reminder relies on Flock splitting a reply on `---` lines, which first ships in Flock 0.27.0. Older Flocks keep 5.1.1 until they update. No other change from 5.2.1.
+
+## 5.2.1
+
+- **Setup finishes after "later" on connecting a grocery app.** Once the offer to connect Zepto (or any named app) is
+  made, the family's next reply answers it, whatever it says ("later", "no", or something else), and the setup ends.
+  Connecting stays open: say "connect Zepto" any time.
+
+- **The evening reminder's two messages arrive as two.** The reminder tells the Butler to put a line with only `---` between them; Flock (with its routine split) sends each part as its own WhatsApp message.
+
+## 5.2.0
+
+- **The evening reminder is two plain messages.** First tomorrow's meal plan, always Breakfast, Lunch, Dinner in that
+  order (a snack or a tiffin after the meal before it), and "Do you want to change any of this?". Then, only when there is
+  something to say, the shopping: what is on the cart, and the items bought a while ago in one numbered list you answer
+  together ("1 3 2 5 4", in words, or a voice note). The 15:00 reminder works the same way.
+- **No more "Do you have …?"** listing every ingredient of every meal.
+- **No question card in the family group or on WhatsApp**, where it showed as broken text; the stock check is the
+  numbered list everywhere.
+- The Week page and the week's plan message list a day's meals in the same order.
+
 ## 5.1.1
 
 - **Each person's food needs, checked gently.** When someone asks to add an item that a need they told the Meal Planner rules out (no nuts for one person, say), Butler checks once and does what they answer. It never refuses. This used to live in Butler's own notes (Butler 1.13.0).

@@ -87,6 +87,14 @@ export function occurrences(e: Repeating, from: string, to: string): string[] {
 }
 /** The last day of an event over several days, or null: read only on a one-off, and only after its date. */
 export const lastDay = (e: Repeating): string | null => (!repeats(e) && e.end_date && e.end_date > e.date ? e.end_date : null);
+/** Which of its days `day` is, for an event over several days: "first", "middle" or "last"; null for a one-day event. */
+export const spanPart = (e: Repeating, day: string): "first" | "middle" | "last" | null => {
+  const last = lastDay(e);
+  return !last ? null : day === e.date ? "first" : day === last ? "last" : "middle";
+};
+/** Where an event sits in one of its days: its start time on its first day, the top of every later day of an event over several. */
+export const dayStart = (e: Repeating & { start_time?: string | null }, day: string): string =>
+  spanPart(e, day) && day !== e.date ? "00:00" : (e.start_time ?? "00:00");
 /** "Dec 20 to Dec 23": an event's days, when it is over several. */
 export const spanLabel = (date: string, end_date: string): string => `${shortDate(date)} to ${shortDate(end_date)}`;
 

@@ -23,7 +23,7 @@ export type Due = { who: string | null; text: string; at: string };
 /** A run looks back no further than this: a first run, or one after the app was stopped for a day, does not send a backlog. */
 export const LOOK_BACK_MIN = 60;
 
-export const DUE_PROMPT = "These Family Calendar reminders are due now. Tell each person the reminders that are theirs: `who` names the family member, and an empty `who` is for everyone in the family. Send each `text` as it is, one short message per person, and nothing else. Do not ask anything and do not wait for a reply.";
+export const DUE_PROMPT = "These Family Calendar reminders are due now. Tell each person the reminders that are theirs: `who` names the family member (several names, comma-separated, for one event they share: still one message), and an empty `who` is for everyone in the family. Send each `text` as it is, one short message per person, and nothing else. Do not ask anything and do not wait for a reply.";
 
 const local = (d: Date): string => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 

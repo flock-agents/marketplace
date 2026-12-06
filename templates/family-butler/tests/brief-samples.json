@@ -323,7 +323,7 @@
       }
     },
     {
-      "name": "busy evening: PTM tomorrow with who, a fee due tomorrow",
+      "name": "busy evening: PTM tomorrow with who; to-dos due tomorrow are never told in the evening",
       "kind": "evening",
       "payload": {
         "day": "2026-11-24",
@@ -368,13 +368,7 @@
         ],
         "changed": [],
         "new": [],
-        "todos_due": [
-          {
-            "title": "Pay the school fee",
-            "due": "2026-11-24",
-            "event": "School fee due"
-          }
-        ]
+        "todos_due": []
       },
       "expect": {
         "mentions": [
@@ -387,15 +381,16 @@
           ],
           "Ankita",
           "skating",
-          "Ravi",
-          "school fee"
+          "Ravi"
         ],
         "absent": [
           "NOTHING_NEW",
           "**",
           "##",
           "|",
-          "weather"
+          "weather",
+          "school fee",
+          "Due tomorrow"
         ],
         "maxLines": 5
       }
@@ -467,7 +462,7 @@
       }
     },
     {
-      "name": "group TODO in the evening: due tomorrow, one with the same title as the calendar's to-do",
+      "name": "to-dos only in the evening: the group's TODOs due tomorrow are never told, nothing to say",
       "kind": "evening",
       "payload": {
         "day": "2026-11-24",
@@ -475,13 +470,7 @@
         "events": [],
         "changed": [],
         "new": [],
-        "todos_due": [
-          {
-            "title": "Pay the school fee",
-            "due": "2026-11-24",
-            "event": "School fee due"
-          }
-        ]
+        "todos_due": []
       },
       "groupTodos": [
         {
@@ -516,23 +505,7 @@
         }
       ],
       "expect": {
-        "mentions": [
-          "Due tomorrow",
-          "school fee",
-          "bins",
-          [
-            "7 am",
-            "7am"
-          ]
-        ],
-        "once": [
-          "school fee"
-        ],
-        "absent": [
-          "NOTHING_NEW",
-          "maid"
-        ],
-        "maxLines": 2
+        "nothing": true
       }
     }
   ]

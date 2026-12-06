@@ -42,7 +42,9 @@ add_events { events: [
   members: [{ name: "Agastya", emoji: "🧒" }, { name: "Gowri Shankar", emoji: "👴" }], added_by: "Shiva" }
 ```
 
-- `title` is needed. `who` is the one family member the event is for, by name; leave it out for everyone. A name not in the
+- `title` is needed. `who` is the family member the event is for, by name; leave it out for everyone. An event several of them share
+  (a class both kids go to, at the same time and place) is one event with `who` a list of their names, `["Agastya", "Amudha"]`:
+  never one event each, which would show the class and send its reminder twice. A name not in the
   family yet is added as a member, so no separate step is needed. Who drops, picks up or comes along goes in `notes`.
 - **When:** `date` for an event on one day, or `weekdays` for one that happens every week (it starts on the first such day
   from today, or from `date` when you give one). From a date on: `date` with `repeat: "daily"`, `"weekly"`, `"monthly"` or
@@ -103,7 +105,7 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
 - **A trip asked for in chat** is the same: a new Trip Planner at once, with
   `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.
 - **Briefs.** The morning and evening briefs read the day with `brief` (`kind: "morning"` for today, `"evening"` for
-  tomorrow): the day's events, the to-dos to do, and what came in, moved or was cancelled since the last brief.
+  tomorrow): the day's events, the to-dos to do (morning only), and what came in, moved or was cancelled since the last brief.
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
   you never call it. The same thing seen in two people's mail is one event with two sources.
   On a booking both sides know (the same PNR from the mail and the trip app), the change that happened latest wins

@@ -78,3 +78,26 @@ describe("duplicates against Google events", () => {
     expect(S.listFactEvents()).toEqual([]);
   });
 });
+
+describe("withdrawFactEvents (2.2.1)", () => {
+  const stored = async (...ids: number[]) => {
+    await F.syncFactEvents(platform(() => ok({ facts: ids.map((id) => fact({ id, content: `Fact ${id} event.`, eventDate: "2026-10-1" + id })), snapshot: true })), NOW);
+  };
+  test("a stored fact row whose fact left the snapshot (a group took its event) is withdrawn; the others stay; nothing is made", async () => {
+    await stored(1, 2);
+    const r = await F.withdrawFactEvents(platform(() => ok({ facts: [fact({ id: 2, content: "Fact 2 event.", eventDate: "2026-10-12" }), fact({ id: 3, content: "New fact.", eventDate: "2026-10-13" })], snapshot: true })));
+    expect(r).toMatchObject({ ok: true, withdrawn: 1 });
+    expect(S.listFactEvents().map((e) => e.eventKey)).toEqual(["fact:2"]);
+  });
+  test("a failed snapshot or an older platform withdraws nothing", async () => {
+    await stored(1);
+    expect(await F.withdrawFactEvents(platform(() => ({ ok: false, reason: "memory unavailable" })))).toMatchObject({ ok: false, withdrawn: 0 });
+    expect(await F.withdrawFactEvents({ memory: {} } as unknown as PlatformContext)).toMatchObject({ ok: false, reason: "eventFacts unsupported" });
+    expect(S.listFactEvents()).toHaveLength(1);
+  });
+  test("no stored fact rows: the snapshot is not read", async () => {
+    let read = 0;
+    expect(await F.withdrawFactEvents(platform(() => { read++; return ok({ facts: [], snapshot: true }); }))).toMatchObject({ ok: true, withdrawn: 0 });
+    expect(read).toBe(0);
+  });
+});

@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.6.3
+
+- **A class both kids go to is one event.** Told a class was for "both" kids, the setup put it on once per kid, so every such class showed twice and was reminded twice. `add_events` now takes `who` as a list of names (or "Agastya and Amudha"), and an event shared by several people is one row naming them all ("Agastya, Amudha"). The same class sent once per kid in one call is kept once; one sent again for both folds the rows an earlier run made per kid into one, and one kid sent again doubles nothing. Different times or places stay separate events.
+- The setup, the agent guide and the reminder wake say so; the Week and Events pages show both names, in the first one's colour.
+- **A trip or stay over several days reads right on each day.** The Week page showed every day with the event's own times ("1:00 pm to 11:00 am" on each day of a stay). Now its first day says "From 1:00 pm", the days between "All day", and its last day "Until 11:00 am"; an overnight train reads "From 3:49 pm", then "Until 8:30 am" the next morning. Later days sit at the top of their day.
+
+## 3.6.2
+
+- **Email is offered first.** The setup now opens with: "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Shall I connect it?" A yes connects it privately through their Personal Assistant, as before. A no or later is kept, with one line that they can say "connect my email" any time. Already connected: one line, and on to the next question.
+- **The school question no longer offers email:** "How does the school send updates: a WhatsApp group or a school app?" If they still say email, it is kept and nothing more is asked.
+- **Email is never asked twice.** Neither the school's sign-ins nor the classes' updates ask for Gmail again once the email question was answered or left. A setup already part-way through on the old order keeps its old Gmail question.
+- **The family-group joiner question says the same:** email first, with the same promise, then the school and class WhatsApp groups.
+
+## 3.6.2-beta.1
+
+- **No hourly nudges on weekly classes.** The setup told Butler to add every class with a reminder an hour before, so each weekly class sent a message on top of the 8 am and 9 pm briefs. Now classes go on with no reminder, like any weekly or daily event; the briefs already name them. A one-off event still gets its nudge.
+- **Steps reach Flock again.** A step like check-in, a cab to the airport or station, or a PNR check was sent without the event's key, so Flock turned it down and the step never showed. Each step now carries its event's key (`<app id>:<event id>`).
+- **The evening brief has no to-dos.** `brief` with `{ kind: "evening" }` now answers `todos_due` empty: a to-do is its own reminder. The morning brief's to-dos are unchanged.
+
 ## 3.6.1
 
 Butler's own notes now hold only its personality (Butler 1.13.0), so the calendar says these itself:

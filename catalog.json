@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.6.1",
-      "latestTag": "family-calendar-v3.6.1",
+      "latestVersion": "3.6.3",
+      "latestTag": "family-calendar-v3.6.3",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-04T00:00:00Z"
+      "updatedAt": "2026-12-06T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -125,8 +125,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "templates/family-butler",
-      "latestVersion": "1.13.0",
-      "latestTag": "family-butler-v1.13.0",
+      "latestVersion": "1.13.1",
+      "latestTag": "family-butler-v1.13.1",
       "minFlockVersion": "0.25.0-beta.1",
       "onboardingCard": {
         "id": "household",
@@ -144,7 +144,7 @@
         ]
       },
       "publishedAt": "2026-08-11T17:00:00Z",
-      "updatedAt": "2026-12-04T00:00:00Z"
+      "updatedAt": "2026-12-06T00:00:00Z"
     },
     {
       "slug": "gmail",
@@ -471,8 +471,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "2.2.0",
-      "latestTag": "calendar-desk-v2.2.0",
+      "latestVersion": "2.2.1",
+      "latestTag": "calendar-desk-v2.2.1",
       "minFlockVersion": "0.26.0-beta.1",
       "personalAssistant": {
         "always": true,
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.1.1",
-      "latestTag": "planner-v5.1.1",
-      "minFlockVersion": "0.25.0",
+      "latestVersion": "5.2.2",
+      "latestTag": "planner-v5.2.2",
+      "minFlockVersion": "0.27.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-04T00:00:00Z"
+      "updatedAt": "2026-12-06T00:00:00Z"
     },
     {
       "slug": "tracker",

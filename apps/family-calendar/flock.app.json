@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.6.1",
+  "version": "3.6.3",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -66,8 +66,8 @@
       "id": "ownUpdates",
       "when": "ctx.group",
       "fixed": true,
-      "ask": "Want family updates from your email and from the kids' school and class WhatsApp groups to land here too? Only school, class and family dates and to-dos come to the calendar, never the rest of your mail or chats. Your Personal Assistant connects them with you privately.",
-      "reask": "Shall your Personal Assistant connect your email and the school WhatsApp groups, for family updates only?",
+      "ask": "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Then the kids' school and class WhatsApp groups, the same way: family updates only, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?",
+      "reask": "Shall your Personal Assistant connect your email, then the school WhatsApp groups? Only family updates go to the group.",
       "yes": [
         {
           "do": "connect_private",
@@ -78,7 +78,7 @@
         }
       ],
       "no": [],
-      "help": "yes: they want their email and/or WhatsApp groups to feed the family calendar (only family-related updates are shared, never the whole mailbox or chats); their own Personal Assistant connects them privately. no / later: nothing more."
+      "help": "yes: they want their email, then their school and class WhatsApp groups, to feed the family calendar (only family updates go to the group: school, classes, trips and family plans; never the whole mailbox or chats); their own Personal Assistant connects them privately. no / later: nothing more."
     }
   ],
   "routines": [
@@ -160,7 +160,7 @@
       },
       {
         "name": "brief",
-        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }] }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
+        "description": "The day for the family's morning or evening brief: { kind: morning | evening } (morning: today, evening: tomorrow). Answers { day, timezone, events: [{ id, title, date?: the first day, only for an event over several days, end_date: its last day (null for one day), start_time, end_time, who, location, notes, kind, status, sources, added_by, todos: { open, titles } }], changed: [{ id, title, date, status: cancelled | moved, was? }], new: [{ id, title, date, sources }], todos_due: [{ title, due, event }]: morning only, the to-dos showing; always empty in the evening }. new and changed are what came in since the last brief; each call moves that mark on. Empty lists: say nothing."
       },
       {
         "name": "get_events",

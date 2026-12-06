@@ -9,7 +9,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
-import { slotDays, slotsOf } from "./slots";
+import { slotDays, slotsToRead } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
 import { restOfWeek, SETUP_WEEK_DAYS } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
@@ -44,6 +44,26 @@ export const askedLines = (setup: Stored["setup"], skip: string | null): string[
     const line = setup.chat.find((l) => l.who !== ASSISTANT && l.at === q.closed);
     return line ? `${q.text} (closed; the family then said: ${line.who}: ${line.text})` : `${q.text} (closed)`;
   });
+
+/** When a line was said: Flock's line ids start with their time in ms (its event ids); a line without one (the Butler's
+ *  own, a test's) counts as said now. */
+const saidAt = (l: ChatLine): number => {
+  const m = /^(\d{12,})-/.exec(l.id ?? "");
+  return m ? Number(m[1]) : Infinity;
+};
+
+/** The handed-out questions a family line among `fresh` closes (any reply, said after it was handed out), and those still
+ *  open: the line that named the grocery apps came before the connect offer and never answers it; the next reply does
+ *  ("later", "no", anything else). */
+export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[]): { closed: string[]; open: string[] } {
+  const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
+  const closed: string[] = [], open: string[] = [];
+  for (const id of setup.handedOut ?? []) {
+    const at = setup.handedAt?.[id] ? Date.parse(setup.handedAt[id]) : NaN;
+    (Number.isNaN(at) || family.some((t) => t >= at) ? closed : open).push(id);
+  }
+  return { closed, open };
+}
 
 export type CycleDeps = {
   households: HouseholdStore;
@@ -89,7 +109,7 @@ export function changedNeedIds(before: Household, after: Household, read: Change
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
-  const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsOf(stored.household.routine.meals).map((m) => m.name));
+  const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsToRead(stored.household.routine.meals).map((m) => m.name));
   /** The setup week's days still open, once the family is happy with its plan and setup is not done; else null. */
   const restOfSetupWeek = (stored: Stored, today: string): { from: string; days: number } | null => {
     const { firstPlan, settledAt, doneAt } = stored.setup;
@@ -128,7 +148,7 @@ export function cycle(d: CycleDeps) {
       locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
-    const order = slotsOf(o.stored.household.routine.meals).map((m) => m.name);
+    const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
     loop.changed = inDayOrder(loop.changed, order);
     loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
@@ -178,14 +198,16 @@ export function cycle(d: CycleDeps) {
     const household = await checked(stored.household, r.changes, fresh, today, trace);
     if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();
+    const handed = closeHandedOut(stored.setup, fresh);
     const next: Stored = {
       household,
       setup: {
         ...stored.setup,
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(stored.setup.handedOut ?? [])])],
-        handedOut: [],
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...handed.closed])],
+        handedOut: handed.open,
+        handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
