@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.2.0-beta.1
+## 5.2.0
 
 - **The evening reminder is two plain messages.** First tomorrow's meal plan, always Breakfast, Lunch, Dinner in that
   order (a snack or a tiffin after the meal before it), and "Do you want to change any of this?". Then, only when there is

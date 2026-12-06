@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.6.2-beta.2
+## 3.6.2
 
 - **Email is offered first.** The setup now opens with: "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Shall I connect it?" A yes connects it privately through their Personal Assistant, as before. A no or later is kept, with one line that they can say "connect my email" any time. Already connected: one line, and on to the next question.
 - **The school question no longer offers email:** "How does the school send updates: a WhatsApp group or a school app?" If they still say email, it is kept and nothing more is asked.

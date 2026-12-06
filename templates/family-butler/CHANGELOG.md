@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.13.1-beta.1
+## 1.13.1
 
 - **The evening reminder names no to-dos.** A to-do already reminds the family on its own, so the 9 pm message was a reminder for a reminder. It now says tomorrow's events and what changed or is new, and reads no to-dos at all. When that is all empty it sends nothing. The morning brief's "To do" line stays.
 - **The morning weather search works on every model.** The brief said "your WebSearch tool", but on Flock Automatic that tool is called `search`. It now says "search the web with your search tool".
