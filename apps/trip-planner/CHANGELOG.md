@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- **The trip goes into Flock's event store.** Each booking (flight, train, bus, stay, a booked ticket) and each place kept on a day is written to Flock's central event store, where every calendar will read from. It lands with whoever the app's chat belongs to: a trip planned in the Personal Assistant chat is the person's, one in the Family group is the family's. Flock 0.27.0 or later; the app declares `"events": true`.
+- **One event per booking.** A booking is written by its PNR when no other item of the trip shares it, so the same booking from mail joins it instead of showing twice. A return flight on the same PNR as the way out keeps its own event. Kept places are `visit` events, with the trip's travellers.
+- **What the trip drops comes off.** A cancelled or removed booking, or a place no longer kept, is cancelled in the store. A place kept again comes back.
+- **The family calendar push stays.** Until the calendars read the store, the trip still sends its items to Family Calendar as in 0.11.0. Both writes are fine: the store merges them by the booking reference.
+- **Flock's own checks, when it runs them.** Once Flock checks flights and waitlisted trains itself, the trip's own watch routines (trip-watch, trip-watch-soon) stand down, and the Bookings page shows Flock's latest seat and live status. Until then, both work as before.
+- On an older Flock nothing changes: the app works as 0.11.0 did.
+
 ## 0.11.0
 
 - **The plan's places go on the family calendar, booked or not.** Each day's places and things to do the family approved (a must-do, or an idea kept on its day) now go to Family Calendar on their day, at their time when they have one. A suggestion stays in the planner.
