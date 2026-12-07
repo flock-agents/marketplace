@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.3.0
+
+- **The setup questions always finish.** Asking for a plan before the questions are done ("what should we make today?")
+  gets a quick plan for just those days, ending with "I have a few more questions so I can plan your full week properly.
+  Shall I continue with them?". Yes goes on with the next question; "not now" pauses them until the next plan you ask
+  for offers them again. That quick plan is never taken as the first plan.
+- **The first plan is the whole week.** Once every question is asked, the first plan covers 7 days from the first plan
+  day. There is no separate "rest of the week after you say it works" step: one question about the plan, then the
+  grocery apps.
+- **A question counts as asked only when it was sent.** A setup question handed to Butler closes on the next reply only
+  when Butler actually asked it; a reply to something else (a plan sent instead) leaves it open.
+- **Words go under whoever said them.** In a family group, a line from your spouse is saved as theirs, not yours;
+  greetings ("Yo", "hi") are not saved as anything you said.
+- **Your child's name.** A child known only as "my toddler" or "the kid" has their name asked once, early, and the plan
+  uses it from then on.
+
 ## 5.2.2
 
 - **Needs Flock 0.27.0.** The evening reminder relies on Flock splitting a reply on `---` lines, which first ships in Flock 0.27.0. Older Flocks keep 5.1.1 until they update. No other change from 5.2.1.
