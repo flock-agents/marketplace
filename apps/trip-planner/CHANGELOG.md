@@ -2,8 +2,8 @@
 
 ## 0.12.0
 
-- **The trip goes into Flock's event store.** Each booking (flight, train, bus, stay, a booked ticket) and each place kept on a day is written to Flock's central event store, where every calendar will read from. It lands with whoever the app's chat belongs to: a trip planned in the Personal Assistant chat is the person's, one in the Family group is the family's. Flock 0.27.0 or later; the app declares `"events": true`.
-- **One event per booking.** A booking is written by its PNR when no other item of the trip shares it, so the same booking from mail joins it instead of showing twice. A return flight on the same PNR as the way out keeps its own event. Kept places are `visit` events, with the trip's travellers.
+- **The trip goes into Flock's event store.** Each booking (flight, train, bus, stay, a booked ticket) and each place kept on a day is written to Flock's central event store, where every calendar will read from. It lands with whoever the app's chat belongs to: a trip planned in the Personal Assistant chat is the person's, one in the Family group is the family's. Flock 0.28.0 or later; the app declares `"events": true`.
+- **One event per journey.** Each journey, stay and ticket is written by its own id and carries its booking reference (PNR), so the same journey read from mail joins it on its day instead of showing twice. A return flight on the same PNR as the way out keeps its own event. Kept places are `visit` events, with the trip's travellers.
 - **What the trip drops comes off.** A cancelled or removed booking, or a place no longer kept, is cancelled in the store. A place kept again comes back.
 - **The family calendar push stays.** Until the calendars read the store, the trip still sends its items to Family Calendar as in 0.11.0. Both writes are fine: the store merges them by the booking reference.
 - **Flock's own checks, when it runs them.** Once Flock checks flights and waitlisted trains itself, the trip's own watch routines (trip-watch, trip-watch-soon) stand down, and the Bookings page shows Flock's latest seat and live status. Until then, both work as before.

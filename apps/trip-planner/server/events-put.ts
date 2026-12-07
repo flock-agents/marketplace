@@ -1,4 +1,4 @@
-// The trip's bookings and kept places go into Flock's central event store (platform.events, Flock 0.27.0), where every
+// The trip's bookings and kept places go into Flock's central event store (platform.events, Flock 0.28.0), where every
 // calendar reads from and where Flock will run their prep. The store sets the owner from the chat the app sits in (a trip
 // in the Personal Assistant chat is the person's, one in the Family group the family's) and the source (trip:<app id>), so
 // neither is sent. Since 0.12.0, beside the Family Calendar push (calendar-push.ts), which goes on until the calendars read
@@ -43,36 +43,18 @@ const hashOf = (a: Ask) => {
 };
 const errorOf = (r: Refused) => `${r.code ? `${r.code}: ` : ""}${r.message ?? "failed"}`;
 
-/** The store's event for one trip item. `ref` is what the store knows it by; `refs` its booking reference, when it is the ref. */
+/** The store's event for one trip item. `ref` is the item's own id; `refs` its booking reference (PNR), always when it has one,
+ *  so the mail's copy of each journey joins it on its own day (the store merges by a booking ref only into one event on the
+ *  same day, so a return leg on the outbound's PNR keeps its own event). */
 function eventOf(e: TripEntry, ref: string, label: string): TripEventItem {
   const it = e.item;
   const ev: TripEventItem = {
     ref, kind: e.extra.kind, title: it.title, date: it.date, endDate: it.end_date, startTime: it.start_time, endTime: it.end_time,
     location: it.location, fromPlace: e.extra.fromPlace, toPlace: e.extra.toPlace, people: it.travellers,
     details: e.extra.details && Object.keys(e.extra.details).length ? e.extra.details : undefined,
-    refs: e.pnr && ref === e.pnr ? [e.pnr] : undefined, notes: it.notes, status: e.pnr ? "booked" : "planned", sourceAt: it.changed_at, label,
+    refs: e.pnr ? [e.pnr] : undefined, notes: it.notes, status: e.pnr ? "booked" : "planned", sourceAt: it.changed_at, label,
   };
   return Object.fromEntries(Object.entries(ev).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && !v.length))) as TripEventItem;
-}
-
-/**
- * The ref each item is written by: once written, the one it was written by. Else its booking's PNR when no other item of the
- * trip holds that PNR (a return flight on the same PNR as the way out would otherwise join it in the store), else the item's
- * own id.
- */
-function refsFor(entries: TripEntry[], known: Map<string, Row>): Map<string, string> {
-  const out = new Map<string, string>();
-  const taken = new Set<string>();
-  for (const e of entries) { const r = known.get(e.item.ref)?.sent_ref; if (r) { out.set(e.item.ref, r); taken.add(r); } }
-  const count = new Map<string, number>();
-  for (const e of entries) if (e.pnr) count.set(e.pnr, (count.get(e.pnr) ?? 0) + 1);
-  for (const e of entries) {
-    if (out.has(e.item.ref)) continue;
-    const pnr = e.pnr && count.get(e.pnr) === 1 && !taken.has(e.pnr) ? e.pnr : null;
-    if (pnr) taken.add(pnr);
-    out.set(e.item.ref, pnr ?? e.item.ref);
-  }
-  return out;
 }
 
 /**
@@ -86,7 +68,6 @@ export async function putTripEvents(kit: Kit, events: TripEvents | undefined, ap
     const entries = tripEntries(kit, appId);
     const label = tripTitle(kit, kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]);
     const known = new Map((kit.db.select().from(event_puts).all() as Row[]).map((r) => [r.key, r]));
-    const refs = refsFor(entries, known);
     const now = new Date().toISOString();
     const stamp = { updated_at: now, updated_by: "app" };
     kit.sqlite.transaction(() => {
@@ -100,7 +81,7 @@ export async function putTripEvents(kit: Kit, events: TripEvents | undefined, ap
       const live = new Set<string>();
       for (const e of entries) {
         const key = e.item.ref;
-        const ref = refs.get(key)!;
+        const ref = key;
         live.add(key);
         keep(key, e.item.cancelled ? { op: "cancel", ref, sourceAt: e.item.changed_at } : { op: "put", ref, event: eventOf(e, ref, label) }, e.stopIds);
       }
@@ -130,7 +111,7 @@ export async function putTripEvents(kit: Kit, events: TripEvents | undefined, ap
         continue;
       }
       const id = ask.op === "put" ? String(r.data?.id ?? "") || null : o.event_id;
-      // Written under a new ref (never, once written; kept for safety): the old one comes off, unless the store joined them.
+      // Written under another ref before (an early 0.12.0 build wrote by PNR): the old one comes off, unless the store joined them.
       if (ask.op === "put" && o.sent_ref && o.sent_ref !== ask.ref && o.event_id && o.event_id !== id) {
         await events.cancel({ ref: o.sent_ref }).catch(() => null);
       }

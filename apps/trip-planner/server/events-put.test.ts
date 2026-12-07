@@ -106,13 +106,13 @@ const keptPlace = (t: Awaited<ReturnType<typeof boot>>, name = "Castle walk") =>
     stop_id: t.stop("Prague").id, updated_by: "agent:a" } as any).returning().get() as any;
 
 describe("the trip writes the event store", () => {
-  it("a booking with a PNR is put with that PNR as its ref, its kind, travellers, places and times", async () => {
+  it("a booking is put by its own id with its PNR in refs, its kind, travellers, places and times", async () => {
     const t = await boot();
     const r = await t.share(lh763());
     expect(r.ok).toBe(true);
     expect(t.store.puts.length).toBe(1);
     const put = t.store.puts[0];
-    expect(put).toMatchObject({ ref: "ABC123", refs: ["ABC123"], kind: "flight", title: "Flight to Budapest, LH 763", date: "2026-05-30", startTime: "09:00", endTime: "15:00",
+    expect(put).toMatchObject({ ref: bookingRef(APP, r.booking_id, 0), refs: ["ABC123"], kind: "flight", title: "Flight to Budapest, LH 763", date: "2026-05-30", startTime: "09:00", endTime: "15:00",
       location: "DEL", fromPlace: "DEL", toPlace: "BUD", people: ["Asha"], status: "booked", details: { carrier: "Lufthansa", number: "LH 763" } });
     expect(put.label).toBeString();
     expect(put.notes).toStartWith("Part of ");
@@ -122,13 +122,13 @@ describe("the trip writes the event store", () => {
     expect(JSON.stringify(put)).not.toContain("photo");
     // Until step 3 the Family Calendar push goes on as today.
     expect(t.fam.calls.length).toBe(1);
-    expect(t.outbox()[0]).toMatchObject({ key: bookingRef(APP, r.booking_id, 0), sent_ref: "ABC123", event_id: "evx_1", last_error: null });
+    expect(t.outbox()[0]).toMatchObject({ key: bookingRef(APP, r.booking_id, 0), sent_ref: bookingRef(APP, r.booking_id, 0), event_id: "evx_1", last_error: null });
   });
 
   it("a stay is kind stay with its check-out as endDate", async () => {
     const t = await boot();
-    await t.share(josef);
-    expect(t.store.puts[0]).toMatchObject({ ref: "BK-7721", refs: ["BK-7721"], kind: "stay", title: "Stay at Hotel Josef", date: "2026-06-02", endDate: "2026-06-05", startTime: "14:00" });
+    const r = await t.share(josef);
+    expect(t.store.puts[0]).toMatchObject({ ref: bookingRef(APP, r.booking_id, "stay"), refs: ["BK-7721"], kind: "stay", title: "Stay at Hotel Josef", date: "2026-06-02", endDate: "2026-06-05", startTime: "14:00" });
   });
 
   it("a kept place with a day is kind visit, by its own id, for the trip's travellers", async () => {
@@ -141,14 +141,27 @@ describe("the trip writes the event store", () => {
     expect(put.refs).toBeUndefined();
   });
 
-  it("two journeys on one PNR are kept apart: each by its own id, with no shared ref to merge them", async () => {
+  it("two legs on one PNR: each its own put by its own id, both carrying the PNR in refs", async () => {
+    const t = await boot();
+    const r = await t.share({ kind: "flight", provider: "Lufthansa", ref: "abc123", legs: [
+      { from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00", arrive_at: "2026-05-30T15:00", number: "LH 763" },
+      { from: "VIE", to: "DEL", depart_at: "2026-06-07T12:00", arrive_at: "2026-06-07T23:30", number: "OS 17" },
+    ] });
+    expect(r.ok).toBe(true);
+    const legs = t.store.puts.filter((p) => p.kind === "flight");
+    expect(legs.map((p) => p.ref).sort()).toEqual([bookingRef(APP, r.booking_id, 0), bookingRef(APP, r.booking_id, 1)].sort());
+    expect(legs.map((p) => p.date).sort()).toEqual(["2026-05-30", "2026-06-07"]);
+    expect(legs.every((p) => JSON.stringify(p.refs) === JSON.stringify(["ABC123"]))).toBe(true);
+  });
+
+  it("two tickets on one booking: each by its own id, both carrying its reference", async () => {
     const t = await boot();
     const b = t.kit.db.insert(schema.bookings).values({ kind: "other", provider: "GYG", ref: "GYG1", key: "gyg:GYG1", updated_by: "app" } as any).returning().get() as { id: string };
     const one = t.kit.db.insert(activities).values({ name: "Tour A", status: "kept", day: "2026-06-03", source: "agent", booked: "1 ticket", booking_id: b.id, updated_by: "app" } as any).returning().get() as any;
     const two = t.kit.db.insert(activities).values({ name: "Tour B", status: "kept", day: "2026-06-04", source: "agent", booked: "1 ticket", booking_id: b.id, updated_by: "app" } as any).returning().get() as any;
     await pushAfterChange(t.kit, t.push);
     expect(t.store.puts.map((p) => p.ref).sort()).toEqual([activityRef(APP, one.id), activityRef(APP, two.id)].sort());
-    expect(t.store.puts.every((p) => p.refs === undefined)).toBe(true);
+    expect(t.store.puts.every((p) => JSON.stringify(p.refs) === JSON.stringify(["GYG1"]))).toBe(true);
   });
 
   it("nothing changed → nothing put again", async () => {
@@ -163,9 +176,9 @@ describe("the trip writes the event store", () => {
 describe("what the trip drops is cancelled in the store", () => {
   it("a cancelled booking → cancel(ref)", async () => {
     const t = await boot();
-    await t.share(lh763());
+    const r = await t.share(lh763());
     await t.share(lh763("cancelled"));
-    expect(t.store.cancels).toEqual([expect.objectContaining({ ref: "ABC123" })]);
+    expect(t.store.cancels).toEqual([expect.objectContaining({ ref: bookingRef(APP, r.booking_id, 0) })]);
     expect(t.store.cancels[0].sourceAt).toBeString();
     await pushAfterChange(t.kit, t.push);
     expect(t.store.cancels.length).toBe(1);
@@ -175,7 +188,7 @@ describe("what the trip drops is cancelled in the store", () => {
     const t = await boot();
     const r = await t.share(lh763());
     await t.send("DELETE", `/api/bookings/${r.booking_id}`);
-    expect(t.store.cancels).toEqual([expect.objectContaining({ ref: "ABC123" })]);
+    expect(t.store.cancels).toEqual([expect.objectContaining({ ref: bookingRef(APP, r.booking_id, 0) })]);
   });
 
   it("a place no longer kept → cancel(its ref); kept again → put again", async () => {
@@ -221,7 +234,7 @@ describe("an older Flock, or a store that refuses", () => {
     expect(t.outbox()[0]).toMatchObject({ sent_hash: null, last_error: expect.stringContaining("events") });
     t.store.failWith(null);
     await t.share(josef);
-    expect(t.store.puts.filter((p) => p.ref === "ABC123").length).toBe(2);
+    expect(t.store.puts.filter((p) => p.title === "Flight to Budapest, LH 763").length).toBe(2);
     expect(t.outbox().every((o) => o.sent_hash && o.last_error === null)).toBe(true);
   });
 

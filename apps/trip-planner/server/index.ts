@@ -38,7 +38,7 @@ try { backfillActivityStops(kit); } catch (e) { console.warn("[trip-planner] giv
 try { syncOwnStays(kit); } catch (e) { console.warn("[trip-planner] marking stays with family failed:", (e as Error).message); }
 const geo = createGeocoder({ db: kit.db });
 // Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait), and
-// with the places kept on a day into Flock's event store (platform.events, Flock 0.27.0; absent on an older Flock: not used).
+// with the places kept on a day into Flock's event store (platform.events, Flock 0.28.0; absent on an older Flock: not used).
 const events = (flock.platform as { events?: TripEvents }).events;
 const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, events, appId: flock.platform.appId };
 // A booking's passengers from its ticket: the Family Calendar event its reference is on (get_booking_travellers, a read op of
