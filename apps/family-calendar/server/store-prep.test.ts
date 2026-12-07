@@ -11,8 +11,7 @@ const NOW = new Date(2026, 10, 23, 15, 30);
 async function start(opts: Parameters<typeof fakeStore>[0] = {}) {
   const store = fakeStore(opts);
   const k = await boot({ now: () => NOW, store });
-  // The app has moved in already (nothing to move).
-  k.kit.sqlite.run("INSERT INTO fc_meta (key, value) VALUES ('store_migrated', '{}')");
+  // The app has moved in already: boot ran the first start's move (nothing to move).
   let state: unknown = null;
   const wakes: { message: string; data: any }[] = [];
   const said: string[] = [];
