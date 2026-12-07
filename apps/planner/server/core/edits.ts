@@ -241,6 +241,44 @@ export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
 
+/** Relation words by kin and, where the word says it, by sex: a speaker Flock knows as "spouse" is a node kept as "husband". */
+const KIN: Record<string, { kin: string; sex?: "m" | "f" }> = {
+  spouse: { kin: "spouse" }, partner: { kin: "spouse" }, husband: { kin: "spouse", sex: "m" }, hubby: { kin: "spouse", sex: "m" }, wife: { kin: "spouse", sex: "f" },
+  child: { kin: "child" }, kid: { kin: "child" }, toddler: { kin: "child" }, baby: { kin: "child" }, son: { kin: "child", sex: "m" }, boy: { kin: "child", sex: "m" },
+  daughter: { kin: "child", sex: "f" }, girl: { kin: "child", sex: "f" },
+  parent: { kin: "parent" }, father: { kin: "parent", sex: "m" }, dad: { kin: "parent", sex: "m" }, daddy: { kin: "parent", sex: "m" }, papa: { kin: "parent", sex: "m" },
+  mother: { kin: "parent", sex: "f" }, mom: { kin: "parent", sex: "f" }, mum: { kin: "parent", sex: "f" }, mummy: { kin: "parent", sex: "f" }, mommy: { kin: "parent", sex: "f" },
+  "parent-in-law": { kin: "parent-in-law" }, "father-in-law": { kin: "parent-in-law", sex: "m" }, "mother-in-law": { kin: "parent-in-law", sex: "f" },
+  sibling: { kin: "sibling" }, brother: { kin: "sibling", sex: "m" }, sister: { kin: "sibling", sex: "f" },
+};
+/** A relation as its one word: "my husband", "Husband", "mother in law" → "husband", "mother-in-law"; "" when it is none of KIN. */
+export const relationWord = (v: unknown): string => {
+  const w = str(v).toLowerCase().replace(/^(my|our|the|their|her|his)\s+/, "").replace(/[.!?]+$/, "").trim().replace(/\s+/g, "-");
+  return KIN[w] ? w : "";
+};
+const sameKin = (a: string, b: string): boolean => {
+  const x = KIN[a], y = KIN[b];
+  return !!x && !!y && x.kin === y.kin && (!x.sex || !y.sex || x.sex === y.sex);
+};
+
+/** Each speaker Flock relays with their relation to whoever set the planner up (owner, 7 Dec: Ekta's "my husband" was saved
+ *  as a node "husband"; when Viru, added as her spouse, wrote in the Family group, a second node "Viru" was made). A speaker
+ *  the tree does not know by name, when one person node is still known only by a word of that relation, gives that node their
+ *  name; its id stays. Plumbing, before the read, so the read finds them saved. Two such nodes, or none: unchanged. */
+export function nameSpeakers(h: Household, lines: readonly { who: string; relation?: string }[], assistant: string): Household {
+  let tree = h.tree;
+  for (const l of lines) {
+    const who = str(l.who), rel = relationWord(l.relation);
+    if (!who || !rel || who === assistant || who === "Family") continue;
+    if (tree.some((n) => same(n.name, who) || n.id === slug(who))) continue;
+    const kept = tree.filter((n) => n.kind === "person" && relationWord(n.name) && sameKin(rel, relationWord(n.name)));
+    const exact = kept.filter((n) => relationWord(n.name) === rel);
+    const at = exact.length === 1 ? exact[0] : kept.length === 1 ? kept[0] : null;
+    if (at) tree = tree.map((n) => (n === at ? { ...n, name: who } : n));
+  }
+  return tree === h.tree ? h : { ...h, tree };
+}
+
 /** The family's words behind each quote go under whoever said them (owner, 7 Dec: Viru's line in the family group was saved as
  *  Ekta's, the setup person's). Plumbing, by text: a quote found in a line takes that line's speaker as `by` (null for a line
  *  from no one known, "Family"); a quote found only in the assistant's lines is no family quote and is dropped; a node's quote

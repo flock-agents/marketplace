@@ -12,7 +12,9 @@ export const MODEL_VERSION = 2;
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
 /** A chat line kept for the read's context. */
-export type ChatLine = { id?: string; who: string; text: string; /** When the line was read (set as it is stored). */ at?: string };
+export type ChatLine = { id?: string; who: string; text: string; /** When the line was read (set as it is stored). */ at?: string;
+  /** The speaker's relation to whoever set the planner up, as Flock knows it ("spouse", "husband"); none when not known. */
+  relation?: string };
 /** How the Butler's own lines are named for the read: never the family's words. */
 export const ASSISTANT = "Assistant";
 /** Where the setup is: questions answered or skipped, open questions, chat ids read, the first plan, feedback, done. */

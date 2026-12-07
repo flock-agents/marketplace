@@ -33,7 +33,7 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 export function tellLines(b: Record<string, unknown>): ChatLine[] {
   const butler = str(b.butler);
   const linesIn = (v: unknown): ChatLine[] => Array.isArray(v) ? v.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
-    ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text) })) : [];
+    ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text), ...(str(l.relation) ? { relation: str(l.relation) } : {}) })) : [];
   const lines: ChatLine[] = [];
   for (const l of [...linesIn(b.chat), ...linesIn(b.lines)]) {
     if (!lines.some((x) => (!!l.id && x.id === l.id) || x.text === l.text)) lines.push(l);
@@ -90,7 +90,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return c.json(setupFocus(await statusNow(typeof b?.person === "string" ? b.person : undefined)));
   });
 
-  // tell { lines?: [{ id?, text, who? }], chat?: [{ id, who, text }] }: everything the family says about food or the plan,
+  // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
   // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids
   // (its Butler's lines as "Butler"); the Butler's `lines` follow, a line already there by id or words kept once.
   write("/api/tell", async (b, by) => {
