@@ -85,3 +85,27 @@ describe("a cancelled event comes back only from the source that cancelled it", 
     expect(k.rows("events")[0].status).toBe("cancelled");
   });
 });
+
+// Live 7 Dec: Flock's mail delivery sends a train with its PNR as the ref and no match list; the trip's push of the same
+// booking names the PNR in its match under another title. It joins the mail's event instead of adding a second.
+describe("a booking number in another source's ref matches", () => {
+  const FLOCK = { source: "flock-events", label: "Shiva's email" };
+  const mail = { ref: "4560634299", kind: "event", title: "Train 06555 SMVB TVCN SPL: SMVT Bengaluru to Varkalasivagiri (PNR 4560634299)", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26" };
+  const trip = { ref: "trip:varkala-trip:booking:b1:0", match: ["4560634299", "06555"], kind: "event", title: "Train to Varkala, 06555", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26", travellers: ["Ankita", "Shiva"] };
+  it("the trip's train joins the mail's event: one event, two sources", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, FLOCK, mail);
+    const r = await importOf(k, TRIP, trip) as any;
+    expect(r.results[0].result).not.toBe("added");
+    expect(k.rows("events").length).toBe(1);
+    expect(k.rows("event_sources").length).toBe(2);
+  });
+  it("a different booking number on the same day stays its own event", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, FLOCK, mail);
+    await importOf(k, TRIP, { ...trip, match: ["9999999999"], title: "Train to Kollam, 16525" });
+    expect(k.rows("events").length).toBe(2);
+  });
+});
