@@ -55,7 +55,7 @@ const inWords = (dish: string, words: string): boolean => {
 /** The planned meals best changed for variety, by code's own count, most repeated first, each with why: every planned meal that
  *  brings back a dish (or a catalog main ingredient of another dish) already eaten in the recent meals or earlier in the plan. As
  *  the scorer is told, repeats the family asked for never count: dishes named in that meal's usual words, dishes named in a range
- *  need (their patterns), and the everyday staples (roti, rice, curd). For when the scorer says variety fails but names no meal. */
+ *  need (their patterns), and the everyday staples (roti, rice, curd). For when the scorer says variety fails but names no meal at all. */
 export function repeatedMeals(h: Household, history: readonly PlannedMeal[], plan: readonly PlannedMeal[]): { key: string; why: string }[] {
   const patterns = allNeeds(h).filter((x) => scopeOf(x) === "range").map((x) => x.text).join("; ");
   const usual = (meal: string) => h.routine.meals.find((s) => norm(s.name) === norm(meal))?.usual ?? "";

@@ -103,8 +103,8 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    one this message saved or changed (`changedNeeds`: the needs the read removed, and every need new or different in content
    from before, its `said` aside, after the read and the check; null for a new range, where every unmet need counts). A need
    that was already unmet never rewrites a shown meal on a later, unrelated message. A repeat or an
-   effort finding on any other meal never rewrites it. When variety fails and the scorer names no meal (or fewer than code counts), code names
-   the asked meals that bring a dish or a catalog main ingredient back (`findings.ts` repeatedMeals, most repeated first; the
+   effort finding on any other meal never rewrites it. When variety fails and the scorer names no meal at all, code names
+   the meals this run was asked to plan that bring a dish or a catalog main ingredient back (`findings.ts` repeatedMeals, most repeated first; the
    first time a dish comes stays), never counting a dish in that meal's usual words, a dish a range need names, or a catalog
    staple (roti, rice, curd); each goes to revise with the count as its reason. At most 4 rounds; a round is kept only when its weighted total (the
    model's scores x the household's weights) is higher. A round that is no better is dropped and the next one tries the failing
