@@ -9,7 +9,6 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { realEvents } from "./samples";
 import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, pad, shortDate, starts, weekday } from "../src/pages/dates";
-import { kickPhotos } from "./event-photos";
 import { eventLine, markTripOfferAsked, planPrep, tripOffersDue, type KitLike, type TasksPlatform } from "./calendar";
 
 /** What the routine uses of its run: the SDK's RoutineContext (the wake, its own small state, Flock) and the kit's database. */
@@ -94,7 +93,6 @@ export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform
 
 export const routines: Record<string, (ctx: any) => Promise<void>> = {
   "due-reminders": (ctx) => dueReminders(ctx),
-  // Each hour also finds photos still missing (an event typed on the page, a lookup Wikipedia did not answer), in the background.
-  "plan-prep": (ctx) => { void kickPhotos(); return planPrepRoutine(ctx); },
+  "plan-prep": (ctx) => planPrepRoutine(ctx),
   "trip-offer": (ctx) => tripOfferRoutine(ctx),
 };

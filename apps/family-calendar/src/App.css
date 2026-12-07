@@ -7,6 +7,3 @@
    day reads "4:00 pm to 5:30 pm". The same lower case on every day: one class stronger than the kit's rule, so it wins whatever
    order the stylesheets load in. */
 .fl-sch-day.fl-sch-big .fl-sch-time { text-transform: none; letter-spacing: normal; }
-/* An event's photo (3.7.0): a small square before its title on the Week and Events pages, wide above the opened event's form. */
-.fc-thumb { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; vertical-align: middle; margin-right: 8px; flex: none; }
-.fc-photo { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; }

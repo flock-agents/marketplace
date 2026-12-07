@@ -1,32 +1,15 @@
-// Which events get a photo the calendar finds itself (3.7.0, owner 2026-12-06), decided in code, the same every time:
-// - a trip (its journeys, its stays, a span over several days, all within a few days of each other) is photographed at its
-//   DESTINATION, the place away from home, on every event of it, the journey back included. Home is the household's town when
-//   known, else where the trip's first journey left from; home is never photographed;
-// - a stay: its own photo (its site's preview picture when its notes give a link, else Wikipedia by its name), else the
-//   destination's;
-// - an outing to a place (a zoo, a museum, a beach, a fort, a park, "Visit to ..."): the place's photo.
-// Everything else gets none: school, classes, appointments, meetings, deadlines, anything that repeats. Plan-prep's type for the
-// event (journey, stay), when it has one, also counts. A photo a source sent is never looked up (event-photos.ts).
-import type { PhotoSubject } from "./photo-find";
+// A trip's town (3.7.0), decided in code, the same every time: the trip-offer line names it ("Your train to Varkala on 25 Dec"),
+// not a station ("Varkalasivagiri"). A trip is its journeys, its stays and a span over several days; its town is the place away
+// from home: a stay's town first (its address names it plainly), then where its journeys go. Home is the household's town when
+// known, else where the trip's first journey left from, and is never the answer.
 
 export type SubjectEvent = { id: string; title: string; date: string; end_date?: string | null; start_time?: string | null; location: string | null; notes: string | null;
   kind: string; repeat: string; status: string };
-export type PhotoWhy = "travel" | "trip" | "stay" | "outing";
-/** One lookup: a page's preview picture, or a Wikipedia search with what its article must be of. */
-export type Ask = { page: string } | { query: string; subject: PhotoSubject };
-/** What to look up for an event, in order (the first that finds one wins); `key` changes when any of it does. */
-export interface PhotoPlan { why: PhotoWhy; asks: Ask[]; key: string }
-
-/** Bumped when the rule changes, so every found photo (and every "none") is looked up again once; a source's never. */
-const RULE = "v2";
-/** Travel this many days apart or closer is one trip. */
-const TRIP_GAP_DAYS = 3;
 
 const TRAVEL = /\b(flight|flights|fly|flying|train|bus|coach|ferry|cruise|journey)\b/i;
 const TRIP = /\b(trip|holiday|holidays|vacation|getaway|tour)\b/i;
 const STAY = /\b(stay|hotel|resort|homestay|home stay|villa|hostel|airbnb|lodge|guest ?house|cottage)\b/i;
-const OUTING = /\b(visit|outing|picnic|zoo|museum|park|fort|palace|beach|lake|falls|waterfall|temple|aquarium|safari|trek|trekking|hike|hiking|amusement|excursion|sightseeing|day out|boating|gardens?|sanctuary|planetarium|wonderla|snow ?world)\b/i;
-/** Ordinary family life: never a place worth a photo, whatever else the title says (an outing or a trip span only). */
+/** Ordinary family life: never a trip span, whatever else the title says. */
 const ORDINARY = /\b(school|class|classes|lesson|lessons|tuition|coaching|practice|training|exam|exams|test|ptm|parent[- ]teacher|meeting|appointment|doctor|dentist|clinic|hospital|vaccin\w*|check-?up|fee|fees|due|deadline|submit|submission|call|interview|webinar|homework|assignment|swimming|football|cricket|dance|music|piano|karate|tennis|badminton|skating|office|work)\b/i;
 const COUNTRIES = new Set(["india", "usa", "us", "united states", "uk", "united kingdom", "uae", "united arab emirates", "france", "germany", "italy", "spain", "japan", "singapore", "thailand", "sri lanka", "nepal", "czech republic", "czechia", "hungary", "austria"]);
 /** A state or region an address ends with: a town is named before it. */
@@ -97,17 +80,6 @@ function tripPlace(e: SubjectEvent): string | null {
   return placeName(m) ?? cityOf(e.location) ?? placeName(e.location);
 }
 
-const firstLink = (...texts: (string | null | undefined)[]): string | null => {
-  for (const t of texts) { const m = /https:\/\/[^\s<>"')]+/.exec(t ?? ""); if (m) return m[0].replace(/[.,;]+$/, ""); }
-  return null;
-};
-const cityAsk = (city: string): Ask => ({ query: city, subject: { name: city, kind: "city" } });
-const placeAsks = (name: string, city: string | null): Ask[] =>
-  city && !name.toLowerCase().includes(city.toLowerCase()) ? [{ query: `${name} ${city}`, subject: { name, city } }, { query: name, subject: { name, city } }] : [{ query: name, subject: { name } }];
-const plan = (why: PhotoWhy, asks: Ask[]): PhotoPlan => ({ why, asks, key: `${RULE}|${why}|${asks.map((a) => ("page" in a ? `page:${a.page}` : a.query)).join("|")}` });
-const shift = (date: string, days: number) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
-const endOf = (e: SubjectEvent) => (e.end_date && e.end_date > e.date ? e.end_date : e.date);
-
 type Kind = "journey" | "stay" | "span";
 type TripPart = { e: SubjectEvent; kind: Kind };
 function tripKind(e: SubjectEvent, types: Record<string, string>): Kind | null {
@@ -126,20 +98,6 @@ const journeyTo = (e: SubjectEvent) => destinationOf(e.title) ?? destinationOf(e
 const journeyFrom = (e: SubjectEvent) => originOf(e.title) ?? originOf(e.location ?? "");
 const stayTown = (e: SubjectEvent) => cityOf(e.location) ?? placeName(/\bin\s+(.+)$/i.exec(e.title)?.[1]);
 
-/** The trip an event is part of: the travel events (journeys, stays, spans) within TRIP_GAP_DAYS of each other around it. */
-function tripOf(e: SubjectEvent, all: SubjectEvent[], types: Record<string, string>): TripPart[] {
-  const travel = [...all.filter((x) => x.id !== e.id), e].map((x) => ({ e: x, kind: tripKind(x, types) })).filter((x): x is TripPart => !!x.kind)
-    .sort((a, b) => a.e.date.localeCompare(b.e.date) || (a.e.start_time ?? "").localeCompare(b.e.start_time ?? ""));
-  const groups: TripPart[][] = [];
-  let end = "";
-  for (const t of travel) {
-    if (!groups.length || t.e.date > shift(end, TRIP_GAP_DAYS)) { groups.push([]); end = ""; }
-    groups.at(-1)!.push(t);
-    if (endOf(t.e) > end) end = endOf(t.e);
-  }
-  return groups.find((g) => g.some((t) => t.e.id === e.id)) ?? [];
-}
-
 /** The trip's destination, never home: a stay's town first (its address names the town plainly), then where its first
  *  journey went, then any journey's other end that is not home, then a span's own place. */
 function destinationFor(trip: TripPart[], home: string | null): string | null {
@@ -153,44 +111,10 @@ function destinationFor(trip: TripPart[], home: string | null): string | null {
   return null;
 }
 
-/** A trip's town, never home, by the photo's own rule (destinationFor): the trip-offer line names it ("Your train to Varkala"),
+/** A trip's town, never home, by destinationFor: the trip-offer line names it ("Your train to Varkala"),
  *  not a station ("Varkalasivagiri"). `events` are the trip's; `types` plan-prep's per id. Null when no town is known. */
 export function tripDestination(events: SubjectEvent[], types: Record<string, string> = {}, home: string | null = null): string | null {
   const trip = events.map((e) => ({ e, kind: tripKind(e, types) })).filter((x): x is TripPart => !!x.kind)
     .sort((a, b) => a.e.date.localeCompare(b.e.date) || (a.e.start_time ?? "").localeCompare(b.e.start_time ?? ""));
   return destinationFor(trip, home);
-}
-
-/** The trip whose days hold this event, if any. */
-function tripOfDay(e: SubjectEvent, all: SubjectEvent[], types: Record<string, string>): TripPart[] | null {
-  const inside = all.find((x) => x.id !== e.id && tripKind(x, types) && x.date <= e.date && endOf(x) >= e.date);
-  return inside ? tripOf(inside, all, types) : null;
-}
-
-/** What to look up for this event's photo, or null when it gets none. `all` is the calendar's events (for the trip an event is
- *  part of); `types` is plan-prep's type per event id, when known; `home` the household's town, when known. */
-export function photoPlan(e: SubjectEvent, all: SubjectEvent[] = [], types: Record<string, string> = {}, home: string | null = null): PhotoPlan | null {
-  const kind = tripKind(e, types);
-  if (kind) {
-    const dest = destinationFor(tripOf(e, all, types), home);
-    if (kind === "stay") {
-      const name = placeName(e.title.replace(/^(?:stay|staying|check[- ]?in)\s+(?:at|in)\s+/i, "")) ?? placeName(e.location);
-      const page = firstLink(e.notes, e.location);
-      // Its own photo first, then (always) the destination's.
-      const asks: Ask[] = [...(page ? [{ page }] : []), ...(name ? placeAsks(name, dest) : []), ...(dest ? [cityAsk(dest)] : [])];
-      return asks.length ? plan("stay", asks) : null;
-    }
-    return dest ? plan(kind === "journey" ? "travel" : "trip", [cityAsk(dest)]) : null;
-  }
-  if (e.kind === "deadline" || e.repeat !== "none" || e.status === "cancelled") return null;
-  const type = types[e.id];
-  if (type && type !== "occasion") return null;   // an appointment, a meeting, a reminder ...: none
-  if (ORDINARY.test(e.title) || !OUTING.test(e.title)) return null;
-  const name = placeName(e.location) ?? placeName(e.title.replace(/^(?:a\s+)?(?:visit|trip|outing|day out|excursion)\s+(?:to|at)\s+/i, ""));
-  if (!name) return null;
-  // An outing during a trip is in its destination.
-  const span = tripOfDay(e, all, types);
-  const city = (span ? destinationFor(span, home) : null) ?? cityOf(e.location);
-  const page = firstLink(e.notes, e.location);
-  return plan("outing", [...(page ? [{ page }] : []), ...placeAsks(name, city)]);
 }
