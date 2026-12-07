@@ -13,7 +13,7 @@ it("the manifest declares events: true, so Flock lets the app write the store", 
 
 describe("the forms write through the store", () => {
   it("Add puts a typed event, Save changes it under the same ref, Delete cancels it and Undo brings it back", async () => {
-    const store = fakeStore();
+    const store = fakeStore({ people: ["tester"] });
     const k = await boot({ now: NOW, store });
     expect((await k.owner("GET", "/api/events/mode")).body).toEqual({ mode: "store" });
     const add = await k.owner("POST", "/api/events/form", { title: "Dentist", date: "2026-12-11", start_time: "4:30 pm", who: "Aarav", reminder_minutes: 30 });
@@ -52,13 +52,21 @@ describe("the forms write through the store", () => {
     expect(store.byId.get(id)).toMatchObject({ date: "2026-12-12", startTime: "17:00" });
   });
 
-  it("an edit by the owner (no person id from the proxy) still names the event, and says no person", async () => {
-    const store = fakeStore();
+  it("the owner's add and edit name them by their sign-in name (Flock reads it as their person id)", async () => {
+    const store = fakeStore({ people: ["owner-name"] });
     const k = await boot({ now: NOW, store });
     const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
-    expect(store.puts[0].opts).toBeUndefined();
+    expect(store.puts[0].opts).toEqual({ byPerson: "owner-name" });
     expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(200);
-    expect(store.puts[1].opts).toEqual({ eventId: id });
+    expect(store.puts[1].opts).toEqual({ byPerson: "owner-name", eventId: id });
+  });
+
+  it("a Flock that does not read the owner's sign-in name refuses it: the edit is kept, naming only the event", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
+    expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(200);
+    expect(store.byId.get(id)!.date).toBe("2026-12-13");
   });
 
   it("an older Flock that knows no put options still takes the form's add and edit", async () => {

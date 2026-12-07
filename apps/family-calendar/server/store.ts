@@ -75,11 +75,13 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   return r;
 }
 
-/** The person id of whoever is saving, from the proxy's X-Flock-User: "user:<id>" for anyone but the owner. The owner comes
- *  by their username, which is not their person id: null, and the put says no person. */
+/** Who is saving, from the proxy's X-Flock-User: "user:<id>" gives the person id; the owner comes by their sign-in name,
+ *  sent as it is (Flock reads the owner's sign-in name as their person id). Anything else with a colon: null, no person. */
 export const personIdOf = (user: string | null | undefined): string | null => {
-  const m = /^user:(.+)$/.exec((user ?? "").trim());
-  return m && m[1].trim() ? m[1].trim() : null;
+  const v = (user ?? "").trim();
+  const m = /^user:(.+)$/.exec(v);
+  if (m) return m[1].trim() || null;
+  return v && !v.includes(":") ? v : null;
 };
 
 /** True once Flock runs prep for this app's owner (contract E). A Flock without the call, or a call that fails: false, so
