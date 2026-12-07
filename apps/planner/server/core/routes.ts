@@ -13,6 +13,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import type { PlanStore } from "./planStore";
 import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
+import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
@@ -64,8 +65,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
     const done = s.stage === "done" && !stored.setup.doneAt;
     const at = d.now().toISOString();
+    // A setup question before the first plan keeps the ask it was handed out with: it closes only once that was sent.
+    const askOf = (id: string): string | undefined => AFTER_PLAN.has(id) ? undefined : s.gaps.find((g) => g.id === id)?.ask ?? QUESTIONS.find((q) => q.id === id)?.ask;
+    const asks = Object.fromEntries(handed.flatMap((id) => { const a = askOf(id); return a ? [[id, a]] : []; }));
     if (handed.length || done) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
       handedAt: { ...stored.setup.handedAt, ...Object.fromEntries(handed.map((id) => [id, at])) },
+      handedAsk: { ...stored.setup.handedAsk, ...asks },
       ...(done ? { doneAt: at } : {}) } }, "app");
     return s;
   };

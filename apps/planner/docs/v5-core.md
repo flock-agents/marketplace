@@ -53,7 +53,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    chat + the household model + today + a 21-day calendar with weekday names + the planned meals ahead + the open setup
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
-   piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply closes it), `touches` (planned meals it
+   piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply closes it,
+   but only once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
+   a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there), `plan_question` (their question about the planned meals, answered from the plan,
    never asked back), a `question` when unsure (never a guess) and `saved` lines for the Butler. Dates come back as explicit ISO dates; code saves everything as given (no demotion, no date maths).
    `plan_ok` is true when the lines accept the planned meals as they are, also with a question or ask not about the meals

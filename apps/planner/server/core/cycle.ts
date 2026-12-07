@@ -10,7 +10,7 @@ import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsToRead } from "./slots";
-import { SPECIAL_ID } from "../setupQuestions";
+import { AFTER_PLAN, SPECIAL_ID } from "../setupQuestions";
 import { SETUP_OFFER } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
@@ -52,15 +52,40 @@ const saidAt = (l: ChatLine): number => {
   return m ? Number(m[1]) : Infinity;
 };
 
-/** The handed-out questions a family line among `fresh` closes (any reply, said after it was handed out), and those still
- *  open: the line that named the grocery apps came before the connect offer and never answers it; the next reply does
- *  ("later", "no", anything else). */
+/** When a line was said, for the closing rule: its Flock id's time, else when it was read, else now. */
+const lineAt = (l: ChatLine): number => {
+  const t = saidAt(l);
+  return Number.isFinite(t) ? t : l.at ? Date.parse(l.at) : Infinity;
+};
+const FILLER = new Set(["that", "this", "with", "what", "when", "does", "have", "your", "from", "they", "them", "there", "which", "about",
+  "would", "could", "should", "anything", "else", "just", "like", "also", "much", "many", "some"]);
+const askWords = (t: string): Set<string> => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !FILLER.has(w)).map((w) => w.replace(/s$/, "")));
+/** How much of a handed-out ask an assistant line carries for it to count as asked (the Butler may word it warmer). */
+export const ASKED_OVERLAP = 0.4;
+/** Did an assistant line carry this ask: most of its words are there. Plumbing, no meaning. */
+export const carriesAsk = (line: string, ask: string): boolean => {
+  const want = askWords(ask);
+  if (!want.size) return true;
+  const have = askWords(line);
+  return [...want].filter((w) => have.has(w)).length / want.size >= ASKED_OVERLAP;
+};
+
+/** The handed-out questions a family line among `fresh` closes, and those still open. A family line said after the hand-out is
+ *  needed (the line that named the grocery apps came before the connect offer and never answers it). A setup question asked
+ *  before the first plan (its ask kept in handedAsk) is closed only when its ask was really sent (owner, 7 Dec: recall asks were
+ *  handed out, the Butler planned instead, and the next reply closed them): an assistant line since the hand-out, in the chat
+ *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it. */
 export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[]): { closed: string[]; open: string[] } {
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
+  const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT);
   const closed: string[] = [], open: string[] = [];
   for (const id of setup.handedOut ?? []) {
     const at = setup.handedAt?.[id] ? Date.parse(setup.handedAt[id]) : NaN;
-    (Number.isNaN(at) || family.some((t) => t >= at) ? closed : open).push(id);
+    const replied = Number.isNaN(at) || family.some((t) => t >= at);
+    const ask = setup.handedAsk?.[id];
+    const since = butler.filter((l) => Number.isNaN(at) || lineAt(l) >= at);
+    const sent = !ask || !since.length || since.some((l) => carriesAsk(l.text, ask));
+    (replied && sent ? closed : open).push(id);
   }
   return { closed, open };
 }
@@ -220,6 +245,7 @@ export function cycle(d: CycleDeps) {
         answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...handed.closed])],
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
+        handedAsk: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAsk?.[id] ? [[id, stored.setup.handedAsk[id]]] : []))),
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
@@ -351,7 +377,11 @@ export function cycle(d: CycleDeps) {
   /** The offer to go on with the setup questions was sent: the next family reply answers it. */
   function offerSent() {
     const cur = d.households.load();
-    d.households.save({ ...cur, setup: { ...cur.setup, offer: new Date().toISOString(), paused: false } }, "app");
+    // The questions handed out before it were not asked (a plan went out in their place): handed out again on their yes.
+    const kept = (cur.setup.handedOut ?? []).filter((id) => AFTER_PLAN.has(id));
+    const only = (m?: Record<string, string>) => Object.fromEntries(Object.entries(m ?? {}).filter(([id]) => kept.includes(id)));
+    d.households.save({ ...cur, setup: { ...cur.setup, offer: new Date().toISOString(), paused: false,
+      handedOut: kept, handedAt: only(cur.setup.handedAt), handedAsk: only(cur.setup.handedAsk) } }, "app");
   }
   /** Plan some days. `first`: the setup's first plan (kept as setup.firstPlan). `quick`: asked for during the setup questions:
    *  its message ends with the offer to go on with them (SETUP_OFFER). */

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import { offerAnswer } from "./cycle";
+import { carriesAsk, closeHandedOut, offerAnswer } from "./cycle";
 import { emptySetup } from "./householdStore";
 import { SETUP_OFFER } from "./setup";
 import type { ModelRequest } from "../model";
@@ -116,5 +116,45 @@ describe("offerAnswer", () => {
   });
   it("the Butler's own lines never answer it", () => {
     expect(offerAnswer(offered, [{ who: "Assistant", text: "Here is today" }], none).offer).toBe(offered.offer);
+  });
+});
+
+describe("a setup question closes only when it was asked", () => {
+  const RECALL = "You said the cook comes twice a day: which meals does she make at each visit, and at what times?";
+  const handed = { ...emptySetup(), handedOut: ["cook"], handedAt: { cook: new Date(2_000_000_000_000).toISOString() }, handedAsk: { cook: RECALL } };
+  const reply = { id: "2000000009000-r", who: "Ekta", text: "Tell me what should we make today" };
+
+  it("a reply after a plan went out in its place leaves it open (prod, 7 Dec)", () => {
+    const plan = { id: "2000000005000-p", who: "Assistant", text: "Today: Breakfast: Poha. Lunch: Dal, rice. Dinner: Phulka, lauki." };
+    expect(closeHandedOut(handed, [plan, reply])).toEqual({ closed: [], open: ["cook"] });
+  });
+
+  it("closed once the ask was sent, in the Butler's own words", () => {
+    const asked = { id: "2000000005000-q", who: "Assistant", text: "Got it, she comes twice a day! Which meals does she make at each visit, and at what times does she come?" };
+    expect(closeHandedOut(handed, [asked, { ...reply, text: "Breakfast and lunch at 8, dinner at 6" }]).closed).toEqual(["cook"]);
+  });
+
+  it("an ask sent earlier, already in the chat Flock keeps, counts", () => {
+    const setup = { ...handed, chat: [{ id: "2000000005000-q", who: "Assistant", text: RECALL }] };
+    expect(closeHandedOut(setup, [reply]).closed).toEqual(["cook"]);
+  });
+
+  it("no assistant line in view at all: the reply closes it, as before", () => {
+    expect(closeHandedOut(handed, [reply]).closed).toEqual(["cook"]);
+  });
+
+  it("carriesAsk: most of the ask's words", () => {
+    expect(carriesAsk("Which meals does she cook on each visit and what time?", RECALL)).toBe(true);
+    expect(carriesAsk("Here's today's plan, tell me what to swap", RECALL)).toBe(false);
+  });
+
+  it("a quick plan during the questions takes back what was handed out: it was not asked", async () => {
+    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Poha.", question: "" }] });
+    const k = await home(model, ["whoCooks"]);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, handedOut: ["cook", "connectLater"], handedAt: { cook: "2026-12-07T09:00:00Z", connectLater: "2026-12-07T09:00:00Z" }, handedAsk: { cook: RECALL } } }, "test");
+    await k.op("plan", { from: "2026-12-07", days: 1 });
+    expect(setup(k).handedOut).toEqual(["connectLater"]);
+    expect(setup(k).handedAsk).toEqual({});
   });
 });

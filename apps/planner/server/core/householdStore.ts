@@ -29,6 +29,9 @@ export type SetupState = {
   /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
   handedAt?: Record<string, string>;
+  /** The ask handed out for a setup question before the first plan, as the focus worded it: it closes only once an assistant
+   *  line carried it (cycle.ts closeHandedOut). */
+  handedAsk?: Record<string, string>;
   firstPlan?: { from: string; to: string } | null;
   /** When a plan asked for during the setup questions was sent with the offer to go on with them (SETUP_OFFER): the next family
    *  reply answers it, a yes going on with the questions and anything else pausing them. */
