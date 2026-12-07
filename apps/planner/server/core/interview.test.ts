@@ -191,6 +191,25 @@ describe("a skipped meal (owner, 7 Dec, Richa)", () => {
     expect(setup(k).skipped).not.toContain("familyBreakfast");
   });
 
+  it("skipping a meal takes it off the plan from today on: an earlier quick plan's breakfast is not shown again (e2e, 7 Dec)", async () => {
+    const light = (req: ModelRequest) => ({ meals: (asked(req).meals).map((m) => ({ ...m, dishes: ["Moong dal khichdi"], plates: [{ who: "household", dishes: ["Moong dal khichdi"] }] })) });
+    const model = fakeModel({ plan: [asked, light], score: [allPass([])], reply: [{ message: "Today.", question: "" }, { message: "Lunch is lighter now.", question: "" }],
+      read: [read({ skipped: ["familyBreakfast"], answered: ["familyLunch", "familyDinner"], touches: [{ date: "2026-12-07", meal: "Lunch", want: "something light" }] })] });
+    const k = await richa(model);
+    const plans = k.planner.week.plans;
+    // Yesterday's breakfast is history; today's comes from a quick plan before the skip.
+    plans.save([{ date: "2026-12-06", meal: "Breakfast", status: "cook", dishes: ["Upma"], plates: [{ who: "household", dishes: ["Upma"] }] }], "app");
+    await k.op("plan", { from: "2026-12-07", days: 1 });
+    expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
+    const r = await k.op("tell", { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Richa" }] });
+    expect(setup(k).skipped).toContain("familyBreakfast");
+    expect(r.message).toContain("Updated the plan:");
+    expect(r.message).not.toMatch(/breakfast/i);
+    expect(plans.list("2026-12-07", "2026-12-31").some((m) => m.meal === "Breakfast")).toBe(false);
+    expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal).sort()).toEqual(["Dinner", "Lunch"]);
+    expect(plans.list("2026-12-06", "2026-12-06").map((m) => m.dishes)).toEqual([["Upma"]]);
+  });
+
   it("the read prompt: a loose answer naming dishes answers; \"leave X\" skips, never partly", async () => {
     const { READ_SYSTEM } = await import("./read");
     expect(READ_SYSTEM).toContain("never in \"partly\"");
