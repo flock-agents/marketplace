@@ -76,6 +76,8 @@ The household is mostly their own words, organised by group or person:
   the lunch we make at home", "I skip breakfast"), never the household: the saved node that is them (by the line's name), else a
   new person node: id and name their name when the line gives one, else id "self" and name "Me"; their where and needs go on
   that node. When they later give their name, the node's name becomes it; its id stays.
+  A child known only by a description ("my toddler", "the kid") is named the same way when they say the name (the setup
+  question childName): upsert that node by its id with the name; never a second node.
   A person node's id is their relation to whoever is speaking when that is said or clear ("my husband Rohan": id "husband"; "our
   daughter Meera": id "daughter"; "my mother": id "mother"); otherwise the id is their name as before. An id saved is never renamed. When someone first known by a relation ("my wife") is
   later named ("Kavya"), the node's name becomes that name; its id stays.

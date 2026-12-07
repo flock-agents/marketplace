@@ -137,10 +137,27 @@ export function cookTimeAsk(s: Stored): string | null {
   return `You said ${andList(said)}. ${ask}`;
 }
 
+/** A child known only by a description ("my toddler", "the kid"): their name is asked once, in an early round (owner, 7 Dec:
+ *  the child stayed "my toddler" in every plan). Read from the tree's structure (a person node named only by one of these
+ *  words), never from the family's lines. */
+export const CHILD_NAME_ID = "childName";
+const CHILD_WORDS = ["toddler", "baby", "kid", "child", "son", "daughter", "boy", "girl", "little one", "infant", "newborn"];
+const DESC_PREFIX = /^(my|our|the|your|her|his)\s+/;
+export function unnamedChild(s: Stored): { id: string; desc: string } | null {
+  const n = s.household.tree.find((x) => x.kind === "person" && CHILD_WORDS.includes(x.name.trim().toLowerCase().replace(DESC_PREFIX, "")));
+  if (!n) return null;
+  const name = n.name.trim().toLowerCase();
+  return { id: n.id, desc: /^(my|our|your)\s+/.test(name) ? name.replace(/^(my|our)\s+/, "your ") : DESC_PREFIX.test(name) ? name : `your ${name}` };
+}
+export const childNameAsk = (desc: string): string => `What's ${desc}'s name?`;
+const childNameOpen = (s: Stored, closed: (id: string) => boolean) => (closed(CHILD_NAME_ID) ? null : unnamedChild(s));
+
 /** The open questions the read may close (asked before the first plan, not closed yet). */
 export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   const closed = new Set([...s.setup.answered, ...s.setup.skipped]);
-  return QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask }));
+  const child = childNameOpen(s, (id) => closed.has(id));
+  return [...QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask })),
+    ...(child ? [{ id: CHILD_NAME_ID, ask: `${childNameAsk(child.desc)} (the child's node, id ${child.id}: on the answer its name becomes it, its id stays)` }] : [])];
 }
 
 const SPOUSE_IDS = ["wife", "husband", "spouse", "partner"];
@@ -212,17 +229,23 @@ function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: strin
   // The cook's time of day and how long she has (effort is judged against them), once her visits are known and they are not.
   const cookTime = closed("cook") && !closed(COOK_TIME_ID) ? cookTimeAsk(i.stored) : null;
   if (cookTime) return { ...base, stage: "asking", gaps: [{ id: COOK_TIME_ID, ask: cookTime, topic: "now" }], step: { do: "ask", ids: [COOK_TIME_ID] }, handOut: [COOK_TIME_ID] };
+  // A child known only as "my toddler": their name, once, merged into this round's question.
+  const child = childNameOpen(i.stored, closed);
+  const childAsk = child ? childNameAsk(child.desc) : null;
   if (open) {
     // A question answered in part asks only its missing piece, as the read worded it, once: the next reply closes it.
     const recall = setup.recall ?? {};
-    const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
-    const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
-    return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) }, handOut: open.filter((q) => recall[q.id]).map((q) => q.id) };
+    const gaps = [...open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" })), ...(childAsk ? [{ id: CHILD_NAME_ID, ask: childAsk, topic: "now" }] : [])];
+    const merged = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
+    const ask = merged && childAsk ? `${merged} And ${childAsk.charAt(0).toLowerCase()}${childAsk.slice(1)}` : merged;
+    return { ...base, stage: "asking", gaps, step: { do: "ask", ids: gaps.map((g) => g.id), ...(ask ? { ask } : {}) },
+      handOut: [...open.filter((q) => recall[q.id]).map((q) => q.id), ...(childAsk ? [CHILD_NAME_ID] : [])] };
   }
   const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
   const special = QUESTIONS.find((q) => q.id === SPECIAL_ID);
-  const confirms = [...mine, ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
-  if (confirms.length) return { ...base, stage: "asking", gaps: [], step: { do: "confirm", asks: confirms }, handOut: closed(SPECIAL_ID) ? [] : [SPECIAL_ID] };
+  const confirms = [...mine, ...(childAsk ? [{ text: childAsk }] : []), ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
+  if (confirms.length) return { ...base, stage: "asking", gaps: childAsk ? [{ id: CHILD_NAME_ID, ask: childAsk, topic: "now" }] : [], step: { do: "confirm", asks: confirms },
+    handOut: [...(childAsk ? [CHILD_NAME_ID] : []), ...(closed(SPECIAL_ID) ? [] : [SPECIAL_ID])] };
   return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
 }
 

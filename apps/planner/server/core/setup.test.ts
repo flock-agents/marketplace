@@ -2,7 +2,7 @@
 // chat brings the cook's questions; the meals round is one question; then the confirms and the first plan.
 import { describe, expect, it } from "bun:test";
 import { ASSISTANT, emptyHousehold, emptySetup, type Stored } from "./householdStore";
-import { setupStatus, type StatusInput } from "./setup";
+import { openSetupQuestions, setupStatus, unnamedChild, type StatusInput } from "./setup";
 import { applyChanges } from "./edits";
 import { setupFocus } from "../setupFocus";
 
@@ -119,5 +119,43 @@ describe("setup status", () => {
       expect(s.usable).toBe(true);
       expect(s.share_with).toEqual([]);
     });
+  });
+});
+
+describe("a child known only by a description (owner, 7 Dec)", () => {
+  const withChild = (name: string, answered: string[] = ["whoCooks"]): Stored => {
+    const st = stored(answered);
+    return { ...st, household: { ...st.household, tree: [...st.household.tree,
+      { id: "toddler", kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }] } };
+  };
+
+  it("their name is asked once, in the next round, and handed out", () => {
+    const s = setupStatus(input(withChild("my toddler")));
+    expect(s.step.do === "ask" && s.step.ids).toContain("childName");
+    expect(s.gaps.find((g) => g.id === "childName")!.ask).toBe("What's your toddler's name?");
+    expect(s.handOut).toContain("childName");
+  });
+
+  it("merged into the meals round's one question", () => {
+    const s = setupStatus(input(withChild("the kid", ["whoCooks", "lunchWhere", "childSame"])));
+    expect(s.step).toMatchObject({ do: "ask", ask: "What do you generally eat for breakfast, lunch and dinner? Recall what you had in the last few days too. And what's the kid's name?" });
+  });
+
+  it("asked with the confirms when no round is left", () => {
+    const s = setupStatus(input(withChild("toddler", ["whoCooks", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner"])));
+    expect(s.step).toEqual({ do: "confirm", asks: [{ text: "What's your toddler's name?" }, { text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
+  });
+
+  it("not asked once named, or once closed; the read sees it as an open question", () => {
+    expect(setupStatus(input(withChild("Aarav"))).gaps.map((g) => g.id)).not.toContain("childName");
+    expect(setupStatus(input(withChild("my toddler", ["whoCooks", "childName"]))).gaps.map((g) => g.id)).not.toContain("childName");
+    expect(openSetupQuestions(withChild("my toddler")).find((q) => q.id === "childName")!.ask).toContain("id toddler");
+  });
+
+  it("the answer renames the node, its id kept", () => {
+    const st = withChild("my toddler");
+    const h = applyChanges(st.household, { tree: { upsert: [{ id: "toddler", name: "Aarav" }] } }, "2026-12-07");
+    expect(h.tree.filter((n) => n.kind === "person")).toMatchObject([{ id: "toddler", name: "Aarav" }]);
+    expect(unnamedChild({ ...st, household: h })).toBeNull();
   });
 });

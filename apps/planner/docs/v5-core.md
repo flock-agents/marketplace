@@ -206,7 +206,9 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   would plan with, spouse first, each `{ name, relation }` (read from the tree as stored: person nodes whose id is an adult
   relation word, never the person asking, a cook or someone not usually home; no model call). Flock offers to share at
   `usable`, worded with `family.shareReason` from `flock.app.json`; the planner never asks it itself. Once a paid cook's visits
-  are saved with no time of day or no time to cook, it asks for them once, recalling her days and meals (`cookTime`).
+  are saved with no time of day or no time to cook, it asks for them once, recalling her days and meals (`cookTime`). A child
+  known only by a description (a person node named "my toddler", "the kid") has their name asked once, merged into the next
+  round's question or the confirms (`childName`); the read renames that node on the answer, its id kept.
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
