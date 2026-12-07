@@ -5,6 +5,7 @@ import type { PlatformContext } from "@flock/app-sdk";
 import { eventsToPlan, openPlan, createPlan, setPlanSession, abandonPlan, plannedMark, allStepKinds, allStepPlaces, allCoveredStepRefs, unkindedCabSteps, backfillKind, PLAN_GIVE_UP_MS, type PlanEventRef, type PlanPick } from "./planning-store";
 import { ymd } from "./events";
 import { retireAskCards } from "./retire-asks";
+import { prepInCore } from "./central";
 import { KINDS, KIND_FACTS_LIMIT, PLACE_KINDS, placeOf, type EventType, type Tier } from "./kinds";
 import { tally, placeTally, placeState, type KindState } from "./tally";
 
@@ -42,7 +43,7 @@ export interface BundleEvent {
 }
 /** What the owner did with past steps of a kind: the tally and the kind's memory facts. */
 export interface Habit { tier: Tier; tally: KindState; facts: string[] }
-export type PlanningResult = { woke: boolean; planId?: string; skipped?: "in-flight" | "nothing" | "usage" | "failed" };
+export type PlanningResult = { woke: boolean; planId?: string; skipped?: "in-flight" | "nothing" | "usage" | "failed" | "core" };
 
 // Single flight: the open-plan check below is followed by awaits (steps, memory) before the plan is stored, so two
 // callers (the minute-loop retry, the tick, refresh_calendar's per-account plan) could both pass it and both wake the agent.
@@ -56,6 +57,8 @@ export function runPlanning(platform: PlatformContext, now: Date): Promise<Plann
 }
 
 async function planOnce(platform: PlatformContext, now: Date): Promise<PlanningResult> {
+  // 3.0: once Flock runs prep itself (plan is a core check), this routine stands down.
+  if (await prepInCore(platform, now.getTime())) return { woke: false, skipped: "core" };
   const p = platform as unknown as PlanningPlatform;
   const open = openPlan();
   if (open && now.getTime() - open.createdAt < PLAN_GIVE_UP_MS) return { woke: false, skipped: "in-flight" };

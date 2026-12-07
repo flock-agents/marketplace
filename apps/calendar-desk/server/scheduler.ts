@@ -2,6 +2,7 @@ import type { PlatformContext } from "@flock/app-sdk";
 import { listEvents, getEventNote, getPrep, recordPrep, getCursor, setCursor, isSkippedSeries } from "./store";
 import { syncAccount, shouldScrape } from "./sync";
 import { ymd } from "./events";
+import { prepInCore } from "./central";
 
 export interface PrepConfig { windowMinutes: number; skipAllDay: boolean }
 export function readPrepConfig(filter: Record<string, unknown> | undefined): PrepConfig {
@@ -29,6 +30,8 @@ export function readRoutineState(): RoutineState {
 export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, now: Date, deps: { sync?: typeof syncAccount; facts?: (around: string) => Promise<unknown[]> } = {}) {
   const out = { prepped: 0 };
   if (!platform.configured) return out;
+  // 3.0: once Flock runs prep itself (meeting-prep is a core check), this routine stands down.
+  if (await prepInCore(platform, now.getTime())) return out;
   const today = ymd(now);
   const windowEnd = now.getTime() + cfg.windowMinutes * 60_000;
   // Fact events are planned by the morning sort, not meeting-prepped (Part B call 6).
