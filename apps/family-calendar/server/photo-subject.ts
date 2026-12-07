@@ -153,6 +153,14 @@ function destinationFor(trip: TripPart[], home: string | null): string | null {
   return null;
 }
 
+/** A trip's town, never home, by the photo's own rule (destinationFor): the trip-offer line names it ("Your train to Varkala"),
+ *  not a station ("Varkalasivagiri"). `events` are the trip's; `types` plan-prep's per id. Null when no town is known. */
+export function tripDestination(events: SubjectEvent[], types: Record<string, string> = {}, home: string | null = null): string | null {
+  const trip = events.map((e) => ({ e, kind: tripKind(e, types) })).filter((x): x is TripPart => !!x.kind)
+    .sort((a, b) => a.e.date.localeCompare(b.e.date) || (a.e.start_time ?? "").localeCompare(b.e.start_time ?? ""));
+  return destinationFor(trip, home);
+}
+
 /** The trip whose days hold this event, if any. */
 function tripOfDay(e: SubjectEvent, all: SubjectEvent[], types: Record<string, string>): TripPart[] | null {
   const inside = all.find((x) => x.id !== e.id && tripKind(x, types) && x.date <= e.date && endOf(x) >= e.date);

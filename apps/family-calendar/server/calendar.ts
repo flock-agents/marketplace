@@ -16,6 +16,7 @@ import { defaultShowFrom, slug } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
 import { kickPhotos } from "./event-photos";
+import { tripDestination } from "./photo-subject";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -798,13 +799,15 @@ const dayMonth = (date: string) => { const [m, d] = shortDate(date).split(" "); 
 const overlaps = (e: EventRow, [from, to]: [string, string]) => e.date <= to && endOf(e) >= from;
 const byStart = (a: EventRow, b: EventRow) => (a.date === b.date ? (a.start_time ?? "").localeCompare(b.start_time ?? "") : a.date.localeCompare(b.date));
 
-/** The offer's line, exactly as the family reads it: the first journey's word and destination, else the stay's place. */
+/** The offer's line, exactly as the family reads it: the first journey's word and the trip's town (tripDestination), else the stay's place. */
 export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
   const journey = group.find((g) => g.type === "journey");
   if (journey) {
     const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
     const word = first === "flight" || first === "train" ? first : "trip";
-    const to = /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
+    // The trip's town (the photo's rule: a stay's address first, never home), else the words after "to".
+    const to = tripDestination(group.map((g) => g.e), Object.fromEntries(group.map((g) => [g.e.id, g.type])))
+      ?? /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
     return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;
   }
   const stay = group[0].e;
