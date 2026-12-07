@@ -63,6 +63,24 @@ describe("applyChanges", () => {
     expect(byName.routine.cooks.map((c) => [c.id, c.at, c.meals])).toEqual([[id, "07:00", ["Breakfast"]], [expect.any(String), "18:00", ["Dinner"]]]);
   });
 
+  it("a cook's visits corrected by their ids (live run, 7 Dec): \"twice a day\" then \"lunch and dinner only\" leaves two visits", () => {
+    const cook = (u: Record<string, unknown>) => ({ cook: "the cook", paid: true, days: null, at: null, meals: [], time: null, ...u });
+    // "We have a cook": one visit, no meals yet.
+    const a = applyChanges(emptyHousehold(), { routine: { cooks: { upsert: [cook({ id: null })] } } } as unknown as Changes, TODAY);
+    // "She comes twice a day": the read drops it for two new ones, the check fills their meals under the read's new ids.
+    const b0 = applyChanges(a, { routine: { cooks: { upsert: [cook({ id: "the-cook-morning" }), cook({ id: "the-cook-evening" })], remove: ["the-cook"] } } } as unknown as Changes, TODAY);
+    const b = applyChanges(b0, { routine: { cooks: { upsert: [cook({ id: "the-cook-morning", meals: ["breakfast", "lunch"] }), cook({ id: "the-cook-evening", meals: ["dinner"] })], remove: [] } } } as unknown as Changes, TODAY);
+    expect(b.routine.cooks.map((c) => c.meals)).toEqual([["breakfast", "lunch"], ["dinner"]]);
+    const [morning, evening] = b.routine.cooks.map((c) => c.id!);
+    // "She makes lunch and dinner only. Comes at 8am and 6pm": each visit corrected by its id, the wrong breakfast gone.
+    const c = applyChanges(b, { routine: { cooks: { upsert: [cook({ id: morning, days: "Mon to Sat", at: "08:00", meals: ["Lunch"], time: "about an hour" }),
+      cook({ id: evening, days: "Mon to Sat", at: "18:00", meals: ["Dinner"], time: "about an hour" })] } } } as unknown as Changes, TODAY);
+    expect(c.routine.cooks.map((x) => [x.id, x.at, x.meals])).toEqual([[morning, "08:00", ["Lunch"]], [evening, "18:00", ["Dinner"]]]);
+    // Another cook's id never renames a visit with meals.
+    const d = applyChanges(c, { routine: { cooks: { upsert: [{ id: morning, cook: "Ekta", days: "Sundays", meals: ["Lunch"] }] } } }, TODAY);
+    expect(d.routine.cooks).toHaveLength(3);
+  });
+
   it("the same id on a different person, meal or place is a new item, never an overwrite", () => {
     const one = applyChanges(emptyHousehold(), { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Mon", "Tue"], where: "packed" }] } } }, TODAY);
     const two = applyChanges(one, { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Sat", "Sun"], where: "home" }] } } }, TODAY);

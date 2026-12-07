@@ -93,7 +93,9 @@ function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | und
     // An id names a saved item only when the fields that make it what it is agree: the same id on a different person, meal or
     // place is a new item, never an overwrite of the old one.
     const byId = u.id ? out.find((x) => x.id === u.id && (key({ ...x, ...u }) === key(x) || open(x, u, true))) : undefined;
-    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, u, false));
+    // An id that names nothing saved (the model's own new id) is no id for filling an open item.
+    const named = !!u.id && out.some((x) => x.id === u.id);
+    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, named ? u : { ...u, id: undefined }, false));
     // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
     const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
     // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
@@ -121,9 +123,10 @@ function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
     meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
     where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
     // A visit saved before its meals were said ("we have a cook") is filled by the next change for it: by its id, or by the
-    // same cook's name when no id is given.
+    // same cook's name when no id (or a new one) is given. A visit's id with the same cook edits it, its meals too ("she makes
+    // lunch and dinner only" corrects the visit saved as breakfast and lunch, never adds one beside it).
     cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`,
-      [], undefined, (had, u, byId) => !had.meals?.length && (byId || (!u.id && same(had.cook, u.cook)))),
+      [], undefined, (had, u, byId) => (byId ? !had.meals?.length || u.cook === undefined || same(had.cook, u.cook) : !had.meals?.length && !u.id && same(had.cook, u.cook))),
     words,
   };
 }

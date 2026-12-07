@@ -68,8 +68,35 @@ export function householdFacts(h: unknown): HouseholdFacts {
 /** The first plan's first day: tomorrow, or today before EARLY_DAY_HOUR. */
 export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1));
 
+/** A child in the tree, from its structure only: a node whose id or name is a child word ("toddler", "my son"), or whose `about`
+ *  gives an age under 18 ("2 years old", "8-month-old", "age 6"). */
+const CHILD_AGE = /\b(?:aged?\s*(\d{1,2})\b|(\d{1,2})[\s-]*(?:years?|yrs?)[\s-]*old\b|\d{1,2}[\s-]*(?:months?|mos?)[\s-]*old\b)/i;
+const childWord = (v: string) => CHILD_WORDS.includes(v.trim().toLowerCase().replace(DESC_PREFIX, ""));
+const childNode = (n: { id: string; name: string; about: string[] }): boolean =>
+  childWord(n.id) || childWord(n.name) || n.about.some((a) => { const m = CHILD_AGE.exec(a); const age = m?.[1] ?? m?.[2]; return !!m && (age === undefined || Number(age) < 18); });
+
+/** The household's people as the questions' conditions count them: Flock's household facts, and the planner's own tree (a
+ *  family who started on WhatsApp has no facts, the tree already has them). From the tree: person nodes usually home, not a cook
+ *  (as shareWith leaves them out). One person in both lists counts once, by name (or its first word). */
+export function householdPeople(i: Pick<StatusInput, "facts" | "stored">): { name: string; child: boolean }[] {
+  const low = (v: string) => v.trim().toLowerCase();
+  const first = (v: string) => low(v).split(/\s+/)[0] ?? "";
+  const { tree, routine } = i.stored.household;
+  const cooks = routine.cooks.map((c) => low(c.cook));
+  const fromTree = tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false && !cooks.includes(low(n.name)) && !cooks.includes(low(n.id)))
+    .map((n) => ({ name: n.name, child: childNode(n) }));
+  const out = [...i.facts.people];
+  for (const p of fromTree) {
+    const twin = out.findIndex((q) => low(q.name) === low(p.name) || first(q.name) === first(p.name));
+    if (twin < 0) out.push(p);
+    else if (p.child && !out[twin]!.child) out[twin] = { ...out[twin]!, child: true };
+  }
+  return out;
+}
+
 function holds(when: string | undefined, i: StatusInput, closed: (id: string) => boolean): boolean {
   if (!when) return true;
+  const people = householdPeople(i);
   // A paid cook the family named in the chat is the household's cook, as one the facts list is.
   const hasCook = i.facts.hasCook || i.stored.household.routine.cooks.some((c) => c.paid);
   const fact = (t: string): boolean => {
@@ -77,14 +104,14 @@ function holds(when: string | undefined, i: StatusInput, closed: (id: string) =>
       case "household.help has cook": return hasCook;
       // Who does the cooking is said and there is no cook: who cooks and who takes care of it are not asked again.
       case "whoCooks": return !hasCook && closed("whoCooks");
-      case "household.people": return i.facts.people.length > 0;
-      case "household.several": return i.facts.people.length > 1;
-      case "household.children": return i.facts.people.some((p) => p.child);
+      case "household.people": return people.length > 0;
+      case "household.several": return people.length > 1;
+      case "household.children": return people.some((p) => p.child);
       case "groceryApps": return i.apps.named.length > 0 || i.apps.connected.length > 0;
       case "connected": return i.apps.connected.length > 0;
       case "feedback": return !!i.stored.setup.feedbackAt;
       // The children's own meals and the "own dish" question are asked unless the read closed them.
-      case "childDiffers": return i.facts.people.some((p) => p.child) && !closed("childSame");
+      case "childDiffers": return people.some((p) => p.child) && !closed("childSame");
       case "undecided": return false;
       default: return false;
     }
@@ -93,7 +120,7 @@ function holds(when: string | undefined, i: StatusInput, closed: (id: string) =>
 }
 
 function fill(text: string, i: StatusInput): string | null {
-  const kids = i.facts.people.filter((p) => p.child).map((p) => p.name);
+  const kids = householdPeople(i).filter((p) => p.child && !childWord(p.name)).map((p) => p.name);
   const named = i.facts.cookName ?? i.stored.household.routine.cooks.find((c) => c.paid && c.cook)?.cook ?? null;
   const values: Record<string, string | null> = { you: "you", cookName: named ?? "your cook", children: kids.length ? andList(kids) : null };
   let ok = true;
@@ -196,7 +223,8 @@ function statusOf(i: StatusInput): SetupStatus {
   if (shut.has(SPECIAL_ID)) for (const id of IN_SPECIAL) shut.add(id);
   const closed = (id: string) => shut.has(id);
   const known = knownOf(i.stored);
-  const asked = QUESTIONS.filter((q) => holds(q.when, i, closed));
+  // A question with two variants (otherDays: with a cook, or without) is asked once: its first variant whose condition holds.
+  const asked = QUESTIONS.filter((q) => holds(q.when, i, closed)).filter((q, n, all) => all.findIndex((x) => x.id === q.id) === n);
   const base = { known, handOut: [] as string[], usable: false };
 
   const open = ROUNDS.map((r) => asked.filter((q) => r.ids.includes(q.id) && !closed(q.id))).find((qs) => qs.length);
