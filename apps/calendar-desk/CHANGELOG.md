@@ -7,7 +7,7 @@
 - First start on 3.0 moves the app's own rows into the store: Google rows still shown and the PA's own events (a cancelled one as cancelled; handed-over and old memory rows stay out). Its planning steps go over with `platform.events.adoptSteps` (open to-dos re-pointed to the store, closed ones closed), and once more when prep moves into core. Idempotent.
 - `add_event`, `update_event` and `cancel_event` leave the agent interface: agents add, change and cancel events with Flock's own event tools. Their handlers stay, unused.
 - The meeting-prep and event-planning routines stand down once `platform.events.prepInCore()` answers true. It is feature-detected: missing or failing reads false, and they keep working.
-- On a Flock with no event store (`platform.events` missing) the app reads and plans exactly as 2.x.
+- Needs Flock 0.28.0, the first with the event store (`EVENTS_MIN_FLOCK`): an older Flock stays on 2.2.1 and keeps its event tools. Should a 3.0 copy still run where `platform.events` is missing, it reads and plans exactly as 2.x.
 
 ## 2.2.1
 

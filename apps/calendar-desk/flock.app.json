@@ -9,7 +9,7 @@
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
-  "minFlockVersion": "0.26.0-beta.1",
+  "minFlockVersion": "0.28.0",
   "events": true,
   "_comment": "Runs OUT OF PROCESS like Slack Desk, on @flock/app-sdk (platform-supplied into node_modules). Two clocks: the platform's hourly app-relay tick does the heavy, lease-taking work (scrape); the app's own 1-minute loop evaluates the meeting-prep window from the local store. Reminders are Flock TODOs, not this app's.",
   "config": {

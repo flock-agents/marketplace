@@ -473,7 +473,7 @@
       "path": "apps/calendar-desk",
       "latestVersion": "3.0.0",
       "latestTag": "calendar-desk-v3.0.0",
-      "minFlockVersion": "0.26.0-beta.1",
+      "minFlockVersion": "0.28.0",
       "personalAssistant": {
         "always": true,
         "useCase": "calendar",
