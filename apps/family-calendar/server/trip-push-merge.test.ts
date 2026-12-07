@@ -56,3 +56,32 @@ describe("a trip push never replaces an email item's fields", () => {
     expect(ev.end_time).toBe("06:30");
   });
 });
+
+describe("a cancelled event comes back only from the source that cancelled it", () => {
+  const place = { ref: "trip:christmas-in-varkala:activity:a1", match: [], kind: "event", title: "Varkala Cliff walk", date: "2026-12-27", start_time: "17:00" };
+  it("a trip's place cancelled by the trip and sent again with cancelled: false is active again", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, TRIP, place);
+    await importOf(k, TRIP, { ...place, cancelled: true });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+    const r = await importOf(k, TRIP, { ...place, cancelled: false }) as any;
+    expect(r.results[0].result).not.toBe("refused");
+    expect(k.rows("events")).toMatchObject([{ status: "active", title: "Varkala Cliff walk" }]);
+  });
+  it("a booking the mail cancelled stays cancelled when the trip sends it again", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29", start_time: "15:49" });
+    await importOf(k, EMAIL, { ...train, cancelled: true });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29", start_time: "15:49", cancelled: false });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+  });
+  it("the mail's own re-send without cancelled: false never undoes its cancellation", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    await importOf(k, EMAIL, { ...train, cancelled: true });
+    await importOf(k, EMAIL, train);
+    expect(k.rows("events")[0].status).toBe("cancelled");
+  });
+});

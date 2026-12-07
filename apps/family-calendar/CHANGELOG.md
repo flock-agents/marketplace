@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.4
+
+- **A trip offer names the trip's town, not a station.** It said "Your train to Varkalasivagiri on 25 Dec"; it now says "Your train to Varkala": a stay's address first, else where its journeys go, never home ("SMVT Bengaluru (SMVB)" is Bengaluru). With no town known, it reads as before.
+- **A place the trip dropped and brought back is back on the calendar.** A cancelled event is reopened when the source that cancelled it sends the same ref again with `cancelled: false`. A cancellation by another source (the mail that cancelled the booking) still wins, and a plain re-send never undoes a cancellation.
+- **The brief's "new" leaves out an event already over.** The 9 pm brief on 6 Dec named a train added for 5 Dec that had arrived at 09:35 that morning. An event whose end (its last day at its end time, the end of that day when it has none, the next morning for an overnight one-date event) is before now is no longer listed as new.
+
 ## 3.6.3
 
 - **A class both kids go to is one event.** Told a class was for "both" kids, the setup put it on once per kid, so every such class showed twice and was reminded twice. `add_events` now takes `who` as a list of names (or "Agastya and Amudha"), and an event shared by several people is one row naming them all ("Agastya, Amudha"). The same class sent once per kid in one call is kept once; one sent again for both folds the rows an earlier run made per kid into one, and one kid sent again doubles nothing. Different times or places stay separate events.

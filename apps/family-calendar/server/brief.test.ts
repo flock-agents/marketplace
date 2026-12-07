@@ -96,4 +96,26 @@ describe("brief", () => {
     expect((await k.op("brief", { kind: "noon" })).error).toContain("morning");
     expect((await k.op("brief", {})).error).toContain("kind");
   });
+  it("new leaves out an event already over: an overnight train that arrived this morning, a stay that ended; keeps one still on", async () => {
+    // 6 Dec 2026, 9 pm: the evening brief.
+    const k = await boot({ now: () => new Date(2026, 11, 6, 21, 0) });
+    await k.op("import_events", { ...SRC, items: [
+      { ref: "t", title: "Train KCG to YNK", date: "2026-12-05", start_time: "21:05", end_time: "09:35" },      // ended 6 Dec 09:35
+      { ref: "s", title: "Stay at Hotel Josef", date: "2026-12-03", end_date: "2026-12-06", start_time: "14:00", end_time: "11:00" },
+      { ref: "v", title: "Varkala trip", date: "2026-12-05", end_date: "2026-12-08" },
+      { ref: "d", title: "Dinner out", date: "2026-12-06", start_time: "20:00", end_time: "22:00" },
+      { ref: "l", title: "Lunch", date: "2026-12-06", start_time: "12:00", end_time: "13:00" },
+    ] });
+    const b = await k.op("brief", { kind: "evening" });
+    expect(b.new.map((e: any) => e.title).sort()).toEqual(["Dinner out", "Varkala trip"]);
+  });
+
+  it("endsAt: end of day with no time, the next morning for an overnight one-date event, the last day's end_time", async () => {
+    const { endsAt, endedBefore } = await import("./calendar");
+    expect(endsAt({ date: "2026-12-05", start_time: null, end_time: null })).toBe("2026-12-05T24:00");
+    expect(endsAt({ date: "2026-12-05", start_time: "21:05", end_time: "09:35" })).toBe("2026-12-06T09:35");
+    expect(endsAt({ date: "2026-12-03", end_date: "2026-12-06", start_time: "14:00", end_time: "11:00" })).toBe("2026-12-06T11:00");
+    expect(endsAt({ date: "2026-12-01", start_time: "16:00", end_time: "17:00", repeat: "weekly" })).toBeNull();
+    expect(endedBefore({ date: "2026-12-06", start_time: null, end_time: null }, "2026-12-06T23:59")).toBe(false);
+  });
 });
