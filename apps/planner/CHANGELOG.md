@@ -20,6 +20,19 @@
   it ("Ram said the child takes a separate school lunchbox"), with an offer to change it, instead of the plan again.
 - **Your child's name.** A child known only as "my toddler" or "the kid" has their name asked once, early, and the plan
   uses it from then on.
+- **A skipped meal leaves the plan.** Skip a meal ("leave breakfast") after a plan already has it, and it is taken off
+  from today on (past days stay), so no later reply shows it. A meal whose question was answered is never treated as
+  skipped, so homes set up on 5.2.2 keep their plan.
+- **Less of the same week.** When the plan's variety check fails without naming meals, the meals that repeat dishes are
+  planned again. A change you ask for still changes only the meals you named.
+- **Who decides the meals is asked.** The setup counts the people you told it about, not only the family list, so "who
+  decides what's made", and whether your child eats the same, are asked. Correcting the cook's meals ("lunch and dinner
+  only") replaces what was saved instead of keeping both.
+- **Your spouse is one person.** With a Flock that sends each speaker's relation, "my husband" from the setup takes your
+  husband's name when he first writes, instead of becoming a second person.
+- **Only the meal you asked about.** "What's for dinner tonight?" shows tonight's dinner, not the whole week.
+- **The next question is its own message.** With a Flock that posts the planner's message itself, the next setup
+  question (grocery apps) comes as a separate message instead of at the end of another answer.
 
 ## 5.2.2
 
