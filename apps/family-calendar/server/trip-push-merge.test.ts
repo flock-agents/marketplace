@@ -56,3 +56,56 @@ describe("a trip push never replaces an email item's fields", () => {
     expect(ev.end_time).toBe("06:30");
   });
 });
+
+describe("a cancelled event comes back only from the source that cancelled it", () => {
+  const place = { ref: "trip:christmas-in-varkala:activity:a1", match: [], kind: "event", title: "Varkala Cliff walk", date: "2026-12-27", start_time: "17:00" };
+  it("a trip's place cancelled by the trip and sent again with cancelled: false is active again", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, TRIP, place);
+    await importOf(k, TRIP, { ...place, cancelled: true });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+    const r = await importOf(k, TRIP, { ...place, cancelled: false }) as any;
+    expect(r.results[0].result).not.toBe("refused");
+    expect(k.rows("events")).toMatchObject([{ status: "active", title: "Varkala Cliff walk" }]);
+  });
+  it("a booking the mail cancelled stays cancelled when the trip sends it again", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29", start_time: "15:49" });
+    await importOf(k, EMAIL, { ...train, cancelled: true });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29", start_time: "15:49", cancelled: false });
+    expect(k.rows("events")[0].status).toBe("cancelled");
+  });
+  it("the mail's own re-send without cancelled: false never undoes its cancellation", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    await importOf(k, EMAIL, { ...train, cancelled: true });
+    await importOf(k, EMAIL, train);
+    expect(k.rows("events")[0].status).toBe("cancelled");
+  });
+});
+
+// Live 7 Dec: Flock's mail delivery sends a train with its PNR as the ref and no match list; the trip's push of the same
+// booking names the PNR in its match under another title. It joins the mail's event instead of adding a second.
+describe("a booking number in another source's ref matches", () => {
+  const FLOCK = { source: "flock-events", label: "Shiva's email" };
+  const mail = { ref: "4560634299", kind: "event", title: "Train 06555 SMVB TVCN SPL: SMVT Bengaluru to Varkalasivagiri (PNR 4560634299)", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26" };
+  const trip = { ref: "trip:varkala-trip:booking:b1:0", match: ["4560634299", "06555"], kind: "event", title: "Train to Varkala, 06555", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26", travellers: ["Ankita", "Shiva"] };
+  it("the trip's train joins the mail's event: one event, two sources", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, FLOCK, mail);
+    const r = await importOf(k, TRIP, trip) as any;
+    expect(r.results[0].result).not.toBe("added");
+    expect(k.rows("events").length).toBe(1);
+    expect(k.rows("event_sources").length).toBe(2);
+  });
+  it("a different booking number on the same day stays its own event", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, FLOCK, mail);
+    await importOf(k, TRIP, { ...trip, match: ["9999999999"], title: "Train to Kollam, 16525" });
+    expect(k.rows("events").length).toBe(2);
+  });
+});
