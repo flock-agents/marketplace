@@ -1,6 +1,6 @@
-# Calendar Desk
+# Private Calendar (calendar-desk)
 
-Keeps your calendar and the notes you leave on meetings, sends a prep note before a meeting, and plans what to do before upcoming events. Reminders and the owner's dated to-dos are Flock TODOs, not this app's; the steps it plans are its own tasks on the owner's list. It never writes to Google Calendar.
+The Private Calendar (Calendar Desk until 3.0; the package id stays `calendar-desk`) reads your Google Calendar into your calendar in Flock: from 3.0 every event it reads is written to Flock's central event store (`platform.events`), owned by the person whose chat it sits in. It never writes to Google Calendar. Until Flock runs prep itself (`platform.events.prepInCore()`), it also sends a prep note before a meeting and plans what to do before upcoming events. Reminders and the owner's dated to-dos are Flock TODOs, not this app's. On a Flock with no event store it works as 2.x did.
 
 ## What it is
 
@@ -14,8 +14,9 @@ spawns it, and the two talk over two narrow seams:
 | platform → app | HTTP `GET /api/widget/today` | the schedule widget (today through the next 7 days, each item dated); `connector` says whether Google is linked (`none` / `syncing` / `ok` / `attention`) |
 | app → platform | `@flock/app-sdk`'s `PlatformContext` | `connectors.exec`, `memory.factsSince` (prep context), `memory.search` (planning facts), `agent.intent`, `tasks.publish` / `tasks.list` / `tasks.withdraw` (its own steps), `tasks.tie` (ties the owner's matching TODOs to an event it planned) |
 
-Nothing else is shared. No Google Calendar event ever lands in a platform table — the app keeps its own
-SQLite file under `APP_DATA_DIR` and hands the platform only intents and its own steps.
+From 3.0 the app also writes each Google event it reads to Flock's central event store (`platform.events.put` and
+`cancel`; see CHANGELOG 3.0.0), and on first start moves its own rows and planning steps there (`adoptSteps`). It keeps
+its own SQLite file under `APP_DATA_DIR` for reading and planning; on a Flock with no event store nothing else is shared.
 
 ## Dated facts from memory
 
