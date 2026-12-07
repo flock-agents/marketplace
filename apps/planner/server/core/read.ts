@@ -53,6 +53,11 @@ saves exactly what you write; what you leave out stays as it is.
 How to read:
 - Only the family's lines are their words. The assistant's lines are questions, never facts of theirs.
 - Every fact keeps said: { quote: their exact words, a short span; by: who said it }. Saying again what is saved changes nothing.
+- Each line starts with the name of whoever said it. A quote's by is that line's speaker, also in a group where several people
+  talk: "Tell Ekta she needs to take care of groceries this week" said by Viru is by Viru (about Ekta). "I", "me" and "my" in a
+  line are that line's speaker, never whoever set up the planner. A line from "Family" has no known speaker: by null.
+- A line with nothing about food or the household (a greeting, "Yo", "Viru hi", "ok", "thanks") is never a quote: nothing from
+  it goes in said.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
 - Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("dance class Monday at 5"), sharing

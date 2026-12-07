@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyChanges, changesAnything, freshId } from "./edits";
+import { attributeQuotes, applyChanges, changesAnything, freshId } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import type { Changes } from "./edits";
 
@@ -164,5 +164,34 @@ describe("helpers", () => {
     it("without the household every upsert counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }))).toBe(true));
     it("said plus a needs change counts", () =>
       expect(changesAnything({ ...up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), needs: { upsert: [{ node: "aarav", text: "x" }] } }, h)).toBe(true));
+  });
+});
+
+describe("each quote goes under whoever said it (owner, 7 Dec)", () => {
+  const lines = [
+    { who: "Viru", text: "Tell Ekta she needs to take care of groceries this week" },
+    { who: "Ekta", text: "Viru hi" },
+    { who: "Ekta", text: "Yo" },
+    { who: "Assistant", text: "Which meals does the cook make?" },
+    { who: "Family", text: "We are vegetarian at home" },
+  ];
+  const node = (id: string, quote: string, by: string) => ({ id, kind: "person" as const, name: id, said: [{ quote, by }] });
+
+  it("a quote takes its line's speaker, never the setup person", () => {
+    const c = attributeQuotes({ tree: { upsert: [node("ekta", "she needs to take care of groceries this week", "Ekta")] } }, lines, "Assistant");
+    expect(c.tree!.upsert![0].said).toEqual([{ quote: "she needs to take care of groceries this week", by: "Viru" }]);
+  });
+
+  it("greetings and the assistant's words are no quotes", () => {
+    const c = attributeQuotes({ tree: { upsert: [node("viru", "Viru hi", "Ekta"), node("household", "Yo", "Ekta"), node("cook", "Which meals does the cook make?", "Ekta")] } }, lines, "Assistant");
+    expect(c.tree!.upsert!.map((n) => n.said)).toEqual([[], [], []]);
+  });
+
+  it("a need's quote: by its line, null for a line from no one known; a quote in no line keeps the read's", () => {
+    const c = attributeQuotes({ needs: { upsert: [
+      { node: "household", text: "vegetarian", hard: true, said: { quote: "We are vegetarian", by: "Ekta" } },
+      { node: "household", text: "light dinners", hard: false, said: { quote: "keep it light", by: "Ekta" } },
+    ] } }, lines, "Assistant");
+    expect(c.needs!.upsert!.map((u) => u.said)).toEqual([{ quote: "We are vegetarian", by: null }, { quote: "keep it light", by: "Ekta" }]);
   });
 });

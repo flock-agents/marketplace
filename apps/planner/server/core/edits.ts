@@ -240,3 +240,35 @@ const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): bool
 export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
+
+/** The family's words behind each quote go under whoever said them (owner, 7 Dec: Viru's line in the family group was saved as
+ *  Ekta's, the setup person's). Plumbing, by text: a quote found in a line takes that line's speaker as `by` (null for a line
+ *  from no one known, "Family"); a quote found only in the assistant's lines is no family quote and is dropped; a node's quote
+ *  from a line of at most two words ("Yo", "Viru hi", "ok") is dropped, as nothing of the household. The lines are searched
+ *  in order: the new ones first. A quote found in no line keeps what the read wrote. */
+export const QUOTE_MIN_WORDS = 3;
+export function attributeQuotes(c: Changes, lines: readonly { who: string; text: string }[], assistant: string): Changes {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9ऀ-෿]+/g, " ").trim();
+  const source = (quote: string) => {
+    const q = norm(quote);
+    if (!q) return null;
+    return lines.find((l) => l.who !== assistant && norm(l.text).includes(q)) ?? lines.find((l) => l.who !== assistant && q.includes(norm(l.text)) && norm(l.text))
+      ?? (lines.some((l) => l.who === assistant && norm(l.text).includes(q)) ? "assistant" as const : null);
+  };
+  const fix = (s: Partial<Said> | undefined, node: boolean): Partial<Said> | null => {
+    if (!s || !str(s.quote)) return s ?? null;
+    const from = source(str(s.quote));
+    if (from === "assistant") return null;
+    if (!from) return s;
+    if (node && norm(from.text).split(" ").length < QUOTE_MIN_WORDS) return null;
+    return { ...s, by: from.who === "Family" ? null : from.who };
+  };
+  const tree = c.tree?.upsert ? { ...c.tree, upsert: c.tree.upsert.map((n) => (Array.isArray(n.said)
+    ? { ...n, said: n.said.map((s) => fix(s, true)).filter((s): s is Said => !!s) } : n)) } : c.tree;
+  const needs = c.needs?.upsert ? { ...c.needs, upsert: c.needs.upsert.map((u) => {
+    if (!u.said) return u;
+    const s = fix(u.said, false);
+    return s ? { ...u, said: s as Said } : (({ said: _s, ...rest }) => rest)(u);
+  }) } : c.needs;
+  return { ...c, ...(tree ? { tree } : {}), ...(needs ? { needs } : {}) };
+}

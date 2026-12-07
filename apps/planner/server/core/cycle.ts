@@ -4,7 +4,7 @@
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
 import { mealLine, needsText } from "./context";
-import { applyChanges, changesAnything, type Changes } from "./edits";
+import { applyChanges, attributeQuotes, changesAnything, type Changes } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
@@ -230,7 +230,8 @@ export function cycle(d: CycleDeps) {
     trace.push("read");
     const read = await readStep(d.ask, { household: stored.household, today, lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
-    const r = read.json;
+    // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes.
+    const r = { ...read.json, changes: attributeQuotes(read.json.changes, [...fresh, ...[...stored.setup.chat].reverse()], ASSISTANT) };
     const household = await checked(stored.household, r.changes, fresh, today, trace);
     if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();

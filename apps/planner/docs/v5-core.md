@@ -73,6 +73,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    history) return no changes and no touches. **What counts as a change** (`edits.ts changesAnything`, plumbing): a node upsert
    that brings only `said` quotes or `about` facts (not food) and leaves kind, name, parent, presence and needs as saved is
    stored but plans nothing (no verify, plan, score or reply); nor does a need sent back as it is saved.
+   **Whose words** (`edits.ts attributeQuotes`, plumbing by text): a quote found in a line takes that line's speaker as `by`
+   (null for "Family"); a quote found only in the assistant's lines is dropped, and so is a node's quote from a line of at
+   most two words (a greeting). The read's prompt says the same: `by` is the line's speaker, greetings are never quotes.
 2. **Plan** (`core/plan.ts`, 1 call): the meals to plan (a range, or the touched meals, each with what it is now, and the rest of
    the range as fixed context by its dishes only), the household without the family's quotes, recent history by its dishes, what
    the family said about dishes, and the catalog's dish ideas. Returns each
