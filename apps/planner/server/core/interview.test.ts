@@ -210,6 +210,25 @@ describe("a skipped meal (owner, 7 Dec, Richa)", () => {
     expect(plans.list("2026-12-06", "2026-12-06").map((m) => m.dishes)).toEqual([["Upma"]]);
   });
 
+  it("a home saved before 5.3.0 with a meal both skipped and answered keeps its plan (prod, 7 Dec)", async () => {
+    const model = fakeModel({ read: [read({})], reply: [{ message: "Noted.", question: "" }] });
+    const k = await richa(model, [...ALL]);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, skipped: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
+    const plans = k.planner.week.plans;
+    plans.save(["Breakfast", "Lunch", "Dinner"].map((meal) => ({ date: "2026-12-08", meal, status: "cook" as const, dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })), "app");
+    await k.op("tell", { lines: [{ text: "thanks", who: "Richa" }] });
+    expect(plans.list("2026-12-08", "2026-12-08").map((m) => m.meal).sort()).toEqual(["Breakfast", "Dinner", "Lunch"]);
+  });
+
+  it("an answered meal skipped later is skipped", async () => {
+    const model = fakeModel({ read: [read({ skipped: ["familyBreakfast"] })], reply: [{ message: "Noted.", question: "" }] });
+    const k = await richa(model, [...ALL]);
+    await k.op("tell", { lines: [{ text: "leave breakfast for now", who: "Richa" }] });
+    expect(setup(k).skipped).toContain("familyBreakfast");
+    expect(setup(k).answered).not.toContain("familyBreakfast");
+  });
+
   it("the read prompt: a loose answer naming dishes answers; \"leave X\" skips, never partly", async () => {
     const { READ_SYSTEM } = await import("./read");
     expect(READ_SYSTEM).toContain("never in \"partly\"");

@@ -70,6 +70,11 @@ export const carriesAsk = (line: string, ask: string): boolean => {
   return [...want].filter((w) => have.has(w)).length / want.size >= ASKED_OVERLAP;
 };
 
+/** The meals whose setup question they skipped and never answered: not planned until they ask for one. A question both
+ *  skipped and answered (a home saved before 5.3.0 keeps both) is answered: its meal is planned as before. */
+export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answered">): string[] =>
+  Object.entries(MEAL_QUESTIONS).filter(([id]) => setup.skipped.includes(id) && !setup.answered.includes(id)).map(([, meal]) => meal);
+
 /** The handed-out questions a family line among `fresh` closes, and those still open. A family line said after the hand-out is
  *  needed (the line that named the grocery apps came before the connect offer and never answers it). A setup question asked
  *  before the first plan (its ask kept in handedAsk) is closed only when its ask was really sent (owner, 7 Dec: recall asks were
@@ -246,7 +251,9 @@ export function cycle(d: CycleDeps) {
         ...stored.setup,
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...handed.closed])],
+        // A meal skipped now ("leave breakfast") is no longer answered, so the skip holds (skippedMealsOf).
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...handed.closed])]
+          .filter((id) => !(id in MEAL_QUESTIONS && r.skipped.includes(id) && !r.answered.includes(id))),
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
         handedAsk: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAsk?.[id] ? [[id, stored.setup.handedAsk[id]]] : []))),
@@ -267,7 +274,7 @@ export function cycle(d: CycleDeps) {
     d.households.save(next, opts.by);
     // A skipped meal is not planned until they ask for it: what an earlier plan (a quick one before the skip) holds for it
     // from today on is taken off, so no reply or page shows it; past days stay as history.
-    const skippedMeals = Object.entries(MEAL_QUESTIONS).filter(([id]) => next.setup.skipped.includes(id)).map(([, meal]) => meal);
+    const skippedMeals = skippedMealsOf(next.setup);
     if (skippedMeals.length && d.plans.removeMeals(skippedMeals, today, "app")) ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     if (r.ratings.length) d.rateDishes(r.ratings, today, opts.by);
     if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
@@ -363,7 +370,7 @@ export function cycle(d: CycleDeps) {
     // The slot-days of the range: the ones the family eats out, orders in or skips are saved as that; the rest are planned.
     const savedKeys = new Set(range.map(mealKey));
     // A meal whose setup question they skipped ("leave breakfast, plan lunch and dinner") is not planned until they ask for it.
-    const skippedMeals = new Set(Object.entries(MEAL_QUESTIONS).filter(([id]) => stored.setup.skipped.includes(id)).map(([, meal]) => meal));
+    const skippedMeals = new Set(skippedMealsOf(stored.setup));
     const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)) && !(opts.fillOnly && savedKeys.has(mealKey(t)))
       && !skippedMeals.has(t.meal.trim().toLowerCase()));
     if (opts.fillOnly && !all.length) return { ok: false, code: "nothing_to_fill", say: "", trace };
