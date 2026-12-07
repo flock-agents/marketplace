@@ -67,6 +67,14 @@ describe("the read's prompt", () => {
     expect(p.user).toContain("- special: Anything special?");
     expect(p.system).toContain("work every date out yourself");
   });
+
+  it("names a speaker's relation from Flock in the line's header, and a line without one as before", () => {
+    const p = readPrompt({ household: emptyHousehold(), today: "2026-12-01", lines: [{ who: "Viru", relation: "spouse", text: "I'll have soup for dinner" }, { who: "Ekta", text: "rice for me" }],
+      recent: [], planned: [], open: [] });
+    expect(p.user).toContain("Viru (spouse): I'll have soup for dinner");
+    expect(p.user).toContain("Ekta: rice for me");
+    expect(p.system).toContain("their relation to whoever set up the planner");
+  });
 });
 
 describe("M1: the profile from a real setup chat", () => {
@@ -92,6 +100,21 @@ describe("M1: the profile from a real setup chat", () => {
     // The family's quote and who said it are kept, with the day it was said.
     expect(fast.said).toMatchObject({ quote: "he fasts on thursdays till evening, then something light for dinner", by: "Shiva", on: "2026-12-01" });
     expect(k.rows("slot_days")).toHaveLength(0);
+  });
+
+  it("a speaker Flock names as the spouse takes the saved \"husband\" node: no second person, the read sees them by name", async () => {
+    const husband = { tree: { upsert: [{ id: "self", kind: "person", name: "Ekta" }, { id: "husband", kind: "person", name: "husband", said: [said("I live with my husband", "Ekta")] }] } };
+    const soup = { tree: { upsert: [{ id: "husband", said: [said("I'll have soup for dinner", "Viru")] }] }, touches: [], answered: [], saved: ["Viru will have soup for dinner."] };
+    const model = fakeModel({ read: [husband, soup] });
+    const k = await boot({ model, now: NOW });
+    await k.op("tell", { lines: [{ id: "e1", who: "Ekta", text: "I live with my husband and our 2 year old toddler" }] });
+    await k.op("tell", { lines: [{ id: "g1", who: "Viru", text: "I'll have soup for dinner", relation: "spouse" }] });
+    const second = model.calls.filter((c) => c.purpose === "read")[1].user;
+    expect(second).toContain("Viru (spouse): I'll have soup for dinner");
+    expect(second).toContain('"id":"husband"');
+    expect(second).toContain('"name":"Viru"');
+    const people = k.planner.week.households.load().household.tree.filter((n) => n.kind === "person");
+    expect(people.map((n) => [n.id, n.name])).toEqual([["self", "Ekta"], ["husband", "Viru"]]);
   });
 
   it("a second update with the same chat ids makes no call", async () => {

@@ -81,6 +81,10 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    **Whose words** (`edits.ts attributeQuotes`, plumbing by text): a quote found in a line takes that line's speaker as `by`
    (null for "Family"); a quote found only in the assistant's lines is dropped, and so is a node's quote from a line of at
    most two words (a greeting). The read's prompt says the same: `by` is the line's speaker, greetings are never quotes.
+   **Whose node** (`edits.ts nameSpeakers`, plumbing before the read): Flock may add a line's `relation` (the speaker's
+   relation to the owner, "spouse"); the read sees it as "Viru (spouse): …". A speaker the tree does not know by name takes the
+   one person node still named only by a word of that relation ("husband" for spouse, same sex where the word says it): its
+   name becomes theirs, its id stays. Two such nodes, or none: nothing changes.
 2. **Plan** (`core/plan.ts`, 1 call): the meals to plan (a range, or the touched meals, each with what it is now, and the rest of
    the range as fixed context by its dishes only), the household without the family's quotes, recent history by its dishes, what
    the family said about dishes, and the catalog's dish ideas. Returns each

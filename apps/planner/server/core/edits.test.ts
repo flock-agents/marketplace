@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { attributeQuotes, applyChanges, changesAnything, freshId } from "./edits";
+import { attributeQuotes, applyChanges, changesAnything, freshId, nameSpeakers, relationWord } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import type { Changes } from "./edits";
 
@@ -211,5 +211,47 @@ describe("each quote goes under whoever said it (owner, 7 Dec)", () => {
       { node: "household", text: "light dinners", hard: false, said: { quote: "keep it light", by: "Ekta" } },
     ] } }, lines, "Assistant");
     expect(c.needs!.upsert!.map((u) => u.said)).toEqual([{ quote: "We are vegetarian", by: null }, { quote: "keep it light", by: "Ekta" }]);
+  });
+});
+
+describe("nameSpeakers", () => {
+  // Owner, 7 Dec: Ekta said "I live with my husband and our 2 year old toddler" (node "husband", name "husband"); her husband
+  // Viru, added in Flock as her spouse, later wrote in the Family group and a second node "Viru" was made.
+  const ekta = () => applyChanges(emptyHousehold(), { tree: { upsert: [
+    { id: "self", kind: "person", name: "Ekta" }, { id: "husband", kind: "person", name: "husband" }, { id: "toddler", kind: "person", name: "Aarav" },
+  ] } }, TODAY);
+
+  it("a speaker with a relation takes the node known only by that relation: its name becomes theirs, its id stays", () => {
+    const h = nameSpeakers(ekta(), [{ who: "Viru", relation: "spouse", text: "I'll have soup for dinner" }], "Assistant");
+    expect(h.tree.find((n) => n.id === "husband")!.name).toBe("Viru");
+    expect(h.tree.filter((n) => n.kind === "person").map((n) => n.id)).toEqual(["self", "husband", "toddler"]);
+    // The read then upserts Viru by the saved node: no second node.
+    const after = applyChanges(h, { tree: { upsert: [{ id: "husband", said: [{ quote: "I'll have soup for dinner", by: "Viru" }] }] },
+      needs: { upsert: [{ node: "Viru", text: "soup for dinner" }] } }, TODAY);
+    expect(after.tree.filter((n) => n.kind === "person").map((n) => n.id)).toEqual(["self", "husband", "toddler"]);
+    expect(after.tree.find((n) => n.id === "husband")!.needs.map((x) => x.text)).toEqual(["soup for dinner"]);
+  });
+
+  it("the same word, a word of the same kin and sex, or Flock's own phrasing all match", () => {
+    for (const relation of ["husband", "Spouse", "my husband", "partner", "hubby"])
+      expect(nameSpeakers(ekta(), [{ who: "Viru", relation }], "Assistant").tree.find((n) => n.id === "husband")!.name, relation).toBe("Viru");
+    expect(relationWord("mother in law")).toBe("mother-in-law");
+    expect(relationWord("our cook")).toBe("");
+  });
+
+  it("changes nothing for a speaker the tree knows by name, with no relation, of another kin or sex, or the assistant's lines", () => {
+    const h = ekta();
+    for (const l of [{ who: "Ekta", relation: "spouse" }, { who: "Viru" }, { who: "Viru", relation: "wife" }, { who: "Viru", relation: "son" },
+      { who: "Viru", relation: "our cook" }, { who: "Assistant", relation: "spouse" }, { who: "Family", relation: "spouse" }])
+      expect(nameSpeakers(h, [l], "Assistant"), JSON.stringify(l)).toBe(h);
+  });
+
+  it("a relation node already named is never renamed, and two that could be them leave both as they are", () => {
+    const named = applyChanges(ekta(), { tree: { upsert: [{ id: "husband", name: "Rohan" }] } }, TODAY);
+    expect(nameSpeakers(named, [{ who: "Viru", relation: "spouse" }], "Assistant")).toBe(named);
+    const two = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "mother", kind: "person", name: "mother" }, { id: "dad", kind: "person", name: "dad" }] } }, TODAY);
+    expect(nameSpeakers(two, [{ who: "Asha", relation: "parent" }], "Assistant")).toBe(two);
+    expect(nameSpeakers(two, [{ who: "Asha", relation: "mother" }], "Assistant").tree.find((n) => n.id === "mother")!.name).toBe("Asha");
+    expect(nameSpeakers(two, [{ who: "Raj", relation: "father" }], "Assistant").tree.find((n) => n.id === "dad")!.name).toBe("Raj");
   });
 });

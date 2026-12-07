@@ -56,6 +56,8 @@ How to read:
 - Each line starts with the name of whoever said it. A quote's by is that line's speaker, also in a group where several people
   talk: "Tell Ekta she needs to take care of groceries this week" said by Viru is by Viru (about Ekta). "I", "me" and "my" in a
   line are that line's speaker, never whoever set up the planner. A line from "Family" has no known speaker: by null.
+  A speaker's name may be followed by their relation to whoever set up the planner, in brackets ("Rohan (spouse): ..."): the
+  saved node of that relation ("husband", "wife") is them, by its id; a quote's by is the name alone.
 - A line with nothing about food or the household (a greeting, "Yo", "Viru hi", "ok", "thanks") is never a quote: nothing from
   it goes in said.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
@@ -263,7 +265,7 @@ type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: C
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
-  const line = (l: ChatLine) => `${l.who}: ${l.text}`;
+  const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
   const user = [
     `Today: ${i.today}`, "", "Calendar:", calendarText(i.today), "",
     "Household model now:", householdText(i.household), "",

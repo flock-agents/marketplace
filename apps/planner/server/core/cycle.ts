@@ -4,7 +4,7 @@
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
-import { applyChanges, attributeQuotes, changesAnything, type Changes } from "./edits";
+import { applyChanges, attributeQuotes, changesAnything, nameSpeakers, type Changes } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
@@ -228,11 +228,14 @@ export function cycle(d: CycleDeps) {
     const today = d.today();
     let ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     trace.push("read");
-    const read = await readStep(d.ask, { household: stored.household, today, lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
+    // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
+    const known = nameSpeakers(stored.household, fresh, ASSISTANT);
+    if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
+    const read = await readStep(d.ask, { household: known, today, lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes.
     const r = { ...read.json, changes: attributeQuotes(read.json.changes, [...fresh, ...[...stored.setup.chat].reverse()], ASSISTANT) };
-    const household = await checked(stored.household, r.changes, fresh, today, trace);
+    const household = await checked(known, r.changes, fresh, today, trace);
     if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();
     const handed = closeHandedOut(stored.setup, fresh);
@@ -273,8 +276,8 @@ export function cycle(d: CycleDeps) {
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
-    const changedNeeds = changedNeedIds(stored.household, household, r.changes);
-    const toPlan = r.touches.length > 0 || changesAnything(r.changes, stored.household);
+    const changedNeeds = changedNeedIds(known, household, r.changes);
+    const toPlan = r.touches.length > 0 || changesAnything(r.changes, known);
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
     const tree = next.household.tree;
     const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }) =>

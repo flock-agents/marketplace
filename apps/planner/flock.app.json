@@ -667,6 +667,10 @@
                   "who": {
                     "type": "string",
                     "description": "Who wrote it"
+                  },
+                  "relation": {
+                    "type": "string",
+                    "description": "Added by Flock: the writer's relation to the family's owner (\"spouse\"). Never send it yourself."
                   }
                 },
                 "required": [
@@ -687,7 +691,8 @@
                 "properties": {
                   "id": { "type": "string" },
                   "who": { "type": "string" },
-                  "text": { "type": "string" }
+                  "text": { "type": "string" },
+                  "relation": { "type": "string" }
                 },
                 "required": ["text"],
                 "additionalProperties": false
