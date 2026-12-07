@@ -2,6 +2,7 @@ import type { PlatformContext } from "@flock/app-sdk";
 import { getCursor, setCursor, upsertEvents, markEventsMissing, unmissedEvents, getEvent, saveEventDetails, detailPlan, detailMissCursor, _db } from "./store";
 import { withdrawStepsOf, retryPendingWithdrawals, refreshRenamedSteps } from "./step-upkeep";
 import { normalizeScrape, ymd, type ScrapedEvent } from "./events";
+import { writeAccountToStore } from "./central";
 
 export interface SyncDeps { platform: PlatformContext; now?: () => Date }
 export const DAILY_SCRAPE_CAP = 8;
@@ -150,6 +151,9 @@ async function runSync(accountId: string, deps: SyncDeps, reason: SyncReason, op
   await retryPendingWithdrawals(deps.platform, accountId);
   if (renamed.length) await refreshRenamedSteps(deps.platform, accountId, renamed);
   if (res.data.events.length < MAX_RESULTS) await checkAbsences(accountId, deps, dateRange(now), rows, at);
+  // 3.0: what Google shows goes into Flock's central event store, and what it deleted is cancelled there. A Flock with no
+  // store skips this; a store failure never fails the read.
+  await writeAccountToStore(deps.platform, accountId, now);
   _db.query("DELETE FROM events WHERE account_id = ? AND source = 'google' AND (local_date < ? OR (missing_since IS NOT NULL AND missing_since < ?))").run(accountId, ymd(new Date(at - 86_400_000)), at - 2 * 86_400_000);
   setCursor(`last_sync:${accountId}`, String(at));
   setCursor(`fault:${accountId}`, "");
