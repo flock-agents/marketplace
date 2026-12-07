@@ -30,6 +30,12 @@ export type SetupState = {
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
   handedAt?: Record<string, string>;
   firstPlan?: { from: string; to: string } | null;
+  /** When a plan asked for during the setup questions was sent with the offer to go on with them (SETUP_OFFER): the next family
+   *  reply answers it, a yes going on with the questions and anything else pausing them. */
+  offer?: string | null;
+  /** The family said not now to going on with the questions: none is asked until they say go on, or the next plan they ask
+   *  for offers them again. */
+  paused?: boolean;
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;

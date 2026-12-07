@@ -10,6 +10,12 @@ import type { OpenSetupQuestion } from "./read";
 
 /** The first plan is the setup's whole first week (owner, 7 Dec): no separate "rest of the week" step after it. */
 export const FIRST_PLAN_DAYS = 7;
+/** What a plan asked for before the setup questions are done ends with (owner, 7 Dec): the plan answers what they asked, the
+ *  questions go on only on their yes. */
+export const SETUP_OFFER = "I have a few more questions so I can plan your full week properly. Shall I continue with them?";
+/** A plan asked for during the questions, with no days given: this many days from the first plan day, a quick answer only. */
+export const QUICK_PLAN_DAYS = 1;
+
 /** Before this hour the day has barely begun: the first plan starts today. */
 export const EARLY_DAY_HOUR = 6;
 /** At most this many of the planner's own questions in one confirm message (with "anything special?"). */
@@ -26,6 +32,8 @@ export type Step =
   | { do: "grocery_apps" }
   | { do: "connect_apps"; apps: string[] }
   | { do: "done" }
+  | { do: "offered" }
+  | { do: "paused" }
   | { do: "wait" };
 export type Stage = "asking" | "first_task" | "feedback" | "done";
 export type ShareWith = { name: string; relation: string };
@@ -176,21 +184,13 @@ function statusOf(i: StatusInput): SetupStatus {
   const firstDay = setup.firstPlan?.from ?? null;
 
   if (!firstDay) {
-    // The cook's time of day and how long she has (effort is judged against them), once her visits are known and they are not.
-    const cookTime = closed("cook") && !closed(COOK_TIME_ID) ? cookTimeAsk(i.stored) : null;
-    if (cookTime) return { ...base, stage: "asking", gaps: [{ id: COOK_TIME_ID, ask: cookTime, topic: "now" }], step: { do: "ask", ids: [COOK_TIME_ID] }, handOut: [COOK_TIME_ID] };
-    if (open) {
-      // A question answered in part asks only its missing piece, as the read worded it, once: the next reply closes it.
-      const recall = setup.recall ?? {};
-      const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
-      const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
-      return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) }, handOut: open.filter((q) => recall[q.id]).map((q) => q.id) };
-    }
-    const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
-    const special = QUESTIONS.find((q) => q.id === SPECIAL_ID);
-    const confirms = [...mine, ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
-    if (confirms.length) return { ...base, stage: "asking", gaps: [], step: { do: "confirm", asks: confirms }, handOut: closed(SPECIAL_ID) ? [] : [SPECIAL_ID] };
-    return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
+    const s = beforeFirstPlan(i, base, open, closed);
+    if (s.stage !== "asking") return s;
+    // A plan they asked for during the questions ended with the offer to go on: nothing is asked until they answer it; a "not
+    // now" pauses the questions until the next plan they ask for offers them again.
+    if (setup.offer) return { ...base, stage: "asking", gaps: [], step: { do: "offered" } };
+    if (setup.paused) return { ...base, stage: "asking", gaps: [], step: { do: "paused" } };
+    return s;
   }
 
   if (setup.doneAt) return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
@@ -205,3 +205,27 @@ function statusOf(i: StatusInput): SetupStatus {
   if (i.apps.named.length && !i.apps.connected.length && !closed("connectLater")) return { ...base, stage: "feedback", gaps: [], step: { do: "connect_apps", apps: i.apps.named }, handOut: ["connectLater"] };
   return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
 }
+
+/** The setup before the first plan: the cook's time, the rounds, the confirms, then the first plan (the whole week). */
+function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: string[]; usable: boolean }, open: Question[] | undefined, closed: (id: string) => boolean): SetupStatus {
+  const { setup } = i.stored;
+  // The cook's time of day and how long she has (effort is judged against them), once her visits are known and they are not.
+  const cookTime = closed("cook") && !closed(COOK_TIME_ID) ? cookTimeAsk(i.stored) : null;
+  if (cookTime) return { ...base, stage: "asking", gaps: [{ id: COOK_TIME_ID, ask: cookTime, topic: "now" }], step: { do: "ask", ids: [COOK_TIME_ID] }, handOut: [COOK_TIME_ID] };
+  if (open) {
+    // A question answered in part asks only its missing piece, as the read worded it, once: the next reply closes it.
+    const recall = setup.recall ?? {};
+    const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
+    const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
+    return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) }, handOut: open.filter((q) => recall[q.id]).map((q) => q.id) };
+  }
+  const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
+  const special = QUESTIONS.find((q) => q.id === SPECIAL_ID);
+  const confirms = [...mine, ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
+  if (confirms.length) return { ...base, stage: "asking", gaps: [], step: { do: "confirm", asks: confirms }, handOut: closed(SPECIAL_ID) ? [] : [SPECIAL_ID] };
+  return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
+}
+
+/** The setup questions are not done yet (before the first plan, still asking, offered or paused): a plan asked for now is a
+ *  quick answer, never the first plan. */
+export const interviewOpen = (stored: Stored, s: Pick<SetupStatus, "stage">): boolean => !stored.setup.firstPlan && s.stage === "asking";

@@ -15,7 +15,9 @@ export type DishRating = { dish: string; date: string | null; rating: "good" | "
 /** An open setup question answered only in part: the missing piece, asked in a way that recalls what they said. */
 export type PartAnswer = { id: string; ask: string };
 export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; partly: PartAnswer[]; skipped: string[]; question: string | null;
-  planQuestion: string | null; planOk: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
+  planQuestion: string | null; planOk: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
+  /** Their answer to going on with the setup questions: true to go on, false for not now, null when the lines do not say. */
+  setupContinue: boolean | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
 /** How a need is saved with common sense: shared by the read and its check. */
@@ -182,6 +184,10 @@ question). "partly" lists an open setup question the facts answer only in part: 
 recalling what they said ("You said the cook comes at 6 and around 5: which meals does she make at each visit?"). Never ask again
 what is saved, and never put a setup question's missing piece in "question". "skipped" the ones they want to leave for now ("skip
 that", "later").
+"setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
+with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
+now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null. Their
+yes or no is never a fact of the household.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -231,12 +237,13 @@ export const READ_SCHEMA = {
     skipped: STRS,
     ratings: { type: "array", items: { type: "object", properties: { dish: S, date: NS, rating: { type: ["string", "null"], enum: ["good", "okay", "didnt_work", null] }, note: NS, again: { type: ["boolean", "null"] } }, required: ["dish"] } },
     new_dishes_per_week: { type: ["integer", "null"], enum: [0, 2, 4, 7, null] },
+    setup_continue: { type: ["boolean", "null"] },
   },
   required: ["touches", "answered", "saved", "plan_ok"],
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
+  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null };
 
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
@@ -275,6 +282,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     ratings: (Array.isArray(j.ratings) ? j.ratings : []).filter((x) => str(x?.dish)).map((x) => ({ dish: str(x.dish), date: str(x.date) || null,
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
+    setupContinue: typeof j.setup_continue === "boolean" ? j.setup_continue : null,
   } };
 }
 

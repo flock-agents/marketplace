@@ -11,7 +11,7 @@ import type { Cycle, MessageResult } from "./cycle";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, setupStatus, type SetupStatus } from "./setup";
+import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
@@ -96,9 +96,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return answer(await d.cycle.message(named, { by }), setupDone, household);
   });
 
-  const range = async (from: string, days: number) => {
+  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean }) => {
     const household = await d.household().catch(() => null);
-    const r = await d.cycle.planRange(from, days);
+    const r = await d.cycle.planRange(from, days, opts);
     if (!r.ok) return { ok: false, reason: r.code, say: r.say };
     return { ok: true, from: r.from, to: r.to, message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN };
   };
@@ -113,17 +113,35 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
 
   // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
   // (FIRST_PLAN_DAYS, the whole first week, from tomorrow), whose days already planned are answered as they are.
+  // While the setup questions are not done, a plan is a quick answer to what they asked (QUICK_PLAN_DAYS with no days given),
+  // never the first plan, and its message offers to go on with the questions. Once they are all asked, the first plan is the
+  // whole first week, also when fewer days are asked for (owner, 7 Dec): the days already planned are kept.
   write("/api/plan", async (b) => {
+    const stored = d.households.load();
+    const s = await status(stored);
+    const quick = interviewOpen(stored, s);
+    const first = !stored.setup.firstPlan && s.stage === "first_task";
+    let from: string, days: number;
     if (b.week_start !== undefined) {
-      const w = dateOf(b.week_start, "week_start");
-      if (weekdayOf(w) !== "Mon") refuse("week_start must be a Monday as YYYY-MM-DD");
-      return { body: await range(w, 7) };
+      from = dateOf(b.week_start, "week_start");
+      if (weekdayOf(from) !== "Mon") refuse("week_start must be a Monday as YYYY-MM-DD");
+      days = 7;
+    } else {
+      from = b.from === undefined ? firstPlanDay(d.now()) : dateOf(b.from, "from");
+      days = daysOf(b.days, b.from === undefined ? (quick ? QUICK_PLAN_DAYS : FIRST_PLAN_DAYS) : 7);
     }
-    const from = b.from === undefined ? firstPlanDay(d.now()) : dateOf(b.from, "from");
-    const days = daysOf(b.days, b.from === undefined ? FIRST_PLAN_DAYS : 7);
+    if (first) {
+      // The first plan covers the whole first week from the first plan day, and any earlier or later day they asked for.
+      const day1 = firstPlanDay(d.now());
+      const start = from < day1 ? from : day1;
+      const end = [addDays(from, days - 1), addDays(day1, FIRST_PLAN_DAYS - 1)].sort().pop()!;
+      const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1);
+      return { body: await range(start, span, { first: true, fillOnly: true }) };
+    }
+    if (b.week_start !== undefined) return { body: await range(from, days, { quick }) };
     const planned = new Set(plannedDates());
     const open = datesFrom(from, days).filter((x) => !planned.has(x));
     if (!open.length) return { body: { ok: true, already_planned: true, from, to: addDays(from, days - 1), message: "" } };
-    return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0])) };
+    return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0]), { quick }) };
   });
 }

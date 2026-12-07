@@ -62,7 +62,12 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    "till next Saturday"): after the message, those days are planned where nothing is planned yet (`planRange`, fill only), and
    it is one message with the turn's other steps (the whole plan from today). The setup's first plan is the whole week
    (`FIRST_PLAN_DAYS` = 7), so nothing more is planned after it in setup: one feedback ask, then the grocery apps. A meal
-   nobody cooks is saved with its `skip`, never left out. Lines not about food (school, classes, sign-ins, sharing, order
+   nobody cooks is saved with its `skip`, never left out. The interview always completes (owner, 7 Dec): a plan asked for
+   before the setup questions are done (`planner_plan`, or a `plan_range` through tell) is a quick answer, never
+   `setup.firstPlan`, whose message ends with `SETUP_OFFER` ("I have a few more questions ... Shall I continue with them?");
+   `setup.offer` holds it until the next family reply, which goes on (the read's `setup_continue` true, or a setup question
+   answered) or pauses the questions (`setup.paused`: no question asked until they say go on or the next plan offers again).
+   Once every question is asked, the first plan is the whole first week, also when fewer days are asked for. Lines not about food (school, classes, sign-ins, sharing, order
    history) return no changes and no touches. **What counts as a change** (`edits.ts changesAnything`, plumbing): a node upsert
    that brings only `said` quotes or `about` facts (not food) and leaves kind, name, parent, presence and needs as saved is
    stored but plans nothing (no verify, plan, score or reply); nor does a need sent back as it is saved.

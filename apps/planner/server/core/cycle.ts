@@ -11,6 +11,7 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsToRead } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
+import { SETUP_OFFER } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
@@ -64,6 +65,21 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
   return { closed, open };
 }
 
+/** The offer to go on with the setup questions, after these lines: a family line said after it answers it, a yes (the read's
+ *  setup_continue, or a setup question answered) going on and anything else pausing the questions; a yes or a no said any
+ *  time counts. Plumbing: the meaning is the read's. */
+export function offerAnswer(setup: Stored["setup"], fresh: readonly ChatLine[], r: { setupContinue: boolean | null; answered: string[] }): { offer: string | null; paused: boolean } {
+  let offer = setup.offer ?? null, paused = setup.paused ?? false;
+  const at = offer ? Date.parse(offer) : NaN;
+  if (offer && fresh.some((l) => l.who !== ASSISTANT && (Number.isNaN(at) || saidAt(l) >= at))) {
+    offer = null;
+    paused = !(r.setupContinue === true || (r.setupContinue === null && r.answered.length > 0));
+  }
+  if (r.setupContinue === true) { offer = null; paused = false; }
+  if (r.setupContinue === false) { offer = null; paused = true; }
+  return { offer, paused };
+}
+
 export type CycleDeps = {
   households: HouseholdStore;
   plans: PlanStore;
@@ -82,6 +98,9 @@ export type CycleDeps = {
   setNewDishesPerWeek: (n: number) => void;
   /** The setup questions still open, for the read to close. */
   openQuestions: (s: Stored) => OpenSetupQuestion[];
+  /** The setup questions are not done yet (setup.ts interviewOpen): a plan asked for now is a quick answer that offers to go on
+   *  with them, never the first plan. */
+  interviewOpen?: (s: Stored) => Promise<boolean>;
   log: (line: string) => void;
 };
 
@@ -191,6 +210,7 @@ export function cycle(d: CycleDeps) {
     if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();
     const handed = closeHandedOut(stored.setup, fresh);
+    const offer = offerAnswer(stored.setup, fresh, r);
     const next: Stored = {
       household,
       setup: {
@@ -205,8 +225,11 @@ export function cycle(d: CycleDeps) {
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
         read: readKeys,
         chat: [...stored.setup.chat, ...fresh.map((l) => ({ ...l, at: now }))].slice(-CHAT_KEPT),
-        feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
-        settledAt: ahead.length && r.planOk ? now : stored.setup.settledAt ?? null,
+        // Feedback is on the first plan only: a quick plan during the setup questions is not it.
+        feedbackAt: ahead.length && stored.setup.firstPlan ? now : stored.setup.feedbackAt ?? null,
+        settledAt: ahead.length && stored.setup.firstPlan && r.planOk ? now : stored.setup.settledAt ?? null,
+        offer: offer.offer,
+        paused: offer.paused,
       },
     };
     d.households.save(next, opts.by);
@@ -261,8 +284,10 @@ export function cycle(d: CycleDeps) {
     }
     // Step 2: the days they asked for, only where nothing is planned yet.
     const asked = rangeAsked(r.planRange, today);
+    // Days asked for during the setup questions are a quick answer: never the first plan, and the message offers to go on.
+    const quick = !!asked && !!(await d.interviewOpen?.(d.households.load()));
     if (asked) {
-      const planned = await rangeRun(asked.from, asked.days, { fillOnly: true, talk });
+      const planned = await rangeRun(asked.from, asked.days, { fillOnly: true, talk, quick });
       if (planned.ok) { steps++; rangeRan = true; lastWords = planned.words; out = absorb(out, planned); }
       else if (!steps && planned.code !== "nothing_to_fill") out = { ...out, message: planned.say };
     }
@@ -271,6 +296,10 @@ export function cycle(d: CycleDeps) {
     if ((steps > 1 || rangeRan) && lastWords) {
       const question = lastWords.question ?? out.question;
       out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }) };
+    }
+    if (quick && rangeRan && out.message) {
+      out = { ...out, question: null, message: `${out.message}\n\n${SETUP_OFFER}` };
+      offerSent();
     }
     // Only the question actually sent is kept, the read's own included.
     keepQuestion(out.question, now);
@@ -287,7 +316,7 @@ export function cycle(d: CycleDeps) {
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
    *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
@@ -307,16 +336,35 @@ export function cycle(d: CycleDeps) {
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
-    // Loaded again: the reply may have stored its question since `stored` was read.
-    const now = d.households.load();
-    if (!now.setup.firstPlan) d.households.save({ ...now, setup: { ...now.setup, firstPlan: { from, to } } }, "app");
-    const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(from)) });
-    return { ok: true, from, to, message, trace, words: done.words, planned: done.changed };
+    // Only the setup's first plan is kept as it (loaded again: the reply may have stored its question since `stored` was read).
+    if (opts.first) markFirst(from, to);
+    // A quick plan during the setup questions asks nothing of its own: its message ends with the offer to go on.
+    const words = opts.quick ? { ...done.words, question: null } : done.words;
+    const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: words.message, question: words.question, link: d.link(mondayOf(from)) });
+    return { ok: true, from, to, message, trace, words, planned: done.changed };
   }
-  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean }): Promise<RangeResult> {
+  /** The setup's first plan, from `from` to `to`. */
+  function markFirst(from: string, to: string) {
+    const cur = d.households.load();
+    if (!cur.setup.firstPlan) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { from, to } } }, "app");
+  }
+  /** The offer to go on with the setup questions was sent: the next family reply answers it. */
+  function offerSent() {
+    const cur = d.households.load();
+    d.households.save({ ...cur, setup: { ...cur.setup, offer: new Date().toISOString(), paused: false } }, "app");
+  }
+  /** Plan some days. `first`: the setup's first plan (kept as setup.firstPlan). `quick`: asked for during the setup questions:
+   *  its message ends with the offer to go on with them (SETUP_OFFER). */
+  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean }): Promise<RangeResult> {
     const r = await rangeRun(from, days, opts);
-    if (r.ok) keepQuestion(r.words.question, new Date().toISOString());
-    return r.ok ? { ok: true, from: r.from, to: r.to, message: r.message, trace: r.trace } : r;
+    if (!r.ok) {
+      // A first plan whose days were all planned already (a quick plan before it covered them) is still the first plan.
+      if (opts?.first && r.code === "nothing_to_fill") markFirst(from, addDays(from, days - 1));
+      return r;
+    }
+    if (opts?.quick) { offerSent(); return { ok: true, from: r.from, to: r.to, message: `${r.message}\n\n${SETUP_OFFER}`, trace: r.trace }; }
+    keepQuestion(r.words.question, new Date().toISOString());
+    return { ok: true, from: r.from, to: r.to, message: r.message, trace: r.trace };
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
