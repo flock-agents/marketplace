@@ -1,7 +1,6 @@
 // add_events: many events in one call, for the agent (agentOps.ts) and anyone else who has a family's week to put in at once.
 // A child's classes set up one row at a time through /api/_data took 44 calls and all landed as reminders; this takes the
 // week whole. Every event is checked before anything is written, and a call with one bad event writes nothing.
-import { kickPhotos } from "./event-photos";
 import type { Context, Hono } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
@@ -305,7 +304,6 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       return { added: made, updated, members_added: added, events: rows };
     });
     for (const [table, id, op] of changes) kit.emitChange(table, id, op, by);
-    void kickPhotos();   // an outing or a trip typed in gets its photo in the background
     return c.json({ ...out, samples_cleared,
       // monthly_by: how a monthly event comes round ("date" when by its day of the month); null for any other.
       // end_date: the last day of an event over several days; null for one day.

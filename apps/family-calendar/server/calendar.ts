@@ -15,8 +15,7 @@ import { addDays, clock12, isoDate, lastDay, nextOccurrence, occurrences, pad, p
 import { defaultShowFrom, slug } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
-import { kickPhotos } from "./event-photos";
-import { tripDestination } from "./photo-subject";
+import { tripDestination } from "./trip-town";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -283,7 +282,7 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
     if (!names || names.length > 20 || names.some((x) => x.length > 80)) errors.push("travellers must be a list of names (at most 20)");
     else if (names.length) travellers = JSON.stringify([...new Set(names)]);
   }
-  // A photo of the event's place (3.7.0): an https link; the calendar keeps its own copy.
+  // A photo of the event's place (3.7.0): an https link, stored as given; the calendar shows none and fetches nothing.
   let photo: string | null = null;
   if (v.photo != null) {
     const ok = typeof v.photo === "string" && v.photo.trim().length <= 2000 && (() => { try { return new URL((v.photo as string).trim()).protocol === "https:"; } catch { return false; } })();
@@ -383,8 +382,6 @@ export async function importEvents(cal: Cal, p: Record<string, unknown>): Promis
     }
   }
   for (const [table, id, op] of changes) cal.kit.emitChange(table, id, op, by);
-  // Photos are kept and found in the background: the import never waits for them.
-  void kickPhotos();
   await syncTodos(cal);
   return { results, members_added: added };
 }
@@ -396,7 +393,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
 
   if (!hit) {
     const row = db.insert(events).values({ title: it.title, date: it.date, end_date: it.end_date, repeat: "none", start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes,
-      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, ...(it.photo ? { photo_url: it.photo, photo_by: "source" } : {}), updated_by: by }).returning().get();
+      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, photo: it.photo, updated_by: by }).returning().get();
     db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     for (const t of it.todos) { const due = t.due ?? row.date; putTodo(db, row.id, { key: t.key, title: t.title, due, show_from: t.show_from ?? defaultShowFrom(due, today) }, by); }
     logChange(sqlite, row.id, nowMs, "added");
@@ -451,9 +448,8 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
     if (replaces || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
   if (tripOverEmail && it.notes && hit.notes && !hit.notes.includes(it.notes)) set.notes = `${hit.notes} ${it.notes}`;
-  // A source's photo wins over one the calendar found (or none); over another source's only when this source may change the
-  // event's fields. A trip's push may give an email's event its photo: the photo is not one of the details kept from the email.
-  if (it.photo && it.photo !== hit.photo_url && (hit.photo_by !== "source" || changes_fields)) Object.assign(set, { photo_url: it.photo, photo_by: "source", photo: null, photo_for: null });
+  // A source's photo is stored as given (3.7.0): a later one from any source replaces it; nothing shows or fetches it.
+  if (it.photo && it.photo !== hit.photo) set.photo = it.photo;
   // A cancelled event comes back only when the source that cancelled it sends the same ref again with cancelled: false (a
   // trip's place approved again); a cancellation by another source (the mail that cancelled the booking) still wins.
   const was = hit.status === "cancelled" ? getMeta<{ source: string; ref: string }>(sqlite, `cancelled_by:${hit.id}`) : null;
@@ -647,7 +643,6 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
     });
   }
   setMeta(sqlite, "types", types);
-  void kickPhotos();   // a journey or a stay typed now may be one with a place worth a photo
   markTripOffers(cal);
   const { covered } = await syncTodos(cal);
   return { accepted: accepted.map((a) => (covered.has(a.ref) ? `${a.item} covered by a TODO` : a.item)), refused };
@@ -805,7 +800,7 @@ export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
   if (journey) {
     const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
     const word = first === "flight" || first === "train" ? first : "trip";
-    // The trip's town (the photo's rule: a stay's address first, never home), else the words after "to".
+    // The trip's town (a stay's address first, never home), else the words after "to".
     const to = tripDestination(group.map((g) => g.e), Object.fromEntries(group.map((g) => [g.e.id, g.type])))
       ?? /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
     return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;

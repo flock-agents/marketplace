@@ -145,19 +145,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the calendar's own kept copy of the event's photo (a key, served at /api/photos/<key>); empty until kept"
-        },
-        "photo_url": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "the https link the photo came from (a source's, or one the calendar found)"
-        },
-        "photo_by": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "source (an import sent it: never replaced by a found one) | found | none (looked, nothing fits)"
+          "note": "a photo of the event's place as an import sent it (an https link); stored only, never shown or fetched"
         }
       }
     }
