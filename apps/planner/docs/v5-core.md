@@ -225,7 +225,9 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
-  `{ applied, saved, confirm, changed, message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  `{ applied, saved, confirm, changed, message?, post_message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
+  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec).
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week.
 
 Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use

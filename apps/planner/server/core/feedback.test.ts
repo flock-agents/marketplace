@@ -258,3 +258,24 @@ describe("askedMeals", () => {
     expect(askedMeals(WEEK, [{ date: "2026-12-09", meal: "Lunch" }])).toEqual(WEEK);
   });
 });
+
+describe("tell's message is posted by Flock as its own message (owner, 7 Dec: the grocery-apps question went out glued to an answer)", () => {
+  it("an answer with a message asks Flock to post it, the setup focus kept beside it for the Butler's own reply", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "what's for dinner tomorrow", plan_meals: [{ date: "2026-12-02", meal: "Dinner" }] }],
+      reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner tomorrow?", who: "Kritika" }] });
+    expect(r.post_message).toBe(true);
+    expect(r.message).toContain("Tomorrow's dinner");
+    expect(r.instructions).toContain("word for word");
+    expect(typeof r.focus).toBe("string");
+  });
+
+  it("an answer with no message asks nothing to be posted", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Yogesh" }] });
+    expect(r.message ?? null).toBeNull();
+    expect(r.post_message).toBeUndefined();
+  });
+});
