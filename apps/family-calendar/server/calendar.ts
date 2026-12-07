@@ -19,6 +19,7 @@ import { tripDestination } from "./trip-town";
 import { ensureStoreTables, STORE_TABLES, storeOf } from "./store";
 import { importToStore } from "./store-writes";
 import { storeBrief } from "./store-reads";
+import { storeBookingTravellers, storePlanDone, storeTripOfferEvents } from "./store-prep";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -499,7 +500,7 @@ export const MAX_OPEN_STEPS = 3;
 export const PLAN_MAX_EVENTS = 15, PLAN_MAX_CHARS = 18_000;
 const KEY = /^[a-z0-9-]{1,40}$/;
 
-type PlanRecord = { planId: string; createdAt: number; events: { ref: string; id: string; basis: string }[] };
+export type PlanRecord = { planId: string; createdAt: number; events: { ref: string; id: string; basis: string }[] };
 
 /** The events plan-prep offers: imported, active, from today to 90 days ahead, never planned or no longer on the date and time
  *  they were planned for. Typed-in and repeating events never are. */
@@ -529,12 +530,14 @@ export type Wake = (message: string, data?: unknown) => Promise<{ ok: boolean; r
 
 /** What the family did with past steps (Calendar Desk's habits): Flock's rows of the app's tasks, with each step's kind and place
  *  from the app's own to-dos. Read once per run; nothing known when Flock does not answer. */
-async function habitsOf(cal: Cal): Promise<{ off: Set<string>; tallied: ReturnType<typeof tally>; places: ReturnType<typeof placeTally> }> {
+export type Habits = { off: Set<string>; tallied: ReturnType<typeof tally>; places: ReturnType<typeof placeTally> };
+/** `steps`: the steps to read kinds and places from (4.0: the store events' steps); 3.6 reads its own to-dos. */
+export async function habitsOf(cal: Cal, steps?: { event_id: string; key: string; kind: string | null; place: string | null; status: string }[]): Promise<Habits> {
   const platform = cal.platform();
   const listed = platform ? await platform.tasks.list({ prefix: "event:" }).catch(() => null) : null;
   const rows: TallyRow[] = listed?.ok ? listed.data.tasks : [];
   const kinds = new Map<string, string>(), places = new Map<string, { kind: string; place: string }>(), covered = new Set<string>();
-  for (const t of cal.kit.db.select().from(todos).all()) {
+  for (const t of steps ?? cal.kit.db.select().from(todos).all()) {
     const ref = todoRef(t.event_id, t.key);
     if (t.kind) kinds.set(ref, t.kind);
     if (t.kind && t.place) places.set(ref, { kind: t.kind, place: t.place });
@@ -591,6 +594,9 @@ const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** The agent's report for a plan (Calendar Desk's plan_events_done rules): each event's type, each step checked against the
  *  kinds table, the family's habits and the dates, then made a to-do; each event reported with a good type marked planned. */
 export async function planDone(cal: Cal, p: Record<string, unknown>, by: string): Promise<{ accepted: string[]; refused: { step: string; reason: string }[] } | OpError> {
+  // Family Calendar 4.0: the steps go on the store's events (store-prep.ts).
+  const store = storeOf(cal.platform());
+  if (store) return storePlanDone(cal, store, p);
   const { sqlite, db } = cal.kit;
   const plan = getMeta<PlanRecord>(sqlite, "plan");
   if (typeof p.planId !== "string" || !plan || plan.planId !== p.planId) return refuse("planId is not the plan you were woken with (it was answered by a later plan, or never made): report the plan in your latest wake", 409);
@@ -650,7 +656,7 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
 }
 
 /** Why the step's kind is unusable for the event (Calendar Desk's kindRefusal), or null. */
-function kindRefusal(s: Record<string, unknown>, e: EventRow, type: K.EventType, prepare: Set<string>, h: Awaited<ReturnType<typeof habitsOf>>): string | null {
+function kindRefusal(s: Record<string, unknown>, e: EventRow, type: K.EventType, prepare: Set<string>, h: Habits): string | null {
   const spec = typeof s.kind === "string" ? K.kindSpec(s.kind) : undefined;
   if (!spec) return `kind must be one of ${K.KINDS.map((x) => x.kind).join(", ")}`;
   if (!spec.types.includes(type)) return `${spec.kind} does not fit ${/^[aeiou]/.test(type) ? "an" : "a"} ${type}`;
@@ -663,7 +669,7 @@ function kindRefusal(s: Record<string, unknown>, e: EventRow, type: K.EventType,
   return null;
 }
 
-function stepRefusal(s: unknown, e: EventRow, type: K.EventType, now: Date, seen: Set<string>, closed: Set<string>, open: Set<string>, prepare: Set<string>, h: Awaited<ReturnType<typeof habitsOf>>): string | null {
+export function stepRefusal(s: unknown, e: EventRow, type: K.EventType, now: Date, seen: Set<string>, closed: Set<string>, open: Set<string>, prepare: Set<string>, h: Habits): string | null {
   const today = isoDate(now);
   if (!isObject(s)) return "a step must be an object: { key, kind, title, due, due_time?, show_from?, why? }";
   const bad = Object.keys(s).filter((k) => !STEP_FIELDS.includes(k) && s[k] !== undefined);
@@ -817,13 +823,18 @@ export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
 /** What decides whether travel is still to offer, read once: the plan's types, every event, and each trip's span (its active
  *  `trip:` events' first date to last day, one day either side). `uncovered(e)`: typed `journey` or `stay`, active, not over,
  *  with no `trip:` source and no day inside a trip's span. */
-function travelState(cal: Clocked) {
-  const { sqlite, db } = cal.kit;
+/** What travelState reads: every event, and each event's sources (only `trip:` ones count). 3.6 reads its own tables; 4.0 the
+ *  store (store-prep.ts storeTravel). */
+export type TravelSnap = { all: EventRow[]; sources: { event_id: string; source: string }[] };
+export const tableTravel = (cal: Clocked): TravelSnap => ({ all: cal.kit.db.select().from(events).all(), sources: cal.kit.db.select().from(event_sources).all() });
+
+function travelState(cal: Clocked, snap: TravelSnap = tableTravel(cal)) {
+  const { sqlite } = cal.kit;
   const types = typesOf(sqlite), today = isoDate(cal.now());
-  const all = db.select().from(events).all();
+  const all = snap.all;
   const byId = new Map(all.map((e) => [e.id, e]));
   const tripEvents = new Map<string, Set<string>>(), tripSourced = new Set<string>();
-  for (const s of db.select().from(event_sources).all()) {
+  for (const s of snap.sources) {
     if (!s.source.startsWith("trip:")) continue;
     tripSourced.add(s.event_id);
     if (!tripEvents.has(s.source)) tripEvents.set(s.source, new Set());
@@ -851,9 +862,9 @@ function rewriteOffer(sqlite: Database, id: string, g: { e: EventRow; type: stri
  *  travel (travelState) within 3 days of each other (a chain: out, stay, back) is one offer; a lone flight or train is one too.
  *  An event in any offer is never offered again. Travel within 3 days of an existing offer's dates is that trip: it joins the
  *  offer while it is still due, and is never offered on its own once the family was asked (answered or not). */
-export function markTripOffers(cal: Clocked): number {
+export function markTripOffers(cal: Clocked, snap?: TravelSnap): number {
   const { sqlite } = cal.kit;
-  const { all, byId, uncovered, grouped } = travelState(cal);
+  const { all, byId, uncovered, grouped } = travelState(cal, snap);
   const offers = sqlite.query("SELECT * FROM trip_offers ORDER BY first_date, rowid").all() as TripOfferRow[];
   const offered = new Set(offers.flatMap((o) => idsOf(o.event_ids)));
   const open = all.filter((e) => !offered.has(e.id) && uncovered(e)).sort(byStart);
@@ -885,11 +896,11 @@ export function markTripOffers(cal: Clocked): number {
 /** The offers to send now, checked again first (a trip push, a cancel or a removal may have landed since plan_done): an offer
  *  whose travel is all covered, cancelled, over or gone is withdrawn (`void`, never sent); one partly so keeps the rest, with
  *  its dates and line made again. */
-export function tripOffersDue(cal: Clocked): TripOfferRow[] {
+export function tripOffersDue(cal: Clocked, snap?: TravelSnap): TripOfferRow[] {
   const { sqlite } = cal.kit;
   const due = sqlite.query("SELECT * FROM trip_offers WHERE state = 'due' ORDER BY first_date, rowid").all() as TripOfferRow[];
   if (!due.length) return [];
-  const { byId, uncovered, grouped } = travelState(cal);
+  const { byId, uncovered, grouped } = travelState(cal, snap);
   const out: TripOfferRow[] = [];
   for (const o of due) {
     const ids = idsOf(o.event_ids), keep = ids.map((id) => byId.get(id)).filter(uncovered).sort(byStart);
@@ -928,9 +939,11 @@ export const GET_BOOKING_TRAVELLERS_FIELDS = ["refs"];
 /** A booking's passengers as its ticket named them, found by any of its references (a PNR, a confirmation number) on an
  *  event's sources, any case or spacing; the first active event that has passengers. For the trip app's add_booking: its
  *  travellers come from the ticket, never a guess (live run 5). Read only. */
-export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { travellers: string[]; event_id?: string; title?: string } | OpError {
+export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { travellers: string[]; event_id?: string; title?: string } | OpError | Promise<{ travellers: string[]; event_id?: string; title?: string }> {
   const refs = Array.isArray(p.refs) ? p.refs.filter((x): x is string => typeof x === "string" && !!x.trim()).map(norm) : null;
   if (!refs?.length) return refuse("refs must be a list of booking references (a PNR, a confirmation number)");
+  const store = storeOf(cal.platform());
+  if (store) return storeBookingTravellers(cal, store, refs);
   const { db } = cal.kit;
   for (const s of db.select().from(event_sources).all()) {
     let match: string[] = [];
@@ -957,6 +970,8 @@ export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
   const { sqlite, db } = cal.kit;
   const o = offerOf(sqlite, p.offer_id);
   if (!o) return refuse("offer_id is not an offer of this calendar: use an offer_id from trip_offers", 404);
+  const store = storeOf(cal.platform());
+  if (store) return storeTripOfferEvents(cal, store, o);
   const types = typesOf(sqlite);
   let ids: string[] = [];
   try { ids = JSON.parse(o.event_ids); } catch { /* none */ }
