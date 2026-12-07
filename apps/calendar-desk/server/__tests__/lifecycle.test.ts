@@ -251,13 +251,13 @@ describe("tick — the 3.0 move into Flock's event store", () => {
     const p = platform(() => ok({ ok: true, events: [] }));
     (p.ctx as any).events = { put: async (item: any) => { puts.push(item); return ok({ id: "evx_1", created: true, merged: false }); }, cancel: async () => ok({ id: null, result: "not_found" }) };
     const now = new Date(2026, 9, 5, 22, 0);
-    await calendarDeskHooks.tick({ reason: "scheduled", readRoutines: [], platform: p.ctx, now: () => now } as any);
+    await calendarDeskHooks.tick!({ reason: "scheduled", readRoutines: [], platform: p.ctx, now: () => now } as any);
     expect(puts.map((x) => x.title)).toEqual(["Passport renewal appointment"]);
-    await calendarDeskHooks.tick({ reason: "scheduled", readRoutines: [], platform: p.ctx, now: () => now } as any);
+    await calendarDeskHooks.tick!({ reason: "scheduled", readRoutines: [], platform: p.ctx, now: () => now } as any);
     expect(puts.length).toBe(1);
     S._db.exec("DELETE FROM store_pushed"); S._db.exec("DELETE FROM cursors");
     const old = platform(() => ok({ ok: true, events: [] }));
-    await calendarDeskHooks.tick({ reason: "scheduled", readRoutines: [], platform: old.ctx, now: () => now } as any);
+    await calendarDeskHooks.tick!({ reason: "scheduled", readRoutines: [], platform: old.ctx, now: () => now } as any);
     expect(S.getCursor("store_moved")).toBeNull();
   });
 });
