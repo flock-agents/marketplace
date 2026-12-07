@@ -7,6 +7,8 @@ import { prepareV2Data, finishV2Data, finishV1Todos } from "./db/migrate-v2";
 import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
 import { routines } from "./routines";
+import { storeOf } from "./store";
+import { ensureMigrated } from "./store-migrate";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES, syncTodos, type KitLike } from "./calendar";
 
 let kitRef: KitLike | null = null;
@@ -30,5 +32,11 @@ if (apply && kit.status.state !== "blocked") { finishV2Data(kit); finishV1Todos(
 // Many events in one call (add_events), the pages' extras and a tick; the pages and single-row edits use /api/_data.
 mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.platform as any, appId: flock.env.appId });
 flock.listen();
+// Family Calendar 4.0 on a Flock with the event store: the app's events move there on the first start (store-migrate.ts);
+// a start cut short goes again on the next routine run. An older Flock keeps them here and syncs the to-dos, as 3.6 did.
+setTimeout(() => {
+  const cal = { kit, now, platform: () => flock.platform as any, appId: flock.env.appId };
+  if (storeOf(flock.platform)) void ensureMigrated(cal);
+}, 3_000);
 // To-dos written while Flock was away (or carried over by the update) go once the app is up; the hourly plan-prep run retries.
-setTimeout(() => { void syncTodos({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)); }, 5_000);
+setTimeout(() => { if (!storeOf(flock.platform)) void syncTodos({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)); }, 5_000);
