@@ -159,3 +159,52 @@ describe("a child known only by a description (owner, 7 Dec)", () => {
     expect(unnamedChild({ ...st, household: h })).toBeNull();
   });
 });
+
+describe("the household's people from the planner's own tree (no Flock facts: started on WhatsApp)", () => {
+  const person = (id: string, name: string, extra: Partial<Stored["household"]["tree"][number]> = {}): Stored["household"]["tree"][number] =>
+    ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  const cook = { id: "the-cook", cook: "the cook", days: "Mon to Sat", meals: [], paid: true };
+  const home = (tree: Stored["household"]["tree"], answered: string[] = []): Stored => {
+    const st = stored(answered, [cook]);
+    return { ...st, household: { ...st.household, tree: [...st.household.tree, ...tree] } };
+  };
+  const ekta = [person("self", "Ekta"), person("husband", "husband"), person("toddler", "Aarav", { about: ["2 years old"] }),
+    person("the-cook", "the cook", { presence: { usuallyHome: false } })];
+  const noFacts = (st: Stored, people: StatusInput["facts"]["people"] = []) => input(st, { people });
+  const ids = (s: ReturnType<typeof setupStatus>) => s.gaps.map((g) => g.id);
+
+  it("empty facts, three people in the tree: who decides the meals is asked, with the cook's round, each question once", () => {
+    const s = setupStatus(noFacts(home(ekta)));
+    expect(ids(s)).toContain("roles");
+    expect(ids(s)).toContain("cook");
+    expect(ids(s).filter((id) => id === "otherDays")).toHaveLength(1);
+    expect(s.gaps.find((g) => g.id === "otherDays")!.ask).toContain("her days off");
+  });
+
+  it("the tree's child brings the children's question, by name; their name is not asked again", () => {
+    const s = setupStatus(noFacts(home(ekta, ["cook", "cookTime", "otherDays", "roles"])));
+    expect(ids(s)).toContain("childSame");
+    expect(s.gaps.find((g) => g.id === "childSame")!.ask).toContain("Aarav");
+    expect(ids(s)).not.toContain("childName");
+    // The children's own plate is asked in the meals round only while the read has not closed childSame.
+    expect(ids(setupStatus(noFacts(home(ekta, ["cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]))))).not.toContain("childMeals");
+  });
+
+  it("the speaker alone, with the cook and someone not usually home: one person, who decides is not asked", () => {
+    const s = setupStatus(noFacts(home([person("self", "Ekta"), person("the-cook", "the cook"), person("friend", "Mahesh", { presence: { usuallyHome: false } })])));
+    expect(ids(s)).not.toContain("roles");
+    expect(ids(s)).not.toContain("childSame");
+  });
+
+  it("one person in both the facts and the tree counts once", () => {
+    const s = setupStatus(noFacts(home([person("self", "Ekta")]), [{ name: "Ekta Sharma", child: false }]));
+    expect(ids(s)).not.toContain("roles");
+    expect(ids(setupStatus(noFacts(home([person("self", "Ekta")]), [{ name: "Viru", child: false }])))).toContain("roles");
+  });
+
+  it("an adult with an age in the tree is no child", () => {
+    const s = setupStatus(noFacts(home([person("self", "Ekta", { about: ["34 years old"] }), person("husband", "Viru", { about: ["married 10 years"] })])));
+    expect(ids(s)).toContain("roles");
+    expect(ids(setupStatus(noFacts(home([person("self", "Ekta", { about: ["34 years old"] }), person("husband", "Viru")], ["cook", "cookTime", "otherDays", "roles"]))))).not.toContain("childSame");
+  });
+});
