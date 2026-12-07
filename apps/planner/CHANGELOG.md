@@ -1,5 +1,39 @@
 # Changelog
 
+## 5.3.0
+
+- **The setup questions always finish.** Asking for a plan before the questions are done ("what should we make today?")
+  gets a quick plan for just those days, ending with "I have a few more questions so I can plan your full week properly.
+  Shall I continue with them?". Yes goes on with the next question; "not now" pauses them until the next plan you ask
+  for offers them again. That quick plan is never taken as the first plan.
+- **The first plan is the whole week.** Once every question is asked, the first plan covers 7 days from the first plan
+  day. There is no separate "rest of the week after you say it works" step: one question about the plan, then the
+  grocery apps.
+- **A question counts as asked only when it was sent.** A setup question handed to Butler closes on the next reply only
+  when Butler actually asked it; a reply to something else (a plan sent instead) leaves it open.
+- **Words go under whoever said them.** In a family group, a line from your spouse is saved as theirs, not yours;
+  greetings ("Yo", "hi") are not saved as anything you said.
+- **"Later" means later.** "Breakfast we can decide later" or "leave breakfast" stops the breakfast questions for the
+  setup, and breakfast is not planned until you ask for it. An answer that names a few dishes counts; no "anything to
+  add?" after it.
+- **"Why is this in the plan?" gets an answer.** Ask why something is there and you hear where it came from and who said
+  it ("Ram said the child takes a separate school lunchbox"), with an offer to change it, instead of the plan again.
+- **Your child's name.** A child known only as "my toddler" or "the kid" has their name asked once, early, and the plan
+  uses it from then on.
+- **A skipped meal leaves the plan.** Skip a meal ("leave breakfast") after a plan already has it, and it is taken off
+  from today on (past days stay), so no later reply shows it. A meal whose question was answered is never treated as
+  skipped, so homes set up on 5.2.2 keep their plan.
+- **Less of the same week.** When the plan's variety check fails without naming meals, the meals that repeat dishes are
+  planned again. A change you ask for still changes only the meals you named.
+- **Who decides the meals is asked.** The setup counts the people you told it about, not only the family list, so "who
+  decides what's made", and whether your child eats the same, are asked. Correcting the cook's meals ("lunch and dinner
+  only") replaces what was saved instead of keeping both.
+- **Your spouse is one person.** With a Flock that sends each speaker's relation, "my husband" from the setup takes your
+  husband's name when he first writes, instead of becoming a second person.
+- **Only the meal you asked about.** "What's for dinner tonight?" shows tonight's dinner, not the whole week.
+- **The next question is its own message.** With a Flock that posts the planner's message itself, the next setup
+  question (grocery apps) comes as a separate message instead of at the end of another answer.
+
 ## 5.2.2
 
 - **Needs Flock 0.27.0.** The evening reminder relies on Flock splitting a reply on `---` lines, which first ships in Flock 0.27.0. Older Flocks keep 5.1.1 until they update. No other change from 5.2.1.

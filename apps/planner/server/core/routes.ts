@@ -11,8 +11,9 @@ import type { Cycle, MessageResult } from "./cycle";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, setupStatus, type SetupStatus } from "./setup";
+import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
+import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
@@ -32,7 +33,7 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 export function tellLines(b: Record<string, unknown>): ChatLine[] {
   const butler = str(b.butler);
   const linesIn = (v: unknown): ChatLine[] => Array.isArray(v) ? v.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
-    ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text) })) : [];
+    ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text), ...(str(l.relation) ? { relation: str(l.relation) } : {}) })) : [];
   const lines: ChatLine[] = [];
   for (const l of [...linesIn(b.chat), ...linesIn(b.lines)]) {
     if (!lines.some((x) => (!!l.id && x.id === l.id) || x.text === l.text)) lines.push(l);
@@ -54,7 +55,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return saved ? [apps.main, ...(apps.fallback ? [apps.fallback] : [])] : [];
   };
   const status = async (stored: Stored = d.households.load(), person?: string): Promise<SetupStatus> => setupStatus({
-    person, stored, facts: householdFacts(await d.household().catch(() => null)), planned: plannedDates(),
+    person, stored, facts: householdFacts(await d.household().catch(() => null)),
     apps: { named: namedApps(), connected: shoppingApps(d.db).connected }, now: d.now() });
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */
@@ -64,8 +65,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
     const done = s.stage === "done" && !stored.setup.doneAt;
     const at = d.now().toISOString();
+    // A setup question before the first plan keeps the ask it was handed out with: it closes only once that was sent.
+    const askOf = (id: string): string | undefined => AFTER_PLAN.has(id) ? undefined : s.gaps.find((g) => g.id === id)?.ask ?? QUESTIONS.find((q) => q.id === id)?.ask;
+    const asks = Object.fromEntries(handed.flatMap((id) => { const a = askOf(id); return a ? [[id, a]] : []; }));
     if (handed.length || done) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
       handedAt: { ...stored.setup.handedAt, ...Object.fromEntries(handed.map((id) => [id, at])) },
+      handedAsk: { ...stored.setup.handedAsk, ...asks },
       ...(done ? { doneAt: at } : {}) } }, "app");
     return s;
   };
@@ -76,7 +81,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const focus = setupFocus(await statusNow());
     if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...focus } };
     return { body: { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
-      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
+      // post_message: Flock posts the message in the chat itself, as its own message, and tells the Butler it went, so the
+      // setup's next question is a message of its own after it, never glued onto the answer (owner, 7 Dec). A Flock that
+      // cannot post it leaves the message for the Butler to send as before.
+      ...(r.message ? { message: r.message, post_message: true, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
   };
 
   // status: where the setup is and what to ask next.
@@ -85,7 +93,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return c.json(setupFocus(await statusNow(typeof b?.person === "string" ? b.person : undefined)));
   });
 
-  // tell { lines?: [{ id?, text, who? }], chat?: [{ id, who, text }] }: everything the family says about food or the plan,
+  // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
   // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids
   // (its Butler's lines as "Butler"); the Butler's `lines` follow, a line already there by id or words kept once.
   write("/api/tell", async (b, by) => {
@@ -96,9 +104,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return answer(await d.cycle.message(named, { by }), setupDone, household);
   });
 
-  const range = async (from: string, days: number) => {
+  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean }) => {
     const household = await d.household().catch(() => null);
-    const r = await d.cycle.planRange(from, days);
+    const r = await d.cycle.planRange(from, days, opts);
     if (!r.ok) return { ok: false, reason: r.code, say: r.say };
     return { ok: true, from: r.from, to: r.to, message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN };
   };
@@ -112,18 +120,36 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
-  // (FIRST_PLAN_DAYS from tomorrow), whose days already planned are answered as they are.
+  // (FIRST_PLAN_DAYS, the whole first week, from tomorrow), whose days already planned are answered as they are.
+  // While the setup questions are not done, a plan is a quick answer to what they asked (QUICK_PLAN_DAYS with no days given),
+  // never the first plan, and its message offers to go on with the questions. Once they are all asked, the first plan is the
+  // whole first week, also when fewer days are asked for (owner, 7 Dec): the days already planned are kept.
   write("/api/plan", async (b) => {
+    const stored = d.households.load();
+    const s = await status(stored);
+    const quick = interviewOpen(stored, s);
+    const first = !stored.setup.firstPlan && s.stage === "first_task";
+    let from: string, days: number;
     if (b.week_start !== undefined) {
-      const w = dateOf(b.week_start, "week_start");
-      if (weekdayOf(w) !== "Mon") refuse("week_start must be a Monday as YYYY-MM-DD");
-      return { body: await range(w, 7) };
+      from = dateOf(b.week_start, "week_start");
+      if (weekdayOf(from) !== "Mon") refuse("week_start must be a Monday as YYYY-MM-DD");
+      days = 7;
+    } else {
+      from = b.from === undefined ? firstPlanDay(d.now()) : dateOf(b.from, "from");
+      days = daysOf(b.days, b.from === undefined ? (quick ? QUICK_PLAN_DAYS : FIRST_PLAN_DAYS) : 7);
     }
-    const from = b.from === undefined ? firstPlanDay(d.now()) : dateOf(b.from, "from");
-    const days = daysOf(b.days, b.from === undefined ? FIRST_PLAN_DAYS : 7);
+    if (first) {
+      // The first plan covers the whole first week from the first plan day, and any earlier or later day they asked for.
+      const day1 = firstPlanDay(d.now());
+      const start = from < day1 ? from : day1;
+      const end = [addDays(from, days - 1), addDays(day1, FIRST_PLAN_DAYS - 1)].sort().pop()!;
+      const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1);
+      return { body: await range(start, span, { first: true, fillOnly: true }) };
+    }
+    if (b.week_start !== undefined) return { body: await range(from, days, { quick }) };
     const planned = new Set(plannedDates());
     const open = datesFrom(from, days).filter((x) => !planned.has(x));
     if (!open.length) return { body: { ok: true, already_planned: true, from, to: addDays(from, days - 1), message: "" } };
-    return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0])) };
+    return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0]), { quick }) };
   });
 }

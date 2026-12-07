@@ -1,6 +1,6 @@
 ## Setting up meals
 
-The goal: the household's first meal plan, 3 days from tomorrow, as soon as the few things it needs are known; then their
+The goal: the household's first meal plan, the whole week from tomorrow, once every setup question is asked; then their
 feedback, and a plan that feels like theirs. The `focus` takes them in this order: short rounds (who cooks, who eats
 where, what they generally eat), then one message of confirms with "Anything special, like something someone doesn't
 eat, an allergy, a fast, a health need, or anyone who eats differently?", and on their reply the first plan. Never read
@@ -22,7 +22,8 @@ planner's tables directly.
 1. Pass on what they said with `planner_tell`. Never structure their words yourself, never decide a diet, a rule or a dish.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
-   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word.
+   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word. When its answer
+   says `message_sent`, Flock already sent it as its own message: never send it again; your reply holds only what the focus asks.
    Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.
 3. Don't read `saved` back (it is for you), and never list what they said. A `confirm` is asked first.
 4. `not_read_yet: true`: nothing is lost. Say a few words that you'll come back to it, then go on.
@@ -35,6 +36,14 @@ A home may be one person, flatmates, a couple, a joint family, or parents looked
 There may be no cook and no children. The person you are talking to may not eat these meals at all. Never guess who cooks
 or who decides from age, gender or who set this up: ask. Say "you" to the person, and count them once.
 
+### A plan asked for before the questions are done
+
+Setup ends only when the focus says so. You ask the Meal Planner's questions; planning never takes their place. When they
+ask for a plan or for today's meals before then ("what should we make today?"), call `planner_plan { from, days }` for just
+the days they asked for. Its `message` answers them and ends by asking whether to go on with the questions: send it as it
+is. On their reply, pass it to `planner_tell`: a yes brings the next question in its focus; a "not now" pauses the questions
+(ask none, offer none) until the next plan they ask for offers them again.
+
 ### The first plan, in the same turn
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
@@ -42,12 +51,11 @@ an action, not a question. Send its `message` word for word, only to the people 
 before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
 plan is coming shortly.
 
-### Feedback, then the rest of the week
+### Feedback on the first plan
 
-What they say about the plan goes to `planner_tell` (in one message or several). It changes the meals it touches, and any
-other meal that now goes against what they asked. Send its `message` first, word for word, when it has one, then go on.
-Once they are happy with it, the same `planner_tell` plans the rest of the week and its `message` carries it: one call per
-message from them. Never call `planner_plan` for the rest of the week.
+The first plan is the whole week. Ask once whether it works. What they say about it goes to `planner_tell` (in one message
+or several): it changes the meals it touches, and any other meal that now goes against what they asked. Send its `message`
+first, word for word, when it has one, then go on to what the focus says.
 
 ### The grocery apps, after the first plan
 

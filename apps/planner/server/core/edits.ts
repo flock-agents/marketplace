@@ -93,7 +93,9 @@ function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | und
     // An id names a saved item only when the fields that make it what it is agree: the same id on a different person, meal or
     // place is a new item, never an overwrite of the old one.
     const byId = u.id ? out.find((x) => x.id === u.id && (key({ ...x, ...u }) === key(x) || open(x, u, true))) : undefined;
-    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, u, false));
+    // An id that names nothing saved (the model's own new id) is no id for filling an open item.
+    const named = !!u.id && out.some((x) => x.id === u.id);
+    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, named ? u : { ...u, id: undefined }, false));
     // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
     const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
     // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
@@ -121,9 +123,10 @@ function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
     meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
     where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
     // A visit saved before its meals were said ("we have a cook") is filled by the next change for it: by its id, or by the
-    // same cook's name when no id is given.
+    // same cook's name when no id (or a new one) is given. A visit's id with the same cook edits it, its meals too ("she makes
+    // lunch and dinner only" corrects the visit saved as breakfast and lunch, never adds one beside it).
     cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`,
-      [], undefined, (had, u, byId) => !had.meals?.length && (byId || (!u.id && same(had.cook, u.cook)))),
+      [], undefined, (had, u, byId) => (byId ? !had.meals?.length || u.cook === undefined || same(had.cook, u.cook) : !had.meals?.length && !u.id && same(had.cook, u.cook))),
     words,
   };
 }
@@ -240,3 +243,73 @@ const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): bool
 export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
+
+/** Relation words by kin and, where the word says it, by sex: a speaker Flock knows as "spouse" is a node kept as "husband". */
+const KIN: Record<string, { kin: string; sex?: "m" | "f" }> = {
+  spouse: { kin: "spouse" }, partner: { kin: "spouse" }, husband: { kin: "spouse", sex: "m" }, hubby: { kin: "spouse", sex: "m" }, wife: { kin: "spouse", sex: "f" },
+  child: { kin: "child" }, kid: { kin: "child" }, toddler: { kin: "child" }, baby: { kin: "child" }, son: { kin: "child", sex: "m" }, boy: { kin: "child", sex: "m" },
+  daughter: { kin: "child", sex: "f" }, girl: { kin: "child", sex: "f" },
+  parent: { kin: "parent" }, father: { kin: "parent", sex: "m" }, dad: { kin: "parent", sex: "m" }, daddy: { kin: "parent", sex: "m" }, papa: { kin: "parent", sex: "m" },
+  mother: { kin: "parent", sex: "f" }, mom: { kin: "parent", sex: "f" }, mum: { kin: "parent", sex: "f" }, mummy: { kin: "parent", sex: "f" }, mommy: { kin: "parent", sex: "f" },
+  "parent-in-law": { kin: "parent-in-law" }, "father-in-law": { kin: "parent-in-law", sex: "m" }, "mother-in-law": { kin: "parent-in-law", sex: "f" },
+  sibling: { kin: "sibling" }, brother: { kin: "sibling", sex: "m" }, sister: { kin: "sibling", sex: "f" },
+};
+/** A relation as its one word: "my husband", "Husband", "mother in law" → "husband", "mother-in-law"; "" when it is none of KIN. */
+export const relationWord = (v: unknown): string => {
+  const w = str(v).toLowerCase().replace(/^(my|our|the|their|her|his)\s+/, "").replace(/[.!?]+$/, "").trim().replace(/\s+/g, "-");
+  return KIN[w] ? w : "";
+};
+const sameKin = (a: string, b: string): boolean => {
+  const x = KIN[a], y = KIN[b];
+  return !!x && !!y && x.kin === y.kin && (!x.sex || !y.sex || x.sex === y.sex);
+};
+
+/** Each speaker Flock relays with their relation to whoever set the planner up (owner, 7 Dec: Ekta's "my husband" was saved
+ *  as a node "husband"; when Viru, added as her spouse, wrote in the Family group, a second node "Viru" was made). A speaker
+ *  the tree does not know by name, when one person node is still known only by a word of that relation, gives that node their
+ *  name; its id stays. Plumbing, before the read, so the read finds them saved. Two such nodes, or none: unchanged. */
+export function nameSpeakers(h: Household, lines: readonly { who: string; relation?: string }[], assistant: string): Household {
+  let tree = h.tree;
+  for (const l of lines) {
+    const who = str(l.who), rel = relationWord(l.relation);
+    if (!who || !rel || who === assistant || who === "Family") continue;
+    if (tree.some((n) => same(n.name, who) || n.id === slug(who))) continue;
+    const kept = tree.filter((n) => n.kind === "person" && relationWord(n.name) && sameKin(rel, relationWord(n.name)));
+    const exact = kept.filter((n) => relationWord(n.name) === rel);
+    const at = exact.length === 1 ? exact[0] : kept.length === 1 ? kept[0] : null;
+    if (at) tree = tree.map((n) => (n === at ? { ...n, name: who } : n));
+  }
+  return tree === h.tree ? h : { ...h, tree };
+}
+
+/** The family's words behind each quote go under whoever said them (owner, 7 Dec: Viru's line in the family group was saved as
+ *  Ekta's, the setup person's). Plumbing, by text: a quote found in a line takes that line's speaker as `by` (null for a line
+ *  from no one known, "Family"); a quote found only in the assistant's lines is no family quote and is dropped; a node's quote
+ *  from a line of at most two words ("Yo", "Viru hi", "ok") is dropped, as nothing of the household. The lines are searched
+ *  in order: the new ones first. A quote found in no line keeps what the read wrote. */
+export const QUOTE_MIN_WORDS = 3;
+export function attributeQuotes(c: Changes, lines: readonly { who: string; text: string }[], assistant: string): Changes {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9ऀ-෿]+/g, " ").trim();
+  const source = (quote: string) => {
+    const q = norm(quote);
+    if (!q) return null;
+    return lines.find((l) => l.who !== assistant && norm(l.text).includes(q)) ?? lines.find((l) => l.who !== assistant && q.includes(norm(l.text)) && norm(l.text))
+      ?? (lines.some((l) => l.who === assistant && norm(l.text).includes(q)) ? "assistant" as const : null);
+  };
+  const fix = (s: Partial<Said> | undefined, node: boolean): Partial<Said> | null => {
+    if (!s || !str(s.quote)) return s ?? null;
+    const from = source(str(s.quote));
+    if (from === "assistant") return null;
+    if (!from) return s;
+    if (node && norm(from.text).split(" ").length < QUOTE_MIN_WORDS) return null;
+    return { ...s, by: from.who === "Family" ? null : from.who };
+  };
+  const tree = c.tree?.upsert ? { ...c.tree, upsert: c.tree.upsert.map((n) => (Array.isArray(n.said)
+    ? { ...n, said: n.said.map((s) => fix(s, true)).filter((s): s is Said => !!s) } : n)) } : c.tree;
+  const needs = c.needs?.upsert ? { ...c.needs, upsert: c.needs.upsert.map((u) => {
+    if (!u.said) return u;
+    const s = fix(u.said, false);
+    return s ? { ...u, said: s as Said } : (({ said: _s, ...rest }) => rest)(u);
+  }) } : c.needs;
+  return { ...c, ...(tree ? { tree } : {}), ...(needs ? { needs } : {}) };
+}

@@ -1,14 +1,15 @@
 // Plan, score, revise: the asked meals are planned, the whole range is scored, and the meals the scorer says fail go back to the
 // planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names, when the
 // need is new or changed in this message (or the plan is new); an older unmet need, a repeat or an effort finding on another
-// meal never rewrites it. A round is kept only when the household-weighted score is higher; a
+// meal never rewrites it. When variety fails and the scorer names no meal at all, code names the asked meals
+// that bring a dish back (findings.ts repeatedMeals). A round is kept only when the household-weighted score is higher; a
 // round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
 // scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
 // their score. Scoring is the scorer handed in (score.ts llmScorer, or decide.ts decisionScorer).
 import type { Ask } from "./ask";
 import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
-import { varietyFindings } from "./findings";
+import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, type MealScore, type Scorer, type Scores } from "./score";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 
@@ -86,8 +87,21 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   /** The cooked meals a scoring says fail that may change: asked, or named by a need not met; never locked, never tried and
    *  dropped, never a meal the family eats out or orders in. */
   const tried = new Set<string>();
-  const revisable = (s: Scores): [string, string[]][] => [...failing(s)].filter(([k]) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k && m.status === "cook")
-    && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
+  const mayChange = (k: string) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k && m.status === "cook");
+  const revisable = (s: Scores): [string, string[]][] => {
+    const out = [...failing(s)].filter(([k]) => mayChange(k)
+      && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
+    if (s.variety.ok || s.variety.meals.length) return out;
+    // Variety fails and the scorer named no meal at all: code names the meals this run was asked to plan that bring a dish back,
+    // most repeated first (repeats the family asked for and staples aside), so the revise round changes them.
+    const ours = repeatedMeals(i.household, i.history, best).filter((t) => asked.has(t.key) && mayChange(t.key));
+    const byKey = new Map(out);
+    for (const t of ours) {
+      const why = byKey.get(t.key) ?? [];
+      byKey.set(t.key, [...why, ...(s.variety.why && !why.includes(s.variety.why) ? [s.variety.why] : []), t.why]);
+    }
+    return [...byKey];
+  };
   let dropped: Scores | null = null;
 
   for (let round = 1; round <= MAX_REVISE_ROUNDS; round++) {

@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.2.2",
+  "version": "5.3.0",
   "minFlockVersion": "0.27.0",
   "type": "fullstack",
   "access": "private",
@@ -645,7 +645,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together, saves what they mean and re-plans only the meals they touch; lines already read change nothing. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, message?, send_to?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together, saves what they mean and re-plans only the meals they touch; lines already read change nothing. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, message?, send_to?, message_sent?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says. message_sent: Flock already sent the message as its own message; never send it again, and your reply holds only what is left to say or ask.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -667,6 +667,10 @@
                   "who": {
                     "type": "string",
                     "description": "Who wrote it"
+                  },
+                  "relation": {
+                    "type": "string",
+                    "description": "Added by Flock: the writer's relation to the family's owner (\"spouse\"). Never send it yourself."
                   }
                 },
                 "required": [
@@ -687,7 +691,8 @@
                 "properties": {
                   "id": { "type": "string" },
                   "who": { "type": "string" },
-                  "text": { "type": "string" }
+                  "text": { "type": "string" },
+                  "relation": { "type": "string" }
                 },
                 "required": ["text"],
                 "additionalProperties": false
