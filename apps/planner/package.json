@@ -1,7 +1,7 @@
 {
   "name": "planner",
   "private": true,
-  "version": "5.2.1-beta.1",
+  "version": "5.2.2",
   "type": "module",
   "scripts": {
     "app:build": "bun install && tsc --noEmit && vite build && bun scripts/bundle-server.ts",

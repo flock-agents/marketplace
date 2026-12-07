@@ -62,14 +62,70 @@ export const todoCount = (id: string, extras: Extras): string => {
   return n ? `${n} to-do${n === 1 ? "" : "s"}` : "";
 };
 
-/** Each event's sources and to-dos, read again whenever `key` changes (the events as loaded) and after a tick. */
-export function useExtras(key: string) {
+/** Each event's sources and to-dos, read again whenever `key` changes (the events as loaded) and after a tick. `ids`: the
+ *  events shown, which the event store (Family Calendar 4.0) is asked about; an older Flock's app answers for every event. */
+export function useExtras(key: string, ids: string[] = []) {
   const [extras, setExtras] = useState<Extras>({});
+  const wanted = [...new Set(ids)].slice(0, 100).join(",");
   const reload = useCallback(async () => {
-    try { setExtras((await kitFetch<{ events: Extras }>("events/extras")).events ?? {}); } catch { /* the list keeps what it had */ }
-  }, []);
+    try { setExtras((await kitFetch<{ events: Extras }>(`events/extras${wanted ? `?ids=${encodeURIComponent(wanted)}` : ""}`)).events ?? {}); } catch { /* the list keeps what it had */ }
+  }, [wanted]);
   useEffect(() => { void reload(); }, [key, reload]);
   return { extras, reload };
+}
+
+/** Where the family's events are: "store" (Flock's event store, Family Calendar 4.0), "tables" (an older Flock, or the first
+ *  start's move into the store not done yet: the app's own table, as 3.6), or null while it is asked. While the move runs
+ *  (`moving`), it is asked again every 15 seconds, so the page switches to the store once the move is done. */
+export function useMode(): "store" | "tables" | null {
+  const [mode, setMode] = useState<"store" | "tables" | null>(null);
+  useEffect(() => {
+    let gone = false, t: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => kitFetch<{ mode: "store" | "tables"; moving?: boolean }>("events/mode").then((r) => {
+      if (gone) return;
+      setMode(r.mode === "store" ? "store" : "tables");
+      if (r.mode !== "store" && r.moving) t = setTimeout(ask, 15_000);
+    }, () => { if (!gone) setMode("tables"); });
+    void ask();
+    return () => { gone = true; clearTimeout(t); };
+  }, []);
+  return mode;
+}
+/** A kit table read that finds nothing: what the pages ask the old table once the events are in the store. */
+export const NO_ROWS = { where: { id: "-" }, limit: 1 } as const;
+
+/** The events touching `range` from Flock's event store, and the forms' writes through it (Family Calendar 4.0). `range` null:
+ *  nothing is read (an older Flock, or while the mode is asked). Read again after each write and every minute. */
+export function useStoreEvents(range: { from: string; to: string } | null) {
+  const [rows, setRows] = useState<Event[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const key = range ? `${range.from}:${range.to}` : "";
+  const refetch = useCallback(async () => {
+    if (!key) { setRows([]); return; }
+    const [from, to] = key.split(":");
+    try { setRows((await kitFetch<{ rows: Event[] }>(`events/list?from=${from}&to=${to}`)).rows ?? []); setError(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "Couldn't load the events"); }
+    finally { setLoading(false); }
+  }, [key]);
+  useEffect(() => {
+    if (!key) return;
+    setLoading(true); void refetch();
+    const t = setInterval(() => void refetch(), 60_000);
+    return () => clearInterval(t);
+  }, [key, refetch]);
+  const write = async (path: string, method: string, body?: unknown) => {
+    try { return await kitFetch<{ ok: boolean; id?: string }>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
+    catch (e) { throw new Error((e as { body?: { reason?: string } })?.body?.reason ?? (e instanceof Error ? e.message : "Couldn't save")); }
+    finally { void refetch(); }
+  };
+  return {
+    rows, loading, error, refetch,
+    create: (row: unknown) => write("events/form", "POST", row),
+    update: (id: string, row: unknown) => write(`events/form/${encodeURIComponent(id)}`, "PATCH", row),
+    remove: (id: string) => write(`events/form/${encodeURIComponent(id)}`, "DELETE"),
+    restore: (id: string) => write(`events/form/${encodeURIComponent(id)}/restore`, "POST"),
+  };
 }
 
 /** Tick (or untick) an event's to-do: settled in the app and marked done on the family's list in Flock, as the one who ticked it. */

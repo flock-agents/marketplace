@@ -10,8 +10,10 @@ import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { seed as sampleSeed } from "./db/seed";
 import { agentOps, closest } from "./agentOps";
-import { mountEventRoutes } from "./events";
+import { guardEventTable, mountEventRoutes } from "./events";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
+import { migrateToStore } from "./store-migrate";
+import type { AdoptStep, StoreEvent, StorePutItem, StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -27,12 +29,15 @@ export function fakePlatform() {
   let down = false;
   /** The household facts Flock answers (platform.household.get); null: an older Flock with no household. */
   let household: Record<string, unknown> | null = null;
+  /** Flock's event store, when this Flock has one (fakeStore().events). */
+  let events: unknown = undefined;
   const ok = <T,>(data: T) => ({ ok: true as const, data });
   const fail = () => ({ ok: false as const, reason: "Flock is not reachable" });
   const dayMs = (s?: string) => (s ? new Date(`${s}T00:00:00`).getTime() : null);
   const platform = {
     appId: "t-copy",
     get household() { return household ? { get: async () => ok({ household }) } : undefined; },
+    get events() { return events; },
     tasks: {
       publish: async (t: any) => {
         if (down) return fail();
@@ -73,23 +78,141 @@ export function fakePlatform() {
     close: (ref: string, status: "done" | "dismissed") => { const r = rows.get(ref); if (r) r.status = status; },
     down: (v: boolean) => { down = v; },
     setHousehold: (h: Record<string, unknown> | null) => { household = h; },
+    useStore: (e: unknown) => { events = e; },
   };
 }
 
-/** `seed`: start with the sample family, as a new install does. `now`: the app's clock. */
-export async function boot(opts: { seed?: boolean; now?: () => Date } = {}) {
+/**
+ * A stand-in for Flock's central event store (platform.events, SDK 0.11.0, with contract E's adoptSteps and prepInCore), as
+ * the app sees it: one owner (the app's group), the app writing as `typed:t`. It keeps the store's rules the app relies on:
+ * an item is found by its own ref, else merged by a booking ref the owner holds (on the event or as another source's ref)
+ * into the one non-repeating event on the same day that holds it;
+ * only the fields an item gives change; left out, the reminder is 30 minutes for a timed one-off, monthly or yearly event; a
+ * cancel marks the event cancelled and list leaves cancelled events out, unless asked with `includeCancelled: true`. Other
+ * sources (mail, a trip) write with `as`.
+ * `adoptSteps: false` / `prepInCore: false` give a Flock without contract E's calls; `core(true)` turns prep in core on.
+ * `includeCancelled: false` gives a Flock whose list never answers cancelled events, whatever it is asked.
+ */
+export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean; /** false: an older Flock that refuses put's options as unknown fields */ putOptions?: boolean;
+  /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[] } = {}) {
+  const byId = new Map<string, StoreEvent>();
+  const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
+  const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null }[] = [];
+  const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
+  const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
+  let core = false, down = false, n = 0;
+  const ok = <T,>(data: T) => ({ ok: true as const, data });
+  const unavailable = () => ({ ok: false as const, code: "unavailable", message: "Flock is not reachable" });
+  const reminderDefault = (it: StorePutItem) => (it.startTime && (!it.repeat || it.repeat === "none" || it.repeat === "monthly" || it.repeat === "yearly") ? 30 : null);
+  const FIELDS: [keyof StorePutItem, keyof StoreEvent][] = [["kind", "kind"], ["title", "title"], ["date", "date"], ["endDate", "endDate"], ["startTime", "startTime"], ["endTime", "endTime"],
+    ["repeat", "repeat"], ["monthlyBy", "monthlyBy"], ["location", "location"], ["people", "people"], ["notes", "notes"], ["reminderMinutes", "reminderMinutes"]];
+  function put(source: string, it: StorePutItem, o?: StorePutOptions) {
+    puts.push({ source, item: structuredClone(it), ...(o ? { opts: structuredClone(o) } : {}) });
+    if (down) return unavailable();
+    const named = Object.keys(o ?? {}).filter((k) => (o as any)[k] !== undefined);
+    if (named.length && opts.putOptions === false) return { ok: false as const, code: "bad_request", message: `Unknown field${named.length > 1 ? "s" : ""}: ${named.join(", ")}` };
+    if (o?.byPerson !== undefined && !(opts.people ?? []).includes(o.byPerson)) return { ok: false as const, code: "by_person_not_allowed", message: "Only the Group Calendar's form writes a person's change, and only for a person of its group" };
+    if (!it.ref || !it.title || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) return { ok: false as const, code: "bad_request", message: "ref, title and date are required" };
+    const now = Date.now();
+    const mine = sources.find((s) => s.source === source && s.sourceRef === it.ref);
+    let e = mine ? byId.get(mine.eventId) : o?.eventId ? byId.get(o.eventId) : undefined, merged = false;
+    const refs = it.refs ?? [];
+    if (!e && refs.length) {
+      // Only into one non-repeating event on the same day, and only when exactly one matches.
+      const hits = [...byId.values()].filter((x) => x.repeat === "none" && x.date === it.date
+        && [...x.refs, ...sources.filter((s) => s.eventId === x.id).map((s) => s.sourceRef)].some((r) => refs.includes(r)));
+      e = hits.length === 1 ? hits[0] : undefined;
+      merged = !!e;
+    }
+    const created = !e;
+    if (!e) {
+      e = { id: `evx_${++n}`, kind: "event", title: it.title, notes: null, date: it.date, endDate: null, startTime: null, endTime: null, repeat: "none", monthlyBy: null, location: null,
+        fromPlace: null, toPlace: null, people: [], details: {}, refs: [], status: "active", statusAt: null, reminderMinutes: null, version: "v0", createdAt: now, updatedAt: now, steps: [], checks: {} };
+      byId.set(e.id, e);
+      if (!("reminderMinutes" in it)) e.reminderMinutes = reminderDefault(it);
+    }
+    for (const [k, f] of FIELDS) if (k in it && it[k] !== undefined) (e as any)[f] = it[k] ?? (f === "people" ? [] : f === "repeat" ? "none" : f === "kind" ? "event" : null);
+    for (const [k, v] of Object.entries(it.details ?? {})) if (v == null) delete e.details[k]; else e.details[k] = v;
+    e.refs = [...new Set([...e.refs, ...refs])];
+    if (it.status === "cancelled") { e.status = "cancelled"; e.statusAt = it.sourceAt ?? null; }
+    else if (it.status) { e.status = "active"; if (it.sourceAt) e.statusAt = it.sourceAt; }
+    e.updatedAt = now; e.version = `v${now}-${puts.length}`;
+    if (mine) mine.lastSeenAt = now; else sources.push({ eventId: e.id, source, sourceRef: it.ref, label: it.label ?? null, firstSeenAt: now, lastSeenAt: now });
+    return ok({ id: e.id, created, merged });
+  }
+  const view = (e: StoreEvent): StoreEvent => structuredClone(e);
+  const events = {
+    put: async (it: StorePutItem, o?: StorePutOptions) => put("typed:t", it, o),
+    cancel: async (req: { ref: string; people?: string[]; sourceAt?: string | null }) => {
+      cancels.push(structuredClone(req));
+      if (down) return unavailable();
+      const s = sources.find((x) => x.source === "typed:t" && x.sourceRef === req.ref);
+      const e = s ? byId.get(s.eventId) : undefined;
+      if (!e) return ok({ id: null, result: "not_found" as const });
+      if (e.status === "cancelled") return ok({ id: e.id, result: "unchanged" as const });
+      if (req.people?.length && e.people.some((p) => !req.people!.includes(p))) { e.people = e.people.filter((p) => !req.people!.includes(p)); return ok({ id: e.id, result: "partial" as const }); }
+      e.status = "cancelled"; e.statusAt = req.sourceAt ?? null; e.updatedAt = Date.now();
+      return ok({ id: e.id, result: "cancelled" as const });
+    },
+    list: async (r: { from: string; to: string; includeCancelled?: boolean }) => {
+      lists.push(r);
+      if (down) return unavailable();
+      const withCancelled = r.includeCancelled === true && opts.includeCancelled !== false;
+      return ok([...byId.values()].filter((e) => (withCancelled || e.status !== "cancelled") && e.date <= r.to && (e.repeat !== "none" || (e.endDate ?? e.date) >= r.from))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? "").localeCompare(b.startTime ?? "")).map(view));
+    },
+    get: async (id: string) => {
+      if (down) return unavailable();
+      const e = byId.get(id);
+      return e ? ok({ ...view(e), sources: sources.filter((s) => s.eventId === id).map((s) => ({ ...s })) }) : { ok: false as const, code: "not_found", message: "No such event" };
+    },
+    ...(opts.adoptSteps === false ? {} : {
+      adoptSteps: async (eventId: string, steps: AdoptStep[]) => {
+        adopted.push({ eventId, steps: structuredClone(steps) });
+        if (down) return unavailable();
+        const e = byId.get(eventId);
+        if (!e) return { ok: false as const, code: "not_found", message: "No such event" };
+        for (const s of steps) {
+          const had = e.steps!.find((x) => x.key === s.key);
+          const { todo: _t, ...step } = s;
+          if (!had) e.steps!.push(step);
+          else if (had.status === "open") Object.assign(had, step);   // a closed step stays closed
+        }
+        return ok({ adopted: steps.length });
+      },
+    }),
+    ...(opts.prepInCore === false ? {} : { prepInCore: async () => core }),
+  };
+  return {
+    events, byId, sources, puts, cancels, adopted, lists,
+    /** Another source writes (mail, a trip): `typed:t` is the app itself. */
+    as: (source: string, it: StorePutItem) => put(source, it),
+    core: (v: boolean) => { core = v; },
+    down: (v: boolean) => { down = v; },
+    /** The live events, as list would answer them over every day. */
+    live: () => [...byId.values()].filter((e) => e.status !== "cancelled"),
+  };
+}
+
+/** `seed`: start with the sample family, as a new install does. `now`: the app's clock. `store`: Flock gives the app its event
+ *  store (Family Calendar 4.0); without it the app runs as 3.6 did. `migrated: false`: the first start's move has not run. */
+export async function boot(opts: { seed?: boolean; now?: () => Date; store?: ReturnType<typeof fakeStore>; migrated?: boolean } = {}) {
   const hono = new Hono();
   // Removed when the test file is done: nothing piles up in the system's temp folder.
   const dataDir = mkdtempSync(join(tmpdir(), "family-calendar-test-"));
   afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
+  const tasks = fakePlatform();
+  if (opts.store) tasks.useStore(opts.store.events);
+  guardEventTable(hono, () => tasks.platform);
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } },
     { schema, ...(opts.seed ? { seed: sampleSeed } : {}), dbFile: ":memory:", appName: "T", keepTables: INTERNAL_TABLES, privateTables: PRIVATE_TABLES });
   ensureInternalTables(kit.sqlite);
-  const tasks = fakePlatform();
   let clock = opts.now ?? (() => new Date());
   const now = () => clock();
   const cal = { kit, now, platform: () => tasks.platform, appId: "t" };
   mountEventRoutes(hono, kit, { now, near: closest, platform: () => tasks.platform });
+  // With the store, the first start's move runs as index.ts runs it (nothing to move on a new install), unless `migrated: false`.
+  if (opts.store && opts.migrated !== false) await migrateToStore(cal);
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -108,5 +231,5 @@ export async function boot(opts: { seed?: boolean; now?: () => Date } = {}) {
   const rows = (table: string): any[] => kit.sqlite.query(`SELECT * FROM "${table}" ORDER BY rowid`).all() as any[];
   /** Move the app's clock. */
   const setNow = (d: Date) => { clock = () => d; };
-  return { kit, hono, owner, viewer, op, rows, tasks, now, setNow, cal };
+  return { kit, hono, owner, viewer, op, rows, tasks, now, setNow, cal, store: opts.store ?? null };
 }

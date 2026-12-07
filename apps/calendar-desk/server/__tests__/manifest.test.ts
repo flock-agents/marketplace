@@ -72,35 +72,26 @@ describe("Calendar Desk copies", () => {
   });
 });
 
-describe("Calendar Desk own events (final review I2, I3, M2)", () => {
-  const op = (name: string) => manifest.agentInterface.operations.find((o: any) => o.name === name).description as string;
-  test("needs the Flock that routes events to it (0.26.0-beta.1), in flock.app.json and flock.marketplace.json", () => {
+describe("Private Calendar 3.0 (event store, step 3)", () => {
+  test("needs the Flock with the event store (EVENTS_MIN_FLOCK 0.28.0), in flock.app.json and flock.marketplace.json, so older Flocks stay on 2.2.1", () => {
     const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.marketplace.json"), "utf-8"));
-    expect(manifest.minFlockVersion).toBe("0.26.0-beta.1");
-    expect(marketplace.minFlockVersion).toBe("0.26.0-beta.1");
+    expect(manifest.minFlockVersion).toBe("0.28.0");
+    expect(marketplace.minFlockVersion).toBe("0.28.0");
   });
-  test("cancel_event describes reason handed_over; add_event and update_event describe HANDED_OVER and endDate", () => {
-    expect(op("cancel_event")).toContain("reason");
-    expect(op("cancel_event")).toContain("handed_over");
-    for (const name of ["add_event", "update_event"]) {
-      expect(op(name)).toContain("HANDED_OVER");
-      expect(op(name)).toContain("send_event_to_group");
-      expect(op(name)).toContain("endDate");
-    }
+  test("is the Private Calendar, keeps the calendar-desk slug so existing copies upgrade, and declares the event store", () => {
+    expect(manifest.name).toBe("Private Calendar");
+    expect(manifest.slug).toBe("calendar-desk");
+    expect(manifest.events).toBe(true);
+    expect(manifest.visibility).toBe("headless");
+    expect(manifest.description).toContain("Google Calendar into your calendar in Flock");
   });
-  test("update_event names REF_HELD, not CONFLICT", () => {
-    expect(op("update_event")).toContain("REF_HELD");
-    expect(op("update_event")).not.toContain("CONFLICT");
-  });
-  test("the Calendar updates instructions leave the hand-over cancel to Flock, forward a HANDED_OVER update, and say nothing of marking private", () => {
+  test("has no event tools: agents add, change and cancel events with Flock's own tools", () => {
+    const names = manifest.agentInterface.operations.map((o: any) => o.name);
+    for (const gone of ["add_event", "update_event", "cancel_event"]) expect(names).not.toContain(gone);
     const text = manifest.agentInterface.instructions as string;
-    expect(text).not.toContain("reason handed_over");
-    expect(text).toContain("do not cancel_event");
-    expect(text).toContain("HANDED_OVER");
-    expect(text).not.toContain("set_private");
+    expect(text).not.toMatch(/add_event|update_event|cancel_event/);
+    expect(text).toContain("event_put");
+    expect(text).toContain("never writes to Google");
     expect(JSON.stringify(manifest)).not.toMatch(/set_private|list_private/);
-  });
-  test("cancel_event tells the PA never to call it after send_event_to_group (Flock does)", () => {
-    expect(op("cancel_event")).toContain("Never call this after send_event_to_group");
   });
 });

@@ -6,10 +6,17 @@
 //   its answer comes back through plan_done (calendar.ts). Nothing to plan: no wake.
 // - `trip-offer` (hourly, after plan-prep): travel plan_done typed that no trip covers (calendar.ts markTripOffers) is offered
 //   once: the agent sends each offer's line to the family and stores their answer with trip_offer_answer. Nothing due: no wake.
+//
+// Family Calendar 4.0: once Flock preps this group itself (contract E, platform.events.prepInCore), all three return at once,
+// so nothing is prepared twice. Until then they run as before, over the store's events when Flock has the store.
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { realEvents } from "./samples";
 import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, pad, shortDate, starts, weekday } from "../src/pages/dates";
-import { eventLine, markTripOfferAsked, planPrep, tripOffersDue, type KitLike, type TasksPlatform } from "./calendar";
+import { eventLine, markTripOfferAsked, planPrep, tripOffersDue, type Cal, type KitLike, type TasksPlatform, type TravelSnap } from "./calendar";
+import type { EventRow } from "./samples";
+import { listRows, prepInCore, storeOf } from "./store";
+import { ensureMigrated } from "./store-migrate";
+import { storePlanPrep, storeTravel } from "./store-prep";
 
 /** What the routine uses of its run: the SDK's RoutineContext (the wake, its own small state, Flock) and the kit's database. */
 export type RoutineCtx = {
@@ -29,8 +36,12 @@ const local = (d: Date): string => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.g
 
 /** Everything due after `from` and up to `to` (local moments), soonest first. A cancelled event says nothing. */
 export function dueBetween(db: BunSQLiteDatabase<any>, from: string, to: string): Due[] {
+  return dueOf(realEvents(db), from, to);
+}
+/** The same, for these events (4.0: the store's). */
+export function dueOf(rows: EventRow[], from: string, to: string): Due[] {
   const today = to.slice(0, 10), out: Due[] = [];
-  for (const e of realEvents(db)) {
+  for (const e of rows) {
     if (e.status === "cancelled") continue;
     for (const r of eventRemindersDue(e, from, to)) out.push({ who: e.who, text: eventLine(e, r.date, today), at: r.at });
     // A deadline, a week before its day.
@@ -46,10 +57,20 @@ export function dueBetween(db: BunSQLiteDatabase<any>, from: string, to: string)
 /** One run: from where the last one stopped (kept in the routine's own state) to now. The state moves on only once the wake
  *  went, so a wake that failed is tried again on the next run, and a failed run shows in the routine's history. */
 export async function dueReminders(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
+  if (await prepInCore(ctx.platform)) return;
   const to = local(now), floor = local(new Date(now.getTime() - LOOK_BACK_MIN * 60_000));
   const last = ctx.state.get<{ until?: string }>()?.until;
   const from = typeof last === "string" && last > floor && last <= to ? last : floor;
-  const due = dueBetween(ctx.kit.db, from, to);
+  const store = storeOf(ctx.platform);
+  let due: Due[];
+  if (store) {
+    const kit = ctx.kit as KitLike;
+    await ensureMigrated(calOf(ctx, now));
+    // A deadline is told a week ahead: the store is read through then.
+    const r = await listRows(store, kit.sqlite, from.slice(0, 10), addDays(to.slice(0, 10), DEADLINE_NOTICE_DAYS), addDays);
+    if (!r.ok) throw new Error(`Flock's event store did not answer: ${r.message}`);
+    due = dueOf(r.data, from, to);
+  } else due = dueBetween(ctx.kit.db, from, to);
   if (due.length) {
     const r = await ctx.wakeAgent(DUE_PROMPT, { reminders: due.map(({ who, text }) => ({ who, text })) });
     if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
@@ -59,9 +80,11 @@ export async function dueReminders(ctx: RoutineCtx, now: Date = new Date()): Pro
 
 /** One plan-prep run (calendar.ts planPrep), with the run's Flock and wake. */
 export async function planPrepRoutine(ctx: Omit<RoutineCtx, "state"> & { state?: RoutineCtx["state"] }, now?: Date): Promise<void> {
-  // The app's own id (a person's copy has a suffixed one) is the SDK platform's: the pointer a TODO is tied to starts with it.
-  const appId = (ctx.platform as { appId?: string } | undefined)?.appId;
-  const r = await planPrep({ kit: ctx.kit as KitLike, now: () => now ?? new Date(), platform: () => ctx.platform ?? null, ...(appId ? { appId } : {}) }, (m, d) => ctx.wakeAgent(m, d));
+  if (await prepInCore(ctx.platform)) return;
+  const cal = calOf(ctx, now);
+  const store = storeOf(ctx.platform);
+  if (store) await ensureMigrated(cal);
+  const r = store ? await storePlanPrep(cal, store, (m, d) => ctx.wakeAgent(m, d)) : await planPrep(cal, (m, d) => ctx.wakeAgent(m, d));
   if (r.woke) console.log(`[family-calendar] plan-prep: woke the agent with plan ${r.planId}`);
 }
 
@@ -76,8 +99,16 @@ type ChatSay = (text: string) => Promise<unknown>;
  * (its limits, not plain, an older Flock) stays due for the next run, logged.
  */
 export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now: Date = new Date()): Promise<void> {
+  if (await prepInCore(ctx.platform)) return;
   const kit = ctx.kit as KitLike;
-  const due = tripOffersDue({ kit, now: () => now });
+  const store = storeOf(ctx.platform);
+  let snap: TravelSnap | undefined;
+  if (store) {
+    const s = await storeTravel(calOf(ctx as RoutineCtx, now), store);
+    if (!s) { console.warn("[family-calendar] trip-offer: Flock's event store did not answer; the offers stay due"); return; }
+    snap = s;
+  }
+  const due = tripOffersDue({ kit, now: () => now }, snap);
   if (!due.length) return;
   const say = (ctx.platform as { chat?: { say?: ChatSay } } | undefined)?.chat?.say;
   if (typeof say !== "function") { console.warn(`[family-calendar] trip-offer: this Flock gives the app no chat.say; ${due.length} offer(s) stay due`); return; }
@@ -89,6 +120,13 @@ export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform
     // Its limits are the app's for the hour or the day: the rest wait for the next run too.
     if (r?.code === "rate_limited" || r?.code === "daily_budget") return;
   }
+}
+
+/** The run's calendar: the kit, the clock and Flock. The app's own id (a person's copy has a suffixed one) is the SDK
+ *  platform's: the pointer a TODO is tied to starts with it. */
+function calOf(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now?: Date): Cal {
+  const appId = (ctx.platform as { appId?: string } | undefined)?.appId;
+  return { kit: ctx.kit as KitLike, now: () => now ?? new Date(), platform: () => (ctx.platform as TasksPlatform | undefined) ?? null, ...(appId ? { appId } : {}) };
 }
 
 export const routines: Record<string, (ctx: any) => Promise<void>> = {
