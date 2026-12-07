@@ -18,7 +18,7 @@ import { photoRoutes } from "./photos";
 import { operatorLogos } from "./operator-logos";
 import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
-import { pushAfterChange, type FamilyPush, type PushDeps } from "./calendar-push";
+import { pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
 import { prepInCore, type TripEvents } from "./events-put";
 import { backfillActivityStops } from "./days/data";
 import { syncOwnStays } from "./setup/items";
@@ -94,7 +94,8 @@ compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now,
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now, basePath: flock.env.basePath });
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged
 // items are skipped by the push's own comparison, so a restart sends nothing new (task 24 review I2).
-void pushAfterChange(kit, push);
+// A refused boot push (Flock not yet knowing this version's token) is tried again a few times (pushOnBoot).
+void pushOnBoot(kit, push);
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);

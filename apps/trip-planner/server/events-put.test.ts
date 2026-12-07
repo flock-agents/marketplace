@@ -15,7 +15,7 @@ import { daysRoutes } from "./days/routes";
 import { agentOps } from "./agentOps";
 import { activities } from "./search/schema";
 import { event_puts } from "./db/schema";
-import { activityRef, bookingRef, pushAfterChange, type FamilyPush, type PushDeps } from "./calendar-push";
+import { activityRef, bookingRef, pushAfterChange, pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
 import { putTripEvents, prepInCore, type TripEvents } from "./events-put";
 import { watchRoutine, soonRoutine } from "./watch";
 import type { RouteRow } from "./route/types";
@@ -310,5 +310,30 @@ describe("the Bookings page reads the store's checks", () => {
     const old = await boot({ events: false });
     await old.share(lh763());
     expect((await stopsOf(old))[0].live).toBeUndefined();
+  });
+});
+
+// Live run 9 Dec: the boot push raced Flock registering the new version's token (503) and nothing tried again until the trip
+// changed, so the trip was missing from the store.
+describe("the boot push tries again while anything waits", () => {
+  it("a refused boot write is sent on a later try; nothing more once all is sent", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    t.kit.db.delete(event_puts).run();
+    t.store.failWith({ code: "unavailable", message: "Flock is restarting the app" });
+    const waits: number[] = [];
+    let tries = 0;
+    const wait = async (ms: number) => { waits.push(ms); tries++; if (tries === 2) t.store.failWith(null); };
+    await pushOnBoot(t.kit, t.push, [10, 20, 30, 40], wait);
+    expect(waits).toEqual([10, 20]);
+    expect(t.outbox().every((o) => o.last_error === null && o.sent_hash)).toBe(true);
+  });
+
+  it("nothing waiting: no second try", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    const waits: number[] = [];
+    await pushOnBoot(t.kit, t.push, [10, 20], async (ms) => { waits.push(ms); });
+    expect(waits).toEqual([]);
   });
 });

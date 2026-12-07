@@ -284,3 +284,28 @@ export async function pushAfterChange(kit: Kit, push: PushDeps | undefined): Pro
   await Promise.race([both, new Promise<void>((r) => { timer = setTimeout(r, PUSH_WAIT_MS); })]).catch(() => {});
   clearTimeout(timer);
 }
+
+/** How long the boot push waits before each further try while anything is still waiting: 30 s, 2 min, 10 min. */
+export const BOOT_RETRY_MS = [30_000, 120_000, 600_000];
+
+/**
+ * The push once on boot, then again while anything waits (a new version's first call can come before Flock knows its
+ * token, which refuses it). Each try is pushAfterChange's two pushes; stops at the first try with nothing waiting. Never throws.
+ */
+export async function pushOnBoot(kit: Kit, push: PushDeps | undefined, delays: number[] = BOOT_RETRY_MS,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
+  if (!push) return;
+  const once = async () => {
+    try {
+      const a = await pushTrip(kit, push.family, push.appId);
+      const b = await putTripEvents(kit, push.events, push.appId);
+      return a.waiting + b.waiting;
+    } catch { return 0; }
+  };
+  let waiting = await once();
+  for (const ms of delays) {
+    if (!waiting) return;
+    await wait(ms);
+    waiting = await once();
+  }
+}
