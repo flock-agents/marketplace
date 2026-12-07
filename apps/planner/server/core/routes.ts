@@ -81,7 +81,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const focus = setupFocus(await statusNow());
     if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...focus } };
     return { body: { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
-      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
+      // post_message: Flock posts the message in the chat itself, as its own message, and tells the Butler it went, so the
+      // setup's next question is a message of its own after it, never glued onto the answer (owner, 7 Dec). A Flock that
+      // cannot post it leaves the message for the Butler to send as before.
+      ...(r.message ? { message: r.message, post_message: true, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
   };
 
   // status: where the setup is and what to ask next.

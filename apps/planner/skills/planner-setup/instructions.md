@@ -22,7 +22,8 @@ planner's tables directly.
 1. Pass on what they said with `planner_tell`. Never structure their words yourself, never decide a diet, a rule or a dish.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
-   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word.
+   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word. When its answer
+   says `message_sent`, Flock already sent it as its own message: never send it again; your reply holds only what the focus asks.
    Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.
 3. Don't read `saved` back (it is for you), and never list what they said. A `confirm` is asked first.
 4. `not_read_yet: true`: nothing is lost. Say a few words that you'll come back to it, then go on.

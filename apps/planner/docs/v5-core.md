@@ -57,7 +57,7 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    but only once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there), `plan_question` (their question about the planned meals, answered from the plan,
-   never asked back), a `question` when unsure (never a guess) and `saved` lines for the Butler. Dates come back as explicit ISO dates; code saves everything as given (no demotion, no date maths).
+   never asked back) with `plan_meals` (the planned meals it is about, `{ date, meal }`; empty for the whole plan or week), a `question` when unsure (never a guess) and `saved` lines for the Butler. Dates come back as explicit ISO dates; code saves everything as given (no demotion, no date maths).
    `plan_ok` is true when the lines accept the planned meals as they are, also with a question or ask not about the meals
    ("this looks good, what next?"), and for "go with this for now" / "we'll decide on Saturday" (accepted for now, nothing else
    saved); it sets `setup.settledAt`. `plan_range { from, to } | null` is a range they ask to have planned ("the whole week",
@@ -116,8 +116,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    model's scores x the household's weights) is higher. A round that is no better is dropped and the next one tries the failing
    meals not tried yet, also those the dropped round's scoring found on meals it did not change; the loop stops when nothing is
    left to try. The family's own edits and past days are never changed.
-5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): after any change, and for a question about the plan, the message shows
-   the whole plan from today (every planned day, in day and slot order, as the first plan was shown); a new range shows that
+5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): after any change, the message shows
+   the whole plan from today; a question about the plan shows only the meals its `plan_meals` name ("what's for dinner
+   tonight?": tonight's dinner, `askedMeals`), the whole plan only when it names none (owner, 7 Dec) (every planned day, in day and slot order, as the first plan was shown); a new range shows that
    range. One call writes the short words from what the read understood, the meals actually changed and saved, and the whole
    plan, and, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
    plan goes out with its best version and that question, never "it didn't fit"; the answer goes through tell and becomes a
@@ -224,7 +225,9 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
-  `{ applied, saved, confirm, changed, message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  `{ applied, saved, confirm, changed, message?, post_message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
+  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec).
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week.
 
 Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use

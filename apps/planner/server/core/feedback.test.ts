@@ -199,3 +199,83 @@ describe("why is this in the plan (owner, 7 Dec, Richa)", () => {
     expect(REPLY_SYSTEM).toContain("Never answer such a question with the plan alone");
   });
 });
+
+describe("a question about the plan shows only the meals it is about (owner, 7 Dec: \"what's for dinner tonight?\" got the whole week)", () => {
+  const ask = (planMeals: { date: string; meal: string }[] | undefined, question = "what's for dinner tomorrow") => fakeModel({
+    read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: question, ...(planMeals ? { plan_meals: planMeals } : {}) }],
+    reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
+
+  it("'what's for dinner tomorrow?': only that dinner is shown with the answer; the reply still answers from the whole plan", async () => {
+    const model = ask([{ date: "2026-12-02", meal: "dinner" }]);
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "Butler, what's for dinner tomorrow?", who: "Kritika" }] });
+    expect(model.purposes()).toEqual(["read", "reply"]);
+    expect(r.message).toContain("*Wednesday*\nDinner: Chapati, Lauki sabzi, Toor dal");
+    expect(r.message).toContain("Tomorrow's dinner is chapati, lauki sabzi and toor dal.");
+    expect(r.message).not.toContain("Masala omelette");
+    expect(r.message).not.toContain("*Thursday*");
+    expect(r.message).not.toContain("Updated the plan");
+    expect(model.calls.find((c) => c.purpose === "reply")!.user).toContain("Palak paneer");
+  });
+
+  it("'what's on Thursday?': each of that day's meals, no other day", async () => {
+    const model = ask(["Breakfast", "Lunch", "Dinner"].map((meal) => ({ date: "2026-12-03", meal })), "what's on Thursday");
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's on Thursday?", who: "Kritika" }] });
+    expect(r.message).toContain("*Thursday*\nBreakfast: Egg bhurji, Toast\nLunch: Chapati, Bhindi sabzi, Masoor dal\nDinner: Chapati, Cabbage sabzi, Dal fry");
+    expect(r.message).not.toContain("*Wednesday*");
+    expect(r.message).not.toContain("*Friday*");
+  });
+
+  it("'show me the week' (no meals named) still shows the whole plan", async () => {
+    const model = ask(undefined, "show the week's plan");
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "show me the week", who: "Kritika" }] });
+    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(r.message).toContain(day);
+  });
+
+  it("meals the read names that are not planned fall back to the whole plan, never an empty list", async () => {
+    const model = ask([{ date: "2026-12-20", meal: "Dinner" }]);
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner on the 20th?", who: "Kritika" }] });
+    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(r.message).toContain(day);
+  });
+
+  it("the read is asked for the meals a question is about", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await owner(model);
+    await k.op("tell", { lines: [{ text: "ok", who: "Yogesh" }] });
+    expect(JSON.stringify(model.calls[0].schema)).toContain("plan_meals");
+    expect(model.calls[0].system).toContain("\"what's for dinner tonight?\" is today's Dinner");
+  });
+});
+
+describe("askedMeals", () => {
+  it("picks the asked meals by date and meal name, any case; the whole plan when none matches", async () => {
+    const { askedMeals } = await import("./cycle");
+    expect(askedMeals(WEEK, [{ date: "2026-12-03", meal: "LUNCH" }])).toEqual([WEEK[4]]);
+    expect(askedMeals(WEEK, [])).toEqual(WEEK);
+    expect(askedMeals(WEEK, [{ date: "2026-12-09", meal: "Lunch" }])).toEqual(WEEK);
+  });
+});
+
+describe("tell's message is posted by Flock as its own message (owner, 7 Dec: the grocery-apps question went out glued to an answer)", () => {
+  it("an answer with a message asks Flock to post it, the setup focus kept beside it for the Butler's own reply", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "what's for dinner tomorrow", plan_meals: [{ date: "2026-12-02", meal: "Dinner" }] }],
+      reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner tomorrow?", who: "Kritika" }] });
+    expect(r.post_message).toBe(true);
+    expect(r.message).toContain("Tomorrow's dinner");
+    expect(r.instructions).toContain("word for word");
+    expect(typeof r.focus).toBe("string");
+  });
+
+  it("an answer with no message asks nothing to be posted", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Yogesh" }] });
+    expect(r.message ?? null).toBeNull();
+    expect(r.post_message).toBeUndefined();
+  });
+});
