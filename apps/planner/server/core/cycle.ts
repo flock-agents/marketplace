@@ -154,6 +154,15 @@ export function changedNeedIds(before: Household, after: Household, read: Change
   return ids;
 }
 
+/** The meals shown with the answer to a question about the plan: the planned meals it is about (the read's plan_meals, by date
+ *  and meal name), or the whole plan when it names none of them (owner, 7 Dec: "what's for dinner tonight?" got the whole week). */
+export function askedMeals(shown: PlannedMeal[], asked: readonly { date: string; meal: string }[]): PlannedMeal[] {
+  const key = (date: string, meal: string) => `${date}|${meal.trim().toLowerCase()}`;
+  const keys = new Set(asked.map((a) => key(a.date, a.meal)));
+  const hit = shown.filter((m) => keys.has(key(m.date, m.meal)));
+  return hit.length ? hit : shown;
+}
+
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
@@ -303,11 +312,12 @@ export function cycle(d: CycleDeps) {
     // Step 1, a touch change (or a question about the plan): fix the meals asked for, or answer from the whole plan.
     if ((toPlan || r.planQuestion) && ahead.length) {
       if (!toPlan) {
-        // Only a question about the plan: answered from the whole plan, which is shown with the answer.
+        // Only a question about the plan: answered from the whole plan; shown with the answer are only the meals it is about
+        // ("what's for dinner tonight?": tonight's dinner), the whole plan only when it is about the plan or the week.
         const shown = planAhead(next, today);
         const words = await replyWords(next, talk, [], shown, [], trace);
         // "Why is this in the plan?" is answered with where it came from, never with the plan sent again.
-        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", shown, words) };
+        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", askedMeals(shown, r.planMeals), words) };
         lastWords = words;
         answer = words.message;
       } else {
@@ -316,9 +326,11 @@ export function cycle(d: CycleDeps) {
         const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
         const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today), changedNeeds });
         if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
-        // After any change (or a question about the plan) the whole plan is shown, as the first plan was; the words say what changed.
+        // After any change the whole plan is shown, as the first plan was; the words say what changed. A question about the plan
+        // with nothing changed shows only the meals it is about (askedMeals).
         const whole = done.changed.length > 0 || !!r.planQuestion;
-        const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", whole ? done.shown : [], done.words) : null;
+        const meals = done.changed.length ? done.shown : r.planQuestion ? askedMeals(done.shown, r.planMeals) : [];
+        const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", meals, done.words) : null;
         changedAny = done.changed.length > 0;
         out = { ...base, question: done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })), message };
         lastWords = done.words;

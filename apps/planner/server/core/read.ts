@@ -15,7 +15,10 @@ export type DishRating = { dish: string; date: string | null; rating: "good" | "
 /** An open setup question answered only in part: the missing piece, asked in a way that recalls what they said. */
 export type PartAnswer = { id: string; ask: string };
 export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; partly: PartAnswer[]; skipped: string[]; question: string | null;
-  planQuestion: string | null; planOk: boolean; planWhy: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
+  planQuestion: string | null;
+  /** The planned meals a question about the plan is about ("what's for dinner tonight": today's dinner); [] for the whole plan. */
+  planMeals: { date: string; meal: string }[];
+  planOk: boolean; planWhy: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
   /** Their answer to going on with the setup questions: true to go on, false for not now, null when the lines do not say. */
   setupContinue: boolean | null };
 export type OpenSetupQuestion = { id: string; ask: string };
@@ -177,6 +180,10 @@ stay or fast: list each planned meal it affects. A meal only asked about is no t
 "plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
 their question in a few plain words. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
+"plan_meals": when plan_question is about some of the planned meals only (a meal, a day, tonight, tomorrow's lunch), each of
+those meals as { date, meal }, as listed below: "what's for dinner tonight?" is today's Dinner, "what's for lunch tomorrow?" is
+tomorrow's Lunch, "what's on Friday?" is each of Friday's meals. Only these are shown with the answer. Empty when they ask to see
+the plan or the week, or their question is about the plan as a whole.
 "plan_why": true when their question asks why something is in the plan or who asked for it ("why are you giving the child
 separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
@@ -247,6 +254,7 @@ export const READ_SCHEMA = {
     partly: { type: "array", items: { type: "object", properties: { id: S, ask: S }, required: ["id", "ask"] } },
     question: NS,
     plan_question: NS,
+    plan_meals: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" } }, required: ["date", "meal"] } },
     plan_ok: { type: "boolean" },
     plan_why: { type: "boolean" },
     plan_range: { type: ["object", "null"], properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
@@ -260,7 +268,7 @@ export const READ_SCHEMA = {
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null };
+  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null };
 
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
@@ -293,6 +301,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     skipped: (Array.isArray(j.skipped) ? j.skipped : []).map(str).filter(Boolean),
     question: str(j.question) || null,
     planQuestion: str(j.plan_question) || null,
+    planMeals: str(j.plan_question) && Array.isArray(j.plan_meals) ? j.plan_meals.filter((m) => str(m?.date) && str(m?.meal)).map((m) => ({ date: str(m.date), meal: str(m.meal) })) : [],
     planOk: j.plan_ok === true,
     planWhy: j.plan_why === true,
     planRange: str(j.plan_range?.from) && str(j.plan_range?.to) ? { from: str(j.plan_range?.from), to: str(j.plan_range?.to) } : null,
