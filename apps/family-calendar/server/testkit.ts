@@ -84,7 +84,8 @@ export function fakePlatform() {
 /**
  * A stand-in for Flock's central event store (platform.events, SDK 0.11.0, with contract E's adoptSteps and prepInCore), as
  * the app sees it: one owner (the app's group), the app writing as `typed:t`. It keeps the store's rules the app relies on:
- * an item is found by its own ref, else merged by a booking ref the owner holds (on the event or as another source's ref);
+ * an item is found by its own ref, else merged by a booking ref the owner holds (on the event or as another source's ref)
+ * into the one non-repeating event on the same day that holds it;
  * only the fields an item gives change; left out, the reminder is 30 minutes for a timed one-off, monthly or yearly event; a
  * cancel marks the event cancelled and list leaves cancelled events out. Other sources (mail, a trip) write with `as`.
  * `adoptSteps: false` / `prepInCore: false` give a Flock without contract E's calls; `core(true)` turns prep in core on.
@@ -110,7 +111,10 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean } =
     let e = mine ? byId.get(mine.eventId) : undefined, merged = false;
     const refs = it.refs ?? [];
     if (!e && refs.length) {
-      e = [...byId.values()].find((x) => [...x.refs, ...sources.filter((s) => s.eventId === x.id).map((s) => s.sourceRef)].some((r) => refs.includes(r)));
+      // Only into one non-repeating event on the same day, and only when exactly one matches.
+      const hits = [...byId.values()].filter((x) => x.repeat === "none" && x.date === it.date
+        && [...x.refs, ...sources.filter((s) => s.eventId === x.id).map((s) => s.sourceRef)].some((r) => refs.includes(r)));
+      e = hits.length === 1 ? hits[0] : undefined;
       merged = !!e;
     }
     const created = !e;

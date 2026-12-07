@@ -18,6 +18,7 @@ import { placeState, placeTally, tally, type TallyRow } from "./tally";
 import { tripDestination } from "./trip-town";
 import { ensureStoreTables, STORE_TABLES, storeOf } from "./store";
 import { importToStore } from "./store-writes";
+import { storeBrief } from "./store-reads";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -707,8 +708,11 @@ export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): 
 
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
  *  last brief of either kind; the call moves that mark on. */
-export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError {
+export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError | Promise<Record<string, unknown> | OpError> {
   if (p.kind !== "morning" && p.kind !== "evening") return refuse("kind must be \"morning\" (today) or \"evening\" (tomorrow)");
+  // Family Calendar 4.0 reads the day from Flock's event store (store-reads.ts).
+  const store = storeOf(cal.platform());
+  if (store) return storeBrief(cal, store, p.kind);
   const { db, sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
   const day = p.kind === "morning" ? today : addDays(today, 1);

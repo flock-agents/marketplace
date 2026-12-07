@@ -9,6 +9,7 @@ import { COLOURS, KINDS, MONTHLY_BY, REPEATS } from "./db/constants";
 import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDate, toMin, weekOfMonth } from "../src/pages/dates";
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
+import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
 import { itemOf, keepRef, listRows, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
 
 type Db = BunSQLiteDatabase<any>;
@@ -176,21 +177,25 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
   const near = deps.near ?? (() => null);
   const cal: Cal = { kit, now: deps.now ?? (() => new Date()), platform: deps.platform ?? (() => null), ...(deps.appId ? { appId: deps.appId } : {}) };
 
-  // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
-  mountWidget(hono, db, cal.now);
-
   // Family Calendar 4.0: the events live in Flock's event store when this Flock has one (store.ts); the pages ask which.
   const store = () => storeOf(cal.platform());
+
+  // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
+  mountWidget(hono, db, cal.now, store, kit.sqlite);
   hono.get("/api/events/mode", (c) => c.json({ mode: store() ? "store" : "tables" }));
   mountFormRoutes(hono, cal, store);
+  mountStoreReads(hono, cal, store);
 
   // Each event's source labels and to-dos, for the pages (the two tables are the app's own: not on /api/_data).
-  hono.get("/api/events/extras", (c) => c.json({ events: extras(db) }));
+  // In 4.0 they come from the store, for the events the page shows (`ids`).
+  hono.get("/api/events/extras", (c) => { const s = store(); return s ? storeExtras(c, cal, s) : c.json({ events: extras(db) }); });
 
   // A to-do ticked (or unticked) on the page: { event_id, key, done }. Settled here, and taken off Flock's list.
   hono.post("/api/todos/done", async (c) => {
     const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!b || typeof b.event_id !== "string" || typeof b.key !== "string" || typeof b.done !== "boolean") return c.json({ ok: false, reason: "send { event_id, key, done }" }, 400);
+    const s = store();
+    if (s) return storeTodoDone(c, s, b as { event_id: string; key: string; done: boolean });
     const by = writer(c);
     // Who ticked it, as Flock knows them: "owner" for the owner, else the proxy's X-Flock-User ("user:<id>").
     const user = c.req.header("x-flock-user")?.trim() || null;
