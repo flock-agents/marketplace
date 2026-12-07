@@ -58,3 +58,57 @@ describe("revising a plan", () => {
     expect(asked).toEqual([["2026-12-05|Dinner"]]);
   });
 });
+
+describe("variety fails with no meal named", () => {
+  // Planner log, 7-day first plan: two days alternated, the scorer said "variety: 3.9 FAIL" at no meal, and revise only touched
+  // the meals a need named. Code now names the meals that bring a dish back; the lunch's usual phulka and the curd never count.
+  const h = { ...household, routine: { ...household.routine, meals: [{ name: "Lunch", usual: "phulka with dal and a sabzi" }, { name: "Dinner", usual: "something light" }] } } as unknown as Household;
+  const lunchA = ["Chana dal", "Lauki sabzi", "Phulka", "Curd"], lunchB = ["Moong dal", "Turai sabzi", "Phulka", "Curd"];
+  const days = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
+  const first = (id: string) => {
+    const [date, meal] = id.split("|");
+    const n = days.indexOf(date) % 2;
+    const dishes = meal === "Lunch" ? (n ? lunchB : lunchA) : [n ? "Tomato soup" : "Vegetable khichdi"];
+    return { id, status: "cook", dishes, plates: [{ who: "household", dishes }] };
+  };
+  const fresh = ["Rajma", "Bhindi sabzi", "Palak dal", "Aloo gobhi", "Dalia", "Vegetable pulao", "Kadhi", "Paneer bhurji"];
+
+  it("revise targets the meals holding the repeated dishes", async () => {
+    const asked: { purpose: string; ids: string[]; user: string }[] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      const ids = [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
+      asked.push({ purpose, ids, user: prompt.user });
+      const meals = purpose === "plan" ? ids.map(first)
+        : ids.map((id, n) => ({ id, status: "cook", dishes: [fresh[n], "Phulka"], plates: [{ who: "household", dishes: [fresh[n], "Phulka"] }] }));
+      return { ok: true, json: { meals } as any };
+    };
+    let round = 0;
+    const scorer: Scorer = async () => {
+      const ok = round++ > 0;
+      return { ok: true, json: { meals: [], sessions: [], variety: { score: ok ? 8 : 3.9, ok, why: "variety across the days", meals: [] }, needs: [] } as unknown as Scores };
+    };
+    const targets = days.flatMap((date) => [{ date, meal: "Lunch" }, { date, meal: "Dinner" }]);
+    const r = await planLoop(ask, scorer, { household: h, today: "2026-12-07", range: [], targets, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
+    const revise = asked.filter((a) => a.purpose === "revise");
+    expect(revise.length).toBe(1);
+    // The repeated dishes' meals first; a meal bringing back only a main ingredient (Moong dal after the khichdi, tomato) after
+    // them; the first day, where everything comes first, never.
+    expect(revise[0].ids.slice(0, 4).sort()).toEqual(["2026-12-10|Dinner", "2026-12-10|Lunch", "2026-12-11|Dinner", "2026-12-11|Lunch"]);
+    expect(revise[0].ids.some((id) => id.startsWith("2026-12-08"))).toBe(false);
+    expect(revise[0].user).toContain("Chana dal comes 2 times");
+    const reasons = revise[0].user.split("\n").filter((l) => l.includes("failed because"));
+    expect(reasons.join("\n")).not.toMatch(/(Phulka|Curd) comes/);
+    expect(r.ok && r.plan.find((m) => m.date === "2026-12-10" && m.meal === "Dinner")?.dishes).not.toContain("Vegetable khichdi");
+  });
+
+  it("keeps the best plan when the revise round is no better", async () => {
+    const ask: Ask = async (purpose, prompt) => {
+      const ids = [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
+      return { ok: true, json: { meals: purpose === "plan" ? ids.map(first) : ids.map((id) => ({ id, status: "cook", dishes: ["Dalia"], plates: [{ who: "household", dishes: ["Dalia"] }] })) } as any };
+    };
+    const scorer: Scorer = async () => ({ ok: true, json: { meals: [], sessions: [], variety: { score: 3.9, ok: false, why: "variety across the days", meals: [] }, needs: [] } as unknown as Scores });
+    const targets = days.flatMap((date) => [{ date, meal: "Lunch" }, { date, meal: "Dinner" }]);
+    const r = await planLoop(ask, scorer, { household: h, today: "2026-12-07", range: [], targets, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
+    expect(r.ok && r.plan.find((m) => m.date === "2026-12-10" && m.meal === "Dinner")?.dishes).toEqual(["Vegetable khichdi"]);
+  });
+});
