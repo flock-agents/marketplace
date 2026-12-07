@@ -72,3 +72,79 @@ describe("reads come from the store", () => {
     expect(train.steps[0].status).toBe("done");
   });
 });
+
+describe("cancelled events, as 3.6 showed them", () => {
+  /** The mail calls the school trip off. */
+  async function cancelled(opts: { includeCancelled?: boolean } = {}) {
+    const store = fakeStore(opts);
+    const k = await boot({ now: NOW, store });
+    store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-25", startTime: "21:15", label: "Varkala trip" });
+    store.as("email:mail", { ref: "m1", title: "School trip", date: "2026-11-22", startTime: "10:00", label: "Shiva's email" });
+    const trip = store.live().find((e) => e.title === "School trip")!;
+    trip.steps = [{ key: "pack", kind: "pack", title: "Pack the lunch", status: "open", due_date: "2026-11-22" }];
+    store.as("email:mail", { ref: "m1", title: "School trip", date: "2026-11-22", status: "cancelled" });
+    return Object.assign(k, { store });
+  }
+
+  it("the pages list a cancelled event (struck through there), asking the store for cancelled ones", async () => {
+    const k = await cancelled();
+    const list = await k.owner("GET", "/api/events/list?from=2026-11-22&to=2026-11-28");
+    expect(list.body.rows.map((r: any) => [r.title, r.status])).toEqual([["School trip", "cancelled"], ["Train to Varkala", "active"]]);
+    expect(k.store.lists.at(-1)).toEqual({ from: "2026-11-22", to: "2026-11-28", includeCancelled: true });
+  });
+
+  it("get_events and the widget still leave it out", async () => {
+    const k = await cancelled();
+    const r = await k.op("get_events", { from: "2026-11-22", to: "2026-11-29" });
+    expect(r.events.map((e: any) => e.title)).toEqual(["Train to Varkala"]);
+    expect(k.store.lists.at(-1)!.includeCancelled).toBeUndefined();
+    const w = await k.owner("GET", "/api/widget/schedule?from=2026-11-22");
+    expect(w.body.items.map((i: any) => i.title)).toEqual(["Train to Varkala"]);
+  });
+
+  it("the brief lists it on its day as cancelled, not as new, and its steps are not due", async () => {
+    const k = await cancelled();
+    for (const e of k.store.byId.values()) e.createdAt = NOW().getTime() - 3600_000;
+    const b = await k.op("brief", { kind: "morning" });
+    expect(b.events.map((e: any) => [e.title, e.status])).toEqual([["School trip", "cancelled"]]);
+    expect(b.events[0].todos).toEqual({ open: 0, titles: [] });
+    expect(b.new.map((e: any) => e.title)).toEqual(["Train to Varkala"]);
+    expect(b.todos_due).toEqual([]);
+  });
+
+  it("a Flock whose list never answers cancelled events: the pages and the brief simply leave it out", async () => {
+    const k = await cancelled({ includeCancelled: false });
+    const list = await k.owner("GET", "/api/events/list?from=2026-11-22&to=2026-11-28");
+    expect(list.body.rows.map((r: any) => r.title)).toEqual(["Train to Varkala"]);
+    const b = await k.op("brief", { kind: "morning" });
+    expect(b.events).toEqual([]);
+  });
+});
+
+describe("the brief's moved line", () => {
+  it("names an event whose day changed since the brief last saw it, once", async () => {
+    const k = await start();
+    for (const e of k.store.live()) e.createdAt = NOW().getTime() - 3600_000;
+    // The first brief sees the train on the 25th.
+    expect((await k.op("brief", { kind: "morning" })).changed).toEqual([]);
+    k.store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-26", startTime: "21:15" });
+    const train = k.store.live().find((e) => e.title === "Train to Varkala")!;
+    const b = await k.op("brief", { kind: "evening" });
+    expect(b.changed).toEqual([{ id: train.id, title: "Train to Varkala", date: "2026-11-26", status: "moved", was: "2026-11-25" }]);
+    // Told once.
+    expect((await k.op("brief", { kind: "evening" })).changed).toEqual([]);
+  });
+
+  it("a time change alone, or an event new since the last brief, is not a move", async () => {
+    const k = await start();
+    for (const e of k.store.live()) e.createdAt = NOW().getTime() - 3600_000;
+    await k.op("brief", { kind: "morning" });
+    k.store.as("trip:tp", { ref: "b1", kind: "train", title: "Train to Varkala", date: "2026-11-25", startTime: "22:00" });
+    const later = k.store.as("email:mail", { ref: "m9", title: "Dentist", date: "2026-11-27" }) as any;
+    k.store.byId.get(later.data.id)!.createdAt = NOW().getTime() + 1000;
+    k.store.as("email:mail", { ref: "m9", title: "Dentist", date: "2026-11-28" });
+    const b = await k.op("brief", { kind: "evening" });
+    expect(b.changed).toEqual([]);
+    expect(b.new.map((e: any) => e.title)).toEqual(["Dentist"]);
+  });
+});

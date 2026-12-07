@@ -42,7 +42,8 @@ export interface AdoptStep { key: string; kind: string; title: string; due_date?
 export interface StoreApi {
   put(item: StorePutItem): Promise<StoreResult<StorePutResult>>;
   cancel(req: { ref: string; people?: string[]; sourceAt?: string | null }): Promise<StoreResult<StoreCancelResult>>;
-  list(range: { from: string; to: string }): Promise<StoreResult<StoreEvent[]>>;
+  /** `includeCancelled` (a later SDK; an older one leaves cancelled events out whatever it is asked). */
+  list(range: { from: string; to: string; includeCancelled?: boolean }): Promise<StoreResult<StoreEvent[]>>;
   get(id: string): Promise<StoreResult<StoreEvent>>;
   adoptSteps?(eventId: string, steps: AdoptStep[]): Promise<unknown>;
   prepInCore?(): Promise<unknown>;
@@ -193,13 +194,15 @@ export function itemOf(ref: string, r: { title: string; date: string; end_date?:
   };
 }
 
-/** The store's events touching `from`..`to`, as rows. The store reads at most 366 days at a time: a wider range is read in parts. */
-export async function listRows(store: StoreApi, sqlite: Database, from: string, to: string, addDays: (s: string, n: number) => string): Promise<StoreResult<StoreRow[]>> {
+/** The store's events touching `from`..`to`, as rows. The store reads at most 366 days at a time: a wider range is read in parts.
+ *  `includeCancelled`: cancelled events too, where 3.6 showed them (the pages, the brief); a Flock that does not know the flag
+ *  answers live events only, and nothing else changes. */
+export async function listRows(store: StoreApi, sqlite: Database, from: string, to: string, addDays: (s: string, n: number) => string, opts: { includeCancelled?: boolean } = {}): Promise<StoreResult<StoreRow[]>> {
   const origins = originsOf(sqlite);
   const seen = new Map<string, StoreRow>();
   for (let start = from; start <= to; start = addDays(start, 366)) {
     const end = addDays(start, 365) < to ? addDays(start, 365) : to;
-    const r = await store.list({ from: start, to: end });
+    const r = await store.list({ from: start, to: end, ...(opts.includeCancelled ? { includeCancelled: true } : {}) });
     if (!r.ok) return r;
     for (const e of r.data) if (!seen.has(e.id)) seen.set(e.id, toRow(e, origins));
   }

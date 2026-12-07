@@ -39,7 +39,8 @@ export function mountStoreReads(hono: Hono<any>, cal: Cal, store: () => StoreApi
     if (!s) return c.json({ ok: false, reason: "This calendar keeps its events itself: read /api/_data/events." }, 409);
     const from = c.req.query("from"), to = c.req.query("to");
     if (!realDate(from) || !realDate(to) || from > to) return c.json({ ok: false, reason: "from and to must be dates as YYYY-MM-DD, from on or before to" }, 400);
-    const r = await listRows(s, sqlite, from, to, addDays);
+    // Cancelled events too: the pages show them struck through on their day, as 3.6 did.
+    const r = await listRows(s, sqlite, from, to, addDays, { includeCancelled: true });
     if (!r.ok) return c.json({ ok: false, reason: `Flock's event store did not answer: ${r.message}` }, 502);
     return c.json({ ok: true, rows: r.data.map(({ steps: _s, refs: _r, ...row }) => row) });
   });
@@ -71,25 +72,27 @@ export async function storeTodoDone(c: Context, s: StoreApi, b: { event_id: stri
   return c.json({ ok: true, todo: { key: step.key, title: step.title, due: step.due_date ?? r.data.date, done: b.done } });
 }
 
-/** The brief (calendar.ts brief) read from the store: the day's events with their open to-dos, the to-dos already showing in
- *  the morning, what came in since the last brief and what this calendar's imports cancelled. A cancelled event is not on its
- *  day (the store lists only live events). */
+/** The brief (calendar.ts brief) read from the store: the day's events with their open to-dos (a cancelled one on its day too,
+ *  struck through, as 3.6 listed it), the to-dos already showing in the morning, what came in since the last brief, what this
+ *  calendar's imports cancelled, and what moved to another day since the brief last saw it. A Flock whose list leaves cancelled
+ *  events out gives a brief without them. */
 export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "evening"): Promise<Record<string, unknown> | OpError> {
   const { sqlite } = cal.kit;
   const now = cal.now(), today = isoDate(now);
   const day = kind === "morning" ? today : addDays(today, 1);
-  const listed = await listRows(s, sqlite, today, addDays(today, 365), addDays);
+  const listed = await listRows(s, sqlite, today, addDays(today, 365), addDays, { includeCancelled: true });
   if (!listed.ok) return { error: `Flock's event store did not answer: ${listed.message}. Ask again in a minute.`, code: "APP_UNAVAILABLE", status: 503 };
   const all = listed.data;
+  const live = all.filter((e) => e.status !== "cancelled");
   const labels = new Map<string, string[]>();
   const labelsOf = async (ids: string[]) => {
     await Promise.all(ids.filter((id) => !labels.has(id)).map(async (id) => { const r = await s.get(id); labels.set(id, r.ok ? sourceLabels(r.data, cal.appId) : []); }));
   };
-  const open = (e: StoreRow) => e.steps.filter((x) => x.status === "open").sort((a, b) => (a.due_date ?? e.date).localeCompare(b.due_date ?? e.date));
+  const open = (e: StoreRow) => (e.status === "cancelled" ? [] : e.steps).filter((x) => x.status === "open").sort((a, b) => (a.due_date ?? e.date).localeCompare(b.due_date ?? e.date));
   const today_ = all.filter((e) => occurrences(e, day, day).length).sort((a, b) => (a.start_time ?? "").localeCompare(b.start_time ?? "") || a.title.localeCompare(b.title));
   const mark = getMeta<number>(sqlite, "brief_mark") ?? 0;
   const nowLocal = `${today}T${hhmm(now)}`;
-  const fresh = all.filter((e) => Date.parse(e.created_at) > mark && !endedBefore(e, nowLocal));
+  const fresh = live.filter((e) => Date.parse(e.created_at) > mark && !endedBefore(e, nowLocal));
   await labelsOf([...today_, ...fresh].map((e) => e.id));
   const events = today_.map((e) => {
     const mine = open(e);
@@ -98,17 +101,25 @@ export async function storeBrief(cal: Cal, s: StoreApi, kind: "morning" | "eveni
   });
   const news = fresh.map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labels.get(e.id) ?? [] }));
   // What this calendar's imports cancelled since the mark (another source's cancel is told by Flock, not here).
-  const changed: { id: string; title: string; date: string; status: "cancelled" }[] = [];
+  const changed: { id: string; title: string; date: string; status: "cancelled" | "moved"; was?: string }[] = [];
   const log = sqlite.query("SELECT DISTINCT event_id FROM fc_log WHERE at > ? AND change = 'cancelled' ORDER BY seq").all(mark) as { event_id: string }[];
   for (const { event_id } of log) {
     if (fresh.some((e) => e.id === event_id)) continue;
     const r = await s.get(event_id);
     if (r.ok && r.data.status === "cancelled") changed.push({ id: event_id, title: r.data.title, date: r.data.date, status: "cancelled" });
   }
+  // Moved: an event on another day than the brief last saw it on (3.6 kept the day it was moved from; the store keeps none,
+  // so the brief keeps the days it saw). A new time on the same day is not a move, as in 3.6.
+  const seen = getMeta<Record<string, string>>(sqlite, "brief_seen") ?? {};
+  for (const e of live) {
+    const was = seen[e.id];
+    if (was && was !== e.date && !fresh.some((f) => f.id === e.id)) changed.push({ id: e.id, title: e.title, date: e.date, status: "moved", was });
+  }
   const due = kind === "morning"
-    ? all.flatMap((e) => open(e).map((t) => ({ t, e, due: t.due_date ?? e.date }))).filter(({ due }) => defaultShowFrom(due, today) <= today)
+    ? live.flatMap((e) => open(e).map((t) => ({ t, e, due: t.due_date ?? e.date }))).filter(({ due }) => defaultShowFrom(due, today) <= today)
       .sort((a, b) => a.due.localeCompare(b.due) || a.t.title.localeCompare(b.t.title)).map(({ t, e, due }) => ({ title: t.title, due, event: e.title }))
     : [];
   setMeta(sqlite, "brief_mark", now.getTime());
+  setMeta(sqlite, "brief_seen", Object.fromEntries(live.map((e) => [e.id, e.date])));
   return { day, timezone: timezone(), events, changed, new: news, todos_due: due };
 }
