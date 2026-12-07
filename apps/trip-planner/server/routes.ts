@@ -10,6 +10,7 @@ import { linkBooking } from "./route/link";
 import { who } from "./route/routes";
 import { clearSamples } from "./samples";
 import { pushAfterChange, type PushDeps } from "./calendar-push";
+import { liveByStop } from "./events-put";
 import { markSaved } from "./setup/items";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
@@ -78,10 +79,13 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     return c.json(res, res.ok ? 200 : 400);
   });
 
-  // Bookings are private (not in _data): the Bookings page reads them here, each with its stops, in trip order.
-  hono.get("/api/bookings", (c) => {
+  // Bookings are private (not in _data): the Bookings page reads them here, each with its stops, in trip order. A stop the
+  // event store has checks for (Flock's prep, 0.12.0) carries them as `live`; else it is as the trip's own checks left it.
+  hono.get("/api/bookings", async (c) => {
     const rows = kit.db.select().from(bookings).all();
-    const all = (kit.db.select().from(stops).all() as StopRow[]).sort((a, b) => a.day.localeCompare(b.day) || byTime(a, b));
+    const live = await liveByStop(kit, push?.events);
+    const all = (kit.db.select().from(stops).all() as StopRow[]).sort((a, b) => a.day.localeCompare(b.day) || byTime(a, b))
+      .map((s) => (live.has(s.id) ? { ...s, live: live.get(s.id) } : s));
     const travellers = (t: string | null): string[] => { try { const v = JSON.parse(t ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
     const list = rows.map((b) => ({ ...b, travellers: travellers(b.travellers), stops: all.filter((s) => s.booking_id === b.id) }));
     const first = (b: (typeof list)[number]) => b.stops[0]?.day ?? "9999";

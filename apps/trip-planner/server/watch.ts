@@ -85,15 +85,23 @@ async function wake(ctx: Pick<RoutineContext, "wakeAgent">, api: string, due: Du
   if (!woken.ok) throw new Error(`could not wake the agent: ${(woken as { reason?: string }).reason ?? "unknown"}`);
 }
 
-/** The daily routine handler (trip-watch). */
-export const watchRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit)) =>
-  async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> =>
-    wake(ctx, api(), dueChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), now()));
+/** Whether Flock's core prep already watches this trip's bookings (events-put.ts prepInCore: false on any failure). Absent:
+ *  never, the trip watches them itself. */
+export type InCore = () => Promise<boolean>;
+const standsDown = async (inCore?: InCore) => { try { return !!inCore && (await inCore()) === true; } catch { return false; } };
+
+/** The daily routine handler (trip-watch). It stands down once Flock's core prep runs the live and seat checks (0.12.0). */
+export const watchRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit), inCore?: InCore) =>
+  async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> => {
+    if (await standsDown(inCore)) return;
+    await wake(ctx, api(), dueChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), now()));
+  };
 
 /** The hourly routine handler (trip-watch-soon). `clock` is real time (status_checks.checked_at is an ISO instant);
- *  `now` is the trip's local wall clock, like the stops' times. */
-export const soonRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit), clock: () => number = Date.now) =>
+ *  `now` is the trip's local wall clock, like the stops' times. It stands down once Flock's core prep runs (0.12.0). */
+export const soonRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit), clock: () => number = Date.now, inCore?: InCore) =>
   async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> => {
+    if (await standsDown(inCore)) return;
     const since = new Date(clock() - RECHECK_MS).toISOString();
     const recent = new Set(kit.db.select({ stop_id: status_checks.stop_id }).from(status_checks).where(gte(status_checks.checked_at, since)).all()
       .map((r) => r.stop_id).filter((id): id is string => !!id));
