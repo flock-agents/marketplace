@@ -122,3 +122,19 @@ export const calendar_pushes = sqliteTable("calendar_pushes", {
   last_error: text("last_error"),
   changed_at: text("changed_at").notNull(),
 });
+
+/** The event store outbox (events-put.ts, 0.12.0): one row per trip item written to Flock's central event store. key is the
+ *  item's own ref (as calendar_pushes.ref); item the JSON of what is to be said ({ op: put | cancel, ref, event });
+ *  sent_ref the ref the store knows it by (its PNR, else key: kept once sent); event_id the store's id for it; sent_hash
+ *  what was last said and taken (null: waiting); last_error why the last try did not land; stop_ids the timeline stops it
+ *  stands for (JSON), so the Bookings page finds their live status. */
+export const event_puts = sqliteTable("event_puts", {
+  ...kitColumns(),
+  key: text("key").notNull().unique(),
+  item: text("item").notNull(),
+  sent_ref: text("sent_ref"),
+  event_id: text("event_id"),
+  sent_hash: text("sent_hash"),
+  last_error: text("last_error"),
+  stop_ids: text("stop_ids"),
+});
