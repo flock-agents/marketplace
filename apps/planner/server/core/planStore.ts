@@ -26,6 +26,9 @@ export type PlanStore = {
   saveScores(meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[]): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
+  /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
+   *  family's own edits stay. Returns how many were removed. */
+  removeMeals(meals: readonly string[], from: string, by: string): number;
 };
 
 export function planStore(db: Db, emit: Emit): PlanStore {
@@ -94,6 +97,21 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         if (e.dishes) writeDishes(dayId, e.dishes, by);
         else if (e.skip) writeDishes(dayId, [], by);
       });
+    },
+    removeMeals(meals, from, by) {
+      const names = new Set(meals.map((m) => m.trim().toLowerCase()));
+      if (!names.size) return 0;
+      const rows = db.select().from(slot_days).where(gte(slot_days.date, from)).all()
+        .filter((r) => r.edited !== 1 && names.has(r.slot.trim().toLowerCase()));
+      if (!rows.length) return 0;
+      db.transaction(() => {
+        for (const r of rows) {
+          clear(r.id, by);
+          db.delete(slot_days).where(eq(slot_days.id, r.id)).run();
+          emit("slot_days", r.id, "delete", by);
+        }
+      });
+      return rows.length;
     },
   };
 }

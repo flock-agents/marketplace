@@ -74,7 +74,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    that brings only `said` quotes or `about` facts (not food) and leaves kind, name, parent, presence and needs as saved is
    stored but plans nothing (no verify, plan, score or reply); nor does a need sent back as it is saved.
    **Skips and whys**: a meal question they skip ("decide later", "leave breakfast") is never asked again and that meal is not
-   planned (`MEAL_QUESTIONS`, `rangeRun`) until the read lists it as answered (they ask for it). `plan_why` (they ask why
+   planned (`MEAL_QUESTIONS`, `rangeRun`) until the read lists it as answered (they ask for it); what an earlier plan holds
+   for it from today on is taken off the plan (`planStore.removeMeals`; past days and the family's own edits stay), so no
+   reply after the skip shows it. `plan_why` (they ask why
    something is in the plan) is answered from `sourcesText` (each rule with who said it) and the plan is not sent again.
    **Whose words** (`edits.ts attributeQuotes`, plumbing by text): a quote found in a line takes that line's speaker as `by`
    (null for "Family"); a quote found only in the assistant's lines is dropped, and so is a node's quote from a line of at

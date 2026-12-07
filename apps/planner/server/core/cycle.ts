@@ -226,7 +226,7 @@ export function cycle(d: CycleDeps) {
       return none;
     }
     const today = d.today();
-    const ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
+    let ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     trace.push("read");
     const read = await readStep(d.ask, { household: stored.household, today, lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
@@ -262,6 +262,10 @@ export function cycle(d: CycleDeps) {
       },
     };
     d.households.save(next, opts.by);
+    // A skipped meal is not planned until they ask for it: what an earlier plan (a quick one before the skip) holds for it
+    // from today on is taken off, so no reply or page shows it; past days stay as history.
+    const skippedMeals = Object.entries(MEAL_QUESTIONS).filter(([id]) => next.setup.skipped.includes(id)).map(([, meal]) => meal);
+    if (skippedMeals.length && d.plans.removeMeals(skippedMeals, today, "app")) ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     if (r.ratings.length) d.rateDishes(r.ratings, today, opts.by);
     if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
     d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
