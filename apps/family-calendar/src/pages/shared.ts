@@ -74,11 +74,21 @@ export function useExtras(key: string, ids: string[] = []) {
   return { extras, reload };
 }
 
-/** Where the family's events are: "store" (Flock's event store, Family Calendar 4.0), "tables" (an older Flock: the app's own
- *  table, as 3.6), or null while it is asked. */
+/** Where the family's events are: "store" (Flock's event store, Family Calendar 4.0), "tables" (an older Flock, or the first
+ *  start's move into the store not done yet: the app's own table, as 3.6), or null while it is asked. While the move runs
+ *  (`moving`), it is asked again every 15 seconds, so the page switches to the store once the move is done. */
 export function useMode(): "store" | "tables" | null {
   const [mode, setMode] = useState<"store" | "tables" | null>(null);
-  useEffect(() => { kitFetch<{ mode: "store" | "tables" }>("events/mode").then((r) => setMode(r.mode === "store" ? "store" : "tables"), () => setMode("tables")); }, []);
+  useEffect(() => {
+    let gone = false, t: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => kitFetch<{ mode: "store" | "tables"; moving?: boolean }>("events/mode").then((r) => {
+      if (gone) return;
+      setMode(r.mode === "store" ? "store" : "tables");
+      if (r.mode !== "store" && r.moving) t = setTimeout(ask, 15_000);
+    }, () => { if (!gone) setMode("tables"); });
+    void ask();
+    return () => { gone = true; clearTimeout(t); };
+  }, []);
   return mode;
 }
 /** A kit table read that finds nothing: what the pages ask the old table once the events are in the store. */

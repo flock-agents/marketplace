@@ -12,6 +12,7 @@ import { seed as sampleSeed } from "./db/seed";
 import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
+import { migrateToStore } from "./store-migrate";
 import type { AdoptStep, StoreEvent, StorePutItem } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
@@ -87,15 +88,17 @@ export function fakePlatform() {
  * an item is found by its own ref, else merged by a booking ref the owner holds (on the event or as another source's ref)
  * into the one non-repeating event on the same day that holds it;
  * only the fields an item gives change; left out, the reminder is 30 minutes for a timed one-off, monthly or yearly event; a
- * cancel marks the event cancelled and list leaves cancelled events out. Other sources (mail, a trip) write with `as`.
+ * cancel marks the event cancelled and list leaves cancelled events out, unless asked with `includeCancelled: true`. Other
+ * sources (mail, a trip) write with `as`.
  * `adoptSteps: false` / `prepInCore: false` give a Flock without contract E's calls; `core(true)` turns prep in core on.
+ * `includeCancelled: false` gives a Flock whose list never answers cancelled events, whatever it is asked.
  */
-export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean } = {}) {
+export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean } = {}) {
   const byId = new Map<string, StoreEvent>();
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
   const puts: { source: string; item: StorePutItem }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null }[] = [];
   const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
-  const lists: { from: string; to: string }[] = [];
+  const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
   let core = false, down = false, n = 0;
   const ok = <T,>(data: T) => ({ ok: true as const, data });
   const unavailable = () => ({ ok: false as const, code: "unavailable", message: "Flock is not reachable" });
@@ -147,10 +150,11 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean } =
       e.status = "cancelled"; e.statusAt = req.sourceAt ?? null; e.updatedAt = Date.now();
       return ok({ id: e.id, result: "cancelled" as const });
     },
-    list: async (r: { from: string; to: string }) => {
+    list: async (r: { from: string; to: string; includeCancelled?: boolean }) => {
       lists.push(r);
       if (down) return unavailable();
-      return ok([...byId.values()].filter((e) => e.status !== "cancelled" && e.date <= r.to && (e.repeat !== "none" || (e.endDate ?? e.date) >= r.from))
+      const withCancelled = r.includeCancelled === true && opts.includeCancelled !== false;
+      return ok([...byId.values()].filter((e) => (withCancelled || e.status !== "cancelled") && e.date <= r.to && (e.repeat !== "none" || (e.endDate ?? e.date) >= r.from))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? "").localeCompare(b.startTime ?? "")).map(view));
     },
     get: async (id: string) => {
@@ -187,8 +191,8 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean } =
 }
 
 /** `seed`: start with the sample family, as a new install does. `now`: the app's clock. `store`: Flock gives the app its event
- *  store (Family Calendar 4.0); without it the app runs as 3.6 did. */
-export async function boot(opts: { seed?: boolean; now?: () => Date; store?: ReturnType<typeof fakeStore> } = {}) {
+ *  store (Family Calendar 4.0); without it the app runs as 3.6 did. `migrated: false`: the first start's move has not run. */
+export async function boot(opts: { seed?: boolean; now?: () => Date; store?: ReturnType<typeof fakeStore>; migrated?: boolean } = {}) {
   const hono = new Hono();
   // Removed when the test file is done: nothing piles up in the system's temp folder.
   const dataDir = mkdtempSync(join(tmpdir(), "family-calendar-test-"));
@@ -203,6 +207,8 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
   const now = () => clock();
   const cal = { kit, now, platform: () => tasks.platform, appId: "t" };
   mountEventRoutes(hono, kit, { now, near: closest, platform: () => tasks.platform });
+  // With the store, the first start's move runs as index.ts runs it (nothing to move on a new install), unless `migrated: false`.
+  if (opts.store && opts.migrated !== false) await migrateToStore(cal);
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });

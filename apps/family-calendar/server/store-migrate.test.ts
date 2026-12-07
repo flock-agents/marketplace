@@ -97,4 +97,21 @@ describe("the move into the store", () => {
     const k = await threeSix();
     expect(await migrateToStore(k.cal)).toMatchObject({ done: false, ran: false });
   });
+
+  it("the pages read the old tables until the move is done, then the store", async () => {
+    const k = await threeSix();
+    const store = fakeStore();
+    k.tasks.useStore(store.events);
+    // Not moved yet: the pages keep the 3.6 tables, and ask again until the move is done.
+    expect((await k.owner("GET", "/api/events/mode")).body).toEqual({ mode: "tables", moving: true });
+    const old = (await k.owner("GET", "/api/events/extras")).body.events[k.train.id];
+    expect(old.sources).toEqual(["Shiva's email"]);
+    expect(old.todos.map((t: any) => t.key).sort()).toEqual(["pack", "print-tickets"]);
+    expect((await k.owner("POST", "/api/todos/done", { event_id: k.train.id, key: "pack", done: true })).body).toMatchObject({ ok: true, todo: { key: "pack", done: true } });
+    expect(await migrateToStore(k.cal)).toMatchObject({ done: true });
+    expect((await k.owner("GET", "/api/events/mode")).body).toEqual({ mode: "store" });
+    // The tick before the move came across: the step is done on the store event.
+    const train = store.live().find((e) => e.date === "2026-12-25")!;
+    expect(train.steps!.find((x) => x.key === "pack")!.status).toBe("done");
+  });
 });

@@ -75,6 +75,9 @@ export async function migrateToStore(cal: Cal): Promise<MigrateResult> {
   return { done: true, ran: true, events: moved.size, steps };
 }
 
+/** True once the move is done: until then the pages read the old tables (the store holds only part of the group's events). */
+export const moveDone = (sqlite: Parameters<typeof getMeta>[0]): boolean => !!getMeta(sqlite, MIGRATED_KEY);
+
 /** Moves the app into the store when it has not yet: at start, and before each routine run until it is done. */
 export async function ensureMigrated(cal: Cal): Promise<void> {
   try { await migrateToStore(cal); } catch (err) { console.warn(`[family-calendar] moving into Flock's event store: ${(err as Error).message}`); }
