@@ -158,3 +158,42 @@ describe("a setup question closes only when it was asked", () => {
     expect(setup(k).handedAsk).toEqual({});
   });
 });
+
+describe("a skipped meal (owner, 7 Dec, Richa)", () => {
+  const BLD = { meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }], where: [], cooks: [], words: [] };
+  async function richa(model: ReturnType<typeof fakeModel>, answered = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]) {
+    const k = await boot({ model, now: NOW });
+    const s = k.planner.week.households.load();
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine: BLD }, setup: { ...s.setup, answered } }, "test");
+    return k;
+  }
+
+  it("\"breakfast we can decide later\" is skipped: never asked again, not even in part", async () => {
+    const model = fakeModel({ read: [read({ skipped: ["familyBreakfast"], answered: ["familyLunch", "familyDinner"], partly: [{ id: "familyBreakfast", ask: "You mentioned sandwich for breakfast. Anything to add?" }] })] });
+    const k = await richa(model);
+    const r = await k.op("tell", { lines: [{ text: "Breakfast we can decide later. First help with lunch and dinner", who: "Richa" }] });
+    expect(setup(k).skipped).toContain("familyBreakfast");
+    expect(setup(k).recall?.familyBreakfast).toBeUndefined();
+    expect(r.focus).not.toContain("breakfast");
+  });
+
+  it("a skipped meal is not planned; the read sees it as skipped, and asking for it brings it back", async () => {
+    const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }], read: [read({ answered: ["familyBreakfast"] })] });
+    const k = await richa(model, [...ALL.filter((id) => id !== "familyBreakfast")]);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, skipped: ["familyBreakfast"] } }, "test");
+    await k.op("plan", {});
+    const planned = model.calls.find((c) => c.purpose === "plan")!.user;
+    expect(planned).not.toMatch(/\|Breakfast/);
+    expect(planned).toContain("2026-12-08|Lunch");
+    await k.op("tell", { lines: [{ text: "ok plan breakfast too now", who: "Richa" }] });
+    expect(model.calls.find((c) => c.purpose === "read")!.user).toContain("familyBreakfast: (skipped");
+    expect(setup(k).skipped).not.toContain("familyBreakfast");
+  });
+
+  it("the read prompt: a loose answer naming dishes answers; \"leave X\" skips, never partly", async () => {
+    const { READ_SYSTEM } = await import("./read");
+    expect(READ_SYSTEM).toContain("never in \"partly\"");
+    expect(READ_SYSTEM).toContain("\"leave breakfast\"");
+  });
+});

@@ -4,7 +4,7 @@
 // out. No model call; nothing here reads meaning.
 import { addDays, todayStr } from "../dates";
 import { andList } from "../messages";
-import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
+import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
 
@@ -156,7 +156,9 @@ const childNameOpen = (s: Stored, closed: (id: string) => boolean) => (closed(CH
 export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   const closed = new Set([...s.setup.answered, ...s.setup.skipped]);
   const child = childNameOpen(s, (id) => closed.has(id));
-  return [...QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask })),
+  const skippedMeals = QUESTIONS.filter((q) => q.id in MEAL_QUESTIONS && s.setup.skipped.includes(q.id) && !s.setup.answered.includes(q.id))
+    .map((q) => ({ id: q.id, ask: `(skipped: ${MEAL_QUESTIONS[q.id]} is not planned; list this id in answered only when they ask for ${MEAL_QUESTIONS[q.id]} to be planned)` }));
+  return [...QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask })), ...skippedMeals,
     ...(child ? [{ id: CHILD_NAME_ID, ask: `${childNameAsk(child.desc)} (the child's node, id ${child.id}: on the answer its name becomes it, its id stays)` }] : [])];
 }
 

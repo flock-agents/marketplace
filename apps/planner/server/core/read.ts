@@ -189,8 +189,13 @@ Setup: "answered" lists the ids of the open setup questions whose facts are now 
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
 recalling what they said ("You said the cook comes at 6 and around 5: which meals does she make at each visit?"). Never ask again
-what is saved, and never put a setup question's missing piece in "question". "skipped" the ones they want to leave for now ("skip
-that", "later").
+what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
+eat answers its question, however loosely ("my husband has sandwich, upma or dosa"): list it in "answered", never in "partly"
+with an "anything to add?". "skipped" the ones they want to leave for now ("skip that", "later"): "breakfast we can decide
+later", "leave breakfast", "first help with lunch and dinner" skip every open question about that meal (familyBreakfast), never
+a partly. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
+at that meal ("I just have dry fruits before my workout") is their own fact, never an answer that brings the meal back. A
+skipped question listed below goes in "answered" only when they ask for that meal to be planned.
 "setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
 with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
 now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null. Their
