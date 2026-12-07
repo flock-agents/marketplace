@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.5
+
+- **The same booking from the trip and from mail is one event, whichever comes first.** 3.6.4 joined them only when the mail came first. With the trip first, the mail's train (its PNR as its ref, no match list) became a second event: on 8 Dec the 25 Dec train (PNR 4560634299) and the 29 Dec train (PNR 4702259554) each showed twice. An incoming item's own ref now counts as an identifier too, the same as one already on the calendar. Two different booking numbers on the same day still stay two events.
+
 ## 3.6.4
 
 - **A trip offer names the trip's town, not a station.** It said "Your train to Varkalasivagiri on 25 Dec"; it now says "Your train to Varkala": a stay's address first, else where its journeys go, never home ("SMVT Bengaluru (SMVB)" is Bengaluru). With no town known, it reads as before.

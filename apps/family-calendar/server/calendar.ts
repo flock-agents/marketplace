@@ -319,13 +319,14 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
   if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
   // A source's own ref counts as an identifier too: Flock's mail delivery sends the booking number (a PNR) as its ref with
-  // no match list (live 7 Dec: the trip's onward train, PNR in its match, stayed a second event beside the mail's).
-  if (it.match.length) {
-    const want = new Set(it.match.map(norm));
-    const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
-    if (hits.length === 1) return { hit: hits[0], by: "id" };
-    if (hits.length > 1) return null;
-  }
+  // no match list (live 7 Dec: the trip's onward train, PNR in its match, stayed a second event beside the mail's). The incoming
+  // item's own ref counts the same way, so the order does not matter (live 8 Dec: the trip first, then the mail, made two rows).
+  // Its own source row is never counted: rule 1 above already took an item its source has sent before.
+  const want = new Set(it.match.concat(it.ref).map(norm));
+  const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all()
+    .some((s) => !(s.source === source && s.ref === it.ref) && idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
+  if (hits.length === 1) return { hit: hits[0], by: "id" };
+  if (hits.length > 1) return null;
   // Found by its title alone, a booking never joins a cancelled event: a new booking after a cancellation is a new event (a
   // cancellation of it still finds it, by title, to say nothing changed).
   const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time) && (it.cancelled || e.status !== "cancelled"));
@@ -339,7 +340,7 @@ function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "
   if (by !== "ref") return false;
   const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
   const mine = rows.find((r) => r.source === source && r.ref === it.ref);
-  const want = new Set([...it.match, ...idsOf(mine?.match ?? null)].map(norm));
+  const want = new Set([...it.match, it.ref, ...idsOf(mine?.match ?? null)].map(norm));
   return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).concat(r.ref).some((m) => want.has(norm(m))));
 }
 
