@@ -6,9 +6,10 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { boot } from "./testkit";
 import { fillEventPhotos, setPhotoJob, kickPhotos } from "./event-photos";
-import { photoPlan, destinationOf, cityOf, townOfStop, sameTown, type SubjectEvent } from "./photo-subject";
+import { photoPlan, tripDestination, destinationOf, cityOf, townOfStop, sameTown, type SubjectEvent } from "./photo-subject";
 import { findPhoto, isPlacePhoto } from "./photo-find";
 import { photoRoutes, photoStore } from "./photos";
+import { tripOfferLine } from "./calendar";
 
 const NOW = () => new Date(2026, 11, 1, 10, 0);
 const EMAIL = { source: "email:shiva", label: "Shiva's email" };
@@ -198,6 +199,15 @@ describe("a trip is photographed at its destination, from its live shapes", () =
     expect(photoPlan(stay, all, types)!.asks.at(-1)).toEqual({ query: "Varkala", subject: { name: "Varkala", kind: "city" } });
     // Home from the household wins over the first journey's origin; a trip with only codes and stations still never shows home.
     expect(photoPlan(back, [onward, back], types, "Bengaluru")!.asks).toEqual([{ query: "Varkalasivagiri", subject: { name: "Varkalasivagiri", kind: "city" } }]);
+  });
+
+  // Live 2026-12-07: the offer said "Your train to Varkalasivagiri on 25 Dec"; it names the trip's town, as the photo does.
+  it("the trip offer names the trip's town, not the station", () => {
+    expect(tripDestination(all, types)).toBe("Varkala");
+    const group = all.map((e) => ({ e: e as any, type: (types as Record<string, string>)[e.id] }));
+    expect(tripOfferLine(group)).toBe("Your train to Varkala on 25 Dec is on the calendar. Want a trip dashboard for it?");
+    // No town known: today's wording, the words after "to".
+    expect(tripOfferLine([{ e: { ...onward, title: "Train to KCG", location: null } as any, type: "journey" }])).toBe("Your train to KCG on 25 Dec is on the calendar. Want a trip dashboard for it?");
   });
 
   it("reads towns from stations and addresses", () => {
