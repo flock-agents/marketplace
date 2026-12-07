@@ -1,7 +1,6 @@
 // The trip's booked legs, stays and tickets go to the family's calendar, through Flock's gate (platform.family.importEvents):
 // the app never calls Family Calendar itself. Since 0.11.0 so do the places and things to do the family approved on a day,
-// booked or not (a suggestion stays in the planner), and every item carries its travellers and a photo (the stay's chosen
-// option's, the place's, a journey's destination's). Each booked route row and each approved activity is one item, kept in the
+// booked or not (a suggestion stays in the planner), and every item carries its travellers. Each booked route row and each approved activity is one item, kept in the
 // private outbox `calendar_pushes` by its ref. An item is sent when what it says differs from what was last sent, so a
 // failed push (no family yet, an older Flock, a refusal) waits there and goes with the next change. Nothing here throws,
 // and a push never stops a booking being recorded.
@@ -9,18 +8,16 @@ import { createHash } from "crypto";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { bookings, calendar_pushes, route_rows, stops as timeline } from "./db/schema";
-import { activities, candidates } from "./search/schema";
+import { activities } from "./search/schema";
 import { bookingJourneys } from "./route/link";
 import { tripTitleOf } from "./trip-name";
 
 /** One Family Calendar import_events item, as the trip app sends it (kind is always "event": plan-prep types it). */
 export type ImportItem = {
   ref: string; match: string[]; kind: "event"; title: string; date: string;
-  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; /** true: taken off; false: back after this app took it off (Family Calendar 3.7.0 reopens it) */ cancelled?: boolean; changed_at?: string;
+  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; /** true: taken off; false: back after this app took it off (Family Calendar 3.6.4 reopens it) */ cancelled?: boolean; changed_at?: string;
   /** Who is going: the booking's passengers, or for a thing not booked the trip's (its tickets' names). Family Calendar 3.5+. */
   travellers?: string[];
-  /** An https link to a picture of its place; Family Calendar keeps its own copy (3.7.0). Declared here, not taken from the SDK. */
-  photo?: string;
 };
 export type ImportPayload = { source: string; label: string; items: ImportItem[] };
 type Answer = { ok: true; data: { answer: unknown; marked?: number } } | { ok: false; reason?: string; status?: number; skipped?: boolean };
@@ -70,15 +67,6 @@ function namesOf(json: string | null | undefined): string[] {
   }
   return out.slice(0, 20);
 }
-const httpsLink = (u: unknown): string | undefined => {
-  if (typeof u !== "string" || !u.trim()) return undefined;
-  try { return new URL(u.trim()).protocol === "https:" ? u.trim() : undefined; } catch { return undefined; }
-};
-/** A candidate's first photo link (a string, or the older { url } object). */
-const firstPhoto = (json: string | null | undefined): string | undefined => {
-  try { const v = JSON.parse(json ?? "[]"); for (const p of Array.isArray(v) ? v : []) { const u = httpsLink(typeof p === "string" ? p : p?.url); if (u) return u; } } catch { /* none */ }
-  return undefined;
-};
 /** An activity the family approved (its must-do, or an idea kept on its day). */
 const APPROVED = new Set(["approved", "kept"]);
 
@@ -119,12 +107,6 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
   // The trip's travellers, for what no ticket names: every live booking's passengers, each once.
   const tripNames = namesOf(JSON.stringify((kit.db.select().from(bookings).all() as Booking[]).filter((b) => b.status !== "cancelled").flatMap((b) => namesOf(b.travellers))));
   const whoOf = (b?: Booking) => { const n = b ? namesOf(b.travellers) : []; return n.length ? n : tripNames; };
-  const stopPhoto = (r: any) => httpsLink(r?.photo);
-  const chosenPhoto = (r: any) => {
-    if (!r?.chosen_id) return undefined;
-    const c = kit.db.select().from(candidates).where(eq(candidates.id, r.chosen_id)).get() as { photos: string | null } | undefined;
-    return firstPhoto(c?.photos);
-  };
   const entriesOf = (b: Booking): Entry[] => {
     const all = kit.db.select().from(timeline).where(eq(timeline.booking_id, b.id)).all() as Entry[];
     // A cancelled booking's entries are all cancelled: the item still says what it was.
@@ -141,7 +123,7 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
       const e = entries.find((x) => x.kind === "stay");
       if (!e) continue;
       out.push(compact({ ref: bookingRef(appId, b.id, "stay"), match: uniq([bare(b.ref)]), ...head(b), title: `Stay at ${e.title}`, date: e.day, end_date: e.end_day,
-        start_time: e.time, location: e.place, travellers: whoOf(b), photo: chosenPhoto(r) ?? stopPhoto(r) }));
+        start_time: e.time, location: e.place, travellers: whoOf(b) }));
       continue;
     }
     const all = bookingJourneys(entries.map((e) => ({ ...e, status: "planned" })));
@@ -156,7 +138,7 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     const other = endDay !== first.day;
     out.push(compact({ ref: bookingRef(appId, b.id, all.indexOf(j)), match: uniq([bare(b.ref), ...numbers.map(bare).filter(matchable(b.kind))]), ...head(b), title: legTitle(b, city, numbers), date: first.day,
       start_time: first.time, ...(other && { end_date: endDay }), ...(last.end_time && (other || last.end_time !== first.time) && { end_time: last.end_time }),
-      location: first.place, travellers: whoOf(b), photo: stopPhoto(rows[i + 1]) }));
+      location: first.place, travellers: whoOf(b) }));
   }
   for (const a of acts) {
     const b = byId.get(a.booking_id);
@@ -164,11 +146,11 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     // Its time changes with the activity too: the later of the booking's and the activity's own update.
     const changed = [bookingTime(b), zoned(a.updated_at)].filter((x): x is string => !!x).sort().pop();
     out.push(compact({ ref: activityRef(appId, a.id), match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
-      start_time: a.start, end_time: a.end, location: a.place, changed_at: changed, travellers: whoOf(b), photo: httpsLink(a.photo) }));
+      start_time: a.start, end_time: a.end, location: a.place, changed_at: changed, travellers: whoOf(b) }));
   }
   for (const a of planned) {
     out.push(compact({ ref: activityRef(appId, a.id), match: [], kind: "event", notes, title: a.name.trim(), date: a.day, start_time: a.start, end_time: a.start ? a.end : undefined,
-      location: a.place, changed_at: zoned(a.updated_at), travellers: tripNames, photo: httpsLink(a.photo) }));
+      location: a.place, changed_at: zoned(a.updated_at), travellers: tripNames }));
   }
   return out;
 }

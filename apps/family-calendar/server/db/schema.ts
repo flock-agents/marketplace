@@ -35,7 +35,6 @@ export const events = sqliteTable("events", {
   end_date: text("end_date"),                                 // ISO date: the last day of an event over several days (a trip); empty for one day
   changed_at: integer("changed_at"),                          // ms: when the latest change it took happened (an import's changed_at); empty when none said
   travellers: text("travellers"),                             // JSON string[]: a booking's passengers as its ticket names them (an import's travellers); empty when none said
-  photo: text("photo"),                                       // a photo of its place as a source sent it (an https link, 3.7.0); stored, never shown or fetched
 });
 
 /** Where an imported event was seen: one row per source and item. Two people's copies of one mail are one event, two rows. */

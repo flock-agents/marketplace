@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.7.0-beta.4",
+  "version": "3.7.0-beta.5",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -152,7 +152,7 @@
       },
       {
         "name": "import_events",
-        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group), and so do the family's reading routines on you: a school app's, which the Flock Assistant built (source \"school-app:<app>\", as its setup brief named it), and the WhatsApp groups' (source \"whatsapp:<chat>\"). Each item's ref is its own (its id on the site, or a message's time and sender), and a correction keeps the earlier item's ref, so a re-read or a correction updates the event instead of adding a second; never for what the family tells you (that is add_events). { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins), travellers?: [a booking's passengers as its ticket names them], photo?: an https link to a picture of its place (a hotel, a destination, a sight); stored as given, not shown }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
+        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group), and so do the family's reading routines on you: a school app's, which the Flock Assistant built (source \"school-app:<app>\", as its setup brief named it), and the WhatsApp groups' (source \"whatsapp:<chat>\"). Each item's ref is its own (its id on the site, or a message's time and sender), and a correction keeps the earlier item's ref, so a re-read or a correction updates the event instead of adding a second; never for what the family tells you (that is add_events). { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins), travellers?: [a booking's passengers as its ticket names them] }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
       },
       {
         "name": "plan_done",

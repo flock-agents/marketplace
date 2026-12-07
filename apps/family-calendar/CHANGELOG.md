@@ -1,8 +1,7 @@
 # Changelog
 
-## 3.7.0
+## 3.6.4
 
-- **`import_events` takes an optional `photo` on an item**: an https link to a picture of its place (the trip app sends one for its stays, sights and destinations). It is checked and stored as given, and a later one replaces it. The calendar shows no photos and fetches nothing for them.
 - **A trip offer names the trip's town, not a station.** It said "Your train to Varkalasivagiri on 25 Dec"; it now says "Your train to Varkala": a stay's address first, else where its journeys go, never home ("SMVT Bengaluru (SMVB)" is Bengaluru). With no town known, it reads as before.
 - **A place the trip dropped and brought back is back on the calendar.** A cancelled event is reopened when the source that cancelled it sends the same ref again with `cancelled: false`. A cancellation by another source (the mail that cancelled the booking) still wins, and a plain re-send never undoes a cancellation.
 - **The brief's "new" leaves out an event already over.** The 9 pm brief on 6 Dec named a train added for 5 Dec that had arrived at 09:35 that morning. An event whose end (its last day at its end time, the end of that day when it has none, the next morning for an overnight one-date event) is before now is no longer listed as new.

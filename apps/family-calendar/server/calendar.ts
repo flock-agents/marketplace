@@ -219,7 +219,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers", "photo"];
+export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -242,8 +242,7 @@ const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null;
-  /** A photo of the event's place, as the source sent it (an https link), or null. */ photo: string | null };
+  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
 function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -282,13 +281,6 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
     if (!names || names.length > 20 || names.some((x) => x.length > 80)) errors.push("travellers must be a list of names (at most 20)");
     else if (names.length) travellers = JSON.stringify([...new Set(names)]);
   }
-  // A photo of the event's place (3.7.0): an https link, stored as given; the calendar shows none and fetches nothing.
-  let photo: string | null = null;
-  if (v.photo != null) {
-    const ok = typeof v.photo === "string" && v.photo.trim().length <= 2000 && (() => { try { return new URL((v.photo as string).trim()).protocol === "https:"; } catch { return false; } })();
-    if (!ok) errors.push("photo must be an https link to a picture");
-    else photo = (v.photo as string).trim();
-  }
   // When the change itself happened (a mail's own sent time, the trip app's own update time), not when it was read.
   const changed_at = v.changed_at == null ? null : changedAt(v.changed_at);
   if (v.changed_at != null && changed_at == null) errors.push(`changed_at must be a date and time like "2026-11-20T09:30:00+05:30" (${JSON.stringify(v.changed_at)} is not)`);
@@ -308,7 +300,7 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
     who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
-    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers, photo } };
+    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers } };
 }
 
 /** An ISO date and time as ms, or null when it is not one. */
@@ -393,7 +385,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
 
   if (!hit) {
     const row = db.insert(events).values({ title: it.title, date: it.date, end_date: it.end_date, repeat: "none", start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes,
-      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, photo: it.photo, updated_by: by }).returning().get();
+      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, updated_by: by }).returning().get();
     db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     for (const t of it.todos) { const due = t.due ?? row.date; putTodo(db, row.id, { key: t.key, title: t.title, due, show_from: t.show_from ?? defaultShowFrom(due, today) }, by); }
     logChange(sqlite, row.id, nowMs, "added");
@@ -448,8 +440,6 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
     if (replaces || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
   if (tripOverEmail && it.notes && hit.notes && !hit.notes.includes(it.notes)) set.notes = `${hit.notes} ${it.notes}`;
-  // A source's photo is stored as given (3.7.0): a later one from any source replaces it; nothing shows or fetches it.
-  if (it.photo && it.photo !== hit.photo) set.photo = it.photo;
   // A cancelled event comes back only when the source that cancelled it sends the same ref again with cancelled: false (a
   // trip's place approved again); a cancellation by another source (the mail that cancelled the booking) still wins.
   const was = hit.status === "cancelled" ? getMeta<{ source: string; ref: string }>(sqlite, `cancelled_by:${hit.id}`) : null;

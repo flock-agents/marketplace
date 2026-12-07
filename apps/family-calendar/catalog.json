@@ -1,6 +1,6 @@
 {
   "name": "family-calendar",
-  "version": "3.7.0-beta.4",
+  "version": "3.7.0-beta.5",
   "description": "Family events, schedules, and reminders at a glance",
   "objects": [
     "calendar"
@@ -140,12 +140,6 @@
           "required": false,
           "nullable": true,
           "note": "ISO date: the last day of an event over several days (a trip); empty for one day"
-        },
-        "photo": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "a photo of the event's place as an import sent it (an https link); stored only, never shown or fetched"
         }
       }
     }
