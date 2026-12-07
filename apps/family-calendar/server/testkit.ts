@@ -13,7 +13,7 @@ import { agentOps, closest } from "./agentOps";
 import { guardEventTable, mountEventRoutes } from "./events";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
 import { migrateToStore } from "./store-migrate";
-import type { AdoptStep, StoreEvent, StorePutItem } from "./store";
+import type { AdoptStep, StoreEvent, StorePutItem, StorePutOptions } from "./store";
 
 export type TaskRow = { sourceRef: string; status: "open" | "done" | "dismissed"; withdrawn?: true; title: string; due: number | null; dueTimed: boolean; showFrom: number | null; updatedAt: number };
 
@@ -93,10 +93,11 @@ export function fakePlatform() {
  * `adoptSteps: false` / `prepInCore: false` give a Flock without contract E's calls; `core(true)` turns prep in core on.
  * `includeCancelled: false` gives a Flock whose list never answers cancelled events, whatever it is asked.
  */
-export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean } = {}) {
+export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean; /** false: an older Flock that refuses put's options as unknown fields */ putOptions?: boolean;
+  /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[] } = {}) {
   const byId = new Map<string, StoreEvent>();
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
-  const puts: { source: string; item: StorePutItem }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null }[] = [];
+  const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null }[] = [];
   const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
   const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
   let core = false, down = false, n = 0;
@@ -105,13 +106,16 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
   const reminderDefault = (it: StorePutItem) => (it.startTime && (!it.repeat || it.repeat === "none" || it.repeat === "monthly" || it.repeat === "yearly") ? 30 : null);
   const FIELDS: [keyof StorePutItem, keyof StoreEvent][] = [["kind", "kind"], ["title", "title"], ["date", "date"], ["endDate", "endDate"], ["startTime", "startTime"], ["endTime", "endTime"],
     ["repeat", "repeat"], ["monthlyBy", "monthlyBy"], ["location", "location"], ["people", "people"], ["notes", "notes"], ["reminderMinutes", "reminderMinutes"]];
-  function put(source: string, it: StorePutItem) {
-    puts.push({ source, item: structuredClone(it) });
+  function put(source: string, it: StorePutItem, o?: StorePutOptions) {
+    puts.push({ source, item: structuredClone(it), ...(o ? { opts: structuredClone(o) } : {}) });
     if (down) return unavailable();
+    const named = Object.keys(o ?? {}).filter((k) => (o as any)[k] !== undefined);
+    if (named.length && opts.putOptions === false) return { ok: false as const, code: "bad_request", message: `Unknown field${named.length > 1 ? "s" : ""}: ${named.join(", ")}` };
+    if (o?.byPerson !== undefined && !(opts.people ?? []).includes(o.byPerson)) return { ok: false as const, code: "by_person_not_allowed", message: "Only the Group Calendar's form writes a person's change, and only for a person of its group" };
     if (!it.ref || !it.title || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) return { ok: false as const, code: "bad_request", message: "ref, title and date are required" };
     const now = Date.now();
     const mine = sources.find((s) => s.source === source && s.sourceRef === it.ref);
-    let e = mine ? byId.get(mine.eventId) : undefined, merged = false;
+    let e = mine ? byId.get(mine.eventId) : o?.eventId ? byId.get(o.eventId) : undefined, merged = false;
     const refs = it.refs ?? [];
     if (!e && refs.length) {
       // Only into one non-repeating event on the same day, and only when exactly one matches.
@@ -138,7 +142,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
   }
   const view = (e: StoreEvent): StoreEvent => structuredClone(e);
   const events = {
-    put: async (it: StorePutItem) => put("typed:t", it),
+    put: async (it: StorePutItem, o?: StorePutOptions) => put("typed:t", it, o),
     cancel: async (req: { ref: string; people?: string[]; sourceAt?: string | null }) => {
       cancels.push(structuredClone(req));
       if (down) return unavailable();

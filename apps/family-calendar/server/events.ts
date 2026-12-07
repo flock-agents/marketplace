@@ -10,7 +10,7 @@ import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDa
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
 import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
-import { itemOf, keepRef, listRows, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
+import { itemOf, keepRef, listRows, personIdOf, putAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
 import { moveDone } from "./store-migrate";
 
 type Db = BunSQLiteDatabase<any>;
@@ -371,6 +371,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
   };
   const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
+  /** Who is saving, as Flock knows them (a person typed this, so their change wins over another source's): none for the owner. */
+  const byPerson = (c: Context): string | undefined => personIdOf(c.req.header("x-flock-user")) ?? undefined;
 
   hono.post("/api/events/form", async (c) => {
     const s = store();
@@ -378,7 +380,7 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     const r = normaliseEvent(await body(c));
     if (!r.ok) return c.json({ ok: false, reason: "Some fields need a fix", errors: r.errors }, 400);
     const ref = `form:${crypto.randomUUID()}`;
-    const put = await s.put(itemOf(ref, r.row));
+    const put = await putAsPerson(s, itemOf(ref, r.row), { byPerson: byPerson(c) });
     if (!put.ok) return failed(c, put.message);
     keepRef(sqlite, ref, put.data.id, "form");
     return c.json({ ok: true, id: put.data.id });
@@ -389,9 +391,10 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if (!s) return notHere(c);
     const r = normaliseEvent(await body(c));
     if (!r.ok) return c.json({ ok: false, reason: "Some fields need a fix", errors: r.errors }, 400);
-    const o = await own(c, s, c.req.param("id"));
+    const id = c.req.param("id");
+    const o = await own(c, s, id);
     if ("res" in o) return o.res;
-    const put = await s.put(itemOf(o.ref, r.row));
+    const put = await putAsPerson(s, itemOf(o.ref, r.row), { byPerson: byPerson(c), eventId: id });
     if (!put.ok) return failed(c, put.message);
     return c.json({ ok: true, id: put.data.id });
   });

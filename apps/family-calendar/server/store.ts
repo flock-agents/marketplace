@@ -33,6 +33,8 @@ export interface StorePutItem {
   repeat?: string; monthlyBy?: "date" | "weekday" | "last_weekday" | null; location?: string | null; people?: string[]; details?: Record<string, unknown>;
   refs?: string[]; notes?: string | null; status?: "planned" | "booked" | "moved" | "cancelled"; reminderMinutes?: number | null; sourceAt?: string | null; label?: string | null;
 }
+/** A put's options (SDK 0.12.0): the person whose change it is, and the store event it changes. Only the form sends them. */
+export interface StorePutOptions { byPerson?: string; eventId?: string }
 export interface StorePutResult { id: string; created: boolean; merged: boolean; stale?: true; heldElsewhere?: string[] }
 export type StoreCancelResult = { id: string; result: "cancelled" | "partial" | "unchanged" } | { id: null; result: "not_found" };
 /** adoptSteps' step (contract E). */
@@ -40,7 +42,8 @@ export interface AdoptStep { key: string; kind: string; title: string; due_date?
 
 /** platform.events as this app uses it. adoptSteps and prepInCore come with prep in core (contract E): feature-detected. */
 export interface StoreApi {
-  put(item: StorePutItem): Promise<StoreResult<StorePutResult>>;
+  /** `opts` (SDK 0.12.0): an older SDK ignores them, an older Flock refuses them (putAsPerson sends again without). */
+  put(item: StorePutItem, opts?: StorePutOptions): Promise<StoreResult<StorePutResult>>;
   cancel(req: { ref: string; people?: string[]; sourceAt?: string | null }): Promise<StoreResult<StoreCancelResult>>;
   /** `includeCancelled` (a later SDK; an older one leaves cancelled events out whatever it is asked). */
   list(range: { from: string; to: string; includeCancelled?: boolean }): Promise<StoreResult<StoreEvent[]>>;
@@ -54,6 +57,30 @@ export function storeOf(platform: unknown): StoreApi | null {
   const ev = (platform as { events?: Partial<StoreApi> } | null | undefined)?.events;
   return ev && typeof ev.put === "function" && typeof ev.cancel === "function" && typeof ev.list === "function" && typeof ev.get === "function" ? (ev as StoreApi) : null;
 }
+
+/**
+ * The form's put: a person typed this change. `byPerson` (their person id) tells the store their value wins over another
+ * source's for the fields they changed; `eventId` makes an edit land on the event the page showed. Only the form sends these:
+ * mail, trips and the agent's writes are not a person typing. An older Flock that knows no options (it refuses them as
+ * unknown fields) gets the plain put, as before; a person Flock does not place in the app's group gets the change kept as the
+ * app's own, so the save never fails for want of a person.
+ */
+export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: StorePutOptions): Promise<StoreResult<StorePutResult>> {
+  const o: StorePutOptions = { ...(opts.byPerson ? { byPerson: opts.byPerson } : {}), ...(opts.eventId ? { eventId: opts.eventId } : {}) };
+  if (!o.byPerson && !o.eventId) return store.put(item);
+  const r = await store.put(item, o);
+  if (r.ok) return r;
+  if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson|eventId/.test(r.message)) return store.put(item);
+  if (r.code === "by_person_not_allowed" && o.byPerson) return o.eventId ? store.put(item, { eventId: o.eventId }) : store.put(item);
+  return r;
+}
+
+/** The person id of whoever is saving, from the proxy's X-Flock-User: "user:<id>" for anyone but the owner. The owner comes
+ *  by their username, which is not their person id: null, and the put says no person. */
+export const personIdOf = (user: string | null | undefined): string | null => {
+  const m = /^user:(.+)$/.exec((user ?? "").trim());
+  return m && m[1].trim() ? m[1].trim() : null;
+};
 
 /** True once Flock runs prep for this app's owner (contract E). A Flock without the call, or a call that fails: false, so
  *  the app's own prep routines keep running. */

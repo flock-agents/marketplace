@@ -39,6 +39,62 @@ describe("the forms write through the store", () => {
     expect(store.byId.get(id)!.status).toBe("active");
   });
 
+  it("the form's add says who typed it (byPerson), and its edit says who and which event (byPerson + eventId)", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const add = await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11", start_time: "16:30" });
+    expect(add.status).toBe(200);
+    const id = add.body.id as string;
+    expect(store.puts[0].opts).toEqual({ byPerson: "u-meera" });
+    const edit = await k.viewer("user:u-meera", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-12", start_time: "17:00" });
+    expect(edit.status).toBe(200);
+    expect(store.puts[1].opts).toEqual({ byPerson: "u-meera", eventId: id });
+    expect(store.byId.get(id)).toMatchObject({ date: "2026-12-12", startTime: "17:00" });
+  });
+
+  it("an edit by the owner (no person id from the proxy) still names the event, and says no person", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
+    expect(store.puts[0].opts).toBeUndefined();
+    expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(200);
+    expect(store.puts[1].opts).toEqual({ eventId: id });
+  });
+
+  it("an older Flock that knows no put options still takes the form's add and edit", async () => {
+    const store = fakeStore({ putOptions: false, people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const add = await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+    expect(add.status).toBe(200);
+    const id = add.body.id as string;
+    const edit = await k.viewer("user:u-meera", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-14" });
+    expect(edit.status).toBe(200);
+    expect(store.byId.get(id)!.date).toBe("2026-12-14");
+    // Each tried with the options first, then sent again without them.
+    expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-meera" }, null, { byPerson: "u-meera", eventId: id }, null]);
+  });
+
+  it("a person Flock does not place in the group: the change is still kept, as the app's own", async () => {
+    const store = fakeStore({ people: [] });
+    const k = await boot({ now: NOW, store });
+    const add = await k.viewer("user:u-guest", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+    expect(add.status).toBe(200);
+    const id = add.body.id as string;
+    expect((await k.viewer("user:u-guest", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" })).status).toBe(200);
+    expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-guest" }, null, { byPerson: "u-guest", eventId: id }, { eventId: id }]);
+    expect(store.byId.get(id)!.date).toBe("2026-12-15");
+  });
+
+  it("writes that are not a person typing never say a person: import_events and add_events", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    await k.op("import_events", { source: "email:p1", items: [{ ref: "m1", title: "Flight to Goa", date: "2026-12-20" }, { ref: "m2", title: "Gone", date: "2026-12-21", cancelled: true }] });
+    await k.op("import_events", { source: "trip:planner", items: [{ ref: "t1", title: "Stay in Goa", date: "2026-12-20", end_date: "2026-12-22" }] });
+    await k.op("add_events", { events: [{ title: "Swim", date: "2026-12-10" }] });
+    expect(store.puts.length).toBeGreaterThanOrEqual(4);
+    for (const p of store.puts) expect(p.opts).toBeUndefined();
+  });
+
   it("a bad form is refused with its field errors and nothing is put", async () => {
     const store = fakeStore();
     const k = await boot({ now: NOW, store });
