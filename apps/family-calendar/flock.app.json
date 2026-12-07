@@ -41,6 +41,7 @@
   ],
   "nav": "auto",
   "chat": { "say": true, "placement": "side" },
+  "events": true,
   "labels": {
     "nav.week": "Week",
     "nav.events": "Events",

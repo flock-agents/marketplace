@@ -16,6 +16,8 @@ import { defaultShowFrom, slug } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
 import { tripDestination } from "./trip-town";
+import { ensureStoreTables, STORE_TABLES, storeOf } from "./store";
+import { importToStore } from "./store-writes";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -26,6 +28,8 @@ export interface KitLike { db: Db; sqlite: Database; emitChange: Emit }
 /** The part of the SDK's PlatformContext the app uses: Flock's to-do list. */
 type Res<T = unknown> = { ok: true; data: T } | { ok: false; reason?: string; status?: number; skipped?: boolean };
 export interface TasksPlatform {
+  /** Flock's central event store (SDK 0.11.0; store.ts storeOf). Absent on an older Flock: the app runs as 3.6 did. */
+  events?: unknown;
   tasks: {
     publish(task: Record<string, unknown>): Promise<Res>;
     withdraw(sourceRef: string, opts?: { reason?: string }): Promise<Res>;
@@ -41,7 +45,7 @@ const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_RE
 
 /** The app's own bookkeeping, beside the kit's tables (mountKit keepTables: the kit never changes or shows them):
  *  fc_meta, a few values (the open plan, the brief's mark, the update's marks); fc_log, what imports added, moved or cancelled. */
-export const INTERNAL_TABLES = ["fc_meta", "fc_log", "trip_offers"];
+export const INTERNAL_TABLES = ["fc_meta", "fc_log", "trip_offers", ...STORE_TABLES];
 /** Written only by the app's own routes (import_events, plan_done, a tick on the page): hidden from /api/_data. */
 export const PRIVATE_TABLES: Record<string, string> = {
   event_sources: "Read an event's sources with GET /api/events/extras; they are written only by import_events.",
@@ -52,13 +56,14 @@ export function ensureInternalTables(sqlite: Database) {
     CREATE TABLE IF NOT EXISTS fc_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL, was_date TEXT, was_time TEXT);
     CREATE TABLE IF NOT EXISTS trip_offers (id TEXT PRIMARY KEY, event_ids TEXT NOT NULL, first_date TEXT NOT NULL, last_date TEXT NOT NULL,
       title_line TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'due', asked_at INTEGER, answered_at INTEGER)`);
+  ensureStoreTables(sqlite);
 }
 export const getMeta = <T,>(sqlite: Database, key: string): T | null => {
   const r = sqlite.query("SELECT value FROM fc_meta WHERE key = ?").get(key) as { value: string } | null;
   try { return r ? (JSON.parse(r.value) as T) : null; } catch { return null; }
 };
 export const setMeta = (sqlite: Database, key: string, value: unknown) => sqlite.run("INSERT INTO fc_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, JSON.stringify(value)]);
-const logChange = (sqlite: Database, eventId: string, at: number, change: "added" | "moved" | "cancelled", was?: { date: string; time: string | null }) =>
+export const logChange = (sqlite: Database, eventId: string, at: number, change: "added" | "moved" | "cancelled", was?: { date: string; time: string | null }) =>
   sqlite.run("INSERT INTO fc_log (event_id, at, change, was_date, was_time) VALUES (?, ?, ?, ?, ?)", [eventId, at, change, was?.date ?? null, was?.time ?? null]);
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -88,7 +93,7 @@ export const todoRef = (eventId: string, key: string) => `event:${eventId}:${key
 const dayStart = (date: string) => parseDate(date).getTime();
 
 /** The task Flock is given for a to-do: due on its day, hidden until show_from, never past its event (maxDue). */
-function taskOf(t: TodoRow, e: EventRow | undefined, appId: string): Record<string, unknown> {
+export function taskOf(t: TodoRow, e: EventRow | undefined, appId: string): Record<string, unknown> {
   const day = e ? parseDate(e.date) : parseDate(t.due);
   const maxDue = e?.start_time ? day.getTime() + toMin(e.start_time) * 60_000 : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999).getTime();
   const reason = e ? `${e.title}, ${weekday(e.date)} ${shortDate(e.date)}${e.start_time ? ` ${e.start_time}` : ""}` : t.title;
@@ -240,12 +245,12 @@ const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? 
 /** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
 const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
-type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
+export type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
   changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
-function checkItem(v: unknown): { ok: Item } | { why: string } {
+export function checkItem(v: unknown): { ok: Item } | { why: string } {
   if (!isObject(v)) return { why: "an item must be an object: { ref, title, date, ... }" };
   const errors: string[] = [];
   const unknown = Object.keys(v).filter((k) => !ITEM_FIELDS.includes(k));
@@ -353,6 +358,9 @@ const originOf = (db: Db, e: EventRow): string | null => {
 export type ImportResult = { ref: string; id?: string; result: "added" | "merged" | "updated" | "moved" | "cancelled" | "unchanged" | "ignored" | "refused"; reason?: string };
 
 export async function importEvents(cal: Cal, p: Record<string, unknown>): Promise<{ results: ImportResult[]; members_added: string[] } | OpError> {
+  // Family Calendar 4.0: the items go to Flock's event store (store-writes.ts); an older Flock keeps them here, as 3.6 did.
+  const store = storeOf(cal.platform());
+  if (store) return importToStore(cal, store, p, { maxItems: IMPORT_MAX_ITEMS, maxBytes: IMPORT_MAX_BYTES });
   const source = text(p.source);
   if (!source) return refuse("source is required, e.g. \"email:<personId>\"");
   if (!Array.isArray(p.items)) return refuse("items must be a list of { ref, title, date, ... }");

@@ -5,7 +5,7 @@ import { seed } from "./db/seed";
 import { prepareV1Data } from "./db/migrate-v1";
 import { prepareV2Data, finishV2Data, finishV1Todos } from "./db/migrate-v2";
 import { agentOps, closest } from "./agentOps";
-import { mountEventRoutes } from "./events";
+import { guardEventTable, mountEventRoutes } from "./events";
 import { routines } from "./routines";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES, syncTodos, type KitLike } from "./calendar";
 
@@ -21,6 +21,8 @@ const apply = schemaModeFromEnv() === "apply";
 const v1 = prepareV1Data(flock.env.dataDir, { writeImport: apply });
 // An install updated from 2.x: its reminders table moves aside (kept); its rows become deadline events once the kit is up.
 const v2 = prepareV2Data(flock.env.dataDir);
+// Once the events live in Flock's event store, the old events table is read-only (events.ts guardEventTable).
+guardEventTable(flock.hono, () => flock.platform);
 const kit = await mountKit(flock, { schema, seed, keepTables: [...v1.keep, ...v2.keep, ...INTERNAL_TABLES], privateTables: PRIVATE_TABLES, routines });
 ensureInternalTables(kit.sqlite);
 kitRef = kit;
