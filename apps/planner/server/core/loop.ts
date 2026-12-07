@@ -1,7 +1,7 @@
 // Plan, score, revise: the asked meals are planned, the whole range is scored, and the meals the scorer says fail go back to the
 // planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names, when the
 // need is new or changed in this message (or the plan is new); an older unmet need, a repeat or an effort finding on another
-// meal never rewrites it. When variety fails and the scorer names no meal (or fewer than code counts), code names the asked meals
+// meal never rewrites it. When variety fails and the scorer names no meal at all, code names the asked meals
 // that bring a dish back (findings.ts repeatedMeals). A round is kept only when the household-weighted score is higher; a
 // round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
 // scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
@@ -91,12 +91,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const revisable = (s: Scores): [string, string[]][] => {
     const out = [...failing(s)].filter(([k]) => mayChange(k)
       && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
-    if (s.variety.ok) return out;
-    // Variety fails but the scorer named no meal, or fewer than code counts: code names the asked meals that bring a dish back,
+    if (s.variety.ok || s.variety.meals.length) return out;
+    // Variety fails and the scorer named no meal at all: code names the meals this run was asked to plan that bring a dish back,
     // most repeated first (repeats the family asked for and staples aside), so the revise round changes them.
-    const named = s.variety.meals.filter((k) => out.some(([x]) => x === k)).length;
     const ours = repeatedMeals(i.household, i.history, best).filter((t) => asked.has(t.key) && mayChange(t.key));
-    if (named >= ours.length) return out;
     const byKey = new Map(out);
     for (const t of ours) {
       const why = byKey.get(t.key) ?? [];
