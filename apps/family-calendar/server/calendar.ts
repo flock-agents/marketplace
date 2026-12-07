@@ -318,9 +318,11 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
+  // A source's own ref counts as an identifier too: Flock's mail delivery sends the booking number (a PNR) as its ref with
+  // no match list (live 7 Dec: the trip's onward train, PNR in its match, stayed a second event beside the mail's).
   if (it.match.length) {
     const want = new Set(it.match.map(norm));
-    const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).some((m) => want.has(norm(m)))));
+    const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
     if (hits.length === 1) return { hit: hits[0], by: "id" };
     if (hits.length > 1) return null;
   }
@@ -338,7 +340,7 @@ function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "
   const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
   const mine = rows.find((r) => r.source === source && r.ref === it.ref);
   const want = new Set([...it.match, ...idsOf(mine?.match ?? null)].map(norm));
-  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).some((m) => want.has(norm(m))));
+  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).concat(r.ref).some((m) => want.has(norm(m))));
 }
 
 /** The source that made the event: its first source row, for an event an import made; none for a typed-in one. */
