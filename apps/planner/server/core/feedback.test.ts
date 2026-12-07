@@ -176,3 +176,26 @@ describe("feedback in several lines", () => {
     expect(h.tree.find((n) => n.id === "evani")!.needs.map((x) => x.text)).toContain("less spicy");
   });
 });
+
+describe("why is this in the plan (owner, 7 Dec, Richa)", () => {
+  it("answered with where it came from, who said it, never the plan sent again", async () => {
+    const answer = "Yogesh said Evani gets a little extra ghee on her chapati, so I kept that. Want me to change it?";
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "why extra ghee for Evani", plan_why: true }],
+      reply: [{ message: answer, question: "" }] });
+    const k = await owner(model);
+    const st = k.planner.week.households.load();
+    const tree = st.household.tree.map((n) => (n.id === "evani" ? { ...n, needs: n.needs.map((x) => ({ ...x, said: { quote: "extra ghee on her chapati", by: "Yogesh" } })) } : n));
+    k.planner.week.households.save({ ...st, household: { ...st.household, tree } }, "test");
+    const r = await k.op("tell", { lines: [{ text: "Why are u giving extra ghee to Evani?", who: "Kritika" }] });
+    const reply = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(reply).toContain("Where the plan's rules came from");
+    expect(reply).toContain("a little extra ghee on her chapati (Evani): Yogesh said \"extra ghee on her chapati\"");
+    expect(r.message).toBe(answer);
+    expect(r.message).not.toContain("Masala omelette");
+  });
+
+  it("the reply prompt says to explain and offer to change, never the plan alone", async () => {
+    const { REPLY_SYSTEM } = await import("./reply");
+    expect(REPLY_SYSTEM).toContain("Never answer such a question with the plan alone");
+  });
+});

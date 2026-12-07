@@ -13,6 +13,11 @@
   when Butler actually asked it; a reply to something else (a plan sent instead) leaves it open.
 - **Words go under whoever said them.** In a family group, a line from your spouse is saved as theirs, not yours;
   greetings ("Yo", "hi") are not saved as anything you said.
+- **"Later" means later.** "Breakfast we can decide later" or "leave breakfast" stops the breakfast questions for the
+  setup, and breakfast is not planned until you ask for it. An answer that names a few dishes counts; no "anything to
+  add?" after it.
+- **"Why is this in the plan?" gets an answer.** Ask why something is there and you hear where it came from and who said
+  it ("Ram said the child takes a separate school lunchbox"), with an offer to change it, instead of the plan again.
 - **Your child's name.** A child known only as "my toddler" or "the kid" has their name asked once, early, and the plan
   uses it from then on.
 

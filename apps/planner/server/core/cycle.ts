@@ -3,7 +3,7 @@
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
-import { mealLine, needsText } from "./context";
+import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, type Changes } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
@@ -171,7 +171,7 @@ export function cycle(d: CycleDeps) {
     const tree = stored.household.tree;
     const earlier = stored.setup.chat.filter((l) => l.who !== ASSISTANT).map((l) => `${l.who}: ${l.text}`).slice(-EARLIER_KEPT);
     const questionsAsked = askedLines(d.households.load().setup, talk.readQuestion);
-    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household), questionsAsked });
+    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household), sources: sourcesText(stored.household), questionsAsked });
     if (!r.ok) return { message: "", question: talk.readQuestion };
     return r.json;
   }
@@ -292,7 +292,8 @@ export function cycle(d: CycleDeps) {
         // Only a question about the plan: answered from the whole plan, which is shown with the answer.
         const shown = planAhead(next, today);
         const words = await replyWords(next, talk, [], shown, [], trace);
-        out = { ...base, question: words.question, message: text("", shown, words) };
+        // "Why is this in the plan?" is answered with where it came from, never with the plan sent again.
+        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", shown, words) };
         lastWords = words;
         answer = words.message;
       } else {

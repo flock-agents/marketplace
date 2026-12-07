@@ -22,7 +22,10 @@ actually changed and saved. Return JSON:
   or not they answered, and never about something they already answered, said is fine for now or said they will sort out
   later (accepted for now), or that a saved need already covers. Never ask what the plan or what was understood already
   answers. A question that was asked and left alone is not asked again in other words either.
-Never mention scores, checks, rules, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
+When their question asks why something is in the plan or who asked for it ("why separate food for the child?"), answer from
+"Where the plan's rules came from": what the plan follows and who said it, in plain words ("Ram said the child takes a separate
+school lunchbox, so I planned one"), and offer to change it if it is not right. Never answer such a question with the plan alone.
+Never mention scores, checks, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
 
 export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "string" }, question: { type: "string" } }, required: ["message", "question"] };
 
@@ -30,6 +33,8 @@ export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "st
 /** `earlier`: the family's earlier lines (their answers so far); `needs`: the needs saved from them. */
 export type ReplyInput = { asked: string[]; understood: string[]; planQuestion: string | null; changed: string; plan: string; unresolved: string[]; readQuestion: string | null;
   earlier: string[]; needs: string;
+  /** Who said each rule the plan follows (context.ts sourcesText), for a "why is this in the plan?". */
+  sources?: string;
   /** Every question put to the family so far (open or closed, the read's and the reply's), the latest last. */
   questionsAsked: string[] };
 
@@ -43,6 +48,7 @@ export function replyPrompt(i: ReplyInput): { system: string; user: string; sche
     "What the family already answered (earlier lines):", i.earlier.length ? i.earlier.join("\n") : "(nothing)", "",
     "Questions already asked:", i.questionsAsked.length ? i.questionsAsked.map((q) => `- ${q}`).join("\n") : "(nothing)", "",
     "Their saved needs:", i.needs, "",
+    ...(i.sources ? ["Where the plan's rules came from (who said what):", i.sources, ""] : []),
     "Still not working (for you only):", i.unresolved.length ? i.unresolved.map((u) => `- ${u}`).join("\n") : "(nothing)", "",
     ...(i.readQuestion ? ["A question already waiting for them (ask it as your question unless something above matters more):", i.readQuestion] : []),
   ].join("\n");
