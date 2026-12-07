@@ -11,7 +11,6 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsToRead } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
-import { restOfWeek, SETUP_WEEK_DAYS } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
@@ -110,13 +109,6 @@ export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
   const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsToRead(stored.household.routine.meals).map((m) => m.name));
-  /** The setup week's days still open, once the family is happy with its plan and setup is not done; else null. */
-  const restOfSetupWeek = (stored: Stored, today: string): { from: string; days: number } | null => {
-    const { firstPlan, settledAt, doneAt } = stored.setup;
-    if (!firstPlan || !settledAt || doneAt) return null;
-    const planned = new Set(d.plans.list(firstPlan.from, addDays(firstPlan.from, SETUP_WEEK_DAYS - 1)).map((m) => m.date));
-    return restOfWeek(firstPlan.from, today, planned, stored.household.routine.meals);
-  };
   /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
   const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));
 
@@ -267,16 +259,7 @@ export function cycle(d: CycleDeps) {
       }
       steps++;
     }
-    // Step 2: once they are happy with the setup's plan, the rest of its week is planned here, in this same call, whatever else
-    // the lines changed.
-    // A settled household with days still open is also retried on a later turn that has nothing to change.
-    const rest = r.planOk || (!toPlan && !r.planQuestion) ? restOfSetupWeek(next, today) : null;
-    if (rest) {
-      const planned = await rangeRun(rest.from, rest.days, { talk });
-      if (planned.ok) { steps++; lastWords = planned.words; out = absorb(out, planned); }
-      else if (!steps) out = { ...out, message: planned.say };
-    }
-    // Step 3: the days they asked for, only where nothing is planned yet.
+    // Step 2: the days they asked for, only where nothing is planned yet.
     const asked = rangeAsked(r.planRange, today);
     if (asked) {
       const planned = await rangeRun(asked.from, asked.days, { fillOnly: true, talk });

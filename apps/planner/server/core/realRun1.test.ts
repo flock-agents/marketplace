@@ -18,7 +18,7 @@ describe("the first real run's plan", () => {
     const plan = { meals: DAYS.flatMap((d) => ["breakfast", "lunch", "dinner"].map((m) => lower(d, m))) };
     const model = fakeModel({ plan: [plan], score: [(req: ModelRequest) => allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
-    const r = await k.op("plan", {});
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "score", "reply"]);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-04");
     expect(saved).toHaveLength(9);
@@ -30,7 +30,7 @@ describe("the first real run's plan", () => {
     const plan = { meals: DAYS.flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => ({ ...lower("", ""), id: `${d}|${m}`, date: undefined, meal: undefined }))) };
     const model = fakeModel({ plan: [plan], score: [allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
-    await k.op("plan", {});
+    await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(k.planner.week.plans.list("2026-12-02", "2026-12-04")).toHaveLength(9);
     expect(model.calls[0].user).toContain("- 2026-12-02|Breakfast");
   });
@@ -40,7 +40,7 @@ describe("the first real run's plan", () => {
     const second = { meals: DAYS.flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => ({ ...lower(d, m), id: `${d}|${m}` }))) };
     const model = fakeModel({ plan: [first, second], score: [allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
-    await k.op("plan", {});
+    await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "plan", "score", "reply"]);
     expect(model.calls[1].user).toContain("it used ids that are not in the list: 2026-12-09 Brunch");
     expect(model.calls[1].user).toContain("2026-12-04|Dinner");
@@ -51,7 +51,7 @@ describe("the first real run's plan", () => {
   it("an empty plan answer is asked once more; still empty: nothing saved, nothing scored, and the reply never says planned", async () => {
     const model = fakeModel({ plan: [{ meals: [] }], score: [allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
-    const r = await k.op("plan", {});
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "plan"]);
     expect(r).toMatchObject({ ok: false, say: PLAN_LATER });
     expect(r.message).toBeUndefined();

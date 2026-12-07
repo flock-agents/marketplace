@@ -72,16 +72,13 @@ function confirmPart(asks: OpenAsk[]): string {
   ].join("\n");
 }
 
-/** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about. The next days are
- *  planned only once they confirm it (setupRanges.ts). */
+/** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about, once. The first plan
+ *  is the whole week, so nothing more is planned after it in setup. */
 function feedbackPart(pending: PendingPlan | undefined): string {
   const next = "Send what they say (an OK or what to swap, in one message or several) to planner_tell { lines } and send its message as it is; then do what its focus says.";
   if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
-
-/** The rest of the setup week is planned by planner_tell itself once they are happy with the plan: never a plan call of its own. */
-export const REST_BY_TELL = "They are happy with the plan; the rest of the week comes with planner_tell. Send what they say next to planner_tell { lines } and send its message as it is. Never call planner_plan for the rest of the week.";
 
 /** This turn's instruction for a step. */
 function stepPart(step: Step | undefined, s: SetupStatus): string {
@@ -90,7 +87,6 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
-    case "plan_rest": return [REST_BY_TELL, HOW_TO_ASK].join("\n\n");
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_tell, save the apps with set_shopping_apps, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");

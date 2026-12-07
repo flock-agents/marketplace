@@ -60,10 +60,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    ("this looks good, what next?"), and for "go with this for now" / "we'll decide on Saturday" (accepted for now, nothing else
    saved); it sets `setup.settledAt`. `plan_range { from, to } | null` is a range they ask to have planned ("the whole week",
    "till next Saturday"): after the message, those days are planned where nothing is planned yet (`planRange`, fill only), and
-   it is one message with the turn's other steps (the whole plan from today). The setup week's rest is planned in the turn
-   that sets `plan_ok`, whatever else the lines changed. A day of the setup week counts as planned when it has a saved
-   slot-day (cooked, or not cooked at home: a meal nobody cooks is saved with its `skip`, never left out) or when none of the
-   family's slots is on it (`setup.ts restOfWeek`): nothing there is left to plan, so the setup goes on to the grocery apps. Lines not about food (school, classes, sign-ins, sharing, order
+   it is one message with the turn's other steps (the whole plan from today). The setup's first plan is the whole week
+   (`FIRST_PLAN_DAYS` = 7), so nothing more is planned after it in setup: one feedback ask, then the grocery apps. A meal
+   nobody cooks is saved with its `skip`, never left out. Lines not about food (school, classes, sign-ins, sharing, order
    history) return no changes and no touches. **What counts as a change** (`edits.ts changesAnything`, plumbing): a node upsert
    that brings only `said` quotes or `about` facts (not food) and leaves kind, name, parent, presence and needs as saved is
    stored but plans nothing (no verify, plan, score or reply); nor does a need sent back as it is saved.
@@ -117,7 +116,7 @@ After feedback the whole plan is checked again: an untouched meal changes only w
 | update / feedback touching meals | 4 (read, plan, score, reply) |
 | update / feedback with a rule and no meal touched | 2 (read, score) when nothing fails |
 | a question about the plan | 2 (read, reply) |
-| plan (first 3 days), make_plan (a week) | 3 (plan, score, reply) |
+| plan (the first week), make_plan (a week) | 3 (plan, score, reply) |
 | status, set_answered | 0 |
 
 At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedback.

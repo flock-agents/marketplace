@@ -14,7 +14,7 @@ const WEEK = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-0
 const SETTLED = { firstPlan: { from: WEEK[0], to: WEEK[2] }, feedbackAt: "2026-12-01T09:00:00Z", settledAt: "2026-12-01T09:00:00Z" };
 const input = (setup: Partial<Stored["setup"]>, apps: StatusInput["apps"]): StatusInput => ({
   stored: { household: emptyHousehold(), setup: { ...emptySetup(), ...SETTLED, ...setup } },
-  facts: { people: [{ name: "Ankita", child: false }], cookName: null, hasCook: false }, planned: WEEK, apps, now: NOW });
+  facts: { people: [{ name: "Ankita", child: false }], cookName: null, hasCook: false }, apps, now: NOW });
 const ZEPTO = { named: ["Zepto", "BigBasket"], connected: [] };
 
 describe("the connect offer is answered by the next reply", () => {

@@ -54,7 +54,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return saved ? [apps.main, ...(apps.fallback ? [apps.fallback] : [])] : [];
   };
   const status = async (stored: Stored = d.households.load(), person?: string): Promise<SetupStatus> => setupStatus({
-    person, stored, facts: householdFacts(await d.household().catch(() => null)), planned: plannedDates(),
+    person, stored, facts: householdFacts(await d.household().catch(() => null)),
     apps: { named: namedApps(), connected: shoppingApps(d.db).connected }, now: d.now() });
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */
@@ -112,7 +112,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
-  // (FIRST_PLAN_DAYS from tomorrow), whose days already planned are answered as they are.
+  // (FIRST_PLAN_DAYS, the whole first week, from tomorrow), whose days already planned are answered as they are.
   write("/api/plan", async (b) => {
     if (b.week_start !== undefined) {
       const w = dateOf(b.week_start, "week_start");

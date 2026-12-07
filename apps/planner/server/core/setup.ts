@@ -7,22 +7,9 @@ import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
-import { slotDays } from "./slots";
-import type { RoutineMeal } from "./types";
 
-export const FIRST_PLAN_DAYS = 3;
-/** The setup's first week: the first plan, then the rest of these days. */
-export const SETUP_WEEK_DAYS = 7;
-
-/** The setup week's days still to plan after the first plan (from `firstDay`), from today on: null when none are left. A day
- *  is planned when it has a saved slot-day (cooked, or ordered in, eaten out, leftovers or skipped: all saved as rows), or when
- *  none of the family's meals (`meals`, the routine's slots) is on it: nothing is there to plan. */
-export function restOfWeek(firstDay: string, today: string, planned: Set<string>, meals: readonly RoutineMeal[] = []): { from: string; days: number } | null {
-  const open = Array.from({ length: SETUP_WEEK_DAYS }, (_, n) => addDays(firstDay, n))
-    .filter((d) => d >= today && !planned.has(d) && slotDays(meals, d, 1).length > 0);
-  if (!open.length) return null;
-  return { from: open[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(open[0]) - Date.parse(firstDay)) / 86_400_000) };
-}
+/** The first plan is the setup's whole first week (owner, 7 Dec): no separate "rest of the week" step after it. */
+export const FIRST_PLAN_DAYS = 7;
 /** Before this hour the day has barely begun: the first plan starts today. */
 export const EARLY_DAY_HOUR = 6;
 /** At most this many of the planner's own questions in one confirm message (with "anything special?"). */
@@ -36,7 +23,6 @@ export type Step =
   | { do: "confirm"; asks: OpenAsk[] }
   | { do: "first_plan"; from: string; days: number }
   | { do: "ask_feedback"; pending?: PendingPlan }
-  | { do: "plan_rest"; from: string; days: number }
   | { do: "grocery_apps" }
   | { do: "connect_apps"; apps: string[] }
   | { do: "done" }
@@ -48,7 +34,7 @@ export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: St
 
 /** The household facts Flock holds, as far as the questions' conditions read them. */
 export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
-export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; apps: { named: string[]; connected: string[] }; now: Date };
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
@@ -179,7 +165,6 @@ export function setupStatus(i: StatusInput): SetupStatus {
 
 function statusOf(i: StatusInput): SetupStatus {
   const { setup } = i.stored;
-  const today = todayStr(i.now);
   const shut = new Set([...setup.answered, ...setup.skipped]);
   if (shut.has(SPECIAL_ID)) for (const id of IN_SPECIAL) shut.add(id);
   const closed = (id: string) => shut.has(id);
@@ -188,7 +173,6 @@ function statusOf(i: StatusInput): SetupStatus {
   const base = { known, handOut: [] as string[], usable: false };
 
   const open = ROUNDS.map((r) => asked.filter((q) => r.ids.includes(q.id) && !closed(q.id))).find((qs) => qs.length);
-  const planned = new Set(i.planned);
   const firstDay = setup.firstPlan?.from ?? null;
 
   if (!firstDay) {
@@ -212,10 +196,8 @@ function statusOf(i: StatusInput): SetupStatus {
   if (setup.doneAt) return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
   const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
   if (mine.length) return { ...base, stage: "feedback", gaps: [], step: { do: "confirm", asks: mine } };
+  // The first plan is the whole week: one feedback ask, then the grocery apps.
   if (!setup.feedbackAt) return { ...base, stage: "feedback", gaps: [], step: { do: "ask_feedback", pending: { shown: true } } };
-  // The rest of the week is planned by tell once the family is happy with the plan; until then their feedback goes on.
-  const rest = restOfWeek(firstDay, today, planned, i.stored.household.routine.meals);
-  if (rest) return { ...base, stage: "feedback", gaps: [], step: setup.settledAt ? { do: "plan_rest", ...rest } : { do: "ask_feedback", pending: { shown: true } } };
   const groceryAsked = ["apps", "connectLater"].some((id) => closed(id)) || i.apps.named.length > 0 || i.apps.connected.length > 0;
   if (!groceryAsked) return { ...base, stage: "feedback", gaps: [], step: { do: "grocery_apps" } };
   // The connect offer is made once, from the turn this step is first shown: handed out, so the family's next reply answers it
