@@ -8,7 +8,7 @@ import { ingredientsOf } from "./catalog";
 import type { Plate, PlannedMeal } from "./types";
 
 /** A meal as stored: the plan's meal plus its row id, whether the family edited it, and each dish's id and ingredients. */
-export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string; asked: string | null;
+export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string; asked: string[];
   dishRows: { id: string; name: string; new: boolean; ingredients: { id: string; item: string; amount: number | null; unit: string | null }[] }[] };
 
 /** A meal not cooked at home, as the skip column keeps it. */
@@ -17,6 +17,14 @@ const STATUS_OF: Record<string, PlannedMeal["status"]> = { eaten_out: "eat_out",
 
 type Ingredient = { item: string; amount?: number | null; unit?: string | null };
 const json = <T>(s: string | null, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
+/** The most asks one meal keeps: the newest. */
+export const MAX_ASKS = 4;
+/** A meal's asks as stored: a JSON list (a plain string is one ask). */
+const askedOf = (s: string | null): string[] => {
+  if (!s) return [];
+  const v = json<unknown>(s, s);
+  return Array.isArray(v) ? v.map(String).filter(Boolean) : [String(v)];
+};
 
 export type PlanStore = {
   list(from: string, to: string): StoredMeal[];
@@ -24,7 +32,8 @@ export type PlanStore = {
   save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
   /** The last scores of each meal's plates, kept on the meal (internal, never shown to the family). */
   saveScores(meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[]): void;
-  /** What the family asked for these meals in chat, each in place of what it last asked there (a meal not stored is passed by). */
+  /** What the family asked for these meals in chat, added to what they asked there before (the newest MAX_ASKS kept; a meal
+   *  not stored is passed by). */
   saveAsked(asks: { date: string; meal: string; want: string }[], by: string): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
@@ -41,7 +50,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     return rows.map((r) => {
       const mine = dishes.filter((d) => d.slot_day_id === r.id);
       return {
-        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, asked: r.asked ?? null,
+        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, asked: askedOf(r.asked),
         dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
         dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1,
           ingredients: ings.filter((i) => i.slot_dish_id === d.id).map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
@@ -94,8 +103,13 @@ export function planStore(db: Db, emit: Emit): PlanStore {
       for (const m of meals) db.update(slot_days).set({ scores: JSON.stringify({ at, plates: m.plates }) }).where(and(eq(slot_days.date, m.date), eq(slot_days.slot, m.meal))).run();
     },
     saveAsked(asks, by) {
-      for (const a of asks) db.update(slot_days).set({ asked: a.want, updated_at: new Date().toISOString(), updated_by: by })
-        .where(and(eq(slot_days.date, a.date), eq(slot_days.slot, a.meal))).run();
+      for (const a of asks) {
+        const where = and(eq(slot_days.date, a.date), eq(slot_days.slot, a.meal));
+        const had = db.select({ asked: slot_days.asked }).from(slot_days).where(where).get();
+        if (!had) continue;
+        const list = [...askedOf(had.asked).filter((x) => x.trim().toLowerCase() !== a.want.trim().toLowerCase()), a.want].slice(-MAX_ASKS);
+        db.update(slot_days).set({ asked: JSON.stringify(list), updated_at: new Date().toISOString(), updated_by: by }).where(where).run();
+      }
     },
     saveEdit(e, by) {
       db.transaction(() => {

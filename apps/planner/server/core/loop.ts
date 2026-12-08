@@ -27,8 +27,8 @@ export type LoopInput = {
   /** The needs this message saved, changed or removed: only these may rewrite a meal not asked for. `null` is a new plan,
    *  where every unmet need may revise. */
   changedNeeds: ReadonlySet<string> | null;
-  /** What the family asked for meals in the range in earlier messages, by meal key: a meal planned again keeps it. */
-  asked?: Readonly<Record<string, string>>;
+  /** What the family asked for meals in the range in earlier messages, oldest first, by meal key: a meal planned again keeps them. */
+  asked?: Readonly<Record<string, readonly string[]>>;
 };
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[] }
   | { ok: false; code: string; message: string; trace: string[] };
@@ -39,6 +39,10 @@ const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
   for (const m of planned) if (!range.some((r) => mealKey(r) === mealKey(m))) out.push(m);
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
+
+/** A meal's asks in one line for the plan and the check: one as it is; several in order, the later holding where they clash. */
+export const asksText = (asks: readonly string[]): string =>
+  asks.length === 1 ? asks[0] : `${asks.map((a) => `"${a}"`).join(", then ")} (all of these, in the order asked; where two clash, the later one holds)`;
 
 /** The nodes a family's wish for one meal names: by id or name, as whole words (plumbing, no meaning). */
 const namedIn = (want: string, tree: readonly TreeNode[]): Set<string> => {
@@ -70,7 +74,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const asked = new Set(i.targets.map(mealKey).filter((k) => !i.locked.has(k)));
   const findings = (current: PlannedMeal[]) => varietyFindings([...i.history, ...current]);
   /** What the family asked for at each meal: every scoring judges those meals by it. */
-  const wants: Record<string, string> = { ...i.asked, ...Object.fromEntries(i.targets.filter((t) => t.want).map((t) => [mealKey(t), t.want!])) };
+  // Every ask on a meal holds, this message's last (owner 8 Dec: "no spinach for Viru" must not undo "Thursday, something with paneer").
+  const allAsks: Record<string, string[]> = Object.fromEntries(Object.entries(i.asked ?? {}).map(([k, v]) => [k, [...v]]));
+  for (const t of i.targets) if (t.want) {
+    const k = mealKey(t), had = (allAsks[k] ?? []).filter((x) => x.trim().toLowerCase() !== t.want!.trim().toLowerCase());
+    allAsks[k] = [...had, t.want];
+  }
+  const wants: Record<string, string> = Object.fromEntries(Object.entries(allAsks).filter(([, v]) => v.length).map(([k, v]) => [k, asksText(v)]));
   /** The asks a scoring checks: only at meals this run plans or changed; a meal left as it was is not judged again. */
   const startLine = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
   const wantsAt = (current: PlannedMeal[]) => Object.fromEntries(Object.entries(wants).filter(([k]) =>
@@ -80,7 +90,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     trace.push(purpose);
     const keys = new Set(targets.map(mealKey));
     // Each meal is planned again from what it is now: only what is wanted or failed changes.
-    const withNow = targets.map((t) => ({ ...t, want: t.want ?? wants[mealKey(t)], now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
+    const withNow = targets.map((t) => ({ ...t, want: wants[mealKey(t)] ?? t.want, now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current) }, purpose, log);
   };
