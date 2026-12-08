@@ -27,6 +27,8 @@ export type LoopInput = {
   /** The needs this message saved, changed or removed: only these may rewrite a meal not asked for. `null` is a new plan,
    *  where every unmet need may revise. */
   changedNeeds: ReadonlySet<string> | null;
+  /** What the family asked for meals in the range in earlier messages, by meal key: a meal planned again keeps it. */
+  asked?: Readonly<Record<string, string>>;
 };
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[] }
   | { ok: false; code: string; message: string; trace: string[] };
@@ -68,13 +70,17 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const asked = new Set(i.targets.map(mealKey).filter((k) => !i.locked.has(k)));
   const findings = (current: PlannedMeal[]) => varietyFindings([...i.history, ...current]);
   /** What the family asked for at each meal: every scoring judges those meals by it. */
-  const wants = Object.fromEntries(i.targets.filter((t) => t.want).map((t) => [mealKey(t), t.want!]));
+  const wants: Record<string, string> = { ...i.asked, ...Object.fromEntries(i.targets.filter((t) => t.want).map((t) => [mealKey(t), t.want!])) };
+  /** The asks a scoring checks: only at meals this run plans or changed; a meal left as it was is not judged again. */
+  const startLine = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
+  const wantsAt = (current: PlannedMeal[]) => Object.fromEntries(Object.entries(wants).filter(([k]) =>
+    asked.has(k) || current.some((m) => mealKey(m) === k && startLine.get(k) !== mealLine(m))));
 
   const plan = async (targets: Target[], current: PlannedMeal[], purpose: "plan" | "revise") => {
     trace.push(purpose);
     const keys = new Set(targets.map(mealKey));
     // Each meal is planned again from what it is now: only what is wanted or failed changes.
-    const withNow = targets.map((t) => ({ ...t, now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
+    const withNow = targets.map((t) => ({ ...t, want: t.want ?? wants[mealKey(t)], now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current) }, purpose, log);
   };
@@ -84,7 +90,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const missing = wanted.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
     const unused = current.flatMap((m) => m.status !== "cook" || !m.plates.length ? [] : m.dishes.filter((d) => !m.plates.some((p) => p.dishes.includes(d))).map((d) => `${mealKey(m)}: ${d} is cooked but on nobody's plate.`));
     const observed = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused, ...findings(current)];
-    const r = await scoreWith({ household: i.household, plan: current, history: i.history, toScore, changeable: [...asked], findings: observed, wants });
+    const r = await scoreWith({ household: i.household, plan: current, history: i.history, toScore, changeable: [...asked], findings: observed, wants: wantsAt(current) });
     if (!r.ok) return r;
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);

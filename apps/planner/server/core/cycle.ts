@@ -271,7 +271,8 @@ export function cycle(d: CycleDeps) {
     pick?: (changed: PlannedMeal[], all: PlannedMeal[]) => PlannedMeal[] }) {
     const today = d.today();
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
-      locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds }, d.log);
+      locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
+      asked: Object.fromEntries(o.range.filter((m) => m.asked).map((m) => [mealKey(m), m.asked!])) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
@@ -413,6 +414,8 @@ export function cycle(d: CycleDeps) {
         const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today), changedNeeds,
           pick: (changed, all) => changeShown(all, changed, r) });
         if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
+        // What they asked stays on the meal (owner 8 Dec): a later plan of it keeps it, until they ask something else there.
+        d.plans.saveAsked(touches.filter((t) => t.want).map((t) => ({ date: t.date, meal: t.meal, want: t.want! })), "app");
         const whole = done.changed.length > 0 || !!r.planQuestion;
         const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", done.shown, done.words, wholePlanShown(done.shown, planAhead(next, today))) : null;
         changedAny = done.changed.length > 0;
