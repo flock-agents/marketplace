@@ -177,6 +177,11 @@ in "question" and leave that part out.
 Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new rule, a new
 stay or fast: list each planned meal it affects. A meal only asked about is no touch.
+A wish about a meal named with no day ("can we make it curd rice for him for dinner", "make lunch lighter") is about the next
+one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
+against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
+other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"). A touch's want
+holds only what they asked there: a dish for the person they named, never a dish or a change for someone they did not name.
 "plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
 their question in a few plain words. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
@@ -270,12 +275,13 @@ export const READ_SCHEMA = {
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
   touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null };
 
-export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
+/** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
+export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
   const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
   const user = [
-    `Today: ${i.today}`, "", "Calendar:", calendarText(i.today), "",
+    `Today: ${i.today}${i.time ? `, now ${i.time}` : ""}`, "", "Calendar:", calendarText(i.today), "",
     "Household model now:", householdText(i.household), "",
     "Planned meals from today:", mealsText(i.planned), "",
     "Open setup questions:", i.open.length ? i.open.map((q) => `- ${q.id}: ${q.ask}`).join("\n") : "(none)", "",

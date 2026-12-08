@@ -4,14 +4,14 @@ import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { eq } from "drizzle-orm";
 import { PLAN_DAYS_MAX } from "../db/constants";
-import { addDays, todayStr, weekdayOf } from "../dates";
+import { addDays, householdClock, todayStr, weekdayOf } from "../dates";
 import { isObject, refuse, shoppingApps, writeRoutes, type Db } from "../family";
 import { setupFocus } from "../setupFocus";
 import type { Cycle, MessageResult } from "./cycle";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
+import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
@@ -46,7 +46,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const write = writeRoutes(hono);
 
   const plannedDates = (): string[] => {
-    const today = todayStr(d.now());
+    const today = todayStr(householdClock(d.now()));
     return [...new Set(d.plans.list(addDays(today, -14), addDays(today, 30)).map((m) => m.date))];
   };
   const namedApps = (): string[] => {
@@ -104,7 +104,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return answer(await d.cycle.message(named, { by }), setupDone, household);
   });
 
-  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean }) => {
+  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromDinner?: boolean }) => {
     const household = await d.household().catch(() => null);
     const r = await d.cycle.planRange(from, days, opts);
     if (!r.ok) return { ok: false, reason: r.code, say: r.say };
@@ -120,7 +120,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
-  // (FIRST_PLAN_DAYS, the whole first week, from tomorrow), whose days already planned are answered as they are.
+  // (FIRST_PLAN_DAYS, the whole first week, from its first day: firstPlanStart), whose days already planned are kept as they are.
   // While the setup questions are not done, a plan is a quick answer to what they asked (QUICK_PLAN_DAYS with no days given),
   // never the first plan, and its message offers to go on with the questions. Once they are all asked, the first plan is the
   // whole first week, also when fewer days are asked for (owner, 7 Dec): the days already planned are kept.
@@ -139,12 +139,14 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       days = daysOf(b.days, b.from === undefined ? (quick ? QUICK_PLAN_DAYS : FIRST_PLAN_DAYS) : 7);
     }
     if (first) {
-      // The first plan covers the whole first week from the first plan day, and any earlier or later day they asked for.
-      const day1 = firstPlanDay(d.now());
-      const start = from < day1 ? from : day1;
-      const end = [addDays(from, days - 1), addDays(day1, FIRST_PLAN_DAYS - 1)].sort().pop()!;
-      const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1);
-      return { body: await range(start, span, { first: true, fillOnly: true }) };
+      // The first plan covers the whole first week from its first day, and any later day they asked for. It never starts
+      // earlier (owner, 8 Dec): made before 16:00 it starts with today's dinner, today's breakfast and lunch already decided;
+      // from 16:00 on it starts tomorrow.
+      const start1 = firstPlanStart(d.now());
+      const asked = b.week_start === undefined && b.from === undefined ? [] : [addDays(from, days - 1)];
+      const end = [...asked, addDays(start1.day, FIRST_PLAN_DAYS - 1)].sort().pop()!;
+      const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start1.day)) / 86_400_000) + 1);
+      return { body: await range(start1.day, span, { first: true, fillOnly: true, fromDinner: start1.fromDinner }) };
     }
     if (b.week_start !== undefined) return { body: await range(from, days, { quick }) };
     const planned = new Set(plannedDates());

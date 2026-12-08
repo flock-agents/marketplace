@@ -9,7 +9,7 @@ import { emptySetup } from "./householdStore";
 import { SETUP_OFFER } from "./setup";
 import type { ModelRequest } from "../model";
 
-const NOW = () => new Date("2026-12-07T10:00:00"); // Monday: the first plan day is Tuesday the 8th
+const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
 const ALL = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
 /** Every asked meal planned as poha. */
 const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
@@ -83,23 +83,23 @@ describe("a plan asked for during the setup questions", () => {
 });
 
 describe("the first plan once every question is asked", () => {
-  it("is the whole week from the first plan day, also when only today was asked for, and is kept as the first plan", async () => {
+  it("is the whole week from today's dinner (before 16:00), also when only today was asked for, and is kept as the first plan", async () => {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
     const k = await home(model, ALL);
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
-    expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"]);
+    expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
     expect(r.message).not.toContain(SETUP_OFFER);
-    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-14" });
+    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-13" });
   });
 
-  it("plan {} plans 7 days from tomorrow, keeping a quick plan's day as it is", async () => {
+  it("plan {} plans 7 days from today's dinner, keeping a quick plan's day as it is", async () => {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
     const k = await home(model, ALL);
     k.planner.week.plans.save([{ date: "2026-12-08", meal: "Dinner", status: "cook", dishes: ["Khichdi"], plates: [{ who: "household", dishes: ["Khichdi"] }] }], "app");
     await k.op("plan", {});
-    expect(targets(model)).toEqual(["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"]);
-    expect(setup(k).firstPlan).toEqual({ from: "2026-12-08", to: "2026-12-14" });
+    expect(targets(model)).toEqual(["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-13" });
     expect(k.planner.week.plans.list("2026-12-08", "2026-12-08")[0].dishes).toEqual(["Khichdi"]);
   });
 });

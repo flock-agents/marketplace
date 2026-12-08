@@ -1,5 +1,29 @@
 # Changelog
 
+## 5.3.1
+
+- **A change shows only what changed.** "Can we make it curd rice for Aarav for dinner" answers with tonight's dinner as
+  it now is, not the whole week. The whole plan comes when a change touches more than half of the planned meals ahead, or
+  when you ask to see the plan.
+- **The words match the meals shown.** "What's dinner tomorrow?" is answered about tomorrow's dinner, the one shown, never
+  about another day's dishes.
+- **One meal asked, one meal changed.** "Curd rice for Aarav for dinner", with no day said, changes the next dinner still
+  ahead (tonight's, else tomorrow's), not the dinners after it, and adds nothing for anyone you did not name: everyone
+  else's plate stays as it was.
+- **The first plan starts where your day is.** Made before 4 pm, it starts with tonight's dinner (today's breakfast and
+  lunch are already decided); from 4 pm, it starts tomorrow. A "what should we cook today?" during the setup questions is
+  still a quick answer, not the first plan.
+- **Your clock, not the server's.** "Today" and the 4 pm cutoff are read in India time (Asia/Kolkata), so a server running
+  on UTC no longer starts the first plan on the wrong day.
+- **The Week page link only with the whole plan.** The first plan, the weekly plan, and "send the week" end with the Week
+  page link; "what's for dinner tonight?", a one-meal change showing only that meal, and a quick plan during the setup
+  questions no longer do.
+- **What you ask for a meal is checked.** "Change Thursday's dinner to something with paneer" is checked against the meal
+  that comes back; a meal without paneer fails and is planned again, instead of being said as updated.
+- **What you ask for a meal stays on it.** The ask is kept on that meal (the newest four), and every later plan of it, such
+  as a new rule over all dinners, keeps and checks it. Asks add up: "no spinach for Viru" after "something with paneer"
+  keeps both, and where two clash the later one holds. Editing the meal yourself on the Week page clears them.
+
 ## 5.3.0
 
 - **The setup questions always finish.** Asking for a plan before the questions are done ("what should we make today?")

@@ -1,8 +1,8 @@
 ## Setting up meals
 
-The goal: the household's first meal plan, the whole week from tomorrow, once every setup question is asked; then their
-feedback, and a plan that feels like theirs. The `focus` takes them in this order: short rounds (who cooks, who eats
-where, what they generally eat), then one message of confirms with "Anything special, like something someone doesn't
+The goal: the household's first meal plan, the whole week (from tonight's dinner before 4 pm, else from tomorrow), once
+every setup question is asked; then their feedback, and a plan that feels like theirs. The `focus` takes them in this
+order: short rounds (who cooks, who eats where, what they generally eat), then one message of confirms with "Anything special, like something someone doesn't
 eat, an allergy, a fast, a health need, or anyone who eats differently?", and on their reply the first plan. Never read
 back what they said or what is saved: the first plan is what they check.
 

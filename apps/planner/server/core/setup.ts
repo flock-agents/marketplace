@@ -2,7 +2,7 @@
 // rounds are the manifest's (setupQuestions.ts). A question is closed when the read said it is answered, or it was answered or
 // skipped (the read says which); "anything special?" and the planner's own questions are closed by any reply after they were handed
 // out. No model call; nothing here reads meaning.
-import { addDays, todayStr } from "../dates";
+import { addDays, householdClock, todayStr } from "../dates";
 import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type Stored } from "./householdStore";
@@ -16,8 +16,11 @@ export const SETUP_OFFER = "I have a few more questions so I can plan your full 
 /** A plan asked for during the questions, with no days given: this many days from the first plan day, a quick answer only. */
 export const QUICK_PLAN_DAYS = 1;
 
-/** Before this hour the day has barely begun: the first plan starts today. */
+/** Before this hour the day has barely begun: a plan asked for with no day (a quick plan) starts today. */
 export const EARLY_DAY_HOUR = 6;
+/** The first plan made before this local hour starts with today's dinner (today's breakfast and lunch are already decided and
+ *  never planned); from this hour on it starts tomorrow (owner, 8 Dec). */
+export const FIRST_PLAN_CUTOFF_HOUR = 16;
 /** At most this many of the planner's own questions in one confirm message (with "anything special?"). */
 export const CONFIRM_MAX = 2;
 
@@ -65,8 +68,19 @@ export function householdFacts(h: unknown): HouseholdFacts {
   return { people, hasCook: cooks.length > 0, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null };
 }
 
-/** The first plan's first day: tomorrow, or today before EARLY_DAY_HOUR. */
-export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1));
+/** A quick plan's first day when none is given: tomorrow, or today before EARLY_DAY_HOUR. */
+export const firstPlanDay = (at: Date): string => {
+  const now = householdClock(at);
+  return now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1);
+};
+
+/** Where the setup's first plan starts (owner, 8 Dec): before FIRST_PLAN_CUTOFF_HOUR local time, today from dinner on
+ *  (`fromDinner`: today's meals before dinner are never planned); from then on, tomorrow, the whole day. The day and the hour
+ *  are the household's (householdClock), not the server's. */
+export const firstPlanStart = (at: Date): { day: string; fromDinner: boolean } => {
+  const now = householdClock(at);
+  return now.getHours() < FIRST_PLAN_CUTOFF_HOUR ? { day: todayStr(now), fromDinner: true } : { day: addDays(todayStr(now), 1), fromDinner: false };
+};
 
 /** A child in the tree, from its structure only: a node whose id or name is a child word ("toddler", "my son"), or whose `about`
  *  gives an age under 18 ("2 years old", "8-month-old", "age 6"). */
@@ -276,7 +290,7 @@ function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: strin
   const confirms = [...mine, ...(childAsk ? [{ text: childAsk }] : []), ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
   if (confirms.length) return { ...base, stage: "asking", gaps: childAsk ? [{ id: CHILD_NAME_ID, ask: childAsk, topic: "now" }] : [], step: { do: "confirm", asks: confirms },
     handOut: [...(childAsk ? [CHILD_NAME_ID] : []), ...(closed(SPECIAL_ID) ? [] : [SPECIAL_ID])] };
-  return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
+  return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanStart(i.now).day, days: FIRST_PLAN_DAYS } };
 }
 
 /** The setup questions are not done yet (before the first plan, still asking, offered or paused): a plan asked for now is a
