@@ -55,6 +55,7 @@ export const slot_days = sqliteTable("slot_days", {
   plates: text("plates"),                                      // JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not
   scores: text("scores"),                                      // JSON: the last scores of this meal's plates, per person (internal, never shown)
   cook: text("cook"),                                          // who cooks this meal, as the plan said
+  asked: text("asked"),                                        // JSON string[]: what the family asked for this meal in chat, oldest first, in their words; every later plan of it keeps them (core/loop.ts)
 }, (t) => [uniqueIndex("slot_days_date_slot").on(t.date, t.slot)]);
 
 /** The dishes made in a slot-day, in order. */

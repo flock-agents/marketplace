@@ -68,7 +68,7 @@ describe("M2: the first plan", () => {
   it("plan, score, revise the failing meals, score again, reply: categories and a leaky box never reach the saved plan", async () => {
     const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals], NEEDS)], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
-    const r = await k.op("plan", {});
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r.ok).toBe(true);
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
@@ -89,7 +89,8 @@ describe("M2: the first plan", () => {
     expect(wedLunch.plates.find((p) => p.who === "agastya")).toEqual({ who: "agastya", dishes: ["Curd rice"], packed: true });
     // The new dish is marked for the reminder's question.
     expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(true);
-    // The message: the plain list, the reply's words, the link; nothing internal.
+    // The message: the plain list, the reply's words; nothing internal. A quick plan during the setup questions is no week
+    // plan: no Week page link (owner, 8 Dec).
     expect(r.message).toContain("Wednesday to Friday is planned.");
     expect(r.message).toContain("*Wednesday*");
     // Appa's plate is the meal's own: his standing "two phulkas, no rice" note restates a need and is not shown.
@@ -97,7 +98,7 @@ describe("M2: the first plan", () => {
     expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Agastya");
     expect(r.message).not.toMatch(/box|tiffin|pack/i);
     expect(r.message).toContain(REPLY.message);
-    expect(r.message).toContain("[Week page](/a/t/?flock_scope=app#/week?week=2026-11-30)");
+    expect(r.message).not.toContain("Week page");
     for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs"]) expect(r.message.toLowerCase()).not.toContain(internal);
     // The reply's call sees the meals and what still fails, never writes them itself.
     expect(model.calls[4].user).toContain("Still not working (for you only):\n(nothing)");
@@ -107,7 +108,7 @@ describe("M2: the first plan", () => {
     const worse = { ...FAILS, meals: FAILS.meals.map((m) => ({ ...m, plates: m.plates.map((p) => ({ ...p, score: 1, ok: false })) })) };
     const model = fakeModel({ plan: [FIRST], score: [FAILS, worse], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
-    await k.op("plan", {});
+    await k.op("plan", { from: "2026-12-02", days: 3 });
     // Round 2 is asked for the meals the dropped round's scoring found failing that round 1 did not try (its answer misses
     // them, so they are asked once more); it is no better either, and every failing meal has been tried.
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score", "reply"]);
@@ -120,14 +121,14 @@ describe("M2: the first plan", () => {
   it("nothing fails: plan, score, reply; three calls", async () => {
     const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
     const k = await setup(model);
-    await k.op("plan", {});
+    await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "score", "reply"]);
   });
 
   it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked only changed plates", async () => {
     const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals])], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
-    await k.op("plan", {});
+    await k.op("plan", { from: "2026-12-02", days: 3 });
     const plan = model.calls[0];
     expect(plan.system).toContain("never a category of food");
     expect(plan.user).toContain("nothing with nuts");
@@ -145,7 +146,7 @@ describe("M2: the first plan", () => {
   it("a model that cannot plan: the plain line, nothing saved", async () => {
     const model = fakeModel({});
     const k = await setup(model);
-    const r = await k.op("plan", {});
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r).toMatchObject({ ok: false, say: "Your plan is on its way." });
     expect(k.rows("slot_days")).toHaveLength(0);
   });

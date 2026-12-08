@@ -64,7 +64,8 @@ export function rangeTitle(from: string, to: string): string {
   return from === to ? `${name(from)} is planned.` : `${name(from)} to ${name(to)} is planned.`;
 }
 
-/** The message the family gets: the title, the meals, the model's short words and question, and the Week page link. */
-export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; words?: string | null; question?: string | null; link: string }): string {
-  return [o.title, "", daysText(o.meals, o.tree), ...(o.words ? ["", o.words] : []), ...(o.question ? ["", o.question] : []), "", `[Week page](${o.link})`].join("\n");
+/** The message the family gets: the title, the meals, the model's short words and question, and the Week page link when given
+ *  (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
+export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; words?: string | null; question?: string | null; link?: string | null }): string {
+  return [o.title, "", daysText(o.meals, o.tree), ...(o.words ? ["", o.words] : []), ...(o.question ? ["", o.question] : []), ...(o.link ? ["", `[Week page](${o.link})`] : [])].join("\n");
 }

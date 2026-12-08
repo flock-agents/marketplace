@@ -195,7 +195,8 @@ describe("can-do: failures left after the loop become one question about what th
     const model = fakeModel({ plan: [plan], score: [fails], reply: [{ message: "Here is a plan to swap from.", question }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
-    k.planner.week.households.save({ ...stored, household: HOUSE }, "test");
+    // Past the setup questions: a plan asked for during them asks nothing of its own (interview.test.ts).
+    k.planner.week.households.save({ ...stored, household: HOUSE, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-08" } } }, "test");
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
     expect(model.purposes()).toEqual(["plan", "score", "reply"]);
     expect(model.calls[2].user).toContain("Still not working (for you only):\n- Appa's dinner after the fast is not light");
