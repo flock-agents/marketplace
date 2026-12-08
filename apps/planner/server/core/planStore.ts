@@ -8,7 +8,7 @@ import { ingredientsOf } from "./catalog";
 import type { Plate, PlannedMeal } from "./types";
 
 /** A meal as stored: the plan's meal plus its row id, whether the family edited it, and each dish's id and ingredients. */
-export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string;
+export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string; asked: string | null;
   dishRows: { id: string; name: string; new: boolean; ingredients: { id: string; item: string; amount: number | null; unit: string | null }[] }[] };
 
 /** A meal not cooked at home, as the skip column keeps it. */
@@ -24,6 +24,8 @@ export type PlanStore = {
   save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
   /** The last scores of each meal's plates, kept on the meal (internal, never shown to the family). */
   saveScores(meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[]): void;
+  /** What the family asked for these meals in chat, each in place of what it last asked there (a meal not stored is passed by). */
+  saveAsked(asks: { date: string; meal: string; want: string }[], by: string): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
   /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
@@ -39,7 +41,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     return rows.map((r) => {
       const mine = dishes.filter((d) => d.slot_day_id === r.id);
       return {
-        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at,
+        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, asked: r.asked ?? null,
         dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
         dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1,
           ingredients: ings.filter((i) => i.slot_dish_id === d.id).map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
@@ -91,9 +93,14 @@ export function planStore(db: Db, emit: Emit): PlanStore {
       const at = new Date().toISOString();
       for (const m of meals) db.update(slot_days).set({ scores: JSON.stringify({ at, plates: m.plates }) }).where(and(eq(slot_days.date, m.date), eq(slot_days.slot, m.meal))).run();
     },
+    saveAsked(asks, by) {
+      for (const a of asks) db.update(slot_days).set({ asked: a.want, updated_at: new Date().toISOString(), updated_by: by })
+        .where(and(eq(slot_days.date, a.date), eq(slot_days.slot, a.meal))).run();
+    },
     saveEdit(e, by) {
       db.transaction(() => {
-        const dayId = upsertDay(e.date, e.meal, { edited: 1, ...(e.skip !== undefined ? { skip: e.skip } : {}) }, by);
+        // Their own edit is the meal now: what they asked for it in chat before no longer holds.
+        const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}) }, by);
         if (e.dishes) writeDishes(dayId, e.dishes, by);
         else if (e.skip) writeDishes(dayId, [], by);
       });
