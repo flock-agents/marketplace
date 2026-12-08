@@ -16,6 +16,11 @@
 - **The Week page link only with the whole plan.** The first plan, the weekly plan, and "send the week" end with the Week
   page link; "what's for dinner tonight?", a one-meal change showing only that meal, and a quick plan during the setup
   questions no longer do.
+- **What you ask for a meal is checked.** "Change Thursday's dinner to something with paneer" is checked against the meal
+  that comes back; a meal without paneer fails and is planned again, instead of being said as updated.
+- **What you ask for a meal stays on it.** The ask is kept on that meal (the newest four), and every later plan of it, such
+  as a new rule over all dinners, keeps and checks it. Asks add up: "no spinach for Viru" after "something with paneer"
+  keeps both, and where two clash the later one holds. Editing the meal yourself on the Week page clears them.
 
 ## 5.3.0
 

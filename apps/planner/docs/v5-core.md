@@ -98,11 +98,17 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    dishes new to the family. Code keeps every asked meal as given, except that a touched meal whose
    want names someone keeps every other person's plate as it was (`loop.ts keepUnasked`, owner, 8 Dec: "curd rice for Aarav"
    also put a soup on Viru's plate); a plate of a group the named person is in, or of a member of a named group, is theirs.
+   **Asks stay on the meal** (owner, 8 Dec): what the family asked for a meal is saved on it (`slot_days.asked`, a list in
+   their words, oldest first, the newest `MAX_ASKS` = 4, no repeats, `planStore.ts`); every later plan of that meal is given
+   all of them in order, the later holding where two clash (`loop.ts asksText`), and is checked for them. A meal left as it was
+   is not judged again. The family's own edit of the meal on the Week page clears its asks.
 3. **Score** (`core/score.ts`, 1 call, its own): the whole range on four criteria: each person's plate at each meal against
    their own needs and their groups' (complete, goes together, keeps their needs, every dish a specific dish someone can cook;
    never a meal or a dish scored alone), each cooking session's effort
    against the cook's time (judged by what dishes share: a variation from the same dough or batter adds little), variety across the range with the repeats asked for, and every requirement met or not with the
-   meals that break it. Plates of a meal that did not change keep their score. Code's findings (`core/findings.ts`: an asked meal
+   meals that break it. Each touched meal with asks also gets its own yes/no check that it gives what was asked
+   (`decide.ts`, owner, 8 Dec: "something with paneer" came back as moong dal khichdi): a miss fails the meal and drives the
+   revise round. Plates of a meal that did not change keep their score. Code's findings (`core/findings.ts`: an asked meal
    with no plan, a dish on nobody's plate, and every dish or catalog main ingredient that comes more than once across the plan and
    the recent meals, with its meals, twice in a day or on back-to-back days) are neutral facts, marked as automatic
    observations that are not rules and may be wrong; the planner gets the variety findings too. The scorer is told which meals
@@ -313,4 +319,6 @@ code checks; the table below says which came from where.
   Aarav's plate, shown alone; most of the plan changed or "send the week" shows it all; "whats dinner tomorrow" words that name
   Tuesday's dishes are asked again, then built in code; the first plan from today's dinner before 16:00, tomorrow from 16:00;
   the Week page link only with the whole plan ("what's for dinner tonight?" and a one-meal change go without it).
+- `core/askKept.test.ts`, `core/loop.test.ts`, `core/decide.test.ts`: an ask is checked (a miss fails the meal), kept on the
+  meal for later plans, asks add up with the later holding, and a Week-page edit clears them.
 - Every score call is logged in the planner log (per meal and person, effort, variety, each need).
