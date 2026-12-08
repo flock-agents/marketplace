@@ -133,7 +133,11 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    and only the meals shown (owner, 8 Dec: "whats dinner tomorrow" showed Wednesday's dinner and the words named Tuesday's);
    when those are only some of the planned meals, code checks the words (`strayDishes`: a dish of a planned meal not shown, named
    as whole words after the shown dishes' own names are taken out), asks once more with the dishes it named, and then uses words
-   built from the shown meals ("Here is Wednesday dinner.", `shownWords`). "Why is this in the plan?" still sees the whole plan. And, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
+   built from the shown meals ("Here is Wednesday dinner.", `shownWords`). "Why is this in the plan?" still sees the whole plan. The
+   Week page link goes only with the whole plan (owner, 8 Dec, `cycle.ts wholePlanShown`): the first plan, a new weekly plan, a
+   turn joined into the whole plan, or a change or question that shows every planned meal ahead. A one-meal answer, a change
+   showing only the changed meals, and a quick plan during the setup questions go without it (`render.ts messageText` takes the
+   link as optional). And, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
    plan goes out with its best version and that question, never "it didn't fit"; the answer goes through tell and becomes a
    need). Only a model call that truly failed says "Your plan is on its way." It never claims a change that
    was not saved, answers a question about the plan from the plan, never sees scores as numbers and is told never to mention
@@ -307,5 +311,6 @@ code checks; the table below says which came from where.
   plan answered from it, repeats as findings, a two-meal fix that stays two meals, a setup question answered in part.
 - `core/liveRun1208.test.ts`: the 8 Dec live test: "curd rice for Aarav for dinner" changes tonight's dinner only and only
   Aarav's plate, shown alone; most of the plan changed or "send the week" shows it all; "whats dinner tomorrow" words that name
-  Tuesday's dishes are asked again, then built in code; the first plan from today's dinner before 16:00, tomorrow from 16:00.
+  Tuesday's dishes are asked again, then built in code; the first plan from today's dinner before 16:00, tomorrow from 16:00;
+  the Week page link only with the whole plan ("what's for dinner tonight?" and a one-meal change go without it).
 - Every score call is logged in the planner log (per meal and person, effort, variety, each need).

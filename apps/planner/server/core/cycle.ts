@@ -184,6 +184,13 @@ export function changeShown(all: PlannedMeal[], changed: readonly { date: string
   return hit.length ? hit : all;
 }
 
+/** Whether `shown` is the whole plan ahead (`all`, as saved): every planned meal of it is shown. Only then does the message
+ *  carry the Week page link (owner, 8 Dec): never under a one-meal answer or a change showing only the changed meals. */
+export function wholePlanShown(shown: readonly PlannedMeal[], all: readonly PlannedMeal[]): boolean {
+  const keys = new Set(shown.map(looseKey));
+  return all.length > 0 && all.every((m) => keys.has(looseKey(m)));
+}
+
 /** Words as compared for dish names: lower case, letters and digits, single spaces, padded. */
 const plainWords = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 
@@ -368,8 +375,9 @@ export function cycle(d: CycleDeps) {
     const toPlan = r.touches.length > 0 || changesAnything(r.changes, known);
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
     const tree = next.household.tree;
-    const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }) =>
-      messageText({ title, meals, tree, words: words.message, question: words.question, link: d.link(mondayOf(today)) }).replace(/^\n+/, "");
+    /** `whole`: the whole plan is shown, so the Week page link goes with it (owner, 8 Dec); else no link. */
+    const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }, whole: boolean) =>
+      messageText({ title, meals, tree, words: words.message, question: words.question, link: whole ? d.link(mondayOf(today)) : null }).replace(/^\n+/, "");
     type Words = { message: string; question: string | null };
     let out = base;
     let lastWords: Words | null = null;
@@ -390,7 +398,7 @@ export function cycle(d: CycleDeps) {
         const all = planAhead(next, today);
         const shown = r.planWhy ? all : askedMeals(all, r.planMeals);
         const words = await replyWords(next, talk, [], shown, all, [], trace);
-        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", shown, words) };
+        out = { ...base, question: words.question, message: r.planWhy ? [words.message, words.question].filter(Boolean).join("\n\n") : text("", shown, words, wholePlanShown(shown, all)) };
         lastWords = words;
         answer = words.message;
       } else {
@@ -406,7 +414,7 @@ export function cycle(d: CycleDeps) {
           pick: (changed, all) => changeShown(all, changed, r) });
         if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
         const whole = done.changed.length > 0 || !!r.planQuestion;
-        const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", done.shown, done.words) : null;
+        const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", done.shown, done.words, wholePlanShown(done.shown, planAhead(next, today))) : null;
         changedAny = done.changed.length > 0;
         out = { ...base, question: done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })), message };
         lastWords = done.words;
@@ -427,7 +435,8 @@ export function cycle(d: CycleDeps) {
     // earlier step asked stays when the last has none).
     if ((steps > 1 || rangeRan) && lastWords) {
       const question = lastWords.question ?? out.question;
-      out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }) };
+      // The whole plan from today goes with the link; a quick plan during the setup questions is no week plan and goes without.
+      out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }, !quick) };
     }
     if (quick && rangeRan && out.message) {
       out = { ...out, question: null, message: `${out.message}\n\n${SETUP_OFFER}` };
@@ -476,7 +485,10 @@ export function cycle(d: CycleDeps) {
     if (opts.first) markFirst(from, to);
     // A quick plan during the setup questions asks nothing of its own: its message ends with the offer to go on.
     const words = opts.quick ? { ...done.words, question: null } : done.words;
-    const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: words.message, question: words.question, link: d.link(mondayOf(from)) });
+    const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: words.message, question: words.question,
+      // A planned range is a week plan (the first, the weekly) and carries the Week page link; a quick plan during the setup
+      // questions does not (owner, 8 Dec).
+      link: opts.quick ? null : d.link(mondayOf(from)) });
     return { ok: true, from, to, message, trace, words, planned: done.changed };
   }
   /** The setup's first plan, from `from` to `to`. */

@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import { changeShown, oneMealTouches, shownWords, strayDishes, WHOLE_PLAN_SHARE } from "./cycle";
+import { changeShown, oneMealTouches, shownWords, strayDishes, WHOLE_PLAN_SHARE, wholePlanShown } from "./cycle";
 import { keepUnasked } from "./loop";
 import { READ_SYSTEM } from "./read";
 import { REPLY_SYSTEM } from "./reply";
@@ -150,6 +150,43 @@ describe("'whats dinner tomorrow': the words match the dinner shown", () => {
   });
 });
 
+describe("the Week page link goes only with the whole plan (owner, 8 Dec)", () => {
+  const rewrite = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Lauki sabzi", "Phulka"], plates: EVERYONE.map((who) => ({ who, dishes: ["Lauki sabzi", "Phulka"] })) })) });
+
+  it("a one-meal question ('what's for dinner tonight?'): no link", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_question: "what's for dinner tonight", plan_meals: [{ date: "2026-12-08", meal: "Dinner" }] }],
+      reply: [{ message: "Moong dal khichdi with bhindi sabzi and curd.", question: "" }] });
+    const k = await family(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner tonight?", who: "Viru" }] });
+    expect(r.message).toContain("*Tuesday*");
+    expect(r.message).not.toContain("Week page");
+  });
+
+  it("a change of one meal: no link", async () => {
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-10", meal: "Dinner", want: "no rajma thursday" }], answered: [], saved: [] }],
+      plan: [rewrite], score: [allPass([])], reply: [{ message: "Thursday is lauki now.", question: "" }] });
+    const k = await family(model);
+    const r = await k.op("tell", { lines: [{ text: "no rajma on thursday", who: "Ekta" }] });
+    expect(r.message).toContain("Updated the plan:");
+    expect(r.message).not.toContain("Week page");
+  });
+
+  it("the whole plan shown ('send the week'): the link", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_question: "send the week", plan_meals: [] }],
+      reply: [{ message: "Here is the week.", question: "" }] });
+    const k = await family(model);
+    const r = await k.op("tell", { lines: [{ text: "send the week", who: "Ekta" }] });
+    for (const day of ["*Tuesday*", "*Sunday*"]) expect(r.message).toContain(day);
+    expect(r.message).toContain("[Week page](/");
+  });
+
+  it("wholePlanShown: every planned meal shown; some, or none planned, is not the whole plan", () => {
+    expect(wholePlanShown(WEEK, WEEK)).toBe(true);
+    expect(wholePlanShown(WEEK.slice(0, 1), WEEK)).toBe(false);
+    expect(wholePlanShown([], [])).toBe(false);
+  });
+});
+
 describe("the pieces", () => {
   it("changeShown: the changed meals; the whole plan past WHOLE_PLAN_SHARE or when they asked to see it; a question's meals beside a change", () => {
     const none = { planQuestion: null, planMeals: [] };
@@ -211,7 +248,9 @@ describe("where the first plan starts (owner, 8 Dec: Ekta asked at 3 pm, lunch w
   }
 
   it("before 16:00: today's dinner first, never today's breakfast or lunch, then the rest of the week", async () => {
-    const { targets, k } = await first("2026-12-08T15:00:00");
+    const { targets, k, r } = await first("2026-12-08T15:00:00");
+    // The first plan is the whole week: it carries the Week page link (owner, 8 Dec).
+    expect((r as { message?: string }).message ?? "").toContain("[Week page](/");
     expect(targets.slice(0, 2)).toEqual(["2026-12-08|Dinner", "2026-12-09|Breakfast"]);
     expect(targets).not.toContain("2026-12-08|Breakfast");
     expect(targets).not.toContain("2026-12-08|Lunch");
