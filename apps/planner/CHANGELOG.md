@@ -13,6 +13,9 @@
 - **The first plan starts where your day is.** Made before 4 pm, it starts with tonight's dinner (today's breakfast and
   lunch are already decided); from 4 pm, it starts tomorrow. A "what should we cook today?" during the setup questions is
   still a quick answer, not the first plan.
+- **The Week page link only with the whole plan.** The first plan, the weekly plan, and "send the week" end with the Week
+  page link; "what's for dinner tonight?", a one-meal change showing only that meal, and a quick plan during the setup
+  questions no longer do.
 
 ## 5.3.0
 
