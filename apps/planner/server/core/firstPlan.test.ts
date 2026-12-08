@@ -89,7 +89,8 @@ describe("M2: the first plan", () => {
     expect(wedLunch.plates.find((p) => p.who === "agastya")).toEqual({ who: "agastya", dishes: ["Curd rice"], packed: true });
     // The new dish is marked for the reminder's question.
     expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(true);
-    // The message: the plain list, the reply's words, the link; nothing internal.
+    // The message: the plain list, the reply's words; nothing internal. A quick plan during the setup questions is no week
+    // plan: no Week page link (owner, 8 Dec).
     expect(r.message).toContain("Wednesday to Friday is planned.");
     expect(r.message).toContain("*Wednesday*");
     // Appa's plate is the meal's own: his standing "two phulkas, no rice" note restates a need and is not shown.
@@ -97,7 +98,7 @@ describe("M2: the first plan", () => {
     expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Agastya");
     expect(r.message).not.toMatch(/box|tiffin|pack/i);
     expect(r.message).toContain(REPLY.message);
-    expect(r.message).toContain("[Week page](/a/t/?flock_scope=app#/week?week=2026-11-30)");
+    expect(r.message).not.toContain("Week page");
     for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs"]) expect(r.message.toLowerCase()).not.toContain(internal);
     // The reply's call sees the meals and what still fails, never writes them itself.
     expect(model.calls[4].user).toContain("Still not working (for you only):\n(nothing)");
