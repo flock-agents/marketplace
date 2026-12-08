@@ -4,7 +4,7 @@
 import catalogJson from "../kinds.json";
 
 type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string };
-type JsonKind = { name: string; items: JsonItem[] };
+type JsonKind = { name: string; aka?: string[]; staple?: boolean; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
 /** A name as dishes are compared: lowercase letters and digits, single spaces. */
@@ -12,6 +12,10 @@ export const norm = (s: string): string => s.toLowerCase().normalize("NFKD").rep
 
 const ITEMS = new Map<string, JsonItem>();
 for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(it.aka ?? [])]) if (!ITEMS.has(norm(n))) ITEMS.set(norm(n), it);
+
+const STAPLES = new Set(KINDS.filter((k) => k.staple).flatMap((k) => [k.name, ...(k.aka ?? []), ...k.items.flatMap((it) => [it.name, ...(it.aka ?? [])])]).map(norm));
+/** An everyday staple the catalog knows (roti, rice, curd and their kinds): it comes every day and is never a repeat. */
+export const isStaple = (dish: string): boolean => STAPLES.has(norm(dish));
 
 /** The ingredient names of a dish the catalog knows by this name; [] for one it does not. */
 export const ingredientsOf = (dish: string): string[] => (ITEMS.get(norm(dish))?.ingredients ?? []).map((i) => i.name);

@@ -15,7 +15,12 @@ export type DishRating = { dish: string; date: string | null; rating: "good" | "
 /** An open setup question answered only in part: the missing piece, asked in a way that recalls what they said. */
 export type PartAnswer = { id: string; ask: string };
 export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; partly: PartAnswer[]; skipped: string[]; question: string | null;
-  planQuestion: string | null; planOk: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
+  planQuestion: string | null;
+  /** The planned meals a question about the plan is about ("what's for dinner tonight": today's dinner); [] for the whole plan. */
+  planMeals: { date: string; meal: string }[];
+  planOk: boolean; planWhy: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
+  /** Their answer to going on with the setup questions: true to go on, false for not now, null when the lines do not say. */
+  setupContinue: boolean | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
 /** How a need is saved with common sense: shared by the read and its check. */
@@ -51,6 +56,13 @@ saves exactly what you write; what you leave out stays as it is.
 How to read:
 - Only the family's lines are their words. The assistant's lines are questions, never facts of theirs.
 - Every fact keeps said: { quote: their exact words, a short span; by: who said it }. Saying again what is saved changes nothing.
+- Each line starts with the name of whoever said it. A quote's by is that line's speaker, also in a group where several people
+  talk: "Tell Ekta she needs to take care of groceries this week" said by Viru is by Viru (about Ekta). "I", "me" and "my" in a
+  line are that line's speaker, never whoever set up the planner. A line from "Family" has no known speaker: by null.
+  A speaker's name may be followed by their relation to whoever set up the planner, in brackets ("Rohan (spouse): ..."): the
+  saved node of that relation ("husband", "wife") is them, by its id; a quote's by is the name alone.
+- A line with nothing about food or the household (a greeting, "Yo", "Viru hi", "ok", "thanks") is never a quote: nothing from
+  it goes in said.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
 - Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("dance class Monday at 5"), sharing
@@ -69,6 +81,8 @@ The household is mostly their own words, organised by group or person:
   the lunch we make at home", "I skip breakfast"), never the household: the saved node that is them (by the line's name), else a
   new person node: id and name their name when the line gives one, else id "self" and name "Me"; their where and needs go on
   that node. When they later give their name, the node's name becomes it; its id stays.
+  A child known only by a description ("my toddler", "the kid") is named the same way when they say the name (the setup
+  question childName): upsert that node by its id with the name; never a second node.
   A person node's id is their relation to whoever is speaking when that is said or clear ("my husband Rohan": id "husband"; "our
   daughter Meera": id "daughter"; "my mother": id "mother"); otherwise the id is their name as before. An id saved is never renamed. When someone first known by a relation ("my wife") is
   later named ("Kavya"), the node's name becomes that name; its id stays.
@@ -163,9 +177,20 @@ in "question" and leave that part out.
 Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new rule, a new
 stay or fast: list each planned meal it affects. A meal only asked about is no touch.
+A wish about a meal named with no day ("can we make it curd rice for him for dinner", "make lunch lighter") is about the next
+one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
+against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
+other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"). A touch's want
+holds only what they asked there: a dish for the person they named, never a dish or a change for someone they did not name.
 "plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
 their question in a few plain words. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
+"plan_meals": when plan_question is about some of the planned meals only (a meal, a day, tonight, tomorrow's lunch), each of
+those meals as { date, meal }, as listed below: "what's for dinner tonight?" is today's Dinner, "what's for lunch tomorrow?" is
+tomorrow's Lunch, "what's on Friday?" is each of Friday's meals. Only these are shown with the answer. Empty when they ask to see
+the plan or the week, or their question is about the plan as a whole.
+"plan_why": true when their question asks why something is in the plan or who asked for it ("why are you giving the child
+separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
 Also true for "go with this for now", "we'll decide on Saturday", "let's see how the week goes": they accept the plan for now,
@@ -180,8 +205,17 @@ Setup: "answered" lists the ids of the open setup questions whose facts are now 
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
 recalling what they said ("You said the cook comes at 6 and around 5: which meals does she make at each visit?"). Never ask again
-what is saved, and never put a setup question's missing piece in "question". "skipped" the ones they want to leave for now ("skip
-that", "later").
+what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
+eat answers its question, however loosely ("my husband has sandwich, upma or dosa"): list it in "answered", never in "partly"
+with an "anything to add?". "skipped" the ones they want to leave for now ("skip that", "later"): "breakfast we can decide
+later", "leave breakfast", "first help with lunch and dinner" skip every open question about that meal (familyBreakfast), never
+a partly. A meal they leave is not planned: never add a slot for it from those lines. Someone saying what they themselves eat
+at that meal ("I just have dry fruits before my workout") is their own fact, never an answer that brings the meal back. A
+skipped question listed below goes in "answered" only when they ask for that meal to be planned.
+"setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
+with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
+now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null. Their
+yes or no is never a fact of the household.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -225,25 +259,29 @@ export const READ_SCHEMA = {
     partly: { type: "array", items: { type: "object", properties: { id: S, ask: S }, required: ["id", "ask"] } },
     question: NS,
     plan_question: NS,
+    plan_meals: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" } }, required: ["date", "meal"] } },
     plan_ok: { type: "boolean" },
+    plan_why: { type: "boolean" },
     plan_range: { type: ["object", "null"], properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
     saved: { type: "array", items: { type: "string" } },
     skipped: STRS,
     ratings: { type: "array", items: { type: "object", properties: { dish: S, date: NS, rating: { type: ["string", "null"], enum: ["good", "okay", "didnt_work", null] }, note: NS, again: { type: ["boolean", "null"] } }, required: ["dish"] } },
     new_dishes_per_week: { type: ["integer", "null"], enum: [0, 2, 4, 7, null] },
+    setup_continue: { type: ["boolean", "null"] },
   },
   required: ["touches", "answered", "saved", "plan_ok"],
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
+  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null };
 
-export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
+/** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
+export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
-  const line = (l: ChatLine) => `${l.who}: ${l.text}`;
+  const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
   const user = [
-    `Today: ${i.today}`, "", "Calendar:", calendarText(i.today), "",
+    `Today: ${i.today}${i.time ? `, now ${i.time}` : ""}`, "", "Calendar:", calendarText(i.today), "",
     "Household model now:", householdText(i.household), "",
     "Planned meals from today:", mealsText(i.planned), "",
     "Open setup questions:", i.open.length ? i.open.map((q) => `- ${q.id}: ${q.ask}`).join("\n") : "(none)", "",
@@ -269,12 +307,15 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     skipped: (Array.isArray(j.skipped) ? j.skipped : []).map(str).filter(Boolean),
     question: str(j.question) || null,
     planQuestion: str(j.plan_question) || null,
+    planMeals: str(j.plan_question) && Array.isArray(j.plan_meals) ? j.plan_meals.filter((m) => str(m?.date) && str(m?.meal)).map((m) => ({ date: str(m.date), meal: str(m.meal) })) : [],
     planOk: j.plan_ok === true,
+    planWhy: j.plan_why === true,
     planRange: str(j.plan_range?.from) && str(j.plan_range?.to) ? { from: str(j.plan_range?.from), to: str(j.plan_range?.to) } : null,
     saved: (Array.isArray(j.saved) ? j.saved : []).map(str).filter(Boolean),
     ratings: (Array.isArray(j.ratings) ? j.ratings : []).filter((x) => str(x?.dish)).map((x) => ({ dish: str(x.dish), date: str(x.date) || null,
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
+    setupContinue: typeof j.setup_continue === "boolean" ? j.setup_continue : null,
   } };
 }
 

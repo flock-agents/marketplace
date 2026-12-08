@@ -88,7 +88,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "reply"]);
     const reply = model.calls[1].user;
-    expect(reply).toContain("Their question about the plan (answer it from the plan):\nsend the full week");
+    expect(reply).toContain("Their question about the plan (answer it from the meals they will see):\nsend the full week");
     expect(reply).toContain("What was understood of it:\n- Every day of the week is planned");
     expect(reply).toContain("Changed and saved:\n(nothing)");
     expect(reply).toContain("*Friday*");
@@ -106,7 +106,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(JSON.stringify(model.calls[0].schema)).toContain("plan_question");
   });
 
-  it("'add all of them back': only what was saved is given to the reply as changed", async () => {
+  it("'add all of them back': only what was saved is given to the reply as changed, and only that meal is shown (owner, 8 Dec)", async () => {
     const words = line("add all of them back");
     const touched = meal("2026-12-02", "Dinner", ["Phulka", "Matar paneer"]);
     const model = fakeModel({
@@ -115,10 +115,11 @@ describe("C: the reply works from the read and from what was saved", () => {
     const k = await owner(model);
     const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
     const reply = model.calls[3].user;
-    const changed = reply.slice(reply.indexOf("Changed and saved:"), reply.indexOf("The whole plan they will see:"));
+    const changed = reply.slice(reply.indexOf("Changed and saved:"), reply.indexOf("The meals they will see"));
     expect(changed).toContain("Dinner: Phulka, Matar paneer");
     expect(changed).not.toContain("Friday");
-    expect(r.message).toContain("*Friday*");
+    expect(r.message).toStartWith("Updated the plan:\n\n*Wednesday*\nDinner: Phulka, Matar paneer\n");
+    expect(r.message).not.toContain("*Friday*");
   });
 });
 

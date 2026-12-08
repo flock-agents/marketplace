@@ -11,6 +11,17 @@ const parse = (date: string): Date => { const [y, m, d] = date.split("-").map(Nu
 const format = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export function todayStr(now: Date = new Date()): string { return format(now); }
+
+/** The household's time zone. The app is told none (no household or settings field, nothing in the SDK), and the server's
+ *  clock may run on UTC, so "today" and the hour of day are read here: India. */
+export const HOUSEHOLD_TZ = "Asia/Kolkata";
+/** `now` as the household's wall clock: a Date whose local fields (getHours, getDate...) read the time in `tz`, whatever the
+ *  server's own zone. For days and hours only; never for stamps (toISOString). */
+export function householdClock(now: Date = new Date(), tz: string = HOUSEHOLD_TZ): Date {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric",
+    day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(now).map((x) => [x.type, Number(x.value)]));
+  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
 export function addDays(date: string, n: number): string {
   const d = parse(date);
   d.setDate(d.getDate() + n);

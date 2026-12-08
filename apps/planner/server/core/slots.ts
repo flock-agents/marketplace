@@ -60,6 +60,10 @@ export function mealRank(meals: readonly RoutineMeal[]): (name: string) => numbe
   };
 }
 
+/** Is this meal Dinner or one after it in the day as a person reads it (`mealRank`): the meals a first plan made before 16:00
+ *  plans today (owner, 8 Dec: today's breakfast and lunch are already decided). */
+export const dinnerOrLater = (meals: readonly RoutineMeal[], name: string): boolean => mealRank(meals)(name) >= 2 * 10_000;
+
 /** The family's slots in the order a person reads them (`mealRank`), for the Week page's rows; the three main meals when none
  *  is saved yet. Planning keeps `slotsOf` (time order). */
 export const slotsToRead = (meals: readonly RoutineMeal[]): RoutineMeal[] =>

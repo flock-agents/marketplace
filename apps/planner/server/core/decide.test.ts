@@ -6,7 +6,9 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { sdkDecide, type Decide, type DecideRequest, type DecisionAnswer } from "../model";
 import { fakeModel } from "./fakeModel.fixture";
-import { decisionItems, MAX_QUESTIONS, windowText } from "./decide";
+import { ASKED_PREFIX, decisionItems, MAX_QUESTIONS, scoresOf, windowText } from "./decide";
+import { DEFAULT_BARS } from "./types";
+import { failing } from "./score";
 import { SCORER, scorerOf } from "./tiers";
 import type { Household, PlannedMeal } from "./types";
 
@@ -188,5 +190,23 @@ describe("what the family asked for at a meal", () => {
     const asked = (date: string) => plates.filter((it) => it.meals[0].startsWith(date)).map((it) => it.question.instructions?.includes("just ragi dosa for Asha"));
     expect(asked("2026-12-05")).toEqual([true, true]);
     expect(asked("2026-12-06")).toEqual([false, false]);
+  });
+
+  // Live 8 Dec: "change Thursday's dinner to something with paneer" came back khichdi, said as updated.
+  it("is a check of its own for that meal: not given, the meal fails and the revise round may change it; given, it passes", () => {
+    const plan = [meal("2026-12-10", "Dinner", ["Moong dal khichdi", "Curd"], ALL), meal("2026-12-11", "Dinner", ["Rice", "Moong dal"], ALL)];
+    const h = HOME as unknown as Household;
+    const items = decisionItems({ household: h, plan, history: [], toScore: plan, changeable: [], findings: [], wants: { "2026-12-10 Dinner": "something with paneer" } });
+    const checks = items.filter((it) => it.ref.startsWith(ASKED_PREFIX));
+    expect(checks.map((it) => [it.ref, it.meals, it.question.type])).toEqual([[`${ASKED_PREFIX}2026-12-10 Dinner`, ["2026-12-10 Dinner"], "noul"]]);
+    expect(checks[0].question.instructions).toContain("something with paneer");
+    expect(checks[0].question.instructions).toContain("Moong dal khichdi");
+    const scored = (yes: number) => scoresOf(h, items, new Map(items.map((it) => [it.name, it === checks[0] ? yes : it.question.type === "noul" ? 0.9 : 3.5])), DEFAULT_BARS, new Map());
+    const missed = scored(0.1);
+    expect(missed.needs.find((n) => n.id === checks[0].ref)).toMatchObject({ met: false, meals: ["2026-12-10 Dinner"] });
+    expect([...failing(missed).keys()]).toEqual(["2026-12-10 Dinner"]);
+    const given = scored(0.95);
+    expect(given.needs.find((n) => n.id === checks[0].ref)).toMatchObject({ met: true, meals: [] });
+    expect(failing(given).size).toBe(0);
   });
 });
