@@ -101,8 +101,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.6.4",
-      "latestTag": "family-calendar-v3.6.4",
+      "latestVersion": "3.6.5-beta.1",
+      "latestTag": "family-calendar-v3.6.5-beta.1",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
       "updatedAt": "2026-12-07T00:00:00Z"
@@ -803,8 +803,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.3.0",
-      "latestTag": "planner-v5.3.0",
+      "latestVersion": "5.3.2-beta.1",
+      "latestTag": "planner-v5.3.2-beta.1",
       "minFlockVersion": "0.27.0",
       "publishedAt": "2026-10-11T00:00:00Z",
       "updatedAt": "2026-12-07T00:00:00Z"
