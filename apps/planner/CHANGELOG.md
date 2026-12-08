@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.3.2-beta.1
+
+- Test release for the host app build check on staging. No changes for families.
+
 ## 5.3.1
 
 - **A change shows only what changed.** "Can we make it curd rice for Aarav for dinner" answers with tonight's dinner as
