@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.6.3",
-      "latestTag": "family-calendar-v3.6.3",
+      "latestVersion": "3.6.4",
+      "latestTag": "family-calendar-v3.6.4",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-06T00:00:00Z"
+      "updatedAt": "2026-12-08T00:00:00Z"
     },
     {
       "slug": "family-butler",

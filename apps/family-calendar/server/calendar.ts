@@ -15,6 +15,7 @@ import { addDays, clock12, isoDate, lastDay, nextOccurrence, occurrences, pad, p
 import { defaultShowFrom, slug } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
+import { tripDestination } from "./trip-town";
 
 type Db = BunSQLiteDatabase<any>;
 type EventRow = typeof events.$inferSelect;
@@ -317,9 +318,11 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
+  // A source's own ref counts as an identifier too: Flock's mail delivery sends the booking number (a PNR) as its ref with
+  // no match list (live 7 Dec: the trip's onward train, PNR in its match, stayed a second event beside the mail's).
   if (it.match.length) {
     const want = new Set(it.match.map(norm));
-    const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).some((m) => want.has(norm(m)))));
+    const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).concat(s.ref).some((m) => want.has(norm(m)))));
     if (hits.length === 1) return { hit: hits[0], by: "id" };
     if (hits.length > 1) return null;
   }
@@ -337,7 +340,7 @@ function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "
   const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
   const mine = rows.find((r) => r.source === source && r.ref === it.ref);
   const want = new Set([...it.match, ...idsOf(mine?.match ?? null)].map(norm));
-  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).some((m) => want.has(norm(m))));
+  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).concat(r.ref).some((m) => want.has(norm(m))));
 }
 
 /** The source that made the event: its first source row, for an event an import made; none for a typed-in one. */
@@ -408,6 +411,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   if (it.cancelled) {
     if (hit.status === "cancelled") return { ref: it.ref, id: hit.id, result: "unchanged" };
     db.update(events).set({ status: "cancelled", updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).run();
+    setMeta(sqlite, `cancelled_by:${hit.id}`, { source, ref: it.ref });   // only this source's own ref may reopen it
     withdrawTodos(db, hit.id, nowMs, by);
     logChange(sqlite, hit.id, nowMs, "cancelled");
     changes.push(["events", hit.id, "update"]);
@@ -438,7 +442,12 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
     if (replaces || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
   if (tripOverEmail && it.notes && hit.notes && !hit.notes.includes(it.notes)) set.notes = `${hit.notes} ${it.notes}`;
-  if (hit.status === "cancelled") for (const k of Object.keys(set)) delete (set as any)[k];
+  // A cancelled event comes back only when the source that cancelled it sends the same ref again with cancelled: false (a
+  // trip's place approved again); a cancellation by another source (the mail that cancelled the booking) still wins.
+  const was = hit.status === "cancelled" ? getMeta<{ source: string; ref: string }>(sqlite, `cancelled_by:${hit.id}`) : null;
+  const reopen = hit.status === "cancelled" && found!.by === "ref" && it.given.has("cancelled") && !it.cancelled && was?.source === source && was.ref === it.ref;
+  if (hit.status === "cancelled" && !reopen) for (const k of Object.keys(set)) delete (set as any)[k];
+  if (reopen) { set.status = "active"; sqlite.run("DELETE FROM fc_meta WHERE key = ?", [`cancelled_by:${hit.id}`]); logChange(sqlite, hit.id, nowMs, "added"); }
   // A trip moved by its own source without its last day keeps its length; a last day left on or before the new date is dropped.
   if (set.date !== undefined && set.end_date === undefined && hit.end_date) {
     const shifted = addDays(hit.end_date, Math.round((parseDate(set.date).getTime() - parseDate(hit.date).getTime()) / 86_400_000));
@@ -447,7 +456,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   if ((set.end_date ?? hit.end_date) && (set.end_date ?? hit.end_date)! <= (set.date ?? hit.date)) set.end_date = null;
   const moved = set.date !== undefined || set.start_time !== undefined;
   // The event keeps the time of the latest change it took (its own source's, or a booking's newer one).
-  const stampChange = hit.status !== "cancelled" && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
+  const stampChange = (hit.status !== "cancelled" || reopen) && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
   let row = hit;
   if (stampChange && !Object.keys(set).length) row = db.update(events).set({ changed_at: it.changed_at, updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
   if (Object.keys(set).length) {
@@ -526,7 +535,7 @@ async function habitsOf(cal: Cal): Promise<{ off: Set<string>; tallied: ReturnTy
   const tallied = tally(rows, kinds, now, covered);
   return { tallied, places: placeTally(rows, places, now, covered), off: new Set([...tallied].filter(([, v]) => v.state === "off").map(([k]) => k)) };
 }
-const typesOf = (sqlite: Database) => getMeta<Record<string, string>>(sqlite, "types") ?? {};
+export const typesOf = (sqlite: Database) => getMeta<Record<string, string>>(sqlite, "types") ?? {};
 
 /** One plan-prep run. Nothing to plan, or a plan still waiting for its answer: no wake, no model call. */
 export async function planPrep(cal: Cal, wake: Wake): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" }> {
@@ -675,6 +684,19 @@ function stepRefusal(s: unknown, e: EventRow, type: K.EventType, now: Date, seen
 
 export const BRIEF_FIELDS = ["kind"];
 
+/** When an event is over, as a local "YYYY-MM-DDTHH:MM": its last day (end_date, else date) at its end_time, or the end of that
+ *  day when it has none; a one-date event whose end_time is before its start_time ends the next morning (an overnight train).
+ *  A repeating event is never over. */
+export function endsAt(e: { date: string; end_date?: string | null; start_time: string | null; end_time: string | null; repeat?: string | null }): string | null {
+  if (e.repeat && e.repeat !== "none") return null;
+  const last = e.end_date && e.end_date > e.date ? e.end_date : e.date;
+  if (!e.end_time) return `${last}T24:00`;
+  const overnight = last === e.date && !!e.start_time && toMin(e.end_time) < toMin(e.start_time);
+  return `${overnight ? addDays(last, 1) : last}T${e.end_time}`;
+}
+/** True when the event ended before `nowLocal` ("YYYY-MM-DDTHH:MM", the household's local time). */
+export const endedBefore = (e: Parameters<typeof endsAt>[0], nowLocal: string): boolean => { const end = endsAt(e); return end != null && end < nowLocal; };
+
 /** The day's events (and, in the morning, the to-dos showing) for the family's morning or evening brief, with what imports added, moved or cancelled since the
  *  last brief of either kind; the call moves that mark on. */
 export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unknown> | OpError {
@@ -697,7 +719,9 @@ export function brief(cal: Cal, p: Record<string, unknown>): Record<string, unkn
   const mark = getMeta<number>(sqlite, "brief_mark") ?? 0;
   const log = sqlite.query("SELECT event_id, at, change, was_date FROM fc_log WHERE at > ? ORDER BY seq").all(mark) as { event_id: string; at: number; change: string; was_date: string | null }[];
   const fresh = new Set(log.filter((l) => l.change === "added").map((l) => l.event_id));
-  const news = [...fresh].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status === "active")
+  // An event already over is not news (live 2026-12-06: the 9 pm brief named a train that had arrived that morning).
+  const nowLocal = `${today}T${hhmm(now)}`;
+  const news = [...fresh].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status === "active" && !endedBefore(e, nowLocal))
     .map((e) => ({ id: e.id, title: e.title, date: e.date, sources: labelsOf(db, e.id) }));
   const changed: { id: string; title: string; date: string; status: "cancelled" | "moved"; was?: string }[] = [];
   for (const id of new Set(log.filter((l) => l.change !== "added" && !fresh.has(l.event_id)).map((l) => l.event_id))) {
@@ -762,13 +786,15 @@ const dayMonth = (date: string) => { const [m, d] = shortDate(date).split(" "); 
 const overlaps = (e: EventRow, [from, to]: [string, string]) => e.date <= to && endOf(e) >= from;
 const byStart = (a: EventRow, b: EventRow) => (a.date === b.date ? (a.start_time ?? "").localeCompare(b.start_time ?? "") : a.date.localeCompare(b.date));
 
-/** The offer's line, exactly as the family reads it: the first journey's word and destination, else the stay's place. */
+/** The offer's line, exactly as the family reads it: the first journey's word and the trip's town (tripDestination), else the stay's place. */
 export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
   const journey = group.find((g) => g.type === "journey");
   if (journey) {
     const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
     const word = first === "flight" || first === "train" ? first : "trip";
-    const to = /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
+    // The trip's town (a stay's address first, never home), else the words after "to".
+    const to = tripDestination(group.map((g) => g.e), Object.fromEntries(group.map((g) => [g.e.id, g.type])))
+      ?? /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
     return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;
   }
   const stay = group[0].e;
