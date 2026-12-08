@@ -2,7 +2,7 @@
 // rounds are the manifest's (setupQuestions.ts). A question is closed when the read said it is answered, or it was answered or
 // skipped (the read says which); "anything special?" and the planner's own questions are closed by any reply after they were handed
 // out. No model call; nothing here reads meaning.
-import { addDays, todayStr } from "../dates";
+import { addDays, householdClock, todayStr } from "../dates";
 import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type Stored } from "./householdStore";
@@ -69,12 +69,18 @@ export function householdFacts(h: unknown): HouseholdFacts {
 }
 
 /** A quick plan's first day when none is given: tomorrow, or today before EARLY_DAY_HOUR. */
-export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1));
+export const firstPlanDay = (at: Date): string => {
+  const now = householdClock(at);
+  return now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1);
+};
 
 /** Where the setup's first plan starts (owner, 8 Dec): before FIRST_PLAN_CUTOFF_HOUR local time, today from dinner on
- *  (`fromDinner`: today's meals before dinner are never planned); from then on, tomorrow, the whole day. */
-export const firstPlanStart = (now: Date): { day: string; fromDinner: boolean } =>
-  now.getHours() < FIRST_PLAN_CUTOFF_HOUR ? { day: todayStr(now), fromDinner: true } : { day: addDays(todayStr(now), 1), fromDinner: false };
+ *  (`fromDinner`: today's meals before dinner are never planned); from then on, tomorrow, the whole day. The day and the hour
+ *  are the household's (householdClock), not the server's. */
+export const firstPlanStart = (at: Date): { day: string; fromDinner: boolean } => {
+  const now = householdClock(at);
+  return now.getHours() < FIRST_PLAN_CUTOFF_HOUR ? { day: todayStr(now), fromDinner: true } : { day: addDays(todayStr(now), 1), fromDinner: false };
+};
 
 /** A child in the tree, from its structure only: a node whose id or name is a child word ("toddler", "my son"), or whose `about`
  *  gives an age under 18 ("2 years old", "8-month-old", "age 6"). */

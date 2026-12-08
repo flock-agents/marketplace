@@ -13,7 +13,7 @@ import { FIRST_PLAN_CUTOFF_HOUR, firstPlanStart } from "./setup";
 import { dinnerOrLater } from "./slots";
 import type { PlannedMeal, RoutineMeal, TreeNode } from "./types";
 
-const NOW = () => new Date("2026-12-08T15:00:00"); // Tuesday afternoon
+const NOW = () => new Date("2026-12-08T15:00:00+05:30"); // Tuesday afternoon in India (the household clock; bun test runs on UTC)
 const EVERYONE = ["ekta", "viru", "aarav"];
 const person = (id: string, name: string) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
 const TREE = [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] },
@@ -248,7 +248,7 @@ describe("where the first plan starts (owner, 8 Dec: Ekta asked at 3 pm, lunch w
   }
 
   it("before 16:00: today's dinner first, never today's breakfast or lunch, then the rest of the week", async () => {
-    const { targets, k, r } = await first("2026-12-08T15:00:00");
+    const { targets, k, r } = await first("2026-12-08T15:00:00+05:30");
     // The first plan is the whole week: it carries the Week page link (owner, 8 Dec).
     expect((r as { message?: string }).message ?? "").toContain("[Week page](/");
     expect(targets.slice(0, 2)).toEqual(["2026-12-08|Dinner", "2026-12-09|Breakfast"]);
@@ -259,23 +259,23 @@ describe("where the first plan starts (owner, 8 Dec: Ekta asked at 3 pm, lunch w
   });
 
   it("from 16:00: tomorrow, the whole day", async () => {
-    const { targets } = await first("2026-12-08T16:00:00");
+    const { targets } = await first("2026-12-08T16:00:00+05:30");
     expect(targets[0]).toBe("2026-12-09|Breakfast");
     expect(targets.some((t) => t.startsWith("2026-12-08"))).toBe(false);
     expect(targets.at(-1)).toBe("2026-12-15|Dinner");
   });
 
   it("a household that orders dinner in on Tuesdays: today has nothing to cook, it is saved ordered in", async () => {
-    const { targets, k } = await first("2026-12-08T11:00:00", [{ name: "Lunch" }, { name: "Dinner", off: [{ weekdays: ["Tue"], how: "order_in" }] }]);
+    const { targets, k } = await first("2026-12-08T11:00:00+05:30", [{ name: "Lunch" }, { name: "Dinner", off: [{ weekdays: ["Tue"], how: "order_in" }] }]);
     expect(targets[0]).toBe("2026-12-09|Lunch");
     expect(k.planner.week.plans.list("2026-12-08", "2026-12-08").map((m) => [m.meal, m.status])).toEqual([["Dinner", "order_in"]]);
   });
 
   it("firstPlanStart and dinnerOrLater", () => {
     expect(FIRST_PLAN_CUTOFF_HOUR).toBe(16);
-    expect(firstPlanStart(new Date("2026-12-08T05:00:00"))).toEqual({ day: "2026-12-08", fromDinner: true });
-    expect(firstPlanStart(new Date("2026-12-08T15:59:00"))).toEqual({ day: "2026-12-08", fromDinner: true });
-    expect(firstPlanStart(new Date("2026-12-08T16:00:00"))).toEqual({ day: "2026-12-09", fromDinner: false });
+    expect(firstPlanStart(new Date("2026-12-08T05:00:00+05:30"))).toEqual({ day: "2026-12-08", fromDinner: true });
+    expect(firstPlanStart(new Date("2026-12-08T15:59:00+05:30"))).toEqual({ day: "2026-12-08", fromDinner: true });
+    expect(firstPlanStart(new Date("2026-12-08T16:00:00+05:30"))).toEqual({ day: "2026-12-09", fromDinner: false });
     const meals: RoutineMeal[] = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Evening snack", time: "17:00" }, { name: "Dinner" }, { name: "Milk", time: "22:00" }];
     expect(meals.map((m) => dinnerOrLater(meals, m.name))).toEqual([false, false, false, true, true]);
   });

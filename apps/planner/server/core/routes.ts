@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { eq } from "drizzle-orm";
 import { PLAN_DAYS_MAX } from "../db/constants";
-import { addDays, todayStr, weekdayOf } from "../dates";
+import { addDays, householdClock, todayStr, weekdayOf } from "../dates";
 import { isObject, refuse, shoppingApps, writeRoutes, type Db } from "../family";
 import { setupFocus } from "../setupFocus";
 import type { Cycle, MessageResult } from "./cycle";
@@ -46,7 +46,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const write = writeRoutes(hono);
 
   const plannedDates = (): string[] => {
-    const today = todayStr(d.now());
+    const today = todayStr(householdClock(d.now()));
     return [...new Set(d.plans.list(addDays(today, -14), addDays(today, 30)).map((m) => m.date))];
   };
   const namedApps = (): string[] => {
