@@ -117,7 +117,7 @@ describe("variety fails with no meal named", () => {
 describe("an ask kept on the meal", () => {
   const thu: PlannedMeal = { date: "2026-12-10", meal: "Dinner", status: "cook", dishes: ["Paneer bhurji", "Phulka"], plates: [{ who: "household", dishes: ["Paneer bhurji", "Phulka"] }] };
   const fri: PlannedMeal = { date: "2026-12-11", meal: "Dinner", status: "cook", dishes: ["Khichdi"], plates: [{ who: "household", dishes: ["Khichdi"] }] };
-  const run = async (targets: { date: string; meal: string; want?: string }[], asked: Record<string, string>) => {
+  const run = async (targets: { date: string; meal: string; want?: string }[], asked: Record<string, string[]>) => {
     const prompts: string[] = [];
     const wants: Record<string, string>[] = [];
     const ask: Ask = async (_p, prompt) => {
@@ -131,20 +131,21 @@ describe("an ask kept on the meal", () => {
   };
 
   it("a later plan of the meal is told it and checked for it", async () => {
-    const { prompts, wants } = await run([{ date: "2026-12-10", meal: "Dinner" }], { "2026-12-10 Dinner": "something with paneer" });
+    const { prompts, wants } = await run([{ date: "2026-12-10", meal: "Dinner" }], { "2026-12-10 Dinner": ["something with paneer"] });
     expect(prompts[0]).toContain("family wants: something with paneer");
     expect(wants[0]).toEqual({ "2026-12-10 Dinner": "something with paneer" });
   });
 
-  it("a new ask for the meal takes its place", async () => {
-    const { prompts, wants } = await run([{ date: "2026-12-10", meal: "Dinner", want: "something light" }], { "2026-12-10 Dinner": "something with paneer" });
-    expect(prompts[0]).toContain("family wants: something light");
-    expect(prompts[0]).not.toContain("something with paneer");
-    expect(wants[0]).toEqual({ "2026-12-10 Dinner": "something light" });
+  // Live 8 Dec: "Viru doesn't eat spinach" became an ask on Thursday that put the paneer ask aside, and the paneer went.
+  it("a new ask for the meal is added to it, the later holding where they clash", async () => {
+    const both = '"something with paneer", then "No spinach for Viru" (all of these, in the order asked; where two clash, the later one holds)';
+    const { prompts, wants } = await run([{ date: "2026-12-10", meal: "Dinner", want: "No spinach for Viru" }], { "2026-12-10 Dinner": ["something with paneer"] });
+    expect(prompts[0]).toContain(`family wants: ${both}`);
+    expect(wants[0]).toEqual({ "2026-12-10 Dinner": both });
   });
 
   it("a meal left as it was is not checked again", async () => {
-    const { wants } = await run([{ date: "2026-12-11", meal: "Dinner" }], { "2026-12-10 Dinner": "something with paneer" });
+    const { wants } = await run([{ date: "2026-12-11", meal: "Dinner" }], { "2026-12-10 Dinner": ["something with paneer"] });
     expect(wants[0]).toEqual({});
   });
 });
