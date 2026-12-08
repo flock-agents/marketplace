@@ -205,7 +205,7 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: question, ...(planMeals ? { plan_meals: planMeals } : {}) }],
     reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
 
-  it("'what's for dinner tomorrow?': only that dinner is shown with the answer; the reply still answers from the whole plan", async () => {
+  it("'what's for dinner tomorrow?': only that dinner is shown with the answer, and only that dinner is given to the reply (owner, 8 Dec)", async () => {
     const model = ask([{ date: "2026-12-02", meal: "dinner" }]);
     const k = await owner(model);
     const r = await k.op("tell", { lines: [{ text: "Butler, what's for dinner tomorrow?", who: "Kritika" }] });
@@ -215,7 +215,9 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     expect(r.message).not.toContain("Masala omelette");
     expect(r.message).not.toContain("*Thursday*");
     expect(r.message).not.toContain("Updated the plan");
-    expect(model.calls.find((c) => c.purpose === "reply")!.user).toContain("Palak paneer");
+    const reply = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(reply).toContain("The meals they will see (only these; your words are about these meals and no others):\n*Wednesday*\nDinner: Chapati, Lauki sabzi, Toor dal");
+    expect(reply).not.toContain("Palak paneer");
   });
 
   it("'what's on Thursday?': each of that day's meals, no other day", async () => {

@@ -44,14 +44,17 @@ describe("setup status", () => {
     expect(s.gaps.map((g) => g.id)).not.toContain("roles");
   });
 
-  it("the meals round is one question; then the confirms; then the first plan, tomorrow, the whole week", () => {
+  it("the meals round is one question; then the confirms; then the first plan, from today (before 16:00), the whole week", () => {
     const pre = ["whoCooks", "lunchWhere", "childSame"];
     const meals = setupStatus(input(stored(pre)));
     expect(meals.step).toMatchObject({ do: "ask", ask: "What do you generally eat for breakfast, lunch and dinner? Recall what you had in the last few days too." });
     const confirms = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])));
     expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
     const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])));
-    expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 7 });
+    expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-01", days: 7 });
+    // From 16:00 on the first plan starts tomorrow.
+    const late = setupStatus({ ...input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])), now: new Date("2026-12-01T16:00:00") });
+    expect(late.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 7 });
   });
 
   it("after the first plan (the whole week): one feedback ask, then the grocery apps; no rest-of-week step", () => {

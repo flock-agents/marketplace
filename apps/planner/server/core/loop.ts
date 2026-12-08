@@ -11,7 +11,7 @@ import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
 import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, type MealScore, type Scorer, type Scores } from "./score";
-import { mealKey, type Household, type PlannedMeal } from "./types";
+import { mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -37,6 +37,29 @@ const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
   for (const m of planned) if (!range.some((r) => mealKey(r) === mealKey(m))) out.push(m);
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
+
+/** The nodes a family's wish for one meal names: by id or name, as whole words (plumbing, no meaning). */
+const namedIn = (want: string, tree: readonly TreeNode[]): Set<string> => {
+  const text = ` ${want.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const has = (w: string) => { const k = w.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); return !!k && text.includes(` ${k} `); };
+  return new Set(tree.filter((n) => n.kind !== "household" && (has(n.id) || has(n.name))).map((n) => n.id));
+};
+
+/** A touched meal planned again keeps the plates of the people the family's wish does not name (owner, 8 Dec: "curd rice for
+ *  Aarav for dinner" also put a soup on Viru's plate): when the wish names someone, every other plate the meal had stays as it
+ *  was, and the meal's dishes are those on its plates. A plate is the named one's when it is theirs, a group's they are in, or
+ *  a member's of a group named. A wish naming nobody, or a meal not cooked before or after, is kept as planned. */
+export function keepUnasked(now: PlannedMeal, next: PlannedMeal, want: string, tree: readonly TreeNode[]): PlannedMeal {
+  if (now.status !== "cook" || next.status !== "cook" || !now.plates.length) return next;
+  const named = namedIn(want, tree);
+  if (!named.size) return next;
+  const parentOf = new Map(tree.map((n) => [n.id, n.parent ?? null]));
+  const line = (id: string): string[] => { const out: string[] = []; for (let x: string | null = id; x && !out.includes(x); x = parentOf.get(x) ?? null) out.push(x); return out; };
+  const touched = (who: string) => line(who).some((x) => named.has(x)) || [...named].some((n) => line(n).includes(who));
+  const plates = next.plates.map((p) => (touched(p.who) ? p : now.plates.find((q) => q.who === p.who) ?? p));
+  const dishes = [...new Set([...next.dishes, ...now.dishes])].filter((d) => plates.some((p) => p.dishes.includes(d)));
+  return { ...next, dishes, plates };
+}
 
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   const trace: string[] = [];
@@ -78,7 +101,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A plan step that planned none of its meals is a failed step: nothing is scored, saved or said as planned.
     if (!first.json.meals.length) return { ok: false, code: "empty_plan", message: "the planner planned none of the meals asked", trace };
     first.json.newToFamily.forEach((d) => newToFamily.add(d));
-    best = merge(i.range, first.json.meals);
+    // A wish about one meal changes only what it asks: the plates of people it does not name stay as they were.
+    const kept = first.json.meals.map((m) => {
+      const t = i.targets.find((x) => mealKey(x) === mealKey(m));
+      const now = i.range.find((x) => mealKey(x) === mealKey(m));
+      return t?.want && now ? keepUnasked(now, m, t.want, i.household.tree) : m;
+    });
+    best = merge(i.range, kept);
   }
   const scored = await score(best, i.targets);
   if (!scored.ok) return { ok: false, code: scored.code, message: scored.message, trace };

@@ -56,14 +56,20 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply closes it,
    but only once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
-   changes, with what the family wants there), `plan_question` (their question about the planned meals, answered from the plan,
+   changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
+   next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else
+   tomorrow's, one touch, and a touch's want never adds anything for someone the lines did not name; when the touches are still
+   the same meal on several days and the family's lines name no day or span, code keeps only the first, `oneMealTouches`), `plan_question` (their question about the planned meals, answered from the plan,
    never asked back) with `plan_meals` (the planned meals it is about, `{ date, meal }`; empty for the whole plan or week), a `question` when unsure (never a guess) and `saved` lines for the Butler. Dates come back as explicit ISO dates; code saves everything as given (no demotion, no date maths).
    `plan_ok` is true when the lines accept the planned meals as they are, also with a question or ask not about the meals
    ("this looks good, what next?"), and for "go with this for now" / "we'll decide on Saturday" (accepted for now, nothing else
    saved); it sets `setup.settledAt`. `plan_range { from, to } | null` is a range they ask to have planned ("the whole week",
    "till next Saturday"): after the message, those days are planned where nothing is planned yet (`planRange`, fill only), and
    it is one message with the turn's other steps (the whole plan from today). The setup's first plan is the whole week
-   (`FIRST_PLAN_DAYS` = 7), so nothing more is planned after it in setup: one feedback ask, then the grocery apps. A meal
+   (`FIRST_PLAN_DAYS` = 7 days from its first day), so nothing more is planned after it in setup. Where it starts (owner, 8 Dec,
+   `setup.ts firstPlanStart`, local time): made before 16:00 (`FIRST_PLAN_CUTOFF_HOUR`) it starts with today's dinner, today's
+   meals before dinner never planned (`slots.ts dinnerOrLater`: Dinner and any meal read after it; a dinner eaten out or
+   ordered in that day is saved as that); from 16:00 on it starts tomorrow. Later plans and quick plans are unchanged: one feedback ask, then the grocery apps. A meal
    nobody cooks is saved with its `skip`, never left out. The interview always completes (owner, 7 Dec): a plan asked for
    before the setup questions are done (`planner_plan`, or a `plan_range` through tell) is a quick answer, never
    `setup.firstPlan`, whose message ends with `SETUP_OFFER` ("I have a few more questions ... Shall I continue with them?");
@@ -89,7 +95,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    the range as fixed context by its dishes only), the household without the family's quotes, recent history by its dishes, what
    the family said about dishes, and the catalog's dish ideas. Returns each
    meal: status, dishes, per-person plates (a person's own dish inside the meal; a packed plate for a box), the cook, and the
-   dishes new to the family. Code keeps every asked meal as given.
+   dishes new to the family. Code keeps every asked meal as given, except that a touched meal whose
+   want names someone keeps every other person's plate as it was (`loop.ts keepUnasked`, owner, 8 Dec: "curd rice for Aarav"
+   also put a soup on Viru's plate); a plate of a group the named person is in, or of a member of a named group, is theirs.
 3. **Score** (`core/score.ts`, 1 call, its own): the whole range on four criteria: each person's plate at each meal against
    their own needs and their groups' (complete, goes together, keeps their needs, every dish a specific dish someone can cook;
    never a meal or a dish scored alone), each cooking session's effort
@@ -116,11 +124,16 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    model's scores x the household's weights) is higher. A round that is no better is dropped and the next one tries the failing
    meals not tried yet, also those the dropped round's scoring found on meals it did not change; the loop stops when nothing is
    left to try. The family's own edits and past days are never changed.
-5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): after any change, the message shows
-   the whole plan from today; a question about the plan shows only the meals its `plan_meals` name ("what's for dinner
-   tonight?": tonight's dinner, `askedMeals`), the whole plan only when it names none (owner, 7 Dec) (every planned day, in day and slot order, as the first plan was shown); a new range shows that
-   range. One call writes the short words from what the read understood, the meals actually changed and saved, and the whole
-   plan, and, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
+5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): after a change, the message shows only the changed meals (owner, 8
+   Dec, `cycle.ts changeShown`), with the meals a question beside it names; the whole plan from today (every planned day, in day
+   and slot order) only when the change touched more than half of the planned meals ahead (`WHOLE_PLAN_SHARE` = 0.5) or they asked
+   to see the plan (a `plan_question` naming no meal). A question about the plan shows only the meals its `plan_meals` name
+   ("what's for dinner tonight?": tonight's dinner, `askedMeals`), the whole plan only when it names none (owner, 7 Dec); a new
+   range shows that range. One call writes the short words from what the read understood, the meals actually changed and saved,
+   and only the meals shown (owner, 8 Dec: "whats dinner tomorrow" showed Wednesday's dinner and the words named Tuesday's);
+   when those are only some of the planned meals, code checks the words (`strayDishes`: a dish of a planned meal not shown, named
+   as whole words after the shown dishes' own names are taken out), asks once more with the dishes it named, and then uses words
+   built from the shown meals ("Here is Wednesday dinner.", `shownWords`). "Why is this in the plan?" still sees the whole plan. And, when something still fails after the loop, one short can-do question asking which way they prefer (owner, 1 Dec: the
    plan goes out with its best version and that question, never "it didn't fit"; the answer goes through tell and becomes a
    need). Only a model call that truly failed says "Your plan is on its way." It never claims a change that
    was not saved, answers a question about the plan from the plan, never sees scores as numbers and is told never to mention
@@ -138,7 +151,7 @@ After feedback the whole plan is checked again: an untouched meal changes only w
 | update during setup | 1 (read); 0 for no new family line |
 | update / feedback touching meals | 4 (read, plan, score, reply) |
 | update / feedback with a rule and no meal touched | 2 (read, score) when nothing fails |
-| a question about the plan | 2 (read, reply) |
+| a question about the plan | 2 (read, reply); 3 when the words named a meal not shown and were asked again |
 | plan (the first week), make_plan (a week) | 3 (plan, score, reply) |
 | status, set_answered | 0 |
 
@@ -290,6 +303,9 @@ code checks; the table below says which came from where.
 - `core/shivaRun8.test.ts`: the Shiva family's v5-8 run: the revise prompt small and focused (and plan and score without the
   quotes or every meal's plates), a set-day dish as a need with its days in every prompt, a person's usual dish beside the
   family's, no standing need as a note, a fast's empty plate kept, the cook's times asked once in recall form.
-- `core/realRun8.test.ts`: the owner's v5-8 run: the whole plan after a change, standing needs never notes, a question about the
+- `core/realRun8.test.ts`: the owner's v5-8 run: the whole plan after a change with "where did Friday go?", standing needs never notes, a question about the
   plan answered from it, repeats as findings, a two-meal fix that stays two meals, a setup question answered in part.
+- `core/liveRun1208.test.ts`: the 8 Dec live test: "curd rice for Aarav for dinner" changes tonight's dinner only and only
+  Aarav's plate, shown alone; most of the plan changed or "send the week" shows it all; "whats dinner tomorrow" words that name
+  Tuesday's dishes are asked again, then built in code; the first plan from today's dinner before 16:00, tomorrow from 16:00.
 - Every score call is logged in the planner log (per meal and person, effort, variety, each need).
