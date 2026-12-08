@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.3.1
+
+- **A change shows only what changed.** "Can we make it curd rice for Aarav for dinner" answers with tonight's dinner as
+  it now is, not the whole week. The whole plan comes when a change touches more than half of the planned meals ahead, or
+  when you ask to see the plan.
+- **The words match the meals shown.** "What's dinner tomorrow?" is answered about tomorrow's dinner, the one shown, never
+  about another day's dishes.
+- **One meal asked, one meal changed.** "Curd rice for Aarav for dinner", with no day said, changes the next dinner still
+  ahead (tonight's, else tomorrow's), not the dinners after it, and adds nothing for anyone you did not name: everyone
+  else's plate stays as it was.
+- **The first plan starts where your day is.** Made before 4 pm, it starts with tonight's dinner (today's breakfast and
+  lunch are already decided); from 4 pm, it starts tomorrow. A "what should we cook today?" during the setup questions is
+  still a quick answer, not the first plan.
+
 ## 5.3.0
 
 - **The setup questions always finish.** Asking for a plan before the questions are done ("what should we make today?")
