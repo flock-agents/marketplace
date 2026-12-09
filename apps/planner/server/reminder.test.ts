@@ -42,6 +42,8 @@ const start = async (o: { lunch?: Dish[]; regulars?: boolean; history?: boolean;
   let t = at(23, 19);
   const k = await boot({ now: () => new Date(t) });
   await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+  // The once-only "different time?" line (reminderTime.test.ts) has been asked already: these tests read the reminder itself.
+  k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
   await k.op("remember_product", { item: "curd", app: "zepto", product_id: "z-curd", name_on_app: "Mother Dairy curd", pack: "400 g", price: 50 });
   await k.op("remember_product", { item: "bread", app: "zepto", product_id: "z-bread", name_on_app: "Harvest Gold bread", pack: "400 g", price: 45 });
   if (o.regulars !== false) {
@@ -273,7 +275,7 @@ describe("the reminder", () => {
 
   it("an app the family has not signed in to: its cart is filled but not marked to copy, and never ordered without asking", async () => {
     const k = await start();
-    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [], disconnected: ["zepto"] });
     const r = await k.reminder("evening");
     expect(r.carts).toEqual([expect.objectContaining({ app: "zepto", status: "open", sync: false })]);
     await k.owner("PATCH", "/api/_app/settings", { order_without_asking: true });

@@ -14,6 +14,9 @@ export type GroceryState = {
   askedAt?: string | null;
   /** When the one next-day nudge went: never a second. */
   nudgedAt?: string | null;
+  /** When the connect offer came once more, with the first plan (owner, 9 Dec): never a second time. Missing (a home from before
+   *  it was kept) is as null: not yet offered. */
+  reofferedAt?: string | null;
   /** The planning adults the connect ask went out to, by tree id, and when: kept by the routine wake that sent the spouse's ask
    *  into the planner's chat (spouseAskDue), or by the tell whose focus asked the writer, never by a status read; so their next
    *  line with a Flock id, in any chat, answers it. */
@@ -37,8 +40,21 @@ export type GroceryState = {
   heard?: Record<string, string[]>;
 };
 
-/** The planner's own grocery question, sent as its own message once the first plan has real feedback (owner, 8 Dec). */
+/** The planner's own grocery question, the setup's first (owner, 9 Dec: before who cooks): sent as its own message, by the
+ *  Butler from the status focus or posted with a tell's answer, and kept as asked only once a tell shows it went. */
 export const GROCERY_ASK = "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon";
+const words = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+/** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word)? */
+export const carriesGroceryAsk = (text: string): boolean => words(text).includes(words(GROCERY_ASK.split("?")[0]));
+/** The words a family uses for the grocery apps (constants.ts SHOP_APPS, APP_NAMES). Never a food or shopping app's bare name
+ *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
+const APP_WORDS = ["zepto", "instamart", "swiggy instamart", "blinkit", "bigbasket", "big basket", "amazon fresh"];
+export const namesShopApp = (text: string): boolean => APP_WORDS.some((w) => words(text).includes(` ${w} `));
+
+/** The connect offer once more, with the first plan: the planner's own words. */
+export const REOFFER_ASK = "Want me to connect your grocery app now? Then I can tell you every evening what is running low.";
+/** Does a line carry the re-offer (its first sentence, as the Butler sent it word for word)? */
+export const carriesReoffer = (text: string): boolean => words(text).includes(words(REOFFER_ASK.split("?")[0]));
 /** The one nudge, a day after the question with no reply. */
 export const GROCERY_NUDGE = `Just checking: ${GROCERY_ASK.charAt(0).toLowerCase()}${GROCERY_ASK.slice(1)}`;
 /** How long the grocery question waits for a reply before its one nudge. */

@@ -22,7 +22,7 @@ describe("the connect offer is answered by the next reply", () => {
     const offer = setupStatus(input({}, ZEPTO));
     expect(offer.step).toEqual({ do: "connect_apps", apps: ["Zepto", "BigBasket"] });
     expect(offer.handOut).toEqual(["connectLater"]);
-    const done = setupStatus(input({ answered: ["connectLater"] }, ZEPTO));
+    const done = setupStatus(input({ answered: ["connectLater"], grocery: { reofferedAt: "2026-12-01T09:30:00Z" } }, ZEPTO));
     expect(done.stage).toBe("done");
     const focus = setupFocus(done);
     expect(focus.done).toBe(true);
@@ -41,29 +41,33 @@ describe("the connect offer is answered by the next reply", () => {
     expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["special"]);
   });
 
-  it("live shape: apps named, the offer made, \"later\" forwarded by Flock: the setup reaches done", async () => {
+  it("live shape: apps named, the offer made, \"later\" forwarded by Flock: the setup moves on to who cooks", async () => {
     const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const households = k.planner.week.households;
-    households.save({ household: emptyHousehold(), setup: { ...emptySetup(), ...SETTLED } }, "test");
-    k.plan(WEEK.map((date) => ({ date, slot: "Dinner", dishes: [{ name: "Phulka" }, { name: "Dal" }] })));
-    // The planner asks it itself (grocery.ts GROCERY_ASK): the Butler is told never to ask it too.
-    expect(JSON.stringify(await k.op("status"))).toContain("The Meal Planner asks them itself which apps they order groceries on");
+    // The grocery apps are the setup's first question (owner, 9 Dec): asked before any plan.
+    households.save({ household: emptyHousehold(), setup: emptySetup() }, "test");
+    // A status read before any tell: the Butler sends the planner's own question word for word. Every read says so until a
+    // tell shows it went (final review C1): here Flock forwards the Butler's question at its turn's end.
+    expect(JSON.stringify(await k.op("status"))).toContain("Which apps do you order groceries on?");
+    expect(JSON.stringify(await k.op("status"))).toContain("Which apps do you order groceries on?");
+    await k.op("tell", { chat: [{ id: `${NOW.getTime() - 120_000}-q`, who: "Butler", text: "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon" }] });
+    expect(JSON.stringify(await k.op("status"))).toContain("The Meal Planner has already asked them which apps they order groceries on");
     await k.op("set_shopping_apps", { main: "zepto", fallback: "bigbasket", connected: [] });
     const offer = await k.op("status");
     expect(offer.done).toBe(false);
-    expect(households.load().setup.handedOut).toEqual(["connectLater"]);
+    expect(households.load().setup.handedOut).toEqual(["apps", "connectLater"]);
     // Flock forwards the turn's lines at its end: the naming reply (said before the offer) and the Butler's offer.
     const before = NOW.getTime() - 60_000;
     await k.op("tell", { chat: [{ id: `${before}-a`, who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: `${before + 5_000}-b`, who: "Butler", text: "Shall I connect Zepto and BigBasket?" }] });
-    expect(households.load().setup.handedOut).toEqual(["connectLater"]);
+    expect(households.load().setup.handedOut).toEqual(["apps", "connectLater"]);
     expect((await k.op("status")).done).toBe(false);
     // Her next reply, whatever it says, answers it.
     const after = NOW.getTime() + 60_000;
     await k.op("tell", { chat: [{ id: `${after}-c`, who: "Lata", text: "later" }] });
     expect(households.load().setup.answered).toContain("connectLater");
-    const done = await k.op("status");
-    expect(done.done).toBe(true);
-    expect(households.load().setup.doneAt).toBeTruthy();
+    const next = await k.op("status");
+    expect(next.done).toBe(false);
+    expect(next.focus).toContain("(id whoCooks)");
   });
 });

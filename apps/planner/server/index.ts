@@ -14,8 +14,9 @@ import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
-import { mountReminderRoutes } from "./reminder";
+import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { routines } from "./routines";
+import { starts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
 import { sdkDecide, sdkModel } from "./model";
 import { householdOf } from "./platform";
@@ -28,7 +29,11 @@ const appDb = flock.env.dataDir ? join(flock.env.dataDir, "app.db") : null;
 if (appDb && existsSync(appDb)) {
   try { const pre = new Database(appDb); migrateBeforeKit(pre); pre.close(); } catch (e) { console.warn("[planner] the older fields were not moved", e); }
 }
-const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
+// When each routine is ready to start (routines/starts.ts): the production kit from Flock takes `starts`. The options go through
+// a variable so only the excess-property check is skipped for `starts` (the dev kit's types lack it), never the type checks of
+// the other options. The variable can go once the dev kit is 0.29.
+const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts };
+const kit = await mountKit(flock, kitOpts);
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
@@ -54,6 +59,7 @@ const schedule = (key: string, run: (() => void) | null, ms: number) => {
 };
 mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
 // The reminder the agent sends at 15:00 and 19:00 (get_reminder); a cart it orders drops the copy to its app still waiting.
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule });
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true });
+mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
 
 flock.listen();

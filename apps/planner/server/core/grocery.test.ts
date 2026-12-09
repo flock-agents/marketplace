@@ -60,18 +60,25 @@ describe("feedback is only what is about the plan (family-c)", () => {
     expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
   });
 
-  it("real feedback sends the grocery question as its own message", async () => {
+  it("real feedback asks no grocery question: it was the setup's first (groceryFirst.test.ts)", async () => {
     const comment = { ...quiet, ratings: [{ dish: "Kadhi", date: "2026-12-09", rating: "didnt_work", note: "too sour", again: null }] };
-    const k = await boot({ model: fakeModel({ read: [comment, quiet] }), now: () => NOW });
+    const k = await boot({ model: fakeModel({ read: [comment] }), now: () => NOW });
     k.planner.week.households.save(familyC(), "test");
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour", who: "Esha" }] });
     expect(k.planner.week.households.load().setup.feedbackAt).toBeTruthy();
+    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+  });
+
+  it("before the first plan the planner sends the grocery question as its own message, once", async () => {
+    const k = await boot({ model: fakeModel({ read: [quiet, quiet] }), now: () => NOW });
+    k.planner.week.households.save({ ...familyC(), setup: emptySetup() }, "test");
+    const r = await k.op("tell", { lines: [{ text: "hi", who: "Esha" }] });
     // Code's words, posted by Flock like the plan's message: not left to the Butler.
     expect(r.message).toBe(GROCERY_ASK);
     expect(r.post_message).toBe(true);
     // The Butler is told never to ask it too: one question, not two.
-    expect(r.focus).toMatch(/never ask it yourself/i);
+    expect(r.focus).toMatch(/already asked them which apps.*never ask it again/i);
     expect(r.focus).not.toContain("Ask which apps");
     // Sent once: the next line brings no second question.
     const again = await k.op("tell", { lines: [{ text: "ok", who: "Sameer", relation: "husband" }] });
@@ -101,11 +108,11 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     expect(String(r.message)).not.toContain(GROCERY_ASK);
   });
 
-  it("plan feedback that also saved something: the reply first, then the question, in one bubble", async () => {
+  it("before the first plan, a line that saved something: the reply first, then the question, in one bubble", async () => {
     const comment = { ...quiet, ratings: [{ dish: "Kadhi", date: "2026-12-09", rating: "didnt_work", note: "too sour", again: null }],
       needs: { upsert: [{ node: "household", text: "Less sour kadhi", meals: ["Dinner"], hard: false, said: { quote: "the kadhi was too sour, make it less sour", by: "Jaya" } }] } };
     const k = await boot({ model: fakeModel({ read: [comment], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "ok", meals: [] }, needs: [] }] }), now: () => NOW });
-    k.planner.week.households.save(home(), "test");
+    k.planner.week.households.save({ ...home(), setup: emptySetup() }, "test");
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
     // Saved, and owed (5.4.0-exp.2): the grocery question follows tell's own reply; update_plan then checks the plan ahead
@@ -273,7 +280,7 @@ describe("every planning adult connects their own (family-a)", () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const households = k.planner.week.households;
     const lh = familyC();
-    households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z", grocery: { askedAt: "2026-12-08T09:00:00Z" } } }, "test");
+    households.save({ ...lh, setup: { ...lh.setup, feedbackAt: "2026-12-08T09:00:00Z", grocery: { askedAt: "2026-12-08T09:00:00Z", reofferedAt: "2026-12-08T09:00:00Z" } } }, "test");
     k.planner.week.plans.save(PLAN, "app");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
     // The home's first offer, the Butler's: Esha says later.
@@ -284,14 +291,14 @@ describe("every planning adult connects their own (family-a)", () => {
     expect(String(later.message ?? "")).not.toContain("connect");
     // Sameer's first line: his Butler asks once, in the planner's words, and it is kept as asked.
     const ask = "Want to connect your own Zepto account, so I can see your orders and fill your cart?";
-    const ram = await k.op("tell", { lines: [said("hi, Sameer here", "Sameer", 20, "husband")] }, "ram-agent");
-    expect(ram.focus).toContain(ASKS("Sameer", ask));
-    expect(ram.message).toBeUndefined();
+    const sameer = await k.op("tell", { lines: [said("hi, Sameer here", "Sameer", 20, "husband")] }, "sameer-agent");
+    expect(sameer.focus).toContain(ASKS("Sameer", ask));
+    expect(sameer.message).toBeUndefined();
     // Setup ended on Esha's turn: how it goes from here was told then, never again.
-    expect(ram.focus).not.toContain(HOW_IT_WORKS_NEXT);
+    expect(sameer.focus).not.toContain(HOW_IT_WORKS_NEXT);
     expect(households.load().setup.grocery?.offered?.husband).toBeTruthy();
-    await k.op("tell", { lines: [said("not now", "Sameer", 40, "husband")] }, "ram-agent");
-    const again = await k.op("tell", { lines: [said("thanks", "Sameer", 50, "husband")] }, "ram-agent");
+    await k.op("tell", { lines: [said("not now", "Sameer", 40, "husband")] }, "sameer-agent");
+    const again = await k.op("tell", { lines: [said("thanks", "Sameer", 50, "husband")] }, "sameer-agent");
     expect(String(again.message ?? "")).not.toContain("connect");
     expect(households.load().setup.grocery?.declined).toEqual(["self", "husband"]);
   });

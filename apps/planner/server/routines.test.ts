@@ -53,7 +53,7 @@ async function app(opts: { family?: boolean; now?: () => Date } = {}) {
   const knownFamily = (tree: TreeNode[] = [person("Asha")], quotes: string[] = []) => {
     const h = emptyHousehold();
     const needs = quotes.map((q, n) => ({ id: `r${n}`, text: q, meals: [], hard: true, said: { quote: q } }));
-    k.planner.week.households.save({ household: { ...h, tree: [{ ...h.tree[0], needs }, ...tree] }, setup: emptySetup() }, "app");
+    k.planner.week.households.save({ household: { ...h, tree: [{ ...h.tree[0], needs }, ...tree] }, setup: { ...emptySetup(), firstPlan: { from: MON, to: "2026-11-29" } } }, "app");
   };
   if (opts.family !== false) knownFamily();
   const cycle = standInCycle();
@@ -232,6 +232,43 @@ describe("the reminders", () => {
     const none = await family({ connected: false });
     await run(none, "evening", MON_7PM);
     expect(none.wakes).toEqual([]);
+  });
+
+  describe("with no meal plan", () => {
+    /** A known family with no first plan, Zepto connected, curd every day, and tonight's dinner on the plan (a plan is not a first plan). */
+    const noPlan = async () => {
+      const k = await family({ dinner: true, curd: true });
+      k.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
+      return k;
+    };
+    it("no plan, 15:00 sends nothing", async () => {
+      const k = await noPlan();
+      await run(k, "afternoon", MON_3PM);
+      expect(k.wakes).toEqual([]);
+    });
+    it("no plan, 19:00, low items: one wake, the shopping message only (no plan message)", async () => {
+      const k = await noPlan();
+      await run(k, "evening", MON_7PM);
+      expect(k.wakes).toHaveLength(1);
+      const r = await k.op("get_reminder", { which: "evening", date: TUE });
+      expect(r.messages).toHaveLength(1);
+      expect(r.messages[0]).toContain("Your shopping cart has curd");
+    });
+    it("no plan, 19:00, nothing low and no cart: the reminder is empty, so the agent sends nothing", async () => {
+      const none = await app({ now: () => MON_7PM });
+      none.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
+      await none.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+      const r = await none.op("get_reminder", { which: "evening", date: TUE });
+      expect(r.empty).toBe(true);
+      expect(r.messages).toEqual([]);
+    });
+    it("with a plan, 15:00 still wakes with the plan message first", async () => {
+      const k = await family({ dinner: true });
+      await run(k, "afternoon", MON_3PM);
+      expect(k.wakes).toHaveLength(1);
+      const r = await k.op("get_reminder", { which: "afternoon", date: MON });
+      expect(r.messages[0]).toContain("Tonight's dinner");
+    });
   });
 
   it("the reminder goes only to the people usually home and the cook, never a visitor", async () => {

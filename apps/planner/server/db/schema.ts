@@ -21,6 +21,7 @@ export const house = sqliteTable("house", {
   intro_sent_at: text("intro_sent_at"),
   afternoon_time: text("afternoon_time"),                      // "HH:MM": when the afternoon reminder really runs, written by that routine
   evening_time: text("evening_time"),                          // "HH:MM": the same for the evening reminder
+  time_asked_at: text("time_asked_at"),                        // the evening reminder that carried "Want a different time?" (its date:which key): asked once, never again
   cuisines: text("cuisines"),                                  // JSON string[]: the family's cuisine profile (kinds.json cuisines), shown in the read-back; null = not read yet
   plan_time: text("plan_time"),                                // "HH:MM": the same for the weekly plan
   connected_apps: text("connected_apps"),                      // JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)

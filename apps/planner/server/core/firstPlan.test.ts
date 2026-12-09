@@ -60,7 +60,8 @@ const REPLY = { message: "Here's a start for the next three days. Tell me what t
 async function setup(model: ReturnType<typeof fakeModel>) {
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
-  k.planner.week.households.save({ ...stored, household: MANISH as never }, "test");
+  // The grocery apps were asked first (groceryFirst.test.ts).
+  k.planner.week.households.save({ ...stored, household: MANISH as never, setup: { ...stored.setup, answered: [...stored.setup.answered, "apps"] } }, "test");
   return k;
 }
 

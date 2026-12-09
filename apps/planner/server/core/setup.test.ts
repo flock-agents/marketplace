@@ -12,7 +12,8 @@ const input = (stored: Stored, facts: Partial<StatusInput["facts"]> = {}): Statu
   apps: { named: [], connected: [] }, now: NOW });
 const stored = (answered: string[] = [], cooks: Stored["household"]["routine"]["cooks"] = []): Stored => {
   const h = emptyHousehold();
-  return { household: { ...h, routine: { ...h.routine, cooks } }, setup: { ...emptySetup(), answered } };
+  // The grocery apps were asked first (groceryFirst.test.ts): these tests start after it.
+  return { household: { ...h, routine: { ...h.routine, cooks } }, setup: { ...emptySetup(), answered: ["apps", ...answered] } };
 };
 
 describe("setup status", () => {
@@ -57,7 +58,7 @@ describe("setup status", () => {
     expect(late.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 3 });
   });
 
-  it("after the 3-day first plan: its own ask; once answered, the rest of the week comes with tell, never a plan call; then the grocery apps", () => {
+  it("after the 3-day first plan: its own ask; once answered, the rest of the week comes with tell, never a plan call; then done (the grocery apps were asked first)", () => {
     const after = (setup: Partial<Stored["setup"]>, planned = ["2026-12-02", "2026-12-03", "2026-12-04"]): StatusInput => ({ ...input(stored()), planned,
       stored: { ...stored(), setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, ...setup } } });
     expect(setupStatus(after({})).step.do).toBe("ask_feedback");
@@ -66,18 +67,18 @@ describe("setup status", () => {
     expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" })).step).toEqual({ do: "plan_rest", from: "2026-12-05", days: 4 });
     expect(setupFocus(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" }))).focus).toContain("Never call planner_plan for the rest of the week.");
     const week = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"];
-    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" }, week)).step).toEqual({ do: "grocery_apps" });
+    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" }, week)).step).toEqual({ do: "done" });
     // A status built without the plan rows does not look at the rest of the week.
-    expect(setupStatus({ ...after({ feedbackAt: "2026-12-01T11:00:00Z" }), planned: undefined }).step).toEqual({ do: "grocery_apps" });
+    expect(setupStatus({ ...after({ feedbackAt: "2026-12-01T11:00:00Z" }), planned: undefined }).step).toEqual({ do: "done" });
   });
 
-  it("a day with none of the family's meals on it (the cook's Mon to Sat lunch and dinner) is not left to plan: the grocery apps come next", () => {
+  it("a day with none of the family's meals on it (the cook's Mon to Sat lunch and dinner) is not left to plan: setup is done (the grocery apps were asked first)", () => {
     const MON_TO_SAT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const st = stored();
     const routine = { ...st.household.routine, meals: [{ name: "Lunch", weekdays: MON_TO_SAT }, { name: "Dinner", weekdays: MON_TO_SAT }] };
     const s = setupStatus({ ...input(st), planned: ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"],
       stored: { household: { ...st.household, routine }, setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" } } });
-    expect(s.step).toEqual({ do: "grocery_apps" });
+    expect(s.step).toEqual({ do: "done" });
   });
 
   describe("usable and share_with", () => {

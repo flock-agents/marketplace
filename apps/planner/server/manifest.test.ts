@@ -33,6 +33,16 @@ const FOLDED = ["update", "feedback", "apply_setup", "set_answered", "make_plan"
 const GONE = ["set_meal", "set_dish", "set_family_dishes", "set_slots", "set_house_rules", "set_cooking_days", "plan_week", "plan_menu",
   "set_person", "set_cook", "set_slot", "set_slot_day", "add_dish", "set_rule", "record_made"];
 
+describe("the routines start when the planner is ready", () => {
+  it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
+    const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
+      "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
+    expect(manifest.minFlockVersion).toBe("0.29.0");
+    expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
+    for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
+  });
+});
+
 describe("the agent's interface", () => {
   it("declares every fixed operation and every declared one has a handler", () => {
     const declared = operations.map((o) => o.name);
@@ -136,7 +146,10 @@ describe("the agent's interface", () => {
 
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
-    expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history"] });
+    expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "answer_running_low", "set_reminder_time"] });
+    // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
+    // offer follows; answer_running_low and set_reminder_time, because the 7 pm reminder runs before the setup is done (a
+    // connected app, no plan yet) and asks both: the reply "send it at 8" was refused (403 setup_tools).
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
     expect(setup.filter((q) => q.show).map((q) => q.id)).toEqual(["orderFindings"]);
@@ -439,7 +452,7 @@ describe("the agent's interface", () => {
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
-    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "set_menu", "plan_update"]);   // set_menu: a value of set_cook's new_recipes
+    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "get_order_detail", "get_orders", "set_menu", "plan_update"]);   // set_menu: a value of set_cook's new_recipes
     // plan_update: a field of tell's answer (the meals update_plan takes), not an operation.
     const verb = /^(set|plan|save|import|place|ask|add|record|cancel|remember|get|list|answer|edit|move|skip|ack|search|write|remove|have)_[a-z_]+$/;
     for (const text of [guide, instructions])

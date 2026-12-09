@@ -28,6 +28,8 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   planOk: boolean; planWhy: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
   /** Their answer to going on with the setup questions: true to go on, false for not now, null when the lines do not say. */
   setupContinue: boolean | null;
+  /** They said outright to stop the setup questions and do something else (never a "later" to the question just asked). */
+  setupStop: boolean;
   /** They asked to do the setup or the meal planning over from the start. */
   setupRestart: boolean;
   /** Dishes they put on their options for a meal ("as an option", "sometimes"): the dish list, never a need. */
@@ -432,8 +434,12 @@ at that meal ("I just have dry fruits before my workout") is their own fact, nev
 skipped question listed below goes in "answered" only when they ask for that meal to be planned.
 "setup_continue": when the assistant offered to go on with the setup questions ("I have a few more questions ... Shall I continue
 with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, ask", "go on") and false for a no or not now ("not
-now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null. Their
+now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null: a
+"later", "not now" or "skip" that answers the question just asked is that question in "skipped", never false here. Their
 yes or no is never a fact of the household.
+"setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
+asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
+dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
 "setup_restart": true only when they ask to do the setup or the meal planning over from the start ("lets start the meal planning from
 start", "do the meal planning setup again", "start over"). False otherwise, never for changing a dish ("change Saturday's dinner to
 rajma") or planning a day again ("plan tomorrow again"); it is no fact of the household either.
@@ -514,12 +520,13 @@ export const READ_SCHEMA = {
     dish_contents: { type: "array", description: "What a dish of theirs has in it, or not, said as a fact about the dish: never a wish for how to make it.",
       items: { type: "object", properties: { dish: S, meal: NS, has: STRS, not: STRS, quote: S, by: NS }, required: ["dish", "has", "not", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
+    setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
   },
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_restart?: boolean;
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[] };
 
@@ -630,6 +637,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
     setupContinue: typeof j.setup_continue === "boolean" ? j.setup_continue : null,
+    setupStop: j.setup_stop === true,
     setupRestart: j.setup_restart === true,
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),
       weekdays: (Array.isArray(o.weekdays) ? o.weekdays : []).map(str).filter(Boolean),

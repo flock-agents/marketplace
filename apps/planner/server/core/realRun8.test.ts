@@ -224,6 +224,9 @@ describe("F: a setup question already answered is never asked again", () => {
         touches: [], answered: ["cook", "otherDays"], saved: [] },
     ] });
     const k = await boot({ model, now: NOW });
+    // The grocery apps were asked first (groceryFirst.test.ts).
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, answered: ["apps"] } }, "test");
     const first = await tellAndUpdate(k, { lines: [{ text: line("we have a cook"), who: "Yogesh" }] });
     expect(model.calls[0].system).toContain("Never ask again\nwhat is saved");
     expect(model.calls[0].user).toContain("- cook: ");

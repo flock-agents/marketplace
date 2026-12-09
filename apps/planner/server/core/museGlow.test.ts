@@ -49,8 +49,8 @@ describe("approval, more days, one message", () => {
     expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
     expect(r.message).toContain("Here is the rest of the week.");
-    // The approval is the plan's feedback: the planner's own grocery question follows (Task 10).
-    expect(r.message).toEndWith(GROCERY_ASK);
+    // No grocery question: the grocery apps were the setup's first question (owner, 9 Dec).
+    expect(r.message).not.toContain(GROCERY_ASK);
   });
 
   it("a settled household with an open setup day plans it on a later 'thanks'", async () => {
