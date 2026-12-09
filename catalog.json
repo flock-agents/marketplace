@@ -105,7 +105,7 @@
       "latestTag": "family-calendar-v4.0.0",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-08T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -489,7 +489,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-12-08T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "slack-assistant",
@@ -732,7 +732,7 @@
       "latestTag": "trip-planner-v0.12.0",
       "minFlockVersion": "0.25.0-beta.10",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-08T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "money",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.2.2",
-      "latestTag": "planner-v5.2.2",
+      "latestVersion": "5.3.1",
+      "latestTag": "planner-v5.3.1",
       "minFlockVersion": "0.27.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-06T00:00:00Z"
+      "updatedAt": "2026-12-08T00:00:00Z"
     },
     {
       "slug": "tracker",
