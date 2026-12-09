@@ -4,7 +4,7 @@ import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
 import { FamilyList } from "./FamilyList";
 import { addDays, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
-import { dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, type Event, type Member, type Selected } from "./shared";
+import { NO_ROWS, dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, useMode, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 
 /** What the editor is for, and `at`: where it opens in the week (under the event, or under the "+ Add" of a day). */
 type Target = { kind: "add"; date: string; at: string } | { kind: "edit"; event: Event; at: string };
@@ -19,20 +19,26 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
   // The Schedule starts at today, so the days already gone do not push today down.
   const from = addDays(now, shift * 7);
   const end = addDays(from, 6);
-  const events = useTable<Event>("events", { where: { "date[gte]": from, "date[lte]": end }, limit: 500, sort: "date" });
+  // Family Calendar 4.0: the week from Flock's event store (repeating and spanning events come with it); an older Flock reads
+  // the app's own table, as 3.6 did.
+  const mode = useMode();
+  const store = mode === "store";
+  const live = useStoreEvents(store ? { from, to: end } : null);
+  const old = mode === "tables";
+  const events = useTable<Event>("events", old ? { where: { "date[gte]": from, "date[lte]": end }, limit: 500, sort: "date" } : NO_ROWS);
   // An event that repeats (skating every Tuesday) is one row, whenever it began: read apart, and shown on its days of these seven.
-  const repeating = useTable<Event>("events", { where: { "repeat[ne]": "none", "date[lte]": end }, limit: 500, sort: "date" });
+  const repeating = useTable<Event>("events", old ? { where: { "repeat[ne]": "none", "date[lte]": end }, limit: 500, sort: "date" } : NO_ROWS);
   // An event over several days that began before these seven (a trip still on): read apart, and shown on its days of these.
-  const spanning = useTable<Event>("events", { where: { "date[lt]": from, "end_date[gte]": from }, limit: 500, sort: "date" });
+  const spanning = useTable<Event>("events", old ? { where: { "date[lt]": from, "end_date[gte]": from }, limit: 500, sort: "date" } : NO_ROWS);
   const family = useTable<Member>("members", { sort: "name", limit: 100 });
   const names = family.rows.map((m) => m.name);
   // Each event once (a repeating one is in two reads), then on each of its days of these seven.
   const byId = new Map<string, Event>();
-  for (const e of [...events.rows.filter((e) => !repeats(e)), ...repeating.rows, ...spanning.rows.filter((e) => !repeats(e))]) byId.set(e.id, e);
+  for (const e of store ? live.rows : [...events.rows.filter((e) => !repeats(e)), ...repeating.rows, ...spanning.rows.filter((e) => !repeats(e))]) byId.set(e.id, e);
   // A later day of an event over several days sorts first on its day (it is on since midnight).
   const rows = [...byId.values()].flatMap((e) => occurrences(e, from, end).map((date) => ({ ...e, date, start_time: date === e.date ? e.start_time : null }))).sort(eventOrder);
   // Where each event came from and its to-dos: read again when the events change.
-  const { extras, reload } = useExtras(rows.map((e) => `${e.id}:${e.updated_at}`).join(","));
+  const { extras, reload } = useExtras(rows.map((e) => `${e.id}:${e.updated_at}`).join(","), store ? [...byId.keys()] : []);
   /** The event as it is kept: a repeating one, or one over several days, is shown on its days of this week, and edited as the one
    *  row it is (its first day). */
   const kept = (e: Event): Event => byId.get(e.id) ?? e;
@@ -43,12 +49,21 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
   const open = (e: Event) => { setTarget({ kind: "edit", event: kept(e), at: keyOf(e) }); onSelect({ table: "events", id: e.id, label: `${e.title} on ${dayLabel(e.date)}` }); };
   const add = (date: string) => { setTarget({ kind: "add", date, at: scheduleAddKey(date) }); onSelect(null); };
   const save = async (row: EventPatch) => {
-    if (target?.kind === "edit") await events.update(target.event.id, row); else await events.create(row);
+    if (store) {
+      try { if (target?.kind === "edit") await live.update(target.event.id, row); else await live.create(row); }
+      catch (e) { toast.show({ message: `Couldn't save: ${(e as Error).message}`, tone: "danger" }); return; }
+    } else if (target?.kind === "edit") await events.update(target.event.id, row); else await events.create(row);
     close();
   };
   const remove = async () => {
     const e = target?.kind === "edit" ? target.event : null;
     let changeId: string | undefined;
+    if (store && e) {
+      // The store cancels it (off the calendar); Undo brings it back.
+      try { await live.remove(e.id); } catch (err) { toast.show({ message: `Couldn't delete: ${(err as Error).message}`, tone: "danger" }); return; } finally { close(); }
+      toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => { void live.restore(e.id).catch(() => toast.show({ message: "Couldn't undo", tone: "danger" })); } } });
+      return;
+    }
     try { if (e) changeId = await events.remove(e.id); } catch { /* useTable already toasted and rolled back */ }
     finally { close(); }
     if (e && changeId) toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => undo(changeId!, () => toast.show({ message: "Couldn't undo", tone: "danger" })) } });
@@ -61,8 +76,8 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
         <Button variant="ghost" size="sm" onClick={() => setShift(0)}>Today</Button>
         <Button variant="ghost" size="sm" icon="chevron-right" onClick={() => setShift(shift + 1)}><span style={SR}>Next 7 days</span></Button>
       </div>
-      {events.error ?? repeating.error ?? spanning.error ? <ErrorCard title="Couldn't load the week" message={(events.error ?? repeating.error ?? spanning.error)!} onRetry={() => { void events.refetch(); void repeating.refetch(); void spanning.refetch(); }} />
-        : (events.loading || repeating.loading || spanning.loading) && rows.length === 0 ? <Skeleton variant="card" lines={6} />
+      {(store ? live.error : null) ?? events.error ?? repeating.error ?? spanning.error ? <ErrorCard title="Couldn't load the week" message={((store ? live.error : null) ?? events.error ?? repeating.error ?? spanning.error)!} onRetry={() => { void live.refetch(); void events.refetch(); void repeating.refetch(); void spanning.refetch(); }} />
+        : (mode === null || (store ? live.loading : events.loading || repeating.loading || spanning.loading)) && rows.length === 0 ? <Skeleton variant="card" lines={6} />
         : rows.length === 0 && !target ? <Empty title="Nothing on these days" hint="Add the first event, or ask the assistant to." object="calendar" action={<Button onClick={() => add(from)}>Add an event</Button>} />
         : <Schedule
           key={from} rows={rows} rowKey={keyOf} from={from} days={7} today={now} showEarlier={end < now}

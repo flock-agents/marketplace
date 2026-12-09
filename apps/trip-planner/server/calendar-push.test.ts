@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, rmSync } from "fs";
 import { dirname, join } from "path";
 import { tmpdir } from "os";
 import { Hono } from "hono";
+import { eq } from "drizzle-orm";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
@@ -131,11 +132,13 @@ describe("the trip app pushes booked rows to Family Calendar", () => {
     const a = t.kit.db.insert(activities).values({ name: "Castle tour", status: "kept", day: "2026-06-03", start: "10:00", end: "12:00", place: "Prague Castle", source: "agent", stop_id: prague.id,
       offers: JSON.stringify([{ seller: "GetYourGuide", price: "€36" }]), booking_at: new Date().toISOString(), booking_seller: "GetYourGuide", updated_by: "agent:a" } as any).returning().get() as any;
     const b = await t.share({ kind: "other", provider: "GetYourGuide", ref: "gyg 5512" });
-    expect(t.fam.calls.length).toBe(0); // an activity booking books no route row
+    // Kept on its day, it is already on the calendar unbooked (0.11.0), under the same ref.
+    expect(t.fam.calls.length).toBe(1);
+    expect(t.fam.calls[0].items).toEqual([expect.objectContaining({ ref: activityRef(APP, a.id), title: "Castle tour", match: [] })]);
     const res = await t.send("POST", `/api/activities/${a.id}/booked`, { booking_id: b.booking_id });
     expect(res.status).toBe(200);
-    expect(t.fam.calls.length).toBe(1);
-    expect(t.fam.calls[0].items).toEqual([expect.objectContaining({ ref: activityRef(APP, a.id), title: "Castle tour", date: "2026-06-03", start_time: "10:00", end_time: "12:00",
+    expect(t.fam.calls.length).toBe(2);
+    expect(t.fam.calls[1].items).toEqual([expect.objectContaining({ ref: activityRef(APP, a.id), title: "Castle tour", date: "2026-06-03", start_time: "10:00", end_time: "12:00",
       location: "Prague Castle", match: ["GYG5512"], kind: "event" })]);
   });
 
@@ -300,14 +303,14 @@ describe("only a cancelled or removed booking takes its event off", () => {
     expect(t.fam.calls.length).toBe(2);
     expect(t.fam.calls[1].items).toEqual([expect.objectContaining({ ref: bookingRef(APP, r.booking_id, 0), cancelled: true })]);
   });
-  it("a row that lets go of a live booking sends nothing and drops the outbox row", async () => {
+  it("a row that lets go of a live booking takes its event off the calendar (0.11.0: the plan no longer has it)", async () => {
     const t = await boot();
     const r = await t.share(lh763());
     // The route row lets go of the booking (as a route edit could); the booking itself stays booked.
     t.kit.db.update(schema.route_rows).set({ booking_id: null, status: "todo" }).run();
-    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
-    expect(t.fam.calls.length).toBe(1);
-    expect(t.outbox()).toEqual([]);
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 1, waiting: 0 });
+    expect(t.fam.calls.length).toBe(2);
+    expect(t.fam.calls[1].items).toEqual([expect.objectContaining({ ref: bookingRef(APP, r.booking_id, 0), cancelled: true })]);
     expect(r.ok).toBe(true);
   });
   it("an outbox row keyed the pre-release way (by route row) is dropped without a call", async () => {
@@ -316,6 +319,67 @@ describe("only a cancelled or removed booking takes its event off", () => {
     expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
     expect(t.outbox()).toEqual([]);
     expect(t.fam.calls.length).toBe(0);
+  });
+});
+
+describe("0.11.0: the plan's approved places and travellers go to the calendar; what it lets go of comes off", () => {
+  const act = (t: Awaited<ReturnType<typeof boot>>, v: Record<string, unknown>) =>
+    t.kit.db.insert(activities).values({ source: "family", updated_by: "agent:a", ...v } as any).returning().get() as any;
+
+  it("an approved place on a day goes unbooked, on its day at its time, with the trip's travellers; a suggested one does not", async () => {
+    const t = await boot();
+    await t.share({ ...lh763(), travellers: ["Asha", "Ravi"] });
+    const prague = t.stop("Prague");
+    const castle = act(t, { name: "Prague Castle", status: "approved", day: "2026-06-03", start: "10:00", end: "12:00", place: "Hradčany, Prague", stop_id: prague.id });
+    const zoo = act(t, { name: "Prague Zoo", status: "kept", day: "2026-06-04", stop_id: prague.id });
+    act(t, { name: "Beer spa", status: "suggested", day: "2026-06-04", start: "15:00", stop_id: prague.id });
+    act(t, { name: "Vyšehrad", status: "approved", stop_id: prague.id });   // approved, but on no day yet
+    const items = itemsForTrip(t.kit, APP);
+    expect(items.find((i) => i.ref === activityRef(APP, castle.id))).toEqual({ ref: activityRef(APP, castle.id), match: [], kind: "event", notes: expect.stringMatching(/^Part of /),
+      title: "Prague Castle", date: "2026-06-03", start_time: "10:00", end_time: "12:00", location: "Hradčany, Prague", changed_at: expect.stringMatching(ZONED),
+      travellers: ["Asha", "Ravi"] });
+    // No time: all day on its day.
+    const z = items.find((i) => i.ref === activityRef(APP, zoo.id))!;
+    expect(z).toMatchObject({ title: "Prague Zoo", date: "2026-06-04" });
+    expect(z.start_time).toBeUndefined();
+    expect(items.map((i) => i.title)).not.toContain("Beer spa");
+    expect(items.map((i) => i.title)).not.toContain("Vyšehrad");
+  });
+
+  it("a journey and a stay carry their passengers", async () => {
+    const t = await boot();
+    await t.share({ ...lh763(), travellers: ["Asha", "Ravi"] });
+    await t.share({ ...josef, travellers: ["Asha"] });
+    const items = itemsForTrip(t.kit, APP);
+    expect(items.find((i) => i.title.startsWith("Flight"))).toMatchObject({ travellers: ["Asha", "Ravi"] });
+    expect(items.find((i) => i.title.startsWith("Stay"))).toMatchObject({ travellers: ["Asha"] });
+    expect(items.some((i: any) => "photo" in i)).toBe(false);
+  });
+
+  it("an item the plan lets go of (a day edit, an idea no longer approved) is sent cancelled once; unchanged items are not sent again", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    const prague = t.stop("Prague");
+    const castle = act(t, { name: "Prague Castle", status: "approved", day: "2026-06-03", stop_id: prague.id });
+    const zoo = act(t, { name: "Prague Zoo", status: "kept", day: "2026-06-04", stop_id: prague.id });
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 2, waiting: 0 });
+    const before = t.fam.calls.length;
+    // Nothing changed: nothing sent.
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+    expect(t.fam.calls.length).toBe(before);
+    // The zoo is taken off its day; the castle goes back to a suggestion.
+    t.kit.db.update(activities).set({ day: null }).where(eq(activities.id, zoo.id)).run();
+    t.kit.db.update(activities).set({ status: "suggested" }).where(eq(activities.id, castle.id)).run();
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 2, waiting: 0 });
+    const last = t.fam.calls.at(-1)!.items;
+    expect(last.map((i: any) => [i.ref, i.cancelled]).sort()).toEqual([[activityRef(APP, castle.id), true], [activityRef(APP, zoo.id), true]].sort());
+    // Cancelled once: not again.
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+    // Approved again: sent once with cancelled: false, so the calendar brings it back; then nothing more.
+    t.kit.db.update(activities).set({ status: "approved" }).where(eq(activities.id, castle.id)).run();
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 1, waiting: 0 });
+    expect(t.fam.calls.at(-1)!.items).toEqual([expect.objectContaining({ ref: activityRef(APP, castle.id), cancelled: false, title: "Prague Castle" })]);
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
   });
 });
 
@@ -365,6 +429,24 @@ describe.skipIf(!fcSource)("through Family Calendar's real merge", () => {
     const events = fc.k.rows("events") as any[];
     expect(events.length).toBe(1);
     expect(events[0].status).toBe("cancelled");
+  });
+
+  it("an approved place goes on the calendar with its travellers; let go of, it is cancelled there (0.11.0)", async () => {
+    const { t, fc } = await bootBoth();
+    await t.share({ ...lh763(), travellers: ["Asha", "Ravi"] });
+    const a = t.kit.db.insert(activities).values({ name: "Prague Castle", status: "approved", day: "2026-06-03", start: "10:00", stop_id: t.stop("Prague").id, source: "family",
+      updated_by: "agent:a" } as any).returning().get() as any;
+    await pushTrip(t.kit, t.push.family, APP);
+    const castle = () => (fc.k.rows("events") as any[]).find((e) => e.title === "Prague Castle");
+    expect(castle()).toMatchObject({ status: "active", date: "2026-06-03", start_time: "10:00", travellers: JSON.stringify(["Asha", "Ravi"]) });
+    t.kit.db.update(activities).set({ status: "suggested" }).where(eq(activities.id, a.id)).run();
+    await pushTrip(t.kit, t.push.family, APP);
+    expect(castle().status).toBe("cancelled");
+    // Approved again: back on the calendar, the same event.
+    t.kit.db.update(activities).set({ status: "approved" }).where(eq(activities.id, a.id)).run();
+    await pushTrip(t.kit, t.push.family, APP);
+    expect(castle().status).toBe("active");
+    expect((fc.k.rows("events") as any[]).filter((e) => e.title === "Prague Castle").length).toBe(1);
   });
 
   it("a route edit keeps the booked events as they are", async () => {

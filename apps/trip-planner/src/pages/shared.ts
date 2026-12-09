@@ -13,6 +13,8 @@ export interface Stop {
   lat: number | null; lng: number | null; to_lat: number | null; to_lng: number | null; coord: string;
   /** A row of the sample trip (until the first real booking clears them). */
   _sample?: true;
+  /** Its live status from Flock's event store, once Flock's prep checks it (0.12.0): absent before, or on an older Flock. */
+  live?: { state?: string; departs_at?: string; arrives_at?: string; gate?: string; terminal?: string; platform?: string; seat?: string; at?: string };
 }
 export interface Gap { kind: string; day: string; after_stop_id?: string; say: string }
 export interface ItineraryDay { day: string; stops: Stop[]; gaps: Gap[] }
@@ -50,6 +52,16 @@ export function useApi<T>(path: string, tables: string[]) {
     return subscribeEvents((e) => { if (names.includes(e.table)) void load(); }, () => void load());
   }, [load, watch]);
   return { data, error, loading, refetch: load };
+}
+
+/** A stop's live status in a few words, from the event store's checks: "Delayed · leaves 09:40 · Gate B12"; "" with none. */
+export function liveLine(s: Stop): string {
+  const l = s.live;
+  if (!l) return "";
+  const state = l.state ? l.state.charAt(0).toUpperCase() + l.state.slice(1).replace(/_/g, " ") : "";
+  // The time as the place reads it: a UTC time ("…Z") is not the clock at the airport, so it is left out.
+  const leaves = l.departs_at && /T\d{2}:\d{2}/.test(l.departs_at) && !/Z$/i.test(l.departs_at) ? `leaves ${l.departs_at.slice(11, 16)}` : "";
+  return [state, leaves, l.terminal ? `Terminal ${l.terminal}` : "", l.gate ? `Gate ${l.gate}` : "", l.platform ? `Platform ${l.platform}` : ""].filter(Boolean).join(" · ");
 }
 
 /** When a stop happens, in one short line: `07:05 → 08:30`, `07:05 → 13 Dec 08:30`, or a stay's `Check-in 14:00 · until 21 Dec`. */

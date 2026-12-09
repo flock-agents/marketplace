@@ -4,6 +4,7 @@ import { syncAccount, lastSyncAt, lastFault, faultKind } from "./sync";
 import { storeRoutineState, routineKey } from "./scheduler";
 import { runPlanning } from "./planner";
 import { withdrawFactEvents } from "./facts";
+import { moveToStore } from "./central";
 import { completeFirstRead, retryUnfinishedInits, storeInitRoutines, planAfterFirstRead } from "./init-retry";
 
 const SCHEDULED_SCRAPE_HOURS = [6, 13];
@@ -33,6 +34,8 @@ export const calendarDeskHooks: AppLifecycleHooks = {
     const now = clock();
     // A first read that did not land (busy, or failed) is read again once its backoff has passed.
     try { await retryUnfinishedInits(ctx.platform, now, { clock }); } catch (err: any) { console.warn(`[calendar-desk] first-read retry: ${err?.message ?? err}`); }
+    // 3.0: the first start moves this app's own rows and steps into Flock's event store (the minute loop tries too).
+    try { await moveToStore(ctx.platform, now); } catch (err: any) { console.warn(`[calendar-desk] event store move: ${err?.message ?? err}`); }
     for (const rec of listInit()) {
       // Only a landed first read gets the scheduled and light reads. A busy or failed one belongs to the retry above,
       // which records its outcome; a scheduled read here would spend a scrape and leave the row failed.

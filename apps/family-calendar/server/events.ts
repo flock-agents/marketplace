@@ -6,9 +6,12 @@ import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
 import { event_sources, events, members, todos } from "./db/schema";
 import { COLOURS, KINDS, MONTHLY_BY, REPEATS } from "./db/constants";
-import { addDays, isoDate, monthlyByProblem, parseClock, parseDate, toMin, weekOfMonth } from "../src/pages/dates";
+import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDate, toMin, weekOfMonth } from "../src/pages/dates";
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
+import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
+import { itemOf, keepRef, listRows, personIdOf, putAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
+import { moveDone } from "./store-migrate";
 
 type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -175,16 +178,28 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
   const near = deps.near ?? (() => null);
   const cal: Cal = { kit, now: deps.now ?? (() => new Date()), platform: deps.platform ?? (() => null), ...(deps.appId ? { appId: deps.appId } : {}) };
 
+  // Family Calendar 4.0: the events live in Flock's event store when this Flock has one (store.ts); the pages ask which.
+  const store = () => storeOf(cal.platform());
+  // The pages read the store only once the first start's move is done (store-migrate.ts): until then it holds only part of the
+  // group's events, so they keep reading the old tables, and ask again until it is done.
+  const pagesStore = () => { const s = store(); return s && moveDone(kit.sqlite) ? s : null; };
+
   // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
-  mountWidget(hono, db, cal.now);
+  mountWidget(hono, db, cal.now, store, kit.sqlite);
+  hono.get("/api/events/mode", (c) => c.json(pagesStore() ? { mode: "store" } : store() ? { mode: "tables", moving: true } : { mode: "tables" }));
+  mountFormRoutes(hono, cal, store);
+  mountStoreReads(hono, cal, store);
 
   // Each event's source labels and to-dos, for the pages (the two tables are the app's own: not on /api/_data).
-  hono.get("/api/events/extras", (c) => c.json({ events: extras(db) }));
+  // In 4.0 they come from the store, for the events the page shows (`ids`).
+  hono.get("/api/events/extras", (c) => { const s = pagesStore(); return s ? storeExtras(c, cal, s) : c.json({ events: extras(db) }); });
 
   // A to-do ticked (or unticked) on the page: { event_id, key, done }. Settled here, and taken off Flock's list.
   hono.post("/api/todos/done", async (c) => {
     const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!b || typeof b.event_id !== "string" || typeof b.key !== "string" || typeof b.done !== "boolean") return c.json({ ok: false, reason: "send { event_id, key, done }" }, 400);
+    const s = pagesStore();
+    if (s) return storeTodoDone(c, s, b as { event_id: string; key: string; done: boolean });
     const by = writer(c);
     // Who ticked it, as Flock knows them: "owner" for the owner, else the proxy's X-Flock-User ("user:<id>").
     const user = c.req.header("x-flock-user")?.trim() || null;
@@ -232,6 +247,13 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       for (const h of ["x-flock-agent", "x-flock-user"]) { const v = c.req.header(h); if (v) headers[h] = v; }
       const res = await hono.request("/api/_data/_samples/clear", { method: "POST", headers });
       if (res.ok) samples_cleared = Number(((await res.json().catch(() => null)) as any)?.cleared ?? 0);
+    }
+
+    const s = store();
+    if (s) {
+      const r = await addToStore(cal, s, shared, people, by, addedBy, today);
+      if ("reason" in r) return c.json({ ok: false, reason: r.reason }, r.status as any);
+      return c.json({ ...r, samples_cleared });
     }
 
     const changes: [string, string, "insert" | "update" | "delete"][] = [];
@@ -309,4 +331,183 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
       // end_date: the last day of an event over several days; null for one day.
       events: out.events.map((r) => ({ id: r.id, title: r.title, who: r.who, date: r.date, end_date: r.end_date ?? null, repeat: r.repeat, monthly_by: r.repeat === "monthly" ? r.monthly_by ?? "date" : null, start_time: r.start_time, end_time: r.end_time, reminder_minutes: r.reminder_minutes, kind: r.kind, added_by: r.added_by })) });
   });
+}
+
+// ---- Family Calendar 4.0: writes into Flock's event store ---------------------------------------------------------------------
+
+/** The kit's own routes may not write the events table once the events live in the store: it stays read-only for one version
+ *  (the move's source), and a write there would never reach the calendar. Mounted before the kit's routes. */
+export function guardEventTable(hono: Hono<any>, platform: () => unknown) {
+  hono.use("/api/_data/events/*", async (c, next) => {
+    if (c.req.method !== "GET" && storeOf(platform())) return c.json({ error: "moved", message: "The family's events are in Flock's event store now: add them with add_events, or in the calendar's pages." }, 409);
+    return next();
+  });
+  hono.use("/api/_data/events", async (c, next) => {
+    if (c.req.method !== "GET" && storeOf(platform())) return c.json({ error: "moved", message: "The family's events are in Flock's event store now: add them with add_events, or in the calendar's pages." }, 409);
+    return next();
+  });
+}
+
+/** Where an event came from, for a person: the sources' labels, or what kind of source each is. */
+const SOURCE_WORDS: Record<string, string> = { email: "an email", mail: "an email", trip: "a trip", google: "Google Calendar", chat: "a chat", typed: "another calendar", app: "another app" };
+const sourceWords = (sources: { source: string; label: string | null }[] | undefined): string => {
+  const said = [...new Set((sources ?? []).map((s) => s.label ?? SOURCE_WORDS[s.source.split(":")[0]] ?? "another source"))];
+  return said.length ? said.join(" and ") : "another source";
+};
+
+/** The add and edit forms of the pages, written through the store as this app's own source (`typed:<appId>`): POST adds, PATCH
+ *  changes, DELETE cancels (it comes off the calendar), restore brings a cancelled one back (the page's Undo). An event another
+ *  source wrote (an email, a trip) is that source's: the form cannot change it, and says so. */
+function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null) {
+  const { sqlite } = cal.kit;
+  const notHere = (c: Context) => c.json({ ok: false, reason: "This calendar keeps its events itself: write them through /api/_data/events." }, 409);
+  const body = async (c: Context): Promise<Record<string, unknown>> => { try { const b = await c.req.json(); return isObject(b) ? b : {}; } catch { return {}; } };
+  /** This app's ref for the event, or the answer to send when it has none. */
+  const own = async (c: Context, s: StoreApi, id: string): Promise<{ ref: string } | { res: Response }> => {
+    const ref = refOf(sqlite, id);
+    if (ref) return { ref };
+    const got = await s.get(id);
+    if (!got.ok) return { res: c.json({ ok: false, reason: got.code === "not_found" ? "No such event" : got.message }, got.code === "not_found" ? 404 : 502) };
+    return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
+  };
+  const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
+  /** Who is saving, as Flock knows them (a person typed this, so their change wins over another source's): none for the owner. */
+  const byPerson = (c: Context): string | undefined => personIdOf(c.req.header("x-flock-user")) ?? undefined;
+
+  hono.post("/api/events/form", async (c) => {
+    const s = store();
+    if (!s) return notHere(c);
+    const r = normaliseEvent(await body(c));
+    if (!r.ok) return c.json({ ok: false, reason: "Some fields need a fix", errors: r.errors }, 400);
+    const ref = `form:${crypto.randomUUID()}`;
+    const put = await putAsPerson(s, itemOf(ref, r.row), { byPerson: byPerson(c) });
+    if (!put.ok) return failed(c, put.message);
+    keepRef(sqlite, ref, put.data.id, "form");
+    return c.json({ ok: true, id: put.data.id });
+  });
+
+  hono.patch("/api/events/form/:id", async (c) => {
+    const s = store();
+    if (!s) return notHere(c);
+    const r = normaliseEvent(await body(c));
+    if (!r.ok) return c.json({ ok: false, reason: "Some fields need a fix", errors: r.errors }, 400);
+    const id = c.req.param("id");
+    const o = await own(c, s, id);
+    if ("res" in o) return o.res;
+    const put = await putAsPerson(s, itemOf(o.ref, r.row), { byPerson: byPerson(c), eventId: id });
+    if (!put.ok) return failed(c, put.message);
+    return c.json({ ok: true, id: put.data.id });
+  });
+
+  hono.delete("/api/events/form/:id", async (c) => {
+    const s = store();
+    if (!s) return notHere(c);
+    const o = await own(c, s, c.req.param("id"));
+    if ("res" in o) return o.res;
+    const r = await s.cancel({ ref: o.ref, sourceAt: cal.now().toISOString() });
+    if (!r.ok) return failed(c, r.message);
+    return c.json({ ok: true, result: r.data.result });
+  });
+
+  hono.post("/api/events/form/:id/restore", async (c) => {
+    const s = store();
+    if (!s) return notHere(c);
+    const id = c.req.param("id");
+    const o = await own(c, s, id);
+    if ("res" in o) return o.res;
+    const got = await s.get(id);
+    if (!got.ok) return failed(c, got.message);
+    const put = await s.put({ ref: o.ref, title: got.data.title, date: got.data.date, status: "booked", sourceAt: cal.now().toISOString() });
+    if (!put.ok) return failed(c, put.message);
+    return c.json({ ok: true, id: put.data.id });
+  });
+}
+
+/**
+ * add_events into the store: the members are the app's own, the events this app's (`add:<id>` refs). An event sent again
+ * (the same title, start time and day, for anyone it names) changes the one this app wrote, so a call repeated after a timeout
+ * never doubles the calendar; one another source wrote is left as it is. The rows a re-run finds one per kid fold into one.
+ * Not all or nothing once the store is reached: a write Flock refused is said, and the call can be sent again whole.
+ */
+async function addToStore(cal: Cal, s: StoreApi, shared: Checked[], people: CheckedMember[], by: string, addedBy: string | null, today: string):
+  Promise<{ added: number; updated: number; members_added: string[]; events: unknown[] } | { reason: string; status: number }> {
+  const { db, sqlite } = cal.kit;
+  const changes: [string, string, "insert" | "update" | "delete"][] = [];
+  const added: string[] = [];
+  // The members first, as 3.6 wrote them.
+  const nameOf = db.transaction((tx) => {
+    const family = tx.select().from(members).all();
+    const member = (m: CheckedMember) => {
+      const had = family.find((f) => same(f.name, m.name));
+      if (had) {
+        if (m.emoji === undefined && m.colour === undefined) return had;
+        const row = tx.update(members).set({ ...(m.emoji !== undefined ? { emoji: m.emoji } : {}), ...(m.colour ? { colour: m.colour } : {}), updated_at: new Date().toISOString(), updated_by: by })
+          .where(eq(members.id, had.id)).returning().get();
+        family[family.indexOf(had)] = row; changes.push(["members", row.id, "update"]);
+        return row;
+      }
+      const row = tx.insert(members).values({ name: m.name, colour: m.colour ?? COLOURS[family.length % COLOURS.length], emoji: m.emoji ?? null, updated_by: by }).returning().get();
+      family.push(row); added.push(row.name); changes.push(["members", row.id, "insert"]);
+      return row;
+    };
+    for (const m of people) member(m);
+    const out = new Map<string, string>();
+    for (const e of shared) for (const n of e.who) out.set(n.toLowerCase(), member({ name: n }).name);
+    return out;
+  });
+  for (const [table, id, op] of changes) cal.kit.emitChange(table, id, op, by);
+
+  const dates = shared.flatMap((e) => e.dates).sort();
+  const listed = await listRows(s, sqlite, dates[0] ?? today, dates.at(-1) ?? today, addDays);
+  if (!listed.ok) return { reason: `Nothing was added: Flock's event store did not answer (${listed.message}). Send the call again.`, status: 502 };
+  const existing: StoreRow[] = listed.data;
+  const rows: { id: string; row: Record<string, any> }[] = [];
+  let made = 0, updated = 0;
+  const problems: string[] = [];
+  for (const e of shared) {
+    const names = e.who.map((n) => nameOf.get(n.toLowerCase()) ?? n);
+    for (const date of e.dates) {
+      const day = (d: string, x?: StoreRow) => {
+        const reading = e.monthly_by !== undefined ? e.monthly_by : (x?.monthly_by ?? null);
+        return e.repeat === "weekly" ? parseDate(d).getDay() : e.repeat === "monthly" ? (reading === "weekday" ? `${weekOfMonth(d)}:${parseDate(d).getDay()}` : reading === "last_weekday" ? `last:${parseDate(d).getDay()}` : parseDate(d).getDate())
+          : e.repeat === "yearly" ? d.slice(5) : e.repeat === "daily" ? 0 : d;
+      };
+      const sameSlot = (x: StoreRow) => same(x.title, e.title) && x.repeat === e.repeat && (x.start_time ?? null) === e.start_time && day(x.date, x) === day(date, x);
+      const forThem = (x: StoreRow) => { const xs = whoNames(x.who); return names.length ? xs.some((n) => names.some((m) => same(n, m))) : !xs.length; };
+      const hits = existing.filter((x) => x.status !== "cancelled" && sameSlot(x) && forThem(x));
+      const had = hits[0];
+      const hadRef = had ? refOf(sqlite, had.id) : null;
+      // Only this app's own rows with no steps fold: folding one with steps, or another source's, would cut those links.
+      const folded = hadRef ? hits.slice(1).filter((x) => !x.steps.length && refOf(sqlite, x.id)) : [];
+      const all: string[] = [];
+      for (const n of [...whoNames(had?.who), ...names, ...folded.flatMap((x) => whoNames(x.who))]) if (!all.some((m) => same(m, n))) all.push(n);
+      const who = all.length ? all.join(WHO_JOIN) : null;
+      if (had && !hadRef) { rows.push({ id: had.id, row: had }); continue; }   // another source's event: on the calendar already
+      const base = had ?? { title: e.title, date, repeat: e.repeat, start_time: e.start_time, end_time: null, location: null, notes: null, reminder_minutes: null, kind: "event", monthly_by: null, end_date: null,
+        added_by: e.added_by !== undefined ? e.added_by : addedBy };
+      const row = { ...base, title: e.title, end_time: e.end_time, who, ...(e.monthly_by !== undefined ? { monthly_by: e.monthly_by } : {}), ...(e.end_date !== undefined ? { end_date: e.end_date } : {}),
+        ...(e.location !== undefined ? { location: e.location } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.reminder_minutes !== undefined ? { reminder_minutes: e.reminder_minutes } : {}),
+        ...(e.kind ? { kind: e.kind } : {}), ...(had && e.repeat !== "none" && !e.dated ? {} : { date }) };
+      const ref = hadRef ?? `add:${crypto.randomUUID()}`;
+      // A new event's reminder is left to the store when the call said none: 30 minutes before a timed one-off, monthly or
+      // yearly event, none for a weekly or daily routine (nudgedByDefault), as 3.6 set it.
+      const put = await s.put(itemOf(ref, row, { reminder: !had && e.reminder_minutes === undefined ? "omit" : "keep" }));
+      if (!put.ok) { problems.push(`${e.title} on ${date}: ${put.message}`); continue; }
+      keepRef(sqlite, ref, put.data.id, "add");
+      if (had) updated++; else made++;
+      const reminder = e.reminder_minutes !== undefined ? e.reminder_minutes : had ? had.reminder_minutes : e.start_time && nudgedByDefault(e.repeat) ? DEFAULT_REMINDER_MINUTES : null;
+      const kept = { ...row, id: put.data.id, reminder_minutes: reminder };
+      if (had) existing[existing.indexOf(had)] = { ...had, ...kept } as StoreRow; else existing.push({ ...(kept as any), status: "active", steps: [] });
+      for (const x of folded) {
+        const r = await s.cancel({ ref: refOf(sqlite, x.id)!, sourceAt: cal.now().toISOString() });
+        if (r.ok) existing.splice(existing.indexOf(x), 1);
+      }
+      rows.push({ id: put.data.id, row: kept });
+    }
+  }
+  if (problems.length && !rows.length) return { reason: `Nothing was added: Flock's event store refused ${problems.join("; ")}. Fix these and send the whole call again.`, status: 502 };
+  return { added: made, updated, members_added: added,
+    ...(problems.length ? { not_added: problems.map((p) => `${p} (send the call again: what is there is changed, never doubled)`) } : {}),
+    events: rows.map(({ id, row: r }) => ({ id, title: r.title, who: r.who ?? null, date: r.date, end_date: r.end_date ?? null, repeat: r.repeat, monthly_by: r.repeat === "monthly" ? r.monthly_by ?? "date" : null,
+      start_time: r.start_time ?? null, end_time: r.end_time ?? null, reminder_minutes: r.reminder_minutes ?? null, kind: r.kind, added_by: r.added_by ?? null })) };
 }
