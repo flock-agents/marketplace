@@ -26,9 +26,11 @@ const v1 = prepareV1Data(flock.env.dataDir, { writeImport: apply });
 const v2 = prepareV2Data(flock.env.dataDir);
 // Once the events live in Flock's event store, the old events table is read-only (events.ts guardEventTable).
 guardEventTable(flock.hono, () => flock.platform);
-const kit = await mountKit(flock, { schema, seed, keepTables: [...v1.keep, ...v2.keep, ...INTERNAL_TABLES], privateTables: PRIVATE_TABLES, routines,
-  // Each routine starts at the calendar's first real event (starts.ts: one rule per routine id); app-kit 0.29 reads this option.
-  starts } as Parameters<typeof mountKit>[1]);
+// Each routine starts at the calendar's first real event (starts.ts: one rule per routine id); app-kit 0.29 reads this option.
+// The options go through a variable so only the excess-property check is skipped for `starts` (the dev kit's types lack it),
+// never the type checks of the other options. The variable can go once the dev kit is 0.29.
+const kitOpts = { schema, seed, keepTables: [...v1.keep, ...v2.keep, ...INTERNAL_TABLES], privateTables: PRIVATE_TABLES, routines, starts };
+const kit = await mountKit(flock, kitOpts);
 ensureInternalTables(kit.sqlite);
 kitRef = kit;
 if (apply && kit.status.state !== "blocked") { finishV2Data(kit); finishV1Todos(kit); }
