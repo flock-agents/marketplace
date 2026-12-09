@@ -22,7 +22,7 @@ describe("trip planner data", () => {
     // The kit lists a private table by name with its route hint only (no columns, no /api/_data route).
     const s = await (await (await boot()).request("/api/_data/_schema")).json() as any;
     expect(Object.entries(s.tables).filter(([, t]: [string, any]) => t.columns).map(([n]) => n)).toEqual(["activities", "stops"]);
-    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "calendar_pushes", "candidates", "change_log", "places", "rejections", "route_rows", "search_runs", "setup_asks", "setup_items", "status_checks", "stops"]);
+    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "calendar_pushes", "candidates", "change_log", "event_puts", "places", "rejections", "route_rows", "search_runs", "setup_asks", "setup_items", "status_checks", "stops"]);
     for (const n of ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"]) expect(s.tables[n].routes).toBeString();
     expect((await (await boot()).request("/api/_data/bookings")).status).toBe(404);
   });
@@ -88,12 +88,16 @@ describe("the manifest", () => {
   });
   // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).
   const MIN_FLOCK = "0.25.0-beta.10";
-  it(`is one version everywhere: 0.10.11, needing Flock ${MIN_FLOCK}`, () => {
+  it(`is one version everywhere: 0.12.0, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.10\.11\n/); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.10.11", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.12\.0\n/); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.12.0", MIN_FLOCK]);
     }
+  });
+  // 0.12.0: the trip writes Flock's event store, which takes writes only from a package that declares it.
+  it("declares \"events\": true", () => {
+    expect(json("flock.app.json").events).toBe(true);
   });
 });

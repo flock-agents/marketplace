@@ -1,27 +1,32 @@
 // The trip's booked legs, stays and tickets go to the family's calendar, through Flock's gate (platform.family.importEvents):
-// the app never calls Family Calendar itself. Each booked route row and each booked activity is one item, kept in the
+// the app never calls Family Calendar itself. Since 0.11.0 so do the places and things to do the family approved on a day,
+// booked or not (a suggestion stays in the planner), and every item carries its travellers. Each booked route row and each approved activity is one item, kept in the
 // private outbox `calendar_pushes` by its ref. An item is sent when what it says differs from what was last sent, so a
 // failed push (no family yet, an older Flock, a refusal) waits there and goes with the next change. Nothing here throws,
 // and a push never stops a booking being recorded.
 import { createHash } from "crypto";
-import { asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { bookings, calendar_pushes, route_rows, stops as timeline } from "./db/schema";
 import { activities } from "./search/schema";
 import { bookingJourneys } from "./route/link";
 import { tripTitleOf } from "./trip-name";
+import { putTripEvents, type TripEvents } from "./events-put";
 
 /** One Family Calendar import_events item, as the trip app sends it (kind is always "event": plan-prep types it). */
 export type ImportItem = {
   ref: string; match: string[]; kind: "event"; title: string; date: string;
-  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; cancelled?: true; changed_at?: string;
+  end_date?: string; start_time?: string; end_time?: string; location?: string; notes?: string; /** true: taken off; false: back after this app took it off (Family Calendar 3.6.4 reopens it) */ cancelled?: boolean; changed_at?: string;
+  /** Who is going: the booking's passengers, or for a thing not booked the trip's (its tickets' names). Family Calendar 3.5+. */
+  travellers?: string[];
 };
 export type ImportPayload = { source: string; label: string; items: ImportItem[] };
 type Answer = { ok: true; data: { answer: unknown; marked?: number } } | { ok: false; reason?: string; status?: number; skipped?: boolean };
 /** The part of the SDK's platform.family the push uses. */
 export type FamilyPush = { importEvents(p: ImportPayload, o?: { targetAppId?: string }): Promise<Answer> };
-/** What the routes are given to push after a change: the platform's family (absent on an older Flock or in a test) and this app's id. */
-export type PushDeps = { family?: FamilyPush; appId: string };
+/** What the routes are given to push after a change: the platform's family and event store (each absent on an older Flock or
+ *  in a test) and this app's id. */
+export type PushDeps = { family?: FamilyPush; events?: TripEvents; appId: string };
 
 export const MAX_ITEMS = 50;
 export const MAX_BYTES = 32 * 1024;
@@ -51,8 +56,24 @@ export function tripTitle(kit: Kit, rows: { type: string; place: string | null }
   return tripTitleOf(kit, rows);
 }
 
+/** A traveller entry that names no one: "The family", or counts sent for names ("3 adults, 1 child (6)"). */
+const NO_NAME = /^(the family|\d+\s+(adult|child|children|people|person|travell?ers?)\b)/i;
+/** The names a booking's travellers JSON holds, each once. */
+function namesOf(json: string | null | undefined): string[] {
+  let v: unknown = [];
+  try { v = JSON.parse(json ?? "[]"); } catch { /* none */ }
+  const out: string[] = [];
+  for (const n of Array.isArray(v) ? v : []) {
+    if (typeof n !== "string" || !n.trim() || NO_NAME.test(n.trim())) continue;
+    if (!out.some((x) => x.toLowerCase() === n.trim().toLowerCase())) out.push(n.trim());
+  }
+  return out.slice(0, 20);
+}
+/** An activity the family approved (its must-do, or an idea kept on its day). */
+const APPROVED = new Set(["approved", "kept"]);
+
 /** Drops the fields with no value, so an item's hash and its JSON say only what it has. */
-const compact = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")) as any;
+const compact = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length && v !== o.match))) as any;
 
 /** "Flight to Budapest, LH 763": the number as booked ("LH 763"); a bare number ("763") is given its carrier. */
 function legTitle(b: Booking, city: string, numbers: string[]): string {
@@ -68,20 +89,42 @@ export const activityRef = (appId: string, activityId: string) => `trip:${appId}
 /** A flight or train number Email Desk would find: letters and digits ("LH763", "RJ1041"); a bare "763" never matches a mail. */
 const matchable = (kind: string) => (n: string) => kind !== "flight" || /[A-Z]/.test(n);
 
+/** What the central event store is told of an item beyond the calendar's own fields (events-put.ts): its kind, the ends of a
+ *  journey and its booking's details. */
+export type EventExtra = { kind: "flight" | "train" | "bus" | "stay" | "visit" | "event"; fromPlace?: string; toPlace?: string; details?: Record<string, string> };
+/** One item of the trip, as Family Calendar is sent it and as the event store is: `pnr` is its booking's reference (bare), or
+ *  null for a place not booked; `stopIds` the timeline stops it stands for (the Bookings page reads their live status). */
+export type TripEntry = { item: ImportItem; extra: EventExtra; pnr: string | null; stopIds: string[] };
+
 /**
  * The trip's calendar items: one per booking part a route row holds (the journey on the row's held day, or the stay) and one
  * per booked activity. A part whose booking is cancelled is an item with cancelled: true. Reads only.
  */
 export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
+  return tripEntries(kit, appId).map((e) => e.item);
+}
+
+/** The kind of a journey in the event store: the booking's own, or a bus by the route's mode. */
+const journeyKind = (b: Booking, mode: string | null | undefined): EventExtra["kind"] =>
+  b.kind === "flight" || b.kind === "train" ? b.kind : mode === "bus" ? "bus" : "event";
+
+/** itemsForTrip's items, each with what the event store needs too. Reads only. */
+export function tripEntries(kit: Kit, appId: string): TripEntry[] {
   const rows = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
   const name = tripTitle(kit, rows);
   // "Part of Christmas in Varkala"; a name that ends in "trip" reads "Part of the Varkala trip" (review M1).
   const notes = /\btrip$/i.test(name) ? `Part of the ${name}` : `Part of ${name}`;
   const held = rows.filter((r) => r.booking_id && (r.type === "leg" || r.type === "stop"));
-  const acts = kit.db.select().from(activities).where(isNotNull(activities.booking_id)).all() as any[];
+  const allActs = kit.db.select().from(activities).all() as any[];
+  const acts = allActs.filter((a) => a.booking_id);
+  // The things to do the family approved on a day and not booked: each goes on its day, at its time when it has one.
+  const planned = allActs.filter((a) => !a.booking_id && a.day && APPROVED.has(a.status) && a.name?.trim());
   const ids = uniq([...held.map((r) => r.booking_id), ...acts.map((a) => a.booking_id)]);
-  if (!ids.length) return [];
-  const byId = new Map((kit.db.select().from(bookings).where(inArray(bookings.id, ids)).all() as Booking[]).map((b) => [b.id, b]));
+  if (!ids.length && !planned.length) return [] as TripEntry[];
+  const byId = new Map((ids.length ? kit.db.select().from(bookings).where(inArray(bookings.id, ids)).all() as Booking[] : []).map((b) => [b.id, b]));
+  // The trip's travellers, for what no ticket names: every live booking's passengers, each once.
+  const tripNames = namesOf(JSON.stringify((kit.db.select().from(bookings).all() as Booking[]).filter((b) => b.status !== "cancelled").flatMap((b) => namesOf(b.travellers))));
+  const whoOf = (b?: Booking) => { const n = b ? namesOf(b.travellers) : []; return n.length ? n : tripNames; };
   const entriesOf = (b: Booking): Entry[] => {
     const all = kit.db.select().from(timeline).where(eq(timeline.booking_id, b.id)).all() as Entry[];
     // A cancelled booking's entries are all cancelled: the item still says what it was.
@@ -89,7 +132,7 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
   };
   const head = (b: Booking) => ({ kind: "event" as const, notes, ...(b.status === "cancelled" && { cancelled: true as const }), changed_at: bookingTime(b) });
 
-  const out: ImportItem[] = [];
+  const out: TripEntry[] = [];
   for (const r of held) {
     const b = byId.get(r.booking_id);
     if (!b) continue;
@@ -97,8 +140,8 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     if (r.type === "stop") {
       const e = entries.find((x) => x.kind === "stay");
       if (!e) continue;
-      out.push(compact({ ref: bookingRef(appId, b.id, "stay"), match: uniq([bare(b.ref)]), ...head(b), title: `Stay at ${e.title}`, date: e.day, end_date: e.end_day,
-        start_time: e.time, location: e.place }));
+      out.push({ item: compact({ ref: bookingRef(appId, b.id, "stay"), match: uniq([bare(b.ref)]), ...head(b), title: `Stay at ${e.title}`, date: e.day, end_date: e.end_day,
+        start_time: e.time, location: e.place, travellers: whoOf(b) }), extra: { kind: "stay", details: compact({ provider: b.provider }) }, pnr: bare(b.ref) || null, stopIds: [e.id] });
       continue;
     }
     const all = bookingJourneys(entries.map((e) => ({ ...e, status: "planned" })));
@@ -111,17 +154,25 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     const numbers = j.map((e) => e.number).filter((n): n is string => !!n);
     const endDay = last.end_day ?? last.day;
     const other = endDay !== first.day;
-    out.push(compact({ ref: bookingRef(appId, b.id, all.indexOf(j)), match: uniq([bare(b.ref), ...numbers.map(bare).filter(matchable(b.kind))]), ...head(b), title: legTitle(b, city, numbers), date: first.day,
+    const seat = j.map((e) => e.seat_status).find((x) => !!x?.trim());
+    out.push({ item: compact({ ref: bookingRef(appId, b.id, all.indexOf(j)), match: uniq([bare(b.ref), ...numbers.map(bare).filter(matchable(b.kind))]), ...head(b), title: legTitle(b, city, numbers), date: first.day,
       start_time: first.time, ...(other && { end_date: endDay }), ...(last.end_time && (other || last.end_time !== first.time) && { end_time: last.end_time }),
-      location: first.place }));
+      location: first.place, travellers: whoOf(b) }),
+      extra: compact({ kind: journeyKind(b, r.mode), fromPlace: first.place, toPlace: last.to_place ?? city, details: compact({ carrier: b.provider, number: numbers.join(", "), seat }) }),
+      pnr: bare(b.ref) || null, stopIds: j.map((e) => e.id) });
   }
   for (const a of acts) {
     const b = byId.get(a.booking_id);
     if (!b || !a.day || !a.booked || a.status === "rejected") continue;
     // Its time changes with the activity too: the later of the booking's and the activity's own update.
     const changed = [bookingTime(b), zoned(a.updated_at)].filter((x): x is string => !!x).sort().pop();
-    out.push(compact({ ref: activityRef(appId, a.id), match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
-      start_time: a.start, end_time: a.end, location: a.place, changed_at: changed }));
+    out.push({ item: compact({ ref: activityRef(appId, a.id), match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
+      start_time: a.start, end_time: a.end, location: a.place, changed_at: changed, travellers: whoOf(b) }),
+      extra: { kind: "visit", details: compact({ provider: b.provider, booked: a.booked }) }, pnr: bare(b.ref) || null, stopIds: [] });
+  }
+  for (const a of planned) {
+    out.push({ item: compact({ ref: activityRef(appId, a.id), match: [], kind: "event", notes, title: a.name.trim(), date: a.day, start_time: a.start, end_time: a.start ? a.end : undefined,
+      location: a.place, changed_at: zoned(a.updated_at), travellers: tripNames }), extra: { kind: "visit" }, pnr: null, stopIds: [] });
   }
   return out;
 }
@@ -144,9 +195,9 @@ function batches(head: Omit<ImportPayload, "items">, items: ImportItem[]): Impor
 }
 
 /**
- * Brings the outbox up to date with the trip and sends what changed. An item no longer on the trip goes as cancelled only when
- * its booking is cancelled or removed (and it had been sent); otherwise (a route edit let go of it) its outbox row is dropped
- * and the event stays on the calendar. Outbox rows keyed the pre-release way (by route row) are dropped too. Never throws.
+ * Brings the outbox up to date with the trip and sends what changed. An item no longer on the trip goes as cancelled when it
+ * had been sent (0.11.0: also when a route or day edit let go of it, or an idea is no longer approved); one never sent is just
+ * dropped. Outbox rows keyed the pre-release way (by route row) are dropped too. Never throws.
  */
 export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: string): Promise<{ sent: number; waiting: number }> {
   try {
@@ -154,8 +205,13 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
     const known = new Map((kit.db.select().from(calendar_pushes).all() as (typeof calendar_pushes.$inferSelect)[]).map((o) => [o.ref, o]));
     const now = new Date().toISOString();
     const stamp = { updated_at: now, updated_by: "app" };
-    const keep = (it: ImportItem) => {
-      const o = known.get(it.ref), json = JSON.stringify(it);
+    const keep = (given: ImportItem) => {
+      const o = known.get(given.ref);
+      // Back in the plan after it was sent cancelled (approved again, re-added to the route): it says so, so the calendar
+      // brings its event back.
+      const wasOff = o ? typeof parse(o.item)?.cancelled === "boolean" : false;   // false stays, so the item's hash is steady
+      const it = !given.cancelled && wasOff ? { ...given, cancelled: false } : given;
+      const json = JSON.stringify(it);
       if (!o) kit.db.insert(calendar_pushes).values({ ref: it.ref, item: json, changed_at: it.changed_at ?? now, ...stamp } as any).run();
       else if (o.item !== json) kit.db.update(calendar_pushes).set({ item: json, changed_at: it.changed_at ?? now, ...stamp }).where(eq(calendar_pushes.ref, it.ref)).run();
     };
@@ -175,10 +231,12 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
         if (!o.ref.startsWith(`trip:${appId}:booking:`) && !o.ref.startsWith(`trip:${appId}:activity:`)) { drop(o.ref); continue; }
         const was = parse(o.item);
         if (!was || was.cancelled) continue;
+        // Never sent: nothing on the calendar to take off.
+        if (!o.sent_hash) { drop(o.ref); continue; }
+        // Sent before and no longer in the plan (its booking cancelled, a route or day edit let go of it, an idea no longer
+        // approved): it comes off the calendar.
         const b = bookingOf(o.ref, was);
-        // Its booking still holds: nothing to take off the calendar.
-        if (!o.sent_hash || (b && b.status !== "cancelled")) { drop(o.ref); continue; }
-        keep({ ...was, cancelled: true, changed_at: (b && bookingTime(b)) ?? now });
+        keep({ ...was, cancelled: true, changed_at: (b && b.status === "cancelled" && bookingTime(b)) || now });
       }
     })();
 
@@ -217,10 +275,37 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
   }
 }
 
-/** A route's push after its change: waited for at most PUSH_WAIT_MS, never throws; nothing when the route has no push wired. */
+/** A route's push after its change: the Family Calendar's, then the event store's (0.12.0; until the calendars read the store,
+ *  both). Waited for at most PUSH_WAIT_MS, never throws; nothing when the route has no push wired. */
 export async function pushAfterChange(kit: Kit, push: PushDeps | undefined): Promise<void> {
   if (!push) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([pushTrip(kit, push.family, push.appId), new Promise<void>((r) => { timer = setTimeout(r, PUSH_WAIT_MS); })]).catch(() => {});
+  const both = (async () => { await pushTrip(kit, push.family, push.appId); await putTripEvents(kit, push.events, push.appId); })();
+  await Promise.race([both, new Promise<void>((r) => { timer = setTimeout(r, PUSH_WAIT_MS); })]).catch(() => {});
   clearTimeout(timer);
+}
+
+/** How long the boot push waits before each further try while anything is still waiting: 30 s, 2 min, 10 min. */
+export const BOOT_RETRY_MS = [30_000, 120_000, 600_000];
+
+/**
+ * The push once on boot, then again while anything waits (a new version's first call can come before Flock knows its
+ * token, which refuses it). Each try is pushAfterChange's two pushes; stops at the first try with nothing waiting. Never throws.
+ */
+export async function pushOnBoot(kit: Kit, push: PushDeps | undefined, delays: number[] = BOOT_RETRY_MS,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
+  if (!push) return;
+  const once = async () => {
+    try {
+      const a = await pushTrip(kit, push.family, push.appId);
+      const b = await putTripEvents(kit, push.events, push.appId);
+      return a.waiting + b.waiting;
+    } catch { return 0; }
+  };
+  let waiting = await once();
+  for (const ms of delays) {
+    if (!waiting) return;
+    await wait(ms);
+    waiting = await once();
+  }
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.0.0
+
+The Group Calendar: the family's events live in Flock's central event store, where every calendar reads from, on a Flock that has the store (platform.events). On an older Flock it runs exactly as 3.6.
+
+- **One record per event, from every source.** The calendar shows its group's events from the mail, the trip, the forms and the agents, from the store (`events.list`). A booking the trip and the mail both describe is one event: the store merges it by its booking reference, not the app.
+- **On an older Flock, the same booking from the trip and from mail is one event, whichever comes first** (from 3.6.5, never released alone): an incoming item's own ref counts as an identifier too.
+- **Every write goes to the store.** `import_events`, `add_events` and the add and edit forms write through `events.put` as the calendar's own source; Delete cancels the event (Undo brings it back). An event another source wrote says where it came from and is changed in the chat, not the form. Members, colours, pages and the setup stay in the app.
+- **Reads come from the store.** The Week and Events pages, the schedule widget, the brief and `get_events` read the store. An event's to-dos are its steps on the store event; a tick on the page closes the step and its Home to-do.
+- **Cancelled events still show, struck through.** The Week and Events pages and the brief ask the store for cancelled events too (`events.list` with `includeCancelled: true`) and show them on their day, struck through, as 3.6 did. `get_events` and the schedule widget leave them out, as before. A Flock that does not answer cancelled events simply shows none.
+- **The brief still says what moved.** It keeps the day it last saw each event on, and names an event now on another day as moved, with the day it was on. A new time on the same day is not a move, as in 3.6.
+- **Moved over on the first start.** The events, their sources and their to-dos go into the store once, under the family group: an open to-do is taken over in place (no new card), a done or withdrawn one comes across closed, so it is never proposed again. Plan marks, plan types and trip offers follow. The old tables stay, read-only, for this version. Until the move is done the pages read the old tables, then switch to the store by themselves.
+- **No double prep.** The Reminders, plan and trip offer routines stop as soon as Flock preps the group itself. Until then they run as before, over the store's events.
+
+## 3.6.5-beta.1
+
+- Test release for the host app build check on staging. No changes for families.
+
 ## 3.6.4
 
 - **A trip offer names the trip's town, not a station.** It said "Your train to Varkalasivagiri on 25 Dec"; it now says "Your train to Varkala": a stay's address first, else where its journeys go, never home ("SMVT Bengaluru (SMVB)" is Bengaluru). With no town known, it reads as before.
