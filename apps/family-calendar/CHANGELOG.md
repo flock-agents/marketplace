@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.0-beta.1
+
+- **The routines start at the calendar's first real event.** Reminders, the plan and the trip offer are made off and waiting (`startsWhen` in the manifest, Flock 0.29.0+), and the calendar starts them once it holds one event that is saved, not a sample and not cancelled. After that the owner's own switch stays theirs.
+- **An event in Flock's event store counts, whoever put it there.** The Butler's `event_put`, mail and trips write the store, not the app: the calendar notes each live store event it reads (pages, widget, `get_events`, brief) or a person adds, and until the first one it reads the store itself at start and every 15 minutes, so a first event the Butler added starts the routines even if no one opens the calendar.
+
 ## 4.0.0
 
 The Group Calendar: the family's events live in Flock's central event store, where every calendar reads from, on a Flock that has the store (platform.events). On an older Flock it runs exactly as 3.6.
