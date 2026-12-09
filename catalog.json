@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.6.4",
-      "latestTag": "family-calendar-v3.6.4",
+      "latestVersion": "4.0.0",
+      "latestTag": "family-calendar-v4.0.0",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-08T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -457,9 +457,9 @@
       "slug": "calendar-desk",
       "type": "app",
       "usage": "app",
-      "name": "Calendar Desk",
-      "description": "Reads your Google Calendar, shows the week on Your Schedule, sends a prep note before meetings, and keeps the notes you leave on events",
-      "about": "Shows your week from Google Calendar and sends a short prep note before your meetings.",
+      "name": "Private Calendar",
+      "description": "Reads your Google Calendar into your calendar in Flock and sends a prep note before meetings. Nothing is written back to Google",
+      "about": "Reads your Google Calendar into your calendar in Flock and sends a short prep note before your meetings.",
       "audience": "personal",
       "author": "flock",
       "category": "productivity",
@@ -471,9 +471,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "2.2.1",
-      "latestTag": "calendar-desk-v2.2.1",
-      "minFlockVersion": "0.26.0-beta.1",
+      "latestVersion": "3.0.0",
+      "latestTag": "calendar-desk-v3.0.0",
+      "minFlockVersion": "0.28.0",
       "personalAssistant": {
         "always": true,
         "useCase": "calendar",
@@ -489,7 +489,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-10-06T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "slack-assistant",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.10.11",
-      "latestTag": "trip-planner-v0.10.11",
+      "latestVersion": "0.12.0",
+      "latestTag": "trip-planner-v0.12.0",
       "minFlockVersion": "0.25.0-beta.10",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-04T00:00:00Z"
+      "updatedAt": "2026-12-09T00:00:00Z"
     },
     {
       "slug": "money",

@@ -109,3 +109,32 @@ describe("a booking number in another source's ref matches", () => {
     expect(k.rows("events").length).toBe(2);
   });
 });
+
+// Live 8 Dec: the same bookings with the trip first. The 25 Dec train (PNR 4560634299) and the 29 Dec train (PNR 4702259554)
+// each became two rows, because the mail item's own ref (its PNR) was not looked for on the events already there.
+describe("a booking number in the incoming item's ref matches, whichever source comes first", () => {
+  const FLOCK = { source: "flock-events", label: "Shiva's email" };
+  const mail = { ref: "4560634299", kind: "event", title: "Train 06555 SMVB TVCN SPL: SMVT Bengaluru to Varkalasivagiri (PNR 4560634299)", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26" };
+  const trip = { ref: "trip:varkala-trip:booking:b1:0", match: ["4560634299", "06555"], kind: "event", title: "Train to Varkala, 06555", date: "2026-12-25",
+    end_date: "2026-12-26", start_time: "22:00", end_time: "12:26", travellers: ["Ankita", "Shiva"] };
+  it("the trip first, then the mail: one event, two sources", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, TRIP, trip);
+    const r = await importOf(k, FLOCK, mail) as any;
+    expect(r.results[0].result).not.toBe("added");
+    expect(k.rows("events").length).toBe(1);
+    expect(k.rows("event_sources").map((s: any) => s.source).sort()).toEqual(["flock-events", "trip:christmas-in-varkala"]);
+    // Sent again: nothing grows.
+    await importOf(k, FLOCK, mail);
+    await importOf(k, TRIP, trip);
+    expect(k.rows("events").length).toBe(1);
+    expect(k.rows("event_sources").length).toBe(2);
+  });
+  it("two different booking numbers on the same train and day stay two events", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, TRIP, trip);
+    await importOf(k, FLOCK, { ...mail, ref: "4999999999", title: "Train 06555 SMVB TVCN SPL: SMVT Bengaluru to Varkalasivagiri (PNR 4999999999)", start_time: "06:00", end_time: undefined, end_date: undefined });
+    expect(k.rows("events").length).toBe(2);
+  });
+});

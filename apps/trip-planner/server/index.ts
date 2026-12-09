@@ -18,7 +18,8 @@ import { photoRoutes } from "./photos";
 import { operatorLogos } from "./operator-logos";
 import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
-import { pushAfterChange, type FamilyPush, type PushDeps } from "./calendar-push";
+import { pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
+import { prepInCore, type TripEvents } from "./events-put";
 import { backfillActivityStops } from "./days/data";
 import { syncOwnStays } from "./setup/items";
 import { finishDueRuns } from "./search/gather";
@@ -36,8 +37,10 @@ try { backfillActivityStops(kit); } catch (e) { console.warn("[trip-planner] giv
 // A stop whose stay was skipped (staying with family or friends) but searched before 0.8.4 loses its stay options, once.
 try { syncOwnStays(kit); } catch (e) { console.warn("[trip-planner] marking stays with family failed:", (e as Error).message); }
 const geo = createGeocoder({ db: kit.db });
-// Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait).
-const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, appId: flock.platform.appId };
+// Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait), and
+// with the places kept on a day into Flock's event store (platform.events, Flock 0.28.0; absent on an older Flock: not used).
+const events = (flock.platform as { events?: TripEvents }).events;
+const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, events, appId: flock.platform.appId };
 // A booking's passengers from its ticket: the Family Calendar event its reference is on (get_booking_travellers, a read op of
 // another app through Flock), read at each call; none on an older Flock or with no calendar.
 const appsRead = (flock.platform as unknown as { apps?: { op?: (app: string, name: string, input?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }> } }).apps;
@@ -91,7 +94,8 @@ compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now,
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now, basePath: flock.env.basePath });
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged
 // items are skipped by the push's own comparison, so a restart sends nothing new (task 24 review I2).
-void pushAfterChange(kit, push);
+// A refused boot push (Flock not yet knowing this version's token) is tried again a few times (pushOnBoot).
+void pushOnBoot(kit, push);
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);
@@ -105,6 +109,8 @@ sweep.unref?.();
 // The app's own API path ("/a/<app id>/api"), for the agent's calls after $FLOCK_API_URL.
 const apiPath = () => `${(process.env.APP_BASE_PATH ?? (process.env.APP_ID ? `/a/${process.env.APP_ID}` : "")).replace(/\/+$/, "")}/api`;
 // The daily watch wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted; the hourly
-// soon check only when a flight leaves in about 3 hours and was not looked up in the last 2.
-flock.setRoutines({ [WATCH_ROUTINE]: watchRoutine(kit, apiPath), [SOON_ROUTINE]: soonRoutine(kit, apiPath) });
+// soon check only when a flight leaves in about 3 hours and was not looked up in the last 2. Both stand down once Flock's core
+// prep watches the trip's events (platform.events.prepInCore; false on an older Flock or any failure).
+const inCore = () => prepInCore(events);
+flock.setRoutines({ [WATCH_ROUTINE]: watchRoutine(kit, apiPath, undefined, inCore), [SOON_ROUTINE]: soonRoutine(kit, apiPath, undefined, undefined, inCore) });
 flock.listen();

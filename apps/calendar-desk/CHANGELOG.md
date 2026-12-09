@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0
+
+- Calendar Desk is now the **Private Calendar**. The slug and package id stay `calendar-desk`, so existing copies upgrade in place. It stays headless: no pages.
+- Declares `"events": true`. Each Google read puts every event it shows into Flock's central event store with `platform.events.put`: ref `google:<account>:<Google key>`, kind `meeting` when timed and `event` when all day, no reminder (`reminderMinutes: null`; Google reminds itself). Only a changed event is written again. An event Google confirmed deleted is cancelled in the store. Nothing is written back to Google.
+- First start on 3.0 moves the app's own rows into the store: Google rows still shown and the PA's own events (a cancelled one as cancelled; handed-over and old memory rows stay out). Its planning steps go over with `platform.events.adoptSteps` (open to-dos re-pointed to the store, closed ones closed), and once more when prep moves into core. Idempotent.
+- `add_event`, `update_event` and `cancel_event` leave the agent interface: agents add, change and cancel events with Flock's own event tools. Their handlers stay, unused.
+- The meeting-prep and event-planning routines stand down once `platform.events.prepInCore()` answers true. It is feature-detected: missing or failing reads false, and they keep working.
+- Needs Flock 0.28.0, the first with the event store (`EVENTS_MIN_FLOCK`): an older Flock stays on 2.2.1 and keeps its event tools. Should a 3.0 copy still run where `platform.events` is missing, it reads and plans exactly as 2.x.
+
 ## 2.2.1
 
 - An event a group now holds (sorted to Family, taken into a family trip, or handed over) leaves this calendar. The fact rows an older build made from memory are withdrawn once their fact leaves the platform's snapshot, and Flock leaves out of that snapshot every fact behind a group's event. Nothing is created or updated from facts, and a failed snapshot changes nothing.

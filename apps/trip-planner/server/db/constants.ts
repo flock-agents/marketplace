@@ -32,6 +32,7 @@ export const PRIVATE_TABLES = {
   asks: "server-only record of asks the agent has not answered yet",
   change_log: "what changed on the route and who changed it; read through operation changes_since",
   calendar_pushes: "server-only outbox of the trip's items for the family's calendar",
+  event_puts: "server-only outbox of the trip's items for Flock's event store",
   setup_items: "the trip's setup questions, known or confirmed: read through operation status; written through set_brief, set_route, setup_confirm and setup_skip",
   setup_asks: "when each setup question was asked: written by the setup routes",
 };

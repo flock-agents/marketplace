@@ -6,7 +6,8 @@ import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
-import { GET_EVENTS_FIELDS, getEvents } from "./getEvents";
+import { GET_EVENTS_FIELDS, getEvents, getStoreEvents } from "./getEvents";
+import { storeOf } from "./store";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
 import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus } from "./setup";
@@ -99,7 +100,13 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     import_events: async (payload, ctx) => checkFields("import_events", payload ?? {}) ?? importEvents(withFlock(ctx), payload ?? {}),
     plan_done: async (payload, ctx) => checkFields("plan_done", payload ?? {}) ?? planDone(withFlock(ctx), payload ?? {}, by(ctx)),
     brief: async (payload, ctx) => checkFields("brief", payload ?? {}) ?? brief(withFlock(ctx), payload ?? {}),
-    get_events: async (payload) => checkFields("get_events", payload ?? {}) ?? getEvents(cal().kit.db, payload ?? {}),
+    get_events: async (payload, ctx) => {
+      const bad = checkFields("get_events", payload ?? {});
+      if (bad) return bad;
+      // Family Calendar 4.0 reads Flock's event store; an older Flock, the app's own table.
+      const store = storeOf(withFlock(ctx).platform());
+      return store ? getStoreEvents(store, cal().kit.sqlite, payload ?? {}) : getEvents(cal().kit.db, payload ?? {});
+    },
     trip_offer_answer: async (payload, ctx) => checkFields("trip_offer_answer", payload ?? {}) ?? tripOfferAnswer(withFlock(ctx), payload ?? {}),
     trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
     trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),

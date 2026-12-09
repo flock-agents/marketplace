@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Card, Confirm, Empty, ErrorCard, Icon, Page, PropertyChips, RowList, Section, Skeleton, Stack, KitError, Value, kitFetch, label, useToast } from "../flock/ui";
-import { BOOKING_LABELS, BOOKING_TONES, KIND_ICON, STOP_LABELS, STOP_TONES, useApi, weekdayDMon, when, where, type Booking, type Stop } from "./shared";
+import { BOOKING_LABELS, BOOKING_TONES, KIND_ICON, STOP_LABELS, STOP_TONES, liveLine, useApi, weekdayDMon, when, where, type Booking, type Stop } from "./shared";
 
 export function BookingsPage() {
   const list = useApi<{ bookings: Booking[] }>("bookings", ["stops", "bookings"]);
@@ -46,7 +46,8 @@ export function BookingsPage() {
                         rows={b.stops}
                         leading={(s) => <span className="tp-kind-icon"><Icon name={KIND_ICON[s.kind] ?? "map-pin"} size={16} /></span>}
                         title={(s) => <span className={s.status === "cancelled" ? "tp-cancelled" : undefined}>{s.title}</span>}
-                        meta={(s) => [weekdayDMon(s.day), when(s), where(s), s.seat_status].filter(Boolean).join(" · ")}
+                        // The seat and live status from Flock's checks when there are some; else as the trip's own checks left them.
+                        meta={(s) => [weekdayDMon(s.day), when(s), where(s), s.live?.seat ?? s.seat_status, liveLine(s)].filter(Boolean).join(" · ")}
                         trailing={(s) => s.status !== "planned" ? <Value kind="select" value={s.status} tones={STOP_TONES} labels={STOP_LABELS} /> : null}
                       />
                     ) : null}

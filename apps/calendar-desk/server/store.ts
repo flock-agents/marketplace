@@ -108,6 +108,10 @@ const migrations: (string | (() => void))[] = [
     const have = new Set((db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name));
     if (!have.has("end_date")) db.exec("ALTER TABLE events ADD COLUMN end_date TEXT");
   },
+  // 3.0 (Private Calendar): what this app last wrote to Flock's central event store per row, so only a change is written
+  // again; the store's event id (for adoptSteps); and whether it was cancelled there.
+  `CREATE TABLE IF NOT EXISTS store_pushed (account_id TEXT NOT NULL, event_key TEXT NOT NULL, hash TEXT NOT NULL, event_id TEXT,
+     pushed_at INTEGER NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (account_id, event_key))`,
 ];
 
 /** Index of the kinds migration (tests build a database from before it). */
