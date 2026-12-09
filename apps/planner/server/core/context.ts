@@ -16,6 +16,18 @@ export const needText = (h: Pick<Household, "tree">, x: Need & { node: string })
 /** Every need across the tree, one line each. */
 export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}`).join("\n") || "(none)";
 
+/** Where the plan's rules came from, for the reply to explain a part of the plan they question (owner, 7 Dec): each need with
+ *  who said it and their words, and each person's own words, one line each. */
+export const SOURCES_MAX = 40;
+export function sourcesText(h: Household): string {
+  const who = (by?: string | null) => by || "the family";
+  const lines = [
+    ...allNeeds(h).filter((x) => x.said?.quote).map((x) => `- ${x.text} (${nameOf(h.tree, x.node)}): ${who(x.said.by)} said "${x.said.quote}"`),
+    ...h.tree.flatMap((n) => n.said.filter((s) => s.quote).map((s) => `- about ${n.name}: ${who(s.by)} said "${s.quote}"`)),
+  ];
+  return lines.slice(-SOURCES_MAX).join("\n") || "(none)";
+}
+
 /** The needs that hold for anyone eating this meal, each once. */
 export function needsAt(h: Household, date: string, meal: string): (Need & { node: string })[] {
   const present = presentAt(h.tree, h.routine.where, date, meal);

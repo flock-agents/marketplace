@@ -13,6 +13,10 @@ The Group Calendar: the family's events live in Flock's central event store, whe
 - **Moved over on the first start.** The events, their sources and their to-dos go into the store once, under the family group: an open to-do is taken over in place (no new card), a done or withdrawn one comes across closed, so it is never proposed again. Plan marks, plan types and trip offers follow. The old tables stay, read-only, for this version. Until the move is done the pages read the old tables, then switch to the store by themselves.
 - **No double prep.** The Reminders, plan and trip offer routines stop as soon as Flock preps the group itself. Until then they run as before, over the store's events.
 
+## 3.6.5-beta.1
+
+- Test release for the host app build check on staging. No changes for families.
+
 ## 3.6.4
 
 - **A trip offer names the trip's town, not a station.** It said "Your train to Varkalasivagiri on 25 Dec"; it now says "Your train to Varkala": a stay's address first, else where its journeys go, never home ("SMVT Bengaluru (SMVB)" is Bengaluru). With no town known, it reads as before.

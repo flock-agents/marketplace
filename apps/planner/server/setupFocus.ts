@@ -16,11 +16,26 @@ export const HOW_TO_ASK = [
   "\"ok\", \"next\" or \"?\" means go on. Never end a turn on a promise: do it in the same turn.",
 ].join("\n");
 
+/** A plan asked for before the questions are done never ends the setup (owner, 7 Dec: a "what should we make today?" was
+ *  planned and the rest of the questions were never asked). */
+export const PLAN_DURING_SETUP = "Setup ends only when this focus says so: you ask the Meal Planner's questions, and planning never takes their place. When they ask for a plan or for today's meals before then, call planner_plan { from, days } for just the days they asked for: its message answers them and asks whether to go on with the questions. Send it as it is, then wait for their answer.";
+
+/** After a quick plan with the offer to go on: nothing is asked until they answer it. */
+export const OFFERED = "The plan you sent them asks whether to go on with the setup questions. Ask nothing more until they answer: pass their reply to planner_tell { lines } and do what its focus says. Setup is not finished: never say it is.";
+
+/** They said not now to the questions: none is asked, nothing is offered by you. */
+export const PAUSED = [
+  "The setup questions are paused: they said not now. Ask none of them, and never offer them yourself. Help with what they ask; food and plan messages still go to planner_tell { lines }.",
+  "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its message offers the questions again; send it as it is. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
+  "Setup is not finished: never say it is.",
+].join("\n");
+
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
   "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
   "When planner_tell answers with a message, send that message first, word for word; then do what its focus says (it carries the next step).",
   "Grocery apps they name now are only saved: never start a sign-in during these questions.",
+  PLAN_DURING_SETUP,
 ].join("\n");
 
 const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
@@ -72,29 +87,27 @@ function confirmPart(asks: OpenAsk[]): string {
   ].join("\n");
 }
 
-/** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about. The next days are
- *  planned only once they confirm it (setupRanges.ts). */
+/** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about, once. The first plan
+ *  is the whole week, so nothing more is planned after it in setup. */
 function feedbackPart(pending: PendingPlan | undefined): string {
   const next = "Send what they say (an OK or what to swap, in one message or several) to planner_tell { lines } and send its message as it is; then do what its focus says.";
   if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
 
-/** The rest of the setup week is planned by planner_tell itself once they are happy with the plan: never a plan call of its own. */
-export const REST_BY_TELL = "They are happy with the plan; the rest of the week comes with planner_tell. Send what they say next to planner_tell { lines } and send its message as it is. Never call planner_plan for the rest of the week.";
-
 /** This turn's instruction for a step. */
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
-    case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
+    case "confirm": return [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
-    case "plan_rest": return [REST_BY_TELL, HOW_TO_ASK].join("\n\n");
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_tell, save the apps with set_shopping_apps, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");
     case "connect_apps": return [`They order groceries on ${andList(step.apps)}, not connected yet.`, connectRules(), HOW_TO_ASK].join("\n\n");
+    case "offered": return OFFERED;
+    case "paused": return PAUSED;
     case "done": return s.next ?? "";
     case "wait":
     default: return WAIT;

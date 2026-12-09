@@ -12,7 +12,9 @@ export const MODEL_VERSION = 2;
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
 /** A chat line kept for the read's context. */
-export type ChatLine = { id?: string; who: string; text: string; /** When the line was read (set as it is stored). */ at?: string };
+export type ChatLine = { id?: string; who: string; text: string; /** When the line was read (set as it is stored). */ at?: string;
+  /** The speaker's relation to whoever set the planner up, as Flock knows it ("spouse", "husband"); none when not known. */
+  relation?: string };
 /** How the Butler's own lines are named for the read: never the family's words. */
 export const ASSISTANT = "Assistant";
 /** Where the setup is: questions answered or skipped, open questions, chat ids read, the first plan, feedback, done. */
@@ -29,7 +31,16 @@ export type SetupState = {
   /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
   handedAt?: Record<string, string>;
+  /** The ask handed out for a setup question before the first plan, as the focus worded it: it closes only once an assistant
+   *  line carried it (cycle.ts closeHandedOut). */
+  handedAsk?: Record<string, string>;
   firstPlan?: { from: string; to: string } | null;
+  /** When a plan asked for during the setup questions was sent with the offer to go on with them (SETUP_OFFER): the next family
+   *  reply answers it, a yes going on with the questions and anything else pausing them. */
+  offer?: string | null;
+  /** The family said not now to going on with the questions: none is asked until they say go on, or the next plan they ask
+   *  for offers them again. */
+  paused?: boolean;
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;

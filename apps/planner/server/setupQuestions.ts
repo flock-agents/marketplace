@@ -26,5 +26,8 @@ export const ROUNDS: { name: string; ids: string[] }[] = [
 /** "Anything special?" (something someone doesn't eat, an allergy, a fasting day): asked once with the confirms, before the
  *  first plan; any reply closes it. */
 export const SPECIAL_ID = "special";
+/** The meal each meals-round question is about: a skipped one ("breakfast we can decide later") is not planned until they ask
+ *  for it (owner, 7 Dec). */
+export const MEAL_QUESTIONS: Record<string, string> = { familyBreakfast: "breakfast", familyLunch: "lunch", familyDinner: "dinner" };
 /** Asked by "anything special": done once it is answered. */
 export const IN_SPECIAL = new Set(["differently", "ownDish"]);

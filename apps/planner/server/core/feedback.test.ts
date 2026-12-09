@@ -41,16 +41,14 @@ async function owner(model: ReturnType<typeof fakeModel>) {
 const ownerLine = (has: string) => familyLines(conversation("owner-exp25")).find((l) => l.text.includes(has))!.text;
 
 describe("M3: feedback", () => {
-  it("'ok looks good' in setup: the same tell plans the rest of the setup week; feedback with a change plans nothing more", async () => {
-    const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
-    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest, ["veg"])],
-      reply: [{ message: "Here is the rest of the week.", question: "" }] });
+  it("'ok looks good' in setup: settled, and nothing more is planned (the first plan was the whole week)", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
     const k = await owner(model);
     const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["read"]);
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
-    expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
-    expect(r.message).toContain("Here is the rest of the week.");
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(0);
+    expect(r.message ?? null).toBeNull();
   });
 
   it("'no dal at lunch' becomes a rule, the touched lunch is re-planned, an untouched lunch that breaks it is fixed, one that keeps it stays", async () => {
@@ -176,5 +174,110 @@ describe("feedback in several lines", () => {
     const h = k.planner.week.households.load().household;
     expect(h.tree.find((n) => n.id === "household")!.needs.map((x) => x.text)).toContain("no dal at lunch");
     expect(h.tree.find((n) => n.id === "evani")!.needs.map((x) => x.text)).toContain("less spicy");
+  });
+});
+
+describe("why is this in the plan (owner, 7 Dec, Richa)", () => {
+  it("answered with where it came from, who said it, never the plan sent again", async () => {
+    const answer = "Yogesh said Evani gets a little extra ghee on her chapati, so I kept that. Want me to change it?";
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "why extra ghee for Evani", plan_why: true }],
+      reply: [{ message: answer, question: "" }] });
+    const k = await owner(model);
+    const st = k.planner.week.households.load();
+    const tree = st.household.tree.map((n) => (n.id === "evani" ? { ...n, needs: n.needs.map((x) => ({ ...x, said: { quote: "extra ghee on her chapati", by: "Yogesh" } })) } : n));
+    k.planner.week.households.save({ ...st, household: { ...st.household, tree } }, "test");
+    const r = await k.op("tell", { lines: [{ text: "Why are u giving extra ghee to Evani?", who: "Kritika" }] });
+    const reply = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(reply).toContain("Where the plan's rules came from");
+    expect(reply).toContain("a little extra ghee on her chapati (Evani): Yogesh said \"extra ghee on her chapati\"");
+    expect(r.message).toBe(answer);
+    expect(r.message).not.toContain("Masala omelette");
+  });
+
+  it("the reply prompt says to explain and offer to change, never the plan alone", async () => {
+    const { REPLY_SYSTEM } = await import("./reply");
+    expect(REPLY_SYSTEM).toContain("Never answer such a question with the plan alone");
+  });
+});
+
+describe("a question about the plan shows only the meals it is about (owner, 7 Dec: \"what's for dinner tonight?\" got the whole week)", () => {
+  const ask = (planMeals: { date: string; meal: string }[] | undefined, question = "what's for dinner tomorrow") => fakeModel({
+    read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: question, ...(planMeals ? { plan_meals: planMeals } : {}) }],
+    reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
+
+  it("'what's for dinner tomorrow?': only that dinner is shown with the answer, and only that dinner is given to the reply (owner, 8 Dec)", async () => {
+    const model = ask([{ date: "2026-12-02", meal: "dinner" }]);
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "Butler, what's for dinner tomorrow?", who: "Kritika" }] });
+    expect(model.purposes()).toEqual(["read", "reply"]);
+    expect(r.message).toContain("*Wednesday*\nDinner: Chapati, Lauki sabzi, Toor dal");
+    expect(r.message).toContain("Tomorrow's dinner is chapati, lauki sabzi and toor dal.");
+    expect(r.message).not.toContain("Masala omelette");
+    expect(r.message).not.toContain("*Thursday*");
+    expect(r.message).not.toContain("Updated the plan");
+    const reply = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(reply).toContain("The meals they will see (only these; your words are about these meals and no others):\n*Wednesday*\nDinner: Chapati, Lauki sabzi, Toor dal");
+    expect(reply).not.toContain("Palak paneer");
+  });
+
+  it("'what's on Thursday?': each of that day's meals, no other day", async () => {
+    const model = ask(["Breakfast", "Lunch", "Dinner"].map((meal) => ({ date: "2026-12-03", meal })), "what's on Thursday");
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's on Thursday?", who: "Kritika" }] });
+    expect(r.message).toContain("*Thursday*\nBreakfast: Egg bhurji, Toast\nLunch: Chapati, Bhindi sabzi, Masoor dal\nDinner: Chapati, Cabbage sabzi, Dal fry");
+    expect(r.message).not.toContain("*Wednesday*");
+    expect(r.message).not.toContain("*Friday*");
+  });
+
+  it("'show me the week' (no meals named) still shows the whole plan", async () => {
+    const model = ask(undefined, "show the week's plan");
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "show me the week", who: "Kritika" }] });
+    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(r.message).toContain(day);
+  });
+
+  it("meals the read names that are not planned fall back to the whole plan, never an empty list", async () => {
+    const model = ask([{ date: "2026-12-20", meal: "Dinner" }]);
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner on the 20th?", who: "Kritika" }] });
+    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(r.message).toContain(day);
+  });
+
+  it("the read is asked for the meals a question is about", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await owner(model);
+    await k.op("tell", { lines: [{ text: "ok", who: "Yogesh" }] });
+    expect(JSON.stringify(model.calls[0].schema)).toContain("plan_meals");
+    expect(model.calls[0].system).toContain("\"what's for dinner tonight?\" is today's Dinner");
+  });
+});
+
+describe("askedMeals", () => {
+  it("picks the asked meals by date and meal name, any case; the whole plan when none matches", async () => {
+    const { askedMeals } = await import("./cycle");
+    expect(askedMeals(WEEK, [{ date: "2026-12-03", meal: "LUNCH" }])).toEqual([WEEK[4]]);
+    expect(askedMeals(WEEK, [])).toEqual(WEEK);
+    expect(askedMeals(WEEK, [{ date: "2026-12-09", meal: "Lunch" }])).toEqual(WEEK);
+  });
+});
+
+describe("tell's message is posted by Flock as its own message (owner, 7 Dec: the grocery-apps question went out glued to an answer)", () => {
+  it("an answer with a message asks Flock to post it, the setup focus kept beside it for the Butler's own reply", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "what's for dinner tomorrow", plan_meals: [{ date: "2026-12-02", meal: "Dinner" }] }],
+      reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "what's for dinner tomorrow?", who: "Kritika" }] });
+    expect(r.post_message).toBe(true);
+    expect(r.message).toContain("Tomorrow's dinner");
+    expect(r.instructions).toContain("word for word");
+    expect(typeof r.focus).toBe("string");
+  });
+
+  it("an answer with no message asks nothing to be posted", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Yogesh" }] });
+    expect(r.message ?? null).toBeNull();
+    expect(r.post_message).toBeUndefined();
   });
 });

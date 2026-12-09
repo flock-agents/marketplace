@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { applyChanges, changesAnything, freshId } from "./edits";
+import { attributeQuotes, applyChanges, changesAnything, freshId, nameSpeakers, relationWord } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import type { Changes } from "./edits";
 
@@ -61,6 +61,24 @@ describe("applyChanges", () => {
     expect(byId.routine.cooks).toEqual([{ id, cook: "Sunita", paid: true, days: "Mon to Sat", at: "07:00", meals: ["Breakfast", "Lunch"] }]);
     const byName = applyChanges(one, { routine: { cooks: { upsert: [{ cook: "The cook", at: "07:00", meals: ["Breakfast"] }, { cook: "the cook", at: "18:00", meals: ["Dinner"] }] } } }, TODAY);
     expect(byName.routine.cooks.map((c) => [c.id, c.at, c.meals])).toEqual([[id, "07:00", ["Breakfast"]], [expect.any(String), "18:00", ["Dinner"]]]);
+  });
+
+  it("a cook's visits corrected by their ids (live run, 7 Dec): \"twice a day\" then \"lunch and dinner only\" leaves two visits", () => {
+    const cook = (u: Record<string, unknown>) => ({ cook: "the cook", paid: true, days: null, at: null, meals: [], time: null, ...u });
+    // "We have a cook": one visit, no meals yet.
+    const a = applyChanges(emptyHousehold(), { routine: { cooks: { upsert: [cook({ id: null })] } } } as unknown as Changes, TODAY);
+    // "She comes twice a day": the read drops it for two new ones, the check fills their meals under the read's new ids.
+    const b0 = applyChanges(a, { routine: { cooks: { upsert: [cook({ id: "the-cook-morning" }), cook({ id: "the-cook-evening" })], remove: ["the-cook"] } } } as unknown as Changes, TODAY);
+    const b = applyChanges(b0, { routine: { cooks: { upsert: [cook({ id: "the-cook-morning", meals: ["breakfast", "lunch"] }), cook({ id: "the-cook-evening", meals: ["dinner"] })], remove: [] } } } as unknown as Changes, TODAY);
+    expect(b.routine.cooks.map((c) => c.meals)).toEqual([["breakfast", "lunch"], ["dinner"]]);
+    const [morning, evening] = b.routine.cooks.map((c) => c.id!);
+    // "She makes lunch and dinner only. Comes at 8am and 6pm": each visit corrected by its id, the wrong breakfast gone.
+    const c = applyChanges(b, { routine: { cooks: { upsert: [cook({ id: morning, days: "Mon to Sat", at: "08:00", meals: ["Lunch"], time: "about an hour" }),
+      cook({ id: evening, days: "Mon to Sat", at: "18:00", meals: ["Dinner"], time: "about an hour" })] } } } as unknown as Changes, TODAY);
+    expect(c.routine.cooks.map((x) => [x.id, x.at, x.meals])).toEqual([[morning, "08:00", ["Lunch"]], [evening, "18:00", ["Dinner"]]]);
+    // Another cook's id never renames a visit with meals.
+    const d = applyChanges(c, { routine: { cooks: { upsert: [{ id: morning, cook: "Ekta", days: "Sundays", meals: ["Lunch"] }] } } }, TODAY);
+    expect(d.routine.cooks).toHaveLength(3);
   });
 
   it("the same id on a different person, meal or place is a new item, never an overwrite", () => {
@@ -164,5 +182,76 @@ describe("helpers", () => {
     it("without the household every upsert counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }))).toBe(true));
     it("said plus a needs change counts", () =>
       expect(changesAnything({ ...up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), needs: { upsert: [{ node: "aarav", text: "x" }] } }, h)).toBe(true));
+  });
+});
+
+describe("each quote goes under whoever said it (owner, 7 Dec)", () => {
+  const lines = [
+    { who: "Viru", text: "Tell Ekta she needs to take care of groceries this week" },
+    { who: "Ekta", text: "Viru hi" },
+    { who: "Ekta", text: "Yo" },
+    { who: "Assistant", text: "Which meals does the cook make?" },
+    { who: "Family", text: "We are vegetarian at home" },
+  ];
+  const node = (id: string, quote: string, by: string) => ({ id, kind: "person" as const, name: id, said: [{ quote, by }] });
+
+  it("a quote takes its line's speaker, never the setup person", () => {
+    const c = attributeQuotes({ tree: { upsert: [node("ekta", "she needs to take care of groceries this week", "Ekta")] } }, lines, "Assistant");
+    expect(c.tree!.upsert![0].said).toEqual([{ quote: "she needs to take care of groceries this week", by: "Viru" }]);
+  });
+
+  it("greetings and the assistant's words are no quotes", () => {
+    const c = attributeQuotes({ tree: { upsert: [node("viru", "Viru hi", "Ekta"), node("household", "Yo", "Ekta"), node("cook", "Which meals does the cook make?", "Ekta")] } }, lines, "Assistant");
+    expect(c.tree!.upsert!.map((n) => n.said)).toEqual([[], [], []]);
+  });
+
+  it("a need's quote: by its line, null for a line from no one known; a quote in no line keeps the read's", () => {
+    const c = attributeQuotes({ needs: { upsert: [
+      { node: "household", text: "vegetarian", hard: true, said: { quote: "We are vegetarian", by: "Ekta" } },
+      { node: "household", text: "light dinners", hard: false, said: { quote: "keep it light", by: "Ekta" } },
+    ] } }, lines, "Assistant");
+    expect(c.needs!.upsert!.map((u) => u.said)).toEqual([{ quote: "We are vegetarian", by: null }, { quote: "keep it light", by: "Ekta" }]);
+  });
+});
+
+describe("nameSpeakers", () => {
+  // Owner, 7 Dec: Ekta said "I live with my husband and our 2 year old toddler" (node "husband", name "husband"); her husband
+  // Viru, added in Flock as her spouse, later wrote in the Family group and a second node "Viru" was made.
+  const ekta = () => applyChanges(emptyHousehold(), { tree: { upsert: [
+    { id: "self", kind: "person", name: "Ekta" }, { id: "husband", kind: "person", name: "husband" }, { id: "toddler", kind: "person", name: "Aarav" },
+  ] } }, TODAY);
+
+  it("a speaker with a relation takes the node known only by that relation: its name becomes theirs, its id stays", () => {
+    const h = nameSpeakers(ekta(), [{ who: "Viru", relation: "spouse", text: "I'll have soup for dinner" }], "Assistant");
+    expect(h.tree.find((n) => n.id === "husband")!.name).toBe("Viru");
+    expect(h.tree.filter((n) => n.kind === "person").map((n) => n.id)).toEqual(["self", "husband", "toddler"]);
+    // The read then upserts Viru by the saved node: no second node.
+    const after = applyChanges(h, { tree: { upsert: [{ id: "husband", said: [{ quote: "I'll have soup for dinner", by: "Viru" }] }] },
+      needs: { upsert: [{ node: "Viru", text: "soup for dinner" }] } }, TODAY);
+    expect(after.tree.filter((n) => n.kind === "person").map((n) => n.id)).toEqual(["self", "husband", "toddler"]);
+    expect(after.tree.find((n) => n.id === "husband")!.needs.map((x) => x.text)).toEqual(["soup for dinner"]);
+  });
+
+  it("the same word, a word of the same kin and sex, or Flock's own phrasing all match", () => {
+    for (const relation of ["husband", "Spouse", "my husband", "partner", "hubby"])
+      expect(nameSpeakers(ekta(), [{ who: "Viru", relation }], "Assistant").tree.find((n) => n.id === "husband")!.name, relation).toBe("Viru");
+    expect(relationWord("mother in law")).toBe("mother-in-law");
+    expect(relationWord("our cook")).toBe("");
+  });
+
+  it("changes nothing for a speaker the tree knows by name, with no relation, of another kin or sex, or the assistant's lines", () => {
+    const h = ekta();
+    for (const l of [{ who: "Ekta", relation: "spouse" }, { who: "Viru" }, { who: "Viru", relation: "wife" }, { who: "Viru", relation: "son" },
+      { who: "Viru", relation: "our cook" }, { who: "Assistant", relation: "spouse" }, { who: "Family", relation: "spouse" }])
+      expect(nameSpeakers(h, [l], "Assistant"), JSON.stringify(l)).toBe(h);
+  });
+
+  it("a relation node already named is never renamed, and two that could be them leave both as they are", () => {
+    const named = applyChanges(ekta(), { tree: { upsert: [{ id: "husband", name: "Rohan" }] } }, TODAY);
+    expect(nameSpeakers(named, [{ who: "Viru", relation: "spouse" }], "Assistant")).toBe(named);
+    const two = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "mother", kind: "person", name: "mother" }, { id: "dad", kind: "person", name: "dad" }] } }, TODAY);
+    expect(nameSpeakers(two, [{ who: "Asha", relation: "parent" }], "Assistant")).toBe(two);
+    expect(nameSpeakers(two, [{ who: "Asha", relation: "mother" }], "Assistant").tree.find((n) => n.id === "mother")!.name).toBe("Asha");
+    expect(nameSpeakers(two, [{ who: "Raj", relation: "father" }], "Assistant").tree.find((n) => n.id === "dad")!.name).toBe("Raj");
   });
 });

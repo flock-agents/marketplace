@@ -78,6 +78,9 @@ export function sessionsOf(h: Household, plan: PlannedMeal[]): Session[] {
 const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s) => same(s.name, meal))?.usual?.trim() ?? "";
 
 /** The meal questions of one meal: a plate per present person and a yes-or-no per plate need that holds for any of them there. */
+/** The ref of the check that a meal gives what the family asked for it (not a saved need: it lives only in this run's scores). */
+export const ASKED_PREFIX = "asked:";
+
 function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void): void {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
   const plates = platesFor(m, present, h.tree);
@@ -91,6 +94,10 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
       instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}.${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
+  // What the family asked for this meal is a check of its own (live 8 Dec: "change Thursday's dinner to something with paneer"
+  // came back khichdi, said as updated): a meal that does not give it fails, so the revise round changes it and the reply says so.
+  if (want) add({ group: "meal", kind: "need", ref: `${ASKED_PREFIX}${mealKey(m)}`, text: `what the family asked for at ${at(m)}: "${want}"`, meals: [mealKey(m)],
+    question: { type: "noul", instructions: `At ${at(m)}, the plates: ${plates.map(plateText).join("; ")}. The family asked for this meal: "${want}". Does the meal give them what they asked?` } });
   const byNeed = new Map<string, { need: Need & { node: string }; plates: typeof plates }>();
   for (const p of plates) for (const x of needsOf(p)) {
     const e = byNeed.get(x.id) ?? { need: x, plates: [] };
@@ -224,9 +231,12 @@ export function scoresOf(h: Household, items: Item[], value: Map<string, number>
     meals: [...byMeal.values()],
     sessions: of("session").map(finding),
     variety: { ...variety, meals: variety.ok ? [] : variety.meals },
-    needs: allNeeds(h).map((x) => {
+    needs: [...allNeeds(h).map((x) => {
       const failed = of("need").filter((it) => it.ref === x.id).map(view).filter((v) => !v.ok);
       return { id: x.id, met: !failed.length, why: failed.map((v) => v.why).join(" "), meals: [...new Set(failed.flatMap((v) => v.meals))] };
-    }),
+    }), ...of("need").filter((it) => it.ref.startsWith(ASKED_PREFIX)).map((it) => {
+      const v = view(it);
+      return { id: it.ref, met: v.ok, why: v.ok ? "" : v.why, meals: v.ok ? [] : it.meals };
+    })],
   };
 }

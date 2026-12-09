@@ -49,7 +49,7 @@ describe("ask once", () => {
 
   it("a multi-step turn stores only the question that is sent", async () => {
     const rest = ["2026-12-07", "2026-12-08"].map(dinner);
-    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_ok: true }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
+    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_range: { from: "2026-12-07", to: "2026-12-08" } }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
       score: [allPass(DATES.map(dinner)), allPass(rest)], reply: [{ message: "Lighter.", question: "First question?" }, { message: "Rest planned.", question: "Second question?" }] });
     const k = await settled(model);
     const r = await k.op("tell", { lines: [{ text: "good, make Saturday lighter", who: "Shiva" }] });
@@ -90,7 +90,7 @@ describe("ask once", () => {
 
   it("a read question that a later step supersedes is not stored", async () => {
     const rest = ["2026-12-07", "2026-12-08"].map(dinner);
-    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_ok: true, question: "Read asks this?" }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
+    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_range: { from: "2026-12-07", to: "2026-12-08" }, question: "Read asks this?" }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
       score: [allPass(DATES.map(dinner)), allPass(rest)], reply: [{ message: "Lighter.", question: "" }, { message: "Rest planned.", question: "Sent question?" }] });
     const k = await settled(model);
     await k.op("tell", { lines: [{ text: "good, make Saturday lighter", who: "Shiva" }] });

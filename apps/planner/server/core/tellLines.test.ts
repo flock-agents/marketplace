@@ -22,6 +22,19 @@ describe("tell's lines", () => {
     expect(tellLines({ butler: "Asha", lines: [{ text: "Anything else?", who: "asha" }] })[0].who).toBe(ASSISTANT);
   });
 
+  test("a speaker's relation from Flock is kept on the line; a line without one has none", () => {
+    const lines = tellLines({ lines: [{ id: "g1", text: "I'll have soup for dinner", who: "Viru", relation: " spouse " }, { text: "and rice", who: "Ekta" }] });
+    expect(lines).toEqual([{ id: "g1", who: "Viru", text: "I'll have soup for dinner", relation: "spouse" }, { who: "Ekta", text: "and rice" }]);
+  });
+
+  test("the manifest lets Flock add a speaker's relation to tell's lines and chat", () => {
+    const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
+    const tell = m.agentInterface.operations.find((o: { name: string }) => o.name === "tell");
+    expect(tell.input.properties.lines.items.properties.relation.type).toBe("string");
+    expect(tell.input.properties.chat.items.properties.relation.type).toBe("string");
+    expect(tell.input.properties.lines.items.required).toEqual(["text"]);
+  });
+
   test("the manifest lets Flock add chat to tell", () => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
     const tell = m.agentInterface.operations.find((o: { name: string }) => o.name === "tell");
