@@ -9,6 +9,7 @@ import { guardEventTable, mountEventRoutes } from "./events";
 import { routines } from "./routines";
 import { storeOf } from "./store";
 import { ensureMigrated } from "./store-migrate";
+import { wantedStarts } from "./starts";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES, syncTodos, type KitLike } from "./calendar";
 
 let kitRef: KitLike | null = null;
@@ -25,7 +26,9 @@ const v1 = prepareV1Data(flock.env.dataDir, { writeImport: apply });
 const v2 = prepareV2Data(flock.env.dataDir);
 // Once the events live in Flock's event store, the old events table is read-only (events.ts guardEventTable).
 guardEventTable(flock.hono, () => flock.platform);
-const kit = await mountKit(flock, { schema, seed, keepTables: [...v1.keep, ...v2.keep, ...INTERNAL_TABLES], privateTables: PRIVATE_TABLES, routines });
+const kit = await mountKit(flock, { schema, seed, keepTables: [...v1.keep, ...v2.keep, ...INTERNAL_TABLES], privateTables: PRIVATE_TABLES, routines,
+  // Each routine starts at the calendar's first real event (starts.ts); app-kit 0.29 reads this option.
+  starts: wantedStarts } as Parameters<typeof mountKit>[1]);
 ensureInternalTables(kit.sqlite);
 kitRef = kit;
 if (apply && kit.status.state !== "blocked") { finishV2Data(kit); finishV1Todos(kit); }

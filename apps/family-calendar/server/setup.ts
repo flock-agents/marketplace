@@ -150,7 +150,7 @@ function activitiesLoginLines(s: State): string[] {
 
 /** Usable once one event is saved (not a sample, not cancelled). The calendar does not hold who the spouse is, so it lists no one
  *  to share with: Flock falls back to its own family. */
-function usableOf(cal: Cal): boolean {
+export function usableOf(cal: { kit: { sqlite: Cal["kit"]["sqlite"] } }): boolean {
   try {
     const r = cal.kit.sqlite.query("SELECT COUNT(*) AS n FROM events WHERE status != 'cancelled' AND id NOT IN (SELECT row_id FROM _samples WHERE table_name = 'events')").get() as { n: number };
     return r.n > 0;
