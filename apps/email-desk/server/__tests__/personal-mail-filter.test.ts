@@ -66,3 +66,12 @@ describe("personal filter: edges", () => {
     expect(v(PERSONAL_MAILBOX, "note to self").rule).toBe(1);
   });
 });
+
+describe("rule 2 keeps voucher and entry-pass mail (the booking lookback's words)", () => {
+  for (const subject of ["Your e-voucher for Sentosa Skyline Luge", "Klook voucher: Universal Studios", "Your entry pass for the Science Museum"]) {
+    test(subject, () => {
+      const v = personalVerdict({ from: "no-reply@klook.com", subject, text: "", bulk: true }, FAMILY);
+      expect({ keep: v.keep, rule: v.rule }).toEqual({ keep: true, rule: 2 });
+    });
+  }
+});

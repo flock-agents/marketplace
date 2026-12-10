@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Card, Confirm, Form } from "../flock/ui";
-import { normaliseEvent, type EventPatch } from "./dates";
+import { canEdit, normaliseEvent, type EventPatch } from "./dates";
 import { eventFields, type Event } from "./shared";
 
 interface Props {
@@ -11,12 +11,14 @@ interface Props {
   onSave: (row: EventPatch) => Promise<void>;
   onCancel: () => void;
   onRemove?: () => Promise<void>;
+  role?: string | null;                  // the viewer's role: a member may add events but not change or delete one
 }
 
 /** Add or change one event, in place. Times are typed ("16:30" or "4:30 pm"); a bad one is said under its field. */
-export function EventEditor({ title, names, event, date, onSave, onCancel, onRemove }: Props) {
+export function EventEditor({ title, names, event, date, onSave, onCancel, onRemove, role }: Props) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
+  if (event && !canEdit(role)) return null;   // no Edit and no Delete for a member
   const submit = async (values: Record<string, unknown>) => {
     const r = normaliseEvent(values);
     if (!r.ok) { setErrors(r.errors); return; }

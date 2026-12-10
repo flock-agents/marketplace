@@ -3,8 +3,8 @@ import { Button, Empty, ErrorCard, Page, Schedule, Skeleton, scheduleAddKey, use
 import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
 import { FamilyList } from "./FamilyList";
-import { addDays, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
-import { NO_ROWS, dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, useMode, useStoreEvents, type Event, type Member, type Selected } from "./shared";
+import { addDays, canEdit, dayStart, eventOrder, occurrences, repeats, shortDate, type EventPatch } from "./dates";
+import { NO_ROWS, dayLabel, dayTimeLabel, memberLabel, sourceLine, spanOf, todoCount, toneOf, undo, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 
 /** What the editor is for, and `at`: where it opens in the week (under the event, or under the "+ Add" of a day). */
 type Target = { kind: "add"; date: string; at: string } | { kind: "edit"; event: Event; at: string };
@@ -22,6 +22,7 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
   // Family Calendar 4.0: the week from Flock's event store (repeating and spanning events come with it); an older Flock reads
   // the app's own table, as 3.6 did.
   const mode = useMode();
+  const role = useRole();
   const store = mode === "store";
   const live = useStoreEvents(store ? { from, to: end } : null);
   const old = mode === "tables";
@@ -61,7 +62,7 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
     if (store && e) {
       // The store cancels it (off the calendar); Undo brings it back.
       try { await live.remove(e.id); } catch (err) { toast.show({ message: `Couldn't delete: ${(err as Error).message}`, tone: "danger" }); return; } finally { close(); }
-      toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => { void live.restore(e.id).catch(() => toast.show({ message: "Couldn't undo", tone: "danger" })); } } });
+      toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => { void live.restore(e.id).catch((err) => toast.show({ message: `Couldn't undo: ${(err as Error).message}`, tone: "danger" })); } } });
       return;
     }
     try { if (e) changeId = await events.remove(e.id); } catch { /* useTable already toasted and rolled back */ }
@@ -94,11 +95,11 @@ export function WeekPage({ selected, onSelect }: { selected: Selected; onSelect:
             label: target.kind === "add" ? `Add an event on ${dayLabel(target.date)}` : `Edit ${target.event.title}`,
             content: (<>
               {target.kind === "edit" ? <EventTodos eventId={target.event.id} todos={extras[target.event.id]?.todos ?? []} onChanged={() => void reload()} /> : null}
-              <EventEditor
+              <EventEditor role={role}
                 key={target.kind === "edit" ? `edit:${target.event.id}` : `add:${target.date}`}
                 title={target.kind === "add" ? `Add an event on ${dayLabel(target.date)}` : `Edit ${target.event.title}`}
                 names={names} event={target.kind === "edit" ? target.event : undefined} date={target.kind === "add" ? target.date : undefined}
-                onSave={save} onCancel={close} onRemove={target.kind === "edit" ? remove : undefined}
+                onSave={save} onCancel={close} onRemove={target.kind === "edit" && canEdit(role) ? remove : undefined}
               />
             </>),
           } : null}

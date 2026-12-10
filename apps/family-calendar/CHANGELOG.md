@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.2.0
+
+Skipped days, a series end, and who may change an event. Needs a Flock that has them (0.29.0-beta.8 or later); on an older one nothing changes.
+
+- **A day skipped from a repeating event is left out.** Flock's event store can skip one day of a series (`skipDates`); the Week and Events pages, the brief, the widget and reminders no longer show it.
+- **A series that has ended stops.** A repeating event with a last day (`repeatUntil`) has no days after it, and leaves "coming up" once that day is past.
+- **Delete and Undo say who.** The form sends the person deleting or restoring (`byPerson`; the owner by their sign-in name). Flock answers a non-admin with "Only an admin of the group can change or delete its events.", and the page shows those words.
+- **Members can add, not change.** The owner and admins keep Edit and Delete; a member sees neither on an existing event. Flock refuses a member's change anyway.
+- **Routines start at the first event (from 4.1.0-beta.1).** Included from the earlier release below.
+
 ## 4.1.0-beta.1
 
 - **The routines start at the calendar's first real event.** Reminders, the plan and the trip offer are made off and waiting (`startsWhen` in the manifest, Flock 0.29.0+), and the calendar starts them once it holds one event that is saved, not a sample and not cancelled. After that the owner's own switch stays theirs.
