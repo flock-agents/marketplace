@@ -12,7 +12,8 @@ const input = (stored: Stored, facts: Partial<StatusInput["facts"]> = {}): Statu
   apps: { named: [], connected: [] }, now: NOW });
 const stored = (answered: string[] = [], cooks: Stored["household"]["routine"]["cooks"] = []): Stored => {
   const h = emptyHousehold();
-  return { household: { ...h, routine: { ...h.routine, cooks } }, setup: { ...emptySetup(), answered } };
+  // The grocery apps were asked first (groceryFirst.test.ts): these tests start after it.
+  return { household: { ...h, routine: { ...h.routine, cooks } }, setup: { ...emptySetup(), answered: ["apps", ...answered] } };
 };
 
 describe("setup status", () => {
@@ -44,26 +45,40 @@ describe("setup status", () => {
     expect(s.gaps.map((g) => g.id)).not.toContain("roles");
   });
 
-  it("the meals round is one question; then the confirms; then the first plan, from today (before 16:00), the whole week", () => {
+  it("the meals round is one question; then the confirms; then the first plan, from today (before 16:00), 3 days", () => {
     const pre = ["whoCooks", "lunchWhere", "childSame"];
     const meals = setupStatus(input(stored(pre)));
     expect(meals.step).toMatchObject({ do: "ask", ask: "What do you generally eat for breakfast, lunch and dinner? Recall what you had in the last few days too." });
     const confirms = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner"])));
     expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
     const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])));
-    expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-01", days: 7 });
+    expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-01", days: 3 });
     // From 16:00 on the first plan starts tomorrow.
     const late = setupStatus({ ...input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])), now: new Date("2026-12-01T16:00:00") });
-    expect(late.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 7 });
+    expect(late.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 3 });
   });
 
-  it("after the first plan (the whole week): one feedback ask, then the grocery apps; no rest-of-week step", () => {
-    const after = (setup: Partial<Stored["setup"]>): StatusInput => ({ ...input(stored()),
-      stored: { ...stored(), setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-08" }, ...setup } } });
+  it("after the 3-day first plan: its own ask; once answered, the rest of the week comes with tell, never a plan call; then done (the grocery apps were asked first)", () => {
+    const after = (setup: Partial<Stored["setup"]>, planned = ["2026-12-02", "2026-12-03", "2026-12-04"]): StatusInput => ({ ...input(stored()), planned,
+      stored: { ...stored(), setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, ...setup } } });
     expect(setupStatus(after({})).step.do).toBe("ask_feedback");
-    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" })).step).toEqual({ do: "grocery_apps" });
-    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" })).step).toEqual({ do: "grocery_apps" });
-    expect(setupFocus(setupStatus(after({}))).focus).not.toContain("rest of the week");
+    // The plan's own message asked; the Butler asks nothing more about it.
+    expect(setupFocus(setupStatus(after({}))).focus).toContain("ask nothing more about it");
+    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" })).step).toEqual({ do: "plan_rest", from: "2026-12-05", days: 4 });
+    expect(setupFocus(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" }))).focus).toContain("Never call planner_plan for the rest of the week.");
+    const week = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"];
+    expect(setupStatus(after({ feedbackAt: "2026-12-01T11:00:00Z" }, week)).step).toEqual({ do: "done" });
+    // A status built without the plan rows does not look at the rest of the week.
+    expect(setupStatus({ ...after({ feedbackAt: "2026-12-01T11:00:00Z" }), planned: undefined }).step).toEqual({ do: "done" });
+  });
+
+  it("a day with none of the family's meals on it (the cook's Mon to Sat lunch and dinner) is not left to plan: setup is done (the grocery apps were asked first)", () => {
+    const MON_TO_SAT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const st = stored();
+    const routine = { ...st.household.routine, meals: [{ name: "Lunch", weekdays: MON_TO_SAT }, { name: "Dinner", weekdays: MON_TO_SAT }] };
+    const s = setupStatus({ ...input(st), planned: ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"],
+      stored: { household: { ...st.household, routine }, setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" } } });
+    expect(s.step).toEqual({ do: "done" });
   });
 
   describe("usable and share_with", () => {
@@ -72,9 +87,9 @@ describe("setup status", () => {
     const house = (cooks: Stored["household"]["routine"]["cooks"] = []): Stored => {
       const h = emptyHousehold();
       return { household: { ...h, routine: { ...h.routine, cooks }, tree: [...h.tree,
-        node("tara", "Tara"), node("cook", "Sunita"), node("wife", "Ankita"), node("friend", "Mahesh", { presence: { usuallyHome: false } }),
-        node("father", "Ramesh"), node("me", "Shiva Shankar")] },
-      setup: { ...emptySetup(), chat: [{ who: "Shiva", text: "hi" }, { who: ASSISTANT, text: "hello" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
+        node("tara", "Tara"), node("cook", "Sunita"), node("wife", "Lata"), node("friend", "Mahesh", { presence: { usuallyHome: false } }),
+        node("father", "Ramesh"), node("me", "Manish Rao")] },
+      setup: { ...emptySetup(), chat: [{ who: "Manish", text: "hi" }, { who: ASSISTANT, text: "hello" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
     };
     const at = (st: Stored, settledAt: string | null) => ({ ...input(st), stored: { ...st, setup: { ...st.setup, settledAt } } });
 
@@ -87,15 +102,15 @@ describe("setup status", () => {
     it("once settled: usable, spouse first, without the speaker, the cook, a child or someone not usually home", () => {
       const s = setupFocus(setupStatus(at(house([{ cook: "Sunita", days: "Mon to Sat", meals: [], paid: true }]), "2026-12-01T12:00:00Z")));
       expect(s.usable).toBe(true);
-      expect(s.share_with![0]).toEqual({ name: "Ankita", relation: "wife" });
-      expect(s.share_with).toEqual([{ name: "Ankita", relation: "wife" }, { name: "Ramesh", relation: "father" }]);
+      expect(s.share_with![0]).toEqual({ name: "Lata", relation: "wife" });
+      expect(s.share_with).toEqual([{ name: "Lata", relation: "wife" }, { name: "Ramesh", relation: "father" }]);
     });
 
     it("feedback given and moved on, never a 'looks good': usable, with the spouse", () => {
       const st = house();
       const s = setupFocus(setupStatus({ ...at(st, null), stored: { ...st, setup: { ...st.setup, settledAt: null, feedbackAt: "2026-12-01T11:00:00Z" } } }));
       expect(s.usable).toBe(true);
-      expect(s.share_with![0]).toEqual({ name: "Ankita", relation: "wife" });
+      expect(s.share_with![0]).toEqual({ name: "Lata", relation: "wife" });
     });
 
     it("a child is never listed", () => {
@@ -103,21 +118,21 @@ describe("setup status", () => {
       expect(names).not.toContain("Tara");
     });
 
-    it("the owner's node is out when chat.who is Shiva, and when Flock names the person", () => {
+    it("the owner's node is out when chat.who is Manish, and when Flock names the person", () => {
       const st = house();
       const names = (p?: string) => (setupStatus({ ...at(st, "2026-12-01T12:00:00Z"), person: p }).shareWith ?? []).map((x) => x.name);
-      expect(names()).not.toContain("Shiva Shankar");
-      const other = { ...st, setup: { ...st.setup, chat: [{ who: "Ankita", text: "hi" }] } };
-      expect(setupStatus({ ...at(other, "2026-12-01T12:00:00Z"), person: "Ankita" }).shareWith!.map((x) => x.name)).not.toContain("Ankita");
+      expect(names()).not.toContain("Manish Rao");
+      const other = { ...st, setup: { ...st.setup, chat: [{ who: "Lata", text: "hi" }] } };
+      expect(setupStatus({ ...at(other, "2026-12-01T12:00:00Z"), person: "Lata" }).shareWith!.map((x) => x.name)).not.toContain("Lata");
     });
 
     it("only adult relation ids are offered: slug ids give []", () => {
-      const st: Stored = { household: { ...emptyHousehold(), tree: [...emptyHousehold().tree, node("tara", "Tara"), node("ankita", "Ankita"), node("shiva", "Shiva")] }, setup: { ...emptySetup(), chat: [{ who: "Shiva", text: "hi" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
+      const st: Stored = { household: { ...emptyHousehold(), tree: [...emptyHousehold().tree, node("tara", "Tara"), node("lata", "Lata"), node("manish", "Manish")] }, setup: { ...emptySetup(), chat: [{ who: "Manish", text: "hi" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
       expect(setupStatus(at(st, "2026-12-01T12:00:00Z")).shareWith).toEqual([]);
     });
 
     it("a one-person household: an empty list", () => {
-      const st: Stored = { household: { ...emptyHousehold(), tree: [...emptyHousehold().tree, node("me", "Shiva")] }, setup: { ...emptySetup(), chat: [{ who: "Shiva", text: "hi" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
+      const st: Stored = { household: { ...emptyHousehold(), tree: [...emptyHousehold().tree, node("me", "Manish")] }, setup: { ...emptySetup(), chat: [{ who: "Manish", text: "hi" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
       const s = setupFocus(setupStatus(at(st, "2026-12-01T12:00:00Z")));
       expect(s.usable).toBe(true);
       expect(s.share_with).toEqual([]);
@@ -171,13 +186,13 @@ describe("the household's people from the planner's own tree (no Flock facts: st
     const st = stored(answered, [cook]);
     return { ...st, household: { ...st.household, tree: [...st.household.tree, ...tree] } };
   };
-  const ekta = [person("self", "Ekta"), person("husband", "husband"), person("toddler", "Aarav", { about: ["2 years old"] }),
+  const jaya = [person("self", "Jaya"), person("husband", "husband"), person("toddler", "Aarav", { about: ["2 years old"] }),
     person("the-cook", "the cook", { presence: { usuallyHome: false } })];
   const noFacts = (st: Stored, people: StatusInput["facts"]["people"] = []) => input(st, { people });
   const ids = (s: ReturnType<typeof setupStatus>) => s.gaps.map((g) => g.id);
 
   it("empty facts, three people in the tree: who decides the meals is asked, with the cook's round, each question once", () => {
-    const s = setupStatus(noFacts(home(ekta)));
+    const s = setupStatus(noFacts(home(jaya)));
     expect(ids(s)).toContain("roles");
     expect(ids(s)).toContain("cook");
     expect(ids(s).filter((id) => id === "otherDays")).toHaveLength(1);
@@ -185,29 +200,29 @@ describe("the household's people from the planner's own tree (no Flock facts: st
   });
 
   it("the tree's child brings the children's question, by name; their name is not asked again", () => {
-    const s = setupStatus(noFacts(home(ekta, ["cook", "cookTime", "otherDays", "roles"])));
+    const s = setupStatus(noFacts(home(jaya, ["cook", "cookTime", "otherDays", "roles"])));
     expect(ids(s)).toContain("childSame");
     expect(s.gaps.find((g) => g.id === "childSame")!.ask).toContain("Aarav");
     expect(ids(s)).not.toContain("childName");
     // The children's own plate is asked in the meals round only while the read has not closed childSame.
-    expect(ids(setupStatus(noFacts(home(ekta, ["cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]))))).not.toContain("childMeals");
+    expect(ids(setupStatus(noFacts(home(jaya, ["cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]))))).not.toContain("childMeals");
   });
 
   it("the speaker alone, with the cook and someone not usually home: one person, who decides is not asked", () => {
-    const s = setupStatus(noFacts(home([person("self", "Ekta"), person("the-cook", "the cook"), person("friend", "Mahesh", { presence: { usuallyHome: false } })])));
+    const s = setupStatus(noFacts(home([person("self", "Jaya"), person("the-cook", "the cook"), person("friend", "Mahesh", { presence: { usuallyHome: false } })])));
     expect(ids(s)).not.toContain("roles");
     expect(ids(s)).not.toContain("childSame");
   });
 
   it("one person in both the facts and the tree counts once", () => {
-    const s = setupStatus(noFacts(home([person("self", "Ekta")]), [{ name: "Ekta Sharma", child: false }]));
+    const s = setupStatus(noFacts(home([person("self", "Jaya")]), [{ name: "Jaya Sharma", child: false }]));
     expect(ids(s)).not.toContain("roles");
-    expect(ids(setupStatus(noFacts(home([person("self", "Ekta")]), [{ name: "Viru", child: false }])))).toContain("roles");
+    expect(ids(setupStatus(noFacts(home([person("self", "Jaya")]), [{ name: "Navi", child: false }])))).toContain("roles");
   });
 
   it("an adult with an age in the tree is no child", () => {
-    const s = setupStatus(noFacts(home([person("self", "Ekta", { about: ["34 years old"] }), person("husband", "Viru", { about: ["married 10 years"] })])));
+    const s = setupStatus(noFacts(home([person("self", "Jaya", { about: ["34 years old"] }), person("husband", "Navi", { about: ["married 10 years"] })])));
     expect(ids(s)).toContain("roles");
-    expect(ids(setupStatus(noFacts(home([person("self", "Ekta", { about: ["34 years old"] }), person("husband", "Viru")], ["cook", "cookTime", "otherDays", "roles"]))))).not.toContain("childSame");
+    expect(ids(setupStatus(noFacts(home([person("self", "Jaya", { about: ["34 years old"] }), person("husband", "Navi")], ["cook", "cookTime", "otherDays", "roles"]))))).not.toContain("childSame");
   });
 });

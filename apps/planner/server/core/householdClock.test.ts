@@ -15,17 +15,24 @@ describe("the household's clock on a UTC server", () => {
   });
 
   it("11:00Z is 16:30 in India: the first plan starts tomorrow, the whole day", () => {
-    expect(firstPlanStart(new Date("2026-12-08T11:00:00Z"))).toEqual({ day: "2026-12-09", fromDinner: false });
+    expect(firstPlanStart(new Date("2026-12-08T11:00:00Z"))).toEqual({ day: "2026-12-09", fromMinute: null });
   });
 
-  it("09:00Z is 14:30 in India: the first plan starts with tonight's dinner", () => {
-    expect(firstPlanStart(new Date("2026-12-08T09:00:00Z"))).toEqual({ day: "2026-12-08", fromDinner: true });
+  it("09:00Z is 14:30 in India: the first plan starts today, with the meals from 18:30 on", () => {
+    expect(firstPlanStart(new Date("2026-12-08T09:00:00Z"))).toEqual({ day: "2026-12-08", fromMinute: 18 * 60 + 30 });
+  });
+
+  it("no meal left today 4h ahead (dinner 19:30, asked at 15:45 IST): tomorrow, whole day, so the plan keeps its three days", () => {
+    const meals = [{ name: "Breakfast", time: "08:00" }, { name: "Lunch", time: "13:00" }, { name: "Dinner", time: "19:30" }] as never;
+    expect(firstPlanStart(new Date("2026-12-08T10:15:00Z"), meals)).toEqual({ day: "2026-12-09", fromMinute: null });
+    // At 14:30 IST the same dinner is 5h away: today it is.
+    expect(firstPlanStart(new Date("2026-12-08T09:00:00Z"), meals)).toEqual({ day: "2026-12-08", fromMinute: 18 * 60 + 30 });
   });
 
   it("the date is India's too: 20:00Z is already tomorrow there", () => {
     const at = new Date("2026-12-08T20:00:00Z"); // 01:30 IST on the 9th
     expect(todayStr(householdClock(at))).toBe("2026-12-09");
-    expect(firstPlanStart(at)).toEqual({ day: "2026-12-09", fromDinner: true });
+    expect(firstPlanStart(at)).toEqual({ day: "2026-12-09", fromMinute: 5 * 60 + 30 });
     expect(firstPlanDay(at)).toBe("2026-12-09"); // before 6 am there: a quick plan starts today
   });
 });

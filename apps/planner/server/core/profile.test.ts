@@ -152,6 +152,8 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [{ ...SHIVA_READ, answered: [...SHIVA_READ.answered, "whoCooks", "roles", "childSame", "childMeals"], question: "Which days does Agastya have school?" }] });
     const household = async () => ({ "household.people": [{ name: "Shiva" }, { name: "Agastya", age: 6 }] });
     const k = await boot({ model, now: NOW, household });
+    // The grocery apps were asked first (groceryFirst.test.ts).
+    k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, answered: ["apps"] } }, "test");
     await k.op("tell", { lines: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });
     expect(k.planner.week.households.load().household.tree.flatMap((n) => n.needs)).toHaveLength(8);
     const s = await k.op("status", {});
@@ -165,6 +167,8 @@ describe("the special question before the first plan", () => {
     const model = fakeModel({ read: [{ touches: [], answered: all, saved: [] }] });
     const household = async () => ({ "household.people": [{ name: "Asha" }, { name: "Ravi" }], "household.help": [{ role: "cook" }] });
     const k = await boot({ model, now: NOW, household });
+    // The grocery apps were asked first (groceryFirst.test.ts).
+    k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, answered: ["apps"] } }, "test");
     await k.op("tell", { lines: [{ id: "a", who: "Asha", text: "lunch is rice and dal, dinner roti sabzi" }] });
     const s = await k.op("status", {});
     expect(s.act_now).toBeUndefined();

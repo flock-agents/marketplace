@@ -3,10 +3,10 @@
 // meal (presence.ts) and each one's plate and needs; the judgement is the model's. Code only weighs it (the household's weights)
 // to compare rounds, and lists the meals the model says fail.
 import type { Ask, Asked } from "./ask";
-import { dishesText, nameOf, needsText, planningText } from "./context";
+import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
-import { mealKey, type Household, type PlannedMeal, type Weights } from "./types";
+import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
 export type PlateScore = { who: string; score: number; ok: boolean; why: string };
 export type MealScore = { date: string; meal: string; plates: PlateScore[] };
@@ -56,7 +56,8 @@ four things and return JSON. Judge only from the household and the plan given (t
    it is broken (for one not met, the meals best changed to meet it).
 
 Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Findings come
-from code: they are automatic observations, not rules, and may be wrong or not matter; use them only where they hold.`;
+from code: they are automatic observations, not rules, and may be wrong or not matter; use them only where they hold. A need marked
+"(checked by code)" is checked by code, exactly: do not judge it again, never fail a plate for it, and return it in needs as met.`;
 
 const KEYS = { type: "array", items: { type: "string" } };
 const FINDING = { type: "object", properties: { score: { type: "number" }, ok: { type: "boolean" }, why: { type: "string" }, meals: KEYS }, required: ["score", "ok", "why", "meals"] };
@@ -77,17 +78,22 @@ export const SCORE_SCHEMA = {
 /** `changeable`: the meals a failure may name for change (sessions, variety); `findings`: code's automatic observations. */
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[];
   /** What the family asked for at a meal, by its key ("2026-12-05 Breakfast"): their word for that meal outranks the usual. */
-  wants?: Record<string, string> };
+  wants?: Record<string, string>;
+  /** The dishes the family asked to take off a meal, by its key: never on any plate of it. */
+  removed?: Record<string, readonly string[]> };
 
-/** The family's own ask for a meal, as a scorer reads it. */
-export const wantText = (want: string | undefined): string => (want ? ` The family asked for this meal: "${want}"; what they asked is right for it.` : "");
+/** The family's own ask for a meal, and what they took off it, as a scorer reads it: for that meal only, what they asked beats the
+ *  standing needs ("egg curry on weekends", each person's boiled eggs); the needs stay for every other meal. */
+export const wantText = (want: string | undefined, removed: readonly string[] = []): string =>
+  (want ? ` The family asked for this meal: "${want}"; what they asked is right for it, and beats standing needs for this meal only, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate.` : "")
+  + (removed.length ? ` Removed here: ${removed.join(", ")} — never on any plate of this meal; what they asked beats standing needs for this meal only, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate.` : "");
 
 /** A meal's plates to score, one per person eating it, each with the needs that hold for them there; someone listed for the meal
  *  with no plate (a fast through it) is shown as having none. */
 export function platesText(h: Household, m: PlannedMeal): string {
-  const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
+  const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
-  const needs = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).map((x) => x.text).join("; ") || "none said";
+  const needs = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said";
   return [`${mealKey(m)}:`, ...present.map((e) => {
     const p = plates.find((x) => x.who === e.who);
     const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}` : "no plate at this meal";
@@ -100,7 +106,7 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Household (the needs are in the checklist below):", planningText(i.household, { needs: false }), "",
     "The plan (each meal's dishes; the plates to score are below):", dishesText(i.plan), "",
     "Recent meals (history):", dishesText(i.history), "",
-    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m) + wantText(i.wants?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
+    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
     ...findingsSection(i.findings),
@@ -144,6 +150,13 @@ export function total(s: Scores, w: Weights): number {
   return (w.plates * plates + w.effort * effort + w.variety * variety + w.needs * needs) / sum;
 }
 
+/** A scoring's need rows less those code checks itself (context.ts codeChecked: a hard need with a shape, check.ts): the scorer's
+ *  (or the decision model's) word on them is ignored, so it never makes a meal revisable or counts in a round's ranking. */
+export function withoutCodeChecked(rows: readonly NeedScore[], h: Pick<Household, "tree">): NeedScore[] {
+  const checked = new Set(allNeeds(h).filter(codeChecked).map((x) => x.id));
+  return rows.filter((r) => !checked.has(r.id));
+}
+
 /** Every meal the model says fails, with its reasons, by meal key. */
 export function failing(s: Scores): Map<string, string[]> {
   const out = new Map<string, string[]>();
@@ -165,6 +178,6 @@ export function scoresLog(s: Scores, tree: Household["tree"]): string {
     ...s.meals.map((m) => `${mealKey(m)}: ${m.plates.map((p) => `${nameOf(tree, p.who)} ${p.score}${p.ok ? "" : ` FAIL (${short(p.why)})`}`).join("; ")}`),
     ...s.sessions.map((x) => `effort ${x.meals.join("+")}: ${x.score}${x.ok ? "" : ` FAIL (${short(x.why)})`}`),
     `variety: ${s.variety.score}${s.variety.ok ? "" : ` FAIL (${short(s.variety.why)}) at ${s.variety.meals.join(", ")}`}`,
-    ...s.needs.map((x) => `need ${x.id}: ${x.met ? "met" : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
+    ...s.needs.map((x) => `need ${x.id}: ${x.met ? (x.why ? `met (${short(x.why)})` : "met") : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
   ].join("\n");
 }

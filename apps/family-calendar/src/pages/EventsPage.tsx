@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Button, Empty, InlinePanel, Page, Search, Table, Value, useTable, useToast, useToday, label } from "../flock/ui";
 import { EventEditor } from "./EventEditor";
 import { EventTodos } from "./EventTodos";
-import { eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
-import { NO_ROWS, dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, undo, useExtras, useMode, useStoreEvents, type Event, type Member, type Selected } from "./shared";
+import { canEdit, eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
+import { NO_ROWS, dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, undo, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 import { addDays } from "./dates";
 
 /** Every event from today on, soonest first, with Add under the header and the picked event opened in place. An event that
@@ -15,6 +15,7 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
   const toast = useToast();
   // Family Calendar 4.0: the year ahead from Flock's event store, searched here; an older Flock reads the app's own table.
   const mode = useMode();
+  const role = useRole();
   const store = mode === "store";
   const live = useStoreEvents(store ? { from: today, to: addDays(today, 365) } : null);
   const old = mode === "tables";
@@ -27,8 +28,10 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
   const family = useTable<Member>("members", { sort: "name", limit: 100 });
   const names = family.rows.map((m) => m.name);
   const repeatingRows = store ? found.filter(repeats) : repeating.rows;
-  const rows = (store ? [...found.filter((e) => !repeats(e)), ...repeatingRows.map((e) => ({ ...e, date: nextOccurrence(e, today) ?? e.date }))]
-    : [...list.rows.filter((e) => !repeats(e)), ...ongoing.rows.filter((e) => !repeats(e)), ...repeating.rows.map((e) => ({ ...e, date: nextOccurrence(e, today) ?? e.date }))]).sort(eventOrder);
+  // A series that ended (its repeatUntil is past) has no next day and is not coming up.
+  const upcoming = (e: Event): Event[] => { const next = nextOccurrence(e, today); return next === null ? [] : [{ ...e, date: next ?? e.date }]; };
+  const rows = (store ? [...found.filter((e) => !repeats(e)), ...repeatingRows.flatMap(upcoming)]
+    : [...list.rows.filter((e) => !repeats(e)), ...ongoing.rows.filter((e) => !repeats(e)), ...repeating.rows.flatMap(upcoming)]).sort(eventOrder);
   /** A repeating event's own first day (it is listed at its next one): "Monthly on the 31st" stays so in a 30-day month. */
   const firstDay = (e: Event): string => repeatingRows.find((r) => r.id === e.id)?.date ?? e.date;
   const { extras, reload } = useExtras(rows.map((e) => `${e.id}:${e.updated_at}`).join(","), store ? rows.map((e) => e.id) : []);
@@ -50,7 +53,7 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
       // The store cancels it (off the calendar); Undo brings it back.
       try { await live.remove(e.id); } catch (err) { toast.show({ message: `Couldn't delete: ${(err as Error).message}`, tone: "danger" }); return; }
       onSelect(null);
-      toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => { void live.restore(e.id).catch(() => toast.show({ message: "Couldn't undo", tone: "danger" })); } } });
+      toast.show({ message: `Deleted ${e.title}`, tone: "success", action: { label: "Undo", onClick: () => { void live.restore(e.id).catch((err) => toast.show({ message: `Couldn't undo: ${(err as Error).message}`, tone: "danger" })); } } });
       return;
     }
     let changeId: string | undefined;
@@ -62,7 +65,7 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
     <Page title={label("title.events", "Upcoming events")} subtitle={`${!store && list.hasMore ? `${rows.length}+` : rows.length} coming up`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New event" onClose={() => setAdding(false)}>
-          <EventEditor title="New event" names={names} date={today} onSave={add} onCancel={() => setAdding(false)} />
+          <EventEditor role={role} title="New event" names={names} date={today} onSave={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       <Search value={q} onChange={setQ} placeholder="Search the events" />
@@ -88,8 +91,8 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
           at: picked.id, label: `Edit ${picked.title}`, onClose: () => onSelect(null),
           content: (<>
             <EventTodos eventId={picked.id} todos={extras[picked.id]?.todos ?? []} onChanged={() => void reload()} />
-            <EventEditor key={picked.id} title={`Edit ${picked.title}`} names={names} event={picked}
-              onSave={(row) => edit(picked, row)} onCancel={() => onSelect(null)} onRemove={() => remove(picked)} />
+            <EventEditor role={role} key={picked.id} title={`Edit ${picked.title}`} names={names} event={picked}
+              onSave={(row) => edit(picked, row)} onCancel={() => onSelect(null)} onRemove={canEdit(role) ? () => remove(picked) : undefined} />
           </>),
         } : null}
       />

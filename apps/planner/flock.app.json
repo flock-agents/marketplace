@@ -4,8 +4,8 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.3.1",
-  "minFlockVersion": "0.27.0",
+  "version": "5.4.0",
+  "minFlockVersion": "0.29.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -60,7 +60,7 @@
     "grocery-bag"
   ],
   "nav": "top",
-  "chat": "side",
+  "chat": { "say": true, "placement": "side" },
   "labels": {
     "nav.week": "Week",
     "nav.shopping": "Shopping",
@@ -558,6 +558,7 @@
   "routines": [
     {
       "id": "weekly-plan",
+      "startsWhen": "Starts once your first week of meals is planned",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
       "description": "Every Sunday at 11, plans next week's meals, every day of it, from everything the family said, checks and fixes the plan, saves the week, and asks the agent only to send the family the plan. It plans only: nothing is bought.",
@@ -570,6 +571,7 @@
     },
     {
       "id": "afternoon-reminder",
+      "startsWhen": "Starts once your first week of meals is planned",
       "name": "Afternoon reminder",
       "description": "Every day at 3 pm, when there is something to say: tonight's dinner, the ingredients to check, what you buy every day put on the cart as it comes due, and anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
@@ -581,6 +583,7 @@
     },
     {
       "id": "evening-reminder",
+      "startsWhen": "Starts once you connect a grocery app or plan your first week",
       "name": "Evening reminder",
       "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals, puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
@@ -592,6 +595,7 @@
     },
     {
       "id": "order-clock",
+      "startsWhen": "Starts with your first order",
       "name": "Order clock",
       "description": "Every 15 minutes: an order not paid within 24 hours is closed and its items go back on your cart (you are told once); an order stuck being placed for an hour goes back to your cart.",
       "trigger": {
@@ -645,7 +649,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together, saves what they mean and re-plans only the meals they touch; lines already read change nothing. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, message?, send_to?, message_sent?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says. message_sent: Flock already sent the message as its own message; never send it again, and your reply holds only what is left to say or ask.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, message?, send_to?, message_sent?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says. message_sent: Flock already sent the message as its own message; never send it again, and your reply holds only what is left to say or ask.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -731,8 +735,33 @@
         "timeoutMs": 900000
       },
       {
+        "name": "update_plan",
+        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Answers { ok, message, changed } (send message word for word) or { ok: false, say }.",
+        "use": "tell answered a plan_update; call it next with its meals, as soon as tell finishes.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "meals": {
+              "type": "array",
+              "description": "tell's plan_update.meals: the meals to re-plan.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": { "type": "string", "description": "YYYY-MM-DD" },
+                  "meal": { "type": "string", "description": "The meal, as tell named it (\"Lunch\")." }
+                },
+                "required": ["date", "meal"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": 900000
+      },
+      {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is needed only the first time; once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",
@@ -753,13 +782,27 @@
               "items": {
                 "type": "string"
               },
-              "description": "Only the apps signed in to in Flock; [] when none"
+              "description": "The apps just signed in to in Flock; [] when none. Added to the ones already connected"
+            },
+            "disconnected": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Apps to take off the connected list: signed out of, or no longer used"
+            },
+            "signed_in": {
+              "type": "object",
+              "description": "Right after a sign-in: the app signed in to and who signed in (the person you are talking to)",
+              "properties": {
+                "app": { "type": "string", "description": "The app signed in to, by id or name" },
+                "person": { "type": "string", "description": "Their name" },
+                "relation": { "type": "string", "description": "Their relation to the owner as Flock gives it, when known" }
+              },
+              "required": ["app", "person"]
             }
           },
-          "required": [
-            "main",
-            "connected"
-          ],
+          "required": [],
           "additionalProperties": false
         }
       },
@@ -1089,6 +1132,24 @@
           },
           "required": [
             "which"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "set_reminder_time",
+        "description": "Change the time the evening reminder is sent, when the family asks (\"send it at 8\"). { time: 24-hour HH:MM }. Answers { ok: true, said } and you say `said`, or { ok: false } when Flock could not change it: say you could not change the time.",
+        "use": "Change the time of the evening reminder when the family asks for another.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "string",
+              "description": "The new time, 24-hour HH:MM"
+            }
+          },
+          "required": [
+            "time"
           ],
           "additionalProperties": false
         }
@@ -1585,9 +1646,13 @@
         "status",
         "tell",
         "plan",
-        "import_order_history"
+        "update_plan",
+        "import_order_history",
+        "set_shopping_apps",
+        "answer_running_low",
+        "set_reminder_time"
       ]
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, and send its message word for word; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

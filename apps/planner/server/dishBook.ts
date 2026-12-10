@@ -9,11 +9,15 @@ import { library, slot_days, slot_dishes } from "./db/schema";
 import { RATINGS_KEPT, type DishRating } from "./db/constants";
 import { dishKey, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
+import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
+import type { PlannedMeal } from "./core/types";
+import { ingredientsOf } from "./core/catalog";
+import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
 
 type LibraryRow = typeof library.$inferSelect;
 /** A dish's row as the book reads it. */
-type LibraryDish = Omit<LibraryRow, "ratings" | "disliked"> & { ratings: DishRatingEntry[]; disliked: boolean };
+export type LibraryDish = Omit<LibraryRow, "ratings" | "disliked"> & { ratings: DishRatingEntry[]; disliked: boolean };
 const libraryOf = (r: LibraryRow): LibraryDish => {
   let ratings: DishRatingEntry[] = [];
   try { const v = JSON.parse(r.ratings ?? "[]"); if (Array.isArray(v)) ratings = v; } catch { /* unreadable: none */ }
@@ -187,3 +191,169 @@ export function dishNotes(db: Db): string[] {
   return listLibrary(db).filter((r) => (r.rating_note || r.disliked) && !seen.has(r.key) && seen.add(r.key))
     .map((r) => `${r.name}: ${[r.rating_note ? `last time "${r.rating_note}"` : null, r.disliked ? "not wanted again" : null].filter(Boolean).join(", ")}`);
 }
+
+/** An option the family gave no frequency for comes at most once in this many days (spec part 6: "once every 2–3 weeks"). */
+export const OPTION_GAP_DAYS = 14;
+/** An option's frequency on its library row: "every:<n>d". */
+const OPTION_FREQ = /^every:(\d+)d$/;
+/** A weekday as the library's days hold it ("Sat"), from "Sat", "saturday" or "Saturdays"; null for anything else. */
+const shortDay = (w: string): Weekday | null => WEEKDAYS.find((d) => w.trim().toLowerCase().startsWith(d.toLowerCase())) ?? null;
+const daysOf = (r: Pick<LibraryRow, "days">): Weekday[] => {
+  try { const v = JSON.parse(r.days ?? "[]"); return Array.isArray(v) ? v.map(String).map(shortDay).filter((d): d is Weekday => !!d) : []; } catch { return []; }
+};
+const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Put a dish on the family's options for a meal (and weekdays; [] for any day): its library row at that meal, made when it has
+ *  none, with how often (`everyDays`, else OPTION_GAP_DAYS) and the family's own words. Said again, the same row: its days grow,
+ *  the latest frequency and words hold. A dish they add is wanted, so a "not wanted again" on it is lifted. */
+export function addOption(db: Db, o: { dish: string; meal: string; weekdays: string[]; everyDays: number | null; said: string }, by: string, emit?: Emit): LibraryDish {
+  const dish = o.dish.trim(), meal = o.meal.trim();
+  if (!dish || !meal) return refuse("an option needs its dish and its meal");
+  const gap = o.everyDays && o.everyDays > 0 ? Math.round(o.everyDays) : OPTION_GAP_DAYS;
+  const asked = [...new Set(o.weekdays.map(shortDay).filter((d): d is Weekday => !!d))];
+  const changes: Change[] = [];
+  const out = db.transaction((t) => {
+    const tx = t as unknown as Db;
+    const had = tx.select().from(library).where(eq(library.key, dishKey(dish))).all().find((r) => sameSlot(r.slot, meal));
+    const id = had?.id ?? addLibrary(tx, dish, meal, by, changes).id;
+    const was = had && OPTION_FREQ.test(had.frequency ?? "") ? daysOf(had) : [];
+    // An option for any day stays for any day; days said are added to the days it had.
+    const days = had && OPTION_FREQ.test(had.frequency ?? "") && !was.length ? [] : WEEKDAYS.filter((d) => was.includes(d) || asked.includes(d));
+    const set = { frequency: `every:${gap}d`, days: days.length ? JSON.stringify(days) : null, said: o.said.trim() || null, disliked: 0, updated_at: new Date().toISOString(), updated_by: by };
+    const next = tx.update(library).set(set).where(eq(library.id, id)).returning().get();
+    changes.push(["library", next.id, "update", by]);
+    return libraryOf(next);
+  });
+  if (emit) for (const c of changes) emit(...c);
+  return out;
+}
+
+/** An option row as saved: its meal and its weekdays ([] for any day). */
+export const optionSaved = (r: Pick<LibraryRow, "slot" | "days">): { meal: string; weekdays: Weekday[] } => ({ meal: r.slot, weekdays: daysOf(r) });
+
+/** The option dishes due at a meal on a date: on the family's options for that meal and weekday, and not had within their gap
+ *  of days before or after it (`history`: meals eaten or planned; the meal itself is not counted). A meal eaten out, ordered in
+ *  or skipped had none of them, so an option missed then is due the next time its day comes, never on another day. */
+export function dueOptions(db: Db, date: string, meal: string, history: readonly PlannedMeal[]): string[] {
+  const day = weekdayOf(date);
+  const at = Date.parse(date);
+  return listLibrary(db).filter((r) => {
+    const gap = OPTION_FREQ.exec(r.frequency ?? "");
+    if (!gap || r.disliked || !sameSlot(r.slot, meal)) return false;
+    const days = daysOf(r);
+    if (days.length && !days.includes(day)) return false;
+    const within = Number(gap[1]) * 86_400_000;
+    return !history.some((m) => m.status === "cook" && !(m.date === date && sameSlot(m.meal, meal)) && Math.abs(Date.parse(m.date) - at) < within
+      && [...m.dishes, ...m.plates.flatMap((p) => p.dishes)].some((x) => dishKey(x) === r.key));
+  }).map((r) => r.name);
+}
+
+/** The dishes on the family's options (a library row with an option's frequency), by name. */
+export const listOptions = (db: Db): LibraryDish[] => listLibrary(db).filter((r) => OPTION_FREQ.test(r.frequency ?? ""));
+
+/** Take a dish off the family's options (at one meal, or every meal it is an option at): its row stays in the book (its video
+ *  and how it went), with no frequency, days or words of an option. False when it was no option there. */
+export function removeOption(db: Db, key: string, by: string, meal?: string, emit?: Emit): boolean {
+  const rows = db.select().from(library).where(eq(library.key, key)).all().filter((r) => OPTION_FREQ.test(r.frequency ?? "") && (!meal || sameSlot(r.slot, meal)));
+  const changes: Change[] = [];
+  db.transaction((t) => {
+    const tx = t as unknown as Db;
+    for (const r of rows) {
+      tx.update(library).set({ frequency: null, days: null, said: null, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.id, r.id)).run();
+      changes.push(["library", r.id, "update", by]);
+    }
+  });
+  if (emit) for (const c of changes) emit(...c);
+  return rows.length > 0;
+}
+
+// What a dish contains (core/contents.ts), on its library rows: `contains` the list (ingredient words and food groups), and
+// `contains_read` who read it, { from: "family", quote, by, has, not } or { from: "model" }. A row from before 5.3.2 holds the
+// legacy planner's tags ("egg", "onion_garlic") with a list in contains_read, or "[]": its tags count until the dish is read.
+type ContentsMark = { from: "family"; quote: string; by: string | null; has: string[]; not: string[] } | { from: "model" };
+const markOf = (r: Pick<LibraryRow, "contains_read">): ContentsMark | null => {
+  try {
+    const v = JSON.parse(r.contains_read ?? "null");
+    return v && typeof v === "object" && !Array.isArray(v) && (v.from === "family" || v.from === "model") ? v : null;
+  } catch { return null; }
+};
+const listOf = (s: string | null): string[] => {
+  try { const v = JSON.parse(s ?? "[]"); return Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean) : []; } catch { return []; }
+};
+const uniq = (xs: string[]): string[] => [...new Set(xs)];
+const rowsByKey = (db: Db, dish: string): LibraryRow[] => db.select().from(library).where(eq(library.key, dishKey(dish))).all();
+
+export type DishContents = { contains: string[]; from: "family" | "catalog" | "model" | "legacy" };
+/** What a dish contains, the first that knows: the family's words (their row), the catalog's ingredients, a model's list, an
+ *  old row's tags; null when none knows. */
+export function dishContents(db: Db, dish: string): DishContents | null {
+  const rows = rowsByKey(db, dish);
+  const family = rows.find((r) => markOf(r)?.from === "family");
+  if (family) return { contains: listOf(family.contains), from: "family" };
+  const catalog = ingredientsOf(dish);
+  if (catalog.length) return { contains: catalog, from: "catalog" };
+  const model = rows.find((r) => markOf(r)?.from === "model");
+  if (model) return { contains: listOf(model.contains), from: "model" };
+  const old = rows.find((r) => !markOf(r) && listOf(r.contains).length);
+  return old ? { contains: listOf(old.contains), from: "legacy" } : null;
+}
+
+/** The slot a dish was last planned at, and its name as planned; null when it never was. */
+const lastPlanned = (db: Db, dish: string) => db.select({ dish: slot_dishes.dish, slot: slot_days.slot }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
+  .where(sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`).orderBy(desc(slot_dishes.created_at)).limit(1).get() ?? null;
+
+/** Keep a model's lists on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family has
+ *  said what it contains is never written over. */
+export function keepReadContents(db: Db, read: readonly ContentsRead[], by: string, emit?: Emit): void {
+  const changes: Change[] = [];
+  db.transaction((t) => {
+    const tx = t as unknown as Db;
+    for (const x of read) {
+      if (!x.dish.trim() || !x.meal.trim()) continue;
+      const rows = rowsByKey(tx, x.dish);
+      if (rows.some((r) => markOf(r)?.from === "family")) continue;
+      const set = { contains: JSON.stringify(uniq(x.contains)), contains_read: JSON.stringify({ from: "model" }) };
+      if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+    }
+  });
+  if (emit) for (const c of changes) emit(...c);
+}
+
+/** A food as the family named it, as kept: lowercase, each word singular ("Eggs" to "egg"). */
+export const foodWord = (f: string): string => foodWords(f).join(" ");
+
+/** What the family said a dish has in it, or not ("satti soru has egg in it", "no egg in our pongal"): kept on all its rows with
+ *  their words, over what was known (the catalog's or a model's), and every later word of theirs on it added. A dish with no row
+ *  gets one at the meal it was last planned at, else the meal they said; with neither it is not kept (null). */
+export function setFamilyContents(db: Db, c: { dish: string; meal?: string | null; has: string[]; not: string[]; quote: string; who: string | null }, by: string, emit?: Emit): { name: string; has: string[]; not: string[] } | null {
+  const has = uniq(c.has.map(foodWord).filter(Boolean)), not = uniq(c.not.map(foodWord).filter(Boolean)).filter((f) => !has.includes(f));
+  if (!c.dish.trim() || (!has.length && !not.length)) return null;
+  const changes: Change[] = [];
+  const out = db.transaction((t) => {
+    const tx = t as unknown as Db;
+    let rows = rowsByKey(tx, c.dish);
+    const before = dishContents(tx, c.dish);
+    const said = rows.map(markOf).find((m): m is Extract<ContentsMark, { from: "family" }> => m?.from === "family");
+    if (!rows.length) {
+      const planned = lastPlanned(tx, c.dish);
+      const meal = planned?.slot ?? c.meal?.trim();
+      if (!meal) return null;
+      rows = [tx.select().from(library).where(eq(library.id, addLibrary(tx, planned?.dish ?? c.dish, meal, by, changes).id)).get()!];
+    }
+    const allHas = uniq([...(said?.has ?? []).filter((f) => !not.includes(f)), ...has]);
+    const allNot = uniq([...(said?.not ?? []).filter((f) => !has.includes(f)), ...not]);
+    const contains = uniq([...(before?.contains ?? []), ...has]).filter((e) => !not.some((f) => containsFood([e], foodWords(f))));
+    updateLibraryByName(tx, c.dish, { contains: JSON.stringify(contains),
+      contains_read: JSON.stringify({ from: "family", quote: c.quote.trim(), by: c.who, has: allHas, not: allNot }) }, by, changes);
+    return { name: rows[0].name, has, not };
+  });
+  if (emit) for (const ch of changes) emit(...ch);
+  return out;
+}
+
+/** The dish book as the planner's loop reads and keeps what dishes contain. */
+export const contentsBook = (db: Db, emit?: Emit, by = "app"): ContentsBook => ({
+  of: (dish) => dishContents(db, dish)?.contains ?? null,
+  keep: (read) => keepReadContents(db, read, by, emit),
+});

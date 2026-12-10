@@ -12,21 +12,21 @@ const FROM = "2026-12-02"; // Wednesday
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const need = (id: string, text: string, extra: object = {}) => ({ id, text, meals: [], hard: true, said: { quote: text }, ...extra });
 const person = (id: string, name: string, needs: object[] = [], about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, needs, presence: { usuallyHome: true }, said: [] });
-/** A household already read (Shiva's family, shiva-exp25), saved straight to the store. */
-const SHIVA = {
+/** A household already read (Manish's family, shiva-exp25), saved straight to the store. */
+const MANISH = {
   tree: [
     { id: "household", kind: "household", name: "Household", about: [], needs: [need("no-eggs", "vegetarian, no eggs at home")], presence: { usuallyHome: true }, said: [] },
-    person("shiva", "Shiva"), person("ankita", "Ankita"),
+    person("manish", "Manish"), person("lata", "Lata"),
     person("appa", "Appa", [need("diabetic", "diabetic"), need("no-rice-night", "two phulkas, no rice at night", { meals: ["Dinner"] })]),
-    person("agastya", "Agastya", [need("box", "one simple dish in his school box, nothing with nuts", { meals: ["Lunch"], days: "school days" })], ["6 years old"]),
+    person("yash", "Yash", [need("box", "one simple dish in his school box, nothing with nuts", { meals: ["Lunch"], days: "school days" })], ["6 years old"]),
   ],
   routine: { meals: [{ name: "Breakfast", usual: "idli, dosa" }, { name: "Lunch", usual: "rice, sambar, sabzi, curd" }, { name: "Dinner", usual: "chapati with dal or sabzi" }],
-    where: ["shiva", "ankita", "agastya"].map((who) => ({ who, meal: "Lunch", weekdays: WEEKDAYS, where: "packed" })),
+    where: ["manish", "lata", "yash"].map((who) => ({ who, meal: "Lunch", weekdays: WEEKDAYS, where: "packed" })),
     cooks: [{ cook: "Lakshmi", days: "Mon to Sat", at: "07:30", meals: ["Breakfast", "Lunch"], time: "an hour" }], words: [] },
   weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
 };
 const NEEDS = ["no-eggs", "diabetic", "no-rice-night", "box"];
-const EVERYONE = ["shiva", "ankita", "appa", "agastya"];
+const EVERYONE = ["manish", "lata", "appa", "yash"];
 const plates = (dishes: string[], own: Record<string, { dishes: string[]; packed?: boolean; note?: string }> = {}) =>
   EVERYONE.map((who) => ({ who, dishes, ...own[who] }));
 const LUNCH = ["Steamed rice", "Drumstick sambar", "Beans poriyal", "Curd"];
@@ -34,7 +34,7 @@ const LUNCH = ["Steamed rice", "Drumstick sambar", "Beans poriyal", "Curd"];
 const day = (date: string, box: string[], dinner: string[]): PlannedMeal[] => [
   { date, meal: "Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney", "Ragi dosa"], plates: plates(["Idli", "Coconut chutney"], { appa: { dishes: ["Ragi dosa", "Coconut chutney"] } }) },
   { date, meal: "Lunch", status: "cook", dishes: [...LUNCH, ...box.filter((d) => !LUNCH.includes(d))],
-    plates: plates(LUNCH, { shiva: { dishes: LUNCH, packed: true }, ankita: { dishes: LUNCH, packed: true }, agastya: { dishes: box, packed: true } }) },
+    plates: plates(LUNCH, { manish: { dishes: LUNCH, packed: true }, lata: { dishes: LUNCH, packed: true }, yash: { dishes: box, packed: true } }) },
   { date, meal: "Dinner", status: "cook", dishes: dinner, plates: plates(dinner, { appa: { dishes: dinner, note: "two phulkas, no rice" } }) },
 ];
 
@@ -43,8 +43,8 @@ const FIRST = { meals: [...day("2026-12-02", LUNCH, ["Phulka", "Dal", "Bhindi sa
 const FAILS = {
   ...allPass(FIRST.meals, NEEDS),
   meals: FIRST.meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => {
-    if (m.date === "2026-12-02" && m.meal === "Dinner" && p.who === "shiva") return { who: p.who, score: 3, ok: false, why: "Dal is a category, not a dish: which dal? Use Toor dal tadka." };
-    if (m.date === "2026-12-02" && m.meal === "Lunch" && p.who === "agastya") return { who: p.who, score: 2, ok: false, why: "four dishes and sambar that leaks: one simple dish travels" };
+    if (m.date === "2026-12-02" && m.meal === "Dinner" && p.who === "manish") return { who: p.who, score: 3, ok: false, why: "Dal is a category, not a dish: which dal? Use Toor dal tadka." };
+    if (m.date === "2026-12-02" && m.meal === "Lunch" && p.who === "yash") return { who: p.who, score: 2, ok: false, why: "four dishes and sambar that leaks: one simple dish travels" };
     return { who: p.who, score: 9, ok: true, why: "fine" };
   }) })),
   needs: [...NEEDS.filter((id) => id !== "box").map((id) => ({ id, met: true, why: "", meals: [] })), { id: "box", met: false, why: "Wednesday's box is four things", meals: ["2026-12-02 Lunch"] }],
@@ -52,7 +52,7 @@ const FAILS = {
 const TOOR = ["Phulka", "Toor dal tadka", "Bhindi sabzi"];
 const REVISED = { meals: [
   { date: "2026-12-02", meal: "Lunch", status: "cook", dishes: [...LUNCH, "Curd rice"],
-    plates: plates(LUNCH, { shiva: { dishes: LUNCH, packed: true }, ankita: { dishes: LUNCH, packed: true }, agastya: { dishes: ["Curd rice"], packed: true } }) },
+    plates: plates(LUNCH, { manish: { dishes: LUNCH, packed: true }, lata: { dishes: LUNCH, packed: true }, yash: { dishes: ["Curd rice"], packed: true } }) },
   { date: "2026-12-02", meal: "Dinner", status: "cook", dishes: TOOR, plates: plates(TOOR, { appa: { dishes: TOOR, note: "two phulkas, no rice" } }) },
 ], new_to_family: ["Drumstick sambar"] };
 const REPLY = { message: "Here's a start for the next three days. Tell me what to swap.", question: "" };
@@ -60,7 +60,8 @@ const REPLY = { message: "Here's a start for the next three days. Tell me what t
 async function setup(model: ReturnType<typeof fakeModel>) {
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
-  k.planner.week.households.save({ ...stored, household: SHIVA as never }, "test");
+  // The grocery apps were asked first (groceryFirst.test.ts).
+  k.planner.week.households.save({ ...stored, household: MANISH as never, setup: { ...stored.setup, answered: [...stored.setup.answered, "apps"] } }, "test");
   return k;
 }
 
@@ -70,15 +71,18 @@ describe("M2: the first plan", () => {
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r.ok).toBe(true);
+    // Flock posts the plan word for word (owner, 10 Dec): the Butler retyping it dropped the first day's header.
+    expect(r.post_message).toBe(true);
+    expect(r.message).toMatch(/is planned\.\n\n\*[A-Z][a-z]+day\*\n• /);
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
     expect(revise).toContain("- 2026-12-02|Dinner\n  now: Phulka, Dal, Bhindi sabzi");
-    expect(revise).toContain("  eating: shiva (Shiva), ankita (Ankita), appa (Appa), agastya (Agastya)\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: shiva: Dal is a category");
+    expect(revise).toContain("  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: manish: Dal is a category");
     // Small and focused: each need that holds there once, the other meals by their dishes only; no household dump, no ideas.
     expect(revise).toContain("Needs (by id):\n- no-eggs (Household): vegetarian, no eggs at home [hard]");
-    expect(revise).toContain("Fixed meals (dishes only, for variety; do not return them):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only), Coconut chutney, Ragi dosa (appa only)");
-    for (const bloat of ['"tree"', "Dish ideas", "| plates: shiva: Idli"]) expect(revise).not.toContain(bloat);
+    expect(revise).toContain("Fixed meals (dishes only, for variety; do not return them):\n2026-12-02 Breakfast: Idli (manish, lata, yash only), Coconut chutney, Ragi dosa (appa only)");
+    for (const bloat of ['"tree"', "Dish ideas", "| plates: manish: Idli"]) expect(revise).not.toContain(bloat);
     expect(model.calls[2].system).toContain("Return only those meals");
     expect(revise).toContain("- 2026-12-02|Lunch");
     expect(revise).not.toContain("- 2026-12-03|Lunch");
@@ -86,7 +90,7 @@ describe("M2: the first plan", () => {
     expect(saved).toHaveLength(9);
     expect(saved.flatMap((m) => m.dishes)).not.toContain("Dal");
     const wedLunch = saved.find((m) => m.date === "2026-12-02" && m.meal === "Lunch")!;
-    expect(wedLunch.plates.find((p) => p.who === "agastya")).toEqual({ who: "agastya", dishes: ["Curd rice"], packed: true });
+    expect(wedLunch.plates.find((p) => p.who === "yash")).toEqual({ who: "yash", dishes: ["Curd rice"], packed: true });
     // The new dish is marked for the reminder's question.
     expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(true);
     // The message: the plain list, the reply's words; nothing internal. A quick plan during the setup questions is no week
@@ -95,7 +99,7 @@ describe("M2: the first plan", () => {
     expect(r.message).toContain("*Wednesday*");
     // Appa's plate is the meal's own: his standing "two phulkas, no rice" note restates a need and is not shown.
     expect(r.message).toContain("Dinner: Phulka, Toor dal tadka, Bhindi sabzi\n");
-    expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Agastya");
+    expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Yash");
     expect(r.message).not.toMatch(/box|tiffin|pack/i);
     expect(r.message).toContain(REPLY.message);
     expect(r.message).not.toContain("Week page");
@@ -132,14 +136,14 @@ describe("M2: the first plan", () => {
     const plan = model.calls[0];
     expect(plan.system).toContain("never a category of food");
     expect(plan.user).toContain("nothing with nuts");
-    expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: shiva (Shiva), ankita (Ankita), appa (Appa), agastya (Agastya)");
-    expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: shiva (Shiva, packed), ankita (Ankita, packed), appa (Appa), agastya (Agastya, packed)");
+    expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)");
+    expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: manish (Manish, packed), lata (Lata, packed), appa (Appa), yash (Yash, packed)");
     const second = model.calls[3].user;
     const toScore = second.slice(second.indexOf("Plates to score:"), second.indexOf("\n\n", second.indexOf("Plates to score:")));
     expect(toScore.split("\n").filter((l) => !l.startsWith("  ")).join("\n")).toBe("Plates to score:\n2026-12-02 Lunch:\n2026-12-02 Dinner:");
     // One plate per person, each with the needs that hold for them there: Appa's dinner need is not on his lunch plate.
     expect(toScore).toContain("  - appa (Appa): Steamed rice, Drumstick sambar, Beans poriyal, Curd | needs: vegetarian, no eggs at home; diabetic\n");
-    expect(toScore).toContain("  - agastya (Agastya, packed): Curd rice | needs: vegetarian, no eggs at home; one simple dish in his school box, nothing with nuts");
+    expect(toScore).toContain("  - yash (Yash, packed): Curd rice | needs: vegetarian, no eggs at home; one simple dish in his school box, nothing with nuts");
     expect(toScore).toContain("  - appa (Appa): Phulka, Toor dal tadka, Bhindi sabzi [two phulkas, no rice] | needs: vegetarian, no eggs at home; diabetic; two phulkas, no rice at night");
   });
 
@@ -149,5 +153,75 @@ describe("M2: the first plan", () => {
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r).toMatchObject({ ok: false, say: "Your plan is on its way." });
     expect(k.rows("slot_days")).toHaveLength(0);
+  });
+});
+
+// Spec 5.3: code checks the plan that creates a meal against the family's firm rules (shapes) and slot lists, and the model fixes
+// what code names; what is still wrong after the last round is said once, in plain words, and code never adds a dish.
+describe("shapes and slot lists in the first plan", () => {
+  const kid = (needs: object[] = []) => person("child", "the child", needs);
+  const PARATHAS = { tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] },
+    kid([need("two-parathas", "Two plain parathas at lunch", { meals: ["Lunch"], scope: "plate", shape: { include: [{ dish: "plain paratha" }], count: 2 } })]), person("parent", "Parent A")],
+    routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
+  const lunch = (child: string[]) => ({ meals: [{ id: "2026-12-02|Lunch", date: "2026-12-02", meal: "Lunch", status: "cook", dishes: [...new Set([...child, "Rice", "Dal"])],
+    plates: [{ who: "child", dishes: child }, { who: "parent", dishes: ["Rice", "Dal"] }] }], new_to_family: [] });
+  const pass = allPass([{ date: "2026-12-02", meal: "Lunch", plates: [{ who: "child" }, { who: "parent" }] }]);
+  const REPLY1 = { message: "Wednesday's lunch is planned.", question: "" };
+  const withHousehold = async (model: ReturnType<typeof fakeModel>, h: object, log?: (line: string) => void) => {
+    const k = await boot({ model, now: NOW, ...(log ? { log } : {}) });
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: h as never }, "test");
+    return k;
+  };
+
+  it("two parathas: the plan that creates lunch is revised with the exact problem", async () => {
+    const model = fakeModel({ plan: [lunch(["Plain paratha", "Dal"])], score: [pass], revise: [lunch(["2 plain parathas", "Dal"])], reply: [REPLY1] });
+    const k = await withHousehold(model, PARATHAS);
+    const r = await k.op("plan", { from: "2026-12-02", days: 1 });
+    expect(r.ok).toBe(true);
+    // The plan prompt carries the rule in its stored words, and the count rule.
+    expect(model.calls[0].user).toContain("the child, Lunch: 2 plain parathas");
+    expect(model.calls[0].system).toContain("a dish with a count in a rule is written with that count");
+    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    expect(revise.user).toContain("the rule says 2 plain parathas; the plate has 1 plain paratha");
+    const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;
+    expect(saved.plates.find((p) => p.who === "child")?.dishes).toEqual(["2 plain parathas", "Dal"]);
+    expect(r.message).not.toContain("not two");
+    // The scorer is told code checks this rule.
+    expect(model.calls.find((c) => c.purpose === "score")!.user).toContain("(checked by code)");
+  });
+
+  it("a box missing its fruit goes to revise with the problem", async () => {
+    const tiffin = { name: "Tiffin", for: ["child"], fill: { from: { meal: "Breakfast" }, always: [{ kind: "Fruit" }] } };
+    const h = { ...PARATHAS, tree: [PARATHAS.tree[0], kid(), person("parent", "Parent A")], routine: { ...PARATHAS.routine, meals: [{ name: "Breakfast" }, tiffin] } };
+    const day = (box: string[]) => ({ meals: [
+      { id: "2026-12-02|Breakfast", status: "cook", dishes: ["Idli", "Coconut chutney"], plates: [{ who: "child", dishes: ["Idli", "Coconut chutney"] }, { who: "parent", dishes: ["Idli", "Coconut chutney"] }] },
+      { id: "2026-12-02|Tiffin", status: "cook", dishes: box, plates: [{ who: "child", dishes: box }] }], new_to_family: [] });
+    const fixed = { meals: [day(["Idli", "Banana"]).meals[1]], new_to_family: [] };
+    const model = fakeModel({ plan: [day(["Idli"])], score: [allPass([])], revise: [fixed], reply: [REPLY1] });
+    const k = await withHousehold(model, h);
+    await k.op("plan", { from: "2026-12-02", days: 1 });
+    expect(model.calls[0].user).toContain("Tiffin, the breakfast, always fruit");
+    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    expect(revise.user).toContain("- 2026-12-02|Tiffin");
+    expect(revise.user).not.toContain("- 2026-12-02|Breakfast");
+    expect(revise.user).toContain("failed because: Wed 2 Dec Tiffin: should be the breakfast's dish, plus fruit; it has no fruit.");
+    const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Tiffin")!;
+    expect(saved.dishes).toEqual(["Idli", "Banana"]);
+  });
+
+  it("a problem left after the last round goes to the log only, never the chat (owner, 10 Dec)", async () => {
+    const model = fakeModel({ plan: [lunch(["Plain paratha", "Dal"])], score: [pass], revise: [lunch(["Plain paratha", "Dal"])], reply: [REPLY1] });
+    const logs: string[] = [];
+    const k = await withHousehold(model, PARATHAS, (l) => logs.push(l));
+    const r = await k.op("plan", { from: "2026-12-02", days: 1 });
+    expect(r.ok).toBe(true);
+    const line = "Wednesday lunch has one plain paratha for the child, not two.";
+    expect(r.message).not.toContain(line);
+    expect(r.message).not.toContain("the rule says");
+    expect(logs.filter((l) => l.includes(line))).toHaveLength(1);
+    // Code adds no dish: the plate is as the model left it.
+    const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;
+    expect(saved.plates.find((p) => p.who === "child")?.dishes).toEqual(["Plain paratha", "Dal"]);
   });
 });

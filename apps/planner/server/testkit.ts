@@ -16,7 +16,7 @@ import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
-import { mountReminderRoutes } from "./reminder";
+import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
 import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
@@ -40,11 +40,12 @@ export function tempDir(prefix = "planner-test-"): string {
  *  `schedule` stands in for the app's per-key timer (a debounce): it holds the latest `run` for each key until the test calls
  *  `k.settle(key?)`; the routes that need it (carts, the week) take `basePath`, `askAgent` and `schedule` from `k.deps`.
  *  `now` is the app's clock (the real one unless a test pins it): the routes that need today take it from `k.deps.now`. */
-export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
-  basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
+export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string; /** get_reminder asks for orders first (ordersRead.ts), as the app runs. */ ordersFirst?: boolean;
+  basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall; /** What Flock gives the app beside the model (routines.setDailyTime): a stub. */ platform?: unknown;
   /** The decision model and who scores (core/tiers.ts ScorerKind); the LLM's unless given (the core's tests fake its answers). */ decide?: Decide; scorer?: ScorerKind;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
   /** The planner's log (silent unless given). */ log?: (line: string) => void;
+  /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -56,7 +57,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
   const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
-    learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}) });
+    learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}),
+    attached: () => (opts.agent === null ? null : `agent:${opts.agent ?? "meal-agent"}`) });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
   mountProductRoutes(hono, kit.db, kit.emitChange);
@@ -97,6 +99,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst });
+  mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner };
 }

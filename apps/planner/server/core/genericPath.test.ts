@@ -1,0 +1,176 @@
+// The generic path (owner, 10 Dec): a household change with no meal named re-checks the plan ahead against the household as it
+// is now, with the same scorer and revise loop as every plan. Only the meals that no longer fit change; locked ones (past, the
+// family's own edits, today's meals less than four hours away) never do. The message is code's: the first plan again while it is
+// open, else "Updated the plan:" with the changed days; nothing to change says so in one line. No reply call.
+import { describe, expect, it } from "bun:test";
+import { boot } from "../testkit";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import type { PlannedMeal } from "./types";
+import { FIRST_PLAN_CLOSE } from "./keep";
+import { PLAN_FITS, lockedSoon } from "./cycle";
+
+const NOW = () => new Date("2026-12-01T10:00:00");
+const plate = (dishes: string[]) => [{ who: "household", dishes }];
+const meal = (date: string, m: string, dishes: string[]): PlannedMeal => ({ date, meal: m, status: "cook", dishes, plates: plate(dishes) });
+
+const HOUSEHOLD = {
+  tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [],
+    needs: [{ id: "veg", text: "vegetarian", meals: [], hard: true, said: { quote: "we're vegetarian" } }] }],
+  routine: { meals: [{ name: "Breakfast", usual: "poha or upma" }, { name: "Lunch", usual: "rice and dal" }, { name: "Dinner", usual: "roti sabzi" }],
+    where: [], cooks: [], words: [] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
+};
+const WEEK: PlannedMeal[] = [
+  meal("2026-12-02", "Breakfast", ["Poha"]), meal("2026-12-02", "Lunch", ["Rice", "Toor dal"]), meal("2026-12-02", "Dinner", ["Roti", "Bhindi sabzi"]),
+  meal("2026-12-03", "Breakfast", ["Upma"]), meal("2026-12-03", "Lunch", ["Rice", "Moong dal"]), meal("2026-12-03", "Dinner", ["Roti", "Aloo gobi"]),
+  meal("2026-12-04", "Breakfast", ["Poha"]), meal("2026-12-04", "Lunch", ["Rice", "Masoor dal"]), meal("2026-12-04", "Dinner", ["Roti", "Matar masala"]),
+];
+const THIS_WEEK = { from: "2026-12-02", to: "2026-12-04" };
+const PAST_WEEK = { from: "2026-11-24", to: "2026-11-26" };
+const FANCY = "a little fancy like pasta, burger, rolls, made in the airfryer";
+const LINE = "we also make dinner a little fancy like pasta, burger, rolls etc. Order stuff from online and make it airfryer";
+/** The live run's read: a household change only (dinner's usual words), no touch, no meal named. */
+const READ = { routine: { slots: { upsert: [{ name: "Dinner", usual: FANCY }] } }, touches: [], answered: [], saved: ["Dinner is sometimes fancy, airfryer."] };
+
+/** A scoring where `fail` plates fail (by meal key) and everything else passes. */
+const failing = (meals: PlannedMeal[], fail: string[]) => {
+  const s = allPass(meals, ["veg"]);
+  return { ...s, meals: s.meals.map((m) => (fail.includes(`${m.date} ${m.meal}`) ? { ...m, plates: m.plates.map((p) => ({ ...p, score: 3, ok: false, why: "not the fancy airfryer dinner they make now" })) } : m)) };
+};
+
+async function home(model: ReturnType<typeof fakeModel>, o: { firstPlan?: { from: string; to: string }; settled?: boolean; plan?: PlannedMeal[] } = {}) {
+  const k = await boot({ model, now: NOW });
+  const stored = k.planner.week.households.load();
+  k.planner.week.households.save({ ...stored, household: HOUSEHOLD as never,
+    setup: { ...stored.setup, firstPlan: o.firstPlan ?? THIS_WEEK, ...(o.settled ? { settledAt: "2026-11-30T10:00:00Z" } : {}) } }, "test");
+  if (o.plan ?? WEEK) k.planner.week.plans.save(o.plan ?? WEEK, "app");
+  return k;
+}
+const dinner = (k: Awaited<ReturnType<typeof home>>, date: string) => k.planner.week.plans.list(date, date).find((m) => m.meal === "Dinner")!.dishes;
+
+describe("the generic path: a household change re-checks the plan ahead", () => {
+  it("a change to dinner never re-plans a lunch that fails on an old score", async () => {
+    const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Lunch"])] });
+    const k = await home(model);
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "verify", "score"]);
+  });
+
+  it("first plan open, a routine change breaks one dinner: only it is planned again; the first plan again, closed by its line", async () => {
+    const pasta = meal("2026-12-04", "Dinner", ["Airfryer veg pasta"]);
+    const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? pasta : m));
+    const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Dinner"]), allPass(after, ["veg"])], revise: [{ meals: [pasta], new_to_family: [] }] });
+    const k = await home(model);
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "verify", "score", "revise", "score"]);
+    // Only the failing meal went to the revise call.
+    const revise = model.calls[3].user;
+    expect(revise).toContain("- 2026-12-04|Dinner");
+    expect(revise).not.toContain("- 2026-12-03|Dinner");
+    expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
+    expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
+    expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
+    expect(r.post_message).toBe(true);
+    expect(r.message).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Poha\n");
+    expect(r.message).toContain("*Friday*\n• Breakfast: Poha\n• Lunch: Rice, Masoor dal\n• Dinner: Airfryer veg pasta");
+    expect(r.message).toContain(`Saved for dinner: ${FANCY}.`);
+    expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
+    expect(r.message).not.toContain("Week page");
+    expect(r.message).not.toContain("Updated the plan:");
+    expect(r.then ?? null).toBeNull();
+    expect(r.messages ?? null).toBeNull();
+    expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
+    // The rest of the week is not planned: only their OK does that.
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(0);
+  });
+
+  it("a round that fixes the meal the change is about is kept, even when the scorer's noise fails a meal it is not about", async () => {
+    const pasta = meal("2026-12-04", "Dinner", ["Airfryer veg pasta"]);
+    const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? pasta : m));
+    const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Dinner"]), failing(after, ["2026-12-02 Lunch", "2026-12-03 Lunch"])],
+      revise: [{ meals: [pasta], new_to_family: [] }] });
+    const k = await home(model);
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
+  });
+
+  it("one sentence kept in three places (a need, the slot's usual words, a routine word) is said back once", async () => {
+    const quote = "Dinner is fancy now and then, otherwise roti sabzi.";
+    const read = { routine: { slots: { upsert: [{ name: "Dinner", usual: FANCY }] }, words: { add: [quote] } },
+      needs: { upsert: [{ node: "household", text: "fancy dinner now and then", meals: ["Dinner"], said: { quote } }] }, touches: [], answered: [], saved: [] };
+    const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])] });
+    const k = await home(model);
+    const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
+    expect(String(r.message).match(/Saved/g)).toHaveLength(1);
+  });
+
+  it("the same change when the plan already fits it: no revise, no reply; the saved line, the fits line, the first plan's close", async () => {
+    const model = fakeModel({ read: [READ], score: [allPass(WEEK, ["veg"])] });
+    const k = await home(model);
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "verify", "score"]);
+    expect(r.message).toBe(`Saved for dinner: ${FANCY}. ${PLAN_FITS}\n\n${FIRST_PLAN_CLOSE}`);
+    expect(r.post_message).toBe(true);
+    expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
+  });
+
+  it("after the OK, a change breaking a meal mid-week: 'Updated the plan:' with that day in full; an edited meal is kept", async () => {
+    const wrap = meal("2026-12-03", "Dinner", ["Paneer kathi roll"]);
+    const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-02 Dinner", "2026-12-03 Dinner"]), allPass(WEEK.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? wrap : m)), ["veg"])],
+      revise: [{ meals: [wrap], new_to_family: [] }] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    // Wednesday's dinner is the family's own edit: never planned over.
+    k.planner.week.plans.saveEdit({ date: "2026-12-02", meal: "Dinner", dishes: [{ dish: "Roti" }, { dish: "Bhindi sabzi" }] }, "Yogesh");
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "verify", "score", "revise", "score"]);
+    expect(model.calls[3].user).not.toContain("- 2026-12-02|Dinner");
+    expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
+    expect(dinner(k, "2026-12-03")).toEqual(["Paneer kathi roll"]);
+    expect(r.message).toStartWith("Updated the plan:");
+    expect(r.message).toContain("*Thursday*\n• Breakfast: Upma\n• Lunch: Rice, Moong dal\n• Dinner: Paneer kathi roll");
+    expect(r.message).not.toContain("*Friday*");
+    expect(r.message).toContain(`Saved for dinner: ${FANCY}.`);
+    expect(r.message).not.toContain(PLAN_FITS);
+    expect(r.message).not.toContain(FIRST_PLAN_CLOSE);
+  });
+
+  it("no plan ahead: the change is saved only, nothing is scored", async () => {
+    const model = fakeModel({ read: [READ] });
+    const k = await home(model, { plan: [] });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    expect(model.purposes()).not.toContain("score");
+    expect(k.planner.week.households.load().household.routine.meals.find((m) => m.name === "Dinner")!.usual).toBe(FANCY);
+  });
+
+  it("a line that changes nothing about food: the planner says nothing", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const r = await tellAndUpdate(k, { lines: [{ text: "thanks, see you later", who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read"]);
+    expect(r.message ?? null).toBeNull();
+  });
+
+  it("a meal less than four hours away today is never planned again", async () => {
+    const today = [meal("2026-12-01", "Lunch", ["Rice", "Chana dal"]), meal("2026-12-01", "Dinner", ["Roti", "Lauki sabzi"])];
+    const plan = [...today, ...WEEK];
+    const burger = meal("2026-12-01", "Dinner", ["Airfryer veg burger"]);
+    const model = fakeModel({ read: [READ], score: [failing(plan, ["2026-12-01 Lunch", "2026-12-01 Dinner"]), allPass(plan.map((m) => (m.date === "2026-12-01" && m.meal === "Dinner" ? burger : m)), ["veg"])],
+      revise: [{ meals: [burger], new_to_family: [] }] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true, plan });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
+    // 10:00 now: lunch (13:00) is under four hours away, dinner (20:00) is not.
+    expect(model.calls[3].user).toContain("- 2026-12-01|Dinner");
+    expect(model.calls[3].user).not.toContain("- 2026-12-01|Lunch");
+    expect(k.planner.week.plans.list("2026-12-01", "2026-12-01").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Rice", "Chana dal"]);
+    expect(dinner(k, "2026-12-01")).toEqual(["Airfryer veg burger"]);
+  });
+
+  it("lockedSoon: past days, edits, and today's meals under four hours away; no clock keeps all of today", () => {
+    const row = (date: string, m: string, edited = false) => ({ ...meal(date, m, ["X"]), id: `${date}${m}`, edited, created_at: "", asked: [] }) as never;
+    const meals = [row("2026-11-30", "Dinner"), row("2026-12-01", "Breakfast"), row("2026-12-01", "Lunch"), row("2026-12-01", "Dinner"), row("2026-12-02", "Lunch", true), row("2026-12-02", "Dinner")];
+    const slots = HOUSEHOLD.routine.meals;
+    expect([...lockedSoon(meals, "2026-12-01", "10:00", slots)].sort()).toEqual(["2026-11-30 Dinner", "2026-12-01 Breakfast", "2026-12-01 Lunch", "2026-12-02 Lunch"]);
+    expect([...lockedSoon(meals, "2026-12-01", "16:30", slots)]).toContain("2026-12-01 Dinner");
+    expect([...lockedSoon(meals, "2026-12-01", undefined, slots)]).toContain("2026-12-01 Dinner");
+  });
+});

@@ -50,7 +50,9 @@ export const addYears = (s: string, n: number): string => addMonths(s, 12 * n);
 // A monthly event by weekday (`monthly_by`, server/db/constants.ts MONTHLY_BY): "weekday" is the same weekday of the month as its
 // date (6 Dec 2026 is the 1st Sunday: every 1st Sunday), "last_weekday" the last such weekday of the month. Empty, or "date", is
 // the date's day of the month, as every monthly event was before.
-type Repeating = { date: string; repeat?: string | null; monthly_by?: string | null; end_date?: string | null };
+// `skipDates` are days left out of a repeating event; `repeatUntil` is its last day (Flock's event store, 0.29): both optional, so an
+// older Flock that sends neither behaves as before.
+type Repeating = { date: string; repeat?: string | null; monthly_by?: string | null; end_date?: string | null; skipDates?: string[] | null; repeatUntil?: string | null };
 const daysIn = (y: number, m: number): number => new Date(y, m + 1, 0).getDate();
 /** Which of its weekday in the month a date is: 1 for a first Sunday, up to 5 for a fifth. */
 export const weekOfMonth = (s: string): number => Math.ceil(parseDate(s).getDate() / 7);
@@ -101,6 +103,12 @@ export const spanLabel = (date: string, end_date: string): string => `${shortDat
 /** The days an event begins on from `from` to `to`: its date, or each day a repeating one falls on (occurrences, without the
  *  later days of an event over several days). Its reminders are for these. */
 export function starts(e: Repeating, from: string, to: string): string[] {
+  const all = startsRaw(e, from, to);
+  if (!repeats(e)) return all;
+  const skip = e.skipDates?.length ? new Set(e.skipDates) : null;
+  return skip || e.repeatUntil ? all.filter((d) => !skip?.has(d) && (!e.repeatUntil || d <= e.repeatUntil)) : all;
+}
+function startsRaw(e: Repeating, from: string, to: string): string[] {
   const out: string[] = [];
   const start = e.date >= from ? e.date : from;
   switch (e.repeat) {
@@ -134,8 +142,16 @@ export function starts(e: Repeating, from: string, to: string): string[] {
 /** Does the event repeat? */
 export const repeats = (e: { repeat?: string | null }): boolean => e.repeat === "daily" || e.repeat === "weekly" || e.repeat === "monthly" || e.repeat === "yearly";
 /** The next date an event falls on, on or after `from`; null for a one-off already past. */
-export const nextOccurrence = (e: Repeating, from: string): string | null =>
-  repeats(e) ? occurrences(e, from, addMonths(from, e.repeat === "yearly" || byWeekday(e) ? 13 : 1))[0] ?? e.date : e.date >= from ? e.date : null;
+export const nextOccurrence = (e: Repeating, from: string): string | null => {
+  if (!repeats(e)) return e.date >= from ? e.date : null;
+  if (e.repeatUntil && (e.repeatUntil < from || e.repeatUntil < e.date)) return null;
+  const found = occurrences(e, from, addMonths(from, e.repeat === "yearly" || byWeekday(e) ? 13 : 1))[0];
+  if (found) return found;
+  // Nothing in the window: with no skips or end it is the old answer (the event's own date); with skips, look further, and null when the series is over.
+  if (!e.skipDates?.length && !e.repeatUntil) return e.date;
+  const far = occurrences(e, from, e.repeatUntil ?? addYears(from, 5))[0];
+  return far ?? null;
+};
 
 /** The local moment `minutes` before a date and time, as "YYYY-MM-DDTHH:MM". */
 export const minutesBefore = (date: string, time: string, minutes: number): string => {
@@ -218,3 +234,7 @@ export const repeatText = (date: string, repeat: string, monthly_by?: string | n
     : by === "weekday" ? `Monthly on the ${ordinal(weekOfMonth(date))} ${name}` : by === "last_weekday" ? `Monthly on the last ${name}`
     : repeat === "monthly" ? `Monthly on the ${ordinal(parseDate(date).getDate())}` : repeat === "yearly" ? `Yearly on ${shortDate(date)}` : "Once";
 };
+
+/** Whether the viewer may change or delete events: the owner and admins may, a member may only add. No role (an older Flock, or
+ *  the owner on their own) is the owner. Flock refuses a member's change itself; this only keeps the buttons from showing. */
+export const canEdit = (role: string | null | undefined): boolean => role !== "member";

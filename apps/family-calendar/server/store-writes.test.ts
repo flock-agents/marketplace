@@ -61,14 +61,6 @@ describe("the forms write through the store", () => {
     expect(store.puts[1].opts).toEqual({ byPerson: "owner-name", eventId: id });
   });
 
-  it("a Flock that does not read the owner's sign-in name refuses it: the edit is kept, naming only the event", async () => {
-    const store = fakeStore({ people: ["u-meera"] });
-    const k = await boot({ now: NOW, store });
-    const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
-    expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(200);
-    expect(store.byId.get(id)!.date).toBe("2026-12-13");
-  });
-
   it("an older Flock that knows no put options still takes the form's add and edit", async () => {
     const store = fakeStore({ putOptions: false, people: ["u-meera"] });
     const k = await boot({ now: NOW, store });
@@ -82,15 +74,43 @@ describe("the forms write through the store", () => {
     expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-meera" }, null, { byPerson: "u-meera", eventId: id }, null]);
   });
 
-  it("a person Flock does not place in the group: the change is still kept, as the app's own", async () => {
-    const store = fakeStore({ people: [] });
+  it("a person Flock does not place in the group: adding is still kept as the app's own; edit, delete and restore are refused with no fallback call", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
     const k = await boot({ now: NOW, store });
     const add = await k.viewer("user:u-guest", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
     expect(add.status).toBe(200);
     const id = add.body.id as string;
-    expect((await k.viewer("user:u-guest", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" })).status).toBe(200);
-    expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-guest" }, null, { byPerson: "u-guest", eventId: id }, { eventId: id }]);
-    expect(store.byId.get(id)!.date).toBe("2026-12-15");
+    expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-guest" }, null]);
+    const before = store.puts.length + store.cancels.length;
+    const msg = "Only the Group Calendar's form writes a person's change, and only for a person of its group";
+    const edit = await k.viewer("user:u-guest", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" });
+    expect(edit.status).toBe(403); expect(edit.body.reason).toBe(msg);
+    expect((await k.viewer("user:u-guest", "member", "DELETE", `/api/events/form/${id}`)).status).toBe(403);
+    expect((await k.viewer("user:u-guest", "member", "POST", `/api/events/form/${id}/restore`)).status).toBe(403);
+    expect(store.puts.length + store.cancels.length - before).toBe(3);   // one refused call each, never a plain retry
+    expect(store.byId.get(id)).toMatchObject({ date: "2026-12-11", status: "active" });
+  });
+
+  it("the owner's sign-in name that Flock does not place: adding is kept, a later edit is refused", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
+    expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(403);
+    expect(store.byId.get(id)!.date).toBe("2026-12-11");
+  });
+
+  it("a reworded admins-only refusal is still refused (judged by its code), with no fallback call", async () => {
+    const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"], adminsMessage: "Admins only, sorry." });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+    const before = store.puts.length;
+    const edit = await k.viewer("user:u-meera", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" });
+    expect(edit.status).toBe(403); expect(edit.body.reason).toBe("Admins only, sorry.");
+    const del = await k.viewer("user:u-meera", "member", "DELETE", `/api/events/form/${id}`);
+    expect(del.status).toBe(403);
+    expect(store.puts.length - before).toBe(1);
+    expect(store.cancels.length).toBe(1);
+    expect(store.byId.get(id)).toMatchObject({ date: "2026-12-11", status: "active" });
   });
 
   it("writes that are not a person typing never say a person: import_events and add_events", async () => {
@@ -233,4 +253,83 @@ describe("import_events writes through the store", () => {
     const r = await k.op("import_events", { source: "email:p1", items: [{ ref: "m1", title: "A", date: "2026-12-20" }, { ref: "m2", title: "B", date: "not a date" }] });
     expect(r.results.map((x: any) => x.result)).toEqual(["added", "refused"]);
   });
+});
+
+describe("who deletes and restores (byPerson), and Flock's admins-only refusal", () => {
+  it("the form's delete and restore send byPerson: a member by id, the owner by their sign-in name", async () => {
+    const store = fakeStore({ people: ["u-meera", "owner-name"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+    expect((await k.viewer("user:u-meera", "member", "DELETE", `/api/events/form/${id}`)).body).toMatchObject({ ok: true, result: "cancelled" });
+    expect(store.cancels[0].byPerson).toBe("u-meera");
+    expect((await k.viewer("owner-name", "owner", "POST", `/api/events/form/${id}/restore`)).status).toBe(200);
+    expect(store.puts.at(-1)!.opts).toEqual({ byPerson: "owner-name" });
+    expect(store.byId.get(id)!.status).toBe("active");
+    await k.viewer("owner-name", "owner", "DELETE", `/api/events/form/${id}`);
+    expect(store.cancels[1].byPerson).toBe("owner-name");
+  });
+
+  it("a non-admin's delete and restore are refused in Flock's words, and change nothing", async () => {
+    const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+    const del = await k.viewer("user:u-meera", "member", "DELETE", `/api/events/form/${id}`);
+    expect(del.status).toBe(403);
+    expect(del.body.reason).toBe("Only an admin of the group can change or delete its events.");
+    expect(store.byId.get(id)!.status).toBe("active");
+    expect((await k.viewer("user:u-admin", "admin", "DELETE", `/api/events/form/${id}`)).status).toBe(200);
+    const back = await k.viewer("user:u-meera", "member", "POST", `/api/events/form/${id}/restore`);
+    expect(back.status).toBe(403);
+    expect(back.body.reason).toBe("Only an admin of the group can change or delete its events.");
+    expect(store.byId.get(id)!.status).toBe("cancelled");
+    expect((await k.viewer("user:u-admin", "admin", "POST", `/api/events/form/${id}/restore`)).status).toBe(200);
+  });
+
+  it("an older Flock that knows no byPerson still deletes and restores", async () => {
+    const store = fakeStore({ putOptions: false, people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+    expect((await k.viewer("user:u-meera", "member", "DELETE", `/api/events/form/${id}`)).status).toBe(200);
+    expect((await k.viewer("user:u-meera", "member", "POST", `/api/events/form/${id}/restore`)).status).toBe(200);
+    expect(store.byId.get(id)!.status).toBe("active");
+  });
+
+  it("the page asks for the viewer's role, and the event list carries skipDates and repeatUntil", async () => {
+    const store = fakeStore({ people: ["u-meera", "tester"] });
+    const k = await boot({ now: NOW, store });
+    expect((await k.viewer("user:u-meera", "member", "GET", "/api/events/me")).body).toEqual({ role: "member" });
+    const id = (await k.owner("POST", "/api/events/form", { title: "Swim", date: "2026-12-07", repeat: "weekly" })).body.id as string;
+    store.byId.get(id)!.skipDates = ["2026-12-14"]; store.byId.get(id)!.repeatUntil = "2026-12-28";
+    const listed = (await k.owner("GET", "/api/events/list?from=2026-12-07&to=2026-12-31")).body.rows.find((r: any) => r.id === id);
+    expect(listed).toMatchObject({ skipDates: ["2026-12-14"], repeatUntil: "2026-12-28" });
+  });
+});
+
+it("member edit through the API is refused, no put fallback", async () => {
+  const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
+  const k = await boot({ now: NOW, store });
+  const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+  const before = store.puts.length;
+  const edit = await k.viewer("user:u-meera", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" });
+  expect(edit.status).toBe(403);
+  expect(edit.body.reason).toBe("Only an admin of the group can change or delete its events.");
+  expect(store.puts.length).toBe(before + 1);   // the one refused put, no plain retry
+  expect(store.byId.get(id)!.date).toBe("2026-12-11");
+  expect((await k.viewer("user:u-admin", "admin", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" })).status).toBe(200);
+});
+
+it("an add that Flock refuses as admins_only is not retried, and one by a person not of the group is still kept", async () => {
+  const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
+  const k = await boot({ now: NOW, store });
+  await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+  // A put Flock would merge into the group's event and refuses for a non-admin: admins_only, so no plain retry.
+  store.puts.length = 0;
+  store.refuseNextAdd = true;
+  const merged = await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+  expect(merged.status).toBe(403);
+  expect(merged.body.reason).toBe("Only an admin of the group can change or delete its events.");
+  expect(store.puts).toHaveLength(1);
+  // Not of the group: by_person_not_allowed, the add is kept as the app's own.
+  const guest = await k.viewer("user:u-guest", "member", "POST", "/api/events/form", { title: "Swim", date: "2026-12-12" });
+  expect(guest.status).toBe(200);
 });

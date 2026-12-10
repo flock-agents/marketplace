@@ -1,5 +1,7 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
+import { forIds } from "./presence";
+import { validFill, validShape } from "./shapes";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
@@ -8,7 +10,10 @@ export type ListChanges<T> = { upsert?: Partial<T>[]; remove?: string[] };
 /** What the read step returns to change. Each part is optional. Nothing is replaced wholesale. */
 export type Changes = {
   tree?: { upsert?: Partial<TreeNode>[]; remove?: string[] };
-  routine?: { slots?: ListChanges<RoutineMeal>; where?: ListChanges<WhereRule>; cooks?: ListChanges<CookVisit>; words?: { add?: string[]; remove?: string[] } };
+  routine?: { slots?: ListChanges<RoutineMeal>; where?: ListChanges<WhereRule>; cooks?: ListChanges<CookVisit>; words?: { add?: string[]; remove?: string[] };
+    /** One meal for everyone, from now on (`on`, with their words), or back to the default (`on` false). Code writes it from the
+     *  read's one_meal, never the read's own routine. */
+    oneMeal?: { on: boolean; said?: Partial<Said> } | null };
   /** Needs on the tree's nodes: `node` is the node's id (or its name); a need's `id` changes that one. */
   needs?: { upsert?: (Partial<Need> & { node?: string })[]; remove?: string[] };
   weights?: Partial<Weights> | null;
@@ -85,7 +90,8 @@ const same = (a: unknown, b: unknown) => str(a).toLowerCase() === str(b).toLower
  *  (a cook's visit with no meals yet), which the change fills. */
 function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | undefined, key: (x: Partial<T>) => string, label: (x: Partial<T>) => string,
   kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u }),
-  open: (had: T, u: Partial<T>, byId: boolean) => boolean = () => false): T[] {
+  open: (had: T, u: Partial<T>, byId: boolean) => boolean = () => false,
+  beside: (had: T, u: Partial<T>) => boolean = () => false): T[] {
   if (!c) return list;
   const gone = new Set(strs(c.remove));
   let out = list.filter((x) => !gone.has(x.id ?? "") && !gone.has(key(x)));
@@ -95,7 +101,8 @@ function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | und
     const byId = u.id ? out.find((x) => x.id === u.id && (key({ ...x, ...u }) === key(x) || open(x, u, true))) : undefined;
     // An id that names nothing saved (the model's own new id) is no id for filling an open item.
     const named = !!u.id && out.some((x) => x.id === u.id);
-    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, named ? u : { ...u, id: undefined }, false));
+    // An item for fewer days than a saved one with the same key sits beside it (beside), never overwriting the other days.
+    const had = byId ?? out.find((x) => key(x) === key(u) && !beside(x, u)) ?? out.find((x) => open(x, named ? u : { ...u, id: undefined }, false));
     // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
     const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
     // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
@@ -115,34 +122,97 @@ function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: Slot
   return { ...had, ...rest, off };
 }
 
-function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
+/** The slots after a change. A fill is kept only when valid (else dropped, the slot kept as it was); `fill: null` clears the
+ *  saved one; `planned` is kept only as false, and any other given value clears it. (edits.ts has no log channel: a dropped
+ *  fill is not logged.) */
+function slotsOf(list: RoutineMeal[], c: ListChanges<RoutineMeal> | undefined): RoutineMeal[] {
+  if (!c) return list;
+  const given = arr<Partial<RoutineMeal> & { fill?: unknown; planned?: unknown }>(c.upsert);
+  const clean = given.map((u) => {
+    const { fill, planned, ...rest } = u;
+    const f = fill === undefined || fill === null ? null : validFill(fill);
+    return { ...rest, ...(f ? { fill: f } : {}), ...(planned === false ? { planned: false as const } : {}) } as Partial<RoutineMeal>;
+  });
+  let out = applyList(list, { ...c, upsert: clean }, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot);
+  for (const u of given) {
+    const clearFill = u.fill === null || (u.fill !== undefined && !validFill(u.fill));
+    const clearPlanned = u.planned !== undefined && u.planned !== false;
+    if (!clearFill && !clearPlanned) continue;
+    out = out.map((m) => {
+      if (str(m.name).toLowerCase() !== str(u.name).toLowerCase()) return m;
+      const { fill, planned, ...rest } = m;
+      return { ...rest, ...(!clearFill && fill ? { fill } : {}), ...(!clearPlanned && planned === false ? { planned } : {}) } as RoutineMeal;
+    });
+  }
+  return out;
+}
+
+/** The slots with one more for every meal this change names through a cook's visit or someone's where entry and no slot has
+ *  ("she makes breakfast and lunch", "we all eat lunch at home"; live 10 Dec: no Lunch slot, so no lunch was ever planned).
+ *  Only the meals named in this change: a slot removed earlier is never brought back by a later, unrelated change, and one
+ *  removed in this change stays removed. */
+function slotsNamed(meals: RoutineMeal[], c: NonNullable<Changes["routine"]>): RoutineMeal[] {
+  const removed = new Set(strs(c.slots?.remove).map((x) => x.toLowerCase()));
+  const named = [
+    ...arr<Partial<CookVisit>>(c.cooks?.upsert).flatMap((v) => strs(v.meals)),
+    // Only a meal eaten at home or packed from home is one to plan; "eats lunch out" names no meal the house makes.
+    ...arr<Partial<WhereRule>>(c.where?.upsert).filter((w) => w.where === "home" || w.where === "packed").map((w) => str(w.meal)),
+  ].map((x) => x.trim()).filter(Boolean);
+  const out = [...meals];
+  for (const name of named) {
+    const k = name.toLowerCase();
+    if (removed.has(k) || out.some((m) => str(m.name).toLowerCase() === k || str(m.id).toLowerCase() === k)) continue;
+    out.push({ id: k.replace(/[^a-z0-9]+/g, "-"), name } as RoutineMeal);
+  }
+  return out;
+}
+
+function applyRoutine(r: Routine, c: Changes["routine"], today: string): Routine {
   if (!c) return r;
   const words = c.words ? [...r.words.filter((w) => !strs(c.words!.remove).includes(w)), ...strs(c.words.add).filter((w) => !r.words.includes(w))] : r.words;
   return {
     // A slot is known by its name, in any case; its name is the family's own.
-    meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
-    where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
+    meals: slotsNamed(slotsOf(r.meals, c.slots), c),
+    // A where entry for fewer days than the saved one (a day or an occasion) sits beside it; the saved days stay as they are.
+    where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`,
+      [], undefined, undefined, (had, u) => { const n = (w?: string[]) => (w?.length ? w.length : 7); return !!u.weekdays?.length && n(u.weekdays) < n(had.weekdays); }),
     // A visit saved before its meals were said ("we have a cook") is filled by the next change for it: by its id, or by the
     // same cook's name when no id (or a new one) is given. A visit's id with the same cook edits it, its meals too ("she makes
     // lunch and dinner only" corrects the visit saved as breakfast and lunch, never adds one beside it).
     cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`,
       [], undefined, (had, u, byId) => (byId ? !had.meals?.length || u.cook === undefined || same(had.cook, u.cook) : !had.meals?.length && !u.id && same(had.cook, u.cook))),
     words,
+    ...oneMealOf(r.oneMeal, c.oneMeal, today),
   };
 }
 
+/** The routine's one-meal field after a change: set with their words on `on`, gone on `on` false, kept as saved otherwise (a
+ *  routine saved before 5.3.2 has none: the default). */
+function oneMealOf(had: Routine["oneMeal"], c: NonNullable<Changes["routine"]>["oneMeal"], today: string): Pick<Routine, "oneMeal"> {
+  // Said again when saved: nothing changes, their first words stay.
+  if (c && typeof c.on === "boolean") return c.on ? { oneMeal: had ?? { said: saidOf(c.said, today) } } : {};
+  return had ? { oneMeal: had } : {};
+}
+
 function need(u: Partial<Need>, had: Need | undefined, id: string, today: string): Need {
+  const hard = typeof u.hard === "boolean" ? u.hard : had?.hard ?? false;
+  // A shape rides only on a hard need and only when valid; none given keeps the saved one, null clears it. (No log channel here:
+  // a dropped shape is not logged.)
+  const shape = u.shape === null ? null : u.shape !== undefined ? validShape(u.shape) ?? null : had?.shape ?? null;
   return {
     id,
     text: str(u.text) || had?.text || "",
     meals: u.meals ? strs(u.meals) : had?.meals ?? [],
-    days: u.days !== undefined ? str(u.days) || null : had?.days ?? null,
+    // A list where the text is wanted ("days": ["Mon"]) is read as its items.
+    days: u.days !== undefined ? (Array.isArray(u.days) ? strs(u.days).join(", ") : str(u.days)) || null : had?.days ?? null,
     from: u.from !== undefined ? str(u.from) || null : had?.from ?? null,
     to: u.to !== undefined ? str(u.to) || null : had?.to ?? null,
-    hard: typeof u.hard === "boolean" ? u.hard : had?.hard ?? false,
+    hard,
+    ...(hard && shape ? { shape } : {}),
     ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
     scope: u.scope === "range" || u.scope === "plate" ? u.scope : had?.scope ?? "plate",
-    ...((u.when !== undefined ? strs(u.when) : had?.when ?? []).length ? { when: u.when !== undefined ? strs(u.when) : had!.when } : {}),
+    // when null is absent: the saved one stays.
+    ...((u.when != null ? strs(u.when) : had?.when ?? []).length ? { when: u.when != null ? strs(u.when) : had!.when } : {}),
     said: u.said ? saidOf(u.said, today) : had?.said ?? { quote: "", by: null, on: today },
   };
 }
@@ -196,11 +266,58 @@ function withNodeNeeds(c: Changes): Changes["needs"] {
   return inNodes.length ? { ...c.needs, upsert: [...arr<Partial<Need> & { node?: string }>(c.needs?.upsert), ...inNodes] } : c.needs;
 }
 
+/** A person already in the tree: by name first (case-insensitive; two relation words count as one name when they are the same
+ *  word), then by relation (an id that is that relation, else a name that is that relation's word). Null when none. */
+export function findPerson(tree: readonly TreeNode[], p: { name: string; relation: string }): TreeNode | null {
+  const people = tree.filter((n) => n.kind === "person");
+  const name = str(p.name), nameWord = relationWord(name), rel = relationWord(p.relation) || str(p.relation).toLowerCase();
+  // A relation match gives way to a name that differs: two real names (not relation words) are two people.
+  const named = (n: TreeNode) => !!name && !nameWord && !!n.name && !relationWord(n.name) && n.name.toLowerCase() !== n.id && !same(n.name, name);
+  const byName = name ? people.find((n) => same(n.name, name) || (!!nameWord && relationWord(n.name) === nameWord)) : undefined;
+  if (byName) return byName;
+  const byRel = rel ? people.find((n) => n.id === rel) ?? people.find((n) => relationWord(n.name) === rel) ?? null : null;
+  return byRel && named(byRel) ? null : byRel;
+}
+
+/** A new person in an upsert (an id the tree lacks) who is one already saved takes that one's id, in the upsert and in every
+ *  need and where item of the same changes (owner, 8 Dec: "my dad" from Manish made a second Appa). */
+function resolvePeople(tree: readonly TreeNode[], c: Changes): Changes {
+  const to = new Map<string, string>();
+  for (const u of arr<Partial<TreeNode>>(c.tree?.upsert)) {
+    const id = str(u.id);
+    if (!id || tree.some((n) => n.id === id) || to.has(id)) continue;
+    if (u.kind !== "person" && !(u.kind === undefined && relationWord(id))) continue;
+    const at = findPerson(tree, { name: str(u.name), relation: relationWord(id) });
+    if (at) to.set(id, at.id);
+  }
+  return to.size ? renameIds(c, to) : c;
+}
+
+/** Ids changed to others in the tree upserts, the needs' nodes and the where rules' people of one set of changes. */
+function renameIds(c: Changes, to: ReadonlyMap<string, string>): Changes {
+  const at = (v: unknown) => to.get(str(v)) ?? v;
+  return { ...c,
+    ...(c.tree?.upsert ? { tree: { ...c.tree, upsert: c.tree.upsert.map((u) => (to.has(str(u.id)) ? { ...u, id: to.get(str(u.id)) } : u)) } } : {}),
+    ...(c.needs?.upsert ? { needs: { ...c.needs, upsert: c.needs.upsert.map((u) => (u.node !== undefined && to.has(str(u.node)) ? { ...u, node: at(u.node) as string } : u)) } } : {}),
+    ...(c.routine?.where?.upsert ? { routine: { ...c.routine, where: { ...c.routine.where, upsert: c.routine.where.upsert.map((u) => (to.has(str(u.who)) ? { ...u, who: at(u.who) as string } : u)) } } } : {}) };
+}
+
 /** The household with the read's changes in, as given. Pure. */
-export function applyChanges(h: Household, c: Changes, today: string): Household {
+export function applyChanges(h: Household, c0: Changes, today: string): Household {
+  const c = resolvePeople(h.tree, c0);
+  const tree = applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today);
+  const routine = applyRoutine(h.routine, c.routine, today);
   return {
-    tree: applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today),
-    routine: applyRoutine(h.routine, c.routine),
+    tree,
+    // A slot's `for` is saved as node ids (a name the read wrote, "Chirag", is his node); entries that are no one are dropped, and
+    // a slot left with none is everyone's (final review I4).
+    routine: { ...routine, meals: routine.meals.map((m) => {
+      if (!m.for?.length) return m;
+      const ids = forIds(tree, m.for);
+      if (ids.length === m.for.length && ids.every((x, n) => x === m.for![n])) return m;
+      const { for: _f, ...rest } = m;
+      return ids.length ? { ...rest, for: ids } : rest;
+    }) },
     weights: applyWeights(h.weights, c.weights),
     bars: applyBars(h.bars, c.bars),
   };
@@ -225,6 +342,10 @@ const wordsOrAboutOnly = (n: Partial<TreeNode>, h: Household): boolean => {
 const routineChanges = (r: Changes["routine"]): boolean => !!r && Object.values(r).some((l) =>
   !!l && Object.values(l as Record<string, unknown>).some((x) => Array.isArray(x) && x.length > 0));
 
+/** A need as compared for a change: shaped as need() saves it (its key order, scope and hard filled in, an empty when left out),
+ *  its words said left out. A need stored before need() shaped it compares equal to itself sent back (fix round 2). */
+export const needShape = (n: Partial<Need> & { id: string }): string => { const { said: _s, ...x } = need(n, undefined, n.id, ""); return JSON.stringify(x); };
+
 /** A need upsert that saves the need already there, on the same node, with the same content: only its quote may differ. */
 const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): boolean => {
   const ref = str(u.node) || "household";
@@ -243,6 +364,24 @@ const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): bool
 export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
+
+/** The changes with every removal taken out (people, needs, meals, where rules, cook visits, routine words): what a restart
+ *  ("lets start the meal planning from start") may change. Upserts stay; `dropped` counts what was taken out. */
+export function withoutRemovals(c: Changes): { changes: Changes; dropped: number } {
+  let dropped = 0;
+  const drop = <T extends { remove?: string[] }>(x: T | undefined): T | undefined => {
+    if (!x?.remove?.length) return x;
+    dropped += x.remove.length;
+    const { remove: _r, ...rest } = x;
+    return rest as T;
+  };
+  const routine = c.routine ? { ...c.routine, slots: drop(c.routine.slots), where: drop(c.routine.where), cooks: drop(c.routine.cooks), words: drop(c.routine.words) } : c.routine;
+  if (routine) for (const k of ["slots", "where", "cooks", "words"] as const) if (routine[k] === undefined) delete routine[k];
+  const out: Changes = { ...c, ...(c.tree ? { tree: drop(c.tree) } : {}), ...(c.needs ? { needs: drop(c.needs) } : {}), ...(routine ? { routine } : {}) };
+  // One meal for everyone turned off is a removal too ("Removed: one meal for everyone").
+  if (out.routine?.oneMeal && out.routine.oneMeal.on === false) { const { oneMeal: _o, ...rest } = out.routine; out.routine = rest; dropped++; }
+  return { changes: out, dropped };
+}
 
 /** Relation words by kin and, where the word says it, by sex: a speaker Flock knows as "spouse" is a node kept as "husband". */
 const KIN: Record<string, { kin: string; sex?: "m" | "f" }> = {
@@ -264,8 +403,8 @@ const sameKin = (a: string, b: string): boolean => {
   return !!x && !!y && x.kin === y.kin && (!x.sex || !y.sex || x.sex === y.sex);
 };
 
-/** Each speaker Flock relays with their relation to whoever set the planner up (owner, 7 Dec: Ekta's "my husband" was saved
- *  as a node "husband"; when Viru, added as her spouse, wrote in the Family group, a second node "Viru" was made). A speaker
+/** Each speaker Flock relays with their relation to whoever set the planner up (owner, 7 Dec: Jaya's "my husband" was saved
+ *  as a node "husband"; when Navi, added as her spouse, wrote in the Family group, a second node "Navi" was made). A speaker
  *  the tree does not know by name, when one person node is still known only by a word of that relation, gives that node their
  *  name; its id stays. Plumbing, before the read, so the read finds them saved. Two such nodes, or none: unchanged. */
 export function nameSpeakers(h: Household, lines: readonly { who: string; relation?: string }[], assistant: string): Household {
@@ -282,20 +421,43 @@ export function nameSpeakers(h: Household, lines: readonly { who: string; relati
   return tree === h.tree ? h : { ...h, tree };
 }
 
-/** The family's words behind each quote go under whoever said them (owner, 7 Dec: Viru's line in the family group was saved as
- *  Ekta's, the setup person's). Plumbing, by text: a quote found in a line takes that line's speaker as `by` (null for a line
+/** The family's words behind each quote go under whoever said them (owner, 7 Dec: Navi's line in the family group was saved as
+ *  Jaya's, the setup person's). Plumbing, by text: a quote found in a line takes that line's speaker as `by` (null for a line
  *  from no one known, "Family"); a quote found only in the assistant's lines is no family quote and is dropped; a node's quote
- *  from a line of at most two words ("Yo", "Viru hi", "ok") is dropped, as nothing of the household. The lines are searched
+ *  from a line of at most two words ("Yo", "Navi hi", "ok") is dropped, as nothing of the household. The lines are searched
  *  in order: the new ones first. A quote found in no line keeps what the read wrote. */
 export const QUOTE_MIN_WORDS = 3;
+/** A quote's words as compared with the lines: lower case, letters and digits, single spaces. */
+export const quoteWords = (t: string): string => t.toLowerCase().replace(/[^a-z0-9ऀ-෿]+/g, " ").trim();
+/** The line a quote comes from: the first family line holding it (or held whole in it), "assistant" when only the assistant's lines
+ *  hold it, null when no line does. Plumbing, by text. */
+export function quoteSource<L extends { who: string; text: string }>(quote: string, lines: readonly L[], assistant: string): L | "assistant" | null {
+  const norm = quoteWords;
+  const q = norm(quote);
+  if (!q) return null;
+  return lines.find((l) => l.who !== assistant && norm(l.text).includes(q)) ?? lines.find((l) => l.who !== assistant && q.includes(norm(l.text)) && norm(l.text))
+    ?? (lines.some((l) => l.who === assistant && norm(l.text).includes(q)) ? "assistant" as const : null);
+}
+/** The family's own words for a fact about a dish, when the quote the model wrote is no family line's (a paraphrase, or the
+ *  assistant's words; quoteSource): the shortest span of a family line that names the dish, a sentence or a clause of it
+ *  ("since the satti soru already has egg in it"). A dish is named by its words, or its last words ("Egg Satti Soru": "satti
+ *  soru"). Null when the quote is a family line's, or no family line names the dish. Plumbing, by text. */
+export function dishSpan<L extends { who: string; text: string }>(quote: string, lines: readonly L[], assistant: string, dishes: readonly string[],
+  /** The lines a span is taken from (the new ones); `lines` when not given. */ from: readonly L[] = lines): { text: string; who: string } | null {
+  const src = quote.trim() ? quoteSource(quote, lines, assistant) : null;
+  if (src && src !== "assistant") return null;
+  const names = [...new Set(dishes.flatMap((d) => { const w = quoteWords(d).split(" ").filter(Boolean); return w.map((_, n) => w.slice(n).join(" ")).filter((x, n) => n === 0 || x.split(" ").length >= 2 || w.length === 1); }))].filter(Boolean);
+  let best: { text: string; who: string } | null = null;
+  for (const l of from) {
+    if (l.who === assistant) continue;
+    const spans = l.text.split(/[.!?;\n]+/).flatMap((s) => [s, ...s.split(",")]).map((s) => s.trim()).filter(Boolean);
+    for (const sp of spans) if (names.some((n) => ` ${quoteWords(sp)} `.includes(` ${n} `)) && (!best || sp.length < best.text.length)) best = { text: sp, who: l.who };
+  }
+  return best;
+}
 export function attributeQuotes(c: Changes, lines: readonly { who: string; text: string }[], assistant: string): Changes {
-  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9ऀ-෿]+/g, " ").trim();
-  const source = (quote: string) => {
-    const q = norm(quote);
-    if (!q) return null;
-    return lines.find((l) => l.who !== assistant && norm(l.text).includes(q)) ?? lines.find((l) => l.who !== assistant && q.includes(norm(l.text)) && norm(l.text))
-      ?? (lines.some((l) => l.who === assistant && norm(l.text).includes(q)) ? "assistant" as const : null);
-  };
+  const norm = quoteWords;
+  const source = (quote: string) => quoteSource(quote, lines, assistant);
   const fix = (s: Partial<Said> | undefined, node: boolean): Partial<Said> | null => {
     if (!s || !str(s.quote)) return s ?? null;
     const from = source(str(s.quote));
@@ -312,4 +474,68 @@ export function attributeQuotes(c: Changes, lines: readonly { who: string; text:
     return s ? { ...u, said: s as Said } : (({ said: _s, ...rest }) => rest)(u);
   }) } : c.needs;
   return { ...c, ...(tree ? { tree } : {}), ...(needs ? { needs } : {}) };
+}
+
+/** A person's relation to whoever set up the planner, from the speaker's relation to them (`speaker`) and the relation word of who
+ *  the speaker named (`said`): the husband's "father" is "father-in-law", his "wife" is "self", his "self" is "husband".
+ *  "" when it is not known (no speaker relation, or a pair the table does not hold). */
+export function ownerRelation(speaker: string, said: string): string {
+  const s = relationWord(speaker), w = str(said).toLowerCase() === "self" ? "self" : relationWord(said);
+  if (!s || !w || !KIN[s]) return "";
+  const sk = KIN[s].kin, wk = w === "self" ? "self" : KIN[w].kin, sex = w === "self" ? undefined : KIN[w].sex;
+  if (wk === "self") return s;
+  if (sk === "spouse") {
+    if (wk === "spouse") return "self";
+    if (wk === "child") return w;
+    if (wk === "parent") return sex === "m" ? "father-in-law" : sex === "f" ? "mother-in-law" : "parent-in-law";
+    if (wk === "parent-in-law") return sex === "m" ? "father" : sex === "f" ? "mother" : "parent";
+  }
+  return "";
+}
+
+type Said1 = { who: string; relation?: string; text: string };
+const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9ऀ-෿]+/g, " ").trim();
+
+/** A new person the speaker named by their own word ("my dad" said by the husband: node "father") is the owner's relation to
+ *  them ("father-in-law"). Only when the new lines are all from one speaker with a known relation, and the id is the very word
+ *  that speaker used (an id already in the owner's terms, "father-in-law" for "my dad", is left). Their needs and where rules
+ *  of the same changes follow the new id. */
+export function ownerIds(c: Changes, lines: readonly Said1[]): Changes {
+  // Only the family's lines count; one from the owner (no relation) or from no one known means whose "my dad" it is is not settled.
+  const said = lines.filter((l) => l.who !== "Assistant");
+  const rels = [...new Set(said.map((l) => relationWord(l.relation)).filter(Boolean))];
+  if (rels.length !== 1 || said.some((l) => !relationWord(l.relation))) return c;
+  const spoken = [...said.map((l) => l.text).join(" ").toLowerCase().matchAll(/\b(?:my|our)\s+([a-z]+(?:[- ]in[- ]law)?)/g)].map((m) => relationWord(m[1])).filter(Boolean);
+  const to = new Map<string, string>();
+  for (const u of arr<Partial<TreeNode>>(c.tree?.upsert)) {
+    const id = str(u.id), r = relationWord(id);
+    if (!id || !r || to.has(id) || !spoken.some((w) => KIN[w].kin === KIN[r].kin && sameKin(r, w))) continue;
+    const mine = ownerRelation(rels[0], r);
+    if (mine && mine !== id) to.set(id, mine);
+  }
+  return to.size ? renameIds(c, to) : c;
+}
+
+/** What a speaker says of themselves ("I also take my four eggs") goes on their own entry: a need the read put on the owner
+ *  ("self") or on no node, whose quote is a line of a speaker with a known relation, said in the first person and naming no
+ *  one else (no person of the tree, no relation word: "I want Yash to have milk", "Lata and I don't eat onion"). */
+/** Words that make a first-person line about more than the speaker: a group, or a third person. */
+const GROUP_WORDS = new Set(["we", "us", "our", "everyone", "all", "family", "house", "he", "she", "they", "him", "her", "them"]);
+export function ownNeeds(c: Changes, lines: readonly Said1[], tree: readonly TreeNode[]): Changes {
+  if (!c.needs?.upsert?.length) return c;
+  const upsert = c.needs.upsert.map((u) => {
+    const q = words(str(u.said?.quote));
+    if (!q || u.everyone || !/\b(i|i m|i ve|i ll|me|myself)\b/.test(q)) return u;
+    const ref = str(u.node);
+    if (ref && ref !== "self" && ref !== "household") return u;
+    const line = lines.find((l) => relationWord(l.relation) && words(l.text).includes(q));
+    if (!line) return u;
+    const me = tree.find((n) => n.kind === "person" && same(n.name, line.who)) ?? tree.find((n) => n.kind === "person" && n.id === relationWord(line.relation));
+    if (!me || me.id === "self" || ref === me.id) return u;
+    const toks = q.split(" ");
+    const others = tree.filter((n) => n.kind === "person" && n !== me).flatMap((n) => words(n.name).split(" ")).filter((w) => w.length > 1 && !relationWord(w));
+    if (toks.some((t) => relationWord(t) || others.includes(t) || GROUP_WORDS.has(t))) return u;
+    return { ...u, node: me.id };
+  });
+  return { ...c, needs: { ...c.needs, upsert } };
 }

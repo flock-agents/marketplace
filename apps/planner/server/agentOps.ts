@@ -16,6 +16,8 @@ export const ROUTES: Record<string, Route> = {
   // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
+  // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
+  update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
@@ -24,6 +26,7 @@ export const ROUTES: Record<string, Route> = {
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
     : { error: "which is required: afternoon or evening", code: "APP_REFUSED", status: 400 },
+  set_reminder_time: (p) => ({ method: "POST", path: "/api/reminder-time", body: p }),
   get_cart: (p) => ({ method: "GET", path: p.app == null ? "/api/carts" : `/api/carts?app=${encodeURIComponent(String(p.app))}` }),
   set_cart_line: (p) => ({ method: "POST", path: "/api/carts/line", body: p }),
   sync_cart: (p) => typeof p.order_id === "string" && p.order_id
@@ -47,9 +50,10 @@ export const ROUTES: Record<string, Route> = {
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
  *  it cannot do without; `flock`: fields Flock itself adds to the call, taken but never named to the agent. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
-  set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
+  set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in", "disconnected"] },
   status: { fields: ["person"] },
   plan: { fields: ["from", "days", "week_start"] },
+  update_plan: { fields: ["meals"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
@@ -58,6 +62,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   answer_running_low: { fields: ["answers"], need: ["answers"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
+  set_reminder_time: { fields: ["time"], need: ["time"] },
   get_cart: { fields: ["app"] },
   set_cart_line: { fields: ["item", "qty", "app", "source", "for_note", "for_date", "product_id", "name_on_app", "pack", "price", "image"], need: ["item", "qty"] },
   sync_cart: { fields: ["order_id", "lines", "total", "delivery_gap", "outside_lines"], need: ["order_id", "lines"] },
@@ -125,7 +130,7 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["tell", "plan"]);
+const TIMED = new Set(["tell", "plan", "update_plan"]);
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(ROUTES);

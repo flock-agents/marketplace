@@ -26,10 +26,11 @@ import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../server/
 import type { ScorerKind } from "../server/core/tiers";
 import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
-import type { Household } from "../server/core/types";
+import type { Household, PlannedMeal } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
 import { varietyFindings } from "../server/core/findings";
 import { MAX_REVISE_ROUNDS } from "../server/core/loop";
+import { checkPlan, codeChecked } from "../server/core/check";
 import { tierOf } from "../server/core/tiers";
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -37,9 +38,9 @@ const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i 
 /** The household facts Flock held in each run (who is home, the cook), as the setup status reads them. */
 const FACTS: Record<string, unknown> = {
   owner: { "household.people": [{ name: "Yogesh", relation: "self" }, { name: "Kritika" }, { name: "Evani", group: "child" }], "household.help": [{ role: "cook" }] },
-  shiva: { "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }, { name: "Agastya", age: 6 }, { name: "Appa", group: "elder" }],
+  manish: { "household.people": [{ name: "Manish", relation: "self" }, { name: "Lata" }, { name: "Yash", age: 6 }, { name: "Appa", group: "elder" }],
     "household.help": [{ role: "cook", name: "Lakshmi" }] },
-  museglow: { "household.people": [{ name: "Shiva", relation: "self" }] },
+  museglow: { "household.people": [{ name: "Manish", relation: "self" }] },
 };
 
 /** Conversations whose Butler lines since the family's last line go to tell with it, as Flock passes its setup chat; the lines
@@ -169,6 +170,13 @@ function summary(rows: CallRow[], steps: Step[], logs: string[]): string[] {
   ];
 }
 
+/** The plates that break a hard, code-checked shape: the check's problems on those needs only (fills and the scorer's needs are not
+ *  counted). `locked` is empty because the replay never locks a meal. */
+export const hardShapeBreaks = (meals: PlannedMeal[], h: Household) => {
+  const checked = new Set(h.tree.flatMap((n) => n.needs.filter(codeChecked).map((x) => x.id)));
+  return checkPlan(meals, h, { locked: new Set() }).filter((p) => checked.has(p.need));
+};
+
 /** Replay one conversation on `model` (calls logged to `rows`), as of `now`; the report as markdown. */
 export async function replay(name: string, o: { model: ModelCall; rows: CallRow[]; now: Date; label: string; scorer?: ScorerKind; decide?: Decide;
   /** Looks at the finished run (its planner) before it is removed. */ inspect?: (k: Awaited<ReturnType<typeof boot>>) => Promise<void> }): Promise<string> {
@@ -221,13 +229,24 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
       if (rest) await run("plan", "(the status says to plan the rest of the week)", { from: rest[1], days: Number(rest[2]) });
     }
   }
+  // A conversation whose setup status never said to plan still gets its first plan, the way the app makes it (the plan op with
+  // nothing given); with no plan even then, the report says why, so a count of zero never stands for "nothing was checked".
+  let noPlan: string | null = null;
+  if (!k.planner.week.plans.list("2000-01-01", "2100-01-01").length) {
+    const a = await run("plan", "(no plan yet at the end: the replay asks for the first plan)", {});
+    if (!k.planner.week.plans.list("2000-01-01", "2100-01-01").length) {
+      noPlan = String(a.error ?? a.message ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || "the plan op saved no meals";
+    }
+  }
+  await o.inspect?.(k);
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");
   const categories = await judgeCategories(model, meals);
   const leaks = steps.flatMap((s) => { const msg = String(s.answer.message ?? ""); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
   const byPurpose = rows.reduce<Record<string, number>>((a, r) => ({ ...a, [r.purpose]: (a[r.purpose] ?? 0) + 1 }), {});
-  await o.inspect?.(k);
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
+  // Plates that break a hard shape (code-checked needs only; fills and the scorer's needs are not counted). The bar is zero.
+  const broken = hardShapeBreaks(meals, h);
   const repeats = varietyFindings(meals).filter((f) => f.startsWith("Dish "));
   const checks = accept ? await acceptance(accept, steps, lines, h, model) : [];
   rmSync(dir, { recursive: true, force: true });
@@ -236,6 +255,8 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     `Calls: ${rows.length} (${Object.entries(byPurpose).map(([p, n]) => `${p} ${n}`).join(", ")}); failed: ${rows.filter((r) => !r.ok).length}; cost $${rows.reduce((a, r) => a + r.cost, 0).toFixed(3)}`,
     `Categories saved as dishes: ${categories.length ? categories.join("; ") : "none"}`,
     `Internal words in messages: ${leaks.length ? leaks.join("; ") : "none"}`,
+    noPlan === null ? `hard shapes broken on plates: ${broken.length}` : `no plan made: ${noPlan}`,
+    ...broken.map((p) => `- ${p.text}`),
     `Notes shown: ${notes.length ? notes.join("; ") : "none"}`,
     `Dish repeats in the saved plan (findings): ${repeats.length ? repeats.join(" ") : "none"}`, "",
     ...(checks.length ? ["## Acceptance checks", "", ...checks.map((c) => `- ${c}`), ""] : []),

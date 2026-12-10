@@ -11,11 +11,11 @@
 // by the plan) with "OK to make it, or swap?" (owner, 25 Nov); a swap is feedback.
 import type { Hono } from "hono";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
+import { house, item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
 import { dishKey } from "./dishText";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
-import { refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
+import { getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
 import { FEEDBACK_ANSWERED, FEEDBACK_ASKED } from "./dishBook";
 import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
@@ -23,6 +23,8 @@ import { dailyDue, isDue, pickAsks } from "./estimate";
 import { cartOf, cartsView, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
 import { reminderMessages } from "./messages";
+import { ordersToReadFirst } from "./ordersRead";
+import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE } from "./reminderAsks";
 
 export const WHICH = ["afternoon", "evening"] as const;
 export type Which = (typeof WHICH)[number];
@@ -136,12 +138,32 @@ export function tomorrowNewDishes(tx: Db, date: string): Reminder["new_dishes"] 
 const mealWord = (slot: string): string => (["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.toLowerCase() : slot);
 
 
+/** The evening reminder's once-only lines, at the end of its last message: the reminder time asked once, and, for a home that
+ *  never connected a grocery app, the connect offer once. Each is kept (time_asked_at; setup.grocery.reofferedAt) as the reminder
+ *  is built for real, under this reminder's key, so the agent's second call of the same reminder says the same lines; a dry run
+ *  keeps nothing. */
+function withOnceLines(tx: Db, d: WeekDeps, key: string, messages: string[], by: string, changes: Change[], dry: boolean, now: Date): string[] {
+  const h = getHouse(tx);
+  const lines: string[] = [];
+  if (!h.time_asked_at || h.time_asked_at === key) {
+    lines.push(timeAskLine(h.evening_time));
+    if (!dry && !h.time_asked_at) { tx.update(house).set({ time_asked_at: key, updated_at: now.toISOString(), updated_by: by }).where(eq(house.id, h.id)).run(); changes.push(["house", h.id, "update", by]); }
+  }
+  const stored = d.households.load();
+  if (connectLineDue(stored, shoppingApps(tx), key)) {
+    lines.push(CONNECT_LINE);
+    if (!dry && stored.setup.grocery?.reofferedAt !== key) d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, reofferedAt: key } } }, "app");
+  }
+  if (!lines.length) return messages;
+  return [...messages.slice(0, -1), `${messages[messages.length - 1]}\n\n${lines.join("\n\n")}`];
+}
+
 type Schedule = (key: string, run: null, ms: number) => void;
 
 /** The day a reminder runs on, from its `date` (the meals' date): the afternoon's is that day, the evening's the day before. */
 const runDay = (which: Which, date: string): string => (which === "afternoon" ? date : addDays(date, -1));
 
-function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string): Reminder {
+function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string, dry = false): Reminder {
   const today = given ? runDay(which, given) : todayStr(now), tomorrow = addDays(today, 1);
   const date = which === "afternoon" ? today : tomorrow, key = `${date}:${which}`;
   const opts = { changes, at: now };
@@ -244,6 +266,7 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, messages: [], carts };
   r.messages = reminderMessages(r);
+  if (which === "evening" && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);
   return r;
 }
 
@@ -256,7 +279,7 @@ export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts
   let out = null as Reminder | null;
   try {
     db.transaction((tx) => {
-      out = build(tx as unknown as Db, d, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date);
+      out = build(tx as unknown as Db, d, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date, opts.dryRun);
       if (opts.dryRun) throw new DryRun();
     });
   } catch (e) {
@@ -266,10 +289,13 @@ export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts
   return out!;
 }
 
+/** get_reminder's answer when orders are to be read first. */
+export const READ_FIRST = "Step 1 first: read these apps' past orders since `since` (3 months back for an app not in it) and give them to import_order_history, one app a call, oldest first; then call get_reminder again with the same date. An app whose connector cannot read orders, or has nothing new: call get_reminder again and go on.";
+
 /** get_reminder { which, date? } → POST /api/reminders/:which: the reminder, for real. `date` is the one the routine's wake
  *  carried; only a reminder of today's run or yesterday's (a wake held past midnight) is built, any other date is refused. */
 export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
-  deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void }) {
+  deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void; ordersFirst?: boolean }) {
   const write = writeRoutes(hono);
   write("/api/reminders/:which", (b, by, c) => {
     const which = c.req.param("which") ?? "";
@@ -281,6 +307,38 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
       const today = todayStr(now);
       if (![today, addDays(today, -1)].includes(runDay(which as Which, date))) refuse(`date ${date} is not the date of today's ${which} reminder or yesterday's: send the date the wake gave`);
     }
+    // Order history first (ordersRead.ts): once per run, when a connected app was not read by this caller lately.
+    if (deps.ordersFirst) {
+      const unread = ordersToReadFirst(by, `${which}|${date ?? todayStr(now)}|${by}`, shoppingApps(db).connected, now.getTime());
+      if (unread.length) return { body: { read_orders_first: unread, next: READ_FIRST } };
+    }
     return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
+  });
+}
+
+/** The platform's routine call (SDK F2: platform.routines.setDailyTime). Both `routines` and `setDailyTime` are optional: an
+ *  older Flock has neither (or answers 404), which is a failure here, never a throw. */
+// Narrow cast: the app's local SDK types may not carry `routines` yet (final review removes it).
+type SetDailyTime = (routineId: string, time: string) => Promise<{ ok: boolean; status?: number } | null | undefined>;
+export async function changeReminderTime(platform: unknown, time: string): Promise<boolean> {
+  const routines = (platform as { routines?: { setDailyTime?: SetDailyTime } } | null | undefined)?.routines;
+  if (typeof routines?.setDailyTime !== "function") return false;
+  try { return !!(await routines.setDailyTime.call(routines, "evening-reminder", time))?.ok; } catch { return false; }
+}
+
+/** set_reminder_time { time: "HH:MM" } → POST /api/reminder-time: the person's new time for the evening reminder, set on Flock;
+ *  kept on the house at once, so the line that names the time stays right. { ok, said }, or { ok: false } when Flock would not. */
+export function mountReminderTimeRoute(hono: Hono<any>, db: Db, emit: Emit, deps: { platform?: () => unknown }) {
+  hono.post("/api/reminder-time", async (c) => {
+    const b = await c.req.json().catch(() => null);
+    const time = typeof b?.time === "string" ? b.time.trim() : "";
+    const m = /^(\d{1,2}):(\d{2})$/.exec(time);
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return c.json({ error: "time must be 24-hour HH:MM, like 20:00", code: "APP_REFUSED" }, 400);
+    const at = `${m[1].padStart(2, "0")}:${m[2]}`;
+    if (!(await changeReminderTime(deps.platform?.(), at))) return c.json({ ok: false });
+    const h = getHouse(db as Db);
+    db.update(house).set({ evening_time: at, updated_at: new Date().toISOString(), updated_by: "app" }).where(eq(house.id, h.id)).run();
+    emit("house", h.id, "update", "app");
+    return c.json({ ok: true, said: `Done. I'll send it at ${sayTime(at)} from now on.` });
   });
 }

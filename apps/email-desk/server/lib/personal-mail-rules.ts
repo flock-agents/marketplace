@@ -72,6 +72,7 @@ export const KEEP_SUBJECT: readonly string[] = [
   "due", "overdue", "due date", "payment due", "statement", "renewal", "renew", "premium", "expiring", "expires", "expiry",
   "tax", "itr", "tds", "invitation accepted", "accepted your invitation",
   "appointment", "booking", "booked", "e-ticket", "ticket", "tickets", "pnr", "reservation", "check-in",
+  "voucher", "e-voucher", "entry pass",
 ];
 
 /** Rule 3. A role address: any of these as one token of the local part (split on . _ - + and digits). */

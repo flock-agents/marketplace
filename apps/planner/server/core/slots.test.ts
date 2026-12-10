@@ -46,7 +46,7 @@ describe("a day's meals on the Week page", () => {
     expect(inSlotOrder([{ name: "Supper" }], day, (x) => x.slot).map((x) => x.slot)).toEqual(["Breakfast", "Lunch", "dinner"]);
   });
 
-  it("another meal goes right after the main meal before it by its time; before breakfast, after breakfast; untimed, last", () => {
+  it("another meal goes right after the main meal before it by its time; before breakfast, after breakfast; untimed, by its name", () => {
     const meals = [{ name: "Dinner" }, { name: "Evening tea", time: "17:00" }, { name: "Leo's tiffin", time: "07:30" }, { name: "Bedtime milk", time: "22:00" },
       { name: "Lunch" }, { name: "Late snack" }, { name: "Breakfast" }];
     const day = meals.map((m) => ({ slot: m.name }));
@@ -55,6 +55,10 @@ describe("a day's meals on the Week page", () => {
     // The Week page's rows read the same way; with nothing saved, the three main meals.
     expect(slotsToRead(meals).map((m) => m.name)).toEqual(["Breakfast", "Leo's tiffin", "Lunch", "Evening tea", "Dinner", "Bedtime milk", "Late snack"]);
     expect(slotsToRead([]).map((m) => m.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+    // A box with no time: where a part of its name puts it, else with breakfast, never after dinner (owner, 10 Dec).
+    const boxes = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }, { name: "School snack box", for: ["son"] }, { name: "Evening snack" }];
+    expect(slotsToRead(boxes).map((m) => m.name)).toEqual(["Breakfast", "School snack box", "Lunch", "Evening snack", "Dinner"]);
+    expect(slotsOf(boxes).map((m) => m.name)).toEqual(["Breakfast", "School snack box", "Lunch", "Evening snack", "Dinner"]);
     // A main meal's own saved time places the others around it: lunch at 14:30, a 14:00 snack is still before it.
     expect(inSlotOrder([{ name: "Lunch", time: "14:30" }, { name: "Snack", time: "14:00" }], [{ slot: "Lunch" }, { slot: "Snack" }, { slot: "Breakfast" }], (x) => x.slot)
       .map((x) => x.slot)).toEqual(["Breakfast", "Snack", "Lunch"]);
@@ -91,6 +95,17 @@ describe("slot-days", () => {
     expect(keys(meals, "2026-12-05", 2)).toEqual(["2026-12-05 Lunch", "2026-12-05 Dinner", "2026-12-06 Dinner (order_in)"]);
   });
 
+  it("an unplanned slot has no days", () => {
+    const meals: RoutineMeal[] = [{ name: "Breakfast" }, { name: "School lunch", planned: false }];
+    expect(keys(meals, "2026-12-07", 7).filter((k) => k.includes("School lunch"))).toEqual([]);
+    expect(keys(meals, "2026-12-07", 7)).toHaveLength(7);
+  });
+
+  it("a school-days custom slot is on every school day", () => {
+    const meals: RoutineMeal[] = [{ name: "Bus snack", for: ["child"], weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], time: "15:00" }];
+    expect(keys(meals, "2026-12-07", 7)).toEqual(["2026-12-07 Bus snack", "2026-12-08 Bus snack", "2026-12-09 Bus snack", "2026-12-10 Bus snack", "2026-12-11 Bus snack"]);
+  });
+
   it("an off day never brings back a date the slot is not on", () => {
     const meals: RoutineMeal[] = [{ name: "Dinner", except: ["2026-12-06"], off: [{ weekdays: ["Sun"], how: "order_in" }] }];
     expect(keys(meals, "2026-12-06", 1)).toEqual([]);
@@ -109,7 +124,7 @@ describe("a plan over the family's slots", () => {
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     const targets = [...model.calls[0].user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     expect(targets).toEqual(["2026-12-05|breakfast", "2026-12-05|lunch", "2026-12-06|Sunday Brunch", "2026-12-06|Dinner"]);
-    expect(r.message).toContain("*Saturday*\nbreakfast: Poha\nlunch: Poha\nDinner: ordering in\n\n*Sunday*\nSunday Brunch: Poha\nDinner: Poha");
+    expect(r.message).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
   });
 });
 
@@ -126,7 +141,7 @@ describe("a day nobody cooks counts as planned", () => {
     const s = k.planner.week.households.load();
     const routine = { meals, where: [], cooks: [], words: [] };
     const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
-    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, answered: all } }, "test");
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, answered: all, grocery: { reofferedAt: "2026-12-02T10:00:00Z" } } }, "test");
     expect((await k.op("plan", FIRST)).ok).toBe(true);
     const now = k.planner.week.households.load();
     k.planner.week.households.save({ ...now, setup: { ...now.setup, feedbackAt: "2026-12-03T06:00:00Z", settledAt: "2026-12-03T06:00:00Z" } }, "test");

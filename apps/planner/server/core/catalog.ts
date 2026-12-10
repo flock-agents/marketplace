@@ -25,3 +25,13 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 
 /** Dish ideas by kind, one line a kind (rare ones left out), for the planner's prompt. */
 export const IDEAS_TEXT = KINDS.map((k) => `${k.name}: ${k.items.filter((i) => i.tier !== "rare").map((i) => i.name).join("; ")}`).join("\n");
+
+const KIND_BY_NAME = new Map<string, string>();
+for (const k of KINDS) for (const n of [k.name, ...(k.aka ?? [])]) if (!KIND_BY_NAME.has(norm(n))) KIND_BY_NAME.set(norm(n), k.name);
+const KIND_OF_ITEM = new Map<string, string>();
+for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(it.aka ?? [])]) if (!KIND_OF_ITEM.has(norm(n))) KIND_OF_ITEM.set(norm(n), k.name);
+
+/** The kind whose name or aka is this word, else null. */
+export const kindNamed = (word: string): string | null => KIND_BY_NAME.get(norm(word)) ?? null;
+/** The kind holding the catalog item of this name (or aka), else null. */
+export const kindOf = (dish: string): string | null => KIND_OF_ITEM.get(norm(dish)) ?? null;

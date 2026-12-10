@@ -4,6 +4,9 @@ import { asc, eq } from "drizzle-orm";
 import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household } from "./types";
+import type { PendingChoice, PendingRules } from "./keep";
+import type { GroceryState } from "./grocery";
+import { emptyOwed, type Owed } from "./owed";
 
 /** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md): 2 keeps
  *  the needs on the tree's nodes. */
@@ -41,10 +44,26 @@ export type SetupState = {
   /** The family said not now to going on with the questions: none is asked until they say go on, or the next plan they ask
    *  for offers them again. */
   paused?: boolean;
+  /** When the family asked to do the setup again (read: setup_restart): until their next reply the status is a review of what is
+   *  saved, asking what is wrong or missing. Closed by that reply (cycle.ts), never an answered question. */
+  review?: string | null;
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;
   doneAt?: string | null;
+  /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
+   *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the
+   *  change as this time only. */
+  choice?: PendingChoice | null;
+  /** The saved rules and options last listed to the family, numbered (keep.ts savedRules): their next line may pick one to remove
+   *  ("remove 2"), resolved in code; any other line clears it and is read as usual. */
+  rules?: PendingRules | null;
+  /** The grocery step (grocery.ts): the planner's own question and its one nudge, and each planning adult's offer to connect
+   *  their own account and their answer. */
+  grocery?: GroceryState;
+  /** The re-plan owed for what tell saved (owed.ts). Owned by the store's owed()/setOwed(): save() keeps the row's own, so a
+   *  household loaded before a message's model calls never undoes update_plan's clear, nor the other way round. */
+  owed?: Owed;
 };
 
 export type Stored = { household: Household; setup: SetupState };
@@ -59,11 +78,13 @@ export const emptySetup = (): SetupState => ({ answered: [], skipped: [], questi
 
 const parse = <T>(s: string, fallback: T): T => { try { return JSON.parse(s) as T; } catch { return fallback; } };
 
-export type HouseholdStore = { load(): Stored; save(s: Stored, by: string): void };
+export type HouseholdStore = { load(): Stored; save(s: Stored, by: string): void;
+  /** The re-plan owed (owed.ts), empty when none. */ owed(): Owed;
+  /** Keep the re-plan owed; the rest of the row stays as it is. */ setOwed(o: Owed, by: string): void };
 
 export function householdStore(db: Db, emit: Emit): HouseholdStore {
   const row = () => db.select().from(planner_household).where(eq(planner_household.version, MODEL_VERSION)).orderBy(asc(planner_household.created_at)).limit(1).get();
-  return {
+  const store: HouseholdStore = {
     load() {
       const r = row();
       if (!r) return { household: emptyHousehold(), setup: emptySetup() };
@@ -75,13 +96,28 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       };
     },
     save(s, by) {
-      const values = { version: MODEL_VERSION, tree: JSON.stringify(s.household.tree), routine: JSON.stringify(s.household.routine),
-        weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify(s.setup) };
       const had = row();
+      // The re-plan owed is the row's own (setOwed's), whatever the caller loaded.
+      const owed = had ? parse<{ owed?: Owed }>(had.setup, {}).owed : undefined;
+      const { owed: _given, ...setup } = s.setup;
+      const values = { version: MODEL_VERSION, tree: JSON.stringify(s.household.tree), routine: JSON.stringify(s.household.routine),
+        weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify(owed ? { ...setup, owed } : setup) };
       const out = had
         ? db.update(planner_household).set({ ...values, updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get()
         : db.insert(planner_household).values({ ...values, updated_by: by }).returning().get();
       emit("planner_household", out.id, had ? "update" : "insert", by);
     },
+    owed() {
+      const r = row();
+      return { ...emptyOwed(), ...(r ? parse<{ owed?: Owed }>(r.setup, {}).owed : undefined) };
+    },
+    setOwed(owed, by) {
+      if (!row()) store.save({ household: emptyHousehold(), setup: emptySetup() }, by);
+      const had = row()!;
+      const setup = { ...parse<Record<string, unknown>>(had.setup, {}), owed };
+      const out = db.update(planner_household).set({ setup: JSON.stringify(setup), updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get();
+      emit("planner_household", out.id, "update", by);
+    },
   };
+  return store;
 }

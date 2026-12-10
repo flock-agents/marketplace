@@ -8,6 +8,7 @@ import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { allNeeds } from "../core/types";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
+import { householdStore } from "../core/householdStore";
 import { recordTime, scheduleTime } from "./reminders";
 
 /** The wake once the week is planned: deliver what the app wrote, nothing else. */
@@ -28,6 +29,8 @@ export const FESTIVAL_PROMPT = (weekStart: string): string =>
   + "Always as a question: dates of lunar festivals can be off by a day. Never change the plan for it yourself. No such day: send nothing more.";
 
 export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
+  // Its own rule first (routines/starts.ts): a person who switched it on by hand early gets nothing until the first week is planned.
+  if (!householdStore(ctx.kit.db, () => {}).load().setup.firstPlan) return;
   // The time it really runs at, for the how-to-use intro ("every Sunday morning").
   recordTime(ctx, "plan_time", scheduleTime(ctx.routine?.trigger, "weekly"));
   const weekStart = nextMonday(todayStr(now));
