@@ -72,3 +72,15 @@ describe("set_shopping_apps keeps what was saved", () => {
     expect(JSON.stringify(r)).toContain("main is required");
   });
 });
+
+describe("messages name an unknown app as the family wrote it", () => {
+  it("the ordering line says FirstClub, not firstclub", async () => {
+    const k = await boot();
+    await k.op("set_shopping_apps", { main: "FirstClub", fallback: null, connected: ["FirstClub"] });
+    await k.op("set_cart_line", { item: "curd", qty: 2 });
+    const r = await k.op("order_cart", { app: "FirstClub" });
+    const text = JSON.stringify(r);
+    expect(text).toContain("FirstClub");
+    expect(text).not.toContain("on firstclub");
+  });
+});

@@ -21,13 +21,13 @@ const totalOf = (lines: OrderLineText[]): number | null =>
 /** What the agent says just before an order is placed: "Ordering this now: Aashirvaad Atta 5 kg, Amul Taaza 500 ml ×4,
  *  ~₹405 on Zepto". The estimate adds up every line, and is left out when any line has no price (a part total would read
  *  as the whole). */
-export function orderingNowText(o: { app: string; lines: OrderLineText[] }): string {
+export function orderingNowText(o: { app: string; app_name?: string; lines: OrderLineText[] }): string {
   const qty = (l: OrderLineText) => l.qty ?? 1;
   const names = o.lines.slice(0, SHOWN_LINES).map((l) => `${l.name_on_app ?? l.item}${qty(l) > 1 ? ` ×${qty(l)}` : ""}`);
   const more = o.lines.length - names.length;
   const sum = totalOf(o.lines);
   const total = sum == null ? "" : `, ~${rupees(sum)}`;
-  return `Ordering this now: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}${total} on ${appName(o.app)}`;
+  return `Ordering this now: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}${total} on ${appName(o.app, o.app_name)}`;
 }
 
 // ── The reminder (reminder.ts builds it) ──
@@ -41,7 +41,7 @@ const daysAgo = (n: number): string => `${n} day${n === 1 ? "" : "s"} ago`;
  *  the items that may be running low, `n` their number in the shopping message. */
 export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
   cart_items: string[]; asks: { n?: number; item: string; days_ago: number; /** a bought prep item: the meal it is for ("Wednesday's breakfast") */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
-  ordered: { order_id: string; app: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
+  ordered: { order_id: string; app: string; app_name?: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
   /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
    *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
   prep?: string[] };
@@ -130,7 +130,7 @@ export function shoppingMessage(r: ReminderText): string {
       const lines = (r.carts.find((c) => c.order_id === o.order_id)?.lines ?? []).filter((l) => (l.qty ?? 0) > 0);
       const sum = totalOf(lines);
       const total = sum == null ? "" : `, about ${rupees(sum)}`;
-      head.push(`I've ordered ${andList(lines.map((l) => l.item))} on ${appName(o.app)}${total}.`);
+      head.push(`I've ordered ${andList(lines.map((l) => l.item))} on ${appName(o.app, o.app_name)}${total}.`);
     }
   }
   const cart = r.ordered.length ? [] : r.cart_items.length ? r.cart_items : [...new Set(r.added.map((a) => a.item))];

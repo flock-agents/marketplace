@@ -3,7 +3,7 @@
 // (a connector that cannot read), the reminder comes.
 import { describe, it, expect, beforeEach } from "bun:test";
 import { boot } from "./testkit";
-import { _resetOrdersReadForTesting, ORDERS_FRESH_MS } from "./ordersRead";
+import { _resetOrdersReadForTesting, isReadable, ORDERS_FRESH_MS } from "./ordersRead";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
 let t = new Date(2026, 11, 9, 19).getTime();
@@ -48,5 +48,13 @@ describe("get_reminder asks for order history first", () => {
     const k = await start(false);
     expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
     expect(REMINDER_PROMPT("evening")).toContain("If it answers `read_orders_first`, do step 1 for those apps now, then call it again.");
+  });
+});
+
+describe("which apps' order history is read", () => {
+  it("any app the planner does not know is readable; Amazon is not; the four known ones are", () => {
+    expect(isReadable("firstclub")).toBe(true);
+    expect(isReadable("amazon")).toBe(false);
+    for (const a of ["zepto", "swiggy-instamart", "zomato-blinkit", "bigbasket"]) expect(isReadable(a), a).toBe(true);
   });
 });

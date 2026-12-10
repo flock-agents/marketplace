@@ -129,7 +129,7 @@ export type OrderAnswer = { order_id: string; app: string; lines: LineRow[]; mes
 /** What is being ordered on a cart, and the message said before it is placed. */
 export function orderAnswer(db: Db, o: OrderRow, already = false): OrderAnswer {
   const lines = linesOf(db, o.id).filter((l) => (l.qty ?? 0) > 0);
-  return { order_id: o.id, app: o.app, lines, message: orderingNowText({ app: o.app, lines }), ...(already ? { already: true as const } : {}) };
+  return { order_id: o.id, app: o.app, lines, message: orderingNowText({ app: o.app, app_name: appLabel(db, o.app), lines }), ...(already ? { already: true as const } : {}) };
 }
 
 /** A yes to one app's cart: order_cart, and the reminder when Order without asking is on. One order at a time per app: while one

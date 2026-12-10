@@ -40,7 +40,7 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   asks: { n: number; item: string; days_ago: number; /** a bought prep item: the meal it is for */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
   /** Evening only: what is done at home tonight for a meal ahead, at each kind's lead (core/prep.ts): sprouts two evenings ahead. */
   prep: string[];
-  ordered: { order_id: string; app: GroceryApp; message: string }[]; empty: boolean;
+  ordered: { order_id: string; app: GroceryApp; app_name?: string; message: string }[]; empty: boolean;
   /** What the agent sends, each its own message, in order, word for word: the plan, then the shopping (left out when there
    *  is no cart and nothing to ask). No block: the stock check is the shopping message's numbered list, in every chat. */
   messages: string[];
@@ -237,7 +237,7 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     for (const c of cartsView(tx).carts) if (c.status === "open" && shop.connected.includes(c.app as GroceryApp)) orderCart(tx, c.app as GroceryApp, by, { ...opts, reminder_key: key, schedule });
   }
   const ordered: Reminder["ordered"] = tx.select().from(orders).where(and(eq(orders.status, "ordering"), eq(orders.reminder_key, key))).all()
-    .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, message: a.message }; });
+    .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, app_name: appLabel(tx, o.app), message: a.message }; });
 
   const all = cartsView(tx).carts;
   const open = all.filter((c) => c.status === "open" && c.lines.some((l) => (l.qty ?? 0) > 0));

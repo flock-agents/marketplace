@@ -3,10 +3,12 @@
 // can be read has no import by that agent in ORDERS_FRESH_MS, answers `read_orders_first` instead of the reminder. A second
 // call for the same run builds it anyway, so a connector that cannot read orders never holds the reminder back. Kept in
 // memory: after a restart the next reminder asks once more, which only costs one call.
-import { KNOWN_APPS, type GroceryApp } from "./db/constants";
+import { isKnownApp, KNOWN_APPS, type GroceryApp } from "./db/constants";
 
 /** Apps whose past orders a connector can read (Amazon has no order history the agent reads: products.ts). */
 export const READABLE: readonly GroceryApp[] = KNOWN_APPS.filter((a) => a !== "amazon");
+/** Can this app's order history be read? Any app the planner does not know is (the Grocery shop skill reads it); Amazon is not. */
+export const isReadable = (app: string): boolean => (isKnownApp(app) ? (READABLE as readonly string[]).includes(app) : true);
 /** An import this recent counts as read for the reminder. */
 export const ORDERS_FRESH_MS = 12 * 60 * 60_000;
 
@@ -19,7 +21,7 @@ export function noteOrdersRead(by: string, app: string, at: number): void { last
 /** The connected apps `by` should read before this run's reminder, once per run (`run`: which, date and caller); [] after. */
 export function ordersToReadFirst(by: string, run: string, connected: readonly string[], now: number): string[] {
   if (asked.has(run)) return [];
-  const unread = connected.filter((a) => (READABLE as readonly string[]).includes(a) && now - (lastRead.get(`${by}|${a}`) ?? -Infinity) > ORDERS_FRESH_MS);
+  const unread = connected.filter((a) => isReadable(a) && now - (lastRead.get(`${by}|${a}`) ?? -Infinity) > ORDERS_FRESH_MS);
   if (unread.length) asked.add(run);
   return unread;
 }

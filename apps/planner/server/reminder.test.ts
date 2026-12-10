@@ -267,7 +267,7 @@ describe("the reminder", () => {
     expect(cart.map((o) => [o.app, o.status])).toEqual([["zepto", "ordering"]]);
     expect(linesOn(k, cart[0].id).map((l) => [l.item, l.qty, l.source])).toEqual([["curd", 1, "everyday"], ["bread", 1, "everyday"], ["atta", 1, "low"], ["toor dal", 1, "low"]]);
     expect(r.asks).toEqual([]);
-    expect(r.ordered).toEqual([{ order_id: cart[0].id, app: "zepto",
+    expect(r.ordered).toEqual([{ order_id: cart[0].id, app: "zepto", app_name: "Zepto",
       message: "Ordering this now: Mother Dairy curd, Harvest Gold bread, atta, toor dal on Zepto" }]);
     // Nothing was asked, so nothing counted.
     expect(item(k, "atta").asks_unanswered).toBe(0);
