@@ -864,6 +864,28 @@ describe("chats by id, and a chat that is gone", () => {
   });
 });
 
+describe("chatById: an exact name before a number", () => {
+  it("digits a chat is named are that chat; a '+' number or digits no chat is named are a person's id", async () => {
+    const w = track(linkedWorld((sock) => { sock.contacts = [{ id: "12345678@s.whatsapp.net", name: "Dad" }]; }));
+    await w.wa.listChats({});
+    w.wa.store.applyGroups([{ id: "1203630077@g.us", subject: "12345678" }]);
+    expect(w.wa.store.chatById("12345678")).toBeNull();
+    const read: any = await w.wa.readChat({ chat: "12345678" });
+    expect(read.id).toBe("1203630077@g.us");
+    expect(w.wa.store.chatById("+12345678")?.jid).toBe("12345678@s.whatsapp.net");
+    expect(w.wa.store.chatById("+1 2345-678")?.name).toBe("Dad");
+    expect(w.wa.store.chatById("87654321")).toBeNull();
+    expect(w.wa.store.chatById("1203630077@g.us")?.name).toBe("12345678");
+  });
+
+  it("every list-chats row carries its id", async () => {
+    const w = track(linkedWorld());
+    const listed: any = await w.wa.listChats({});
+    expect(listed.chats.length).toBeGreaterThan(0);
+    for (const c of listed.chats) expect(c.id).toMatch(/@(g\.us|s\.whatsapp\.net|lid|newsletter)$/);
+  });
+});
+
 describe("the groups the person is in", () => {
   const PARENTS = "1203630001@g.us";
   const CHESS = "1203630009@g.us";

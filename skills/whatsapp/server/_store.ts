@@ -229,11 +229,19 @@ export class Store {
     return Object.values(this.data.chats).filter((c) => c.lastAt > 0 || c.messages.length).sort((a, b) => b.lastAt - a.lastAt).slice(0, max).map((c) => this.row(c));
   }
 
-  /** The chat with WhatsApp's id `jid`, or null. A person's id (or their number, "+91…") with no chat stored yet but
-   *  a known name (saved in the phone's contacts) is that person's chat, with no messages so far: never stored. */
+  /** The chat with WhatsApp's id `id`, or null. A number ("+91…", or digits no chat is named) is that person's id. A
+   *  person's id with no chat stored yet but a known name (saved in the phone's contacts) is that person's chat, with no
+   *  messages so far: never stored. */
   chatById(id: string): StoredChat | null {
-    const jid = /^\+?\d{6,15}$/.test(id.replace(/[\s-]/g, "")) ? `${id.replace(/[^\d]/g, "")}@s.whatsapp.net` : id;
+    if (this.data.chats[id]) return this.data.chats[id];
+    const digits = id.replace(/[\s()-]/g, "");
+    const isNumber = /^\+?\d{6,15}$/.test(digits) && (digits.startsWith("+") || !this.namedChats(id).length);
+    const jid = isNumber ? `${digits.replace("+", "")}@s.whatsapp.net` : id;
     return this.data.chats[jid] ?? this.contactChat(jid);
+  }
+
+  private namedChats(name: string): StoredChat[] {
+    return Object.values(this.data.chats).filter((c) => sameName(c.name, name));
   }
 
   /** A chat WhatsApp gave (not only a contact's name). */
@@ -250,7 +258,7 @@ export class Store {
 
   /** Every chat named exactly `name` (case and spacing aside); with none, the contacts saved by that name. */
   findChats(name: string): StoredChat[] {
-    const chats = Object.values(this.data.chats).filter((c) => sameName(c.name, name));
+    const chats = this.namedChats(name);
     if (chats.length) return chats;
     return Object.entries(this.data.names).filter(([, n]) => sameName(n, name)).map(([jid]) => this.contactChat(jid)).filter((c): c is StoredChat => !!c);
   }
