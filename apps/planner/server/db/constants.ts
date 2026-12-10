@@ -55,19 +55,21 @@ const CLEANED: Record<string, KnownApp> = Object.fromEntries([...Object.entries(
 /** Food-delivery and marketplace names that are no grocery app (bare "swiggy" and "amazon" are still aliases of known apps above). */
 export const NOT_GROCERY: readonly string[] = ["zomato", "dominos", "eatsure", "magicpin", "uber eats"];
 const NOT_GROCERY_CLEANED = NOT_GROCERY.map(clean);
+/** Words that stand for "no app" (a fallback of "none"), never an app's id. */
+const PLACEHOLDERS = ["none", "na", "nil", "no"];
 /** One of the five known apps however it is written ("Zepto", "swiggy instamart", "Blinkit"), as its id; null otherwise. */
 export const knownAppOf = (v: unknown): KnownApp | null => {
   if (typeof v !== "string") return null;
   return ALIASES[v.trim().toLowerCase().replace(/\s+/g, " ")] ?? CLEANED[clean(v)] ?? null;
 };
 /** An app however it is written, as its id: a known app's id, else the cleaned id of the name ("4AM Fresh" is `4amfresh`). Null for
- *  nothing, and for a food-delivery name (NOT_GROCERY). */
+ *  nothing, a placeholder ("none", "n/a", "-") and a food-delivery name (NOT_GROCERY). */
 export const appOf = (v: unknown): GroceryApp | null => {
   if (typeof v !== "string") return null;
   const known = knownAppOf(v);
   if (known) return known;
   const id = clean(v);
-  return id && !NOT_GROCERY_CLEANED.includes(id) ? id : null;
+  return id && !PLACEHOLDERS.includes(id) && !NOT_GROCERY_CLEANED.includes(id) ? id : null;
 };
 export const isKnownApp = (id: unknown): id is KnownApp => (KNOWN_APPS as readonly unknown[]).includes(id);
 /** The app's name: a known app's own, else as the family said it, else its id. */

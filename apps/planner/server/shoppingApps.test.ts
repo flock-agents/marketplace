@@ -4,6 +4,9 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { appName } from "./db/constants";
+import { Database } from "bun:sqlite";
+import { join } from "path";
+import { tempDir } from "./testkit";
 
 const apps = async (k: Awaited<ReturnType<typeof boot>>) => {
   const s = (await k.owner("GET", "/api/family")).body.shopping;
@@ -82,5 +85,30 @@ describe("messages name an unknown app as the family wrote it", () => {
     const text = JSON.stringify(r);
     expect(text).toContain("FirstClub");
     expect(text).not.toContain("on firstclub");
+  });
+});
+
+describe("fallback none, and a database from before app names", () => {
+  it('fallback "none" means no fallback, not an app called none', async () => {
+    const k = await boot();
+    await k.op("set_shopping_apps", { main: "zepto", fallback: "none", connected: [] });
+    expect((await k.owner("GET", "/api/family")).body.shopping.fallback).toBeNull();
+    expect((await k.owner("GET", "/api/family")).body.house.app_names).toEqual({});
+  });
+
+  it("a database made before house.app_names existed boots, loads, and saves an app name", async () => {
+    const dir = tempDir(), file = join(dir, "old.db");
+    const first = await boot({ dataDir: dir, dbFile: file });
+    await first.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    const raw = new Database(file);
+    raw.run("ALTER TABLE house DROP COLUMN app_names");
+    expect(raw.query(`PRAGMA table_info("house")`).all().some((c: any) => c.name === "app_names")).toBe(false);
+    raw.close();
+    const k = await boot({ dataDir: dir, dbFile: file });
+    const loaded = (await k.owner("GET", "/api/family")).body;
+    expect(loaded.shopping.connected).toEqual(["zepto"]);
+    expect(loaded.house.app_names).toEqual({});
+    await k.op("set_shopping_apps", { main: "FirstClub", fallback: null, connected: [] });
+    expect((await k.owner("GET", "/api/family")).body.house.app_names).toEqual({ firstclub: "FirstClub" });
   });
 });

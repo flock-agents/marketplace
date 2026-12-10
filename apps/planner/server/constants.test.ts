@@ -16,6 +16,7 @@ describe("appOf", () => {
       expect(appOf(said), said).toBe(id);
     for (const no of ["Zomato", "Domino's", "dominos", "EatSure", "Magicpin", "Uber Eats"]) expect(appOf(no), no).toBeNull();
     expect(appOf(appOf("First Club"))).toBe("firstclub");
+    for (const no of ["none", "None", "n/a", "NA", "nil", "no", "-"]) expect(appOf(no), no).toBeNull();
   });
 
   it("names and carts: a known app has its own name and cart rule, any other the family's words and a cart", () => {

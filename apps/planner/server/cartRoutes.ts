@@ -6,7 +6,7 @@
 import type { Context, Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
 import { house, order_lines, orders } from "./db/schema";
-import { appOf, CART_STALE_MIN, cartSync, LINE_SOURCES, SYNC_ASK_COOLDOWN_MIN, SYNC_DEBOUNCE_SEC,
+import { appOf, CART_STALE_MIN, isKnownApp, cartSync, LINE_SOURCES, SYNC_ASK_COOLDOWN_MIN, SYNC_DEBOUNCE_SEC,
   type GroceryApp, type LineSource } from "./db/constants";
 import { appLabel, getHouse, isObject, name, refuse, shoppingApps, words, writeRoutes, type Db, type Emit } from "./family";
 import { itemFor } from "./items";
@@ -34,9 +34,12 @@ const familyApps = (db: Db): GroceryApp[] => {
   return [...new Set([s.main, ...(s.fallback ? [s.fallback] : []), ...s.connected])];
 };
 const notFamilyApp = (db: Db, what: string): string => `${what} must be one of the family's apps: ${familyApps(db).join(", ")}`;
+/** Is this app one the cart routes take? A known app always; any other only when the family saved it or a cart for it exists. */
+const takes = (db: Db, app: GroceryApp): boolean =>
+  isKnownApp(app) || familyApps(db).includes(app) || !!db.select({ id: orders.id }).from(orders).where(eq(orders.app, app)).limit(1).get();
 const appIn = (db: Db, v: unknown, what = "app"): GroceryApp => {
   const app = appOf(v);
-  return app && familyApps(db).includes(app) ? app : refuse(notFamilyApp(db, what));
+  return app && takes(db, app) ? app : refuse(notFamilyApp(db, what));
 };
 
 function picksOf(v: unknown): { line_id: string; qty: number }[] {
@@ -126,7 +129,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
     const all = cartsView(db);
     if (!q) return c.json(all);
     const app = appOf(q);
-    return app && familyApps(db).includes(app) ? c.json({ carts: all.carts.filter((x) => x.app === app) }) : c.json({ ok: false, reason: notFamilyApp(db, "app") }, 400);
+    return app && takes(db, app) ? c.json({ carts: all.carts.filter((x) => x.app === app) }) : c.json({ ok: false, reason: notFamilyApp(db, "app") }, 400);
   });
 
   // The Orders tab: placed, paid, not paid and cancelled orders from a date on, newest first.
