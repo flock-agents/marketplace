@@ -107,15 +107,19 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
 /** The offer to go on with the setup questions, after these lines: a family line said after it answers it, a yes (the read's
  *  setup_continue, or a setup question answered) going on and anything else pausing the questions; a yes or a no said any
  *  time counts. Plumbing: the meaning is the read's. */
-export function offerAnswer(setup: Stored["setup"], fresh: readonly ChatLine[], r: { setupContinue: boolean | null; answered: string[] }): { offer: string | null; paused: boolean } {
+export function offerAnswer(setup: Stored["setup"], fresh: readonly ChatLine[], r: { setupContinue: boolean | null; setupStop?: boolean; answered: string[] }): { offer: string | null; paused: boolean } {
   let offer = setup.offer ?? null, paused = setup.paused ?? false;
+  // A no to going on counts only against an open offer to go on; with none, a "later" skips just the question asked (owner,
+  // 9 Dec). The questions stop with no offer only when they say so outright (setup_stop).
+  const offerOpen = offer !== null;
   const at = offer ? Date.parse(offer) : NaN;
   if (offer && fresh.some((l) => l.who !== ASSISTANT && (Number.isNaN(at) || saidAt(l) >= at))) {
     offer = null;
     paused = !(r.setupContinue === true || (r.setupContinue === null && r.answered.length > 0));
   }
   if (r.setupContinue === true) { offer = null; paused = false; }
-  if (r.setupContinue === false) { offer = null; paused = true; }
+  if (r.setupContinue === false && offerOpen) { offer = null; paused = true; }
+  if (r.setupStop) { offer = null; paused = true; }
   return { offer, paused };
 }
 

@@ -40,7 +40,7 @@ the app read them. No plan or reminder runs until the app has the family. Do not
 | The family tells you | Send it with |
 |---|---|
 | Anything about their food, people, cook, visits, fasts, rules, meals or the plan | `tell`, in their words |
-| The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket` or `amazon`; `fallback` is `null` for none. `connected` lists only the apps signed in to for this person in this chat, never apps the house already has, `[]` when none yet (main and fallback are not added to it): send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account). Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
+| The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket` or `amazon`; `fallback` is `null` for none. `connected` lists the apps just signed in to for this person in this chat, `[]` when none yet (main and fallback are not added to it); it only ever adds, and an app leaves the list only when named in `disconnected`. Send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account); that call keeps main and fallback as saved. main changes only on a call that names it without `signed_in`. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
 | How often something is bought, only when they say it or there are no orders to learn it from ("milk every day, 1 litre") | `set_item { item, group, usual_amount, unit, every_days }` (see Items and their cycles) |
 | An item delivered outside the apps (a milkman, Country Delight) | `set_subscription { item, source, active: true }`: a subscription is a pantry item's setting (the family can turn it on or off on the item's page too); it stays in the Pantry as a subscription and is left out of every cart and every question |
 
@@ -51,7 +51,7 @@ Read each connected app's orders placed since the wake's `since[app]` (3 months 
 **Read back to the start date, every page:** a list that comes in pages is read page after page until an order is older than the start date or nothing new comes; never just the first page.
 Each order has its `date` and `order_ref`; each item its `item` (the family's word: "atta"), `group`, `product`, `product_id`, `pack`, `count` and `image`: the product's picture link exactly as the order's details give it (Zepto's order detail, Instamart's order items), never one you made or searched for. The same order sent twice is recorded once. Which connectors can read orders:
 - **BigBasket and Blinkit:** `view-order-history` with `since`, then `track-order` for each order to get its items.
-- **Zepto and Instamart:** the order tools of their own connection (`list_order_history` by `pageNumber`), when it has them; when it has none, skip the app.
+- **Zepto:** `list_order_history` by `pageNumber`, then `get_order_detail` for each order's items. **Instamart:** `get_orders { count: 50, activeOnly: false, orderType: "INSTAMART" }` (the last 15 days only, items included). A connection with none of these: skip the app.
 - **Amazon:** `view-order-history` with `since`, then each order's items. Send everything bought: an item bought once has no cycle, and the app keeps it off the list.
 
 Take the pack from the product name ("Aashirvaad Atta 5 kg") when the app gives none. Send every item's `group` too:
@@ -101,12 +101,12 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 
 ## What the family replies
 
-- **To the shopping message's numbered items:** the answers come in the items' order ("1 3 2 5 4": item 1 is option 1,
-  item 2 is option 3, ...), or in words ("ketchup low, rest fine for a week"), or as a voice note's words. Match each to
-  its item in the reminder's `asks` by `n`, and save them all in ONE call: `answer_running_low { answers: [{ item, answer:
-  "low" | "in_stock", days? }] }`. The options are the app's `STOCK_REPLIES`: 1 "low add it" is `low`; 2 "fine for 3 days"
+- **To the shopping message's numbered items:** the answers come in the items' order ("1 3 2 5 4": item 1 is option 1, item 2 is option 3, ...), or in words ("ketchup low, rest fine for a week"), or as a voice note's words. Match each to
+  its item in the reminder's `asks` by `n`, and save them all in ONE call: `answer_running_low { answers: [{ item, answer: "low" | "in_stock", days? }] }`. The options are the app's `STOCK_REPLIES`: 1 "low add it" is `low`; 2 "fine for 3 days"
   is `in_stock` with `days: 3`; 3 "fine for a week" is 7; 4 "fine for 2 weeks" is 14; 5 "fine, not sure how long" is
   `in_stock` without `days`.
+- **A new time for the reminder** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM`. When it answers `ok: false`, say you could not change it; else say its `said`.
+- **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which), then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
 - **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
 - **To "Yesterday's plan had <dish>..."**, a new dish's "OK to make it, or swap?", or how a dish went, said any time:
   `tell`, in their words. No reply: no call. Never ask whether the plan was cooked: a plan is a suggestion.

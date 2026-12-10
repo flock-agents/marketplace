@@ -26,6 +26,7 @@ export const ROUTES: Record<string, Route> = {
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
     : { error: "which is required: afternoon or evening", code: "APP_REFUSED", status: 400 },
+  set_reminder_time: (p) => ({ method: "POST", path: "/api/reminder-time", body: p }),
   get_cart: (p) => ({ method: "GET", path: p.app == null ? "/api/carts" : `/api/carts?app=${encodeURIComponent(String(p.app))}` }),
   set_cart_line: (p) => ({ method: "POST", path: "/api/carts/line", body: p }),
   sync_cart: (p) => typeof p.order_id === "string" && p.order_id
@@ -49,7 +50,7 @@ export const ROUTES: Record<string, Route> = {
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
  *  it cannot do without; `flock`: fields Flock itself adds to the call, taken but never named to the agent. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
-  set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in"], need: ["main", "connected"] },
+  set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in", "disconnected"] },
   status: { fields: ["person"] },
   plan: { fields: ["from", "days", "week_start"] },
   update_plan: { fields: ["meals"] },
@@ -61,6 +62,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   answer_running_low: { fields: ["answers"], need: ["answers"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
+  set_reminder_time: { fields: ["time"], need: ["time"] },
   get_cart: { fields: ["app"] },
   set_cart_line: { fields: ["item", "qty", "app", "source", "for_note", "for_date", "product_id", "name_on_app", "pack", "price", "image"], need: ["item", "qty"] },
   sync_cart: { fields: ["order_id", "lines", "total", "delivery_gap", "outside_lines"], need: ["order_id", "lines"] },

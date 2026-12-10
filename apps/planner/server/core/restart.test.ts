@@ -94,7 +94,7 @@ describe("start the setup again", () => {
   });
 
   it("the review reply closes it (not as an answered question), then unasked questions, then the first plan", async () => {
-    const { k, load } = await boots([quiet({ setup_restart: true }), quiet(), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special") });
+    const { k, load } = await boots([quiet({ setup_restart: true }), quiet(), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special", "apps") });
     await k.op("tell", { lines: [JAYA("lets start the meal planning from start")] });
     await k.op("status"); // the review is handed out
     expect(load().setup.handedOut).toContain(REVIEW_ID);
@@ -107,12 +107,12 @@ describe("start the setup again", () => {
     expect(load().setup.answered).not.toContain("familyLunch");
     await k.op("tell", { lines: [JAYA("lunch is dal chawal", 3)] });
     // Once none is open: the first plan, 3 days (owner, 10 Dec).
-    k.planner.week.households.save({ ...load(), setup: { ...load().setup, answered: [...ASKED, "cookTime", "special"] } }, "test");
+    k.planner.week.households.save({ ...load(), setup: { ...load().setup, answered: [...ASKED, "cookTime", "special", "apps"] } }, "test");
     expect(status(load()).step).toEqual({ do: "first_plan", from: firstPlanStart(NOW).day, days: FIRST_PLAN_DAYS });
   });
 
   it("a restart line answers no open question: the handed-out ask is still asked later", async () => {
-    const { k, load } = await boots([quiet({ setup_restart: true }), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special"),
+    const { k, load } = await boots([quiet({ setup_restart: true }), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special", "apps"),
       handedOut: ["familyLunch"], handedAt: { familyLunch: new Date(NOW.getTime() - 3_600_000).toISOString() } });
     await k.op("tell", { lines: [JAYA("start over")] });
     expect(load().setup.answered).not.toContain("familyLunch");

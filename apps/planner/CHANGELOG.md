@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.4.0-exp.3
+
+- **The planner starts its own routines when it is ready.** The evening reminder starts once a grocery app is connected or a
+  plan exists; the afternoon and weekly ones start once a plan exists. After that, the person's settings rule.
+- **Groceries come first in setup.** "Which apps do you order groceries on?" is the first setup question, before who cooks,
+  followed by one connect offer. It is not asked again after the first plan.
+- **No plan, no noise.** With no meal plan yet, the 7 pm reminder is about the pantry only and the 3 pm one says nothing.
+- **A declined connect offer comes back once,** after you OK the first plan: after the rest of the week and the Week page
+  message, never beside the first plan's own question.
+- **The time is asked once.** "I send this every day at 7 pm. Want a different time?" is asked a single time, and
+  `set_reminder_time` changes it.
+- **Existing homes with no grocery app are asked to connect once.**
+- Requires Flock 0.29.0.
+
 ## 5.4.0-exp.2
 
 - **Saving and re-planning are two steps.** What you tell the planner is saved at once ("Saved: …"), and the plan is no longer

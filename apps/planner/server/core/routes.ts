@@ -11,7 +11,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import type { PlanStore } from "./planStore";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
-import { GROCERY_ASK, spouseReached } from "./grocery";
+import { carriesGroceryAsk, carriesReoffer, GROCERY_ASK, namesShopApp, REOFFER_ASK, spouseReached } from "./grocery";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
@@ -80,28 +80,52 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return s;
   };
 
-  /** The planner's own grocery question, when it is due (setup.ts groceryAsk): kept as sent, so it goes once. */
-  const groceryAsk = async (): Promise<string | null> => {
+  /** The planner's own grocery question, when it is due (setup.ts groceryAsk), with a tell's lines. It is kept as asked here
+   *  only, never on a status read (Flock reads the status many times a turn: final review C1). The Butler already sent it
+   *  (its line is among the tell's): kept as sent, not posted again, and a family line after it in the same tell answers it.
+   *  A family line that names an app ("we order on Zepto"): never asked, and answered (final review I2); the connect offer
+   *  follows once set_shopping_apps saves it. Otherwise it goes with this answer and is kept as sent. */
+  const groceryAsk = async (lines: readonly ChatLine[]): Promise<string | null> => {
     const stored = d.households.load();
     if (!(await status(stored)).groceryAsk) return null;
-    d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, askedAt: d.now().toISOString() } } }, "app");
-    return GROCERY_ASK;
+    // The line that carries the question is the Butler's, whoever it is said to be (a per-person Butler's own name, `butler` not
+    // passed: re-review N1); it lists the apps, so it never counts as naming one.
+    const at = lines.findIndex((l) => carriesGroceryAsk(l.text));
+    const family = (l: ChatLine) => l.who !== ASSISTANT && !carriesGroceryAsk(l.text);
+    const named = lines.some((l) => family(l) && namesShopApp(l.text));
+    const answered = named || (at >= 0 && lines.slice(at + 1).some(family));
+    d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, askedAt: d.now().toISOString() },
+      ...(answered ? { answered: [...new Set([...stored.setup.answered, "apps"])] } : {}) } }, "app");
+    return at >= 0 || named ? null : GROCERY_ASK;
+  };
+
+  /** The connect offer once more, with the first plan (setup.ts reofferDue), when it is due, with a tell's lines: kept as sent
+   *  here only, never on a status read (re-review, the same shape as C1). The Butler's line already carries it: kept as sent,
+   *  not posted again; otherwise it goes with this answer, after the reply, and is kept as sent. */
+  const THEN_SEND_HOW = "Send then_send now, word for word, as a message of its own after the plan's message (never inside it), and say nothing else with it.";
+  const reofferAsk = async (lines: readonly ChatLine[]): Promise<string | null> => {
+    const stored = d.households.load();
+    if (!(await status(stored)).reoffer) return null;
+    d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, reofferedAt: d.now().toISOString() } } }, "app");
+    return lines.some((l) => carriesReoffer(l.text)) ? null : REOFFER_ASK;
   };
 
   /** tell's answer, as the Butler reads it: what was read, the plan's message when meals changed, the question to ask first,
    *  and the setup's fresh focus. Lines not read answer 503, so Flock keeps its setup chat lines and sends them again. */
   /** The writer's connect ask is never posted here: the focus has the Butler ask it, and the tell whose focus asks it keeps it
    *  as asked. */
-  const answer = async (r: MessageResult, setupDone: boolean, household: unknown) => {
-    // The grocery question goes with this answer, after the reply to what they said (same bubble), once the first plan had real
-    // feedback, and only on lines about the plan: it never replaces the reply to anything else (fix round 1: "khichdi
-    // sometimes on Sundays" was answered with the grocery question alone).
-    const ask = r.ok && r.feedback ? await groceryAsk() : null;
+  const answer = async (r: MessageResult, setupDone: boolean, household: unknown, lines: readonly ChatLine[]) => {
+    // The grocery question is the setup's first (owner, 9 Dec): it goes with this answer, after the reply to what they said
+    // (same bubble), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with the grocery question
+    // alone). It is due only before the first plan.
+    const ask = r.ok ? await groceryAsk(lines) : null;
+    // The connect offer once more goes as its own message after the plan's (owner, 9 Dec, live replay), never inside it.
+    const reoffer = r.ok && !ask ? await reofferAsk(lines) : null;
     const s = await statusNow();
     if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...setupFocus(s) } };
     // The connect ask is in the focus only. A tell is the Butler mid-turn, so it asks in this same reply: kept as asked now
     // (their next line with a Flock id answers it, in any chat: grocery.ts answerOffers), once in total. A status read never
-    // carries it.
+    // carries the connect ask (only the grocery question, when no tell has sent it yet: the status route).
     const focus = setupFocus(s);
     if (s.step.do === "connect_own" && !s.step.asked && !s.step.replied) {
       const cur = d.households.load();
@@ -125,13 +149,17 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       // The plan's answer and the planner's own question go as one bubble, a blank line between them: Flock posts `message`
       // as it is, never split.
       ...(messages.length ? { message: messages.join(MESSAGE_GAP), ...(r.ok && r.then?.length ? { messages } : {}), post_message: true,
-        send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
+        send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}),
+      ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}), ...focus } };
   };
 
   // status: where the setup is and what to ask next.
   hono.post("/api/setup/status", async (c) => {
     const b = await c.req.json().catch(() => null) as { person?: unknown } | null;
-    return c.json(setupFocus(await statusNow(typeof b?.person === "string" ? b.person : undefined, true)));
+    const s = await statusNow(typeof b?.person === "string" ? b.person : undefined, true);
+    // The planner's grocery question, read before any tell: its focus has the Butler send it word for word, and keeps saying so
+    // on every read until a tell shows it went (groceryAsk above): a read never keeps it as asked (final review C1).
+    return c.json(setupFocus(s));
   });
 
   // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
@@ -144,7 +172,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const before = d.households.load().setup;
     const setupDone = !!before.doneAt;
     const r = await d.cycle.message(named, { by });
-    return answer(r, setupDone, household);
+    return answer(r, setupDone, household, named);
   });
 
   const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null }) => {
@@ -204,7 +232,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const asked = b.week_start === undefined && b.from === undefined ? [] : [addDays(from, days - 1)];
       const end = [...asked, addDays(start1.day, FIRST_PLAN_DAYS - 1)].sort().pop()!;
       const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start1.day)) / 86_400_000) + 1);
-      return { body: await range(start1.day, span, { first: true, fillOnly: true, fromMinute: start1.fromMinute }) };
+      const body = await range(start1.day, span, { first: true, fillOnly: true, fromMinute: start1.fromMinute });
+      // The first plan is made in the setup chat: Flock posts it as its own message (range: post_message), and the connect offer
+      // once more, when due, is then_send, a message of its own after it.
+      const ok = (body as { ok?: unknown }).ok === true;
+      const reoffer = ok ? await reofferAsk([]) : null;
+      return { body: { ...body, ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}) } };
     }
     if (b.week_start !== undefined) return { body: await range(from, days, { quick }) };
     const planned = new Set(plannedDates());

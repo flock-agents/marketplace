@@ -141,7 +141,7 @@ describe("a day nobody cooks counts as planned", () => {
     const s = k.planner.week.households.load();
     const routine = { meals, where: [], cooks: [], words: [] };
     const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
-    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, answered: all } }, "test");
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine }, setup: { ...s.setup, answered: all, grocery: { reofferedAt: "2026-12-02T10:00:00Z" } } }, "test");
     expect((await k.op("plan", FIRST)).ok).toBe(true);
     const now = k.planner.week.households.load();
     k.planner.week.households.save({ ...now, setup: { ...now.setup, feedbackAt: "2026-12-03T06:00:00Z", settledAt: "2026-12-03T06:00:00Z" } }, "test");

@@ -324,7 +324,7 @@ describe("the app's real cart, kept in step", () => {
   it("a cart of an app the family has not signed in to is kept, and never copied: no ask on an edit or when the page opens", async () => {
     const k = await start({ askAgent: async () => ({ ok: true, data: { sessionId: "s1" } }) });
     // The main app chosen, nothing signed in to yet.
-    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [], disconnected: ["zepto", "zomato-blinkit"] });
     await fill(k);
     expect(await cartOf(k, "zepto")).toMatchObject({ connected: false, status: "open" });
     await k.owner("POST", "/api/carts/zepto/picks", { picks: [{ line_id: await lineId(k, "zepto", "curd"), qty: 2 }] });

@@ -50,7 +50,7 @@ async function owner(model: ReturnType<typeof fakeModel>, firstPlan: { from: str
 const ownerLine = (has: string) => familyLines(conversation("owner-exp25")).find((l) => l.text.includes(has))!.text;
 
 describe("M3: feedback", () => {
-  it("'ok looks good' on the 3-day first plan: the same tell plans the rest of the setup week, then the grocery question", async () => {
+  it("'ok looks good' on the 3-day first plan: the same tell plans the rest of the setup week, then the Week page line", async () => {
     const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest, ["veg"])],
       reply: [{ message: "Here is the rest of the week.", question: "" }] });
@@ -61,16 +61,15 @@ describe("M3: feedback", () => {
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
     expect(r.message).toContain("Saturday to Tuesday is planned.");
     expect(r.message).toContain("Here is the rest of the week.");
-    // The plan's yes is its feedback: the planner's own grocery question follows, in the same bubble (owner, 8 Dec).
-    expect(r.message).toEndWith(GROCERY_ASK);
+    // The grocery apps were the setup's first question (owner, 9 Dec): the plan's yes brings no grocery question.
+    expect(r.message).not.toContain(GROCERY_ASK);
     expect(r.post_message).toBe(true);
-    // The Week page link goes as its own message after the plan (owner, 10 Dec); the grocery ask stays last.
+    // The Week page link goes as its own message after the plan, the link its last line (owner, 10 Dec).
     const msgs = r.messages as string[];
-    expect(msgs).toHaveLength(3);
+    expect(msgs).toHaveLength(2);
     expect(msgs[1]).toBe(`${WEEK_PAGE_LINE}\n\n[Week page](${msgs[1].match(/\(([^)]*)\)/)![1]})`);
     expect(msgs[1]).toMatch(/\[Week page\]\(\/\S*\)$/);
     expect(msgs[0]).not.toContain("[Week page](");
-    expect(msgs[2]).toBe(GROCERY_ASK);
     expect(r.message).toBe(msgs.join(MESSAGE_GAP));
   });
 
@@ -268,8 +267,8 @@ describe("why is this in the plan (owner, 7 Dec, Esha)", () => {
     const reply = model.calls.find((c) => c.purpose === "reply")!.user;
     expect(reply).toContain("Where the plan's rules came from");
     expect(reply).toContain("a little extra ghee on her chapati (Evani): Yogesh said \"extra ghee on her chapati\"");
-    // A question about the plan is feedback on it: the grocery question follows in the same bubble, after a blank line.
-    expect(r.message).toBe(`${answer}\n\n${GROCERY_ASK}`);
+    // A question about the plan is feedback on it; the grocery question was asked first, so the answer goes alone.
+    expect(r.message).toBe(answer);
     expect(r.messages).toBeUndefined();
     expect(r.message).not.toContain("Masala omelette");
   });

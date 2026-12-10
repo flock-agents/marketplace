@@ -148,7 +148,7 @@ describe("a fast through a meal: the model's plates are kept as given", () => {
 
 describe("d: the cook's times are asked once, in recall form, and nothing known is asked again", () => {
   const facts = { people: [{ name: "Shiva", child: false }, { name: "Ankita", child: false }], cookName: "Lakshmi", hasCook: true };
-  const status = (answered: string[], cooks = HOUSE.routine.cooks) => setupStatus({ stored: { household: { ...HOUSE, routine: { ...HOUSE.routine, cooks } }, setup: { ...emptySetup(), answered } },
+  const status = (answered: string[], cooks = HOUSE.routine.cooks) => setupStatus({ stored: { household: { ...HOUSE, routine: { ...HOUSE.routine, cooks } }, setup: { ...emptySetup(), answered: ["apps", ...answered] } },
     facts, planned: [], apps: { named: [], connected: [] }, now: NOW() });
 
   it("the cook named with days and meals but no times: asked next, recalling what they said", () => {
@@ -177,6 +177,9 @@ describe("d: the cook's times are asked once, in recall form, and nothing known 
     ] });
     const household = async () => ({ "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }], "household.help": [{ role: "cook", name: "Lakshmi" }] });
     const k = await boot({ model, now: NOW, household });
+    // The grocery apps were asked first (groceryFirst.test.ts).
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, answered: ["apps"] } }, "test");
     const first = await k.op("tell", { lines: [{ id: "a", text: "we have a cook, lakshmi. comes mon to sat for breakfast lunch and dinner. sunday my wife manages", who: "Shiva" }] });
     expect(first.focus).toContain("What time does she come, and how much time does she have to cook?");
     const next = await k.op("tell", { lines: [{ id: "b", text: "not sure, she manages", who: "Shiva" }] });

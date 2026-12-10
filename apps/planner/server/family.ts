@@ -202,17 +202,26 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
 
   hono.get("/api/family", (c) => c.json({ ...familyView(opts.households.load().household), house: houseView(getHouse(db)), shopping: shoppingApps(db) }));
 
-  // set_shopping_apps { main, fallback, connected }: the main app and the one tried when something is not on it are saved as
-  // the app's settings; the house keeps the apps the family has signed in to, exactly as given. The main app or the fallback
-  // may be one they have not signed in to yet: choosing an app is not signing in to it. Apps by name or id.
+  // set_shopping_apps { main, fallback, connected, disconnected? }: the main app and the one tried when something is not on it
+  // are saved as the app's settings; the apps the family has signed in to are ADDED to the house's: a call never drops one
+  // (live run 9 Dec: a later call naming only the app just signed in to dropped the other and changed the main app). An app
+  // goes only when named in `disconnected`. Once a main app is saved, a call that records a sign-in (signed_in) leaves main
+  // and fallback as they are, and a call without main keeps them: the main app changes only on a call that names it and no
+  // sign-in. The main app or the fallback may be one they have not signed in to yet: choosing an app is not signing in to it.
+  // Apps by name or id.
   write("/api/family/shopping-apps", async (b, by, c) => {
     const known = `${SHOP_APPS.join(", ")}`;
     const one = (v: unknown, what: string): GroceryApp => appOf(v) ?? refuse(`${what}: ${JSON.stringify(v)} is not a shopping app (${known})`);
-    const main = one(b.main, "main");
-    const fallback = b.fallback == null ? null : one(b.fallback, "fallback");
+    const before = namedApps(db).length ? shoppingApps(db) : null;
+    if (b.main == null && !before) refuse(`main is required: the app they order on most (${known})`);
+    const keep = before !== null && (b.signed_in != null || b.main == null);
+    const main = keep ? before.main : one(b.main, "main");
+    const fallback = keep ? before.fallback : b.fallback == null ? null : one(b.fallback, "fallback");
     if (fallback === main) refuse("fallback must be a different app from main");
-    if (!Array.isArray(b.connected)) refuse(`connected must be a list of shopping apps (${known})`);
-    const connected = new Set<GroceryApp>((b.connected as unknown[]).map((v) => one(v, "connected")));
+    if (b.connected != null && !Array.isArray(b.connected)) refuse(`connected must be a list of shopping apps (${known})`);
+    if (b.disconnected != null && !Array.isArray(b.disconnected)) refuse(`disconnected must be a list of shopping apps (${known})`);
+    const dropped = new Set<GroceryApp>(((b.disconnected ?? []) as unknown[]).map((v) => one(v, "disconnected")));
+    const connected = new Set<GroceryApp>(((b.connected ?? []) as unknown[]).map((v) => one(v, "connected")));
     // signed_in { app, person, relation? }: the sign-in just made, and who made it (each planning adult connects their own).
     if (b.signed_in != null && !isObject(b.signed_in)) refuse("signed_in must be { app, person, relation? }: the sign-in just made and who made it");
     const signed = isObject(b.signed_in) ? { app: one(b.signed_in.app, "signed_in.app"), person: name(b.signed_in.person, "signed_in.person"),
@@ -238,14 +247,17 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     const others = [...new Set(had.filter((c) => c.person !== writer).map((c) => c.person))];
     if (!signed && mineNow.length && !had.some((c) => c.person === writer)
       && others.some((p) => sameSet(mineNow, had.filter((c) => c.person === p).map((c) => c.app)))) mineNow = [];
+    // The writer's own: what they had, plus what this call adds, less what it disconnects. A caller writing for no one known
+    // only adds, and disconnects no one's.
+    const mine = [...new Set([...had.filter((c) => c.person === writer).map((c) => c.app as GroceryApp), ...mineNow])].filter((a) => !dropped.has(a));
     const kept: Connection[] = unknownWriter
       ? [...had, ...mineNow.filter((app) => !had.some((c) => c.app === app) && !(signed && app === signed.app && signer)).map((app) => ({ app, person: writer })),
         ...(signed && signer && !had.some((c) => c.app === signed.app && c.person === signer) ? [{ app: signed.app, person: signer }] : [])]
-      : [...had.filter((c) => c.person !== writer), ...mineNow.map((app) => ({ app, person: writer })),
+      : [...had.filter((c) => c.person !== writer), ...mine.map((app) => ({ app, person: writer })),
         ...(signed && signer && signer !== writer ? [{ app: signed.app, person: signer }] : [])];
     const apps = SHOP_APPS.filter((a) => kept.some((c) => c.app === a));
     saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))) }, by);
-    const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !connected.has(a));
+    const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !kept.some((k) => k.app === a));
     return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
 }

@@ -19,7 +19,7 @@ const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], pl
 async function home(model: ReturnType<typeof fakeModel>, answered: string[] = []) {
   const k = await boot({ model, now: NOW });
   const s = k.planner.week.households.load();
-  k.planner.week.households.save({ ...s, household: { ...s.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } }, setup: { ...s.setup, answered } }, "test");
+  k.planner.week.households.save({ ...s, household: { ...s.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } }, setup: { ...s.setup, answered: ["apps", ...answered] } }, "test");
   return k;
 }
 const setup = (k: Awaited<ReturnType<typeof boot>>) => k.planner.week.households.load().setup;
@@ -65,6 +65,22 @@ describe("a plan asked for during the setup questions", () => {
     expect(setup(k).paused).toBe(false);
     expect(setup(k).offer).toBeTruthy();
     expect(setup(k).firstPlan ?? null).toBeNull();
+  });
+
+  it("a \"later\" to the question just asked skips it, even when the read says not to go on: the next question follows", async () => {
+    const model = fakeModel({ read: [read({ setup_continue: false, skipped: ["whoCooks"] })] });
+    const k = await home(model);
+    const r = await k.op("tell", { lines: [{ text: "later", who: "Jaya" }] });
+    expect(setup(k).paused).toBe(false);
+    expect(r.focus).not.toContain("The setup questions are paused");
+  });
+
+  it("\"stop the questions, just help me with tonight\" pauses them", async () => {
+    const model = fakeModel({ read: [read({ setup_stop: true })] });
+    const k = await home(model);
+    const r = await k.op("tell", { lines: [{ text: "stop the questions, just help me with tonight", who: "Jaya" }] });
+    expect(setup(k).paused).toBe(true);
+    expect(r.focus).toContain("The setup questions are paused");
   });
 
   it("days asked for through tell during the questions: the same quick answer and offer, never the first plan", async () => {
@@ -128,6 +144,14 @@ describe("offerAnswer", () => {
   it("a reply after it that is not a yes pauses; an answer to a setup question goes on", () => {
     expect(offerAnswer(offered, [{ id: "2000000001000-a", who: "Jaya", text: "thanks" }], none)).toEqual({ offer: null, paused: true });
     expect(offerAnswer(offered, [{ id: "2000000001000-a", who: "Jaya", text: "she makes lunch and dinner" }], { setupContinue: null, answered: ["cook"] })).toEqual({ offer: null, paused: false });
+  });
+  // Owner, 9 Dec (live replay run A): "later" skips only the question just asked; the questions pause only on an open offer
+  // to go on, or when they explicitly say to stop the questions and do something else (setup_stop).
+  it("with no offer open, a no to going on never pauses; an explicit stop does", () => {
+    const fresh = [{ id: "2000000001000-a", who: "Jaya", text: "later" }];
+    expect(offerAnswer(emptySetup(), fresh, { setupContinue: false, answered: [] })).toEqual({ offer: null, paused: false });
+    expect(offerAnswer(emptySetup(), fresh, { setupContinue: null, setupStop: true, answered: [] })).toEqual({ offer: null, paused: true });
+    expect(offerAnswer(offered, fresh, { setupContinue: false, answered: [] })).toEqual({ offer: null, paused: true });
   });
   it("the Butler's own lines never answer it", () => {
     expect(offerAnswer(offered, [{ who: "Assistant", text: "Here is today" }], none).offer).toBe(offered.offer);
