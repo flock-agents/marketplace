@@ -5,7 +5,7 @@
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
   "version": "4.1.0",
-  "minFlockVersion": "0.29.0-beta.5",
+  "minFlockVersion": "0.29.0-beta.8",
   "type": "fullstack",
   "access": "private",
   "spa": true,
