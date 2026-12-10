@@ -29,6 +29,8 @@ export interface StoreData {
 
 /** A chat as list-chats shows it. */
 export interface ChatRow {
+  /** WhatsApp's own id for the chat (its jid): it stays the same when the chat is renamed. */
+  id: string;
   name: string; kind: "group" | "person" | "community"; unread: number; lastMessageAt: string | null; preview: string;
   /** A community's chat: the names of the groups in it. */
   groups?: string[];
@@ -215,7 +217,7 @@ export class Store {
 
   private row(c: StoredChat): ChatRow {
     const last = c.messages[c.messages.length - 1];
-    const row: ChatRow = { name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${last.from}: ` : ""}${last.text}`.slice(0, 120) : "" };
+    const row: ChatRow = { id: c.jid, name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${last.from}: ` : ""}${last.text}`.slice(0, 120) : "" };
     const community = this.communityChatOf(c);
     if (community && (c.community || c.announce)) return { ...row, kind: "community", groups: this.groupsIn(community.jid).map((g) => g.name) };
     if (community) return { ...row, community: community.name };
@@ -227,13 +229,42 @@ export class Store {
     return Object.values(this.data.chats).filter((c) => c.lastAt > 0 || c.messages.length).sort((a, b) => b.lastAt - a.lastAt).slice(0, max).map((c) => this.row(c));
   }
 
-  /** Every chat named exactly `name` (case and spacing aside). */
-  findChats(name: string): StoredChat[] {
+  /** The chat with WhatsApp's id `id`, or null. A number ("+91…", or digits no chat is named) is that person's id. A
+   *  person's id with no chat stored yet but a known name (saved in the phone's contacts) is that person's chat, with no
+   *  messages so far: never stored. */
+  chatById(id: string): StoredChat | null {
+    if (this.data.chats[id]) return this.data.chats[id];
+    const digits = id.replace(/[\s()-]/g, "");
+    const isNumber = /^\+?\d{6,15}$/.test(digits) && (digits.startsWith("+") || !this.namedChats(id).length);
+    const jid = isNumber ? `${digits.replace("+", "")}@s.whatsapp.net` : id;
+    return this.data.chats[jid] ?? this.contactChat(jid);
+  }
+
+  private namedChats(name: string): StoredChat[] {
     return Object.values(this.data.chats).filter((c) => sameName(c.name, name));
   }
 
+  /** A chat WhatsApp gave (not only a contact's name). */
+  hasChat(jid: string): boolean {
+    return !!this.data.chats[jid];
+  }
+
+  /** A person known by name only (a contact with no chat stored yet): their chat, empty, never stored. */
+  private contactChat(jid: string): StoredChat | null {
+    const name = this.data.names[jid];
+    if (!jid.endsWith("@s.whatsapp.net") || !name) return null;
+    return { jid, name, kind: "person", lastAt: 0, unread: 0, messages: [] };
+  }
+
+  /** Every chat named exactly `name` (case and spacing aside); with none, the contacts saved by that name. */
+  findChats(name: string): StoredChat[] {
+    const chats = this.namedChats(name);
+    if (chats.length) return chats;
+    return Object.entries(this.data.names).filter(([, n]) => sameName(n, name)).map(([jid]) => this.contactChat(jid)).filter((c): c is StoredChat => !!c);
+  }
+
   /** Chats whose name holds `query`, and messages whose text does, newest first. */
-  search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; from: string; text: string; time: string | null }> } {
+  search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; chatId: string; from: string; text: string; time: string | null }> } {
     const q = fold(query.trim());
     const all = Object.values(this.data.chats).sort((a, b) => b.lastAt - a.lastAt);
     // A chat's name holds the query, or every word of it is in its name or its Community's ("Bloom keyboard" for the
@@ -247,7 +278,7 @@ export class Store {
       return words.every((w) => hay.includes(w));
     };
     const chats = all.filter((c) => !c.community && named(c)).slice(0, max).map((c) => this.row(c));
-    const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, from: m.from, text: m.text, time: iso(m.at), at: m.at })))
+    const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, chatId: c.jid, from: m.from, text: m.text, time: iso(m.at), at: m.at })))
       .sort((a, b) => b.at - a.at).slice(0, max).map(({ at: _at, ...m }) => m);
     return { chats, messages };
   }
