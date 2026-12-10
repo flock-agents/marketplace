@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.4.0-exp.1",
+  "version": "5.4.0-exp.2",
   "minFlockVersion": "0.27.0",
   "type": "fullstack",
   "access": "private",
@@ -645,7 +645,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together, saves what they mean and re-plans only the meals they touch; lines already read change nothing. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, message?, send_to?, message_sent?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says. message_sent: Flock already sent the message as its own message; never send it again, and your reply holds only what is left to say or ask.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, message?, send_to?, message_sent?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says. message_sent: Flock already sent the message as its own message; never send it again, and your reply holds only what is left to say or ask.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -724,6 +724,31 @@
             "week_start": {
               "type": "string",
               "description": "A week's Monday, YYYY-MM-DD"
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": 900000
+      },
+      {
+        "name": "update_plan",
+        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Answers { ok, message, changed } (send message word for word) or { ok: false, say }.",
+        "use": "tell answered a plan_update; call it next with its meals, as soon as tell finishes.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "meals": {
+              "type": "array",
+              "description": "tell's plan_update.meals: the meals to re-plan.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": { "type": "string", "description": "YYYY-MM-DD" },
+                  "meal": { "type": "string", "description": "The meal, as tell named it (\"Lunch\")." }
+                },
+                "required": ["date", "meal"],
+                "additionalProperties": false
+              }
             }
           },
           "additionalProperties": false
@@ -1595,9 +1620,10 @@
         "status",
         "tell",
         "plan",
+        "update_plan",
         "import_order_history"
       ]
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, and send its message word for word; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

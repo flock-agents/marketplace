@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.4.0-exp.2
+
+- **Saving and re-planning are two steps.** What you tell the planner is saved at once ("Saved: …"), and the plan is no longer
+  changed in that same reply. A change for one meal says "Saved for this Saturday only." When the change needs the plan
+  updated, the planner names the meals it needs ("this Saturday's lunch only", "upcoming lunches"), and the Butler asks for
+  the update of exactly those straight after, then sends the "Updated the plan: …" message (or "The plan already fits that.").
+- **Several messages in a row, one update.** Each message is saved as it comes; once there is no newer message, one update
+  re-plans exactly the meals all of them changed: a meal you changed this time, and the planned meals a new rule is about.
+  An option, or something about no planned meal, needs no update.
+- **Nothing is lost.** If the update fails, you are told and nothing is forgotten; a rule saved while the update runs waits for
+  the next one. If no update is asked for, the next plan shown or asked for ("what's for lunch tomorrow", "plan next week")
+  is brought up to date first.
+- The setup's own plans are as before: the first three days, a change to them while they wait for your OK, and the rest of
+  the week after your OK.
+
 ## 5.4.0-exp.1
 
 - **Firm rules are saved as rules.** The read carries one worked example per kind of hard rule (a count, a pairing, a

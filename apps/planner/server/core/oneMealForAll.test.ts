@@ -12,7 +12,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import { applyChanges } from "./edits";
 import { ONE_MEAL_LABEL, ONE_MEAL_OFF_LINE, ONE_MEAL_ON_LINE, ONE_MEAL_REMOVED_LINE, savedRules } from "./keep";
 import { hardNeedBreaks } from "./loop";
@@ -96,7 +96,7 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     const m = model([{ ...nothing, one_meal: { on: true, quote: ONE, by: "Lata" } }]);
     const k = await familyB(m);
     const before = allNeedTexts(household(k));
-    const r: any = await k.op("tell", { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
     const h = household(k);
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(h.routine.oneMeal?.said.by).toBe("Lata");
@@ -109,7 +109,7 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     const m = model([{ ...nothing, one_meal: { on: true, quote: ONE, by: "Lata" }, needs: { upsert: [need] }, routine: { words: { add: [ONE] } } }]);
     const k = await familyB(m);
     const before = allNeedTexts(household(k));
-    const r: any = await k.op("tell", { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
     const h = household(k);
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(allNeedTexts(h)).toEqual(before);
@@ -120,13 +120,13 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
   it("a quote that is not the family's words gives way to their line", async () => {
     const m = model([{ ...nothing, one_meal: { on: true, quote: "The family prefers one shared meal", by: "Lata" } }]);
     const k = await familyB(m);
-    await k.op("tell", { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
+    await tellAndUpdate(k, { lines: [{ text: ONE, who: "Lata", relation: "self" }] });
     expect(household(k).routine.oneMeal?.said.quote).toBe(ONE);
   });
   it("said again when it is already saved: nothing changes, nothing is said", async () => {
     const m = model([{ ...nothing, one_meal: { on: true, quote: "we all eat the same thing", by: "Manish" } }]);
     const k = await familyB(m, true);
-    const r: any = await k.op("tell", { lines: [{ text: "we all eat the same thing", who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: "we all eat the same thing", who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal?.said.quote).toBe(ONE);
     expect(String(r.message ?? "")).not.toContain(ONE_MEAL_ON_LINE);
   });
@@ -136,14 +136,14 @@ describe("\"a separate dish for dad is fine\"", () => {
   it("with one meal saved: back to the default, and said so", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);
     const k = await familyB(m, true);
-    const r: any = await k.op("tell", { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
     expect(String(r.message)).toContain(ONE_MEAL_OFF_LINE);
   });
   it("with nothing saved: nothing changes, nothing is said", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);
     const k = await familyB(m);
-    const r: any = await k.op("tell", { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
     expect(String(r.message ?? "")).not.toContain(ONE_MEAL_OFF_LINE);
   });
@@ -162,10 +162,10 @@ describe("the saved rules list shows it, and removing it restores the default", 
   it("\"remove 1\" takes it off, with no read, in code's line", async () => {
     const m = model([{ ...nothing, rules_asked: { weekday: null, meal: null } }]);
     const k = await familyB(m, true);
-    const shown: any = await k.op("tell", { lines: [{ text: "what rules have you saved?", who: "Manish", relation: "husband" }] });
+    const shown: any = await tellAndUpdate(k, { lines: [{ text: "what rules have you saved?", who: "Manish", relation: "husband" }] });
     expect(String(shown.message)).toContain(`1. ${ONE_MEAL_LABEL}: "${ONE}"`);
     const reads = m.purposes().filter((p) => p === "read").length;
-    const r: any = await k.op("tell", { lines: [{ text: "remove 1", who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: "remove 1", who: "Manish", relation: "husband" }] });
     expect(m.purposes().filter((p) => p === "read").length).toBe(reads);
     expect(String(r.message)).toBe(ONE_MEAL_REMOVED_LINE);
     expect(household(k).routine.oneMeal ?? null).toBeNull();
@@ -214,7 +214,7 @@ describe("a hard break on dad's plate", () => {
   const lunchPlates = async (oneMeal: boolean) => {
     const m = loopModel();
     const k = await familyB(m, oneMeal);
-    await k.op("tell", { lines: [{ text: PAIRING, who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: PAIRING, who: "Manish", relation: "husband" }] });
     expect(m.purposes()).toContain("revise");
     const lunch = k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")!;
     return { lunch, plate: (who: string) => lunch.plates.find((p: any) => p.who === who)?.dishes ?? [] };
@@ -250,7 +250,7 @@ describe("a wish naming dad, with one meal saved", () => {
     // Saturday lunch as planned before: Egg Satti Soru on every plate but dad's.
     k.planner.week.plans.save([{ ...lunch, dishes: [...BASE, "Steamed rice"], plates: ["self", "son", "husband", "father-in-law"].map((who) => ({ who, dishes: BASE }))
       .concat([{ who: "father", dishes: ["Steamed rice", "Moong dal", "Aloo fry"] }]) }], "fixture");
-    await k.op("tell", { lines: [{ text: "no egg for dad on Saturday", who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: "no egg for dad on Saturday", who: "Manish", relation: "husband" }] });
     const after = (k.planner.week.plans.list(SAT, SAT) as any[]).find((x) => x.meal === "Lunch");
     return (who: string) => after.plates.find((p: any) => p.who === who)?.dishes ?? [];
   };

@@ -130,13 +130,13 @@ describe("the agent's interface", () => {
   // at the end Flock calls the app's setupApply operation once with the household facts and the transcript; the app reads it
   // and saves it in code, and its `said` read-back replaces the mid-chat ones (slots, rules). Flock refuses a help over 800
   // characters; a help now teaches only the facts a reply fills.
-  it("tell and plan may run up to 15 minutes; every other operation keeps Flock's default", () => {
-    for (const o of operations) expect((o as { timeoutMs?: number }).timeoutMs, o.name).toBe(["tell", "plan"].includes(o.name) ? 900000 : undefined);
+  it("tell, plan and update_plan may run up to 15 minutes; every other operation keeps Flock's default", () => {
+    for (const o of operations) expect((o as { timeoutMs?: number }).timeoutMs, o.name).toBe(["tell", "plan", "update_plan"].includes(o.name) ? 900000 : undefined);
   });
 
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
-    expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "import_order_history"] });
+    expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history"] });
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
     expect(setup.filter((q) => q.show).map((q) => q.id)).toEqual(["orderFindings"]);
@@ -439,7 +439,8 @@ describe("the agent's interface", () => {
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
-    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
+    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "set_menu", "plan_update"]);   // set_menu: a value of set_cook's new_recipes
+    // plan_update: a field of tell's answer (the meals update_plan takes), not an operation.
     const verb = /^(set|plan|save|import|place|ask|add|record|cancel|remember|get|list|answer|edit|move|skip|ack|search|write|remove|have)_[a-z_]+$/;
     for (const text of [guide, instructions])
       for (const [word] of text.matchAll(/\b[a-z]+_[a-z_]+\b/g))

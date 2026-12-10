@@ -16,6 +16,8 @@ export const ROUTES: Record<string, Route> = {
   // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
+  // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
+  update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
@@ -50,6 +52,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in"], need: ["main", "connected"] },
   status: { fields: ["person"] },
   plan: { fields: ["from", "days", "week_start"] },
+  update_plan: { fields: ["meals"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
@@ -125,7 +128,7 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["tell", "plan"]);
+const TIMED = new Set(["tell", "plan", "update_plan"]);
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(ROUTES);
