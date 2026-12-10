@@ -10,7 +10,7 @@ import { appOf, type GroceryApp } from "../db/constants";
  *  even of an app the house already has: every account's orders count for the pantry. */
 export const JOINER_CONNECT_STEP: "offer" | "off" = "offer";
 
-export const JOINER_APPS_ASK = "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?";
+export const JOINER_APPS_ASK = "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other? Or none?";
 
 /** One joiner's own setup: the apps they named ([] for none or a skip), and whether the connect offer went. */
 /** `name`: their name as Flock gives it on status, so a sign-in of theirs recorded later by name (set_shopping_apps signed_in)
@@ -29,7 +29,8 @@ export function joinerStep(s: JoinerState | undefined, connect: "offer" | "off" 
   return { step: "done" };
 }
 
-/** joiner_apps' input, read: the apps as ids (unknown names apart), and the connect offer's mark. */
+/** joiner_apps' input, read: the apps as ids, any grocery app the family names included (constants.ts appOf; a food-delivery
+ *  name or a placeholder apart), and the connect offer's mark. */
 export function readJoinerApps(b: Record<string, unknown>): { apps?: GroceryApp[]; unknown: string[]; connectOffered?: boolean; error?: string } {
   const out: { apps?: GroceryApp[]; unknown: string[]; connectOffered?: boolean; error?: string } = { unknown: [] };
   if (b.apps !== undefined) {

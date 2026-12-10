@@ -177,8 +177,8 @@
     {
       "id": "apps",
       "fixed": true,
-      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit you from the first week, and I can fill the cart for you. Nothing is ordered without your yes.",
-      "reask": "Which grocery apps do you use: Zepto, Blinkit, Instamart, BigBasket or Amazon?",
+      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit you from the first week, and I can fill the cart for you. Nothing is ordered without your yes.",
+      "reask": "Which grocery apps do you use: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other?",
       "fills": [
         "groceryApps:list"
       ],
@@ -188,7 +188,7 @@
           "each": "groceryApps"
         }
       ],
-      "help": "groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] when someone else orders or they use none. A reply naming one app only also answers mainApp: that app is the main, fallback null.",
+      "help": "groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon, or any other grocery app the family names, as they wrote it); [] when someone else orders or they use none. A reply naming one app only also answers mainApp: that app is the main, fallback null.",
       "default": [],
       "assume": "I left the grocery apps for now; you can connect them any time.",
       "required": "later"

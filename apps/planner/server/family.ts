@@ -10,7 +10,7 @@ import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
-import { connectionsOf, OWNER_ID, personOf, type Connection } from "./core/grocery";
+import { connectionsOf, OWNER_ID, personOf, SET_UP_UNKNOWN_NEXT, type Connection } from "./core/grocery";
 import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -97,12 +97,14 @@ export function houseView(row: HouseRow): HouseView {
 }
 
 /** house.app_names read: `{ id: name }`; a row from before it was kept, or an unreadable one, has none. */
-function appNamesOf(json: string | null): Record<string, string> {
+export function appNamesOf(json: string | null): Record<string, string> {
   let v: unknown = null;
   try { v = json ? JSON.parse(json) : null; } catch { /* unreadable: none kept */ }
   return isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim())) : {};
 }
 
+/** The names the family wrote for the apps the planner does not know: { id: name }. */
+export const houseAppNames = (db: Db): Record<string, string> => appNamesOf(getHouse(db).app_names);
 /** An app's name for the family: its own for a known app, else as the family wrote it, else its id. */
 export const appLabel = (db: Db, id: GroceryApp): string => appName(id, appNamesOf(getHouse(db).app_names)[id]);
 
@@ -289,7 +291,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))),
       ...(Object.keys(names).length ? { app_names: JSON.stringify(names) } : {}) }, by);
     const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !kept.some((k) => k.app === a));
-    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
+    // An app the planner has no connector for is set up by the Flock Assistant: its next names the app only.
+    const unknown = unconnected.find((a) => !isKnownApp(a));
+    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unknown ? { next: SET_UP_UNKNOWN_NEXT(appName(unknown, names[unknown])) } : unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
 }
 

@@ -57,6 +57,7 @@ export function connectRules(interview = false, reoffer = false): string {
     ...(interview ? [CONNECT_DURING_INTERVIEW,
       "On that yes, connect it here in this chat with the person you are talking to, without asking again; then call set_shopping_apps with signed_in { app, person: their name, relation } beside the apps as before. A no or \"later\" goes to planner_tell and the next question follows."]
     : ["On a yes, connect it at once, here in this chat with the person you are talking to, in this same turn, without asking again; then call set_shopping_apps with signed_in { app, person: their name, relation } beside the apps as before. Once one is connected, never read or import its orders here: Flock reads them in a background step. Say one line (\"<App> is connected; I'm reading your past orders in the background\") and go on."]),
+    "An app other than Zepto, Swiggy Instamart, Blinkit, BigBasket or Amazon is set up by the Flock Assistant: on their yes, have it set up that app and connect it, in this chat and this turn (say \"set up <app> and connect it\", naming the app only).",
     "set_shopping_apps' connected lists only the apps signed in to for this person in this chat, never apps the house already has.",
     "Never ask who orders the groceries.",
   ].join("\n");
@@ -189,8 +190,8 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "plan_rest": return [REST_BY_TELL, HOW_TO_ASK].join("\n\n");
     case "grocery_apps": return [s.groceryAsk ? GROCERY_SEND : GROCERY_ASKED,
       `In the turn they name them, once saved, offer to connect them:\n${connectRules(s.stage === "asking")}`, HOW_TO_ASK].join("\n\n");
-    case "connect_apps": if (s.reoffer) return [`The first plan is made and no grocery app is connected. Send this now, word for word, as its own message: "${REOFFER_ASK}" Nothing else in the message. Then pass it to planner_tell { lines, butler: your name } as your own line (who: your name), so it is kept as sent. A yes connects it here in this chat (${andList(step.apps.map(appName))}); a later or no is final, never offer it again.`, connectRules(s.stage === "asking", true), HOW_TO_ASK].join("\n\n");
-      return [`They order groceries on ${andList(step.apps)}, not connected yet.`, connectRules(s.stage === "asking"), HOW_TO_ASK].join("\n\n");
+    case "connect_apps": if (s.reoffer) return [`The first plan is made and no grocery app is connected. Send this now, word for word, as its own message: "${REOFFER_ASK}" Nothing else in the message. Then pass it to planner_tell { lines, butler: your name } as your own line (who: your name), so it is kept as sent. A yes connects it here in this chat (${andList(step.apps.map((a) => appName(a, step.names)))}); a later or no is final, never offer it again.`, connectRules(s.stage === "asking", true), HOW_TO_ASK].join("\n\n");
+      return [`They order groceries on ${andList(step.apps.map((a) => step.names?.[a] ?? a))}, not connected yet.`, connectRules(s.stage === "asking"), HOW_TO_ASK].join("\n\n");
     case "connect_own": return connectOwnPart(step, s.stage === "asking");
     case "offered": return OFFERED;
     case "paused": return PAUSED;

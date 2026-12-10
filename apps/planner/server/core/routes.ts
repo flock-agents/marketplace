@@ -3,7 +3,7 @@
 import type { Hono } from "hono";
 import { PLAN_DAYS_MAX } from "../db/constants";
 import { addDays, householdClock, todayStr, weekdayOf } from "../dates";
-import { isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
+import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
 import { joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import type { Cycle, MessageResult } from "./cycle";
@@ -70,7 +70,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const status = async (stored: Stored = d.households.load(), person?: string, read = false): Promise<SetupStatus> => {
     const { connected, connections } = shoppingApps(d.db);
     const household = await d.household().catch(() => null);
-    return setupStatus({ person, stored, facts: householdFacts(household), planned: plannedDates(), apps: { named: namedApps(d.db), connected, connections }, now: d.now(),
+    return setupStatus({ person, stored, facts: householdFacts(household), planned: plannedDates(), apps: { named: namedApps(d.db), connected, connections, names: houseAppNames(d.db) }, now: d.now(),
       spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read, prepOpen: prepOpenOf(d.db, stored) });
   };
 
@@ -103,7 +103,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // passed: re-review N1); it lists the apps, so it never counts as naming one.
     const at = lines.findIndex((l) => carriesGroceryAsk(l.text));
     const family = (l: ChatLine) => l.who !== ASSISTANT && !carriesGroceryAsk(l.text);
-    const named = lines.some((l) => family(l) && namesShopApp(l.text));
+    const named = lines.some((l, n) => family(l) && namesShopApp(l.text, at >= 0 && n > at));
     const answered = named || (at >= 0 && lines.slice(at + 1).some(family));
     d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, askedAt: d.now().toISOString() },
       ...(answered ? { answered: [...new Set([...stored.setup.answered, "apps"])] } : {}) } }, "app");

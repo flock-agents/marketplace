@@ -8,7 +8,7 @@ import { house } from "../db/schema";
 import { addDays, householdClock, todayStr } from "../dates";
 import { hasModel } from "../model";
 import { FIRST_PLAN_LEAD_HOURS } from "../core/setup";
-import { getHouse, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
+import { getHouse, houseAppNames, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
@@ -100,7 +100,7 @@ async function askSpouse(ctx: RoutineCtx, now: Date): Promise<void> {
   const shop = shoppingApps(ctx.kit.db);
   const to = sendTo(await householdOf(ctx.platform), stored.household);
   // Said only where the spouse has written: the chat its paired agent (this routine's) relays (grocery.ts spouseReached).
-  const ask = spouseAskDue(stored, shop.connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null);
+  const ask = spouseAskDue(stored, shop.connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null, houseAppNames(ctx.kit.db));
   if (!ask || !(await say(ctx, ask.text))) return;
   const cur = week.households.load();
   week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery,
