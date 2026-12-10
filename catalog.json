@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-10T20:00:00Z",
+  "updatedAt": "2026-12-10T21:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -381,11 +381,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/whatsapp",
-      "latestVersion": "2.3.2-beta.2",
-      "latestTag": "whatsapp-v2.3.2-beta.2",
+      "latestVersion": "2.3.2",
+      "latestTag": "whatsapp-v2.3.2",
       "minFlockVersion": "0.25.0",
       "publishedAt": "2026-11-25T00:00:00Z",
-      "updatedAt": "2026-12-10T20:00:00Z"
+      "updatedAt": "2026-12-10T21:00:00Z"
     },
     {
       "slug": "slack-desk",
