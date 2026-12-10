@@ -14,7 +14,7 @@
 import { addDays, weekdayOf } from "../dates";
 import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
-import { dishesLine, nameOf, needsText, needText } from "./context";
+import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
@@ -82,7 +82,7 @@ const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s)
 export const ASKED_PREFIX = "asked:";
 
 function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void): void {
-  const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
+  const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
   // Only the plate needs that hold for this person here: their meals and dates (presence.ts) and, for a need about a dish, that
@@ -92,14 +92,15 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   for (const p of plates) {
     const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
-      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}.${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
+      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
   // What the family asked for this meal is a check of its own (live 8 Dec: "change Thursday's dinner to something with paneer"
   // came back khichdi, said as updated): a meal that does not give it fails, so the revise round changes it and the reply says so.
   if (want) add({ group: "meal", kind: "need", ref: `${ASKED_PREFIX}${mealKey(m)}`, text: `what the family asked for at ${at(m)}: "${want}"`, meals: [mealKey(m)],
     question: { type: "noul", instructions: `At ${at(m)}, the plates: ${plates.map(plateText).join("; ")}. The family asked for this meal: "${want}". Does the meal give them what they asked?` } });
   const byNeed = new Map<string, { need: Need & { node: string }; plates: typeof plates }>();
-  for (const p of plates) for (const x of needsOf(p)) {
+  // A need code checks (a shape: check.ts) is no question: code judges it, the decision model never does.
+  for (const p of plates) for (const x of needsOf(p).filter((y) => !codeChecked(y))) {
     const e = byNeed.get(x.id) ?? { need: x, plates: [] };
     e.plates.push(p);
     byNeed.set(x.id, e);

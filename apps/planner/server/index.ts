@@ -32,7 +32,8 @@ const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); } });
+  household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
+  attached: () => (flock.env.agent?.id ? `agent:${flock.env.agent.id}` : null) });
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;

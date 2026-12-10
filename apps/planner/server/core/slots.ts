@@ -21,8 +21,18 @@ export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null =>
 /** Default times of the main meals (minutes from midnight), right for most families: Breakfast 9:00, Lunch 13:00, Dinner 20:00.
  *  A time the family gave for a meal wins; these only stand in when none is saved. */
 const MAIN_MEAL_AT: Readonly<Record<string, number>> = { breakfast: 9 * 60, lunch: 13 * 60, dinner: 20 * 60 };
-/** A slot with no readable time goes after every timed one, in its saved order. */
-const UNTIMED = 24 * 60;
+/** When a meal with no readable time of its own is eaten, from a part of its name (owner, 10 Dec): "Yash breakfast box" at
+ *  breakfast, "Lunch box" at lunch, "Evening snack" in the evening, "Bedtime milk" late; a name with no clear part ("School
+ *  snack box", "Leo's tiffin") at breakfast, as a box is packed in the morning. The first part in this list wins. */
+const NAME_PARTS: readonly (readonly [RegExp, number])[] = [
+  [/\b(breakfast|morning)\b/, 9 * 60],
+  [/\b(lunch|noon)\b/, 13 * 60],
+  [/\bafternoon\b/, 16 * 60],
+  [/\bevening\b/, 17 * 60],
+  [/\b(dinner|supper)\b/, 20 * 60],
+  [/\b(night|late|bedtime)\b/, 22 * 60 + 30],
+];
+const byName = (name: string): number => NAME_PARTS.find(([re]) => re.test(name.trim().toLowerCase()))?.[1] ?? 9 * 60;
 
 /** "HH:MM" (24-hour) as minutes from midnight; null for anything else. */
 function minutesOf(time?: string | null): number | null {
@@ -32,8 +42,17 @@ function minutesOf(time?: string | null): number | null {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 }
 
-/** A slot's place in the day: its own time, else a main meal's default (the read gives every other slot a time). */
-const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.name.trim().toLowerCase()] ?? UNTIMED;
+/** When a meal is eaten, in minutes from midnight (owner, 10 Dec: the first plan starts at the next meal still ahead): its slot's
+ *  own time, else a main meal's default, else the time a part of its name says (`byName`). */
+export function mealMinutes(meals: readonly RoutineMeal[], name: string): number {
+  const k = name.trim().toLowerCase();
+  const own = minutesOf(meals.find((s) => s.name.trim().toLowerCase() === k)?.time);
+  if (own != null) return own;
+  return MAIN_MEAL_AT[k] ?? byName(k);
+}
+
+/** A slot's place in the day: when it is eaten (`mealMinutes`). */
+const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.name.trim().toLowerCase()] ?? byName(s.name);
 
 /** The family's slots in the day's order (the saved order breaks ties); the three main meals when none is saved yet. */
 export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] =>
@@ -43,7 +62,7 @@ const MAIN_MEALS = ["breakfast", "lunch", "dinner"] as const;
 
 /** A meal's place in the day as a person reads it (owner, 6 Dec): Breakfast, Lunch, Dinner always in that order, whatever
  *  times are saved; any other meal right after the main meal before it by its own time (one before breakfast goes after
- *  breakfast: "Leo's tiffin" at 7:30), one with no readable time after dinner, in the saved order. Saved times only place
+ *  breakfast: "Leo's tiffin" at 7:30), one with no readable time where a part of its name puts it (`byName`). Saved times only place
  *  the other meals; a main meal's own saved time (else its default) is where it stands for that. */
 export function mealRank(meals: readonly RoutineMeal[]): (name: string) => number {
   const key = (name: string) => name.trim().toLowerCase();
@@ -52,17 +71,12 @@ export function mealRank(meals: readonly RoutineMeal[]): (name: string) => numbe
   return (name: string) => {
     const k = key(name), main = (MAIN_MEALS as readonly string[]).indexOf(k);
     if (main >= 0) return main * 10_000;
-    const at = saved.indexOf(k), t = at >= 0 ? minutesOf(meals[at].time) : null;
-    if (t == null) return 2 * 10_000 + 1 + UNTIMED + (at >= 0 ? at : saved.length);
+    const at = saved.indexOf(k), t = (at >= 0 ? minutesOf(meals[at].time) : null) ?? byName(k);
     let after = 0;
     anchors.forEach((a, i) => { if (a <= t) after = i; });
     return after * 10_000 + 1 + t;
   };
 }
-
-/** Is this meal Dinner or one after it in the day as a person reads it (`mealRank`): the meals a first plan made before 16:00
- *  plans today (owner, 8 Dec: today's breakfast and lunch are already decided). */
-export const dinnerOrLater = (meals: readonly RoutineMeal[], name: string): boolean => mealRank(meals)(name) >= 2 * 10_000;
 
 /** The family's slots in the order a person reads them (`mealRank`), for the Week page's rows; the three main meals when none
  *  is saved yet. Planning keeps `slotsOf` (time order). */
@@ -82,6 +96,6 @@ const onDate = (s: RoutineMeal, date: string): boolean => happens(s, date) || (!
 
 /** Every slot-day from `from` for `days` days, date by date in the family's slot order. */
 export function slotDays(meals: readonly RoutineMeal[], from: string, days: number): SlotDay[] {
-  const slots = slotsOf(meals);
+  const slots = slotsOf(meals).filter((s) => s.planned !== false); // an unplanned slot never gets a day
   return datesFrom(from, days).flatMap((date) => slots.filter((s) => onDate(s, date)).map((s) => ({ date, meal: s.name, off: offOn(s, date) })));
 }

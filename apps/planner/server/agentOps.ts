@@ -47,7 +47,7 @@ export const ROUTES: Record<string, Route> = {
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
  *  it cannot do without; `flock`: fields Flock itself adds to the call, taken but never named to the agent. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
-  set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
+  set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in"], need: ["main", "connected"] },
   status: { fields: ["person"] },
   plan: { fields: ["from", "days", "week_start"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.

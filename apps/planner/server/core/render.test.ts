@@ -1,7 +1,7 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { mealText } from "./render";
+import { linkLast, MAX_CHAT_DAYS, mealText, messageText, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
 import type { PlannedMeal, TreeNode } from "./types";
 
 const node = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
@@ -86,5 +86,106 @@ describe("the message and the Week page", () => {
     const page = view.dishes.map((d: { name: string; for_people: string[] | null }) => (d.for_people ? `${d.name} for ${d.for_people.join(" and ")}` : d.name));
     expect(`Dinner: ${page.join(", ")}`).toBe(mealText(m, TREE));
     expect(view.notes).toEqual([]);
+  });
+});
+
+// Live run 10 Dec: the first plan's Thursday repeated Augustu's lunch box on the family's Lunch line and named Manish "self".
+describe("a plan's days as the chat reads them (owner, 10 Dec)", () => {
+  const D = "2026-12-10";
+  const tree = [node("father", "Dad"), node("son", "Augustu"), node("wife", "Lata"), node("self", "self")];
+  const routine = { meals: [{ name: "Dinner" }, { name: "Breakfast" }, { name: "Lunch" },
+    { name: "Augustu's breakfast box", for: ["son"] }, { name: "Augustu's lunch box", for: ["son"] }], where: [], cooks: [], words: [] };
+  const box = ["2 paratha rolls with beans sabzi and cheese", "Banana"];
+  const plan: PlannedMeal[] = [
+    { date: D, meal: "Augustu's lunch box", status: "cook", dishes: box, plates: [{ who: "son", dishes: box }] },
+    { date: D, meal: "Dinner", status: "cook", dishes: ["Phulka", "Bhindi sabzi"], plates: [] },
+    { date: D, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Sambar", ...box, "Four boiled eggs", "Cucumber and carrot salad"], plates: [
+      { who: "father", dishes: ["Steamed rice", "Sambar"] }, { who: "wife", dishes: ["Steamed rice", "Sambar"] },
+      { who: "son", dishes: box }, { who: "self", dishes: ["Steamed rice", "Sambar", "Four boiled eggs", "Cucumber and carrot salad"] }] },
+    { date: D, meal: "Augustu's breakfast box", status: "cook", dishes: ["Pancakes"], plates: [{ who: "son", dishes: ["Pancakes"] }] },
+    { date: D, meal: "Breakfast", status: "cook", dishes: ["Idli"], plates: [] },
+  ];
+  const chat = [{ who: "Manish", text: "my dad eats the lunch at home" }, { who: "Assistant", text: "Who cooks?" }];
+
+  // Owner, 10 Dec (second round): each box right after the main meal its name says; every meal line a bullet.
+  it("each box right after the main meal its name says, every meal line a bullet; a box's dishes only on the box's line; the owner by their name", () => {
+    expect(planDaysText(plan, { tree, routine } as never, chat)).toBe([
+      "*Thursday*",
+      "• Breakfast: Idli",
+      "• Augustu's breakfast box: Pancakes",
+      "• Lunch: Steamed rice, Sambar, Four boiled eggs for Manish, Cucumber and carrot salad for Manish",
+      "• Augustu's lunch box: 2 paratha rolls with beans sabzi and cheese, Banana",
+      "• Dinner: Phulka, Bhindi sabzi",
+    ].join("\n"));
+  });
+
+  it("matches the meal word, never a person's name; a box naming no main meal goes where its name or time puts it, else with breakfast; days by date", () => {
+    const named = [node("lunchy", "Lunchy")];
+    const slots = { meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }, { name: "Evening snack", time: "17:00" },
+      { name: "Lunchy's tiffin", for: ["lunchy"] }, { name: "School Dinner box" }], where: [], cooks: [], words: [] };
+    const at = (date: string, m: string): PlannedMeal => ({ date, meal: m, status: "cook", dishes: [m.toUpperCase()], plates: [] });
+    const D2 = "2026-12-11";
+    const text = planDaysText([at(D2, "Lunch"), at(D, "Lunchy's tiffin"), at(D, "School Dinner box"), at(D, "Dinner"), at(D, "Evening snack"), at(D, "Lunch"), at(D, "Breakfast")],
+      { tree: named, routine: slots } as never, []);
+    expect(text).toBe([
+      "*Thursday*",
+      "• Breakfast: BREAKFAST",
+      "• Lunchy's tiffin: LUNCHY'S TIFFIN",
+      "• Lunch: LUNCH",
+      "• Evening snack: EVENING SNACK",
+      "• Dinner: DINNER",
+      "• School Dinner box: SCHOOL DINNER BOX",
+      "",
+      "*Friday*",
+      "• Lunch: LUNCH",
+    ].join("\n"));
+  });
+
+  it("a dish for someone that is not in their box stays on the family meal's line", () => {
+    const lunch = { ...plan[2]!, dishes: [...plan[2]!.dishes, "Curd"], plates: plan[2]!.plates.map((p) => (p.who === "son" ? { ...p, dishes: [...p.dishes, "Curd"] } : p)) };
+    expect(planDaysText([lunch, plan[0]!], { tree, routine } as never, chat)).toContain("• Lunch: Steamed rice, Sambar, Four boiled eggs for Manish, Cucumber and carrot salad for Manish, Curd for Augustu\n");
+  });
+
+  it("the owner's name: their node's own name, else the speaker relayed as the owner, else the one speaker with no relation, else the quotes", () => {
+    expect(ownerName([node("self", "Manish")])).toBe("Manish");
+    expect(ownerName([node("self", "Me")], [{ who: "Lata", relation: "wife" }, { who: "Manish", relation: "self" }])).toBe("Manish");
+    expect(ownerName([node("wife", "Lata")], [{ who: "Lata", relation: "wife" }, { who: "Manish" }])).toBe("Manish");
+    // Two speakers with no relation: not clear from the chat; the quotes are by one person.
+    const quoted = [{ ...node("son", "Augustu"), said: [{ quote: "Augustu doesn't like", by: "Manish" }] }];
+    expect(ownerName(quoted, [{ who: "Manish" }, { who: "Ravi" }])).toBe("Manish");
+    expect(ownerName([node("son", "Augustu")], [])).toBeNull();
+  });
+
+  it("with no name known, a plate of \"self\" still reads as it did", () => {
+    expect(planDaysText([plan[2]!], { tree, routine } as never, [])).toContain("Four boiled eggs for self");
+  });
+});
+
+// Owner, 10 Dec: a chat message lists at most 5 days; the rest are on the Week page.
+describe("at most five days in a message", () => {
+  const day = (date: string): PlannedMeal => ({ date, meal: "Dinner", status: "cook", dishes: ["Phulka", "Moong dal"], plates: [], cook: null, note: null } as unknown as PlannedMeal);
+  const week = ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"].map(day);
+  it("shows the first five days, says the rest are on the Week page and links it", () => {
+    const t = messageText({ title: "Thursday to Wednesday is planned.", meals: week, tree: [], link: null, weekLink: "http://x/w/1" });
+    expect(MAX_CHAT_DAYS).toBe(5);
+    expect(t).toContain("*Monday*");
+    expect(t).not.toContain("*Tuesday*");
+    expect(t).not.toContain("*Wednesday*");
+    expect(t).toContain(REST_ON_WEEK_PAGE);
+    expect(t).toEndWith("[Week page](http://x/w/1)");
+  });
+  it("five days or fewer: all shown, no rest line, no link unless given", () => {
+    const t = messageText({ title: "t", meals: week.slice(0, 5), tree: [], link: null, weekLink: "http://x/w/1" });
+    expect(t).toContain("*Monday*");
+    expect(t).not.toContain(REST_ON_WEEK_PAGE);
+    expect(t).not.toContain("Week page](");
+  });
+});
+
+describe("linkLast", () => {
+  it("moves the Week page link under lines added after the plan, and leaves a message without one alone", () => {
+    expect(linkLast("PLAN\n\n[Week page](/w)\n\nSaved: no egg for Asha.")).toBe("PLAN\n\nSaved: no egg for Asha.\n\n[Week page](/w)");
+    expect(linkLast("PLAN\n\n[Week page](/w)")).toBe("PLAN\n\n[Week page](/w)");
+    expect(linkLast("Saved: no egg.")).toBe("Saved: no egg.");
   });
 });

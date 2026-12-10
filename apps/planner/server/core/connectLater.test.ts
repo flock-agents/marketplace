@@ -1,4 +1,4 @@
-// The connect offer (live run 2026-12-06): Ankita named Zepto and BigBasket, the Butler offered to connect, she said "later",
+// The connect offer (live run 2026-12-06): Lata named Zepto and BigBasket, the Butler offered to connect, she said "later",
 // and the setup stayed at connect_apps for good. The offer is handed out the turn it is first shown, so the family's next reply
 // answers it whatever it says; the reply that named the apps (said before the offer) never does. Connecting stays open after.
 import { describe, expect, it } from "bun:test";
@@ -14,7 +14,7 @@ const WEEK = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-0
 const SETTLED = { firstPlan: { from: WEEK[0], to: WEEK[2] }, feedbackAt: "2026-12-01T09:00:00Z", settledAt: "2026-12-01T09:00:00Z" };
 const input = (setup: Partial<Stored["setup"]>, apps: StatusInput["apps"]): StatusInput => ({
   stored: { household: emptyHousehold(), setup: { ...emptySetup(), ...SETTLED, ...setup } },
-  facts: { people: [{ name: "Ankita", child: false }], cookName: null, hasCook: false }, apps, now: NOW });
+  facts: { people: [{ name: "Lata", child: false }], cookName: null, hasCook: false }, apps, now: NOW });
 const ZEPTO = { named: ["Zepto", "BigBasket"], connected: [] };
 
 describe("the connect offer is answered by the next reply", () => {
@@ -33,12 +33,12 @@ describe("the connect offer is answered by the next reply", () => {
 
   it("a family line said before the offer was handed out never closes it; one said after does, and so does a line with no time", () => {
     const setup = { ...emptySetup(), handedOut: ["connectLater"], handedAt: { connectLater: new Date(2_000_000_000_000).toISOString() } };
-    expect(closeHandedOut(setup, [{ id: "1999999999000-aa", who: "Ankita", text: "Mostly Zepto, sometimes BigBasket" }, { id: "2000000001000-bb", who: "Assistant", text: "Shall I connect Zepto?" }]))
+    expect(closeHandedOut(setup, [{ id: "1999999999000-aa", who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: "2000000001000-bb", who: "Assistant", text: "Shall I connect Zepto?" }]))
       .toEqual({ closed: [], open: ["connectLater"] });
-    expect(closeHandedOut(setup, [{ id: "2000000005000-cc", who: "Ankita", text: "later" }])).toEqual({ closed: ["connectLater"], open: [] });
-    expect(closeHandedOut(setup, [{ text: "no thanks", who: "Ankita" }])).toEqual({ closed: ["connectLater"], open: [] });
+    expect(closeHandedOut(setup, [{ id: "2000000005000-cc", who: "Lata", text: "later" }])).toEqual({ closed: ["connectLater"], open: [] });
+    expect(closeHandedOut(setup, [{ text: "no thanks", who: "Lata" }])).toEqual({ closed: ["connectLater"], open: [] });
     // Handed out before handedAt was kept: any reply closes it, as before.
-    expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Ankita", text: "no" }]).closed).toEqual(["special"]);
+    expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["special"]);
   });
 
   it("live shape: apps named, the offer made, \"later\" forwarded by Flock: the setup reaches done", async () => {
@@ -47,19 +47,20 @@ describe("the connect offer is answered by the next reply", () => {
     const households = k.planner.week.households;
     households.save({ household: emptyHousehold(), setup: { ...emptySetup(), ...SETTLED } }, "test");
     k.plan(WEEK.map((date) => ({ date, slot: "Dinner", dishes: [{ name: "Phulka" }, { name: "Dal" }] })));
-    expect(JSON.stringify(await k.op("status"))).toContain("Ask which apps they order groceries on");
+    // The planner asks it itself (grocery.ts GROCERY_ASK): the Butler is told never to ask it too.
+    expect(JSON.stringify(await k.op("status"))).toContain("The Meal Planner asks them itself which apps they order groceries on");
     await k.op("set_shopping_apps", { main: "zepto", fallback: "bigbasket", connected: [] });
     const offer = await k.op("status");
     expect(offer.done).toBe(false);
     expect(households.load().setup.handedOut).toEqual(["connectLater"]);
     // Flock forwards the turn's lines at its end: the naming reply (said before the offer) and the Butler's offer.
     const before = NOW.getTime() - 60_000;
-    await k.op("tell", { chat: [{ id: `${before}-a`, who: "Ankita", text: "Mostly Zepto, sometimes BigBasket" }, { id: `${before + 5_000}-b`, who: "Butler", text: "Shall I connect Zepto and BigBasket?" }] });
+    await k.op("tell", { chat: [{ id: `${before}-a`, who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: `${before + 5_000}-b`, who: "Butler", text: "Shall I connect Zepto and BigBasket?" }] });
     expect(households.load().setup.handedOut).toEqual(["connectLater"]);
     expect((await k.op("status")).done).toBe(false);
     // Her next reply, whatever it says, answers it.
     const after = NOW.getTime() + 60_000;
-    await k.op("tell", { chat: [{ id: `${after}-c`, who: "Ankita", text: "later" }] });
+    await k.op("tell", { chat: [{ id: `${after}-c`, who: "Lata", text: "later" }] });
     expect(households.load().setup.answered).toContain("connectLater");
     const done = await k.op("status");
     expect(done.done).toBe(true);

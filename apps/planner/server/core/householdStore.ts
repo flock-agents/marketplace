@@ -4,6 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household } from "./types";
+import type { PendingChoice, PendingRules } from "./keep";
+import type { GroceryState } from "./grocery";
 
 /** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md): 2 keeps
  *  the needs on the tree's nodes. */
@@ -41,10 +43,23 @@ export type SetupState = {
   /** The family said not now to going on with the questions: none is asked until they say go on, or the next plan they ask
    *  for offers them again. */
   paused?: boolean;
+  /** When the family asked to do the setup again (read: setup_restart): until their next reply the status is a review of what is
+   *  saved, asking what is wrong or missing. Closed by that reply (cycle.ts), never an answered question. */
+  review?: string | null;
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;
   doneAt?: string | null;
+  /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
+   *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the
+   *  change as this time only. */
+  choice?: PendingChoice | null;
+  /** The saved rules and options last listed to the family, numbered (keep.ts savedRules): their next line may pick one to remove
+   *  ("remove 2"), resolved in code; any other line clears it and is read as usual. */
+  rules?: PendingRules | null;
+  /** The grocery step (grocery.ts): the planner's own question and its one nudge, and each planning adult's offer to connect
+   *  their own account and their answer. */
+  grocery?: GroceryState;
 };
 
 export type Stored = { household: Household; setup: SetupState };

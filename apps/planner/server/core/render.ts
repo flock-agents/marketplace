@@ -3,7 +3,9 @@
 // nothing else internal is rendered either: no scores, ids, reasons or rules. The Week page reads the same view (dishesFor).
 import { dayName, weekdayOf } from "../dates";
 import { nameOf } from "./context";
-import type { PlannedMeal, TreeNode } from "./types";
+import { ASSISTANT } from "./householdStore";
+import { mealRank } from "./slots";
+import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
 
 const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
 
@@ -14,10 +16,14 @@ const andNames = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs
  *  for the message and the Week page. */
 export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: string; for: string[] | null }[] {
   const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
+  return dishesForIds(m).map((d) => ({ dish: d.dish, for: d.for ? d.for.map(name) : null }));
+}
+/** dishesFor by node id: null for the meal's own dish, else the ids of the plates it is on. */
+function dishesForIds(m: PlannedMeal): { dish: string; for: string[] | null }[] {
   return m.dishes.map((dish) => {
     const on = m.plates.filter((p) => p.dishes.includes(dish));
     // A dish on nobody's plate (its plate's person not at this meal) is named for no one, never "for " with a blank.
-    return { dish, for: !m.plates.length || !on.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
+    return { dish, for: !m.plates.length || !on.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => p.who) };
   });
 }
 
@@ -37,9 +43,15 @@ function notedPlates(m: PlannedMeal, tree: readonly TreeNode[]): { text: string;
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
  *  for Evani, Lauki sabzi". Plates, boxes and packing never show. */
-export function mealText(m: PlannedMeal, tree: readonly TreeNode[]): string {
+export function mealText(m: PlannedMeal, tree: readonly TreeNode[], boxed?: (dish: string, who: string) => boolean): string {
   if (m.status !== "cook") return `${m.meal}: ${STATUS_WORDS[m.status]}`;
-  const dishes = dishesFor(m, tree).map((d) => (d.for ? `${d.dish} for ${andNames(d.for)}` : d.dish));
+  const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
+  // A dish made for someone that their own box that day already holds goes only on the box's line (`boxed`), never twice.
+  const dishes = dishesForIds(m).flatMap((d) => {
+    if (!d.for) return [d.dish];
+    const who = boxed ? d.for.filter((w) => !boxed(d.dish, w)) : d.for;
+    return who.length ? [`${d.dish} for ${andNames(who.map(name))}`] : [];
+  });
   // A plate with a dish of its own already reads as that dish "for them" (its amount in the dish's name); its note would only say it
   // again, so the chat shows notes only of plates that leave out shared dishes. The Week page keeps every note (notesFor).
   const notes = notedPlates(m, tree).filter((n) => !n.ownDish).map((n) => n.text);
@@ -52,10 +64,106 @@ export function inDayOrder<T extends Pick<PlannedMeal, "date" | "meal">>(meals: 
   return [...meals].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
 }
 
-/** Meals by day: a bold weekday, then a line a meal. */
-export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[]): string {
+const MAIN_MEALS = ["breakfast", "lunch", "dinner"];
+const low = (v: string | null | undefined): string => (v ?? "").trim().toLowerCase();
+
+/** A box: a slot for some people only (`for`, a child's tiffin), or a meal whose name says it is one; never a main meal. */
+const isBox = (meal: string, slots: readonly RoutineMeal[]): boolean => {
+  if (MAIN_MEALS.includes(low(meal))) return false;
+  const s = slots.find((x) => low(x.name) === low(meal));
+  return !!s?.for?.length || /\b(box|tiffin|dabba)\b/i.test(meal);
+};
+
+/** The main meal a box's name says ("Yash lunch box": lunch), by the meal words only, never a person's name; the first one
+ *  its name says when it says more than one; null when it says none. */
+const mainMealOf = (meal: string): string | null => {
+  const hits = MAIN_MEALS.map((w) => ({ w, at: meal.search(new RegExp(`\\b${w}\\b`, "i")) })).filter((x) => x.at >= 0);
+  return hits.length ? hits.sort((a, b) => a.at - b.at)[0]!.w : null;
+};
+
+/** A day's meals as the chat lists them (owner, 10 Dec): by date, the family's meals in the order a person reads them (slots.ts
+ *  mealRank: Breakfast, Lunch, Dinner, a brunch or a snack where it falls); each box right after the main meal its name says
+ *  ("Yash breakfast box" after Breakfast); a box whose name says no main meal where its own time puts it, else a part of its
+ *  name, else with breakfast (slots.ts mealRank; owner, 10 Dec: a "School snack box" never after dinner). */
+export function inChatOrder<T extends Pick<PlannedMeal, "date" | "meal">>(meals: readonly T[], slots: readonly RoutineMeal[]): T[] {
+  const rank = mealRank(slots);
+  const key = (m: T): [number, number, number] => {
+    if (!isBox(m.meal, slots)) return [rank(m.meal), 0, 0];
+    const main = mainMealOf(m.meal);
+    return main ? [rank(main), 1, rank(m.meal)] : [rank(m.meal), 0, 0];
+  };
+  return [...meals].sort((a, b) => { const x = key(a), y = key(b); return a.date.localeCompare(b.date) || x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+}
+
+/** Each meal line of a chat message starts with this (owner, 10 Dec); a day's header line does not. */
+export const MEAL_BULLET = "• ";
+
+/** What each person's boxes hold on one day: person id to the dishes (lower case) of the box meals that are theirs (the box's
+ *  plates, else the slot's `for`). */
+function boxesOf(day: readonly PlannedMeal[], slots: readonly RoutineMeal[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const add = (who: string, dishes: readonly string[]) => { if (who === "household") return; const set = out.get(who) ?? new Set<string>(); dishes.forEach((d) => set.add(low(d))); out.set(who, set); };
+  for (const m of day) {
+    if (m.status !== "cook" || !isBox(m.meal, slots)) continue;
+    const slot = slots.find((x) => low(x.name) === low(m.meal));
+    const people = m.plates.filter((p) => p.who !== "household");
+    if (people.length) people.forEach((p) => add(p.who, p.dishes));
+    for (const who of slot?.for ?? []) add(who, [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]);
+  }
+  return out;
+}
+
+/** Meals by day: a bold weekday, then a bulleted line a meal. Given the slots (`slots`): in chat order (inChatOrder), and a
+ *  person's box dishes only on the box's line, never also "for them" on the family meal's. */
+export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots?: readonly RoutineMeal[]): string {
   const days = [...new Set(meals.map((m) => m.date))].sort();
-  return days.map((d) => [`*${dayName(weekdayOf(d))}*`, ...meals.filter((m) => m.date === d).map((m) => mealText(m, tree))].join("\n")).join("\n\n");
+  return days.map((d) => {
+    const day = meals.filter((m) => m.date === d);
+    const ordered = slots ? inChatOrder(day, slots) : day;
+    const boxes = slots ? boxesOf(day, slots) : new Map<string, Set<string>>();
+    const boxed = (m: PlannedMeal) => (slots && !isBox(m.meal, slots) ? (dish: string, who: string) => !!boxes.get(who)?.has(low(dish)) : undefined);
+    return [`*${dayName(weekdayOf(d))}*`, ...ordered.map((m) => `${MEAL_BULLET}${mealText(m, tree, boxed(m))}`)].join("\n");
+  }).join("\n\n");
+}
+
+/** Words that stand for the person who set the planner up, never their name ("self", "Me"). */
+const OWNER_WORDS = ["self", "me", "myself", "owner", "i"];
+/** A node known by no name of its own: no name, an owner word, or its id written as the name ("self" on "self"). */
+const unnamed = (n: Pick<TreeNode, "id" | "name">): boolean => !n.name.trim() || OWNER_WORDS.includes(low(n.name)) || low(n.name) === low(n.id);
+
+/** The owner's own name, for the chat (owner, 10 Dec: "Four boiled eggs for self"): their node's name when it is a name, else
+ *  the speaker Flock relays as the owner ("self" / "owner"), else the one family speaker with no relation (Flock gives everyone
+ *  else theirs) who is no other person of the tree, else the one person the saved quotes are by who is no other person of the
+ *  tree. Null when none of these is clear. Plumbing on stored fields only. */
+export function ownerName(tree: readonly TreeNode[], chat: readonly { who: string; relation?: string }[] = []): string | null {
+  const node = tree.find((n) => n.kind === "person" && OWNER_WORDS.includes(low(n.id)));
+  if (node && !unnamed(node)) return node.name;
+  const others = new Set(tree.filter((n) => n.kind === "person" && n !== node && !unnamed(n)).map((n) => low(n.name)));
+  const family = chat.filter((l) => l.who?.trim() && l.who !== ASSISTANT && low(l.who) !== "family");
+  const own = family.find((l) => ["self", "owner"].includes(low(l.relation)));
+  if (own) return own.who.trim();
+  const one = (names: (string | null | undefined)[]): string | null => {
+    const set = [...new Map(names.filter((x): x is string => !!x?.trim() && !others.has(low(x))).map((x) => [low(x), x.trim()])).values()];
+    return set.length === 1 ? set[0]! : null;
+  };
+  return one(family.filter((l) => !low(l.relation)).map((l) => l.who))
+    ?? one(tree.flatMap((n) => [...n.said.map((x) => x.by), ...n.needs.map((x) => x.said?.by)]));
+}
+
+/** The tree as people are named in the chat: the owner's node ("self", "Me") by their own name (ownerName), added when the
+ *  tree holds their plates or needs but no node for them. */
+export function namedTree(tree: readonly TreeNode[], owner: string | null): TreeNode[] {
+  if (!owner) return [...tree];
+  const at = tree.findIndex((n) => n.kind === "person" && OWNER_WORDS.includes(low(n.id)));
+  if (at < 0) return [...tree, { id: "self", kind: "person", name: owner, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }];
+  return unnamed(tree[at]!) ? tree.map((n, i) => (i === at ? { ...n, name: owner } : n)) : [...tree];
+}
+
+/** A stored plan's days as the chat text (owner, 10 Dec), for any caller that holds the plan rows and the household: each day
+ *  Breakfast, Lunch, Dinner, then each box on its own line; a person's box dishes only on the box's line; people by their name
+ *  (the owner too: ownerName from the setup chat). No title, words or link: messageText adds those. */
+export function planDaysText(meals: readonly PlannedMeal[], household: Pick<Household, "tree" | "routine">, chat: readonly { who: string; relation?: string }[] = []): string {
+  return daysText(meals, namedTree(household.tree, ownerName(household.tree, chat)), household.routine.meals);
 }
 
 /** "Wednesday to Friday is planned." */
@@ -66,6 +174,24 @@ export function rangeTitle(from: string, to: string): string {
 
 /** The message the family gets: the title, the meals, the model's short words and question, and the Week page link when given
  *  (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
-export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; words?: string | null; question?: string | null; link?: string | null }): string {
-  return [o.title, "", daysText(o.meals, o.tree), ...(o.words ? ["", o.words] : []), ...(o.question ? ["", o.question] : []), ...(o.link ? ["", `[Week page](${o.link})`] : [])].join("\n");
+/** The most days a chat message lists (owner, 10 Dec): the rest are on the Week page, which they can keep as an app. */
+export const MAX_CHAT_DAYS = 5;
+export const REST_ON_WEEK_PAGE = "The rest of the week is on the Week page.";
+
+/** The message the family gets: the title, the meals (at most MAX_CHAT_DAYS days; past that, a line saying the rest are on the
+ *  Week page, with `weekLink` when no `link` is given), the model's short words and question, and the Week page link when
+ *  given (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
+export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; slots?: readonly RoutineMeal[]; words?: string | null; question?: string | null; link?: string | null; weekLink?: string | null }): string {
+  const days = [...new Set(o.meals.map((m) => m.date))].sort().slice(0, MAX_CHAT_DAYS);
+  const cut = new Set(o.meals.map((m) => m.date)).size > MAX_CHAT_DAYS;
+  const meals = cut ? o.meals.filter((m) => days.includes(m.date)) : o.meals;
+  const link = o.link ?? (cut ? o.weekLink ?? null : null);
+  return [o.title, "", daysText(meals, o.tree, o.slots), ...(cut ? ["", REST_ON_WEEK_PAGE] : []), ...(o.words ? ["", o.words] : []),
+    ...(o.question ? ["", o.question] : []), ...(link ? ["", `[Week page](${link})`] : [])].join("\n");
+}
+
+/** The Week page link moved to the message's last line (owner, 10 Dec), whatever was added after the plan. */
+export function linkLast(message: string): string {
+  const link = /\n*\[Week page\]\([^)]*\)/.exec(message)?.[0];
+  return !link || message.endsWith(link) ? message : `${message.replace(link, "").trimEnd()}\n\n${link.trim()}`;
 }

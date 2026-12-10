@@ -1,0 +1,523 @@
+{
+ "family": "family-c",
+ "tree": [
+  {
+   "id": "household",
+   "kind": "household",
+   "name": "Household",
+   "parent": null,
+   "about": [],
+   "needs": [
+    {
+     "id": "vegetarian",
+     "text": "Vegetarian family",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "we are vegetarian",
+      "by": "Esha",
+      "on": "2026-12-07"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": []
+  },
+  {
+   "id": "self",
+   "kind": "person",
+   "name": "Esha",
+   "parent": "household",
+   "about": [],
+   "needs": [],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": []
+  },
+  {
+   "id": "husband",
+   "kind": "person",
+   "name": "Sameer",
+   "parent": "household",
+   "about": [],
+   "needs": [],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": []
+  }
+ ],
+ "routine": {
+  "meals": [
+   {
+    "name": "Breakfast",
+    "usual": "poha, upma or parathas",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "breakfast"
+   },
+   {
+    "name": "Lunch",
+    "usual": "roti, one sabzi and dal",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "lunch"
+   },
+   {
+    "name": "Dinner",
+    "usual": "roti and sabzi, sometimes khichdi",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "dinner"
+   }
+  ],
+  "where": [],
+  "cooks": [],
+  "words": []
+ },
+ "weights": {
+  "plates": 0.35,
+  "effort": 0.2,
+  "variety": 0.15,
+  "needs": 0.3
+ },
+ "bars": {
+  "plate": 2,
+  "need": 0.5,
+  "effort": 2,
+  "variety": 2,
+  "why": []
+ },
+ "setup": {
+  "answered": [
+   "whoCooks",
+   "lunchWhere",
+   "familyBreakfast",
+   "familyLunch",
+   "familyDinner",
+   "special"
+  ],
+  "skipped": [],
+  "questions": [],
+  "read": [],
+  "chat": [],
+  "handedOut": [],
+  "handedAt": {},
+  "firstPlan": {
+   "from": "2026-12-08",
+   "to": "2026-12-14"
+  },
+  "feedbackAt": null,
+  "settledAt": null
+ },
+ "plans": [
+  {
+   "date": "2026-12-08",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Tinda sabzi"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Tinda sabzi"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-09",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Aloo paratha",
+    "Curd"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Aloo paratha",
+      "Curd"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-09",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Aloo gobi",
+    "Toor dal"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Aloo gobi",
+      "Toor dal"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-09",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Khichdi",
+    "Kadhi"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Khichdi",
+      "Kadhi"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-10",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Upma"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Upma"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-10",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Lauki sabzi",
+    "Masoor dal"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Lauki sabzi",
+      "Masoor dal"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-10",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Matar paneer"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Matar paneer"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-11",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Besan chilla"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Besan chilla"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-11",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Rajma",
+    "Rice"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Rajma",
+      "Rice"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-11",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Cabbage sabzi"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Cabbage sabzi"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-12",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Poha"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Poha"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-12",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Mixed veg",
+    "Dal fry"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Mixed veg",
+      "Dal fry"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-12",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Veg pulao",
+    "Raita"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Veg pulao",
+      "Raita"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-13",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Methi paratha",
+    "Curd"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Methi paratha",
+      "Curd"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-13",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Chole",
+    "Rice"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Chole",
+      "Rice"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-13",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Baingan bharta"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Baingan bharta"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-14",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Idli",
+    "Sambar"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Idli",
+      "Sambar"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-14",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Roti",
+    "Palak paneer",
+    "Dal"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Roti",
+      "Palak paneer",
+      "Dal"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  },
+  {
+   "date": "2026-12-14",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Khichdi",
+    "Papad"
+   ],
+   "plates": [
+    {
+     "who": "household",
+     "dishes": [
+      "Khichdi",
+      "Papad"
+     ]
+    }
+   ],
+   "cook": null,
+   "note": null
+  }
+ ]
+}

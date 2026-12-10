@@ -6,12 +6,13 @@
 import { eq } from "drizzle-orm";
 import { house } from "../db/schema";
 import { addDays, todayStr } from "../dates";
-import { getHouse, houseView, isObject, readUntil, shoppingApps } from "../family";
+import { getHouse, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { buildReminder, type Which } from "../reminder";
-import { routineEnv, wake, type RoutineCtx } from "./ctx";
+import { groceryNudge, spouseAskDue } from "../core/grocery";
+import { routineEnv, say, wake, type RoutineCtx } from "./ctx";
 
 /** The time of day a routine runs at, as "HH:MM", read from its trigger as Flock sends it (`{ type: "schedule", cron }`, or
  *  the cron itself). `daily`: "0 15 * * *" is 15:00. `weekly`: one day of the week, "0 11 * * 0" is 11:00. Null for anything
@@ -55,6 +56,49 @@ export const REMINDER_PROMPT = (which: Which): string => [
 export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Date()): Promise<void> {
   recordTime(ctx, which === "afternoon" ? "afternoon_time" : "evening_time", dailyTime(ctx.routine?.trigger));
   if (!familyKnown(ctx.kit.sqlite)) return;
+  await askSpouse(ctx, now);
+  await remind(ctx, which, now);
+  if (which === "afternoon") await nudgeGrocery(ctx, now);
+}
+
+/** The spouse's own-account ask (grocery.ts spouseAskDue, owner 9 Dec): said by the planner itself, word for word, in the
+ *  chat it is attached to (platform.chat.say: the Family group for a shared planner), with no model in between. Kept as asked,
+ *  stamped then, only when Flock said it; a line not said keeps nothing and is said on the next run. */
+async function askSpouse(ctx: RoutineCtx, now: Date): Promise<void> {
+  const week = routineEnv.week;
+  if (!week) throw new Error("the week's readers are not set up");
+  const stored = week.households.load();
+  const shop = shoppingApps(ctx.kit.db);
+  const to = sendTo(await householdOf(ctx.platform), stored.household);
+  // Said only where the spouse has written: the chat its paired agent (this routine's) relays (grocery.ts spouseReached).
+  const ask = spouseAskDue(stored, shop.connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null);
+  if (!ask || !(await say(ctx, ask.text))) return;
+  const cur = week.households.load();
+  week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery,
+    offered: { ...cur.setup.grocery?.offered, [ask.person]: now.toISOString() } } } }, "app");
+}
+
+/** How the agent sends the grocery question's one nudge. */
+export const NUDGE_PROMPT = `The Meal Planner's grocery question had no reply for a day. Send the data's \`message\` word for word as one message, nothing added, only to the people in \`send_to\`. ${SEND_TO_LINE} Their answer goes to tell { lines } as usual.`;
+
+/** The grocery question's one nudge (grocery.ts groceryNudge), a day after it went with no reply: the agent is woken to send
+ *  it, and it is kept as sent, so never a second. */
+export async function nudgeGrocery(ctx: RoutineCtx, now: Date): Promise<void> {
+  const week = routineEnv.week;
+  if (!week) return;
+  const stored = week.households.load();
+  const apps = shoppingApps(ctx.kit.db);
+  const message = groceryNudge(stored, { named: namedApps(ctx.kit.db), connected: apps.connected }, now);
+  if (!message) return;
+  // Kept as sent only when the wake went: a wake that did not go is a failed run, and the nudge is still due next time.
+  const r = await ctx.wakeAgent(NUDGE_PROMPT, { message, send_to: sendTo(await householdOf(ctx.platform), stored.household) });
+  if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
+  const cur = week.households.load();
+  week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery, nudgedAt: now.toISOString() } } }, "app");
+}
+
+/** Wakes the agent for the reminder when it has something to say. */
+async function remind(ctx: RoutineCtx, which: Which, now: Date): Promise<void> {
   const { db } = ctx.kit;
   const today = todayStr(now), date = which === "afternoon" ? today : addDays(today, 1);
   const { connected } = shoppingApps(db);
@@ -69,7 +113,8 @@ export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Da
   const synced = houseView(getHouse(db)).history_synced;
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
-  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since, send_to: sendTo(await householdOf(ctx.platform), week.households.load().household) });
+  await wake(ctx, REMINDER_PROMPT(which),
+    { which, date, connected, since, send_to: sendTo(await householdOf(ctx.platform), week.households.load().household) });
 }
 
 export const afternoonReminder = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "afternoon", now);

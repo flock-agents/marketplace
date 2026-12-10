@@ -1,20 +1,26 @@
 // How the household and the plan are shown to the model: plain JSON and one line a meal. Shared by every step.
 import { needsFor, presentAt } from "./presence";
 import { allNeeds, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
+import { codeChecked } from "./check";
+export { codeChecked };
+
+/** The mark on a need code checks itself (check.ts codeChecked): the scorer does not judge it again. */
+export const CHECKED_BY_CODE = " (checked by code)";
 
 /** The household model as the read keeps it: the tree with every node's needs and the family's quotes, and the routine. */
 export const householdText = (h: Household): string => JSON.stringify({ tree: h.tree, routine: h.routine });
 
 /** The household as planning and scoring read it: the same model without the family's quotes (the read's, for keeping facts),
- *  and without the needs when the prompt lists them on their own. */
+ *  without the one-meal preference (the plan's system prompt carries it as a rule), and without the needs when the prompt lists
+ *  them on their own. */
 export const planningText = (h: Household, o: { needs: boolean } = { needs: true }): string =>
-  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || (k === "needs" && !o.needs) ? undefined : v));
+  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || (k === "needs" && !o.needs) ? undefined : v));
 
 /** A need as the planner and scorer read it: its id, whose, its words and scope. */
 export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>
   `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
-/** Every need across the tree, one line each. */
-export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}`).join("\n") || "(none)";
+/** Every need across the tree, one line each; a need code checks is marked "(checked by code)". */
+export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("\n") || "(none)";
 
 /** Where the plan's rules came from, for the reply to explain a part of the plan they question (owner, 7 Dec): each need with
  *  who said it and their words, and each person's own words, one line each. */
@@ -30,7 +36,7 @@ export function sourcesText(h: Household): string {
 
 /** The needs that hold for anyone eating this meal, each once. */
 export function needsAt(h: Household, date: string, meal: string): (Need & { node: string })[] {
-  const present = presentAt(h.tree, h.routine.where, date, meal);
+  const present = presentAt(h.tree, h.routine.where, date, meal, h.routine.meals);
   const all = present.flatMap((p) => needsFor(h.tree, p.who, present, date, meal));
   return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n);
 }
@@ -39,7 +45,7 @@ export function needsAt(h: Household, date: string, meal: string): (Need & { nod
  *  packed), kritika (Kritika, packed); not at this meal: Evani". A prompt that lists who eats always gives their ids: a plate
  *  is stored under its id, so a plate the model can only write under a name is lost. */
 export function eatersText(h: Household, date: string, meal: string): string {
-  const present = presentAt(h.tree, h.routine.where, date, meal);
+  const present = presentAt(h.tree, h.routine.where, date, meal, h.routine.meals);
   const names = present.map((e) => `${e.who} (${[nameOf(h.tree, e.who), ...(e.packed ? ["packed"] : [])].join(", ")})`);
   const away = h.tree.filter((n) => n.kind !== "household" && !present.some((p) => p.who === n.id) && !h.tree.some((c) => c.parent === n.id)).map((n) => n.name);
   return `eating: ${names.join(", ") || "nobody"}${away.length ? `; not at this meal: ${away.join(", ")}` : ""}`;
@@ -48,7 +54,7 @@ export function eatersText(h: Household, date: string, meal: string): string {
 /** A node's name by its id (the id itself for one not in the tree). */
 export const nameOf = (tree: readonly TreeNode[], id: string): string => tree.find((n) => n.id === id)?.name ?? id;
 
-/** "2026-12-04 Lunch (cook): Rice, Sambar | plates: household: Rice, Sambar; agastya (packed): Curd rice". */
+/** "2026-12-04 Lunch (cook): Rice, Sambar | plates: household: Rice, Sambar; yash (packed): Curd rice". */
 export function mealLine(m: PlannedMeal): string {
   if (m.status !== "cook") return `${m.date} ${m.meal}: ${m.status.replace("_", " ")}${m.note ? ` (${m.note})` : ""}`;
   const plates = m.plates.map((p) => `${p.who}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}`).join("; ");
