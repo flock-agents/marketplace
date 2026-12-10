@@ -99,10 +99,10 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
   const byId = new Map<string, StoreEvent>();
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
   const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null; byPerson?: string }[] = [];
-  const adminsOnly = { ok: false as const, code: "by_person_not_allowed", message: opts.adminsMessage ?? "Only an admin of the group can change or delete its events." };
+  const adminsOnly = { ok: false as const, code: "admins_only", message: opts.adminsMessage ?? "Only an admin of the group can change or delete its events." };
   const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
   const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
-  let core = false, down = false, n = 0;
+  let core = false, down = false, n = 0, refuseAdd = false;
   const ok = <T,>(data: T) => ({ ok: true as const, data });
   const unavailable = () => ({ ok: false as const, code: "unavailable", message: "Flock is not reachable" });
   const reminderDefault = (it: StorePutItem) => (it.startTime && (!it.repeat || it.repeat === "none" || it.repeat === "monthly" || it.repeat === "yearly") ? 30 : null);
@@ -126,6 +126,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
       e = hits.length === 1 ? hits[0] : undefined;
       merged = !!e;
     }
+    if (!e && refuseAdd && o?.byPerson !== undefined) { refuseAdd = false; return adminsOnly; }
     if (e && o?.byPerson !== undefined && opts.admins && !opts.admins.includes(o.byPerson)) return adminsOnly;
     const created = !e;
     if (!e) {
@@ -190,6 +191,8 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
     ...(opts.prepInCore === false ? {} : { prepInCore: async () => core }),
   };
   return {
+    /** The next add by a person is refused as Flock does a merge into a group event by a non-admin: admins_only. */
+    set refuseNextAdd(v: boolean) { refuseAdd = v; },
     events, byId, sources, puts, cancels, adopted, lists,
     /** Another source writes (mail, a trip): `typed:t` is the app itself. */
     as: (source: string, it: StorePutItem) => put(source, it),

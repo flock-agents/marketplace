@@ -78,9 +78,9 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   return r;
 }
 
-/** Flock's refusal of a person's change (code by_person_not_allowed: not an admin of the group, or not of the group at all): its
+/** Flock's refusal of a person's change (Flock 0.29: `admins_only`, not an admin of the group, always final; `by_person_not_allowed`, not of the group at all): its
  *  words are the reason to show. Judged by the code alone, so rewording the message never turns a refusal into a bypass. */
-export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "by_person_not_allowed";
+export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "admins_only" || r.code === "by_person_not_allowed";
 /** Delete as a person: `byPerson` tells Flock who, and Flock refuses a non-admin. An older Flock that knows no byPerson, or a
  *  person it does not place in the group, gets the plain cancel, as before. */
 export async function cancelAsPerson(store: StoreApi, req: { ref: string; sourceAt?: string | null }, byPerson: string | undefined): Promise<StoreResult<StoreCancelResult>> {

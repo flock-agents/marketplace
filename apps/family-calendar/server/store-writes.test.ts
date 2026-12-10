@@ -317,3 +317,19 @@ it("member edit through the API is refused, no put fallback", async () => {
   expect(store.byId.get(id)!.date).toBe("2026-12-11");
   expect((await k.viewer("user:u-admin", "admin", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" })).status).toBe(200);
 });
+
+it("an add that Flock refuses as admins_only is not retried, and one by a person not of the group is still kept", async () => {
+  const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
+  const k = await boot({ now: NOW, store });
+  await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+  // A put Flock would merge into the group's event and refuses for a non-admin: admins_only, so no plain retry.
+  store.puts.length = 0;
+  store.refuseNextAdd = true;
+  const merged = await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
+  expect(merged.status).toBe(403);
+  expect(merged.body.reason).toBe("Only an admin of the group can change or delete its events.");
+  expect(store.puts).toHaveLength(1);
+  // Not of the group: by_person_not_allowed, the add is kept as the app's own.
+  const guest = await k.viewer("user:u-guest", "member", "POST", "/api/events/form", { title: "Swim", date: "2026-12-12" });
+  expect(guest.status).toBe(200);
+});
