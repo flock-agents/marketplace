@@ -1,7 +1,7 @@
 // The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders and the line
 // about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
-import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
+import { appName, SKIP_WORDS } from "./db/constants";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 
@@ -27,7 +27,7 @@ export function orderingNowText(o: { app: string; lines: OrderLineText[] }): str
   const more = o.lines.length - names.length;
   const sum = totalOf(o.lines);
   const total = sum == null ? "" : `, ~${rupees(sum)}`;
-  return `Ordering this now: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}${total} on ${APP_NAMES[o.app as GroceryApp] ?? o.app}`;
+  return `Ordering this now: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}${total} on ${appName(o.app)}`;
 }
 
 // ── The reminder (reminder.ts builds it) ──
@@ -130,7 +130,7 @@ export function shoppingMessage(r: ReminderText): string {
       const lines = (r.carts.find((c) => c.order_id === o.order_id)?.lines ?? []).filter((l) => (l.qty ?? 0) > 0);
       const sum = totalOf(lines);
       const total = sum == null ? "" : `, about ${rupees(sum)}`;
-      head.push(`I've ordered ${andList(lines.map((l) => l.item))} on ${APP_NAMES[o.app as GroceryApp] ?? o.app}${total}.`);
+      head.push(`I've ordered ${andList(lines.map((l) => l.item))} on ${appName(o.app)}${total}.`);
     }
   }
   const cart = r.ordered.length ? [] : r.cart_items.length ? r.cart_items : [...new Set(r.added.map((a) => a.item))];

@@ -5,9 +5,9 @@
 // open cart made meanwhile), with no wake: nothing was bought, and her next yes orders it. The clock places nothing.
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { orders } from "../db/schema";
-import { APP_NAMES, ORDERING_STALE_MIN, UNPAID_AFTER_HOURS, type GroceryApp } from "../db/constants";
+import { ORDERING_STALE_MIN, UNPAID_AFTER_HOURS } from "../db/constants";
 import { todayStr, weekdayLong } from "../dates";
-import { type Db } from "../family";
+import { appLabel, type Db } from "../family";
 import { familyKnown } from "../gate";
 import { emitAll, reopenCart, rollUnpaid, type Change, type OrderRow } from "../cart";
 import { unpaidText } from "../messages";
@@ -41,7 +41,7 @@ export async function orderClock(ctx: RoutineCtx, now: Date = new Date()): Promi
   for (const o of db.select().from(orders).where(and(eq(orders.status, "not_paid"), eq(orders.unpaid_notice, "pending"))).orderBy(asc(orders.placed_at), sql`rowid`).all()) {
     try {
       const placedDay = weekdayLong(todayStr(new Date(o.placed_at ?? o.updated_at)));
-      await wake(ctx, UNPAID_PROMPT, { order_id: o.id, message: unpaidText(APP_NAMES[o.app as GroceryApp] ?? o.app, placedDay) });
+      await wake(ctx, UNPAID_PROMPT, { order_id: o.id, message: unpaidText(appLabel(db, o.app), placedDay) });
       db.update(orders).set({ unpaid_notice: "sent", updated_at: new Date().toISOString() }).where(eq(orders.id, o.id)).run();
       emit("orders", o.id, "update", "app");
     } catch (e: any) { failed.push(`${o.id}: ${String(e?.message ?? e)}`); }

@@ -3,10 +3,10 @@
 // can be read has no import by that agent in ORDERS_FRESH_MS, answers `read_orders_first` instead of the reminder. A second
 // call for the same run builds it anyway, so a connector that cannot read orders never holds the reminder back. Kept in
 // memory: after a restart the next reminder asks once more, which only costs one call.
-import { SHOP_APPS, type GroceryApp } from "./db/constants";
+import { KNOWN_APPS, type GroceryApp } from "./db/constants";
 
 /** Apps whose past orders a connector can read (Amazon has no order history the agent reads: products.ts). */
-export const READABLE: readonly GroceryApp[] = SHOP_APPS.filter((a) => a !== "amazon");
+export const READABLE: readonly GroceryApp[] = KNOWN_APPS.filter((a) => a !== "amazon");
 /** An import this recent counts as read for the reminder. */
 export const ORDERS_FRESH_MS = 12 * 60 * 60_000;
 

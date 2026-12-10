@@ -7,7 +7,7 @@
 import type { Hono } from "hono";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { house, ingredients, item_events, items, order_lines, orders, products, slot_days, slot_dishes } from "./db/schema";
-import { appOf, ESTIMATE, HISTORY_DAYS, ITEM_GROUPS, SHOP_APPS, TAG_TEXT, type GroceryApp } from "./db/constants";
+import { appOf, ESTIMATE, HISTORY_DAYS, ITEM_GROUPS, KNOWN_APPS, TAG_TEXT, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { getHouse, houseView, isObject, name, readUntil, refuse, words, writeRoutes, type Db, type Emit, type HistorySynced } from "./family";
 import { dateOf, flag } from "./meals";
@@ -293,7 +293,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   // reading one account never moves another's. An account not read yet has no reading (the plain "<app>" one never stands
   // in, so nothing of a second person's account is skipped): its orders are read again from 3 months back, recorded once.
   write("/api/order-history", (b, by) => {
-    const app = appOf(b.app) ?? refuse(`app must be one of: ${SHOP_APPS.join(", ")}`);
+    const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
     if (!Array.isArray(b.orders)) refuse(HISTORY_SHAPE);
     const account = b.account == null ? undefined : typeof b.account === "number" ? String(b.account) : name(b.account, "account").replace(/\s+/g, " ");
     if (account && account.length > ACCOUNT_MAX) refuse(`account must be a short name of the shop account, at most ${ACCOUNT_MAX} characters`);

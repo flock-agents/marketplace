@@ -4,7 +4,6 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { FIELDS, OPERATION_NAMES, ROUTES } from "./agentOps";
-import { APP_NAMES } from "./db/constants";
 import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
@@ -120,11 +119,11 @@ describe("the agent's interface", () => {
     }
   });
 
-  it("the grocery app settings show each app by its name, not its id", () => {
-    const named = { ...APP_NAMES, none: "None" } as Record<string, string>;
+  it("the grocery app settings take any grocery app by name: text, not a closed list", () => {
     for (const key of ["grocery_app", "fallback_app"]) {
-      const s: { options: string[]; optionLabels: Record<string, string> } = manifest.settings.find((x: { key: string }) => x.key === key);
-      expect(s.optionLabels, key).toEqual(Object.fromEntries(s.options.map((o) => [o, named[o]])));
+      const s: { type: string; options?: string[] } = manifest.settings.find((x: { key: string }) => x.key === key);
+      expect(s.type, key).toBe("string");
+      expect(s.options, key).toBeUndefined();
     }
   });
 

@@ -3,6 +3,7 @@
 // recording a sign-in, or one without main, keeps main and fallback.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
+import { appName } from "./db/constants";
 
 const apps = async (k: Awaited<ReturnType<typeof boot>>) => {
   const s = (await k.owner("GET", "/api/family")).body.shopping;
@@ -10,6 +11,28 @@ const apps = async (k: Awaited<ReturnType<typeof boot>>) => {
 };
 
 describe("set_shopping_apps keeps what was saved", () => {
+  it("keeps an app the planner does not know, under one id and the name the family wrote", async () => {
+    const k = await boot();
+    await k.op("set_shopping_apps", { main: "FirstClub", fallback: "Zepto", connected: [] });
+    const first = (await k.owner("GET", "/api/family")).body;
+    expect(first.shopping.main).toBe("firstclub");
+    expect(first.house.app_names).toEqual({ firstclub: "FirstClub" });
+    await k.op("set_shopping_apps", { main: "first club", fallback: "Zepto", connected: ["first club"] });
+    const s = (await k.owner("GET", "/api/family")).body;
+    expect(s.shopping.main).toBe("firstclub");
+    expect(s.shopping.connected).toEqual(["firstclub"]);
+    expect(s.house.app_names).toEqual({ firstclub: "FirstClub" });
+    expect(appName("firstclub", s.house.app_names.firstclub)).toBe("FirstClub");
+  });
+
+  it("a house saved before app names were kept loads with none", async () => {
+    const k = await boot();
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    const s = (await k.owner("GET", "/api/family")).body;
+    expect(s.house.app_names).toEqual({});
+    expect(s.shopping.connected).toEqual(["zepto"]);
+  });
+
   it("the live run: both apps signed in, then a later call naming only Instamart as main with its sign-in", async () => {
     const k = await boot();
     await k.op("set_shopping_apps", { main: "zepto", fallback: "swiggy-instamart", connected: [] });

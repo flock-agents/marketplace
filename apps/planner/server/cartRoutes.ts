@@ -6,9 +6,9 @@
 import type { Context, Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
 import { house, order_lines, orders } from "./db/schema";
-import { APP_NAMES, appOf, CART_STALE_MIN, CART_SYNC, LINE_SOURCES, SHOP_APPS, SYNC_ASK_COOLDOWN_MIN, SYNC_DEBOUNCE_SEC,
+import { appOf, CART_STALE_MIN, cartSync, LINE_SOURCES, SYNC_ASK_COOLDOWN_MIN, SYNC_DEBOUNCE_SEC,
   type GroceryApp, type LineSource } from "./db/constants";
-import { getHouse, isObject, name, refuse, shoppingApps, words, writeRoutes, type Db, type Emit } from "./family";
+import { appLabel, getHouse, isObject, name, refuse, shoppingApps, words, writeRoutes, type Db, type Emit } from "./family";
 import { itemFor } from "./items";
 import { productId } from "./products";
 import { dateOf } from "./meals";
@@ -28,7 +28,16 @@ const PICKS_SHAPE = "picks must be a list of { line_id, qty } (qty a whole numbe
 const wholeQty = (v: unknown, what: string): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : refuse(`${what} must be a whole number, 0 or more`));
 const price = (v: unknown, what: string): number | null =>
   v === null ? null : typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : refuse(`${what} must be a number, 0 or more`);
-const appIn = (v: unknown, what = "app"): GroceryApp => appOf(v) ?? refuse(`${what} must be one of: ${SHOP_APPS.join(", ")}`);
+/** The apps the family has: the main app, the fallback and every app signed in to. */
+const familyApps = (db: Db): GroceryApp[] => {
+  const s = shoppingApps(db);
+  return [...new Set([s.main, ...(s.fallback ? [s.fallback] : []), ...s.connected])];
+};
+const notFamilyApp = (db: Db, what: string): string => `${what} must be one of the family's apps: ${familyApps(db).join(", ")}`;
+const appIn = (db: Db, v: unknown, what = "app"): GroceryApp => {
+  const app = appOf(v);
+  return app && familyApps(db).includes(app) ? app : refuse(notFamilyApp(db, what));
+};
 
 function picksOf(v: unknown): { line_id: string; qty: number }[] {
   if (!Array.isArray(v)) return refuse(PICKS_SHAPE);
@@ -41,10 +50,10 @@ function seenOf(v: unknown): Set<string> | undefined {
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? new Set(v as string[]) : refuse("seen must be a list of line ids");
 }
 
-function lineInput(b: Record<string, unknown>): LineInput {
+function lineInput(db: Db, b: Record<string, unknown>): LineInput {
   const l: LineInput = { item: name(b.item, "item"), qty: wholeQty(b.qty, "qty"),
     source: b.source == null ? "added" : (LINE_SOURCES as readonly unknown[]).includes(b.source) ? (b.source as LineSource) : refuse(`source must be one of: ${LINE_SOURCES.join(", ")}`) };
-  if (b.app != null) l.app = appIn(b.app);
+  if (b.app != null) l.app = appIn(db, b.app);
   if (b.for_note !== undefined) l.for_note = words(b.for_note, "for_note");
   if (b.for_date !== undefined) l.for_date = b.for_date === null ? null : dateOf(b.for_date, "for_date");
   if (b.product_id != null) l.product_id = productId(b.product_id);
@@ -63,7 +72,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
     emitAll(emit, changes);
     return out;
   };
-  const appParam = (c: Context): GroceryApp => appIn(c.req.param("app"), "the app in the path");
+  const appParam = (c: Context): GroceryApp => appIn(db, c.req.param("app"), "the app in the path");
   const conflict = (reason: string) => ({ status: 409 as const, body: { reason } });
 
   // ── Keeping the app's own cart in step ──
@@ -77,7 +86,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
   const fire = (app: GroceryApp): boolean => {
     const cart = cartOf(db, app, "open");
     // An app the family has not signed in to has no cart of its own to copy to: nothing is asked until it is connected.
-    if (!cart || !CART_SYNC[app] || !shoppingApps(db).connected.includes(app)) return false;
+    if (!cart || !cartSync(app) || !shoppingApps(db).connected.includes(app)) return false;
     const lines = linesOf(db, cart.id);
     // Nothing to put on the app's cart, and nothing it may hold to take off.
     if (!lines.some((l) => (l.qty ?? 0) > 0) && !(lines.length && (cart.synced_at || cart.sync_asked_at))) return false;
@@ -106,7 +115,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
 
   /** After an edit: ask once the edits to that app's cart have stopped for SYNC_DEBOUNCE_SEC; each edit restarts the wait. */
   const requestSync = (app: GroceryApp): void => {
-    if (CART_SYNC[app]) deps.schedule(`sync:${app}`, () => { fire(app); }, SYNC_DEBOUNCE_SEC * 1000);
+    if (cartSync(app)) deps.schedule(`sync:${app}`, () => { fire(app); }, SYNC_DEBOUNCE_SEC * 1000);
   };
 
   // ── Reads ──
@@ -117,7 +126,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
     const all = cartsView(db);
     if (!q) return c.json(all);
     const app = appOf(q);
-    return app ? c.json({ carts: all.carts.filter((x) => x.app === app) }) : c.json({ ok: false, reason: `app must be one of: ${SHOP_APPS.join(", ")}` }, 400);
+    return app && familyApps(db).includes(app) ? c.json({ carts: all.carts.filter((x) => x.app === app) }) : c.json({ ok: false, reason: notFamilyApp(db, "app") }, 400);
   });
 
   // The Orders tab: placed, paid, not paid and cancelled orders from a date on, newest first.
@@ -136,7 +145,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
   // The agent may also take off or lower a line of a cart being ordered ("remove the ghee"); anything new, or more of an item
   // already being ordered, goes to the open cart.
   write("/api/carts/line", (b, by) => {
-    const l = lineInput(b);
+    const l = lineInput(db, b);
     const app = l.app ?? lineApp(db, itemFor(db, l.item));
     const agent = by.startsWith("agent:");
     const ordering = agent ? cartOf(db, app, "ordering") : null;
@@ -167,7 +176,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
     const homes = new Set(picks.map((p) => db.select({ order_id: order_lines.order_id }).from(order_lines).where(eq(order_lines.id, p.line_id)).get()?.order_id ?? null));
     if (homes.has(null) || homes.size > 1) return conflict("the cart changed: reload it");
     const cart = homes.size ? orderById(db, [...homes][0]!) : cartOf(db, app, "open");
-    if (!cart || cart.app !== app || cart.status !== "open") return conflict(`your ${APP_NAMES[app]} cart is no longer open: reload it`);
+    if (!cart || cart.app !== app || cart.status !== "open") return conflict(`your ${appLabel(db, app)} cart is no longer open: reload it`);
     run((tx, changes) => applyPicks(tx, cart, picks, by, { changes, at: now(), seen }));
     requestSync(app);
     return { body: { cart: cartView(db, orderById(db, cart.id)!) } };
@@ -204,7 +213,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
       if (!Array.isArray(b.outside_lines) || !b.outside_lines.every((x) => isObject(x) && typeof x.name === "string")) refuse("outside_lines must be a list of { name, qty? }");
       outside = JSON.stringify((b.outside_lines as Record<string, unknown>[]).map((x) => ({ name: String(x.name), ...(typeof x.qty === "number" ? { qty: x.qty } : {}) })));
     }
-    const away = `not on ${APP_NAMES[o.app as GroceryApp] ?? o.app} today`;
+    const away = `not on ${appLabel(db, o.app)} today`;
     const asked = !!o.sync_asked_at && (!o.synced_at || o.sync_asked_at > o.synced_at);
     const stale = asked && o.updated_at > o.sync_asked_at!;
     run((tx, changes) => {
@@ -219,7 +228,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
         tx.update(order_lines).set({ ...set, updated_by: by }).where(eq(order_lines.id, l.id)).run();
         changes.push(["order_lines", l.id, "update", by]);
       }
-      tx.update(orders).set({ synced_at: after(now(), o.sync_asked_at), sync_state: stale ? "pending" : CART_SYNC[o.app as GroceryApp] ? "in_step" : "building_at_order",
+      tx.update(orders).set({ synced_at: after(now(), o.sync_asked_at), sync_state: stale ? "pending" : cartSync(o.app) ? "in_step" : "building_at_order",
         ...(total !== undefined ? { total } : {}), ...(gap !== undefined ? { delivery_gap: gap } : {}), ...(outside !== undefined ? { outside_lines: outside } : {}),
         updated_by: by }).where(eq(orders.id, o.id)).run();
       changes.push(["orders", o.id, "update", by]);
@@ -235,7 +244,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
     const asked: string[] = [];
     for (const c of cartsView(db).carts) {
       const o = orderById(db, c.order_id)!;
-      if (c.status !== "open" || !CART_SYNC[o.app as GroceryApp] || !c.lines.some((l) => (l.qty ?? 0) > 0) || !stale(o)) continue;
+      if (c.status !== "open" || !cartSync(o.app) || !c.lines.some((l) => (l.qty ?? 0) > 0) || !stale(o)) continue;
       if (fire(o.app as GroceryApp)) asked.push(o.app);
     }
     return { body: { asked } };

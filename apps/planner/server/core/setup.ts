@@ -7,7 +7,7 @@ import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type SetupState, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
-import { appOf, SHOP_APPS } from "../db/constants";
+import { appOf, KNOWN_APPS } from "../db/constants";
 import { adultsToConnect, appName, askedApp, connectNamedAsk, ownAsk, OWNER_ID, planningAdults, talkerOf, type Connection } from "./grocery";
 import { mealMinutes, slotDays } from "./slots";
 import type { RoutineMeal } from "./types";
@@ -353,7 +353,7 @@ function statusOf(i: StatusInput): SetupStatus {
 }
 
 /** The grocery apps offered when the family named none: the five the planner knows. */
-const ALL_APPS = SHOP_APPS as readonly string[];
+const ALL_APPS = KNOWN_APPS as readonly string[];
 /** The first plan is OK'd and the rest of its week planned (the offer goes in the answer to that OK, after the Week page
  *  message), no app is connected and the offer has not come
  *  again yet: the named apps, else the five. Missing `reofferedAt` (a home from before) is null. */

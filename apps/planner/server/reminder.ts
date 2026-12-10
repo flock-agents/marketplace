@@ -11,10 +11,10 @@
 import type { Hono } from "hono";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { house, item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
-import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
+import { cartSync, ESTIMATE, type GroceryApp } from "./db/constants";
 import { dishKey } from "./dishText";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
-import { getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
+import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
 import { FEEDBACK_ANSWERED, FEEDBACK_ASKED } from "./dishBook";
 import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
@@ -244,9 +244,9 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
   const cart_items = [...new Set(open.flatMap((c) => c.lines.filter((l) => (l.qty ?? 0) > 0).map((l) => l.item)))];
   const short = open.find((c) => (c.delivery_gap ?? 0) > 0);
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
-    sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
+    sync: c.status === "open" && cartSync(c.app) && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const r: Reminder = { which, date, meals, added, cart_items, asks, prep,
-    delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
+    delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !prep.length && !cart_items.length && !asks.length && !ordered.length, messages: [], carts };
   r.messages = reminderMessages(r);
   if (which === "evening" && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);

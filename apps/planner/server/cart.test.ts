@@ -11,7 +11,7 @@ const TODAY = "2026-11-21";
 const start = async (opts: { askAgent?: (intent: string, payload: object) => Promise<unknown> } = {}) => {
   let t = new Date(2026, 10, 21, 12).getTime();
   const k = await boot({ now: () => new Date(t), askAgent: opts.askAgent });
-  await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto", "blinkit"] });
+  await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto", "blinkit", "amazon"] });
   // The products she buys on Zepto, as the agent remembered them.
   await k.op("remember_product", { item: "curd", app: "zepto", product_id: "z-curd", name_on_app: "Mother Dairy curd", pack: "400 g", price: 50 });
   await k.op("remember_product", { item: "bread", app: "zepto", product_id: "z-bread", name_on_app: "Harvest Gold bread", pack: "400 g", price: 45 });

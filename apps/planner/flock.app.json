@@ -87,51 +87,21 @@
   "settings": [
     {
       "key": "grocery_app",
-      "type": "choice",
-      "options": [
-        "zepto",
-        "swiggy-instamart",
-        "zomato-blinkit",
-        "bigbasket",
-        "amazon"
-      ],
-      "optionLabels": {
-        "zepto": "Zepto",
-        "swiggy-instamart": "Swiggy Instamart",
-        "zomato-blinkit": "Blinkit",
-        "bigbasket": "BigBasket",
-        "amazon": "Amazon Fresh"
-      },
+      "type": "string",
       "default": "zepto",
       "scope": "owner",
       "label": "Your main grocery app",
       "group": "How we order",
-      "help": "Carts are filled and orders placed here."
+      "help": "Carts are filled and orders placed here. Any grocery app, by name."
     },
     {
       "key": "fallback_app",
-      "type": "choice",
-      "options": [
-        "none",
-        "zepto",
-        "swiggy-instamart",
-        "zomato-blinkit",
-        "bigbasket",
-        "amazon"
-      ],
-      "optionLabels": {
-        "none": "None",
-        "zepto": "Zepto",
-        "swiggy-instamart": "Swiggy Instamart",
-        "zomato-blinkit": "Blinkit",
-        "bigbasket": "BigBasket",
-        "amazon": "Amazon Fresh"
-      },
+      "type": "string",
       "default": "none",
       "scope": "owner",
       "label": "When something isn't on your main app",
       "group": "How we order",
-      "help": "The app to try for what your main app doesn't have."
+      "help": "The app to try for what your main app doesn't have. Any grocery app, by name, or none."
     },
     {
       "key": "order_without_asking",

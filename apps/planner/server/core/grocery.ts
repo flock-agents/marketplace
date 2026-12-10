@@ -2,7 +2,7 @@
 // Navi … both of them should have connected their primary grocery accounts"). Who the planning adults are, who has connected
 // which app, who has said for themselves, the question the planner sends itself and its one next-day nudge. Plumbing only: no
 // meaning is read here, only the tree's ids, the speakers Flock names and the times lines were said.
-import { APP_NAMES, appOf, type GroceryApp } from "../db/constants";
+import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";
 import { ASSISTANT, type ChatLine, type Stored } from "./householdStore";
 
@@ -69,7 +69,7 @@ export const connectOwnAsk = (by: string, app: string): string => `${by}'s ${app
 /** The connect ask to a planning adult when no one's account is connected yet and the home's first offer was already made. */
 export const connectNamedAsk = (apps: string[]): string =>
   `Want to connect your own ${apps.length > 1 ? `${apps.slice(0, -1).join(", ")} or ${apps[apps.length - 1]}` : apps[0]} account, so I can see your orders and fill your cart?`;
-export const appName = (app: string): string => APP_NAMES[app as GroceryApp] ?? app;
+export const appName = (app: string): string => appNameOf(app);
 
 const low = (v: string | undefined | null) => (v ?? "").trim().toLowerCase();
 const first = (v: string) => low(v).split(/\s+/)[0] ?? "";
@@ -262,7 +262,7 @@ export function answersAsk(text: string): boolean {
   const t = String(text ?? "").trim();
   if (!t) return false;
   if (ANSWER.test(t) || ABOUT_IT.test(t)) return true;
-  return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!appOf(w));
+  return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!knownAppOf(w));
 }
 
 /** When a line was said: Flock's line ids start with their time in ms; else when it was read; else now. */

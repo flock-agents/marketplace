@@ -276,7 +276,7 @@ describe("import_order_history", () => {
   it("refuses a history it cannot read, and records none of it; Amazon's history is taken", async () => {
     const k = await start();
     const good = { date: "2026-10-01", items: [{ item: "Milk", product_id: "z-1" }] };
-    for (const bad of [{ app: "walmart", orders: [good] }, { orders: [good] }, { app: "zepto" }, { app: "zepto", orders: [{ ...good, date: "last week" }] },
+    for (const bad of [{ app: "zomato", orders: [good] }, { orders: [good] }, { app: "zepto" }, { app: "zepto", orders: [{ ...good, date: "last week" }] },
       { app: "zepto", orders: [good, { date: "2026-10-02" }] }, { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ count: 1 }] }] },
       { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ item: "Curd", count: "two" }] }] },
       { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ item: "Curd", count: 0 }] }] },
