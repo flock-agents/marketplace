@@ -803,9 +803,9 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.4.0-beta.1",
-      "latestTag": "planner-v5.4.0-beta.1",
-      "minFlockVersion": "0.29.0-beta.17",
+      "latestVersion": "5.4.0",
+      "latestTag": "planner-v5.4.0",
+      "minFlockVersion": "0.29.0",
       "publishedAt": "2026-10-11T00:00:00Z",
       "updatedAt": "2026-12-10T00:00:00Z"
     },
