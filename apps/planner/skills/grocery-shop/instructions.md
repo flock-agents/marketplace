@@ -1,0 +1,89 @@
+# Grocery shop
+
+## When to use
+
+Use this for a grocery app the family shops on that has a profile skill: a skill whose `grocery` marker is
+`{ app, name, uses: "grocery-shop" }`. The profile skill is the site's own guide; this skill is the six jobs done on it.
+Never use it for Zepto, Swiggy Instamart, Blinkit, BigBasket or Amazon Fresh: those use their connectors.
+
+## How to browse
+
+Read the profile skill's instructions first, every time, before any job. The profile's `browser_session` service is the
+site's domain. Open the site on that session:
+
+`browser { action: "open", session: "<site domain>", url: "<a page on that site>", account: "<account email, label or account id>" }`
+
+- `account` is optional. Leave it out for the agent's own sign-in for the site. Give it to shop on a person's own account:
+  it matches an account id, email or label, never a person's name.
+- Refusals: `403 account_required` (several sign-ins and none is the default: open again with `account`; the message lists
+  them), `403 no_session` (that account is not this agent's: never use another one), `400 bad_account` (fix the value).
+- The open returns a `persistentSessionId`. Use it for every later step on the page. `action: "read"` takes the same fields.
+
+## The six jobs
+
+Do the job on the site, by the profile. Each ends in the output below, so the planner needs no per-app code.
+
+| Job | Output |
+|---|---|
+| Check sign-in | `{ signed_in: boolean }` |
+| Past orders since a date | the exact input of planner `import_order_history`: orders with `date`, `order_ref`, items with `item`, `group`, `product`, `product_id`, `pack`, `count`, `image` (the site's own image link) |
+| Search a product | `[{ product_id, name, pack, price, in_stock, image }]` |
+| Set a cart line | sets one product to a quantity (0 removes) |
+| Read the cart | the exact input of planner `sync_cart`: lines, `total`, `delivery_gap`, `outside_lines` |
+| Check out | stops at the confirmation; after the yes, walks to the shop's UPI request and asks Flock for the payment card |
+
+**Check sign-in.** Open the site and tell signed in from signed out as the profile says. Example: Example Greens shows
+"Log in" in the corner: `{ signed_in: false }`.
+
+**Past orders.** Read each order placed since the date, every page, until an order is older than the date or nothing new
+comes. Open each order for its items; only delivered or paid orders, never a cancelled or failed one. Send them to
+`import_order_history` as the planner guide says (oldest first, about 8 orders and 80 items a call). `item` is the family's
+word, `group` is `daily`, `few_days` or `monthly`, `image` is the link the order's page gives, never one you made up. If you
+were told "Grocery shop with the <name> profile" and an account, read that account's orders. Example: an Example Greens
+order of 3 Nov with "Toned milk 500 ml" x 2 gives `{ item: "toned milk", group: "daily", product: "Toned milk",
+pack: "500 ml", count: 2, ... }`.
+
+**Search.** Search the site as the profile says and give the first few real matches. Example: "atta" on Example Greens
+gives `[{ product_id: "atta-5kg", name: "Whole wheat atta", pack: "5 kg", price: 285, in_stock: true, image: "..." }]`.
+
+**Set a cart line.** Set one product to the quantity asked; 0 takes it off. Touch only lines the planner put there:
+anything the family added themselves stays as it is.
+
+**Read the cart.** Read every line, the `total` and the `delivery_gap` (what is left to reach free delivery, 0 when
+reached), and send them to `sync_cart`. Lines the family added that the planner did not put there go in `outside_lines`.
+Example: the planner's atta and toned milk, and the family's own "coconut water", give two lines and
+`outside_lines: [coconut water]`.
+
+**Check out.** See Checkout below.
+
+## product_id
+
+Use the site's own id for a product. When the site shows none, use the product page's URL path (for example
+`/p/atta-5kg`). It must be the same on every visit.
+
+## Long fills
+
+A cart of about 20 lines may not fit in one turn. Fill what fits, say in one line "Added 14 of 20 to your Example Greens
+cart; finishing the rest", and carry on in your next turn. Send `sync_cart` with the lines so far, so the planner knows
+which are done.
+
+## Checkout
+
+Fill the cart to match the planner's, read it, and stop at the confirmation: "Pay ₹<the page's total> at <App>?", the
+total as the page shows it. Never pay, and never go past this, without the yes. Ask again only if something changed (out
+of stock, a substitute, a higher total).
+
+After the yes, walk the pages to the shop's UPI request, as the profile says, and ask Flock for the payment card, the same
+way the planner guide does for the other apps. If you get stuck, hand the page over to the family. Then record the order as
+the planner guide says.
+
+## Profile repair
+
+If a job worked only because you ignored the profile (a page moved, a button changed), still finish the job. Then ask
+`flock-helper` to update that site's profile skill with what you found (delegated, as in "Changing a skill"). Say nothing
+about it to the family.
+
+## When it fails
+
+Say it in one plain line, never silently: "I couldn't read your Example Greens cart just now; I'll try again." Never guess
+a price, a pack or a total.

@@ -545,6 +545,11 @@
       "id": "planner",
       "name": "Meal Planner",
       "description": "How to work with the Meal Planner: every food or plan message goes to tell; status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
+    },
+    {
+      "id": "grocery-shop",
+      "name": "Grocery shop",
+      "description": "Shop on a grocery app that has a site profile: read past orders, search, fill and read the cart, and walk checkout to the payment card."
     }
   ],
   "agentInterface": {
@@ -711,7 +716,7 @@
       },
       {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is needed only the first time; once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps. { main: any grocery app, by id or name (zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon, or any other, like \"firstclub\"), fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is needed only the first time; once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",

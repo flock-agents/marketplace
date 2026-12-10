@@ -484,3 +484,16 @@ describe("the agent's interface", () => {
       expect(t, String(word)).not.toMatch(word);
   });
 });
+
+describe("Grocery shop skill", () => {
+  const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
+  it("is published, and its instructions name the jobs' outputs", () => {
+    expect(manifest.publishedSkills.map((s: { id: string }) => s.id)).toContain("grocery-shop");
+    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹"]) expect(skill).toContain(w);
+  });
+  it("set_shopping_apps takes any app, not only five", () => {
+    const d = operations.find((o) => o.name === "set_shopping_apps")!.description;
+    expect(d).not.toContain("main: zepto | swiggy-instamart");
+    expect(d).toContain("any grocery app");
+  });
+});
