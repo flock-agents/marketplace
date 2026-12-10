@@ -9,7 +9,8 @@ export type MediaKind = "photo" | "video" | "voice" | "audio" | "document" | "st
 /** What a media message is, never its content. */
 export interface MediaNote { kind: MediaKind; caption?: string; fileName?: string; size?: number }
 
-/** One message as stored. `at` is ms since the epoch. */
+/** One message as stored. `at` is ms since the epoch. `from` is the sender's name when it came; who sent it is
+ *  worked out again from `fromJid` when it is read (Store.senderOf). */
 export interface StoredMessage { id: string; at: number; fromJid: string; from: string; mine: boolean; text: string; media?: MediaNote }
 
 /** The jids that are never a chat of the person's: status updates, broadcast lists, channels. */
@@ -40,7 +41,7 @@ export function toNumber(v: unknown): number | undefined {
   return undefined;
 }
 
-const clean = (s: unknown): string | undefined => (typeof s === "string" && s.trim() ? s.trim() : undefined);
+export const clean = (s: unknown): string | undefined => (typeof s === "string" && s.trim() ? s.trim() : undefined);
 
 const MEDIA: Array<[string, MediaKind]> = [
   ["imageMessage", "photo"], ["videoMessage", "video"], ["documentMessage", "document"], ["stickerMessage", "sticker"],

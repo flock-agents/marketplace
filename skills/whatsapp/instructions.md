@@ -32,13 +32,13 @@ Returns `{linked, link: {phase}, chats, paused?}`. `phase` is `waiting` (the per
 
 ### list-chats
 Recent chats and groups, newest first. Params `{"max": 20}` (at most 50).
-Returns `{chats: [{name, kind, unread, lastMessageAt, preview}]}`. `kind` is `group`, `person` or `community`.
+Returns `{chats: [{name, profileName?, kind, unread, lastMessageAt, preview}]}`. `kind` is `group`, `person` or `community`. `name` is the name saved in the phone; `profileName` is the name the person gave themselves on WhatsApp, there only when it differs.
 
 A WhatsApp Community shows as one chat with `kind: "community"` (its announcements) and `groups`: the names of the groups inside it. Each of those groups shows with `community`: the community's name. Read each group by its own name.
 
 ### read-chat
 The last messages of one chat or group. Params `{"chat": "Mom", "count": 10}`: `chat` is the name exactly as `list-chats` shows it; `count` defaults to 10, at most 30.
-Returns `{chat, kind, messages: [{from, time, text, mine, media?}]}`, oldest first. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
+Returns `{chat, profileName?, kind, messages: [{from, time, text, mine, media?}]}`, oldest first. `from` is the saved name, shown as `Saved Name (~WhatsApp Name)` when the person calls themselves something else; a number only when no name is known. A person can also be read by their WhatsApp name. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
 Messages from before WhatsApp was linked are only the few WhatsApp sends when linking; everything after is here.
 
 ### search
@@ -74,7 +74,7 @@ They are roomy for someone working with you, and tight on what WhatsApp treats a
 ## Errors
 
 - `NOT_LINKED`: WhatsApp is not linked (yet, or any more). Follow **Linking** below.
-- `CHAT_NOT_FOUND`: no chat by that exact name. Run `list-chats` (or `search`) and use the name exactly as shown; if it is still not there, the person starts that chat on their phone first.
+- `CHAT_NOT_FOUND`: that chat is not on their WhatsApp now (renamed, removed, or they left it). It is final: never retry it or wait. If `list-chats` or `search` shows it under a new name, use that; otherwise tell the person in one line and ask if they want to pick that chat again.
 - `CHAT_AMBIGUOUS`: two chats have that name. Ask the person which one; renaming one on their phone tells them apart.
 - `MISSING_PARAM`, `BAD_PHONE`, `ONE_RECIPIENT`, `MASS_MENTION`, `TOO_LONG`: the call was refused as asked. Fix it as the message says; never work around it.
 - `LINK_WAITING`: a link is waiting for the person. Try once they are done.

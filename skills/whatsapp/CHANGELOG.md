@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.2
+
+- People are shown by the name saved in the phone, not the name they gave themselves on WhatsApp. When both are known and differ, a sender shows as `Saved Name (~Profile Name)`; with no saved name, their WhatsApp name; the number only when nothing else is known. Senders are named when a chat is read, so contacts that come across later show on older messages too (`read-chat`, `search` and the group preview in `list-chats`).
+- A person's chat keeps its saved name as `name`, with `profileName` when their WhatsApp name differs (`list-chats`, `search`, `read-chat`).
+- A person can be read or sent to by their WhatsApp name as well as their saved name. A chat named that way always comes first; more than one match still asks which one.
+- The store keeps WhatsApp names apart from saved names; an older store loads as before.
+
+- Chats are known by WhatsApp's own id: `list-chats` and `search` give each chat's `id` (and each found message its `chatId`), `read-chat` and `send-message` answer with it, and `read-chat` takes an id as well as a name. A group renamed on the phone is still read by its id, so Flock can keep the chats a person chose by id and follow a rename.
+- `CHAT_NOT_FOUND` is one plain, final answer: the chat was renamed, removed or left; never retry or wait; use its new name if `list-chats` or `search` shows one, otherwise tell the person in one line and ask if they want to pick it again.
+- A contact saved in the phone with no chat stored yet is found by its saved name or its number for a read (no messages yet), and is never sent to: only chats the person already has.
+
+## 2.3.1-beta.1
+
+- Groups are known after a relink and stay known: WhatsApp gave the groups only once, while linking, and a slow or failed answer then left every group unknown for good (a group asked for by name was "not found"). Now a session start asks WhatsApp for the groups until they have come across since linking, then once a day, and a chat name that is not found asks once more on the open connection, then looks again (at most once every 10 minutes, so misses never flood WhatsApp). Each ask waits at most 15 seconds; a failed or slow one is logged and never fails the call.
+
 ## 2.3.0
 
 - The names saved in the phone's contacts come across: on every connection the connector asks WhatsApp for its contacts collection (the whole list the first time, then only what changed), as Baileys fetches it only along with the recent history, which stays off. A chat known only by its number (live 2026-12-02: the school's updates chat, saved as "Koala Jr. Kg.", showed as "+91…" and no search found it) now carries its saved name in `list-chats`, `search` and `read-chat`. The sync waits at most 20 seconds and never fails a call; one that failed is tried again on the next connection. No messages or history come with it.
