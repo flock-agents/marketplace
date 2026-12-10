@@ -117,12 +117,49 @@ export async function adoptSteps(store: StoreApi, eventId: string, steps: AdoptS
 /** fc_store_refs: each ref this app writes under (its `typed:<appId>` source), the store event it names and where it came from
  *  (form, add, import, migrated, migrated-import). A row with alias_of is another name for a ref (a moved event's second source):
  *  a write under it goes under the ref it names. fc_store_plan: when a store event was last planned by plan-prep, and for what
- *  date and time (the 3.6 events' planned_at and plan_basis). */
-export const STORE_TABLES = ["fc_store_refs", "fc_store_plan"];
+ *  date and time (the 3.6 events' planned_at and plan_basis). fc_store_live: the store events the app has seen live (not
+ *  cancelled), from any source, so the routines' start rule (starts.ts), which app-kit calls synchronously, can read the store's
+ *  side from here. */
+export const STORE_TABLES = ["fc_store_refs", "fc_store_plan", "fc_store_live"];
 export function ensureStoreTables(sqlite: Database) {
   sqlite.exec(`CREATE TABLE IF NOT EXISTS fc_store_refs (ref TEXT PRIMARY KEY, event_id TEXT, origin TEXT NOT NULL, alias_of TEXT, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS fc_store_refs_event ON fc_store_refs(event_id);
-    CREATE TABLE IF NOT EXISTS fc_store_plan (event_id TEXT PRIMARY KEY, planned_at INTEGER NOT NULL, plan_basis TEXT NOT NULL)`);
+    CREATE TABLE IF NOT EXISTS fc_store_plan (event_id TEXT PRIMARY KEY, planned_at INTEGER NOT NULL, plan_basis TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS fc_store_live (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL)`);
+}
+
+// ---- The store events seen live (fc_store_live) ------------------------------------------------------------------------------
+// Kept up to date wherever the app reads the store (listRows) or writes a person's event to it (keepRef, form and add): a live
+// event is noted, one the store answers cancelled is dropped. An event outside every range the app has read stays as last seen.
+
+let firstLive: (() => void) | null = null;
+/** Told when the app first sees a live store event (the table goes from empty to not): index.ts makes app-kit check `starts`. */
+export function onFirstLiveStoreEvent(fn: (() => void) | null) { firstLive = fn; }
+
+/** True once the app has seen a live event in the store. False before the table exists (app-kit checks before the app's boot). */
+export function hasLiveStoreEvent(sqlite: Database): boolean {
+  try { return !!sqlite.query("SELECT 1 FROM fc_store_live LIMIT 1").get(); } catch { return false; }
+}
+
+/** Note what the store answered: each live event kept, each cancelled one dropped. Tells onFirstLiveStoreEvent's listener when
+ *  the first live one lands. Never throws: a read never fails for this. */
+export function noteStoreEvents(sqlite: Database, events: { id: string; status: string }[]) {
+  if (!events.length) return;
+  try {
+    const before = hasLiveStoreEvent(sqlite);
+    const at = Date.now();
+    sqlite.transaction(() => {
+      for (const e of events) {
+        if (e.status === "cancelled") sqlite.run("DELETE FROM fc_store_live WHERE event_id = ?", [e.id]);
+        else sqlite.run("INSERT OR IGNORE INTO fc_store_live (event_id, at) VALUES (?, ?)", [e.id, at]);
+      }
+    })();
+    if (!before && hasLiveStoreEvent(sqlite) && firstLive) {
+      try { firstLive(); } catch (err) { console.warn(`[family-calendar] first store event listener failed: ${(err as Error)?.message ?? err}`); }
+    }
+  } catch (err) {
+    console.warn(`[family-calendar] could not note the store's events: ${(err as Error)?.message ?? err}`);
+  }
 }
 
 export type Origin = "form" | "add" | "import" | "migrated" | "migrated-import";
@@ -133,6 +170,9 @@ const TYPED_ORIGINS = new Set<Origin>(["form", "add", "migrated"]);
 export function keepRef(sqlite: Database, ref: string, eventId: string, origin: Origin) {
   sqlite.run(`INSERT INTO fc_store_refs (ref, event_id, origin, alias_of, at) VALUES (?, ?, ?, NULL, ?)
     ON CONFLICT(ref) DO UPDATE SET event_id = excluded.event_id`, [ref, eventId, origin, Date.now()]);
+  // A person's own event (the form, add_events) is live as written; an import or a move may be a cancelled one, so those
+  // wait for a read of the store to say.
+  if (origin === "form" || origin === "add") noteStoreEvents(sqlite, [{ id: eventId, status: "active" }]);
 }
 /** `alias` is written under `primary` from now on. */
 export function keepAlias(sqlite: Database, alias: string, primary: string) {
@@ -235,5 +275,6 @@ export async function listRows(store: StoreApi, sqlite: Database, from: string, 
     if (!r.ok) return r;
     for (const e of r.data) if (!seen.has(e.id)) seen.set(e.id, toRow(e, origins));
   }
+  noteStoreEvents(sqlite, [...seen.values()]);
   return { ok: true, data: [...seen.values()] };
 }
