@@ -32,13 +32,13 @@ Returns `{linked, link: {phase}, chats, paused?}`. `phase` is `waiting` (the per
 
 ### list-chats
 Recent chats and groups, newest first. Params `{"max": 20}` (at most 50).
-Returns `{chats: [{name, kind, unread, lastMessageAt, preview}]}`. `kind` is `group`, `person` or `community`.
+Returns `{chats: [{name, profileName?, kind, unread, lastMessageAt, preview}]}`. `kind` is `group`, `person` or `community`. `name` is the name saved in the phone; `profileName` is the name the person gave themselves on WhatsApp, there only when it differs.
 
 A WhatsApp Community shows as one chat with `kind: "community"` (its announcements) and `groups`: the names of the groups inside it. Each of those groups shows with `community`: the community's name. Read each group by its own name.
 
 ### read-chat
 The last messages of one chat or group. Params `{"chat": "Mom", "count": 10}`: `chat` is the name exactly as `list-chats` shows it; `count` defaults to 10, at most 30.
-Returns `{chat, kind, messages: [{from, time, text, mine, media?}]}`, oldest first. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
+Returns `{chat, profileName?, kind, messages: [{from, time, text, mine, media?}]}`, oldest first. `from` is the saved name, shown as `Saved Name (~WhatsApp Name)` when the person calls themselves something else; a number only when no name is known. A person can also be read by their WhatsApp name. A photo, video, voice message, document or sticker is a short placeholder such as `[photo] Sunday lunch` with `media: {kind, caption?, fileName?, size?}`: nothing is downloaded, so you cannot open it. If they need it, they can open it on their phone.
 Messages from before WhatsApp was linked are only the few WhatsApp sends when linking; everything after is here.
 
 ### search

@@ -3,7 +3,8 @@
 //
 // Run: bun test tests/whatsapp.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { MAX_RECONNECTS, MAX_SESSION_RECONNECTS, closeKind, formatCode, isTransportFailure, maskedWithCode, phoneDigits, signedInAsOf } from "../../skills/whatsapp/server/_whatsapp";
 import { LIMITS, pause } from "../../skills/whatsapp/server/_limits";
@@ -992,5 +993,100 @@ describe("the groups the person is in", () => {
     const out: any = await w.wa.readChat({ chat: "Chess Club" });
     expect(out.chat).toBe("Chess Club");
     expect(w.sockets[2].groupFetches).toBe(1);
+  });
+});
+
+describe("people are shown by the name saved in the phone, with their own WhatsApp name beside it", () => {
+  const GROUP = "1203639999@g.us";
+  const PRIYA = "919833333333@s.whatsapp.net";
+  const dirs: string[] = [];
+  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+  const store = async () => {
+    const { Store } = await import("../../skills/whatsapp/server/_store");
+    const dir = mkdtempSync(join(tmpdir(), "wa-names-"));
+    dirs.push(dir);
+    return { s: new Store(dir), dir, Store };
+  };
+  const groupMessage = (id: string, pushName?: string) => ({
+    key: { remoteJid: GROUP, id, participant: PRIYA, fromMe: false }, messageTimestamp: 1_700_000_000, message: { conversation: `hi ${id}` }, ...(pushName ? { pushName } : {}),
+  });
+
+  it("the saved name beats the profile name, even when the contacts come after the message", async () => {
+    const { s } = await store();
+    s.applyGroups([{ id: GROUP, subject: "Book Club" }]);
+    s.addMessages([groupMessage("g1", "Priya")]);
+    expect(s.search("hi g1", 5).messages[0].from).toBe("Priya");
+    s.applyContacts([{ id: PRIYA, name: "Priya Sharma" }]);
+    expect(s.search("hi g1", 5).messages[0].from).toBe("Priya Sharma (~Priya)");
+    expect(s.listChats(5)[0].preview).toBe("Priya Sharma (~Priya): hi g1");
+  });
+
+  it("shows both as `Saved (~Profile)` when they differ, case and spacing aside", async () => {
+    const { s } = await store();
+    s.applyContacts([{ id: PRIYA, name: "Priya Sharma" }]);
+    s.addMessages([groupMessage("g1", "Pri ✨")]);
+    expect(s.search("hi g1", 5).messages[0].from).toBe("Priya Sharma (~Pri ✨)");
+    s.addMessages([groupMessage("g2", "priya  sharma")]);
+    expect(s.search("hi g2", 5).messages[0].from).toBe("Priya Sharma");
+  });
+
+  it("the profile name with no saved name, the number last", async () => {
+    const { s } = await store();
+    s.addMessages([groupMessage("g1", "Priya")]);
+    expect(s.search("hi g1", 5).messages[0].from).toBe("Priya");
+    const { s: bare } = await store();
+    bare.addMessages([groupMessage("g2")]);
+    expect(bare.search("hi g2", 5).messages[0].from).toBe("+919833333333");
+  });
+
+  it("a person's chat row keeps the saved name as `name`, with `profileName` only when it differs", async () => {
+    const { s } = await store();
+    s.applyContacts([{ id: PRIYA, name: "Priya Sharma", notify: "Pri" }]);
+    s.addMessages([{ key: { remoteJid: PRIYA, id: "p1", fromMe: false }, messageTimestamp: 1_700_000_000, message: { conversation: "hello" }, pushName: "Pri" }]);
+    expect(s.listChats(5)[0]).toMatchObject({ name: "Priya Sharma", profileName: "Pri" });
+    expect(s.search("priya", 5).chats[0]).toMatchObject({ name: "Priya Sharma", profileName: "Pri" });
+    s.applyContacts([{ id: PRIYA, name: "Pri" }]);
+    expect(s.listChats(5)[0].profileName).toBeUndefined();
+  });
+
+  it("a person is found by their profile name too, never over a chat with that name", async () => {
+    const { s } = await store();
+    s.applyContacts([{ id: PRIYA, name: "Priya Sharma", notify: "Pri" }]);
+    s.addMessages([{ key: { remoteJid: PRIYA, id: "p1", fromMe: false }, messageTimestamp: 1_700_000_000, message: { conversation: "hello" } }]);
+    expect(s.findChats("pri").map((c) => c.jid)).toEqual([PRIYA]);
+    expect(s.findChats("Priya Sharma").map((c) => c.jid)).toEqual([PRIYA]);
+    s.applyGroups([{ id: GROUP, subject: "Pri" }]);
+    expect(s.findChats("Pri").map((c) => c.jid)).toEqual([GROUP]);
+  });
+
+  it("two people with the same profile name are ambiguous", async () => {
+    const { s } = await store();
+    s.applyContacts([{ id: PRIYA, name: "Priya Sharma", notify: "Pri" }, { id: "919844444444@s.whatsapp.net", name: "Priya Rao", notify: "Pri" }]);
+    expect(s.findChats("Pri").length).toBe(2);
+  });
+
+  it("an old store.json without profile names loads, and its senders are named again when read", async () => {
+    const { dir, Store } = await store();
+    writeFileSync(join(dir, "store.json"), JSON.stringify({
+      chats: { [GROUP]: { jid: GROUP, name: "Book Club", kind: "group", lastAt: 1, unread: 0, messages: [
+        { id: "o1", at: 1, fromJid: PRIYA, from: "Pri", mine: false, text: "old one" },
+        { id: "o2", at: 2, fromJid: "", from: "Someone", mine: false, text: "old two" },
+      ] } },
+      names: { [PRIYA]: "Priya Sharma" }, syncedAt: 1, groupsFetchedAt: 1,
+    }));
+    const s = new Store(dir);
+    expect(s.search("old one", 5).messages[0].from).toBe("Priya Sharma");
+    expect(s.search("old two", 5).messages[0].from).toBe("Someone");
+    s.save();
+    expect(JSON.parse(readFileSync(join(dir, "store.json"), "utf8")).profiles).toEqual({});
+  });
+
+  it("read-chat names a sender by the saved name and finds a person by their profile name", async () => {
+    const w = track(linkedWorld());
+    const out: any = await w.wa.readChat({ chat: "Mom" });
+    expect(out.messages[0].from).toBe("Mom (~Mummy)");
+    expect(out.profileName).toBe("Mummy");
+    const byProfile: any = await w.wa.readChat({ chat: "mummy" });
+    expect(byProfile).toMatchObject({ chat: "Mom", id: "919811111111@s.whatsapp.net" });
   });
 });
