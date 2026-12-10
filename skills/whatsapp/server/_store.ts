@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
-import { isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
+import { clean, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
 export const MESSAGES_PER_CHAT = 60;
@@ -22,21 +22,31 @@ export interface StoredChat {
   announce?: true;
 }
 export interface StoreData {
-  chats: Record<string, StoredChat>; names: Record<string, string>; syncedAt: number;
+  chats: Record<string, StoredChat>;
+  /** Saved contact names and group subjects; a profile name only while nothing better is known. */
+  names: Record<string, string>;
+  /** The name each person gave themselves on WhatsApp (their profile name), by jid. */
+  profiles: Record<string, string>;
+  syncedAt: number;
   /** When the groups the person is in last came across from WhatsApp (0: never). */
   groupsFetchedAt: number;
 }
 
 /** A chat as list-chats shows it. */
 export interface ChatRow {
-  name: string; kind: "group" | "person" | "community"; unread: number; lastMessageAt: string | null; preview: string;
+  /** WhatsApp's own id for the chat (its jid): it stays the same when the chat is renamed. */
+  id: string;
+  name: string;
+  /** A person's own WhatsApp profile name, when it differs from `name` (the name saved in the phone). */
+  profileName?: string;
+  kind: "group" | "person" | "community"; unread: number; lastMessageAt: string | null; preview: string;
   /** A community's chat: the names of the groups in it. */
   groups?: string[];
   /** A group inside a community: that community's name. */
   community?: string;
 }
 
-const empty = (): StoreData => ({ chats: {}, names: {}, syncedAt: 0, groupsFetchedAt: 0 });
+const empty = (): StoreData => ({ chats: {}, names: {}, profiles: {}, syncedAt: 0, groupsFetchedAt: 0 });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isStoredChat = (jid: string, c: any): boolean => isRecord(c) && c.jid === jid && typeof c.name === "string" && (c.kind === "group" || c.kind === "person")
   && typeof c.lastAt === "number" && typeof c.unread === "number" && Array.isArray(c.messages);
@@ -67,8 +77,8 @@ export class Store {
     try { v = JSON.parse(readFileSync(file, "utf8")); } catch { return empty(); }
     if (!isRecord(v?.chats) || !isRecord(v?.names)) return empty();
     const chats = Object.fromEntries(Object.entries(v.chats).filter(([jid, c]) => isStoredChat(jid, c)).map(([jid, c]) => [jid, { ...(c as StoredChat), messages: (c as StoredChat).messages.filter(isStoredMessage) }]));
-    const names = Object.fromEntries(Object.entries(v.names).filter(([, n]) => typeof n === "string"));
-    return { chats: chats as Record<string, StoredChat>, names: names as Record<string, string>, syncedAt: Number(v.syncedAt) || 0, groupsFetchedAt: Number(v.groupsFetchedAt) || 0 };
+    const strings = (r: unknown): Record<string, string> => (isRecord(r) ? Object.fromEntries(Object.entries(r).filter(([, n]) => typeof n === "string")) as Record<string, string> : {});
+    return { chats: chats as Record<string, StoredChat>, names: strings(v.names), profiles: strings(v.profiles), syncedAt: Number(v.syncedAt) || 0, groupsFetchedAt: Number(v.groupsFetchedAt) || 0 };
   }
 
   /** Saves it, dropping what is past the caps. */
@@ -94,6 +104,34 @@ export class Store {
   /** The name a person or group goes by: what the person saved, else what WhatsApp knows, else the number. */
   nameOf = (jid: string): string => this.data.names[jid] ?? this.data.chats[jid]?.name ?? numberOf(jid);
 
+  /** A person's profile name when it differs from the name `shown`; undefined otherwise. */
+  private profileBeside(jid: string, shown: string): string | undefined {
+    const profile = this.data.profiles[jid];
+    return profile && !sameName(profile, shown) ? profile : undefined;
+  }
+
+  /** How a person is shown: "Saved Name (~Profile)" when both are known and differ, else the saved name, else the
+   *  profile name; undefined when only the number is known. */
+  private personLabel(jid: string): string | undefined {
+    const name = this.data.names[jid];
+    if (!name || name === numberOf(jid)) return this.data.profiles[jid];
+    const profile = this.profileBeside(jid, name);
+    return profile ? `${name} (~${profile})` : name;
+  }
+
+  /** Who sent a message, worked out now (so contacts that came later show): see personLabel; the name kept with the
+   *  message when its sender is unknown; the number last. */
+  senderOf(m: StoredMessage): string {
+    if (m.mine) return "me";
+    const usable = m.fromJid.includes("@");
+    return (usable ? this.personLabel(m.fromJid) : undefined) ?? (m.from || (usable ? numberOf(m.fromJid) : "unknown"));
+  }
+
+  /** A person chat's profile name when it differs from the chat's name; undefined for groups. */
+  profileNameOf(c: StoredChat): string | undefined {
+    return c.kind === "person" ? this.profileBeside(c.jid, c.name) : undefined;
+  }
+
   private chat(jid: string): StoredChat {
     const found = this.data.chats[jid];
     if (found) return found;
@@ -106,9 +144,21 @@ export class Store {
   setName(jid: string, name: unknown, saved = false): void {
     if (isIgnoredJid(jid) || typeof name !== "string" || !name.trim()) return;
     if (!saved && this.data.names[jid] && this.data.names[jid] !== numberOf(jid)) return;
-    this.data.names[jid] = name.trim();
+    this.assignName(jid, name.trim());
+  }
+
+  private assignName(jid: string, name: string): void {
+    this.data.names[jid] = name;
     const chat = this.data.chats[jid];
-    if (chat) chat.name = name.trim();
+    if (chat) chat.name = name;
+  }
+
+  /** The name a person gave themselves: always kept as their profile name; it names them only while nothing better
+   *  is known. */
+  setProfile(jid: string, name: unknown): void {
+    if (isIgnoredJid(jid) || typeof name !== "string" || !name.trim()) return;
+    this.data.profiles[jid] = name.trim();
+    this.setName(jid, name);
   }
 
   /** Contacts from WhatsApp: the saved name first, then the name they gave themselves. A contact WhatsApp
@@ -119,7 +169,7 @@ export class Store {
       const phone = String(c?.phoneNumber ?? "");
       const jid = id.endsWith("@lid") && phone.endsWith("@s.whatsapp.net") ? phone : id;
       if (c?.name) this.setName(jid, c.name, true);
-      else this.setName(jid, c?.notify ?? c?.verifiedName);
+      this.setProfile(jid, clean(c?.notify) ?? clean(c?.verifiedName));
     }
   }
 
@@ -192,7 +242,7 @@ export class Store {
     for (const m of messages ?? []) {
       const jid = chatJidOf(m?.key);
       if (isIgnoredJid(jid)) continue;
-      if (!m?.key?.fromMe) this.setName(String(m?.key?.participantAlt ?? m?.key?.participant ?? jid), m?.pushName);
+      if (!m?.key?.fromMe) this.setProfile(String(m?.key?.participantAlt ?? m?.key?.participant ?? jid), m?.pushName);
       const stored = toStored(m, this.nameOf);
       if (!stored) continue;
       const chat = this.chat(jid);
@@ -215,7 +265,9 @@ export class Store {
 
   private row(c: StoredChat): ChatRow {
     const last = c.messages[c.messages.length - 1];
-    const row: ChatRow = { name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${last.from}: ` : ""}${last.text}`.slice(0, 120) : "" };
+    const row: ChatRow = { id: c.jid, name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${this.senderOf(last)}: ` : ""}${last.text}`.slice(0, 120) : "" };
+    const profileName = this.profileNameOf(c);
+    if (profileName) row.profileName = profileName;
     const community = this.communityChatOf(c);
     if (community && (c.community || c.announce)) return { ...row, kind: "community", groups: this.groupsIn(community.jid).map((g) => g.name) };
     if (community) return { ...row, community: community.name };
@@ -227,13 +279,56 @@ export class Store {
     return Object.values(this.data.chats).filter((c) => c.lastAt > 0 || c.messages.length).sort((a, b) => b.lastAt - a.lastAt).slice(0, max).map((c) => this.row(c));
   }
 
-  /** Every chat named exactly `name` (case and spacing aside). */
-  findChats(name: string): StoredChat[] {
+  /** The chat with WhatsApp's id `id`, or null. A number ("+91…", or digits no chat is named) is that person's id. A
+   *  person's id with no chat stored yet but a known name (saved in the phone's contacts) is that person's chat, with no
+   *  messages so far: never stored. */
+  chatById(id: string): StoredChat | null {
+    if (this.data.chats[id]) return this.data.chats[id];
+    const digits = id.replace(/[\s()-]/g, "");
+    const isNumber = /^\+?\d{6,15}$/.test(digits) && (digits.startsWith("+") || !this.namedChats(id).length);
+    const jid = isNumber ? `${digits.replace("+", "")}@s.whatsapp.net` : id;
+    return this.data.chats[jid] ?? this.contactChat(jid);
+  }
+
+  private namedChats(name: string): StoredChat[] {
     return Object.values(this.data.chats).filter((c) => sameName(c.name, name));
   }
 
+  /** A chat WhatsApp gave (not only a contact's name). */
+  hasChat(jid: string): boolean {
+    return !!this.data.chats[jid];
+  }
+
+  /** A person known by name only (a contact with no chat stored yet): their chat, empty, never stored. */
+  private contactChat(jid: string): StoredChat | null {
+    const name = this.data.names[jid];
+    if (!jid.endsWith("@s.whatsapp.net") || !name) return null;
+    return { jid, name, kind: "person", lastAt: 0, unread: 0, messages: [] };
+  }
+
+  /** Every chat named exactly `name` (case and spacing aside); with none, the contacts saved by that name; with none,
+   *  the people whose own profile name it is. */
+  findChats(name: string): StoredChat[] {
+    const chats = this.namedChats(name);
+    if (chats.length) return chats;
+    const saved = this.jidsNamed(this.data.names, name).map((jid) => this.contactChat(jid)).filter((c): c is StoredChat => !!c);
+    if (saved.length) return saved;
+    return this.jidsNamed(this.data.profiles, name).map((jid) => this.personChat(jid)).filter((c): c is StoredChat => !!c);
+  }
+
+  private jidsNamed(map: Record<string, string>, name: string): string[] {
+    return Object.entries(map).filter(([, n]) => sameName(n, name)).map(([jid]) => jid);
+  }
+
+  /** A person's chat, stored or known by contact only; null for a group or an unknown jid. */
+  private personChat(jid: string): StoredChat | null {
+    const chat = this.data.chats[jid];
+    if (chat) return chat.kind === "person" ? chat : null;
+    return this.contactChat(jid);
+  }
+
   /** Chats whose name holds `query`, and messages whose text does, newest first. */
-  search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; from: string; text: string; time: string | null }> } {
+  search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; chatId: string; from: string; text: string; time: string | null }> } {
     const q = fold(query.trim());
     const all = Object.values(this.data.chats).sort((a, b) => b.lastAt - a.lastAt);
     // A chat's name holds the query, or every word of it is in its name or its Community's ("Bloom keyboard" for the
@@ -247,7 +342,7 @@ export class Store {
       return words.every((w) => hay.includes(w));
     };
     const chats = all.filter((c) => !c.community && named(c)).slice(0, max).map((c) => this.row(c));
-    const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, from: m.from, text: m.text, time: iso(m.at), at: m.at })))
+    const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, chatId: c.jid, from: this.senderOf(m), text: m.text, time: iso(m.at), at: m.at })))
       .sort((a, b) => b.at - a.at).slice(0, max).map(({ at: _at, ...m }) => m);
     return { chats, messages };
   }
