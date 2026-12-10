@@ -64,8 +64,7 @@ Use the site's own id for a product. When the site shows none, use the product p
 ## Long fills
 
 A cart of about 20 lines may not fit in one turn. Fill what fits, say in one line "Added 14 of 20 to your Example Greens
-cart; finishing the rest", and carry on in your next turn. Send `sync_cart` with the lines so far, so the planner knows
-which are done.
+cart; finishing the rest", and carry on in your next turn. Send `sync_cart` once, when the fill is complete.
 
 ## Checkout
 
@@ -73,9 +72,19 @@ Fill the cart to match the planner's, read it, and stop at the confirmation: "Pa
 total as the page shows it. Never pay, and never go past this, without the yes. Ask again only if something changed (out
 of stock, a substitute, a higher total).
 
-After the yes, walk the pages to the shop's UPI request, as the profile says, and ask Flock for the payment card, the same
-way the planner guide does for the other apps. If you get stuck, hand the page over to the family. Then record the order as
-the planner guide says.
+Before the confirmation, read the family's saved payment preference, only in the owner's own turn:
+`GET $FLOCK_API_URL/api/internal/payments/preference?site=<host>&agentId=…&sessionId=…`. Put nothing on the payment page,
+and never screenshot or share a QR, before the yes. Never type a password, card number, expiry, name on card or any PIN.
+
+After the yes, walk the page to the UPI QR as the profile says: choose UPI (or a gateway that names UPI), read the page
+again, and press Pay / Confirm / Place order once, only when UPI is plainly the selected method, nothing else that pays is
+ticked and the total is the one they said yes to. Then choose QR / "Show QR" on the gateway and run
+`bash "$FLOCK_SKILLS_DIR/payments/scripts/show-payment-qr.sh" --session <persistentSessionId> --wait 15`. Flock never
+clicks: it reads the QR your press opened and posts the payment card. Press a second time only after the page has changed;
+a new total means asking again first. Follow the script's `next`.
+
+Stuck, a card that is not saved, or anything that is not UPI: hand the page over with `"payment": true` and follow the
+script's `next`. Then record the order as the planner guide says.
 
 ## Profile repair
 
