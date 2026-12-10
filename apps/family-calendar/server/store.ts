@@ -72,6 +72,7 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   const r = await store.put(item, o);
   if (r.ok) return r;
   if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson|eventId/.test(r.message)) return store.put(item);
+  if (isAdminsOnly(r)) return r;   // Flock's refusal of a non-admin is final: never kept as the app's own change
   if (r.code === "by_person_not_allowed" && o.byPerson) return o.eventId ? store.put(item, { eventId: o.eventId }) : store.put(item);
   return r;
 }

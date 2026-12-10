@@ -284,3 +284,16 @@ describe("who deletes and restores (byPerson), and Flock's admins-only refusal",
     expect(listed).toMatchObject({ skipDates: ["2026-12-14"], repeatUntil: "2026-12-28" });
   });
 });
+
+it("member edit through the API is refused, no put fallback", async () => {
+  const store = fakeStore({ people: ["u-meera", "u-admin"], admins: ["u-admin"] });
+  const k = await boot({ now: NOW, store });
+  const id = (await k.viewer("user:u-admin", "admin", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
+  const before = store.puts.length;
+  const edit = await k.viewer("user:u-meera", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" });
+  expect(edit.status).toBe(403);
+  expect(edit.body.reason).toBe("Only an admin of the group can change or delete its events.");
+  expect(store.puts.length).toBe(before + 1);   // the one refused put, no plain retry
+  expect(store.byId.get(id)!.date).toBe("2026-12-11");
+  expect((await k.viewer("user:u-admin", "admin", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" })).status).toBe(200);
+});

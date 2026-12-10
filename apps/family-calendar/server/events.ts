@@ -399,7 +399,7 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     const o = await own(c, s, id);
     if ("res" in o) return o.res;
     const put = await putAsPerson(s, itemOf(o.ref, r.row), { byPerson: byPerson(c), eventId: id });
-    if (!put.ok) return failed(c, put.message);
+    if (!put.ok) return refused(c, put);
     return c.json({ ok: true, id: put.data.id });
   });
 
