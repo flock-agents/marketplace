@@ -91,6 +91,21 @@ const connectYes = (name: string, app: string, skillId: string): string => [
   `In a group, Flock sends the sign-in to ${name}'s chat with you, never into the group (its answer says sentToTheirOwnChat): then say only this one line in the group: "${groupSignInLine(app)}" Never post a sign-in link in a group. In ${name}'s chat with you, the sign-in comes there.`,
   `Once ${name} has signed in, call set_shopping_apps with signed_in { app: "${app}", person: "${name}", relation } beside the apps as before. Never read or import its orders here: Flock reads them in a background step.`,
 ].join("\n");
+/** A joiner's own sign-in (their setup's connect step, owner 10 Dec): in the group, as the owner's own are, always a new account of
+ *  theirs (even of an app the house already has: both accounts count for the pantry), kept as theirs by set_shopping_apps'
+ *  signed_in alone: the house's main and fallback apps never change. */
+export const JOINER_CONNECT_WHY = "their own account counts even when the family already has the app";
+export function joinerConnectYes(name: string, app: string): string {
+  const skillId = connectorOf(app);
+  const record = `Once ${name} has signed in, call set_shopping_apps with only signed_in { app: "${app}", person: "${name}" }: no main, fallback or connected. Never read or import its orders here: Flock reads them in a background step.`;
+  if (!skillId) return [`${app}: on a yes, connect ${name}'s own ${app} account at once, here in this chat with ${name}, in this same turn, without asking again.`, record].join("\n");
+  return [
+    `${app}: on a yes, start the sign-in for ${name} yourself, at once, in this same turn, without asking again: call POST /api/internal/connector-handoffs with { reason, target: { skillId: "${skillId}", anotherAccount: true } } (the connector-handoff guide). It is ${name}'s own new account, never the one already connected. Never delegate this to the Flock Assistant, and never pass it to ${name}'s Personal Assistant.`,
+    `In a group, Flock sends the sign-in to ${name}'s chat with you, never into the group (its answer says sentToTheirOwnChat): then say only this one line in the group: "${groupSignInLine(app)}" Never post a sign-in link in a group.`,
+    record,
+  ].join("\n");
+}
+
 function connectOwnPart(step: Extract<Step, { do: "connect_own" }>, interview = false): string {
   const who = step.name || "the person you are talking to";
   const skillId = step.app ? connectorOf(step.app) : null;
@@ -201,17 +216,19 @@ export function setupFocus(s: SetupStatus): SetupFocus {
 export function joinerFocus(step: JoinerStep, name: string | null): SetupFocus {
   const who = name || "the person who just joined";
   const head = [`Meal Planner setup for ${who}, who just joined the family. Only ${who} answers it: their own grocery apps, nothing about the household.`,
-    "Never ask the household's Meal Planner questions (who cooks, the meals, the food rules), never call planner_tell or set_shopping_apps for this, and never plan.",
+    "Never ask the household's Meal Planner questions (who cooks, the meals, the food rules), never call planner_tell for this, never plan, and call set_shopping_apps only to record a sign-in of theirs (signed_in alone).",
     OPS_ROUTE].join("\n");
   if (step.step === "apps") return { done: false, focus: [head,
     `Ask ${who}, by name, this question word for word as its own message: "${JOINER_APPS_ASK}"`,
     `When ${who} answers, call planner_joiner_apps { apps } with the apps they named (by name), or [] for none, "I don't order the groceries" or a skip. Naming them only saves them: start no sign-in. Then call planner_status and do what it says.`,
   ].join("\n\n") };
   if (step.step === "connect") {
-    const apps = step.apps.map((a) => appName(a)).join(", ");
+    const names = step.apps.map((a) => appName(a));
     return { done: false, focus: [head,
-      `Offer ${who} once, in one short question, to connect ${apps} so the planner can read their past orders. Never offer it again.`,
-      `Call planner_joiner_apps { connect_offered: true } with their answer, a yes, a no or not now. On a yes, connect the app they said yes to, one at a time, here in this chat with ${who}, without asking again. A no or "later" ends it.`,
+      `Offer ${who} once, in one short question, to connect their own ${andList(names)} so the planner reads their orders too (${JOINER_CONNECT_WHY}). Never offer it again.`,
+      `When ${who} answers (a yes, a no or not now), first call planner_joiner_apps { connect_offered: true }. A no or "later" ends it: say one short line and nothing more about it.`,
+      ...names.map((app) => joinerConnectYes(who, app)),
+      `More than one yes: start them one at a time, the next once the one before is signed in or put off.`,
     ].join("\n\n") };
   }
   return { done: true, focus: `Meal Planner setup for ${who} is done. Ask ${who} nothing more about it.` };

@@ -5,14 +5,17 @@
 // (set_shopping_apps) never change. Pure: the steps and their words; routes.ts reads and writes the store.
 import { appOf, type GroceryApp } from "../db/constants";
 
-/** The connect step waits on the owner's grocery sign-in decision (sign-ins in the group, or privately through the PA):
- *  "off" until the owner decides; "offer" offers once to connect the apps they named. */
-export const JOINER_CONNECT_STEP: "offer" | "off" = "off";
+/** The connect step (owner, 10 Dec): offered once, after the apps question, to connect the apps they named, in the group
+ *  itself like the owner's own grocery sign-ins (only email and WhatsApp go private). Each person connects their own account,
+ *  even of an app the house already has: every account's orders count for the pantry. */
+export const JOINER_CONNECT_STEP: "offer" | "off" = "offer";
 
 export const JOINER_APPS_ASK = "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?";
 
 /** One joiner's own setup: the apps they named ([] for none or a skip), and whether the connect offer went. */
-export type JoinerState = { apps?: string[]; connectOffered?: boolean };
+/** `name`: their name as Flock gives it on status, so a sign-in of theirs recorded later by name (set_shopping_apps signed_in)
+ *  is kept as theirs. */
+export type JoinerState = { apps?: string[]; connectOffered?: boolean; name?: string };
 
 /** Who is asking, from Flock's headers (the SDK ctx): a role of joiner runs the joiner's setup; none is the owner's. */
 export type Who = { personId: string | null; role: "joiner" | null; privateSetup: "email" | "whatsapp" | null; name: string | null };
@@ -47,7 +50,17 @@ export function readJoinerApps(b: Record<string, unknown>): { apps?: GroceryApp[
   return out;
 }
 
-/** The joiner's state after joiner_apps: only what was sent changes. */
+/** The joiner's state after joiner_apps: only what was sent changes (their name, kept by status, stays). */
 export function nextJoinerState(cur: JoinerState | undefined, read: { apps?: GroceryApp[]; connectOffered?: boolean }): JoinerState {
   return { ...cur, ...(read.apps !== undefined ? { apps: read.apps } : {}), ...(read.connectOffered !== undefined ? { connectOffered: read.connectOffered } : {}) };
+}
+
+/** A sign-in's person (set_shopping_apps signed_in) as a joiner's connection: `joiner:<personId>` of the joiner with that
+ *  name (first name or full), else null. */
+export function joinerByName(joiners: Record<string, JoinerState>, person: string): string | null {
+  const low = (t: string) => t.trim().toLowerCase();
+  const p = low(person);
+  if (!p) return null;
+  const hit = Object.entries(joiners).find(([, j]) => j.name && (low(j.name) === p || low(j.name).split(/\s+/)[0] === p.split(/\s+/)[0]));
+  return hit ? `joiner:${hit[0]}` : null;
 }

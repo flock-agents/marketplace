@@ -12,7 +12,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import type { PlanStore } from "./planStore";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
-import { carriesGroceryAsk, carriesReoffer, GROCERY_ASK, namesShopApp, REOFFER_ASK, spouseReached } from "./grocery";
+import { carriesGroceryAsk, carriesReoffer, GROCERY_ASK, namesShopApp, personOf, planningAdults, REOFFER_ASK, spouseReached } from "./grocery";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
@@ -170,6 +170,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const who = whoOf(c, b?.person);
     if (who.role === "joiner") {
       if (!who.personId) return c.json({ ok: false, reason: NO_JOINER_ID, code: "APP_REFUSED" }, 400);
+      // Their name as Flock gives it (status's person) is kept, so a sign-in of theirs recorded later by name is theirs.
+      const mine = d.households.joiners()[who.personId];
+      if (who.name && mine?.name !== who.name) d.households.setJoiner(who.personId, { ...mine, name: who.name }, `person:${who.personId}`);
       return c.json(joinerFocus(joinerStep(d.households.joiners()[who.personId]), who.name));
     }
     const s = await statusNow(typeof b?.person === "string" ? b.person : undefined, true);
@@ -188,7 +191,17 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (read.error) refuse(read.error);
     const next = nextJoinerState(d.households.joiners()[who.personId!], read);
     d.households.setJoiner(who.personId!, next, `person:${who.personId}`);
-    return { body: { ok: true, apps: next.apps ?? [], ...(read.unknown.length ? { not_ours: read.unknown } : {}), ...joinerFocus(joinerStep(next), who.name) } };
+    // Their answer to the connect offer is the own-account ask's too, when they are one of the household's planning adults (a
+    // spouse who joined): never asked again by the planner's own ask (spouseAskDue).
+    const name = next.name;
+    if (read.connectOffered !== undefined && name) {
+      const stored = d.households.load();
+      const adult = planningAdults(stored).find((a) => a.id === personOf(stored, name));
+      const g = stored.setup.grocery ?? {};
+      if (adult && !(g.declined ?? []).includes(adult.id))
+        d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...g, declined: [...(g.declined ?? []), adult.id] } } }, `person:${who.personId}`);
+    }
+    return { body: { ok: true, apps: next.apps ?? [], ...(read.unknown.length ? { not_ours: read.unknown } : {}), ...joinerFocus(joinerStep(next), who.name ?? next.name ?? null) } };
   });
 
   // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,

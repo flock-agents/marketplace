@@ -4,7 +4,9 @@ import { describe, expect, it } from "bun:test";
 import { agentOps, flockHeaders } from "../agentOps";
 import { shoppingApps } from "../family";
 import { boot } from "../testkit";
-import { JOINER_APPS_ASK, joinerStep, readJoinerApps } from "./joinerSetup";
+import { emptyHousehold, emptySetup } from "./householdStore";
+import type { TreeNode } from "./types";
+import { JOINER_APPS_ASK, joinerByName, joinerStep, readJoinerApps } from "./joinerSetup";
 
 const NOW = () => new Date("2026-12-10T10:00:00+05:30");
 const joinerCtx = (personId: string, extra: Record<string, unknown> = {}) => ({ agentId: "group-agent", personId, setupRole: "joiner", ...extra });
@@ -18,10 +20,24 @@ async function kit() {
 
 describe("the joiner's steps", () => {
   it("asks the apps until answered; with the connect step off, an answer is done", () => {
-    expect(joinerStep(undefined)).toEqual({ step: "apps" });
-    expect(joinerStep({})).toEqual({ step: "apps" });
-    expect(joinerStep({ apps: ["zepto"] })).toEqual({ step: "done" });
+    expect(joinerStep(undefined, "off")).toEqual({ step: "apps" });
+    expect(joinerStep({}, "off")).toEqual({ step: "apps" });
+    expect(joinerStep({ apps: ["zepto"] }, "off")).toEqual({ step: "done" });
+    expect(joinerStep({ apps: [] }, "off")).toEqual({ step: "done" });
+  });
+
+  it("the connect step is on (owner, 10 Dec): apps named are offered once by default", () => {
+    expect(joinerStep({ apps: ["zepto"] })).toEqual({ step: "connect", apps: ["zepto"] });
+    expect(joinerStep({ apps: ["zepto"], connectOffered: true })).toEqual({ step: "done" });
     expect(joinerStep({ apps: [] })).toEqual({ step: "done" });
+  });
+
+  it("finds a joiner by full or first name, case aside; none for an unknown name", () => {
+    const js = { p2: { name: "Vikram Rao", apps: ["zepto"] }, p3: { apps: [] } };
+    expect(joinerByName(js, "vikram rao")).toBe("joiner:p2");
+    expect(joinerByName(js, "Vikram")).toBe("joiner:p2");
+    expect(joinerByName(js, "Meera")).toBeNull();
+    expect(joinerByName(js, " ")).toBeNull();
   });
 
   it("with the connect step on, apps named are offered once; none named or offered is done", () => {
@@ -47,20 +63,50 @@ describe("the joiner's setup through the ops", () => {
     expect(flockHeaders({ agentId: "a", setupRole: "owner", privateSetup: "slack" })).toEqual({ "x-flock-agent": "a" });
   });
 
-  it("asks the grocery question word for word by name, saves the answer per person, then is done", async () => {
+  it("asks the grocery question word for word by name, saves the answer per person, offers the connect once, then is done", async () => {
     const k = await kit();
     const first = await k.call("status", { person: "Priya" }, joinerCtx("p2"));
     expect(first.done).toBe(false);
     expect(first.focus).toContain(`"${JOINER_APPS_ASK}"`);
     expect(first.focus).toContain("Priya");
     expect(first.focus).toContain("planner_joiner_apps");
-    expect(first.focus).toContain("never call planner_tell or set_shopping_apps");
+    expect(first.focus).toContain("never call planner_tell");
+    expect(first.focus).toContain("set_shopping_apps only to record a sign-in of theirs");
     const saved = await k.call("joiner_apps", { apps: ["Zepto", "Blinkit"] }, joinerCtx("p2"));
     expect(saved.ok).toBe(true);
     expect(saved.apps).toEqual(["zepto", "zomato-blinkit"]);
-    expect(saved.done).toBe(true);
+    expect(saved.done).toBe(false);
+    // The connect offer: once, their own account even of an app the house has, in the group as the owner's are.
+    expect(saved.focus).toContain("Offer Priya once");
+    expect(saved.focus).toContain("own Zepto and Blinkit");
+    expect(saved.focus).toContain('skillId: "zepto-mcp", anotherAccount: true');
+    expect(saved.focus).toContain("Sent you the Zepto sign-in in your chat with me.");
+    expect(saved.focus).toContain('signed_in { app: "Blinkit", person: "Priya" }');
+    expect(saved.focus).toContain("no main, fallback or connected");
+    const answered = await k.call("joiner_apps", { connect_offered: true }, joinerCtx("p2"));
+    expect(answered.done).toBe(true);
     expect((await k.call("status", { person: "Priya" }, joinerCtx("p2"))).done).toBe(true);
-    expect(k.planner.week.households.joiners()).toEqual({ p2: { apps: ["zepto", "zomato-blinkit"] } });
+    expect(k.planner.week.households.joiners()).toEqual({ p2: { name: "Priya", apps: ["zepto", "zomato-blinkit"], connectOffered: true } });
+  });
+
+  it("a joiner's sign-in is kept as theirs, beside the owner's account of the same app; main and fallback never change", async () => {
+    const k = await kit();
+    await k.call("set_shopping_apps", { main: "Zepto", fallback: "Blinkit", connected: ["Zepto"] }, { agentId: "meal-agent" });
+    const before = shoppingApps(k.kit.db);
+    // Flock's name for them comes with status's person, and is kept.
+    await k.call("status", { person: "Vikram" }, joinerCtx("p7"));
+    await k.call("joiner_apps", { apps: ["Zepto", "Instamart"] }, joinerCtx("p7"));
+    await k.call("joiner_apps", { connect_offered: true }, joinerCtx("p7"));
+    // The sign-in finishes after their setup ended: no joiner headers, the group Butler records it by name.
+    await k.call("set_shopping_apps", { signed_in: { app: "Zepto", person: "Vikram" } }, { agentId: "group-agent" });
+    await k.call("set_shopping_apps", { signed_in: { app: "Swiggy Instamart", person: "Vikram" } }, { agentId: "group-agent" });
+    const after = shoppingApps(k.kit.db);
+    expect(after.main).toBe(before.main);
+    expect(after.fallback).toBe(before.fallback);
+    expect(after.connections).toContainEqual({ app: "zepto", person: "joiner:p7" });
+    expect(after.connections).toContainEqual({ app: "swiggy-instamart", person: "joiner:p7" });
+    expect(after.connections.filter((c) => c.app === "zepto").length).toBe(2);
+    expect(after.connected).toContain("swiggy-instamart");
   });
 
   it("none or a skip is [] and done; naming apps never changes the household's apps", async () => {
@@ -78,7 +124,24 @@ describe("the joiner's setup through the ops", () => {
     await k.call("joiner_apps", { apps: [] }, joinerCtx("p3"));
     const hs = k.planner.week.households;
     hs.save(hs.load(), "app");
-    expect(hs.joiners()).toEqual({ p2: { apps: ["zepto"] }, p3: { apps: [] } });
+    expect(hs.joiners()).toEqual({ p2: { apps: ["zepto"] }, p3: { name: "Ravi", apps: [] } });
+  });
+
+  it("a spouse who joins: their answer is the own-account ask's too, and their sign-in is theirs as a person of the house", async () => {
+    const k = await kit();
+    const person = (id: string, name: string): TreeNode =>
+      ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
+    const h = emptyHousehold();
+    k.planner.week.households.save({ household: { ...h, tree: [...h.tree, person("self", "Jaya"), person("husband", "Navi")] },
+      setup: { ...emptySetup(), feedbackAt: "2026-12-08T09:00:00Z" } }, "test");
+    await k.call("set_shopping_apps", { main: "Zepto", connected: ["Zepto"] }, { agentId: "meal-agent" });
+    await k.call("status", { person: "Navi" }, joinerCtx("p9"));
+    await k.call("joiner_apps", { apps: ["Zepto"] }, joinerCtx("p9"));
+    await k.call("joiner_apps", { connect_offered: true }, joinerCtx("p9"));
+    expect(k.planner.week.households.load().setup.grocery?.declined).toContain("husband");
+    await k.call("set_shopping_apps", { signed_in: { app: "Zepto", person: "Navi" } }, { agentId: "group-agent" });
+    expect(shoppingApps(k.kit.db).connections).toContainEqual({ app: "zepto", person: "husband" });
+    expect(shoppingApps(k.kit.db).connections.some((c) => c.person.startsWith("joiner:"))).toBe(false);
   });
 
   it("refuses joiner_apps outside a joiner's setup, and a joiner with no person", async () => {

@@ -11,6 +11,7 @@ import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
 import { connectionsOf, OWNER_ID, personOf, type Connection } from "./core/grocery";
+import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -213,9 +214,11 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     const known = `${SHOP_APPS.join(", ")}`;
     const one = (v: unknown, what: string): GroceryApp => appOf(v) ?? refuse(`${what}: ${JSON.stringify(v)} is not a shopping app (${known})`);
     const before = namedApps(db).length ? shoppingApps(db) : null;
-    if (b.main == null && !before) refuse(`main is required: the app they order on most (${known})`);
+    // A sign-in alone, in a house with no app saved yet (a joiner's, before anyone named the house's): its app is the main one.
+    const signInOnly = b.main == null && isObject(b.signed_in);
+    if (b.main == null && !before && !signInOnly) refuse(`main is required: the app they order on most (${known})`);
     const keep = before !== null && (b.signed_in != null || b.main == null);
-    const main = keep ? before.main : one(b.main, "main");
+    const main = keep ? before.main : one(signInOnly ? (b.signed_in as Record<string, unknown>).app : b.main, "main");
     const fallback = keep ? before.fallback : b.fallback == null ? null : one(b.fallback, "fallback");
     if (fallback === main) refuse("fallback must be a different app from main");
     if (b.connected != null && !Array.isArray(b.connected)) refuse(`connected must be a list of shopping apps (${known})`);
@@ -239,7 +242,10 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     // removes anyone's connection, it only adds (final review I3: a group call with connected [] dropped the owner's Zepto).
     const unknownWriter = stored.setup.grocery?.writers?.[by] === "";
     const writer = stored.setup.grocery?.writers?.[by] || OWNER_ID;
-    const signer = signed ? personOf(stored, signed.person, signed.relation) ?? writer : null;
+    // A joiner's own sign-in (their setup's connect step, 10 Dec) is kept as theirs, `joiner:<personId>`, unless they are a person
+    // of the household by that name: then that person's, as before.
+    const joiner = signed && !personOf(stored, signed.person) ? joinerByName(opts.households.joiners(), signed.person) : null;
+    const signer = signed ? joiner ?? personOf(stored, signed.person, signed.relation) ?? writer : null;
     let mineNow = [...connected].filter((a) => !(signed && signer !== writer && a === signed.app && !had.some((c) => c.app === a && c.person === writer)));
     // A writer with none of their own whose list is exactly someone else's, with no sign-in in this call: the house's apps
     // copied, not theirs (they are still asked for their own).

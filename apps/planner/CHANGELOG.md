@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.4.0-beta.3
+
+- **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order
+  groceries on?", Butler offers once to connect the apps they named, the same way the owner's grocery sign-ins work in the
+  group today (the sign-in goes to their own chat with Butler; the group hears one line). It is always a new account of
+  theirs, even of an app the house already has: every account's orders count for the pantry. A no or "later" ends it.
+- **Their sign-in is kept as theirs.** `set_shopping_apps { signed_in }` with a joiner's name records it under them
+  (`joiner:<personId>`), or under their person in the household when the owner named them (a spouse who joined). The
+  house's main and fallback apps never change; a new app of theirs joins the house's connected apps, so its orders are read.
+- A spouse who joins and answers the connect offer is not asked for their own account again by the planner.
+
 ## 5.4.0-beta.2
 
 - **A person who joins the family gets their own Meal Planner setup.** Flock tells the app who is asking (its joiner
