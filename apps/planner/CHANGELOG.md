@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.4.0-beta.1
+
+Stage beta of 5.4.0-exp.1 to 5.4.0-exp.3 (below), for test Flocks. Needs Flock 0.29.0-beta.17 or later (app-started routines).
+
 ## 5.4.0-exp.3
 
 - **The planner starts its own routines when it is ready.** The evening reminder starts once a grocery app is connected or a
