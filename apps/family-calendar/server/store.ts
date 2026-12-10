@@ -63,8 +63,8 @@ export function storeOf(platform: unknown): StoreApi | null {
  * The form's put: a person typed this change. `byPerson` (their person id) tells the store their value wins over another
  * source's for the fields they changed; `eventId` makes an edit land on the event the page showed. Only the form sends these:
  * mail, trips and the agent's writes are not a person typing. An older Flock that knows no options (it refuses them as
- * unknown fields) gets the plain put, as before; Flock's by_person_not_allowed (not an admin, or not of the group) is final: the change is
- * refused, never kept as the app's own.
+ * unknown fields) gets the plain put, as before; Flock's by_person_not_allowed on a change to an existing event is final (refused); a new event by a person
+ * not of the group is still kept as the app's own.
  */
 export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: StorePutOptions): Promise<StoreResult<StorePutResult>> {
   const o: StorePutOptions = { ...(opts.byPerson ? { byPerson: opts.byPerson } : {}), ...(opts.eventId ? { eventId: opts.eventId } : {}) };
@@ -72,7 +72,9 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   const r = await store.put(item, o);
   if (r.ok) return r;
   if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson|eventId/.test(r.message)) return store.put(item);
-  // by_person_not_allowed is Flock's refusal (not an admin, or not of the group): final, never kept as the app's own change.
+  // Adding a new event by someone Flock does not place in the group is kept as the app's own, as before. A change to an existing
+  // event (eventId) refused with by_person_not_allowed is final: never kept as the app's own change.
+  if (r.code === "by_person_not_allowed" && o.byPerson && !o.eventId) return store.put(item);
   return r;
 }
 

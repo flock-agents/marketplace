@@ -74,22 +74,29 @@ describe("the forms write through the store", () => {
     expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-meera" }, null, { byPerson: "u-meera", eventId: id }, null]);
   });
 
-  it("a person Flock does not place in the group is refused, with no fallback call", async () => {
+  it("a person Flock does not place in the group: adding is still kept as the app's own; edit, delete and restore are refused with no fallback call", async () => {
     const store = fakeStore({ people: ["u-meera"] });
     const k = await boot({ now: NOW, store });
-    const id = (await k.viewer("user:u-meera", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" })).body.id as string;
-    const calls = () => store.puts.length + store.cancels.length;
-    const before = calls();
-    const msg = "Only the Group Calendar's form writes a person's change, and only for a person of its group";
     const add = await k.viewer("user:u-guest", "member", "POST", "/api/events/form", { title: "Dentist", date: "2026-12-11" });
-    expect(add.status).toBe(403); expect(add.body.reason).toBe(msg);
+    expect(add.status).toBe(200);
+    const id = add.body.id as string;
+    expect(store.puts.map((p) => p.opts ?? null)).toEqual([{ byPerson: "u-guest" }, null]);
+    const before = store.puts.length + store.cancels.length;
+    const msg = "Only the Group Calendar's form writes a person's change, and only for a person of its group";
     const edit = await k.viewer("user:u-guest", "member", "PATCH", `/api/events/form/${id}`, { title: "Dentist", date: "2026-12-15" });
     expect(edit.status).toBe(403); expect(edit.body.reason).toBe(msg);
     expect((await k.viewer("user:u-guest", "member", "DELETE", `/api/events/form/${id}`)).status).toBe(403);
     expect((await k.viewer("user:u-guest", "member", "POST", `/api/events/form/${id}/restore`)).status).toBe(403);
-    expect(calls() - before).toBe(4);   // one refused call each, never a plain retry
-    expect(store.puts.slice(before).every((p) => p.opts?.byPerson === "u-guest")).toBe(true);
+    expect(store.puts.length + store.cancels.length - before).toBe(3);   // one refused call each, never a plain retry
     expect(store.byId.get(id)).toMatchObject({ date: "2026-12-11", status: "active" });
+  });
+
+  it("the owner's sign-in name that Flock does not place: adding is kept, a later edit is refused", async () => {
+    const store = fakeStore({ people: ["u-meera"] });
+    const k = await boot({ now: NOW, store });
+    const id = (await k.viewer("owner-name", "owner", "POST", "/api/events/form", { title: "Swim", date: "2026-12-11" })).body.id as string;
+    expect((await k.viewer("owner-name", "owner", "PATCH", `/api/events/form/${id}`, { title: "Swim", date: "2026-12-13" })).status).toBe(403);
+    expect(store.byId.get(id)!.date).toBe("2026-12-11");
   });
 
   it("a reworded admins-only refusal is still refused (judged by its code), with no fallback call", async () => {
