@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.4.0-beta.2
+
+- **A person who joins the family gets their own Meal Planner setup.** Flock tells the app who is asking (its joiner
+  headers); the joiner is asked one question by name, "Which apps do you order groceries on: Zepto, Blinkit, Instamart,
+  BigBasket or Amazon? Or none?", and their answer is kept as theirs (`joiner_apps`, [] for none or a skip). Naming apps
+  only saves them, and the household's own apps never change. The household's setup questions are never theirs.
+- **Connecting a joiner's grocery apps waits on a decision:** the step is built but off (`JOINER_CONNECT_STEP`).
+- The old `setupJoiner` questions are gone: `agentInterface.setup.joiner` declares the joiner's tools (status, joiner_apps).
+- The owner's setup is unchanged. Needs Flock 0.29.0-beta.18 or later (the joiner headers).
+
 ## 5.4.0-beta.1
 
 Stage beta of 5.4.0-exp.1 to 5.4.0-exp.3 (below), for test Flocks. Needs Flock 0.29.0-beta.17 or later (app-started routines).

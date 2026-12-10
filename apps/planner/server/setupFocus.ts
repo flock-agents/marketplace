@@ -3,6 +3,7 @@
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
 import type { Gap, OpenAsk, PendingPlan, SetupStatus, Step } from "./core/setup";
 import { appName, GROCERY_ASK, REOFFER_ASK } from "./core/grocery";
+import { JOINER_APPS_ASK, type JoinerStep } from "./core/joinerSetup";
 
 export type SetupFocus = { done: boolean; focus: string; act_now?: true; usable?: boolean; share_with?: { name: string; relation: string }[] };
 
@@ -193,4 +194,25 @@ export function setupFocus(s: SetupStatus): SetupFocus {
   // act_now: the keeper wakes the Butler once to do it now, without waiting for the family: the first plan, and the planner's
   // own grocery question and the re-offer, each until a tell shows it went (final review C1).
   return { done, focus, ...(s.step?.do === "first_plan" || s.groceryAsk || s.reoffer ? { act_now: true as const } : {}), usable: s.usable, ...(s.shareWith ? { share_with: s.shareWith } : {}) };
+}
+
+/** A joiner's own setup (core/joinerSetup.ts): one question, their grocery apps, asked of them by name in the group; the
+ *  household's setup questions are never theirs. `name`: their name as Flock gave it in status's person. */
+export function joinerFocus(step: JoinerStep, name: string | null): SetupFocus {
+  const who = name || "the person who just joined";
+  const head = [`Meal Planner setup for ${who}, who just joined the family. Only ${who} answers it: their own grocery apps, nothing about the household.`,
+    "Never ask the household's Meal Planner questions (who cooks, the meals, the food rules), never call planner_tell or set_shopping_apps for this, and never plan.",
+    OPS_ROUTE].join("\n");
+  if (step.step === "apps") return { done: false, focus: [head,
+    `Ask ${who}, by name, this question word for word as its own message: "${JOINER_APPS_ASK}"`,
+    `When ${who} answers, call planner_joiner_apps { apps } with the apps they named (by name), or [] for none, "I don't order the groceries" or a skip. Naming them only saves them: start no sign-in. Then call planner_status and do what it says.`,
+  ].join("\n\n") };
+  if (step.step === "connect") {
+    const apps = step.apps.map((a) => appName(a)).join(", ");
+    return { done: false, focus: [head,
+      `Offer ${who} once, in one short question, to connect ${apps} so the planner can read their past orders. Never offer it again.`,
+      `Call planner_joiner_apps { connect_offered: true } with their answer, a yes, a no or not now. On a yes, connect the app they said yes to, one at a time, here in this chat with ${who}, without asking again. A no or "later" ends it.`,
+    ].join("\n\n") };
+  }
+  return { done: true, focus: `Meal Planner setup for ${who} is done. Ask ${who} nothing more about it.` };
 }

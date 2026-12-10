@@ -4,7 +4,8 @@ import type { Hono } from "hono";
 import { PLAN_DAYS_MAX } from "../db/constants";
 import { addDays, householdClock, todayStr, weekdayOf } from "../dates";
 import { isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
-import { setupFocus } from "../setupFocus";
+import { joinerFocus, setupFocus } from "../setupFocus";
+import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import type { Cycle, MessageResult } from "./cycle";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
@@ -33,6 +34,15 @@ export type RouteDeps = {
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+const NO_JOINER_ID = "a joiner's setup needs the person: Flock sends x-flock-person-id with x-flock-setup-role";
+/** Who is asking, from the headers Flock sets itself (never the payload); the name is status's person. */
+export function whoOf(c: { req: { header(name: string): string | undefined } }, person: unknown): Who {
+  const h = (k: string) => c.req.header(k)?.trim() || null;
+  const ps = h("x-flock-private-setup");
+  return { personId: h("x-flock-person-id"), role: h("x-flock-setup-role") === "joiner" ? "joiner" : null,
+    privateSetup: ps === "email" || ps === "whatsapp" ? ps : null, name: typeof person === "string" && person.trim() ? person.trim() : null };
+}
 
 /** tell's lines: Flock's `chat` first, then the Butler's `lines`, each line once (by id or words), the Butler's own as ASSISTANT. */
 export function tellLines(b: Record<string, unknown>): ChatLine[] {
@@ -156,10 +166,29 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // status: where the setup is and what to ask next.
   hono.post("/api/setup/status", async (c) => {
     const b = await c.req.json().catch(() => null) as { person?: unknown } | null;
+    // A joiner (Flock's x-flock-setup-role: joiner) hears their own setup only; no role is the owner's, as before.
+    const who = whoOf(c, b?.person);
+    if (who.role === "joiner") {
+      if (!who.personId) return c.json({ ok: false, reason: NO_JOINER_ID, code: "APP_REFUSED" }, 400);
+      return c.json(joinerFocus(joinerStep(d.households.joiners()[who.personId]), who.name));
+    }
     const s = await statusNow(typeof b?.person === "string" ? b.person : undefined, true);
     // The planner's grocery question, read before any tell: its focus has the Butler send it word for word, and keeps saying so
     // on every read until a tell shows it went (groceryAsk above): a read never keeps it as asked (final review C1).
     return c.json(setupFocus(s));
+  });
+
+  // joiner_apps { apps?, connect_offered? }: a joiner's own grocery apps ([] for none or a skip), kept per person. Joiners
+  // only; the household's apps (set_shopping_apps) never change. Answers the joiner's next step, as status does.
+  write("/api/setup/joiner-apps", async (b, _by, c) => {
+    const who = whoOf(c, b.person);
+    if (who.role !== "joiner") refuse("joiner_apps is only for a person who just joined, in their own setup. For the household's apps use set_shopping_apps.");
+    if (!who.personId) refuse(NO_JOINER_ID);
+    const read = readJoinerApps(b);
+    if (read.error) refuse(read.error);
+    const next = nextJoinerState(d.households.joiners()[who.personId!], read);
+    d.households.setJoiner(who.personId!, next, `person:${who.personId}`);
+    return { body: { ok: true, apps: next.apps ?? [], ...(read.unknown.length ? { not_ours: read.unknown } : {}), ...joinerFocus(joinerStep(next), who.name) } };
   });
 
   // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
