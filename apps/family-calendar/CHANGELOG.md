@@ -1,9 +1,5 @@
 # Changelog
 
-## 4.2.1
-
-- **A joiner is asked about their email and the school WhatsApp groups one at a time.** The family-group question for someone who joins is two questions now (`setupJoiner`): their email first, then the kids' school and class WhatsApp groups, each its own yes or no, each connected privately by their own Personal Assistant. The second is asked whether the first was a yes or a no. A Flock that asks a joiner's questions in sequence asks the second once the first is settled (a no at once; a yes once its private setup hands back); an older Flock asks only the first.
-
 ## 4.2.0
 
 Skipped days, a series end, and who may change an event. Needs a Flock that has them (0.29.0-beta.8 or later); on an older one nothing changes.

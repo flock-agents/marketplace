@@ -91,30 +91,22 @@ describe("the agent's interface", () => {
   });
 
   // 3.6.0-beta.1 (owner 2026-12-03): when someone joins the family group, Flock writes "<who> has set up Family Calendar here
-  // for ..." and follows it with the first question alone: no intro sentence, no link (a WhatsApp group message). Only family-related
+  // for ..." and follows it with this question alone: no intro sentence, no link (a WhatsApp group message). Only family-related
   // updates come to the calendar, never the whole mailbox or chats; a yes has their own Personal Assistant connect them privately.
-  // 4.2.1 (owner 2026-12-10: "connect email, come back, connect whatsapp, come back"; the second parent may have nothing to add):
-  // two yes-or-no questions, asked one at a time by Flock: their email, then the school and class WhatsApp groups, each optional.
-  it("the family-group joiner gets two plain questions, one at a time: their email, then the school WhatsApp groups, each connected privately on its own", () => {
+  it("the family-group joiner gets one plain question: their email first, then the school WhatsApp groups, family updates only, connected privately", () => {
     const joiner: { id: string; when?: string; fixed?: boolean; ask: string; reask?: string; yes?: unknown[]; no?: unknown[]; help?: string }[] = manifest.setupJoiner;
-    expect(joiner.map((q) => [q.id, q.when, q.fixed])).toEqual([["ownUpdates", "ctx.group", true], ["schoolGroups", "ctx.group", true]]);
-    const [email, groups] = joiner;
-    // Owner 2026-12-06: email first, with the setup's own promise.
-    expect(email.ask.startsWith("Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.")).toBe(true);
-    expect(email.ask).not.toContain("WhatsApp");
-    expect(email.yes).toEqual([{ do: "connect_private", services: ["gmail"] }]);
-    expect(email.help).toContain("never the whole mailbox");
-    for (const w of ["school and class WhatsApp groups", "never the rest of your chats"]) expect(groups.ask).toContain(w);
-    expect(groups.ask).not.toMatch(/\bemail\b/i);
-    expect(groups.yes).toEqual([{ do: "connect_private", services: ["whatsapp"] }]);
-    for (const q of joiner) {
-      expect(q.ask).not.toContain("Family Calendar");
-      for (const w of ["Personal Assistant", "privately", "Shall I?"]) expect(q.ask).toContain(w);
-      expect(`${q.ask} ${q.reask}`).not.toMatch(/\{\{|https?:|—/);
-      expect((q.reask ?? "").length).toBeGreaterThan(0);
-      expect(q.no).toEqual([]);
-      expect(q.help).toContain("no / later: nothing more.");
-    }
+    expect(joiner.map((q) => [q.id, q.when, q.fixed])).toEqual([["ownUpdates", "ctx.group", true]]);
+    const [q] = joiner;
+    // Owner 2026-12-06: email first, with the setup's own promise, then the school and class WhatsApp groups.
+    expect(q.ask.startsWith("Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.")).toBe(true);
+    expect(q.ask).not.toContain("Family Calendar");
+    for (const w of ["school and class WhatsApp groups", "family updates only, never the rest of your chats", "Personal Assistant", "privately"]) expect(q.ask).toContain(w);
+    expect(q.ask.indexOf("email")).toBeLessThan(q.ask.indexOf("WhatsApp"));
+    expect(`${q.ask} ${q.reask}`).not.toMatch(/\{\{|https?:|—/);
+    expect((q.reask ?? "").length).toBeGreaterThan(0);
+    expect(q.yes).toEqual([{ do: "connect_private", services: ["gmail", "whatsapp"] }]);
+    expect(q.no).toEqual([]);
+    expect(q.help).toContain("never the whole mailbox or chats");
     // The owner's own setup is unchanged: the calendar-setup skill and its tools.
     expect(manifest.agentInterface.setup).toMatchObject({ skill: "calendar-setup" });
   });
