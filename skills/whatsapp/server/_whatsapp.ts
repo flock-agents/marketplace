@@ -666,10 +666,11 @@ export class WhatsAppService {
       return this.withConnection(async (conn) => {
         const chat = await this.chatNamed(conn, name);
         const messages = chat.messages.slice(-n).map((m) => ({
-          from: m.from, time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
+          from: this.store.senderOf(m), time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
         }));
         const thin = messages.length < n;
-        return this.answer({ chat: chat.name, id: chat.jid, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
+        const profileName = this.store.profileNameOf(chat);
+        return this.answer({ chat: chat.name, ...(profileName ? { profileName } : {}), id: chat.jid, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
       });
     });
   }
