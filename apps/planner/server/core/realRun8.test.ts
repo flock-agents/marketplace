@@ -4,7 +4,7 @@
 // asked again after the family had said when she comes. Each is held here with fake answers shaped like that run's.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, conversation, fakeModel, familyLines } from "./fakeModel.fixture";
+import { allPass, conversation, fakeModel, familyLines, tellAndUpdate } from "./fakeModel.fixture";
 import { FINDINGS_NOTE, varietyFindings } from "./findings";
 import { PLAN_SYSTEM } from "./plan";
 import { SCORE_SYSTEM } from "./score";
@@ -66,7 +66,7 @@ describe("A: after a change the whole plan is sent", () => {
         plan_question: "where did Friday and the Sat, Sun and Tue dinners go" }],
       plan: [{ meals: [touched] }], score: [allPass(after([touched]), NEEDS)], reply: [{ message: "Friday and those dinners were there all along. Wednesday dinner is now aloo matar.", question: "" }] });
     const k = await owner(model);
-    const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
     expect(r.message).toStartWith("Updated the plan:");
     // The first five days in order; the rest are on the Week page (owner, 10 Dec: at most five days in the chat).
@@ -90,7 +90,7 @@ describe("C: the reply works from the read and from what was saved", () => {
       read: [{ touches: [], answered: [], saved: ["Every day of the week is planned, Friday and the Sat, Sun and Tue dinners too."], plan_question: "send the full week; where are Friday and the Sat, Sun, Tue dinners" }],
       reply: [{ message: "Here's the whole week, Friday and every dinner are in.", question: "" }] });
     const k = await owner(model);
-    const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "reply"]);
     const reply = model.calls[1].user;
     expect(reply).toContain("Their question about the plan (answer it from the meals they will see):\nsend the full week");
@@ -106,7 +106,7 @@ describe("C: the reply works from the read and from what was saved", () => {
   it("the read is told a question about the plan is answered from it, never asked back", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
     const k = await owner(model);
-    await k.op("tell", { lines: [{ text: "ok", who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: "ok", who: "Yogesh" }] });
     expect(model.calls[0].system).toContain("never ask back what they show");
     expect(JSON.stringify(model.calls[0].schema)).toContain("plan_question");
   });
@@ -118,7 +118,7 @@ describe("C: the reply works from the read and from what was saved", () => {
       read: [{ touches: [{ date: "2026-12-02", meal: "Dinner", want: "plain phulka, not missi roti" }], answered: [], saved: ["Every meal is in the plan."] }],
       plan: [{ meals: [touched] }], score: [allPass(after([touched]), NEEDS)], reply: [{ message: "Every meal is in. Wednesday dinner now has plain phulka.", question: "" }] });
     const k = await owner(model);
-    const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     const reply = model.calls[3].user;
     const changed = reply.slice(reply.indexOf("Changed and saved:"), reply.indexOf("The meals they will see"));
     expect(changed).toContain("Dinner: Phulka, Matar paneer");
@@ -138,7 +138,7 @@ describe("B: standing needs are never notes", () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Breakfast", want: "chapati, no bread toast" }, { date: "2026-12-08", meal: "Lunch", want: "no carrot two days running" }], answered: [], saved: [] }],
       plan: [{ meals: touched }], score: [allPass(after(touched), NEEDS)], reply: [{ message: "Changed.", question: "" }] });
     const k = await owner(model);
-    const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(r.message).toContain("Breakfast: Masala omelette, Chapati\n");
     expect(r.message).not.toContain("less oil");
   });
@@ -165,7 +165,7 @@ describe("D: repeats are found by code and judged by the model", () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Lunch", want: "not aloo methi again" }], answered: [], saved: [] }],
       plan: [{ meals: touched }], score: [allPass(after(touched), NEEDS)], reply: [{ message: "Changed.", question: "" }] });
     const k = await owner(model);
-    await k.op("tell", { lines: [{ text: "aloo methi is twice", who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: "aloo methi is twice", who: "Yogesh" }] });
     const [plan, score] = [model.calls[1].user, model.calls[2].user];
     expect(plan).toContain(FINDINGS_NOTE);
     expect(plan).toContain("Dish Aloo methi comes 2 times: 2026-12-02 Dinner, 2026-12-08 Lunch.");
@@ -187,7 +187,7 @@ describe("E: a small fix stays small", () => {
       needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast, just chapati with the omelette") }] }, answered: [], saved: [] }],
       plan: [{ meals: touched }], score: [score], revise: [{ meals: [] }], reply: [{ message: "Tuesday lunch is beetroot now, and the omelette comes with chapati.", question: "" }] });
     const k = await owner(model);
-    const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "plan", "score", "reply"]);
     expect(model.calls[3].user).toContain("Meals that may change:\n2026-12-08 Breakfast, 2026-12-08 Lunch");
     expect(r.changed).toHaveLength(2);
@@ -207,7 +207,7 @@ describe("E: a small fix stays small", () => {
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
     k.planner.week.plans.save(withToast, "app");
-    await k.op("tell", { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "plan", "score", "revise", "score", "reply"]);
     expect(model.calls[4].user).toContain("- 2026-12-05|Breakfast");
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05").find((m) => m.meal === "Breakfast")!.dishes).toEqual(["Egg bhurji", "Phulka"]);
@@ -224,12 +224,12 @@ describe("F: a setup question already answered is never asked again", () => {
         touches: [], answered: ["cook", "otherDays"], saved: [] },
     ] });
     const k = await boot({ model, now: NOW });
-    const first = await k.op("tell", { lines: [{ text: line("we have a cook"), who: "Yogesh" }] });
+    const first = await tellAndUpdate(k, { lines: [{ text: line("we have a cook"), who: "Yogesh" }] });
     expect(model.calls[0].system).toContain("Never ask again\nwhat is saved");
     expect(model.calls[0].user).toContain("- cook: ");
     expect(first.focus).toContain(recall);
     expect(first.focus).not.toContain("Which meals does");
-    const next = await k.op("tell", { lines: [{ text: line("already said, morning 6"), who: "Yogesh" }] });
+    const next = await tellAndUpdate(k, { lines: [{ text: line("already said, morning 6"), who: "Yogesh" }] });
     expect(next.focus).not.toContain(recall);
     expect(next.focus).not.toContain("(id cook)");
   });

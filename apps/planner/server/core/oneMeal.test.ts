@@ -8,7 +8,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import { hardNeedBreaks, planLoop, removedStill } from "./loop";
 import type { Scorer, Scores } from "./score";
 import { groundedRemovals, rowsWords, unsavedClaims } from "./cycle";
@@ -67,7 +67,7 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
       reply: [{ message: "Saturday lunch: steamed rice for dad, and no egg curry or boiled eggs.", question: "" }] });
     const k = await familyB(model);
     const before = { bf: meal(k, SAT, "Breakfast"), dinner: meal(k, SAT, "Dinner") };
-    await k.op("tell", { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(model.purposes()).toContain("revise");
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     expect(revise.user).toContain("Egg curry");
@@ -85,7 +85,7 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
     // The planner is right; the plates of self, son and husband were the ones keepUnasked brought back from the old meal.
     const model = fakeModel({ read: [read()], plan: [saturday()], score: [allPass([])], reply: [{ message: "Done.", question: "" }] });
     const k = await familyB(model);
-    await k.op("tell", { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     const lunch = meal(k, SAT, "Lunch")!;
     expect(onAnyPlate(lunch, /egg curry/i)).toEqual([]);
     expect(onAnyPlate(lunch, /boiled egg/i)).toEqual([]);
@@ -116,7 +116,7 @@ describe("the reply never claims what was not saved", () => {
     const model = fakeModel({ read: [read()], plan: [saturday(["Egg curry"])], revise: [saturday(["Egg curry"])], score: [allPass([])],
       reply: [{ message: "Removed the egg curry and boiled eggs", question: "" }] });
     const k = await familyB(model);
-    const r: any = await k.op("tell", { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     const message = String(r?.body?.message ?? r?.message ?? "");
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(message).not.toContain("Removed the egg curry and boiled eggs");
@@ -133,7 +133,7 @@ describe("packed only where routine.where says", () => {
     const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no egg curry, no boiled eggs", remove: ["Egg curry", "Boiled eggs"] })],
       plan: [saturday([], ["self", "husband"])], score: [allPass([])], reply: [{ message: "Done.", question: "" }] });
     const k = await familyB(model);
-    await k.op("tell", { lines: [{ text: "Saturday lunch: no egg curry and no boiled eggs for anyone", who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: "Saturday lunch: no egg curry and no boiled eggs for anyone", who: "Manish", relation: "husband" }] });
     expect(meal(k, SAT, "Lunch")!.plates.filter((p) => p.packed).map((p) => p.who)).toEqual([]);
   });
 
@@ -143,7 +143,7 @@ describe("packed only where routine.where says", () => {
       const sat = f.plans.find((p: any) => p.date === SAT && p.meal === "Lunch");
       sat.plates = sat.plates.map((p: any) => (["self", "husband"].includes(p.who) ? { ...p, packed: true } : p));
     });
-    await k.op("tell", { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
+    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(meal(k, SAT, "Lunch")!.plates.filter((p) => p.packed).map((p) => p.who)).toEqual([]);
   });
 });
@@ -154,7 +154,7 @@ describe("no failure when the removed dish is not there", () => {
     const model = fakeModel({ read: [read({ date: SAT, meal: "Dinner", want: "no egg curry", remove: ["Egg curry"] })], plan: [dinner], score: [allPass([])],
       reply: [{ message: "Saturday dinner is phulka and paneer bhurji.", question: "" }] });
     const k = await familyB(model);
-    const r: any = await k.op("tell", { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
     expect(removedStill([meal(k, SAT, "Dinner")!], [{ date: SAT, meal: "Dinner", remove: ["Egg curry"] }])).toEqual([]);
     expect(model.purposes()).not.toContain("revise");
     const message = String(r?.body?.message ?? r?.message ?? "");
@@ -173,7 +173,7 @@ describe("a removal for one named person stays on that plate only (fix round 1)"
     const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no boiled egg for Yash", remove: [] })], plan: [planned], score: [allPass([])],
       reply: [{ message: "No boiled egg for Yash on Saturday.", question: "" }] });
     const k = await familyB(model);
-    await k.op("tell", { lines: [{ text: "no boiled egg for Yash on Saturday lunch", who: "Lata", relation: "self" }] });
+    await tellAndUpdate(k, { lines: [{ text: "no boiled egg for Yash on Saturday lunch", who: "Lata", relation: "self" }] });
     const lunch = meal(k, SAT, "Lunch")!;
     expect(onAnyPlate(lunch, /boiled egg/i).sort()).toEqual(["husband", "self"]);
     expect(model.purposes()).not.toContain("revise");
@@ -193,7 +193,7 @@ describe("the honest words reach the family when nothing changed", () => {
     const model = fakeModel({ read: [read({ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] })], plan: [asIs], revise: [asIs], score: [allPass([])],
       reply: [{ message: "Removed the egg curry.", question: "" }] });
     const k = await familyB(model);
-    const r: any = await k.op("tell", { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
+    const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
     const message = String(r?.body?.message ?? r?.message ?? "");
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(r?.body?.changed ?? r?.changed).toEqual([]);

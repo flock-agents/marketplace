@@ -20,6 +20,8 @@ export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** How the Butler sends a plan's message. */
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
+/** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else. */
+export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, then send its message word for word. Say nothing before it.";
 /** Between the plan's answer and the planner's own question in one message: Flock posts `message` as one bubble. */
 export const MESSAGE_GAP = "\n\n";
 
@@ -107,7 +109,14 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
         offered: { ...cur.setup.grocery?.offered, [s.step.person]: d.now().toISOString() } } } }, "app");
     }
     const messages = [...(r.message ? [r.message] : []), ...(r.then ?? []), ...(ask ? [ask] : [])];
-    return { body: { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question && !r.options ? [r.question] : [], changed: r.changed,
+    return { body: { ok: true,
+      // First, so it is read before the focus: owed meals are planned in this same turn (the live failure: the Butler answered
+      // NO_REPLY on a stale focus and never called update_plan).
+      ...(r.planUpdate ? { next: UPDATE_PLAN_NEXT } : {}),
+      applied: r.applied, saved: r.saved,
+      // What the plan still owes for what was saved (owed.ts): null, or the meals and what they are about; the Butler calls
+      // update_plan next with those meals (owner, 10 Dec).
+      plan_update: r.planUpdate ?? null, confirm: setupDone && r.question && !r.options ? [r.question] : [], changed: r.changed,
       // A request that did not say this time or every week: one question with two options, shown as a choice (spec call 2).
       ...(r.options ? { question: r.question, options: r.options } : {}),
       // post_message: Flock posts the message in the chat itself, as its own message, and tells the Butler it went, so the
@@ -161,7 +170,19 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // never the first plan, and its message offers to go on with the questions. Once they are all asked, the first plan is
   // FIRST_PLAN_DAYS (owner, 10 Dec: 3 days), also when fewer days are asked for, and any later day they asked for: the days
   // already planned are kept. The rest of the setup week follows by tell once they OK it.
+  // update_plan { meals? }: re-plans what tell left owed (owed.ts) and answers { ok, message, changed }, the message sent word
+  // for word; { ok: true, message: "", nothing_owed: true } when nothing is owed; { ok: false, say } when it could not (all
+  // stays owed). meals (tell's plan_update.meals): only those owed meals; none given, everything owed.
+  write("/api/update-plan", async (b) => {
+    const raw = (b as { meals?: unknown } | undefined)?.meals;
+    if (raw !== undefined && raw !== null && !Array.isArray(raw)) refuse("meals must be a list of { date, meal }");
+    const meals = Array.isArray(raw) ? raw.map((m) => ({ date: dateOf((m as { date?: unknown })?.date, "date"), meal: str((m as { meal?: unknown })?.meal) || refuse("meal must be named") })) : undefined;
+    return { body: await d.cycle.updatePlan(meals) };
+  });
+
   write("/api/plan", async (b) => {
+    // The fallback: what tell left owed and update_plan never planned is planned before any plan is made or answered.
+    if (d.households.load().setup.firstPlan) await d.cycle.updatePlan();
     const stored = d.households.load();
     const s = await status(stored);
     const quick = interviewOpen(stored, s);

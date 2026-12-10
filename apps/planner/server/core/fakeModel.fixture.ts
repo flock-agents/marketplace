@@ -43,3 +43,15 @@ export const allPass = (meals: { date: string; meal: string; plates: { who: stri
   sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] },
   needs: needIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
 });
+
+/** tell, then update_plan with tell's plan_update meals when it answered one, as the Butler does in one turn (owner, 10 Dec): one answer,
+ *  tell's with update_plan's message joined before its own (the order the old tell's one reply had, which these tests check;
+ *  the family sees tell's first) and update_plan's `changed`. For the tests written before tell stopped
+ *  re-planning for a saved change. */
+export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
+  const told = await k.op("tell", payload);
+  if (!told?.plan_update) return told;
+  const done = await k.op("update_plan", { meals: told.plan_update.meals });
+  if (!done?.ok) return { ...told, update: done };
+  return { ...told, message: [done.message, told.message].filter(Boolean).join("\n\n"), changed: done.changed, update: done };
+}

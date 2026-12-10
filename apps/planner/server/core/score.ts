@@ -178,6 +178,6 @@ export function scoresLog(s: Scores, tree: Household["tree"]): string {
     ...s.meals.map((m) => `${mealKey(m)}: ${m.plates.map((p) => `${nameOf(tree, p.who)} ${p.score}${p.ok ? "" : ` FAIL (${short(p.why)})`}`).join("; ")}`),
     ...s.sessions.map((x) => `effort ${x.meals.join("+")}: ${x.score}${x.ok ? "" : ` FAIL (${short(x.why)})`}`),
     `variety: ${s.variety.score}${s.variety.ok ? "" : ` FAIL (${short(s.variety.why)}) at ${s.variety.meals.join(", ")}`}`,
-    ...s.needs.map((x) => `need ${x.id}: ${x.met ? "met" : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
+    ...s.needs.map((x) => `need ${x.id}: ${x.met ? (x.why ? `met (${short(x.why)})` : "met") : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
   ].join("\n");
 }

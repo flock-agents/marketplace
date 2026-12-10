@@ -3,7 +3,7 @@
 // once every question is asked the first plan is the whole week.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import { carriesAsk, closeHandedOut, offerAnswer } from "./cycle";
 import { emptySetup } from "./householdStore";
 import { SETUP_OFFER } from "./setup";
@@ -45,7 +45,7 @@ describe("a plan asked for during the setup questions", () => {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Today: poha.", question: "" }], read: [read({ setup_continue: true })] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-07", days: 1 });
-    const r = await k.op("tell", { lines: [{ text: "yes go on", who: "Jaya" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "yes go on", who: "Jaya" }] });
     expect(setup(k).offer ?? null).toBeNull();
     expect(setup(k).paused).toBe(false);
     expect(setup(k).feedbackAt ?? null).toBeNull();
@@ -56,7 +56,7 @@ describe("a plan asked for during the setup questions", () => {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Poha.", question: "" }], read: [read({ setup_continue: false })] });
     const k = await home(model);
     await k.op("plan", { from: "2026-12-07", days: 1 });
-    const r = await k.op("tell", { lines: [{ text: "not now", who: "Jaya" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "not now", who: "Jaya" }] });
     expect(setup(k).paused).toBe(true);
     expect(r.focus).toContain("The setup questions are paused");
     expect(r.focus).not.toContain("(id whoCooks)");
@@ -70,7 +70,7 @@ describe("a plan asked for during the setup questions", () => {
   it("days asked for through tell during the questions: the same quick answer and offer, never the first plan", async () => {
     const model = fakeModel({ read: [read({ plan_range: { from: "2026-12-07", to: "2026-12-07" } })], plan: [asked], score: [allPass([])], reply: [{ message: "Today: light khichdi.", question: "Shall I add a sweet?" }] });
     const k = await home(model);
-    const r = await k.op("tell", { lines: [{ text: "Tell me what should we make today. Keep it light", who: "Jaya" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "Tell me what should we make today. Keep it light", who: "Jaya" }] });
     expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
     expect(r.message).not.toContain("Shall I add a sweet?");
     expect(setup(k).firstPlan ?? null).toBeNull();
@@ -186,7 +186,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
   it("\"breakfast we can decide later\" is skipped: never asked again, not even in part", async () => {
     const model = fakeModel({ read: [read({ skipped: ["familyBreakfast"], answered: ["familyLunch", "familyDinner"], partly: [{ id: "familyBreakfast", ask: "You mentioned sandwich for breakfast. Anything to add?" }] })] });
     const k = await esha(model);
-    const r = await k.op("tell", { lines: [{ text: "Breakfast we can decide later. First help with lunch and dinner", who: "Esha" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "Breakfast we can decide later. First help with lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
     expect(setup(k).recall?.familyBreakfast).toBeUndefined();
     expect(r.focus).not.toContain("breakfast");
@@ -201,7 +201,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     const planned = model.calls.find((c) => c.purpose === "plan")!.user;
     expect(planned).not.toMatch(/\|Breakfast/);
     expect(planned).toContain("2026-12-08|Lunch");
-    await k.op("tell", { lines: [{ text: "ok plan breakfast too now", who: "Esha" }] });
+    await tellAndUpdate(k, { lines: [{ text: "ok plan breakfast too now", who: "Esha" }] });
     expect(model.calls.find((c) => c.purpose === "read")!.user).toContain("familyBreakfast: (skipped");
     expect(setup(k).skipped).not.toContain("familyBreakfast");
   });
@@ -216,7 +216,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     plans.save([{ date: "2026-12-06", meal: "Breakfast", status: "cook", dishes: ["Upma"], plates: [{ who: "household", dishes: ["Upma"] }] }], "app");
     await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
-    const r = await k.op("tell", { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
     expect(r.message).toContain("Updated the plan:");
     expect(r.message).not.toMatch(/breakfast/i);
@@ -232,14 +232,14 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     k.planner.week.households.save({ ...st, setup: { ...st.setup, skipped: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
     const plans = k.planner.week.plans;
     plans.save(["Breakfast", "Lunch", "Dinner"].map((meal) => ({ date: "2026-12-08", meal, status: "cook" as const, dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })), "app");
-    await k.op("tell", { lines: [{ text: "thanks", who: "Esha" }] });
+    await tellAndUpdate(k, { lines: [{ text: "thanks", who: "Esha" }] });
     expect(plans.list("2026-12-08", "2026-12-08").map((m) => m.meal).sort()).toEqual(["Breakfast", "Dinner", "Lunch"]);
   });
 
   it("an answered meal skipped later is skipped", async () => {
     const model = fakeModel({ read: [read({ skipped: ["familyBreakfast"] })], reply: [{ message: "Noted.", question: "" }] });
     const k = await esha(model, [...ALL]);
-    await k.op("tell", { lines: [{ text: "leave breakfast for now", who: "Esha" }] });
+    await tellAndUpdate(k, { lines: [{ text: "leave breakfast for now", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
     expect(setup(k).answered).not.toContain("familyBreakfast");
   });

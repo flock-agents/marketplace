@@ -4,7 +4,7 @@
 // open, else "Updated the plan:" with the changed days; nothing to change says so in one line. No reply call.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
 import { PLAN_FITS, lockedSoon } from "./cycle";
@@ -52,7 +52,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
   it("a change to dinner never re-plans a lunch that fails on an old score", async () => {
     const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Lunch"])] });
     const k = await home(model);
-    await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "score"]);
   });
 
@@ -61,7 +61,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? pasta : m));
     const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Dinner"]), allPass(after, ["veg"])], revise: [{ meals: [pasta], new_to_family: [] }] });
     const k = await home(model);
-    const r = await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "score", "revise", "score"]);
     // Only the failing meal went to the revise call.
     const revise = model.calls[3].user;
@@ -90,7 +90,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-04 Dinner"]), failing(after, ["2026-12-02 Lunch", "2026-12-03 Lunch"])],
       revise: [{ meals: [pasta], new_to_family: [] }] });
     const k = await home(model);
-    await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
   });
 
@@ -100,14 +100,14 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
       needs: { upsert: [{ node: "household", text: "fancy dinner now and then", meals: ["Dinner"], said: { quote } }] }, touches: [], answered: [], saved: [] };
     const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
-    const r = await k.op("tell", { lines: [{ text: quote, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
     expect(String(r.message).match(/Saved/g)).toHaveLength(1);
   });
 
   it("the same change when the plan already fits it: no revise, no reply; the saved line, the fits line, the first plan's close", async () => {
     const model = fakeModel({ read: [READ], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
-    const r = await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "score"]);
     expect(r.message).toBe(`Saved for dinner: ${FANCY}. ${PLAN_FITS}\n\n${FIRST_PLAN_CLOSE}`);
     expect(r.post_message).toBe(true);
@@ -121,7 +121,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     // Wednesday's dinner is the family's own edit: never planned over.
     k.planner.week.plans.saveEdit({ date: "2026-12-02", meal: "Dinner", dishes: [{ dish: "Roti" }, { dish: "Bhindi sabzi" }] }, "Yogesh");
-    const r = await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "verify", "score", "revise", "score"]);
     expect(model.calls[3].user).not.toContain("- 2026-12-02|Dinner");
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
@@ -137,7 +137,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
   it("no plan ahead: the change is saved only, nothing is scored", async () => {
     const model = fakeModel({ read: [READ] });
     const k = await home(model, { plan: [] });
-    await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).not.toContain("score");
     expect(k.planner.week.households.load().household.routine.meals.find((m) => m.name === "Dinner")!.usual).toBe(FANCY);
   });
@@ -145,7 +145,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
   it("a line that changes nothing about food: the planner says nothing", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
-    const r = await k.op("tell", { lines: [{ text: "thanks, see you later", who: "Yogesh" }] });
+    const r = await tellAndUpdate(k, { lines: [{ text: "thanks, see you later", who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read"]);
     expect(r.message ?? null).toBeNull();
   });
@@ -157,7 +157,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const model = fakeModel({ read: [READ], score: [failing(plan, ["2026-12-01 Lunch", "2026-12-01 Dinner"]), allPass(plan.map((m) => (m.date === "2026-12-01" && m.meal === "Dinner" ? burger : m)), ["veg"])],
       revise: [{ meals: [burger], new_to_family: [] }] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true, plan });
-    await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
+    await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     // 10:00 now: lunch (13:00) is under four hours away, dinner (20:00) is not.
     expect(model.calls[3].user).toContain("- 2026-12-01|Dinner");
     expect(model.calls[3].user).not.toContain("- 2026-12-01|Lunch");

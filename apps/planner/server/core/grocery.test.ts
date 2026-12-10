@@ -108,8 +108,11 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     k.planner.week.households.save(home(), "test");
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
-    // The plan ahead was checked against the saved need and already fits it (the generic path, owner 10 Dec).
-    expect(r.message).toBe(`Saved: less sour kadhi. ${PLAN_FITS}\n\n${GROCERY_ASK}`);
+    // Saved, and owed (5.4.0-exp.2): the grocery question follows tell's own reply; update_plan then checks the plan ahead
+    // against the saved need, and it already fits it (the generic path, owner 10 Dec).
+    expect(r.message).toBe(`Saved: less sour kadhi.\n\n${GROCERY_ASK}`);
+    expect(r.plan_update).not.toBeNull();
+    expect((await k.op("update_plan")).message).toBe(PLAN_FITS);
   });
 });
 
@@ -284,6 +287,8 @@ describe("every planning adult connects their own (family-a)", () => {
     const ram = await k.op("tell", { lines: [said("hi, Sameer here", "Sameer", 20, "husband")] }, "ram-agent");
     expect(ram.focus).toContain(ASKS("Sameer", ask));
     expect(ram.message).toBeUndefined();
+    // Setup ended on Esha's turn: how it goes from here was told then, never again.
+    expect(ram.focus).not.toContain(HOW_IT_WORKS_NEXT);
     expect(households.load().setup.grocery?.offered?.husband).toBeTruthy();
     await k.op("tell", { lines: [said("not now", "Sameer", 40, "husband")] }, "ram-agent");
     const again = await k.op("tell", { lines: [said("thanks", "Sameer", 50, "husband")] }, "ram-agent");

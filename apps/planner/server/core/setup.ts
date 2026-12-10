@@ -99,8 +99,12 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 /** Connecting a named grocery app stays open after the setup: on a yes to the offer, or whenever they ask ("connect Zepto"). */
 export const connectStillOpen = (apps: string[]): string =>
   `${andList(apps)} ${apps.length > 1 ? "are" : "is"} not connected yet: if they just said yes to connecting, or whenever they ask ("connect ${apps[0]}"), connect it here in this chat. Never offer it again yourself.`;
-const doneNext = (i: StatusInput): string =>
-  i.apps.named.length && !i.apps.connected.length ? `${HOW_IT_WORKS_NEXT}\n\n${connectStillOpen(i.apps.named)}` : HOW_IT_WORKS_NEXT;
+/** How it goes from here is told once, on the turn setup becomes done (`told`: a turn after it). */
+export const SETUP_DONE_TOLD = "Setup is done and they were already told how it goes from here: do not say it again.";
+const doneNext = (i: StatusInput, told = false): string => {
+  const first = told ? SETUP_DONE_TOLD : HOW_IT_WORKS_NEXT;
+  return i.apps.named.length && !i.apps.connected.length ? `${first}\n\n${connectStillOpen(i.apps.named)}` : first;
+};
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -314,7 +318,7 @@ function statusOf(i: StatusInput): SetupStatus {
   // A setup done before every planning adult was asked (owner, 8 Dec: Navi never was) still asks the one who writes, once.
   if (setup.doneAt) {
     const own = connectOwn(i, true);
-    return own ? { ...base, stage: "done", gaps: [], ...own, next: doneNext(i) } : { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i) };
+    return own ? { ...base, stage: "done", gaps: [], ...own, next: doneNext(i, true) } : { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i, true) };
   }
   const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
   if (mine.length) return { ...base, stage: "feedback", gaps: [], step: { do: "confirm", asks: mine } };

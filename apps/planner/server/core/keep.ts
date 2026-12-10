@@ -28,12 +28,12 @@ export function samePairing(a: NeedUpsert, b: NeedUpsert): boolean {
 }
 
 /** The one plain line that says what was kept ("" for unclear: the question is asked instead). */
-export function keepLine(k: { keep: Keep | undefined; weekday: string; meal: string }): string {
+export function keepLine(k: { keep: Keep | undefined; weekday: string; meal: string; /** Saved, not yet planned (owed.ts): update_plan changes the meal. */ saved?: boolean }): string {
   if (k.keep === "from_now") return `Saved: every ${k.weekday} from now on.`;
   // An option for any day of the week names its meal only ("Added to your dinner options.").
   if (k.keep === "option") return `Added to your ${[k.weekday, k.meal.toLowerCase()].filter(Boolean).join(" ")} options.`;
   if (k.keep === "unclear") return "";
-  return `Changed this ${k.weekday} only.`;
+  return k.saved ? `Saved for this ${k.weekday} only.` : `Changed this ${k.weekday} only.`;
 }
 
 export function choiceFor(_t: Pick<Touch, "date" | "meal">, weekday: string): PendingChoice["options"] {

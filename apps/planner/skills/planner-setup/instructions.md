@@ -13,6 +13,9 @@ the plan and plans. Its three tools:
   word: setup answers, a diet, a visit, a swap, "too much work", how a dish went, "skip that question". Several messages in
   a row go in one call; your own question before them too (who: your name, with `butler`: your name).
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
+- `planner_update_plan { meals }`: `planner_tell` answers `plan_update`: null, or the meals to update (`meals`, with `about`
+  saying what they are). When it is not null, call `planner_update_plan` next with those `meals`, as soon as tell finishes,
+  in the same turn; send its `message` word for word (`ok: false`: send its `say`). When it is null, never call it.
 
 When a tool is not there, send `POST /api/apps/planner/ops/<name>` with the same input as the JSON body. Never write the
 planner's tables directly.
