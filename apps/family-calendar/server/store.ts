@@ -22,6 +22,7 @@ export interface StoreEvent {
   id: string; kind: string; title: string; notes: string | null; date: string; endDate: string | null; startTime: string | null; endTime: string | null;
   timezone?: string | null; repeat: string; monthlyBy: "date" | "weekday" | "last_weekday" | null; location: string | null; fromPlace: string | null; toPlace: string | null;
   people: string[]; details: Record<string, unknown>; refs: string[]; status: "active" | "cancelled"; statusAt: string | null; reminderMinutes: number | null;
+  skipDates?: string[]; repeatUntil?: string | null;
   version?: string; createdAt: number; updatedAt: number;
   steps?: StoreStep[]; checks?: Record<string, unknown>;
   sources?: { source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[];
@@ -44,7 +45,7 @@ export interface AdoptStep { key: string; kind: string; title: string; due_date?
 export interface StoreApi {
   /** `opts` (SDK 0.12.0): an older SDK ignores them, an older Flock refuses them (putAsPerson sends again without). */
   put(item: StorePutItem, opts?: StorePutOptions): Promise<StoreResult<StorePutResult>>;
-  cancel(req: { ref: string; people?: string[]; sourceAt?: string | null }): Promise<StoreResult<StoreCancelResult>>;
+  cancel(req: { ref: string; people?: string[]; sourceAt?: string | null; /** who is deleting, as the form says (a later Flock; an older one refuses it as an unknown field) */ byPerson?: string }): Promise<StoreResult<StoreCancelResult>>;
   /** `includeCancelled` (a later SDK; an older one leaves cancelled events out whatever it is asked). */
   list(range: { from: string; to: string; includeCancelled?: boolean }): Promise<StoreResult<StoreEvent[]>>;
   get(id: string): Promise<StoreResult<StoreEvent>>;
@@ -72,6 +73,27 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   if (r.ok) return r;
   if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson|eventId/.test(r.message)) return store.put(item);
   if (r.code === "by_person_not_allowed" && o.byPerson) return o.eventId ? store.put(item, { eventId: o.eventId }) : store.put(item);
+  return r;
+}
+
+/** Flock's refusal of a change by someone who is not an admin of the group (code by_person_not_allowed): its words are the reason to
+ *  show. Another by_person_not_allowed (a person Flock does not place in the group) is not this one. */
+export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "by_person_not_allowed" && /admin/i.test(r.message);
+/** Delete as a person: `byPerson` tells Flock who, and Flock refuses a non-admin. An older Flock that knows no byPerson, or a
+ *  person it does not place in the group, gets the plain cancel, as before. */
+export async function cancelAsPerson(store: StoreApi, req: { ref: string; sourceAt?: string | null }, byPerson: string | undefined): Promise<StoreResult<StoreCancelResult>> {
+  if (!byPerson) return store.cancel(req);
+  const r = await store.cancel({ ...req, byPerson });
+  if (r.ok || isAdminsOnly(r)) return r;
+  if ((r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) || r.code === "by_person_not_allowed") return store.cancel(req);
+  return r;
+}
+/** Undo a delete as a person: the same put with `byPerson`, with the same fallbacks as cancelAsPerson. */
+export async function restoreAsPerson(store: StoreApi, item: StorePutItem, byPerson: string | undefined): Promise<StoreResult<StorePutResult>> {
+  if (!byPerson) return store.put(item);
+  const r = await store.put(item, { byPerson });
+  if (r.ok || isAdminsOnly(r)) return r;
+  if ((r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) || r.code === "by_person_not_allowed") return store.put(item);
   return r;
 }
 
@@ -170,7 +192,7 @@ export function markPlanned(sqlite: Database, eventId: string, at: number, basis
 /** A store event as the app's code reads an event row, plus its steps (contract E). `who` is its people, joined as the app
  *  joins them; `kind` is the app's (deadline or event; `store_kind` keeps the store's own); `imported` is 1 unless a person
  *  typed it into this app. */
-export type StoreRow = EventRow & { store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
+export type StoreRow = EventRow & { skipDates?: string[]; repeatUntil?: string | null; store_kind: string; steps: StoreStep[]; refs: string[]; version: string | null };
 export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
   const origin = origins?.get(e.id);
   const travellers = Array.isArray(e.details?.travellers) ? (e.details.travellers as unknown[]).filter((x) => typeof x === "string") : [];
@@ -184,6 +206,7 @@ export function toRow(e: StoreEvent, origins?: Map<string, Origin>): StoreRow {
     planned_at: null, plan_basis: null, imported: origin && TYPED_ORIGINS.has(origin) ? 0 : 1,
     monthly_by: e.monthlyBy ?? null, end_date: e.endDate ?? null, changed_at: e.statusAt ? Date.parse(e.statusAt) || null : null,
     travellers: travellers.length ? JSON.stringify(travellers) : null,
+    ...(e.skipDates?.length ? { skipDates: e.skipDates } : {}), ...(e.repeatUntil ? { repeatUntil: e.repeatUntil } : {}),
     store_kind: e.kind, steps: Array.isArray(e.steps) ? e.steps : [], refs: Array.isArray(e.refs) ? e.refs : [], version: e.version ?? null,
   };
 }

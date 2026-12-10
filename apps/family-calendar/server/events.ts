@@ -10,7 +10,7 @@ import { addDays, isoDate, monthlyByProblem, normaliseEvent, parseClock, parseDa
 import { extras, setTodoDone, syncTodos, type Cal, type TasksPlatform } from "./calendar";
 import { mountWidget } from "./widget";
 import { mountStoreReads, storeExtras, storeTodoDone } from "./store-reads";
-import { itemOf, keepRef, listRows, personIdOf, putAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
+import { cancelAsPerson, isAdminsOnly, itemOf, keepRef, listRows, personIdOf, putAsPerson, restoreAsPerson, refOf, storeOf, type StoreApi, type StoreRow } from "./store";
 import { moveDone } from "./store-migrate";
 
 type Db = BunSQLiteDatabase<any>;
@@ -186,6 +186,8 @@ export function mountEventRoutes(hono: Hono<any>, kit: { db: Db; sqlite: any; em
 
   // "Your Schedule" in Flock reads the family's days here (flock.app.json widgets).
   mountWidget(hono, db, cal.now, store, kit.sqlite);
+  // The viewer's role as Flock's proxy sends it (X-Flock-Role: owner, admin or member): the pages hide Edit and Delete from a member.
+  hono.get("/api/events/me", (c) => c.json({ role: c.req.header("x-flock-role")?.trim() || null }));
   hono.get("/api/events/mode", (c) => c.json(pagesStore() ? { mode: "store" } : store() ? { mode: "tables", moving: true } : { mode: "tables" }));
   mountFormRoutes(hono, cal, store);
   mountStoreReads(hono, cal, store);
@@ -371,6 +373,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
   };
   const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
+  /** A refusal of Flock's: the admins-only one is said in Flock's own words (403), any other as a failure to take it. */
+  const refused = (c: Context, r: { code: string; message: string }) => isAdminsOnly(r) ? c.json({ ok: false, code: r.code, reason: r.message }, 403) : failed(c, r.message);
   /** Who is saving, as Flock knows them (a person typed this, so their change wins over another source's): none for the owner. */
   const byPerson = (c: Context): string | undefined => personIdOf(c.req.header("x-flock-user")) ?? undefined;
 
@@ -404,8 +408,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if (!s) return notHere(c);
     const o = await own(c, s, c.req.param("id"));
     if ("res" in o) return o.res;
-    const r = await s.cancel({ ref: o.ref, sourceAt: cal.now().toISOString() });
-    if (!r.ok) return failed(c, r.message);
+    const r = await cancelAsPerson(s, { ref: o.ref, sourceAt: cal.now().toISOString() }, byPerson(c));
+    if (!r.ok) return refused(c, r);
     return c.json({ ok: true, result: r.data.result });
   });
 
@@ -417,8 +421,8 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if ("res" in o) return o.res;
     const got = await s.get(id);
     if (!got.ok) return failed(c, got.message);
-    const put = await s.put({ ref: o.ref, title: got.data.title, date: got.data.date, status: "booked", sourceAt: cal.now().toISOString() });
-    if (!put.ok) return failed(c, put.message);
+    const put = await restoreAsPerson(s, { ref: o.ref, title: got.data.title, date: got.data.date, status: "booked", sourceAt: cal.now().toISOString() }, byPerson(c));
+    if (!put.ok) return refused(c, put);
     return c.json({ ok: true, id: put.data.id });
   });
 }

@@ -94,10 +94,12 @@ export function fakePlatform() {
  * `includeCancelled: false` gives a Flock whose list never answers cancelled events, whatever it is asked.
  */
 export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean; /** false: an older Flock that refuses put's options as unknown fields */ putOptions?: boolean;
-  /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[] } = {}) {
+  /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[];
+  /** Set: only these people (a subset of `people`) may change or delete an event; another named by byPerson is refused with Flock's admins-only words. */ admins?: string[] } = {}) {
   const byId = new Map<string, StoreEvent>();
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
-  const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null }[] = [];
+  const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null; byPerson?: string }[] = [];
+  const adminsOnly = { ok: false as const, code: "by_person_not_allowed", message: "Only an admin of the group can change or delete its events." };
   const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
   const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
   let core = false, down = false, n = 0;
@@ -124,6 +126,7 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
       e = hits.length === 1 ? hits[0] : undefined;
       merged = !!e;
     }
+    if (e && o?.byPerson !== undefined && opts.admins && !opts.admins.includes(o.byPerson)) return adminsOnly;
     const created = !e;
     if (!e) {
       e = { id: `evx_${++n}`, kind: "event", title: it.title, notes: null, date: it.date, endDate: null, startTime: null, endTime: null, repeat: "none", monthlyBy: null, location: null,
@@ -143,9 +146,12 @@ export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; in
   const view = (e: StoreEvent): StoreEvent => structuredClone(e);
   const events = {
     put: async (it: StorePutItem, o?: StorePutOptions) => put("typed:t", it, o),
-    cancel: async (req: { ref: string; people?: string[]; sourceAt?: string | null }) => {
+    cancel: async (req: { ref: string; people?: string[]; sourceAt?: string | null; byPerson?: string }) => {
       cancels.push(structuredClone(req));
       if (down) return unavailable();
+      if (req.byPerson !== undefined && opts.putOptions === false) return { ok: false as const, code: "bad_request", message: "Unknown field: byPerson" };
+      if (req.byPerson !== undefined && !(opts.people ?? []).includes(req.byPerson)) return { ok: false as const, code: "by_person_not_allowed", message: "Only the Group Calendar's form writes a person's change, and only for a person of its group" };
+      if (req.byPerson !== undefined && opts.admins && !opts.admins.includes(req.byPerson)) return adminsOnly;
       const s = sources.find((x) => x.source === "typed:t" && x.sourceRef === req.ref);
       const e = s ? byId.get(s.eventId) : undefined;
       if (!e) return ok({ id: null, result: "not_found" as const });

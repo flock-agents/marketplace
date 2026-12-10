@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { addMonths, clock12, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
+import { addMonths, canEdit, clock12, deadlineNoticeAt, eveningBeforeMinutes, eventOrder, eventRemindersDue, minutesBefore, monthlyByProblem, mondayOf, nextOccurrence, normaliseEvent, occurrences, ordinal, parseClock, repeatText, spanLabel } from "../src/pages/dates";
 
 describe("parseClock: what people type as a time", () => {
   it("reads 24-hour, 12-hour and loose forms", () => {
@@ -246,5 +246,39 @@ describe("an event over several days (end_date)", () => {
       if (r.ok) throw new Error(`taken: ${JSON.stringify(bad)}`);
       expect(Object.keys(r.errors), JSON.stringify(bad)).toEqual(["end_date"]);
     }
+  });
+});
+
+describe("skipped days and a series end (Flock's event store, 0.29)", () => {
+  const weekly = { date: "2026-12-07", repeat: "weekly" };   // Mondays
+  it("occurrences skips a skipped day", () => {
+    expect(occurrences({ ...weekly, skipDates: ["2026-12-14"] }, "2026-12-07", "2026-12-28")).toEqual(["2026-12-07", "2026-12-21", "2026-12-28"]);
+  });
+  it("occurrences stop at repeatUntil", () => {
+    expect(occurrences({ ...weekly, repeatUntil: "2026-12-21" }, "2026-12-07", "2027-01-31")).toEqual(["2026-12-07", "2026-12-14", "2026-12-21"]);
+  });
+  it("occurrences honour both on a daily, monthly and yearly event", () => {
+    expect(occurrences({ date: "2026-12-01", repeat: "daily", skipDates: ["2026-12-02"], repeatUntil: "2026-12-03" }, "2026-12-01", "2026-12-10")).toEqual(["2026-12-01", "2026-12-03"]);
+    expect(occurrences({ date: "2026-12-06", repeat: "monthly", skipDates: ["2027-01-06"], repeatUntil: "2027-02-06" }, "2026-12-01", "2027-06-01")).toEqual(["2026-12-06", "2027-02-06"]);
+    expect(occurrences({ date: "2026-12-06", repeat: "yearly", skipDates: ["2027-12-06"] }, "2026-12-01", "2028-12-31")).toEqual(["2026-12-06", "2028-12-06"]);
+  });
+  it("nextOccurrence passes a skipped day", () => {
+    expect(nextOccurrence({ ...weekly, skipDates: ["2026-12-14"] }, "2026-12-14")).toBe("2026-12-21");
+  });
+  it("nextOccurrence is null for a series that has ended", () => {
+    expect(nextOccurrence({ ...weekly, repeatUntil: "2026-12-14" }, "2026-12-15")).toBeNull();
+    expect(nextOccurrence({ ...weekly, repeatUntil: "2026-12-21" }, "2026-12-15")).toBe("2026-12-21");
+  });
+  it("no skipDates field behaves as before", () => {
+    expect(occurrences(weekly, "2026-12-07", "2026-12-28")).toEqual(["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+    expect(occurrences({ ...weekly, skipDates: [], repeatUntil: null }, "2026-12-07", "2026-12-28")).toEqual(occurrences(weekly, "2026-12-07", "2026-12-28"));
+    expect(nextOccurrence(weekly, "2026-12-15")).toBe("2026-12-21");
+  });
+  it("a skip or end on a one-off changes nothing", () => {
+    expect(occurrences({ date: "2026-12-07", skipDates: ["2026-12-07"] }, "2026-12-01", "2026-12-31")).toEqual(["2026-12-07"]);
+  });
+  it("a member may not change or delete; the owner, admins and an unknown role may", () => {
+    expect(canEdit("member")).toBe(false);
+    for (const r of ["owner", "admin", null, undefined]) expect(canEdit(r)).toBe(true);
   });
 });

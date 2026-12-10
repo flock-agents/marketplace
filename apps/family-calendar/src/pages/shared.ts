@@ -1,6 +1,6 @@
 export interface Member { id: string; name: string; colour: string; emoji: string | null; created_at: string; updated_at: string; updated_by: string | null; _sample?: boolean }
 export interface Event {
-  id: string; title: string; date: string; /** the last day of an event over several days (a trip) */ end_date?: string | null; repeat: string; /** a monthly event: null or "date" (the 6th), "weekday" (the 1st Sunday), "last_weekday" */ monthly_by?: string | null; start_time: string | null; end_time: string | null; who: string | null; location: string | null;
+  id: string; title: string; date: string; /** the last day of an event over several days (a trip) */ end_date?: string | null; repeat: string; /** a monthly event: null or "date" (the 6th), "weekday" (the 1st Sunday), "last_weekday" */ monthly_by?: string | null; /** days left out of a repeating event (YYYY-MM-DD) */ skipDates?: string[]; /** the last day of a repeating event */ repeatUntil?: string | null; start_time: string | null; end_time: string | null; who: string | null; location: string | null;
   notes: string | null; reminder_minutes: number | null; kind: string; status: string; added_by: string | null; imported: number;
   created_at: string; updated_at: string; updated_by: string | null; _sample?: boolean;
 }
@@ -90,6 +90,13 @@ export function useMode(): "store" | "tables" | null {
     return () => { gone = true; clearTimeout(t); };
   }, []);
   return mode;
+}
+/** The viewer's role ("owner", "admin", "member"), asked once; null while it is asked or when Flock does not say. Only the buttons
+ *  follow it: Flock refuses a member's change whatever the page shows. */
+export function useRole(): string | null {
+  const [role, setRole] = useState<string | null>(null);
+  useEffect(() => { let gone = false; kitFetch<{ role?: string | null }>("events/me").then((r) => { if (!gone) setRole(r.role ?? null); }, () => {}); return () => { gone = true; }; }, []);
+  return role;
 }
 /** A kit table read that finds nothing: what the pages ask the old table once the events are in the store. */
 export const NO_ROWS = { where: { id: "-" }, limit: 1 } as const;

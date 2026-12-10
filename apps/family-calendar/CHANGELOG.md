@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.0
+
+Skipped days, a series end, and who may change an event. Needs a Flock that has them (0.29); on an older one nothing changes.
+
+- **A day skipped from a repeating event is left out.** Flock's event store can skip one day of a series (`skipDates`); the Week and Events pages, the brief, the widget and reminders no longer show it.
+- **A series that has ended stops.** A repeating event with a last day (`repeatUntil`) has no days after it, and leaves "coming up" once that day is past.
+- **Delete and Undo say who.** The form sends the person deleting or restoring (`byPerson`; the owner by their sign-in name). Flock answers a non-admin with "Only an admin of the group can change or delete its events.", and the page shows those words.
+- **Members can add, not change.** The owner and admins keep Edit and Delete; a member sees neither on an existing event. Flock refuses a member's change anyway.
+
 ## 4.0.0
 
 The Group Calendar: the family's events live in Flock's central event store, where every calendar reads from, on a Flock that has the store (platform.events). On an older Flock it runs exactly as 3.6.
