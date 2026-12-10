@@ -16,6 +16,12 @@ export type PresenceChange = Partial<Presence> & { drop?: { from: string; to: st
 /** Where a need is judged: on one person's plate at one meal ("plate"), or across days ("range": how often, repeats, variety). */
 export type NeedScope = "plate" | "range";
 
+/** What a shape or fill names: a dish by its words (with a count), a catalog kind, or a food group code owns. */
+export type Target = { dish: string; count?: number } | { kind: string } | { group: string };
+/** A family's firm rule as a checkable shape. */
+export type Shape = { exclude: Target[] } | { include: Target[]; count?: number } | { max_dishes: number } | { when: { has: Target[]; then?: Target[]; not?: Target[] } };
+/** What a slot is filled with: from another meal (when it matches), else its own dishes, plus always-there dishes. */
+export type SlotFill = { from?: { meal: string; when?: Target[] }; own?: Target[]; always?: Target[] };
 /** Something a node needs at the table, as the family means it: a clear, specific rule a cook can act on, conditional where they
  *  mean a condition ("when a richer variation of the dish is easy (roti to ghee roti, plain dosa to ghee dosa), make that one for
  *  her"), never a blanket "always X". With the scope the model wrote: meals ([] for all), days in words ("Thursdays", "school
@@ -23,7 +29,7 @@ export type NeedScope = "plate" | "range";
  *  kept) or soft. `everyone`: it holds for everyone at the table while this node is there ("while my parents are here, no egg
  *  dishes for anyone"). `scope`: plate (the default) or range. `when`: dish words, one of which must be on the plate for the need
  *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
-export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said };
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape };
 export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
 /** Does a need hold for these dishes: it names no dish words, or one of its words is in one of the dishes' names. */
 export const holdsFor = (x: Pick<Need, "when">, dishes: readonly string[]): boolean =>
@@ -47,15 +53,20 @@ export type SlotOff = { weekdays?: string[]; dates?: string[]; how: "eat_out" | 
 /** A slot: a meal of the family's day in their own name (Breakfast, Evening snack, Sunday brunch, a festival dinner), with the
  *  days it happens as the model wrote them: `weekdays` ("Mon".."Sun"; none: every day), or only `dates`; never on `except`
  *  dates; `off`: the days it is eaten out, ordered in or skipped. A time and what they generally eat there, in their words. */
-export type RoutineMeal = { id?: string; name: string; usual?: string | null; time?: string | null; weekdays?: string[]; dates?: string[]; except?: string[]; off?: SlotOff[] };
+export type RoutineMeal = { id?: string; name: string; fill?: SlotFill; planned?: false; /** Person ids this slot is for alone (a snack box for one child); empty: everyone present. */ for?: string[]; usual?: string | null; time?: string | null; weekdays?: string[]; dates?: string[]; except?: string[]; off?: SlotOff[] };
 /** Who (a node id) eats a meal where: "home", "packed" or "out", on the weekdays listed ("Mon".."Sun"; [] for every day). */
 export type WhereRule = { id?: string; who: string; meal: string; weekdays: string[]; where: "home" | "packed" | "out" };
 /** A cook's visit: who, which days, when, which meals, and how much time, in the family's words; `paid` for a paid cook (not
  *  someone of the family). */
 export type CookVisit = { id?: string; cook: string; days: string; at?: string | null; meals: string[]; time?: string | null; paid?: boolean };
 
-/** The household's routine. `words`: anything else about how they eat (eating out, ordering in), in their words. */
-export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVisit[]; words: string[] };
+/** The family eats one meal together (owner, 9 Dec): no separate dish for one person; when someone cannot eat a dish, the meal's
+ *  dish changes for everyone. `said`: their words. Not saved (a home from before 5.3.2 too): the default, someone who cannot
+ *  eat a dish gets one more dish that is easy to make, on their plate only. */
+export type OneMeal = { said: Said };
+/** The household's routine. `words`: anything else about how they eat (eating out, ordering in), in their words. `oneMeal`: set
+ *  only when the family said they eat one meal together. */
+export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVisit[]; words: string[]; oneMeal?: OneMeal | null };
 
 /** How much each scoring criterion counts for this household, adjusted by the model from feedback. */
 export type Weights = { plates: number; effort: number; variety: number; needs: number };

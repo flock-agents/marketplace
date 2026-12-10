@@ -69,11 +69,16 @@ describe("A: after a change the whole plan is sent", () => {
     const r = await k.op("tell", { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
     expect(r.message).toStartWith("Updated the plan:");
+    // The first five days in order; the rest are on the Week page (owner, 10 Dec: at most five days in the chat).
     const order = dayOrder(r.message);
-    expect(order.every((n, i) => n > 0 && (i === 0 || n > order[i - 1]))).toBe(true);
-    expect(r.message).toContain("*Friday*\nBreakfast: Plain omelette, Chapati\nLunch: Chapati, Cabbage sabzi\nDinner: Phulka, Palak paneer");
-    expect(r.message).toContain("*Wednesday*\nBreakfast: Masala omelette, Chapati\nLunch: Chapati, Beans sabzi\nDinner: Phulka, Aloo matar");
-    expect(r.message).toContain("Dinner: Steamed rice, Drumstick sambar, Curd");
+    const shown = order.slice(0, 5), rest = order.slice(5);
+    expect(shown.every((n, i) => n > 0 && (i === 0 || n > shown[i - 1]))).toBe(true);
+    expect(rest.every((n) => n === -1)).toBe(true);
+    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toContain("*Friday*\n• Breakfast: Plain omelette, Chapati\n• Lunch: Chapati, Cabbage sabzi\n• Dinner: Phulka, Palak paneer");
+    expect(r.message).toContain("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Aloo matar");
+    // That dinner is past the fifth day: on the Week page, not in the chat.
+    expect(r.message).not.toContain("Dinner: Steamed rice, Drumstick sambar, Curd");
     expect(r.changed).toHaveLength(1);
   });
 });
@@ -93,7 +98,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(reply).toContain("Changed and saved:\n(nothing)");
     expect(reply).toContain("*Friday*");
     expect(model.calls[1].system).toContain("never say something changed, was added or is back when it is not listed there");
-    expect(r.message).toContain("*Saturday*\nBreakfast: Egg bhurji, Phulka\nLunch: Chapati, Turai sabzi\nDinner: Onion uttapam, Coconut chutney");
+    expect(r.message).toContain("*Saturday*\n• Breakfast: Egg bhurji, Phulka\n• Lunch: Chapati, Turai sabzi\n• Dinner: Onion uttapam, Coconut chutney");
     expect(r.message).toContain("Here's the whole week");
     expect(r.message).not.toContain("Updated the plan");
   });
@@ -106,7 +111,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(JSON.stringify(model.calls[0].schema)).toContain("plan_question");
   });
 
-  it("'add all of them back': only what was saved is given to the reply as changed, and only that meal is shown (owner, 8 Dec)", async () => {
+  it("'add all of them back': only what was saved is given to the reply as changed, and only that meal's day is shown, in full (owner, 8 + 10 Dec)", async () => {
     const words = line("add all of them back");
     const touched = meal("2026-12-02", "Dinner", ["Phulka", "Matar paneer"]);
     const model = fakeModel({
@@ -118,7 +123,8 @@ describe("C: the reply works from the read and from what was saved", () => {
     const changed = reply.slice(reply.indexOf("Changed and saved:"), reply.indexOf("The meals they will see"));
     expect(changed).toContain("Dinner: Phulka, Matar paneer");
     expect(changed).not.toContain("Friday");
-    expect(r.message).toStartWith("Updated the plan:\n\n*Wednesday*\nDinner: Phulka, Matar paneer\n");
+    // The changed day in full (owner, 10 Dec): every meal of Wednesday, no other day.
+    expect(r.message).toStartWith("Updated the plan:\n\n*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer\n");
     expect(r.message).not.toContain("*Friday*");
   });
 });

@@ -1,0 +1,706 @@
+{
+ "family": "family-a",
+ "tree": [
+  {
+   "id": "household",
+   "kind": "household",
+   "name": "Household",
+   "parent": null,
+   "about": [],
+   "needs": [
+    {
+     "id": "on-sundays-most-meals-are-eaten-outside",
+     "text": "On Sundays, most meals are eaten outside",
+     "meals": [],
+     "days": "Sundays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "she has a weekly offer on Sunday where we eat most of the meals outside",
+      "by": "Jaya",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "breakfast-is-usually-besan-chilla-idli-dhokla-suji-or-sabudana",
+     "text": "Breakfast is usually a mix of North Indian and South Indian dishes like poha, semiya, idli, dosa, dhokla, and similar things, along with some sort of chutney",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "for breakfast, we generally have a mix of North Indian and South Indian dishes like poha, semiya, idli, dosa, dhokla, and similar things, along with, uh, some sort of chutney",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "lunch-should-have-protein-and-fibre-not-mostly-carbs",
+     "text": "Lunch is usually roti or rice with some sort of green vegetables preparation and maybe a legume preparation like rajma or dal of some sort; sometimes a paneer curry or some occasional special dishes",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "For lunch, we generally have, um, roti or, uh, rice with, uh, some sort of green vegetables, uh, preparation and maybe, uh, a legume preparation like rajma or dal of some sort. Sometimes we like to mix it up and maybe get-- make a paneer curry or some, some occasional, some occasional special dishes.",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "dinner-is-usually-khichdi",
+     "text": "Dinner is usually light",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "For dinner, we generally like to keep it light.",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "vegetarian-family",
+     "text": "Vegetarian family",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "we are a vegetarian family",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "Family mode",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "we are a vegetarian family",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "self",
+   "kind": "person",
+   "name": "Jaya",
+   "parent": "household",
+   "about": [
+    "Going to Jaipur on 23 January 2027"
+   ],
+   "needs": [
+    {
+     "id": "jaya-has-about-one-roti-with-some-sort-of-sabzi-or-some-salad-at-dinner",
+     "text": "Jaya has about one roti with some sort of sabzi or some salad at dinner",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "Jaya has, uh, maybe one roti with some sort of sabzi or some salad",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "jaya-s-meals-should-be-balanced-to-about-80g-protein-30g-fibre-and-1650-calories-a-day",
+     "text": "Jaya's meals should be balanced to at least 80g protein, 30g fibre, under 1700 calories a day, carbs around 150 calories, and low in fat",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "for me and Jaya especially, every day we want to be able to eat at least 80 grams of protein and 30 grams of fiber in our meals while staying under the s- staying under a 1,700, uh, kilocalorie budget. And we also want to restrict our carb intake, uh, to around 150 calories every day. We are also trying to limit our fat con- fat consumption because both of us have borderline high cholesterol values, so we would like to, uh, our meals to be low in fat.",
+      "by": "Jaya",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "Yes",
+     "by": "Jaya",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "On the weekdays, it's me, my wife, and my son who eat all the meals at home",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "Most commonly cooked breakfast in our houses, Bhaiya basin, Chila Idly Dhokla Madhu from basin, Suji, Sabudana, Khedi for dinner. We generally try to keep it late.",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "When is Chirag's next football class",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "okay, i am going to Jaipur on 23rd January 2027. Find me the best costing return flight between 4th and 7th Feb 2027. 4 adults, 1 kid 4 years old",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "Yes, 5 travellers",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "i want my meal to be balanced taking into account 80g protein for both Jaya and me, along with 30g fibre and about 1650 calories a day",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "rebuild Wednesday to Friday around 80g protein, 30g fibre and about 1650 calories a day for Jaya and me",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "lets start the meal planning from start",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "We are a family of three, myself, my wife Jaya, and my four-year-old son Chirag",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "for me and Jaya especially, every day we want to be able to eat at least 80 grams of protein and 30 grams of fiber in our meals while staying under the s- staying under a 1,700, uh, kilocalorie budget",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "cook",
+   "kind": "person",
+   "name": "Cook",
+   "parent": "household",
+   "about": [],
+   "needs": [],
+   "presence": {
+    "usuallyHome": false,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "We have a cook",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "Comes two times in the morning, makes breakfast and dinner, breakfast and lunch, and in the evening, she makes the dinner",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "wife",
+   "kind": "person",
+   "name": "Wife",
+   "parent": "household",
+   "about": [],
+   "needs": [],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "it's me, my wife, and my son who eat all the meals at home",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "son",
+   "kind": "person",
+   "name": "Chirag",
+   "parent": "household",
+   "about": [
+    "Football class Wednesday and Friday, 3:15 to 4:30 pm",
+    "Art class Monday and Friday, 5:30 to 6:30 pm",
+    "Dance class Wednesday 5 to 6 pm and Saturday 4 to 5 pm",
+    "4 years old"
+   ],
+   "needs": [
+    {
+     "id": "chirag-gets-something-fuller-for-dinner-like-a-paratha-or-a-rice-dish",
+     "text": "Chirag gets something fuller for dinner, like a paratha or a rice dish",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "we generally, uh, try to make something, uh, fuller for Chirag. Maybe some sort of paratha or a rice dish or something like that.",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "chirag-takes-a-snack-box-to-school-every-morning",
+     "text": "Chirag's snack box for school: generally non liquid food like pancake, paneer pakoda, moong cheela, uttapam etc along with fresh fruit, cooked along with the breakfast in the morning itself, separate from the breakfast items",
+     "meals": [
+      "Snack"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "plan a separate tiffin for Chirag which gets cooked along with the breakfast in the morning itself. it is separate from the breakfast items. generally non liquid food like pancake, paneer pakoda, moong cheela, uttapam etc along with fresh fruit",
+      "by": "Jaya",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "it's me, my wife, and my son who eat all the meals at home",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "There is a snack that needs to be sent for my son's school every morning, other, other than breakfast and lunch",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "When is Chirag’s next football class?",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "wednesday and friday 3.15 to 4.30 pm, art classes on monday and friday 5.30 to 6.30 pm and dance class on wednesday(5-6om), saturday(4-5 pm)",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "All for Chirag",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "Chirag also takes a snack box to hi school",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "still did not add items separate from breakfast for the snack box, typically its a healthy snack like small pancake, mini uttapam etc with a serving of fruit",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "and i still don't see the option for Chirag's snack box",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "my four-year-old son Chirag",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "plan a separate tiffin for Chirag which gets cooked along with the breakfast in the morning itself. it is separate from the breakfast items. generally non liquid food like pancake, paneer pakoda, moong cheela, uttapam etc along with fresh fruit",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "update the plan with Chirag's own morning item",
+     "by": "Jaya",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "naveen",
+   "kind": "person",
+   "name": "Naveen",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "naveen-mostly-has-soup-for-dinner",
+     "text": "Naveen mostly has soup for dinner",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "I mostly have soup for dinner",
+      "by": "Naveen",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "naveen-s-meals-should-be-balanced-to-about-80g-protein-30g-fibre-and-1650-calories-a-day",
+     "text": "Naveen's meals should be balanced to at least 80g protein, 30g fibre, under 1700 calories a day, carbs around 150 calories, and low in fat",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "for me and Jaya especially, every day we want to be able to eat at least 80 grams of protein and 30 grams of fiber in our meals while staying under the s- staying under a 1,700, uh, kilocalorie budget. And we also want to restrict our carb intake, uh, to around 150 calories every day. We are also trying to limit our fat con- fat consumption because both of us have borderline high cholesterol values, so we would like to, uh, our meals to be low in fat.",
+      "by": "Jaya",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "rebuild Wednesday to Friday around 80g protein, 30g fibre and about 1650 calories a day for Jaya and me",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    },
+    {
+     "quote": "Khichdi is fine",
+     "by": "Naveen",
+     "on": "2026-12-08"
+    }
+   ]
+  }
+ ],
+ "routine": {
+  "meals": [
+   {
+    "name": "Breakfast",
+    "usual": "a mix of North Indian and South Indian dishes like poha, semiya, idli, dosa, dhokla, and similar things, along with some sort of chutney",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "breakfast"
+   },
+   {
+    "name": "Lunch",
+    "usual": "roti or rice with some sort of green vegetables preparation and maybe a legume preparation like rajma or dal of some sort; sometimes a paneer curry or some occasional special dishes",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "lunch"
+   },
+   {
+    "name": "Dinner",
+    "usual": "light",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": [],
+    "id": "dinner"
+   },
+   {
+    "id": "snack",
+    "name": "Snack",
+    "usual": "generally non liquid food like pancake, paneer pakoda, moong cheela, uttapam etc along with fresh fruit",
+    "time": "10:30",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "dates": [],
+    "except": [],
+    "off": [],
+    "off_drop": []
+   }
+  ],
+  "where": [
+   {
+    "id": "self-breakfast",
+    "who": "self",
+    "meal": "Breakfast",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "self-lunch",
+    "who": "self",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "self-dinner",
+    "who": "self",
+    "meal": "Dinner",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "wife-breakfast",
+    "who": "wife",
+    "meal": "Breakfast",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "wife-lunch",
+    "who": "wife",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "wife-dinner",
+    "who": "wife",
+    "meal": "Dinner",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "son-breakfast",
+    "who": "son",
+    "meal": "Breakfast",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "son-lunch",
+    "who": "son",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "son-dinner",
+    "who": "son",
+    "meal": "Dinner",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "son-snack",
+    "who": "son",
+    "meal": "Snack",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   }
+  ],
+  "cooks": [
+   {
+    "id": "the-cook",
+    "cook": "the cook",
+    "paid": true,
+    "days": "Mon to Sat",
+    "at": null,
+    "meals": [
+     "Breakfast",
+     "Lunch"
+    ],
+    "time": "morning"
+   },
+   {
+    "id": "the-cook-2",
+    "cook": "the cook",
+    "paid": true,
+    "days": "Mon to Sat",
+    "at": null,
+    "meals": [
+     "Dinner"
+    ],
+    "time": "evening"
+   }
+  ],
+  "words": [
+   "On Sundays we eat most of the meals outside"
+  ]
+ },
+ "weights": {
+  "plates": 0.35,
+  "effort": 0.2,
+  "variety": 0.15,
+  "needs": 0.3
+ },
+ "bars": {
+  "plate": 2,
+  "need": 0.5,
+  "effort": 2,
+  "variety": 2,
+  "why": []
+ },
+ "setup": {
+  "answered": [
+   "whoCooks",
+   "cook",
+   "cookTime",
+   "otherDays",
+   "roles",
+   "lunchWhere",
+   "familyBreakfast",
+   "familyDinner",
+   "childSame",
+   "familyLunch",
+   "childMeals",
+   "differently",
+   "ownDish"
+  ],
+  "skipped": [],
+  "questions": [
+   {
+    "text": "Whose are the art (Mon, Fri 5:30–6:30) and dance (Wed 5–6, Sat 4–5) classes?",
+    "at": "2026-12-08T09:21:58.061Z",
+    "closed": "2026-12-08T09:22:21.829Z"
+   },
+   {
+    "text": "When dinner is light khichdi, should Naveen still have soup as his main, or is khichdi fine for him?",
+    "at": "2026-12-08T11:05:35.140Z",
+    "closed": "2026-12-08T11:07:43.074Z"
+   }
+  ],
+  "read": [],
+  "chat": [],
+  "handedOut": [],
+  "handedAt": {},
+  "recall": {
+   "cook": "You said you have a cook: which meals does she make, and when does she come?"
+  },
+  "feedbackAt": "2026-12-08T11:18:19.163Z",
+  "settledAt": null,
+  "firstPlan": {
+   "from": "2026-12-09",
+   "to": "2026-12-11"
+  }
+ },
+ "plans": []
+}

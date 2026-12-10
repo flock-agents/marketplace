@@ -3,7 +3,8 @@
 // with no person of its own) eats; the household eats as itself only when the tree has nobody else. Each eater's plate is theirs,
 // else their group's, else the household's.
 import { weekdayOf } from "../dates";
-import { allNeeds, type Need, type Plate, type PlannedMeal, type TreeNode } from "./types";
+import { allNeeds, type Need, type Plate, type PlannedMeal, type RoutineMeal, type TreeNode } from "./types";
+import { findPerson } from "./edits";
 
 export type Eater = { who: string; packed: boolean };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -24,15 +25,31 @@ export function lineage(tree: readonly TreeNode[], id: string): TreeNode[] {
 const covers = (spans: { from: string; to: string; meals?: string[] }[] | undefined, date: string, meal: string) =>
   (spans ?? []).some((s) => s.from <= date && date <= s.to && (!s.meals?.length || s.meals.some((m) => same(m, meal))));
 
+
+/** A slot's `for` as node ids (final review I4: the read often writes a name, "Chirag", for node `son`): each entry is a node id,
+ *  else the person it names (findPerson, by name or relation), else a node of that name; an entry that is no one is dropped. */
+export function forIds(tree: readonly TreeNode[], f: readonly string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const x of (f ?? []).map((v) => String(v ?? "").trim()).filter(Boolean)) {
+    const n = tree.find((t) => t.id === x) ?? findPerson(tree, { name: x, relation: x })
+      ?? tree.find((t) => t.kind !== "household" && same(t.name, x)) ?? null;
+    if (n && n.kind !== "household" && !out.includes(n.id)) out.push(n.id);
+  }
+  return out;
+}
+
 /** Who eats this meal and whether their plate is packed. */
-export function presentAt(tree: readonly TreeNode[], where: { who: string; meal: string; weekdays?: string[]; where: string }[], date: string, meal: string): Eater[] {
+export function presentAt(tree: readonly TreeNode[], where: { who: string; meal: string; weekdays?: string[]; where: string }[], date: string, meal: string, slots?: readonly RoutineMeal[]): Eater[] {
   const day = weekdayOf(date);
   const out: Eater[] = [];
+  // A slot of their own (a snack box for Chirag) names who it is for: nobody else is at it. No `for`: everyone present.
+  // A `for` that names no one in the household keeps the slot everyone's, never no one's.
+  const only = forIds(tree, slots?.find((s) => same(s.name, meal))?.for);
   for (const e of eaters(tree)) {
     if (e.presence.usuallyHome ? covers(e.presence.away, date, meal) : !covers(e.presence.stays, date, meal)) continue;
     // The nearest node's rule wins: the person's own over their group's over the household's.
     const rule = lineage(tree, e.id).map((n) => where.find((w) => w.who === n.id && same(w.meal, meal) && (!w.weekdays?.length || w.weekdays.includes(day)))).find(Boolean);
-    if (rule?.where === "out") continue;
+    if (rule?.where === "out" || (only.length && !lineage(tree, e.id).some((n) => only.includes(n.id)))) continue;
     out.push({ who: e.id, packed: rule?.where === "packed" });
   }
   return out;
@@ -46,6 +63,17 @@ export function platesFor(m: PlannedMeal, present: Eater[], tree: readonly TreeN
     const own = lineage(tree, e.who).map((n) => m.plates.find((p) => p.who === n.id)).find(Boolean);
     const dishes = m.plates.length ? own?.dishes ?? [] : m.dishes;
     return dishes.length ? [{ who: e.who, dishes, ...(e.packed || own?.packed ? { packed: true } : {}), ...(own?.note ? { note: own.note } : {}) }] : [];
+  });
+}
+
+/** A plate is packed exactly where a routine.where item says "packed" for that person, meal and weekday; a plate the model marked
+ *  packed anywhere else is a plain plate (a box is the family's routine, never the model's guess). */
+export function packedByWhere(plates: Plate[], where: { who: string; meal: string; weekdays?: string[]; where: string }[], date: string, meal: string): Plate[] {
+  const day = weekdayOf(date);
+  return plates.map((p) => {
+    const { packed: _drop, ...rest } = p;
+    const packed = where.some((w) => w.who === p.who && same(w.meal, meal) && (!w.weekdays?.length || w.weekdays.includes(day)) && w.where === "packed");
+    return packed ? { ...rest, packed: true } : rest;
   });
 }
 

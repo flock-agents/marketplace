@@ -1,0 +1,1298 @@
+{
+ "family": "family-b",
+ "tree": [
+  {
+   "id": "household",
+   "kind": "household",
+   "name": "Household",
+   "about": [],
+   "needs": [
+    {
+     "id": "dinner-is-usually-roti-or-paratha-sometimes-stuffed-paratha-with-sabji-bhindi-cauliflower-cabbage-carrot-and-peas-other-vegetables-kadai-paneer-paneer-chili-matar-paneer-paneer-bhurji-chole-with-puris-kachori-and-chole-veg-burgers-white-pasta-aglio-olio-pasta-pav-bhaji-malabar-parotta-and-paneer-chili-or-veg-kurma-rolls-like-egg-rolls",
+     "text": "Dinner is usually roti or paratha, sometimes stuffed paratha with sabji; bhindi, cauliflower, cabbage, carrot and peas, other vegetables; kadai paneer; paneer chili; matar paneer; paneer bhurji; chole with puris; kachori and chole; veg burgers; white pasta; aglio olio pasta; pav bhaji; Malabar parotta and paneer chili or veg kurma; rolls like egg rolls",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "for dinner, it's normally roti or paratha, sometimes stuffed paratha with sabji",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "poha-is-mostly-made-on-fridays-for-breakfast",
+     "text": "Poha is mostly made on Fridays for breakfast",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": "Fridays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "Mostly poha is made on Fridays",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "noodles-are-usually-made-on-saturdays-and-sundays-for-breakfast",
+     "text": "Noodles are usually made on Saturdays and Sundays for breakfast",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": "Saturdays and Sundays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "we also make noodles sometimes, but usually on Saturdays and Sundays",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "aloo-fry-is-usually-made-on-saturday-for-lunch",
+     "text": "Aloo fry is usually made on Saturday for lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Saturdays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "we also do al- aloo fry for, uh, lunch, usually on Saturday",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "breakfast-is-usually-idli-plain-idli-sometimes-rava-idli-with-coconut-chutney-garlic-chutney-or-onion-and-tomato-chutney-pongal-with-sambar-semiya-upma-broken-rava-upma-broken-wheat-upma-rava-upma-onion-dosa-plain-dosa-besan-chilla-bread-toast-with-peanut-butter-or-paneer-sandwich-noodles-sometimes-on-saturdays-and-sundays-poha-mostly-on-fridays",
+     "text": "Breakfast is usually idli, plain idli, sometimes rava idli with coconut chutney, garlic chutney or onion and tomato chutney; pongal with coconut chutney; semiya upma; broken rava upma; broken wheat upma; rava upma; onion dosa; plain dosa; besan chilla; bread toast with peanut butter or paneer sandwich; noodles sometimes on Saturdays and Sundays; poha mostly on Fridays",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "For breakfast, we normally eat, um, idli, plain idli, sometimes rava idli",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "lunch-is-usually-south-indian-and-north-indian-dishes-sambar-with-one-or-multiple-vegetables-poriyals-with-beans-carrots-beans-and-carrot-mixed-beetroot-raw-banana-kundri-bhindi-black-chana-curry-and-fried-poha-black-chana-curry-and-rajma-with-jeera-rice-seven-eggs-and-a-salad-a-carrot-and-cucumber-salad-dal-aloo-fry-usually-on-saturday",
+     "text": "Lunch is usually South Indian and North Indian dishes; sambar with one or multiple vegetables; poriyals with beans, carrots, beans and carrot mixed, beetroot, raw banana, kundri, bhindi; black chana curry and fried poha; black chana curry and rajma with jeera rice; dal; aloo fry usually on Saturday",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "For lunch, we have a bunch of South Indian and North Indian, um, dishes that we do",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "seven-eggs-and-a-carrot-and-cucumber-salad-for-lunch",
+     "text": "Seven eggs and a carrot and cucumber salad for lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "We also during lunch have seven eggs and a salad, a carrot and cucumber salad",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "egg-curry-for-lunch-on-weekends",
+     "text": "Egg curry for lunch on weekends",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Saturdays and Sundays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "You can suggest egg curry for lunch on weekends too",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "elevate-meals-over-the-weekend",
+     "text": "Elevate meals over the weekend",
+     "meals": [],
+     "days": "Saturdays and Sundays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "elevate meals over the weekend",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "dal-about-once-a-week-for-lunch",
+     "text": "Dal about once a week for lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "You can suggest dal once in a week for lunch",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "chole-bhature-for-dinner-sometimes",
+     "text": "Chole bhature for dinner sometimes",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "sometimes chole bhature for dinner",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "suggest-meals-in-the-vicinity-of-the-family-s-palate-with-a-dessert-here-and-there",
+     "text": "Suggest meals in the vicinity of the family's palate, with a dessert here and there",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "Look at what my family likes, suggest meals that are in the vicinity of the same palate. Suggest a suggest a desert here and there.",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "egg-satti-soru-clay-pot-egg-rice-as-an-option-for-saturday-lunch",
+     "text": "Egg Satti Soru (clay-pot egg rice) as an option for Saturday lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Saturdays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "range",
+     "said": {
+      "quote": "Add Egg Satti Soru (that reel's rice) as a Saturday lunch option.",
+      "by": "Manish",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true
+   },
+   "said": []
+  },
+  {
+   "id": "self",
+   "kind": "person",
+   "name": "Lata",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "four-eggs-and-a-salad-with-his-packed-south-indian-lunch-on-weekdays",
+     "text": "Four boiled eggs with his packed South Indian lunch on weekdays",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "make it just 4 boiled eggs for manish",
+      "by": "Manish",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "keep-her-meals-healthy",
+     "text": "Keep her meals healthy",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "Try to keep my meals healthy",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "three-boiled-eggs-for-her-lunch",
+     "text": "Two boiled eggs for her lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "2 for Lata",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "For breakfast, we normally eat, um, idli, plain idli",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "my son normally takes parathas for lunch",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "we would do rice for my husband and my father-in-law",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Lata makes something",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Lata is the one who makes something like a khichdi or a dalma or something like that",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Lata only decides what's, uh, made each day",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I also pack it for my lunch",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I also take my four eggs and a salad along with the South Indian lunch",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Didn't Lata already tell you this",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Manish and my husband are same",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Try to keep my meals healthy",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "elevate meals over the weekend",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Recaliberate and show me Tuesday option",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "2 for Lata",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "While you suggest meals, feel free to surprise me.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Suggest a suggest a desert here and there.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I have an OTG and Air frier.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Suggest easy air fryer recepies that I put in Yash’s tiffin",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I made burgers on Monday. Can you flip the Monday and Wednesday dinner",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Add Egg Satti Soru (that reel's rice) as a Saturday lunch option.",
+     "by": "Manish",
+     "on": "2026-12-08"
+    }
+   ]
+  },
+  {
+   "id": "son",
+   "kind": "person",
+   "name": "Yash",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "one-boiled-egg-for-his-lunch",
+     "text": "One boiled egg for his lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "1 for Yash",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "when-there-is-black-chana-curry-no-extra-cabbage-for-him-he-takes-black-chana-curry-in-his-tiffin-with-paratha",
+     "text": "When there is black chana curry, no extra cabbage for him",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "black chana curry"
+     ],
+     "said": {
+      "quote": "If you are suggesting black chana curry, you don’t have to suggest extra cabbage for Yash. Yash will take black chana curry in his tiffin with paratha",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "black-chana-curry-in-his-tiffin-with-paratha",
+     "text": "Black chana curry in his tiffin with paratha",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "black chana curry"
+     ],
+     "said": {
+      "quote": "",
+      "by": null,
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "easy-air-fryer-recipes-in-his-tiffin",
+     "text": "Easy air fryer recipes in his tiffin",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "Suggest easy air fryer recepies that I put in Yash’s tiffin",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "five-almonds-and-one-walnut-in-his-school-tiffin",
+     "text": "Five almonds and one walnut in his school tiffin",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "some five almonds and one, one walnut",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "a-bus-snack-that-is-a-dry-item-sometimes-peanut-butter-sandwich-sometimes-makhana-biscuits-mixtures-whatever-is-available",
+     "text": "Bus snack: makhana, peanut butter sandwich, biscuits, mixture or any other snack at home; sometimes dates or a sweet, not regular",
+     "meals": [
+      "Bus snack"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "Makhan, Biscuits and dates are not in dinner for Yash. They are options for his bus snack slot",
+      "by": "Manish",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "a-choice-of-fruit-in-his-lunch-tiffin-for-school",
+     "text": "One side of fruit in his school tiffin at breakfast",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "Remove fruit from lunch and put it only in breakfast",
+      "by": "Manish",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "one-side-of-the-breakfast-made-in-the-morning-in-his-school-tiffin",
+     "text": "His breakfast is the same as the family's breakfast; pack one side of the breakfast made in the morning in his school tiffin",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "Yash's breakfast is not different from our breakfast.",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "paratha-for-lunch-in-his-school-tiffin",
+     "text": "When the family's lunch is a South Indian meal, pack two extra plain parathas for him to have with the poriyal",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "poriyal"
+     ],
+     "said": {
+      "quote": "for lunch, I will just make two extra plain parathas that he can have with mixed, um, with the beans poriyal",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "air-fryer-roasted-chickpeas-air-fryer-roasted-makhana-and-similar-air-fryer-items-are-part-of-his-bus-snack-not-lunch",
+     "text": "Air fryer roasted chickpeas, air fryer roasted makhana and similar air fryer items are part of his bus snack, not lunch",
+     "meals": [
+      "Bus snack"
+     ],
+     "days": "Mon to Fri",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "The air fryer roasted chickpeas, air fryer roasted makhana, those items, um, are a part of bus snack. Move them to bus snack from lunch",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "pancakes-for-him-for-breakfast-sometimes",
+     "text": "When breakfast is any upma (broken wheat upma, semiya upma, rava upma), make pancakes for him instead; he doesn't like upma",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "upma",
+      "broken wheat upma",
+      "semiya upma",
+      "rava upma"
+     ],
+     "said": {
+      "quote": "If we are making upma for breakfast, then suggest pancake for Yash. That is the rule. Any upma, broken wheat upma, semiya upma, rava upma because he doesn't like them",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "my son normally takes parathas for lunch",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "we also need a choice of a fruit that we put in his fridge for, uh, sorry, put in his lunch for, uh, for his tiffin that he takes to school",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "We also have to pack his bus snack",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Yash takes a tiffin box to school for both his breakfast and for his, uh, lunch",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "sometimes it varies, like we make pancakes and all specifically for him for breakfast",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "for lunch, it's separate. He has that, uh, paratha and the sabji",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Yash for his school tiffin takes one side of the breakfast that is made in the morning, one side of fruit, um, some five almonds and one, one walnut.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "for his lunch, he takes a paratha, um, or a biryani or a, a rice dish that is made- Not biryani or a rice dish ... or sa- and salad and whatever, uh, dry sabji that is made or whatever gravy is made.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Second tiffin is his, his bus snack. We call it bus snack, snack that he eats in his bus. That is normally a makhana or a peanut butter sandwich or a biscuit or a mixture or if there is any other snack that's at home. With that, sometimes I put dates, uh, a-as well or any sweet that is there, but it's not a regular thing.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Mixture is not for breakfast. Mixture would be for bus snack.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I dont see the breakfast for yash as a separate slot",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "makhana, peanut butter sandwich, biscuis are for bus snacks and not for lunch for yash",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Makhan, Biscuits and dates are not in dinner for Yash. They are options for his bus snack slot",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Fruit is a part of breakfast. Make it consistent",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "tuesday, Thursday, Wednesday lunch still has fruit for lunch. Remove fruit from lunch and put it only in breakfast.",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Yash's breakfast is not different from our breakfast.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Yash will also have breakfast and is-- which is idli and coconut chutney.",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "for lunch, I will just make two extra plain parathas that he can have with mixed, um, with the beans poriyal",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "If we are making upma for breakfast, then suggest pancake for Yash. That is the rule. Any upma, broken wheat upma, semiya upma, rava upma because he doesn't like them",
+     "by": "Lata",
+     "on": "2026-12-07"
+    }
+   ]
+  },
+  {
+   "id": "husband",
+   "kind": "person",
+   "name": "Manish",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "four-boiled-eggs-for-his-lunch",
+     "text": "Four boiled eggs for his lunch",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "4 eggs for manish",
+      "by": "Lata",
+      "on": "2026-12-07"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "we would do rice for my husband and my father-in-law",
+     "by": "Lata",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Manish is the husband",
+     "by": "Manish",
+     "on": "2026-12-07"
+    }
+   ]
+  },
+  {
+   "id": "father-in-law",
+   "kind": "person",
+   "name": "my father-in-law",
+   "parent": "household",
+   "about": [],
+   "needs": [],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "we would do rice for my husband and my father-in-law",
+     "by": "Lata",
+     "on": "2026-12-07"
+    }
+   ]
+  },
+  {
+   "id": "father",
+   "kind": "person",
+   "name": "my dad",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "no-eggs-or-mushrooms-for-him",
+     "text": "No eggs or mushrooms for him",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "scope": "plate",
+     "said": {
+      "quote": "Appa doesn't eat eggs or mushrooms",
+      "by": "Manish",
+      "on": "2026-12-07"
+     }
+    },
+    {
+     "id": "when-egg-curry-is-served-suggest-a-vegetarian-option-for-him",
+     "text": "When egg curry is served, suggest a vegetarian option for him",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "egg curry"
+     ],
+     "said": {
+      "quote": "Appa doesn't eat eggs or mushrooms",
+      "by": "Manish",
+      "on": "2026-12-08"
+     }
+    },
+    {
+     "id": "on-saturday-lunch-when-egg-satti-soru-is-served-give-him-steamed-rice-instead-of-egg-curry-and-no-separate-boiled-egg",
+     "text": "On Saturday lunch when Egg Satti Soru is served, give him steamed rice instead of egg curry and no separate boiled egg",
+     "meals": [
+      "Lunch"
+     ],
+     "days": "Saturdays",
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "when": [
+      "Egg Satti Soru"
+     ],
+     "said": {
+      "quote": "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it.",
+      "by": "Manish",
+      "on": "2026-12-08"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "On weekdays, uh, my dad has lunch at home",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "I pack whatever is, uh, made in the house for my dad",
+     "by": "Manish",
+     "on": "2026-12-07"
+    },
+    {
+     "quote": "Appa doesn't eat eggs or mushrooms",
+     "by": "Manish",
+     "on": "2026-12-07"
+    }
+   ]
+  }
+ ],
+ "routine": {
+  "meals": [
+   {
+    "id": "breakfast",
+    "name": "Breakfast",
+    "usual": "idli, plain idli, sometimes rava idli with sometimes coconut chutney, sometimes garlic chutney, sometimes onion and tomato chutney; pongal with coconut chutney; semiya upma; broken rava upma; broken wheat upma; rava upma; onion dosa; plain dosa; besan chilla; simple bread toast with peanut butter or paneer sandwich; noodles sometimes on Saturdays and Sundays; poha mostly on Fridays; fruit",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [
+     {
+      "weekdays": [
+       "Sun"
+      ],
+      "how": "skip"
+     }
+    ],
+    "off_drop": []
+   },
+   {
+    "id": "lunch",
+    "name": "Lunch",
+    "usual": "South Indian and North Indian dishes; sambar with one or multiple vegetables; poriyals with beans, carrots, beans and carrot mixed, beetroot, raw banana, kundri, bhindi; black chana curry and fried poha; black chana curry and rajma with jeera rice; dal; aloo fry usually on Saturday; Egg Satti Soru (clay-pot egg rice) as a Saturday option",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [
+     {
+      "weekdays": [
+       "Sun"
+      ],
+      "how": "order_in"
+     }
+    ],
+    "off_drop": []
+   },
+   {
+    "id": "dinner",
+    "name": "Dinner",
+    "usual": "roti or paratha, sometimes stuffed paratha with sabji; bhindi, cauliflower, cabbage, carrot and peas, other vegetables; kadai paneer; paneer chili; matar paneer; paneer bhurji; chole with puris; kachori and chole; veg burgers; white pasta; aglio olio pasta; pav bhaji; Malabar parotta and paneer chili or veg kurma; rolls like egg rolls",
+    "time": null,
+    "weekdays": [],
+    "dates": [],
+    "except": [],
+    "off": [
+     {
+      "weekdays": [
+       "Sun"
+      ],
+      "how": "order_in"
+     }
+    ],
+    "off_drop": []
+   },
+   {
+    "id": "bus-snack",
+    "name": "Bus snack",
+    "usual": "makhana, peanut butter sandwich, biscuits, mixture or any other snack at home; air fryer roasted chickpeas, air fryer roasted makhana and similar air fryer items; sometimes dates or a sweet, not regular",
+    "time": "16:00",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "off": []
+   }
+  ],
+  "where": [
+   {
+    "id": "son-lunch",
+    "who": "son",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   },
+   {
+    "id": "father-lunch",
+    "who": "father",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "self-lunch",
+    "who": "self",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   },
+   {
+    "id": "son-breakfast",
+    "who": "son",
+    "meal": "Breakfast",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   },
+   {
+    "id": "son-bus-snack",
+    "who": "son",
+    "meal": "Bus snack",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   }
+  ],
+  "cooks": [
+   {
+    "id": "the-cook",
+    "cook": "the cook",
+    "paid": true,
+    "days": "Mon to Sat",
+    "at": "06:00",
+    "meals": [
+     "Breakfast",
+     "Lunch"
+    ],
+    "time": "around one hour, little more than one hour"
+   },
+   {
+    "id": "the-cook-16-30",
+    "cook": "the cook",
+    "paid": true,
+    "days": "Mon to Sat",
+    "at": "16:30",
+    "meals": [
+     "Dinner"
+    ],
+    "time": "around half an hour"
+   },
+   {
+    "id": "lata",
+    "cook": "Lata",
+    "paid": false,
+    "days": "Sun",
+    "at": null,
+    "meals": [
+     "Breakfast"
+    ],
+    "time": null
+   },
+   {
+    "id": "lata-2",
+    "cook": "Lata",
+    "paid": false,
+    "days": "Sun",
+    "at": null,
+    "meals": [
+     "Lunch"
+    ],
+    "time": null
+   }
+  ],
+  "words": [
+   "On Sundays, lunch is sometimes ordered out or sometimes made at home",
+   "On Sundays, dinner is almost always eaten outside or ordered from outside"
+  ]
+ },
+ "weights": {
+  "plates": 0.35,
+  "effort": 0.2,
+  "variety": 0.15,
+  "needs": 0.3
+ },
+ "bars": {
+  "plate": 2,
+  "need": 0.5,
+  "effort": 2,
+  "variety": 2,
+  "why": []
+ },
+ "setup": {
+  "answered": [
+   "whoCooks",
+   "cook",
+   "otherDays",
+   "roles",
+   "cookTime",
+   "lunchWhere",
+   "childSame",
+   "childMeals",
+   "familyBreakfast",
+   "familyLunch",
+   "familyDinner",
+   "special",
+   "connectLater"
+  ],
+  "skipped": [
+   "familyBreakfast",
+   "familyLunch",
+   "familyDinner"
+  ],
+  "questions": [
+   {
+    "text": "On weekends, when the cook has little time, should we keep meals simple or make one special dish?",
+    "at": "2026-12-07T04:58:45.578Z",
+    "closed": "2026-12-07T05:00:09.686Z"
+   }
+  ],
+  "read": [],
+  "chat": [],
+  "handedOut": [],
+  "handedAt": {},
+  "recall": {
+   "cook": "You said the cook comes in the morning and makes breakfast and lunch: what time does she come?",
+   "cookTime": "You said the cook comes at 6 AM and 4:30 PM: is she short of time, so only a few dishes?",
+   "otherDays": "On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?",
+   "roles": "Who takes care of the cooking, deciding what's made each day?",
+   "childSame": "For your son: does he eat the family's food, or something else at some meals? And a box for school?",
+   "differently": "Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?",
+   "ownDish": "Is a different dish made for anyone, or do they eat the family's food adjusted?",
+   "special": "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?",
+   "subscriptions": "Does anything come on a subscription, like Country Delight or a milkman?"
+  },
+  "feedbackAt": "2026-12-08T11:56:35.547Z",
+  "settledAt": "2026-12-07T04:58:45.578Z",
+  "firstPlan": {
+   "from": "2026-12-08",
+   "to": "2026-12-10"
+  },
+  "doneAt": "2026-12-07T05:46:22.886Z"
+ },
+ "plans": [
+  {
+   "date": "2026-12-12",
+   "meal": "Breakfast",
+   "status": "cook",
+   "dishes": [
+    "Vegetable noodles",
+    "Two eggless pancakes"
+   ],
+   "plates": [
+    {
+     "who": "self",
+     "dishes": [
+      "Vegetable noodles"
+     ]
+    },
+    {
+     "who": "son",
+     "dishes": [
+      "Vegetable noodles",
+      "Two eggless pancakes"
+     ]
+    },
+    {
+     "who": "husband",
+     "dishes": [
+      "Vegetable noodles"
+     ]
+    },
+    {
+     "who": "father-in-law",
+     "dishes": [
+      "Vegetable noodles"
+     ]
+    },
+    {
+     "who": "father",
+     "dishes": [
+      "Vegetable noodles"
+     ]
+    }
+   ],
+   "cook": "the cook",
+   "note": null
+  },
+  {
+   "date": "2026-12-12",
+   "meal": "Dinner",
+   "status": "cook",
+   "dishes": [
+    "Phulka",
+    "Paneer bhurji"
+   ],
+   "plates": [
+    {
+     "who": "self",
+     "dishes": [
+      "Phulka",
+      "Paneer bhurji"
+     ]
+    },
+    {
+     "who": "son",
+     "dishes": [
+      "Phulka",
+      "Paneer bhurji"
+     ]
+    },
+    {
+     "who": "husband",
+     "dishes": [
+      "Phulka",
+      "Paneer bhurji"
+     ]
+    },
+    {
+     "who": "father-in-law",
+     "dishes": [
+      "Phulka",
+      "Paneer bhurji"
+     ]
+    },
+    {
+     "who": "father",
+     "dishes": [
+      "Phulka",
+      "Paneer bhurji"
+     ]
+    }
+   ],
+   "cook": "the cook",
+   "note": null
+  },
+  {
+   "date": "2026-12-12",
+   "meal": "Lunch",
+   "status": "cook",
+   "dishes": [
+    "Egg Satti Soru",
+    "Egg curry",
+    "Moong dal",
+    "Aloo fry",
+    "Two boiled eggs",
+    "Carrot and cucumber salad",
+    "One boiled egg",
+    "Kheer",
+    "Four boiled eggs",
+    "Steamed rice"
+   ],
+   "plates": [
+    {
+     "who": "self",
+     "dishes": [
+      "Egg Satti Soru",
+      "Egg curry",
+      "Moong dal",
+      "Aloo fry",
+      "Two boiled eggs",
+      "Carrot and cucumber salad"
+     ]
+    },
+    {
+     "who": "son",
+     "dishes": [
+      "Egg Satti Soru",
+      "Egg curry",
+      "Moong dal",
+      "Aloo fry",
+      "One boiled egg",
+      "Carrot and cucumber salad",
+      "Kheer"
+     ]
+    },
+    {
+     "who": "husband",
+     "dishes": [
+      "Egg Satti Soru",
+      "Egg curry",
+      "Moong dal",
+      "Aloo fry",
+      "Four boiled eggs",
+      "Carrot and cucumber salad",
+      "Kheer"
+     ]
+    },
+    {
+     "who": "father-in-law",
+     "dishes": [
+      "Egg Satti Soru",
+      "Egg curry",
+      "Moong dal",
+      "Aloo fry",
+      "Carrot and cucumber salad",
+      "Kheer"
+     ]
+    },
+    {
+     "who": "father",
+     "dishes": [
+      "Steamed rice",
+      "Moong dal",
+      "Aloo fry",
+      "Carrot and cucumber salad",
+      "Kheer"
+     ]
+    }
+   ],
+   "cook": "the cook",
+   "note": null
+  }
+ ]
+}

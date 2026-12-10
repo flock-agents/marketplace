@@ -2,7 +2,7 @@
 // handed in (database, model, clock, household facts), so a test builds the same app with fakes.
 import type { Hono } from "hono";
 import { householdClock, localStamp, todayStr } from "../dates";
-import { dishNotes, rateDishes } from "../dishBook";
+import { addOption, contentsBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
@@ -21,7 +21,9 @@ export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: stri
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
   /** Flock's decision model (`platform.model.decide`), for the decision scorer. */ decide?: Decide;
   /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
-  log?: (line: string) => void };
+  log?: (line: string) => void;
+  /** The planner's paired agent as a caller (`agent:<id>`), null when unpaired (core/routes.ts RouteDeps.attached). */
+  attached?: () => string | null };
 export type Planner = { week: WeekDeps; cycle: Cycle };
 
 export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
@@ -38,8 +40,22 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     interviewOpen: async (stored) => interviewOpen(stored, setupStatus({ stored, facts: householdFacts(await d.household().catch(() => null)),
       apps: { named: [], connected: [] }, now: d.now() })),
     rateDishes: (ratings, today, by) => rateDishes(d.db, d.emit, ratings, today, by, log),
+    // Options live on the dish list (library rows) and come into a plan when due.
+    addOption: (o, by) => {
+      try { return optionSaved(addOption(d.db, { dish: o.dish, meal: o.meal, weekdays: o.weekdays, everyDays: o.every_days, said: o.quote }, by, d.emit)); }
+      catch (e) { log(`option ${o.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
+    },
+    dueOptions: (date, meal, history) => dueOptions(d.db, date, meal, history),
+    options: () => listOptions(d.db),
+    removeOption: (key, meal, by) => removeOption(d.db, key, by, meal, d.emit),
     setNewDishesPerWeek: (n) => d.learn("new_dishes_per_week", n),
+    // What dishes contain, on their library rows: the family's words, the catalog's, or a model's list read once a dish.
+    contents: contentsBook(d.db, d.emit),
+    setContents: (c, by) => {
+      try { return setFamilyContents(d.db, { dish: c.dish, meal: c.meal, has: c.has, not: c.not, quote: c.quote, who: c.by }, by, d.emit); }
+      catch (e) { log(`contents of ${c.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
+    },
   });
-  mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, household: d.household, now: d.now });
+  mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, household: d.household, now: d.now, ...(d.attached ? { attached: d.attached } : {}) });
   return { week: { plans, households }, cycle: run };
 }

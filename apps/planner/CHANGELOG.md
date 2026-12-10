@@ -1,5 +1,72 @@
 # Changelog
 
+## 5.4.0-exp.1
+
+- **Firm rules are saved as rules.** The read carries one worked example per kind of hard rule (a count, a pairing, a
+  limit, a never, an only, a box's fixed items, a box that takes another meal's dish), and the check has the same kinds as a
+  checklist. A part of the answer the model writes as null is read as absent, and a list where text is wanted is read as its
+  items, so the call no longer fails on them.
+- **The first plan is three days, and you say when it is right.** It starts at the first meal at least four hours away
+  (today before 4 pm, else tomorrow) and ends with "Does this look right? Tell me what to change, or say OK, and I'll plan
+  the rest of the week." Each change shows the three days again with the same question. Only an OK plans the rest of the
+  week, and then a separate message gives the Week page link, with the link as the last line.
+- **Plans read like a menu.** Day names in italics, a "• " before each meal, and each box right after its meal: Breakfast,
+  Aarav's breakfast box, Lunch, Aarav's lunch box, Dinner. Asking to see the plan shows today and the six days after it.
+- **A box with no time sits where its name says.** "Evening snack" goes in the evening, a "lunch box" with lunch, and a box
+  whose name says no time ("School snack box") with breakfast, as it is packed in the morning: never after dinner, and a
+  first plan made in the evening starts it tomorrow. The check after each read also gives such a meal its time.
+- **The Meal Planner's words reach the chat as written.** The Butler posts every plan and answer word for word and never
+  writes a plan of its own.
+- **Something new about how you eat re-checks the plan.** "We make dinner a little fancy, pasta or burgers in the air fryer"
+  is saved, and the planned meals it is about are looked at again on just that, the rest left as they were; when they
+  already fit, you are told "The plan already fits that."
+- **Saved for as long as you meant.** A habit or rule is kept for the household; one occasion ("office dinner on Friday",
+  "Dad is away Friday to Sunday") changes only that occasion; something not about meals saves nothing; when it is not clear,
+  you are asked. A dish asked for a day is never made a weekly rule.
+- **Telling the planner something is not saying OK.** A line about how the household eats, sent while the first plan waits
+  for your OK, is taken as a change to the plan, not as acceptance.
+- **A box that changes with the family's meal.** "His breakfast box has pancakes only when we eat upma; otherwise he eats what
+  we eat" is kept as one rule on the box, in your words, and each box is planned and checked against it: pancakes on upma
+  days, the family's breakfast on the others.
+- **One line per thing said.** A rule said once is answered with one "Saved: …" line, never the same rule twice.
+- **A rule for the whole family re-checks everyone's plates,** each person in it, not only the meal as a whole.
+- **The link is the last line.** The Week page link always closes its message.
+- **The plan is the model's best round.** A hard rule still broken after the last round is logged, never taken off by code:
+  the plan is the model's best round.
+- **A lasting change replaces the earlier rule for that meal.** "Dad takes two plain parathas at dinner", then "he will also
+  eat what we make, unless it has egg; then paratha for him", leaves one rule: he eats the family's dinner, with parathas when
+  it has egg; never the old rule beside the new one. A one-time change ("just this Saturday") leaves the lasting rule as it is.
+
+## 5.3.2
+
+- **"Start again" starts the setup again.** "Let's start the meal planning from the start" clears the setup answers and asks
+  the setup questions afresh, instead of answering as if nothing had been said. A plain change such as "change Saturday
+  dinner to rajma" is never read as a restart.
+- **A separate box is its own meal.** A bus snack, a tiffin or a snack box that Aarav has apart from the meals is a meal of
+  its own, with its own time and its own people. A tiffin that is just a packed lunch stays part of that lunch.
+- **One person, one entry.** "My dad has lunch at home" goes onto the dad you already have, not onto a second one.
+- **Changing one meal changes one meal.** "Make it paneer for Aarav's dinner" changes that meal for that person, as asked,
+  and leaves the rest of the plan as it was.
+- **This time, from now on, or an option.** A line about a meal is kept for this one time, kept for every time from now on,
+  or kept as an option, and the reply says which: "Saved: every Friday from now on." When it could be either, you are asked;
+  a meal not planned yet ("can we do paneer on Friday dinner") is asked too, and "Just this Friday" keeps it for that Friday.
+- **Everything saved is said.** Each thing a message saves, changes or removes gets its own line, worded from what was
+  saved: "Aarav doesn't like the bottle gourd" is answered "Saved: no bottle gourd for Aarav.", beside the Friday line.
+- **Options come round now and then.** "Add this rice for Saturday lunch option" puts the dish on your list of Saturday
+  lunch options ("Added to your Saturday lunch options."); it is cooked now and then, about every two weeks, not every
+  Saturday and not never.
+- **A dish brings its pairings along, and what is saved can be seen and removed.** "Whenever this rice is made, no egg curry
+  or boiled eggs, and steamed rice for dad" is kept with the dish, once you say "Every time"; said about this Saturday's
+  meal, you are asked first. Ask "what have you saved for Saturdays?" and you get the
+  list, in your own words, and can remove an entry by its number.
+- **Each of you connects your own grocery account, or says no.** When one of you has connected a grocery app, the other
+  adult is asked whether to connect theirs too: the Meal Planner says the question itself, word for word, in the chat it is
+  in (the family group), and counts it as asked only once Flock has said it. On a yes, the sign-in is for their own new
+  account (never the one already connected) and goes to their chat with the Butler, and the group hears one plain line. It is asked once,
+  with at most one reminder the next day, and the setup is never held open waiting for someone who has not written. A snack question is no longer taken as
+  feedback on the plan. The grocery question comes only after a reply about the plan, in the same message, never in place
+  of the answer to what you said ("khichdi sometimes on Sundays" gets "Added to your Sunday dinner options.").
+
 ## 5.3.2-beta.1
 
 - Test release for the host app build check on staging. No changes for families.
@@ -25,7 +92,7 @@
 - **What you ask for a meal is checked.** "Change Thursday's dinner to something with paneer" is checked against the meal
   that comes back; a meal without paneer fails and is planned again, instead of being said as updated.
 - **What you ask for a meal stays on it.** The ask is kept on that meal (the newest four), and every later plan of it, such
-  as a new rule over all dinners, keeps and checks it. Asks add up: "no spinach for Viru" after "something with paneer"
+  as a new rule over all dinners, keeps and checks it. Asks add up: "no spinach for Navi" after "something with paneer"
   keeps both, and where two clash the later one holds. Editing the meal yourself on the Week page clears them.
 
 ## 5.3.0
@@ -45,7 +112,7 @@
   setup, and breakfast is not planned until you ask for it. An answer that names a few dishes counts; no "anything to
   add?" after it.
 - **"Why is this in the plan?" gets an answer.** Ask why something is there and you hear where it came from and who said
-  it ("Ram said the child takes a separate school lunchbox"), with an offer to change it, instead of the plan again.
+  it ("Sameer said the child takes a separate school lunchbox"), with an offer to change it, instead of the plan again.
 - **Your child's name.** A child known only as "my toddler" or "the kid" has their name asked once, early, and the plan
   uses it from then on.
 - **A skipped meal leaves the plan.** Skip a meal ("leave breakfast") after a plan already has it, and it is taken off

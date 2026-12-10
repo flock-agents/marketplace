@@ -1,11 +1,20 @@
 // The read's prompt and schema: the wording the live-run fixes hold (docs/2026-12-02-v5-live-run-fixes.md §1, §2, §4 to §6).
 import { describe, expect, it } from "bun:test";
-import { NEED_RULES, READ_SCHEMA, READ_SYSTEM, VERIFY_SYSTEM } from "./read";
+import type { Ask } from "./ask";
+import { applyChanges } from "./edits";
+import { emptyHousehold } from "./householdStore";
+import { LAYOUT_RULES, NEED_RULES, READ_SCHEMA, READ_SYSTEM, VERIFY_SYSTEM, readStep, resolveTargets, verifyStep } from "./read";
+import { targetOf } from "./shapes";
+
+const TODAY = "2026-12-09";
+const fake = (json: unknown): Ask => (async () => ({ ok: true, json })) as unknown as Ask;
+const input = () => ({ household: emptyHousehold(), today: TODAY, lines: [{ who: "Parent A", text: "x" }], recent: [], planned: [], open: [] }) as unknown as Parameters<typeof readStep>[1];
 
 describe("a person's id is their relation", () => {
-  it("is the relation to the speaker when said or clear, else the name, and never renamed", () => {
-    expect(READ_SYSTEM).toContain("A person node's id is their relation to whoever is speaking");
-    expect(READ_SYSTEM).toContain('"my husband Rohan": id "husband"');
+  it("is the relation to whoever set up the planner when said or clear, else the name, and never renamed", () => {
+    expect(READ_SYSTEM).toContain("A person node's id is their relation to whoever set up the planner");
+    expect(READ_SYSTEM).toContain('from the husband, "my dad" is "father-in-law", "my wife" is "self"');
+    expect(READ_SYSTEM).toContain("goes on their own entry, never on the one who set up the planner");
     expect(READ_SYSTEM).toContain("An id saved is never renamed.");
     expect(READ_SYSTEM).toContain("the node's name becomes that name; its id stays.");
   });
@@ -31,8 +40,8 @@ describe("plan_ok wording", () => {
     expect(p.properties).toHaveProperty("to");
     expect(READ_SYSTEM).toContain('"plan_range"');
   });
-  it("always answers plan_ok, so an approval is never left out", () => {
-    expect((READ_SCHEMA as { required: string[] }).required).toContain("plan_ok");
+  it("plan_ok is in the read's shape; a read that leaves it out is read as not an approval, never dropped", () => {
+    expect((READ_SCHEMA.properties as Record<string, unknown>).plan_ok).toBeDefined();
   });
 });
 
@@ -56,6 +65,15 @@ describe("need rules", () => {
     expect(feedback()).toContain("upsert that need's id");
     expect(feedback()).toContain("never a second need for the same people, meal and days");
   });
+  it("a lasting change to a fixed meal replaces the earlier need, in the read and in the check", () => {
+    expect(feedback()).toContain("A lasting change replaces");
+    expect(feedback()).toContain("never a second need beside it");
+    expect(feedback()).toContain("will also eat what we make");
+    expect(feedback()).toContain("the later words win");
+    expect(feedback()).toContain("A one-time change (\"just this Saturday\") leaves the lasting need as it is.");
+    expect(VERIFY_SYSTEM).toContain("two needs of one person on the same meal that say different things about what that meal is");
+    expect(VERIFY_SYSTEM).toContain("the later words win");
+  });
   it("asks one question on a clash, and saves neither part", () => {
     expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");
     expect(feedback()).toContain("save neither part");
@@ -67,6 +85,100 @@ describe("need rules", () => {
   });
   it("the check never removes the family's words, only duplicates and shopping facts", () => {
     expect(VERIFY_SYSTEM).toContain("never remove what the family said");
+    expect(VERIFY_SYSTEM).toContain("Every slot other than Breakfast, Lunch and Dinner has a time");
+    expect(VERIFY_SYSTEM).toContain("a box for a school, office or class has the days it goes");
     expect(VERIFY_SYSTEM).toContain("only when it duplicates another need or is a shopping fact");
+  });
+});
+
+describe("shapes, fills and unplanned slots", () => {
+  it("prompt states shapes only on hard needs from firm words", () => {
+    expect(NEED_RULES).toContain('"mostly"');
+    expect(NEED_RULES).toContain("When unsure, no shape");
+    expect(READ_SYSTEM).toContain("When unsure, no shape");
+  });
+  it("resolveTargets turns the family's words into targets code knows", () => {
+    const r = resolveTargets({ include: [{ dish: "fruit" }, { kind: "zzz" }, { dish: "boiled egg", count: 4 }], count: 2 }) as { include: unknown[] };
+    expect(r.include[0]).toEqual(targetOf("fruit"));
+    expect(r.include[1]).toEqual({ dish: "zzz" });
+    const e = resolveTargets({ exclude: [{ dish: "egg curry" }, { dish: "eggs" }] }) as { exclude: unknown[] };
+    expect(e.exclude[0]).toEqual({ dish: "egg curry" });
+    expect(e.exclude[1]).toEqual({ kind: "Egg" });
+    expect(r.include[2]).toEqual({ dish: "boiled egg", count: 4 });
+    const f = resolveTargets({ from: { meal: "Breakfast", when: [{ dish: "dosa" }] }, always: [{ group: "nonsense" }] }) as { from: { when: unknown[] }; always: unknown[] };
+    expect(f.from.when[0]).toEqual(targetOf("dosa"));
+    expect(f.always[0]).toEqual({ dish: "nonsense" });
+  });
+  it("resolves own and when.then/not, keeps a rejected kind's count, lifts a lone include count", () => {
+    const f = resolveTargets({ own: [{ dish: "dosa" }], from: { meal: "Breakfast" } }) as { own: unknown[] };
+    expect(f.own[0]).toEqual(targetOf("dosa"));
+    const w = resolveTargets({ when: { has: [{ dish: "upma" }], then: [{ dish: "fruit" }], not: [{ kind: "zzz" }] } }) as { when: { then: unknown[]; not: unknown[] } };
+    expect(w.when.then[0]).toEqual(targetOf("fruit"));
+    expect(w.when.not[0]).toEqual({ dish: "zzz" });
+    expect(resolveTargets({ always: [{ kind: "zzz", count: 3 }] })).toEqual({ always: [{ dish: "zzz", count: 3 }] });
+    expect(resolveTargets({ include: [{ dish: "boiled egg", count: 4 }] })).toEqual({ include: [{ dish: "boiled egg" }], count: 4 });
+    expect(resolveTargets({ include: [{ dish: "a", count: 4 }, { dish: "b" }] })).toEqual({ include: [{ dish: "a", count: 4 }, { dish: "b" }] });
+  });
+  it("a slot fill and planned false reach the household", async () => {
+    const r = await readStep(fake({ routine: { slots: { upsert: [
+      { name: "School box", for: ["child"], fill: { from: { meal: "Breakfast" }, always: [{ dish: "fruit" }, { dish: "almond", count: 5 }] } },
+      { name: "Lunch", planned: false }] } } }), input());
+    if (!r.ok) throw new Error("read failed");
+    const h = applyChanges(emptyHousehold(), r.json.changes, TODAY);
+    const box = h.routine.meals.find((m) => m.name === "School box");
+    expect(box?.fill?.from?.meal).toBe("Breakfast");
+    expect(box?.fill?.always?.length).toBe(2);
+    expect(h.routine.meals.find((m) => m.name === "Lunch")?.planned).toBe(false);
+  });
+  it("an OK that also saves a rule or changes a meal is feedback, not the OK", async () => {
+    const need = { node: "household", text: "The box has a fruit on school days", hard: false, scope: "plate" };
+    const saved = await readStep(fake({ plan_ok: true, needs: { upsert: [need] } }), input());
+    const touched = await readStep(fake({ plan_ok: true, touches: [{ date: TODAY, meal: "Dinner", want: "rajma" }] }), input());
+    const plain = await readStep(fake({ plan_ok: true }), input());
+    if (!saved.ok || !touched.ok || !plain.ok) throw new Error("read failed");
+    expect([saved.json.planOk, touched.json.planOk, plain.json.planOk]).toEqual([false, false, true]);
+  });
+  it("a pairing read as when/not is saved with its when words", async () => {
+    const r = await readStep(fake({ needs: { upsert: [{ node: "household", text: "When there is biryani, no egg curry", hard: true, scope: "plate", when: ["biryani"],
+      shape: { when: { has: [{ dish: "biryani" }], not: [{ dish: "egg curry" }] } } }] } }), input());
+    if (!r.ok) throw new Error("read failed");
+    const n = applyChanges(emptyHousehold(), r.json.changes, TODAY).tree.flatMap((t) => t.needs ?? [])[0];
+    expect(n?.when).toEqual(["biryani"]);
+    expect(n?.shape).toEqual({ when: { has: [targetOf("biryani")], not: [{ dish: "egg curry" }] } });
+  });
+  it("verify keeps shapes and makes a box with its own items a slot", async () => {
+    expect(VERIFY_SYSTEM).toContain("When unsure, no shape");
+    expect(VERIFY_SYSTEM).toContain(LAYOUT_RULES);
+    expect(LAYOUT_RULES).toContain("A box is a slot of\n    its own when it takes only a share of a meal");
+    expect(VERIFY_SYSTEM).not.toContain("never a slot of its own; a box the family");
+    expect(NEED_RULES).toContain("then: what goes on their plate instead or as well; not: what comes off it,");
+    expect(LAYOUT_RULES).toContain("depends on what\n    the other meal has, is never in a fill");
+    const r = await verifyStep(fake({ needs: { upsert: [{ node: "household", text: "No egg", hard: true, scope: "plate", shape: { exclude: [{ dish: "egg" }] } }] } }),
+      { lines: [], saved: {}, household: emptyHousehold() });
+    if (!r.ok) throw new Error("verify failed");
+    const n = applyChanges(emptyHousehold(), r.json, TODAY).tree.flatMap((t) => t.needs ?? [])[0];
+    expect(n?.shape).toEqual({ exclude: [targetOf("egg")] });
+  });
+});
+
+describe("hard rules from worked examples", () => {
+  it("the read has one worked example per kind of hard rule, and the check a checklist of the same kinds", () => {
+    expect(READ_SYSTEM).toContain('a count: "Kabir has three idlis at breakfast"');
+    expect(READ_SYSTEM).toContain('a pairing: "when there is rajma, no extra potato"');
+    expect(READ_SYSTEM).toContain('a limit: "lunch is never more than three things"');
+    expect(READ_SYSTEM).toContain('a never: "Mira never eats mushroom"');
+    expect(READ_SYSTEM).toContain('an only: "only fruit at night for Dadu"');
+    expect(READ_SYSTEM).toContain('a box\'s fixed items: "her gym box is a banana and two dates every time"');
+    expect(READ_SYSTEM).toContain('{ from: { meal: "Lunch" }, always: [{ dish: "roti", count: 2 }] }');
+    expect(VERIFY_SYSTEM).toContain("Check each hard rule the lines state firmly");
+    expect(VERIFY_SYSTEM).toContain("a box's fixed items");
+  });
+  it("an optional list or object written as null is absent, never the loss of the whole shape or fill", () => {
+    expect(resolveTargets({ exclude: [{ dish: "mushroom" }], include: null })).not.toHaveProperty("include");
+    expect(resolveTargets({ from: null, always: [{ dish: "date", count: 2 }] })).toEqual({ always: [{ dish: "date", count: 2 }] });
+    const h = applyChanges(emptyHousehold(), { needs: { upsert: [{ node: "household", text: "x", hard: false, scope: "plate", when: null, days: ["Mon"] }] } } as never, TODAY);
+    const n = h.tree[0].needs[0];
+    expect(n.days).toBe("Mon");
+    expect(n.when).toBeUndefined();
   });
 });

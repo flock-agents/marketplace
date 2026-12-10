@@ -3,13 +3,13 @@
 // failed: SCORER, or PLANNER_SCORER on the host (an eval's), picks it. The eval build (owner, 1 Dec) scores on the decision model
 // and plans and revises on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low thinking matched best's plans at a fraction of its
 // cost); read and verify are on fast (they held up without thinking, and balanced's long thinking was the slowest part), reply
-// balanced, reasons fast.
+// balanced, reasons fast. What a new dish contains (contents.ts, once a dish, batched a plan run) is on fast.
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "reply";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "reply" | "contents";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", reply: "balanced" };
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", reply: "balanced", contents: "fast" };
 export const DEFAULT_TIER: Tier = "balanced";
 
 /** The tier of a purpose; an unknown one is balanced, logged. */

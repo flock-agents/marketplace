@@ -1,17 +1,21 @@
 // A fake model for the core's tests: each purpose answers from a list in order (the last answer repeats), and every call is
 // recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried. The read's check (verify)
-// corrects nothing unless a test gives it answers.
+// corrects nothing unless a test gives it answers. What a new dish contains (contents.ts) is read only for a test that gives it
+// answers: otherwise that call reads nothing (as a failed call: nothing is kept, only dish names are checked) and is kept in
+// `unlisted`, out of `calls` and `purposes()`, so a test about the plan's own steps sees only those.
 import type { ModelCall, ModelRequest } from "../model";
 import { readFileSync } from "fs";
 import { join } from "path";
 
 export type Answer = unknown | ((req: ModelRequest) => unknown);
-export type Fake = ModelCall & { calls: ModelRequest[]; purposes: () => string[] };
+export type Fake = ModelCall & { calls: ModelRequest[]; purposes: () => string[]; unlisted: ModelRequest[] };
 
 export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
   const calls: ModelRequest[] = [];
+  const unlisted: ModelRequest[] = [];
   const used: Record<string, number> = {};
   const call = (async (req: ModelRequest) => {
+    if (req.purpose === "contents" && !answers.contents) { unlisted.push(req); return { ok: false, code: "unavailable", message: "no fake answer for contents" }; }
     calls.push(req);
     const list = answers[req.purpose ?? ""] ?? (req.purpose === "verify" ? [{}] : undefined);
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
@@ -21,6 +25,7 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
     return { ok: true, json: typeof a === "function" ? (a as (r: ModelRequest) => unknown)(req) : a, model: "fake" };
   }) as Fake;
   call.calls = calls;
+  call.unlisted = unlisted;
   call.purposes = () => calls.map((c) => c.purpose ?? "");
   return call;
 }

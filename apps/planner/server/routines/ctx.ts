@@ -18,6 +18,22 @@ export type RoutineCtx = {
   wakeAgent(message: string, data?: unknown): Promise<{ ok: boolean; reason?: string }>;
 };
 
+/** Flock's answer to the app's own chat line (the SDK's platform.chat.say: ChatSayResult). */
+export type ChatSaid = { ok: true; delivered: "now" | "after_turn" } | { ok: false; code?: string; message?: string };
+
+/** Says one exact line in the app's own chat (the group for a group's app, else its person's chat with its paired agent), no
+ *  model call: the SDK's `platform.chat.say`, declared by `"chat": { "say": true }` in flock.app.json. Said only when Flock
+ *  answers ok with `delivered` ("now", or "after_turn" when a turn is running there); anything else, a Flock without the
+ *  call included, is not said. Never throws. */
+export async function say(ctx: RoutineCtx, text: string): Promise<boolean> {
+  const chat = (ctx.platform as { chat?: { say?: (text: string) => Promise<unknown> } } | undefined)?.chat;
+  if (typeof chat?.say !== "function") return false;
+  try {
+    const r = (await chat.say(text)) as ChatSaid | undefined;
+    return !!r && r.ok === true && (r.delivered === "now" || r.delivered === "after_turn");
+  } catch { return false; }
+}
+
 /** Flock carries at most 20,000 characters of a wake's data, counted as JSON with two-space indents (its
  *  WAKE_DATA_MAX_CHARS), and refuses the wake above that. What a routine sends stays under this, with room to spare. */
 export const WAKE_DATA_BUDGET = 18_000;

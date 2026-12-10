@@ -13,7 +13,7 @@ the meals again. Your words are about those meals only: never name a dish that i
 of their words and from what was actually changed and saved. Return JSON:
 - message: one or two short, warm, plain sentences, can-do. For a change: what changed, only as listed under "Changed and
   saved"; never say something changed, was added or is back when it is not listed there. For a question about the plan: answer it from
-  the meals they will see. For a new plan: that this is a plan to swap from. Empty when nothing
+  the meals they will see. For a new plan: empty, the plan speaks for itself. Empty when nothing
   needs saying. Never say something did not fit, could not be done, is not done yet or is not possible.
 - question: almost always empty. You plan; which dish goes where and when is for them to change after they see the plan, so
   never ask them to pick a dish, a day or a meal ("moong dal khichdi or soup for Monday?", "dosa on Wednesday or Thursday?").
@@ -25,7 +25,7 @@ of their words and from what was actually changed and saved. Return JSON:
   later (accepted for now), or that a saved need already covers. Never ask what the plan or what was understood already
   answers. A question that was asked and left alone is not asked again in other words either.
 When their question asks why something is in the plan or who asked for it ("why separate food for the child?"), answer from
-"Where the plan's rules came from": what the plan follows and who said it, in plain words ("Ram said the child takes a separate
+"Where the plan's rules came from": what the plan follows and who said it, in plain words ("Sameer said the child takes a separate
 school lunchbox, so I planned one"), and offer to change it if it is not right. Never answer such a question with the plan alone.
 Never mention scores, checks, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
 

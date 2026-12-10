@@ -3,7 +3,7 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { bookFor, bookView, rateDishes } from "./dishBook";
+import { addOption, bookFor, bookView, dueOptions, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption } from "./dishBook";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
 const MON = "2026-11-23", TUE = "2026-11-24", NEXT_MON = "2026-11-30";
@@ -147,4 +147,65 @@ describe("the messages", () => {
   });
 
 
+});
+
+// Options (spec part 6, family-b 8 Dec): "Add this rice for Saturday lunch option" puts the dish on the family's dish list for
+// that meal and day, at most once every OPTION_GAP_DAYS unless they say how often; the planner rotates it in.
+describe("options on the dish list", () => {
+  const SAT1 = "2026-12-12", SAT2 = "2026-12-19", SAT3 = "2026-12-26";
+  const MANISH_SAID = "Add this rice for Saturday lunch option";
+  const satti = { dish: "Egg Satti Soru", meal: "Lunch", weekdays: ["Sat"], everyDays: null, said: MANISH_SAID };
+  const eaten = (date: string, meal: string, ...dishes: string[]) => ({ date, meal, status: "cook" as const, dishes, plates: [{ who: "self", dishes }], cook: null, note: null });
+
+  it("an option is a library row: every 14 days by default, its days, the family's own words", async () => {
+    const k = await start();
+    const row = addOption(k.kit.db, satti, "Manish");
+    expect(row).toMatchObject({ name: "Egg Satti Soru", slot: "Lunch", frequency: `every:${OPTION_GAP_DAYS}d`, said: MANISH_SAID });
+    expect(OPTION_GAP_DAYS).toBe(14);
+    expect(JSON.parse(row.days!)).toEqual(["Sat"]);
+    // Said again, with how often: the same row, not a second one.
+    const again = addOption(k.kit.db, { ...satti, everyDays: 21, said: "once in three weeks" }, "Manish");
+    expect(again.id).toBe(row.id);
+    expect(again.frequency).toBe("every:21d");
+  });
+
+  it("dueOptions rotation: eaten on 12 Dec, not due on the 19th, due on the 26th", async () => {
+    const k = await start();
+    addOption(k.kit.db, satti, "Manish");
+    const history = [eaten(SAT1, "Lunch", "Egg Satti Soru", "Moong dal")];
+    expect(dueOptions(k.kit.db, SAT1, "Lunch", [])).toEqual(["Egg Satti Soru"]);
+    expect(dueOptions(k.kit.db, SAT2, "Lunch", history)).toEqual([]);
+    expect(dueOptions(k.kit.db, SAT3, "Lunch", history)).toEqual(["Egg Satti Soru"]);
+    // Only its meal and its weekday.
+    expect(dueOptions(k.kit.db, SAT3, "Dinner", history)).toEqual([]);
+    expect(dueOptions(k.kit.db, "2026-12-25", "Lunch", history)).toEqual([]);
+  });
+
+  it("an option due on a day eaten out waits: never on another day, due the next Saturday", async () => {
+    const k = await start();
+    addOption(k.kit.db, satti, "Manish");
+    // Saturday 12 Dec lunch was eaten out: the option was not had.
+    const history = [{ date: SAT1, meal: "Lunch", status: "eat_out" as const, dishes: [], plates: [], cook: null, note: null }];
+    for (const day of ["2026-12-13", "2026-12-14", "2026-12-18"]) expect(dueOptions(k.kit.db, day, "Lunch", history)).toEqual([]);
+    expect(dueOptions(k.kit.db, SAT2, "Lunch", history)).toEqual(["Egg Satti Soru"]);
+  });
+
+  it("a dish rated, never made an option, is no option", async () => {
+    const k = await start();
+    known(k, "Rajma chawal");
+    expect(dueOptions(k.kit.db, "2026-11-30", "Lunch", [])).toEqual([]);
+  });
+
+  it("removeOption takes a dish off the options (its row, video and ratings stay); listOptions lists only options", async () => {
+    const k = await start();
+    known(k, "Rajma chawal");
+    addOption(k.kit.db, satti, "Manish");
+    expect(listOptions(k.kit.db).map((r) => r.name)).toEqual(["Egg Satti Soru"]);
+    expect(removeOption(k.kit.db, "egg satti soru", "Manish", "Dinner")).toBe(false);
+    expect(removeOption(k.kit.db, "egg satti soru", "Manish", "Lunch")).toBe(true);
+    expect(listOptions(k.kit.db)).toEqual([]);
+    expect(dueOptions(k.kit.db, SAT1, "Lunch", [])).toEqual([]);
+    expect(bookFor(k.kit.db, "Egg Satti Soru")?.name).toBe("Egg Satti Soru");
+    expect(removeOption(k.kit.db, "egg satti soru", "Manish")).toBe(false);
+  });
 });

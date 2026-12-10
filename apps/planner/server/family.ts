@@ -10,6 +10,7 @@ import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
+import { connectionsOf, OWNER_ID, personOf, type Connection } from "./core/grocery";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -24,10 +25,12 @@ export type CookVisit = { at: string; meals?: string[] };
 export type SavedVisit = { at?: string; meals?: string[] };
 /** The house row with its lists read: what the routes answer with. Every day is planned; a meal not cooked at home is a slot's
  *  skip_days (slotStore.ts). */
-export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "history_synced" | "cuisines"> &
+export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "connections" | "history_synced" | "cuisines"> &
   { cook_days: Weekday[]; cook_visits: CookVisit[];
     /** The meals of each visit said with no time (setup: "she comes in the morning for breakfast and lunch"), in order. */
     cook_meal_visits: string[][]; connected_apps: GroceryApp[]; history_synced: HistorySynced;
+    /** Who signed in to each connected app, by tree id: an app from before these were kept is the owner's. */
+    connections: Connection[];
     /** The family's cuisine profile (kinds.json cuisines); null = not read yet. */
     cuisines: string[] | null };
 /** How far each app's order history was read, by reader: whoever gave the orders (`agent:<id>`, a person's own agent reading
@@ -82,7 +85,8 @@ export function houseView(row: HouseRow): HouseView {
   // cook_meal_visits the meals of each visit with no time.
   return { ...row, cook_arrival: visits[0]?.at ?? null, cook_visits: visits, cook_meal_visits: all.filter((v) => !v.at).map((v) => v.meals ?? []),
     cook_days: list(row.cook_days),
-    connected_apps: list<GroceryApp>(row.connected_apps), history_synced: historySynced(row.history_synced),
+    connected_apps: list<GroceryApp>(row.connected_apps), connections: connectionsOf(list<string>(row.connected_apps), row.connections ?? null),
+    history_synced: historySynced(row.history_synced),
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };
 }
 
@@ -103,10 +107,19 @@ export function groceryApp(db: Db): GroceryApp {
 
 /** The family's shopping profile: the main app, the one tried when something is not on it, every app signed in to (the main
  *  app and the fallback are among them only once the family has signed in to them), and whether an order may go without her say. */
-export function shoppingApps(db: Db): { main: GroceryApp; fallback: GroceryApp | null; connected: GroceryApp[]; order_without_asking: boolean } {
+export function shoppingApps(db: Db): { main: GroceryApp; fallback: GroceryApp | null; connected: GroceryApp[]; connections: Connection[]; order_without_asking: boolean } {
   const fb = setting(db, "fallback_app");
+  const view = houseView(getHouse(db));
   return { main: groceryApp(db), fallback: (SHOP_APPS as readonly unknown[]).includes(fb) ? (fb as GroceryApp) : null,
-    connected: houseView(getHouse(db)).connected_apps, order_without_asking: setting(db, "order_without_asking") === true };
+    connected: view.connected_apps, connections: view.connections, order_without_asking: setting(db, "order_without_asking") === true };
+}
+
+/** The apps the family named: the main app once it was saved (before, the default is no choice of theirs), and the fallback. */
+export function namedApps(db: Db): GroceryApp[] {
+  const saved = db.select({ key: _settings.key }).from(_settings).where(eq(_settings.key, "grocery_app")).get();
+  if (!saved) return [];
+  const apps = shoppingApps(db);
+  return [apps.main, ...(apps.fallback ? [apps.fallback] : [])];
 }
 
 /** A write the app will not make: the route answers 400 with the reason, and with a code when the agent acts on the kind of
@@ -200,9 +213,38 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     if (fallback === main) refuse("fallback must be a different app from main");
     if (!Array.isArray(b.connected)) refuse(`connected must be a list of shopping apps (${known})`);
     const connected = new Set<GroceryApp>((b.connected as unknown[]).map((v) => one(v, "connected")));
+    // signed_in { app, person, relation? }: the sign-in just made, and who made it (each planning adult connects their own).
+    if (b.signed_in != null && !isObject(b.signed_in)) refuse("signed_in must be { app, person, relation? }: the sign-in just made and who made it");
+    const signed = isObject(b.signed_in) ? { app: one(b.signed_in.app, "signed_in.app"), person: name(b.signed_in.person, "signed_in.person"),
+      relation: typeof b.signed_in.relation === "string" ? b.signed_in.relation : "" } : null;
+    if (signed) connected.add(signed.app);
     // Checked before anything is saved: a call with an app we do not know changes nothing.
     await patchSettings({ grocery_app: main, fallback_app: fallback ?? "none" }, c);
-    saveHouse({ connected_apps: JSON.stringify(SHOP_APPS.filter((a) => connected.has(a))) }, by);
+    // Who connected each app (each planning adult connects their own). `connected` is the writer's: the apps signed in to in
+    // the Flock of whoever this caller (one Butler per person) writes for, else the owner's. The sign-in's own app is the
+    // person it names. Everyone else's connections stay; the house's list is all of them.
+    const stored = opts.households.load();
+    const row = getHouse(db);
+    const had = connectionsOf(list<string>(row.connected_apps), row.connections ?? null);
+    // A caller that relays more than one adult (a Family-group Butler: writers[by] is "") writes for no one known: its call never
+    // removes anyone's connection, it only adds (final review I3: a group call with connected [] dropped the owner's Zepto).
+    const unknownWriter = stored.setup.grocery?.writers?.[by] === "";
+    const writer = stored.setup.grocery?.writers?.[by] || OWNER_ID;
+    const signer = signed ? personOf(stored, signed.person, signed.relation) ?? writer : null;
+    let mineNow = [...connected].filter((a) => !(signed && signer !== writer && a === signed.app && !had.some((c) => c.app === a && c.person === writer)));
+    // A writer with none of their own whose list is exactly someone else's, with no sign-in in this call: the house's apps
+    // copied, not theirs (they are still asked for their own).
+    const sameSet = (xs: readonly string[], ys: readonly string[]) => xs.length === ys.length && xs.every((x) => ys.includes(x));
+    const others = [...new Set(had.filter((c) => c.person !== writer).map((c) => c.person))];
+    if (!signed && mineNow.length && !had.some((c) => c.person === writer)
+      && others.some((p) => sameSet(mineNow, had.filter((c) => c.person === p).map((c) => c.app)))) mineNow = [];
+    const kept: Connection[] = unknownWriter
+      ? [...had, ...mineNow.filter((app) => !had.some((c) => c.app === app) && !(signed && app === signed.app && signer)).map((app) => ({ app, person: writer })),
+        ...(signed && signer && !had.some((c) => c.app === signed.app && c.person === signer) ? [{ app: signed.app, person: signer }] : [])]
+      : [...had.filter((c) => c.person !== writer), ...mineNow.map((app) => ({ app, person: writer })),
+        ...(signed && signer && signer !== writer ? [{ app: signed.app, person: signer }] : [])];
+    const apps = SHOP_APPS.filter((a) => kept.some((c) => c.app === a));
+    saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))) }, by);
     const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !connected.has(a));
     return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
