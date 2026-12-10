@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.4.0-beta.3
+## 5.5.0-beta.1
 
 - **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order
   groceries on?", Butler offers once to connect the apps they named, in the group. It is always a new account of theirs, even
@@ -24,6 +24,10 @@
 - **Connecting a joiner's grocery apps waits on a decision:** the step is built but off (`JOINER_CONNECT_STEP`).
 - The old `setupJoiner` questions are gone: `agentInterface.setup.joiner` declares the joiner's tools (status, joiner_apps).
 - The owner's setup is unchanged. Needs Flock 0.29.1 or later (the joiner headers).
+
+## 5.4.0
+
+Release of 5.4.0-beta.1; requires Flock 0.29.0.
 
 ## 5.4.0-beta.1
 

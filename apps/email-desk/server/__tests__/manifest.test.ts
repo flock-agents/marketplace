@@ -92,15 +92,15 @@ describe("Email Desk manifest", () => {
     expect(marketplace.version).toBe("3.2.1");
     // 3.2.0 retires the family push: Flock routes family items itself from 0.26.0-beta.1 (the events-sorted-to-owners
     // release; a beta sorts before its release, so 0.26.0 would refuse 0.26.0-beta.1). It covers R28's readTurn (0.25.0-beta.1).
-    expect(marketplace.minFlockVersion).toBe("0.26.0-beta.1");
-    expect(manifest.minFlockVersion).toBe("0.26.0-beta.1");
+    expect(marketplace.minFlockVersion).toBe("0.26.0");
+    expect(manifest.minFlockVersion).toBe("0.26.0");
     const item = catalog.items.find((i: any) => i.slug === "email-desk");
     // The catalog still describes the released 3.1.14 (it moves with the release tag), which needs only 0.25.0-beta.1.
-    expect(item.minFlockVersion).toBe("0.25.0-beta.1");
+    expect(item.minFlockVersion).toBe("0.26.0");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
     // The catalog entry moves with the release tag (cut at merge), so it still names the last released version here.
-    expect(item.latestVersion).toBe("3.1.14");
+    expect(item.latestVersion).toBe("3.2.1");
     expect(item.path).toBe("apps/email-desk");
     expect(item.personalAssistant).toEqual({ always: true, useCase: "email", skills: ["gmail"] });
   });

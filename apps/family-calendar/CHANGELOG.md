@@ -11,7 +11,7 @@ A second person's setup comes from the calendar itself. Needs Flock 0.29.1 or la
 
 ## 4.2.0
 
-Skipped days, a series end, and who may change an event. Needs a Flock that has them (0.29.0-beta.8 or later); on an older one nothing changes.
+Skipped days, a series end, and who may change an event. Needs a Flock that has them (0.29.0 or later); on an older one nothing changes.
 
 - **A day skipped from a repeating event is left out.** Flock's event store can skip one day of a series (`skipDates`); the Week and Events pages, the brief, the widget and reminders no longer show it.
 - **A series that has ended stops.** A repeating event with a last day (`repeatUntil`) has no days after it, and leaves "coming up" once that day is past.

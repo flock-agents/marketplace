@@ -3,7 +3,7 @@
   "slug": "whatsapp",
   "icon": "icon.svg",
   "description": "Read your WhatsApp chats and groups, search them, and send a message you approved",
-  "version": "2.3.2-beta.2",
+  "version": "2.3.2",
   "author": "flock",
   "category": "integration",
   "tags": [
