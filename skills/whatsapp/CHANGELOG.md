@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1-beta.1
+
+- Groups are known after a relink and stay known: WhatsApp gave the groups only once, while linking, and a slow or failed answer then left every group unknown for good (a group asked for by name was "not found"). Now a session start asks WhatsApp for the groups when none are known or the last ones are a day old, and a chat name that is not found asks once more on the open connection, then looks again (at most once every 10 minutes, so misses never flood WhatsApp). A failed ask is logged and never fails the call.
+
 ## 2.3.0
 
 - The names saved in the phone's contacts come across: on every connection the connector asks WhatsApp for its contacts collection (the whole list the first time, then only what changed), as Baileys fetches it only along with the recent history, which stays off. A chat known only by its number (live 2026-12-02: the school's updates chat, saved as "Koala Jr. Kg.", showed as "+91…" and no search found it) now carries its saved name in `list-chats`, `search` and `read-chat`. The sync waits at most 20 seconds and never fails a call; one that failed is tried again on the next connection. No messages or history come with it.

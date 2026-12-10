@@ -51,7 +51,14 @@ export class MockSocket implements WASocketLike {
     return { key: { id: `S${this.sent.length}`, remoteJid: jid, fromMe: true }, message: { conversation: content.text }, messageTimestamp: Math.floor(Date.now() / 1000) };
   }
   async logout(): Promise<void> { this.loggedOut = true; }
-  async groupFetchAllParticipating() { return this.groups; }
+  /** How many times the groups were asked for, and whether the ask fails. */
+  groupFetches = 0;
+  groupsMode: "ok" | "fail" = "ok";
+  async groupFetchAllParticipating() {
+    this.groupFetches++;
+    if (this.groupsMode === "fail") throw new Error("rate-overlimit");
+    return this.groups;
+  }
   async resyncAppState(collections: string[], initial: boolean): Promise<void> {
     this.resyncs.push({ collections, initial });
     if (this.resyncMode === "hang") return new Promise(() => {});

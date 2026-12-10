@@ -1,22 +1,22 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T14:30:04.000Z",
-  "sourceVersion": "2.3.0",
-  "sourceTag": "whatsapp-v2.3.0",
+  "generatedAt": "2026-12-10T12:00:00.000Z",
+  "sourceVersion": "2.3.1-beta.1",
+  "sourceTag": "whatsapp-v2.3.1-beta.1",
   "files": {
-    "CHANGELOG.md": "65b721fca44e1fba44195e7615ece88d2325cbe3ffb664bf3ccbe92ce101ca10",
+    "CHANGELOG.md": "f0238146a3e46263ffad5a9ebbbd6a943b7c0f9326596f5fc22f8bd6005e49c6",
+    "flock.skill.json": "d75b30716f63d851e4d59c91286558cc1b3a028485088918383c96cb633f6b0d",
     "icon.svg": "1d9a927c3ad3cca31305211227611789007bb568d9414e9a78e1be9f84569e9f",
-    "server/_limits.ts": "a8d153ea54c7db7c4b5aa55c3aa782483a2a642bb9a7534d24df2a83f3266ba0",
-    "server/_messages.ts": "c7174c4754b1ee057ecdcdbafdc4db8b347e01c21008c0852c3b741515c8198f",
+    "instructions.md": "53e819e0559567c181966b2b1f552c831636da9625622f1932540bab0c170173",
     "server/_guide.ts": "97138ea72b70c705f4800d31b73a4491e3562767a07915e9a34b7a7a77853415",
-    "server/_store.ts": "f7d3248bef69790e39f2e64bffd3ef54d11d9d78be61342902eaac82ae38e2a1",
+    "server/_limits.ts": "a8d153ea54c7db7c4b5aa55c3aa782483a2a642bb9a7534d24df2a83f3266ba0",
     "server/_mcp.ts": "38d08f5d89cd425bacb8ddf22748a3557088a69b96f798fcfdb5309aa81688cf",
-    "server/lib/baileys.bundle.js": "893b0dd6fef0c4e966d275e16e154c762545acaa69bc02f85dbbbd37119b9554",
-    "server/_tools.ts": "e69ef8a788b2ae312c0625336314c5af84b5a8c6b2705cdf134273a041941ada",
+    "server/_messages.ts": "c7174c4754b1ee057ecdcdbafdc4db8b347e01c21008c0852c3b741515c8198f",
     "server/_socket.ts": "757931190e95a8d35f2dd2d38a6faad8fcd5410fb85b151691aadeedbca1c72d",
-    "server/server.ts": "76a72fe255f98dc085dc785cb39cf0fb7e7f5d9622295f1f0db827709ed37fdf",
-    "server/_whatsapp.ts": "025f717b28f95a48871af72c2cdb684acbc8b5e4725dcbb95c87f124ce8c5d9e",
-    "flock.skill.json": "28dbc431d44ef4d6bd4cc9f10c69ce095ee72ad73dc72270822702c793e5df0c",
-    "instructions.md": "53e819e0559567c181966b2b1f552c831636da9625622f1932540bab0c170173"
+    "server/_store.ts": "77438aac77b824d95353046f0f9351595025f67d1ba44ca3e081a1abbbc13def",
+    "server/_tools.ts": "e69ef8a788b2ae312c0625336314c5af84b5a8c6b2705cdf134273a041941ada",
+    "server/_whatsapp.ts": "1a629b89a5d95a675c9b2d3e236161b12fb0453582da501ad19591953c15eaf7",
+    "server/lib/baileys.bundle.js": "893b0dd6fef0c4e966d275e16e154c762545acaa69bc02f85dbbbd37119b9554",
+    "server/server.ts": "76a72fe255f98dc085dc785cb39cf0fb7e7f5d9622295f1f0db827709ed37fdf"
   }
 }

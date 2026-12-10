@@ -21,7 +21,11 @@ export interface StoredChat {
   /** The community's announcements chat: the community's own chat, where its admins post. */
   announce?: true;
 }
-export interface StoreData { chats: Record<string, StoredChat>; names: Record<string, string>; syncedAt: number }
+export interface StoreData {
+  chats: Record<string, StoredChat>; names: Record<string, string>; syncedAt: number;
+  /** When the groups the person is in last came across from WhatsApp (0: never). */
+  groupsFetchedAt: number;
+}
 
 /** A chat as list-chats shows it. */
 export interface ChatRow {
@@ -32,7 +36,7 @@ export interface ChatRow {
   community?: string;
 }
 
-const empty = (): StoreData => ({ chats: {}, names: {}, syncedAt: 0 });
+const empty = (): StoreData => ({ chats: {}, names: {}, syncedAt: 0, groupsFetchedAt: 0 });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isStoredChat = (jid: string, c: any): boolean => isRecord(c) && c.jid === jid && typeof c.name === "string" && (c.kind === "group" || c.kind === "person")
   && typeof c.lastAt === "number" && typeof c.unread === "number" && Array.isArray(c.messages);
@@ -64,7 +68,7 @@ export class Store {
     if (!isRecord(v?.chats) || !isRecord(v?.names)) return empty();
     const chats = Object.fromEntries(Object.entries(v.chats).filter(([jid, c]) => isStoredChat(jid, c)).map(([jid, c]) => [jid, { ...(c as StoredChat), messages: (c as StoredChat).messages.filter(isStoredMessage) }]));
     const names = Object.fromEntries(Object.entries(v.names).filter(([, n]) => typeof n === "string"));
-    return { chats: chats as Record<string, StoredChat>, names: names as Record<string, string>, syncedAt: Number(v.syncedAt) || 0 };
+    return { chats: chats as Record<string, StoredChat>, names: names as Record<string, string>, syncedAt: Number(v.syncedAt) || 0, groupsFetchedAt: Number(v.groupsFetchedAt) || 0 };
   }
 
   /** Saves it, dropping what is past the caps. */
@@ -83,6 +87,10 @@ export class Store {
 
   get syncedAt(): number { return this.data.syncedAt; }
   markSynced(at: number): void { this.data.syncedAt = at; }
+  get groupsFetchedAt(): number { return this.data.groupsFetchedAt; }
+  markGroupsFetched(at: number): void { this.data.groupsFetchedAt = at; }
+  /** Whether any group chat is known. */
+  get hasGroups(): boolean { return Object.values(this.data.chats).some((c) => c.kind === "group"); }
   get chatCount(): number { return Object.keys(this.data.chats).length; }
 
   /** The name a person or group goes by: what the person saved, else what WhatsApp knows, else the number. */
