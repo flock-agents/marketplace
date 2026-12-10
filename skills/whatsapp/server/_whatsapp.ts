@@ -24,11 +24,18 @@ export interface Timings {
   openWaitMs: number; pendingWaitMs: number; settleMs: number; linkWindowMs: number;
   firstQrWaitMs: number; historyWaitMs: number; contactsWaitMs: number; reconnectDelayMs: number;
   idleCloseMs: number; sendGapMs: number; sendJitterMinMs: number; sendJitterMaxMs: number;
+  /** How old the stored groups may get before a session start asks WhatsApp for them again. */
+  groupsRefreshMs: number;
+  /** The least time between two asks for the groups, so lookup misses never cause a storm of them. */
+  groupsRetryGapMs: number;
+  /** The longest a call waits for the groups. */
+  groupsWaitMs: number;
 }
 export const TIMINGS: Timings = {
   openWaitMs: 30_000, pendingWaitMs: 15_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
   firstQrWaitMs: 30_000, historyWaitMs: 40_000, contactsWaitMs: 20_000, reconnectDelayMs: 2_000,
   idleCloseMs: 3 * 60_000, sendGapMs: LIMITS.sendGapMs, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
+  groupsRefreshMs: 24 * 60 * 60_000, groupsRetryGapMs: 10 * 60_000, groupsWaitMs: 15_000,
 };
 /** Reconnects one call (or one link) may make after its first try. */
 export const MAX_RECONNECTS = 2;
@@ -249,6 +256,9 @@ export class WhatsAppService {
   private linkConn: Connection | null = null;
   private linkTask: Promise<void> | null = null;
   private session: Session | null = null;
+  /** When the groups were last asked for on this server (asked, not necessarily answered): a lookup miss
+   *  asks again only `groupsRetryGapMs` after it. */
+  private groupsAskedAt = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: ServiceDeps) {
@@ -388,6 +398,7 @@ export class WhatsAppService {
       if (first?.kind === "open") {
         await conn.next((u) => u.kind === "pending", Math.min(this.t.pendingWaitMs, left));
         await conn.until(() => this.now() - conn.lastMessageAt >= this.t.settleMs, Math.min(this.t.pendingWaitMs, left));
+        if (this.groupsDue()) await this.fetchGroups(conn, "session start", left);
         await this.syncContactNames(conn, left);
         this.store.markSynced(this.now());
         noteConnect(true, "", this.limitOpts);
@@ -405,6 +416,35 @@ export class WhatsAppService {
         fail("CONNECT_FAILED", `Could not connect to WhatsApp (${reason}). Try again later.`);
       }
       await this.sleep(this.t.reconnectDelayMs * (attempt + 1));
+    }
+  }
+
+  /** Whether a session start should ask for the groups: never fetched since linking, or a day old.
+   *  Session starts are capped by the limits, so this never asks often. */
+  private groupsDue(): boolean {
+    return this.now() - this.store.groupsFetchedAt >= this.t.groupsRefreshMs;
+  }
+
+  /** Asks WhatsApp for the groups the person is in and stores their names, waiting at most
+   *  `groupsWaitMs` (or `left`). A failure or timeout is logged and never fails the call: the next
+   *  session start (or lookup miss) asks again. Whether it worked. */
+  private async fetchGroups(conn: Connection, why: string, left = Infinity): Promise<boolean> {
+    if (!conn.sock.groupFetchAllParticipating) return false;
+    this.groupsAskedAt = this.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeUp = new Promise<never>((_, reject) => { timer = unref(setTimeout(() => reject(new Error("no answer in time")), Math.min(this.t.groupsWaitMs, Math.max(0, left)))); });
+    try {
+      const groups = conn.sock.groupFetchAllParticipating();
+      groups.catch(() => { /* an answer after the timeout is dropped */ });
+      this.store.applyGroups(await Promise.race([groups, timeUp]));
+      this.store.markGroupsFetched(this.now());
+      this.store.save();
+      return true;
+    } catch (e) {
+      console.error(`[whatsapp] group fetch (${why}) failed:`, (e as Error)?.message ?? e);
+      return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -520,7 +560,7 @@ export class WhatsAppService {
         if (u.kind === "open") {
           this.finishLinked(link);
           await current.until(() => current.historyDone, Math.min(this.t.historyWaitMs, Math.max(0, link.endsAt - this.now())));
-          try { this.store.applyGroups(await current.sock.groupFetchAllParticipating?.() ?? {}); } catch { /* names from the chat list then */ }
+          await this.fetchGroups(current, "link", link.endsAt - this.now());
           await this.syncContactNames(current, link.endsAt - this.now());
           this.store.markSynced(this.now());
           return;
@@ -605,9 +645,13 @@ export class WhatsAppService {
     });
   }
 
-  /** The one chat named exactly `name`, or a refusal. */
-  private chatNamed(name: string): StoredChat {
-    const found = this.store.findChats(name);
+  /** The one chat named exactly `name`, or a refusal. A miss asks WhatsApp for the groups once (a group
+   *  that never came across, or was renamed) and looks again, at most once per `groupsRetryGapMs`. */
+  private async chatNamed(conn: Connection, name: string): Promise<StoredChat> {
+    let found = this.store.findChats(name);
+    if (found.length === 0 && this.now() - this.groupsAskedAt >= this.t.groupsRetryGapMs && await this.fetchGroups(conn, "lookup")) {
+      found = this.store.findChats(name);
+    }
     if (found.length === 0) fail("CHAT_NOT_FOUND", `No chat named exactly "${name}". Use the name exactly as list-chats or search shows it. Only existing chats can be read or sent to.`);
     if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${name}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
     return found[0];
@@ -618,13 +662,14 @@ export class WhatsAppService {
     if (!name || Array.isArray(params.chat)) fail("MISSING_PARAM", "Give chat: the chat's exact name as list-chats shows it.");
     const n = count(params.count, 10, 30);
     return this.call("read-chat", async () => {
-      const auth = await this.refresh();
-      const chat = this.chatNamed(name);
-      const messages = chat.messages.slice(-n).map((m) => ({
-        from: m.from, time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
-      }));
-      const thin = messages.length < n;
-      return this.answer({ chat: chat.name, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, auth);
+      return this.withConnection(async (conn) => {
+        const chat = await this.chatNamed(conn, name);
+        const messages = chat.messages.slice(-n).map((m) => ({
+          from: m.from, time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
+        }));
+        const thin = messages.length < n;
+        return this.answer({ chat: chat.name, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
+      });
     });
   }
 
@@ -650,7 +695,7 @@ export class WhatsAppService {
     if (MASS_MENTION.test(message)) fail("MASS_MENTION", "Messages that mention everyone in a group are never sent.");
     return this.call("send-message", async () => {
       return this.withConnection(async (conn) => {
-        const chat = this.chatNamed(name);
+        const chat = await this.chatNamed(conn, name);
         const jitterMs = this.t.sendJitterMinMs + Math.floor(this.random() * (this.t.sendJitterMaxMs - this.t.sendJitterMinMs));
         await this.sleep(reserveSend(chat.jid, message, { ...this.limitOpts, gapMs: this.t.sendGapMs, jitterMs }));
         if (conn.ended) fail("SEND_FAILED", "The connection to WhatsApp dropped before sending; nothing went out. Try again.");

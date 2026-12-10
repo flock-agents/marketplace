@@ -51,7 +51,15 @@ export class MockSocket implements WASocketLike {
     return { key: { id: `S${this.sent.length}`, remoteJid: jid, fromMe: true }, message: { conversation: content.text }, messageTimestamp: Math.floor(Date.now() / 1000) };
   }
   async logout(): Promise<void> { this.loggedOut = true; }
-  async groupFetchAllParticipating() { return this.groups; }
+  /** How many times the groups were asked for, and whether the ask fails. */
+  groupFetches = 0;
+  groupsMode: "ok" | "fail" | "hang" = "ok";
+  async groupFetchAllParticipating() {
+    this.groupFetches++;
+    if (this.groupsMode === "fail") throw new Error("rate-overlimit");
+    if (this.groupsMode === "hang") return new Promise<never>(() => {});
+    return this.groups;
+  }
   async resyncAppState(collections: string[], initial: boolean): Promise<void> {
     this.resyncs.push({ collections, initial });
     if (this.resyncMode === "hang") return new Promise(() => {});
@@ -63,7 +71,7 @@ export class MockSocket implements WASocketLike {
 }
 
 export const FAST: Partial<Timings> = {
-  openWaitMs: 300, pendingWaitMs: 100, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, contactsWaitMs: 100, reconnectDelayMs: 1,
+  openWaitMs: 300, pendingWaitMs: 100, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, contactsWaitMs: 100, groupsWaitMs: 100, reconnectDelayMs: 1,
   idleCloseMs: 60, sendGapMs: 20, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
 };
 

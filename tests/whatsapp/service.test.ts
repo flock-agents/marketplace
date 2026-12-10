@@ -2,7 +2,7 @@
 // QR code, the reconnect cap, the store and its placeholders, the limits, and the send's safety checks.
 //
 // Run: bun test tests/whatsapp.
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { MAX_RECONNECTS, MAX_SESSION_RECONNECTS, closeKind, formatCode, isTransportFailure, maskedWithCode, phoneDigits, signedInAsOf } from "../../skills/whatsapp/server/_whatsapp";
@@ -826,5 +826,114 @@ describe("who it is signed in as (signedInAs)", () => {
       expect(out.replace(/\D/g, "").length).toBeLessThan(digits.length);
       expect(out.endsWith(digits.slice(-4))).toBe(true);
     }
+  });
+});
+
+describe("the groups the person is in", () => {
+  const PARENTS = "1203630001@g.us";
+  const CHESS = "1203630009@g.us";
+  const chess = { [CHESS]: { id: CHESS, subject: "Chess Club" } };
+  const errors: unknown[][] = [];
+  const realError = console.error;
+  beforeEach(() => { errors.length = 0; console.error = (...a: unknown[]) => { errors.push(a); }; });
+  afterEach(() => { console.error = realError; });
+
+  /** A linked world whose chat list carries no groups, so only a group fetch names them. */
+  const noGroupsWorld = (onSock?: (sock: any, n: number) => void, opts: { now?: () => number } = {}) => world((sock, n) => {
+    sock.open();
+    if (n === 0) sock.emit("messaging-history.set", { ...history(), chats: history().chats.filter((c) => !c.id.endsWith("@g.us")), messages: [] });
+    onSock?.(sock, n);
+  }, { linked: true, ...opts });
+
+  it("a session start asks for them when none are known (after a relink), so a group is found by its name", async () => {
+    const w = track(noGroupsWorld((sock) => { sock.groups = chess; }));
+    const out: any = await w.wa.readChat({ chat: "Chess Club" });
+    expect(out.chat).toBe("Chess Club");
+    expect(w.sockets[0].groupFetches).toBe(1);
+    expect(w.wa.store.groupsFetchedAt).toBeGreaterThan(0);
+  });
+
+  it("a session start with fresh groups does not ask again", async () => {
+    const w = track(linkedWorld((sock) => { sock.groups = { [PARENTS]: { id: PARENTS, subject: "School Parents" } }; }));
+    await w.wa.listChats({});
+    await sleep(120);
+    await w.wa.listChats({});
+    expect(w.sockets.length).toBe(2);
+    expect(w.sockets.map((s) => s.groupFetches)).toEqual([1, 0]);
+  });
+
+  it("are asked for again once a day", async () => {
+    let now = Date.now();
+    const w = track(noGroupsWorld((sock) => { sock.groups = chess; }, { now: () => now }));
+    await w.wa.listChats({});
+    await sleep(120);
+    now += 23 * 60 * 60_000;
+    await w.wa.listChats({});
+    await sleep(120);
+    now += 2 * 60 * 60_000;
+    await w.wa.listChats({});
+    expect(w.sockets.map((s) => s.groupFetches)).toEqual([1, 0, 1]);
+  });
+
+  it("a lookup miss asks once on the open connection and looks again", async () => {
+    let now = Date.now();
+    const w = track(world((sock, n) => {
+      sock.groups = { [PARENTS]: { id: PARENTS, subject: "School Parents" } };
+      sock.open();
+      if (n === 0) sock.emit("messaging-history.set", history());
+    }, { linked: true, now: () => now }));
+    await w.wa.listChats({});
+    w.sockets[0].groups = { ...w.sockets[0].groups, ...chess };
+    expect(await codeOf(w.wa.readChat({ chat: "Chess Club" }))).toBe("CHAT_NOT_FOUND");
+    expect(w.sockets[0].groupFetches).toBe(1);
+    now += 11 * 60_000;
+    const out: any = await w.wa.readChat({ chat: "Chess Club" });
+    expect(out.chat).toBe("Chess Club");
+    expect(w.sockets.length).toBe(1);
+    expect(w.sockets[0].groupFetches).toBe(2);
+  });
+
+  it("no storm: misses inside the retry window never ask again", async () => {
+    const w = track(noGroupsWorld());
+    await w.wa.listChats({});
+    for (let i = 0; i < 5; i++) expect(await codeOf(w.wa.readChat({ chat: `Nobody ${i}` }))).toBe("CHAT_NOT_FOUND");
+    expect(await codeOf(w.wa.sendMessage({ chat: "Nobody", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+    expect(w.sockets[0].groupFetches).toBe(1);
+  });
+
+  it("a failed ask is logged, never fails the call, and the lookup still says CHAT_NOT_FOUND", async () => {
+    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "fail"; sock.groups = chess; }));
+    const out: any = await w.wa.listChats({});
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
+    expect(await codeOf(w.wa.readChat({ chat: "Chess Club" }))).toBe("CHAT_NOT_FOUND");
+    expect(w.wa.store.groupsFetchedAt).toBe(0);
+    expect(errors.some((e) => String(e[0]).includes("group fetch") && String(e[1]).includes("rate-overlimit"))).toBe(true);
+  });
+
+  it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
+    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }));
+    const started = Date.now();
+    const out: any = await w.wa.listChats({});
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
+    expect(w.wa.store.groupsFetchedAt).toBe(0);
+    expect(errors.some((e) => String(e[0]).includes("group fetch (session start)") && String(e[1]).includes("no answer in time"))).toBe(true);
+  });
+
+  it("a failed ask at link time is logged, and the first session asks again", async () => {
+    const w = track(world((sock, n, w) => {
+      if (n === 0) { sock.qr(); setTimeout(() => { w.auth.linked = true; sock.close(515, "restart required"); }, 20); return; }
+      sock.groups = chess;
+      if (n === 1) sock.groupsMode = "fail";
+      sock.open();
+      if (n === 1) sock.emit("messaging-history.set", { ...history(), chats: [], messages: [] });
+    }));
+    await w.wa.startLink({ phone: "919812345678" });
+    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
+    await sleep(50);
+    expect(errors.some((e) => String(e[0]).includes("group fetch (link)"))).toBe(true);
+    const out: any = await w.wa.readChat({ chat: "Chess Club" });
+    expect(out.chat).toBe("Chess Club");
+    expect(w.sockets[2].groupFetches).toBe(1);
   });
 });
