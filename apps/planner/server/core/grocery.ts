@@ -50,14 +50,14 @@ export const carriesGroceryAsk = (text: string): boolean => words(text).includes
  *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
 const APP_WORDS = ["zepto", "instamart", "swiggy instamart", "blinkit", "bigbasket", "big basket", "amazon fresh"];
 /** Words that open or fill a sentence, never an app's name, when a reply to the grocery question is read for one. */
-const NOT_AN_APP = new Set(["i", "we", "our", "my", "us", "the", "a", "an", "yes", "yeah", "no", "not", "none", "nope", "mostly", "mainly", "also", "and", "or", "but", "so", "now", "just", "only", "then", "sometimes", "usually", "all", "both", "any", "other", "apps", "app", "order", "use", "get"]);
+const NOT_AN_APP = new Set(["i", "we", "our", "my", "us", "the", "a", "an", "yes", "yeah", "no", "not", "none", "nope", "mostly", "mainly", "also", "and", "or", "but", "so", "now", "just", "only", "then", "sometimes", "usually", "all", "both", "any", "other", "apps", "app", "order", "use", "get", "sure", "okay", "ok", "later", "thanks", "thank", "hello", "hi", "maybe", "nothing", "swiggy", "amazon"]);
 /** A word a reply spells like a name (capitalised), that no sentence-filler word is: a candidate for an app the planner does not know. */
-const nameLike = (w: string): boolean => /^[A-Z][A-Za-z0-9]*$/.test(w) && !NOT_AN_APP.has(w.toLowerCase()) && !!appOf(w);
+const nameLike = (w: string): boolean => /^[A-Z][A-Za-z0-9]*('[A-Za-z]+)?$/.test(w) && !NOT_AN_APP.has(w.toLowerCase()) && !!appOf(w);
 /** Does a line name a grocery app? A known app's word always does. A line `answering` the grocery question also does when it
  *  names any app appOf accepts ("we mostly use FirstClub"); elsewhere an unknown name counts for nothing (every word would).
  *  This only guides: the read decides. */
 export const namesShopApp = (text: string, answering = false): boolean =>
-  APP_WORDS.some((w) => words(text).includes(` ${w} `)) || (answering && text.split(/[^A-Za-z0-9]+/).some(nameLike));
+  APP_WORDS.some((w) => words(text).includes(` ${w} `)) || (answering && text.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").replace(/[\u2019]/g, "'")).some(nameLike));
 
 /** The connect offer once more, with the first plan: the planner's own words. */
 export const REOFFER_ASK = "Want me to connect your grocery app now? Then I can tell you every evening what is running low.";

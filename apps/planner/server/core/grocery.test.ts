@@ -580,6 +580,11 @@ describe("any grocery app: reading the reply and the asks", () => {
     expect(namesShopApp("we order dinner on Zomato", true)).toBe(false);
     expect(namesShopApp("none", true)).toBe(false);
     expect(namesShopApp("Zepto")).toBe(true);
+    expect(namesShopApp("We order from Domino's", true)).toBe(false);
+    expect(namesShopApp("Swiggy", true)).toBe(false);
+    expect(namesShopApp("Sure, later", true)).toBe(false);
+    expect(namesShopApp("Mostly FirstClub", true)).toBe(true);
+    expect(namesShopApp("Instamart", false)).toBe(true);
   });
   it("carriesGroceryAsk matches the old and the new question", () => {
     expect(carriesGroceryAsk("Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon")).toBe(true);
