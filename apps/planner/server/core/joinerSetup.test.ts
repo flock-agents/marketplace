@@ -79,8 +79,9 @@ describe("the joiner's setup through the ops", () => {
     // The connect offer: once, their own account even of an app the house has, in the group as the owner's are.
     expect(saved.focus).toContain("Offer Priya once");
     expect(saved.focus).toContain("own Zepto and Blinkit");
-    expect(saved.focus).toContain('skillId: "zepto-mcp", anotherAccount: true');
-    expect(saved.focus).toContain("Sent you the Zepto sign-in in your chat with me.");
+    expect(saved.focus).toContain('"catalogId": "zepto-mcp", "anotherAccount": true');
+    expect(saved.focus).toContain("ask Priya, by name, here in this chat (a group too), for the phone number their Zepto account is on");
+    expect(saved.focus).not.toContain("connector-handoffs");
     expect(saved.focus).toContain('signed_in { app: "Blinkit", person: "Priya" }');
     expect(saved.focus).toContain("no main, fallback or connected");
     const answered = await k.call("joiner_apps", { connect_offered: true }, joinerCtx("p2"));

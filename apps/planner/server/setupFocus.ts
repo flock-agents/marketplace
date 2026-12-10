@@ -75,20 +75,22 @@ export const GROCERY_ASKED = "The Meal Planner has already asked them which apps
 /** Each planning adult connects their own account (owner, 8 Dec), asked once in code's words: the spouse by the planner's own
  *  routine message in its chat (owner, 9 Dec), anyone else by the Butler in the tell whose focus asks it. */
 const CONNECT_YES = "On a yes, connect it at once, here in this chat with them, in this same turn, without asking again; then call set_shopping_apps with signed_in { app, person: their name, relation } beside the apps as before. Once connected, never read or import its orders here: Flock reads them in a background step. Say one line (\"<App> is connected; I'm reading your past orders in the background\") and go on.";
-/** The one line a group hears on a yes: the sign-in itself is never in a group (group relays are plain text). */
-export const groupSignInLine = (app: string): string => `Sent you the ${app} sign-in in your chat with me.`;
-/** A yes: the Butler starts the sign-in itself, in the person's own turn, with its own connector hand-off. In a group Flock
- *  then sends it to their chat with the Butler (routes/agent-browser.ts handOffToRoomMember) and answers with
- *  sentToTheirOwnChat; the Flock Assistant's path would put its card in the group instead, so it is never delegated. */
+/** A yes: the Butler signs them in itself, in the person's own turn, with Flock's phone sign-in for the app's catalog
+ *  connector (POST /api/internal/agent-browser/mcp-sign-in, any agent for itself; live 10 Dec: connector-handoffs refused
+ *  zepto-mcp as an unknown skill, and the Butler then delegated it). The service texts a one-time code to their phone; in a
+ *  group they say the number and the code there (owner, 10 Dec: a trusted group, the code is one-time). */
 /** Flock's connector id of each grocery app it has one for (Flock types/mcp.ts MCP catalog). Blinkit, BigBasket and Amazon have
  *  none: their sign-in is the plain connect (CONNECT_YES). */
 const CONNECTORS: Record<string, string> = { zepto: "zepto-mcp", "swiggy instamart": "swiggy-instamart-mcp", instamart: "swiggy-instamart-mcp" };
 export const connectorOf = (app: string): string | null => CONNECTORS[app.trim().toLowerCase()] ?? null;
 /** `anotherAccount: true` makes it their own new account: without it Flock answers already_connected with the account the
  *  Butler already holds (Jaya's, in a Butler-first home), and no sign-in is made. */
-const connectYes = (name: string, app: string, skillId: string): string => [
-  `On a yes, start the ${app} sign-in for ${name} yourself, at once, in this same turn, without asking again: call POST /api/internal/connector-handoffs with { reason, target: { skillId: "${skillId}", anotherAccount: true } } (the connector-handoff guide). It is ${name}'s own new account, never the one already connected. Never delegate this to the Flock Assistant, and never pass it to ${name}'s Personal Assistant.`,
-  `In a group, Flock sends the sign-in to ${name}'s chat with you, never into the group (its answer says sentToTheirOwnChat): then say only this one line in the group: "${groupSignInLine(app)}" Never post a sign-in link in a group. In ${name}'s chat with you, the sign-in comes there.`,
+export const mcpSignIn = (name: string, app: string, catalogId: string): string => [
+  `On a yes, sign ${name} in to ${app} yourself, at once, in this same turn, without asking again: call POST /api/internal/agent-browser/mcp-sign-in with {"agentId": "$FLOCK_AGENT_ID", "sessionId": "$FLOCK_SESSION_ID", "catalogId": "${catalogId}", "anotherAccount": true}. It is ${name}'s own new account, never the one already connected. Never delegate this to the Flock Assistant, and never pass it to ${name}'s Personal Assistant.`,
+  `Its answer is ${app}'s own sign-in page in your window: drive it, and ask ${name}, by name, here in this chat (a group too), for the phone number their ${app} account is on, then for the code ${app} texts them. Flock connects it when the code goes in.`,
+].join("\n");
+const connectYes = (name: string, app: string, catalogId: string): string => [
+  mcpSignIn(name, app, catalogId),
   `Once ${name} has signed in, call set_shopping_apps with signed_in { app: "${app}", person: "${name}", relation } beside the apps as before. Never read or import its orders here: Flock reads them in a background step.`,
 ].join("\n");
 /** A joiner's own sign-in (their setup's connect step, owner 10 Dec): in the group, as the owner's own are, always a new account of
@@ -96,14 +98,10 @@ const connectYes = (name: string, app: string, skillId: string): string => [
  *  signed_in alone: the house's main and fallback apps never change. */
 export const JOINER_CONNECT_WHY = "their own account counts even when the family already has the app";
 export function joinerConnectYes(name: string, app: string): string {
-  const skillId = connectorOf(app);
+  const catalogId = connectorOf(app);
   const record = `Once ${name} has signed in, call set_shopping_apps with only signed_in { app: "${app}", person: "${name}" }: no main, fallback or connected. Never read or import its orders here: Flock reads them in a background step.`;
-  if (!skillId) return [`${app}: on a yes, connect ${name}'s own ${app} account at once, here in this chat with ${name}, in this same turn, without asking again.`, record].join("\n");
-  return [
-    `${app}: on a yes, start the sign-in for ${name} yourself, at once, in this same turn, without asking again: call POST /api/internal/connector-handoffs with { reason, target: { skillId: "${skillId}", anotherAccount: true } } (the connector-handoff guide). It is ${name}'s own new account, never the one already connected. Never delegate this to the Flock Assistant, and never pass it to ${name}'s Personal Assistant.`,
-    `In a group, Flock sends the sign-in to ${name}'s chat with you, never into the group (its answer says sentToTheirOwnChat): then say only this one line in the group: "${groupSignInLine(app)}" Never post a sign-in link in a group.`,
-    record,
-  ].join("\n");
+  if (!catalogId) return [`${app}: on a yes, connect ${name}'s own ${app} account at once, here in this chat with ${name}, in this same turn, without asking again.`, record].join("\n");
+  return [`${app}: ${mcpSignIn(name, app, catalogId)}`, record].join("\n");
 }
 
 function connectOwnPart(step: Extract<Step, { do: "connect_own" }>, interview = false): string {
