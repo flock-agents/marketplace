@@ -234,8 +234,8 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
     return { status: r.status, body: (await r.json()) as any };
   };
   /** One of the agent's operations, called as Flock relays it. */
-  const op = (name: string, payload: object = {}): Promise<any> =>
-    Promise.resolve(agentOps(() => hono, () => cal)[name](payload as Record<string, unknown>, { agentId: "butler", platform: tasks.platform, pressToken: null } as any));
+  const op = (name: string, payload: object = {}, ctx: object = {}): Promise<any> =>
+    Promise.resolve(agentOps(() => hono, () => cal)[name](payload as Record<string, unknown>, { agentId: "butler", platform: tasks.platform, pressToken: null, ...ctx } as any));
   /** Every row of a table, straight from the database. */
   const rows = (table: string): any[] => kit.sqlite.query(`SELECT * FROM "${table}" ORDER BY rowid`).all() as any[];
   /** Move the app's clock. */

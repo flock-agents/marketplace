@@ -30,8 +30,8 @@ describe("the setup in the manifest", () => {
 
   it("declares a setup: status, the calendar-setup skill, and its tools, each an operation the app declares", () => {
     const setup = manifest.agentInterface.setup;
-    expect(setup).toEqual({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    for (const op of [setup.status, ...setup.tools]) expect(opNames, op).toContain(op);
+    expect(setup).toEqual({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"], joiner: { tools: ["status", "setup_answered"] } });
+    for (const op of [setup.status, ...setup.tools, ...setup.joiner.tools]) expect(opNames, op).toContain(op);
   });
 
   it("publishes the skill with setup: true and ships its instructions", () => {
@@ -536,5 +536,94 @@ describe("usable and share_with in the status", () => {
 
   it("declares why to share it", () => {
     expect(manifest.family).toMatchObject({ shareReason: "so you both get reminders from the family calendar" });
+  });
+});
+
+// 4.3.0 (owner 2026-12-10): a second person (joiner) in the family group is asked their own setup, from Flock's headers
+// (the SDK's ctx: personId, setupRole "joiner", privateSetup): email → wait while it is connected privately → the school
+// WhatsApp groups → wait → done. Each optional, the second asked even after a no; by name; never the household's questions.
+describe("a joiner's setup (owner 2026-12-10)", () => {
+  const J_EMAIL = "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Your Personal Assistant connects it with you privately. Shall I?";
+  const J_WA = "What about the kids' school and class WhatsApp groups? Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?";
+  const as = (personId: string, privateSetup: "email" | "whatsapp" | null = null) => ({ personId, setupRole: "joiner", privateSetup });
+  const householdQs = [HOW, ADDRESS, CHECK_TIME, ACTIVITIES, ACTIVITIES_UPDATES, "Shall I connect your WhatsApp now", GMAIL];
+  const noHousehold = (focus: string) => { for (const q of householdQs) expect(focus, q).not.toContain(q); };
+
+  it("the full sequence: email, wait, the school groups, wait, done, by name, never a household question", async () => {
+    const k = await boot();
+    k.tasks.setHousehold(KIDS);
+    let s = await k.op("status", { person: "Priya" }, as("p-priya"));
+    expect(s.done).toBe(false);
+    expect(s.focus).toContain(`word for word: "${J_EMAIL}"`);
+    expect(s.focus).toContain("Ask Priya now, by name");
+    for (const t of ["setup_answered { item: \"email\" }, then connect_email {}", "connected already: say so in one short line, then call status and ask its next question in the same message", "setup_answered { item: \"email\", skipped: true }"]) expect(s.focus, t).toContain(t);
+    noHousehold(s.focus);
+    expect(s.focus).not.toContain("Agastya");
+
+    expect((await k.op("setup_answered", { item: "email" }, as("p-priya"))).ok).toBe(true);
+    s = await k.op("status", { person: "Priya" }, as("p-priya", "email"));
+    expect(s.done).toBe(false);
+    expect(s.focus).toContain("Waiting for Priya's email in their private chat. Ask nothing; when Flock's line that they connected arrives, call status.");
+    expect(s.focus).not.toContain(J_WA);
+
+    s = await k.op("status", { person: "Priya" }, as("p-priya"));
+    expect(s.focus).toContain(`word for word: "${J_WA}"`);
+    expect(s.focus).toContain("whatsapp_groups { action: \"connect\" }");
+    noHousehold(s.focus);
+
+    await k.op("setup_answered", { item: "whatsapp" }, as("p-priya"));
+    s = await k.op("status", { person: "Priya" }, as("p-priya", "whatsapp"));
+    expect(s.done).toBe(false);
+    expect(s.focus).toContain("Waiting for Priya's WhatsApp in their private chat. Ask nothing");
+
+    s = await k.op("status", { person: "Priya" }, as("p-priya"));
+    expect(s.done).toBe(true);
+    expect(s.focus).toContain("Read the family's WhatsApp groups");
+    expect(s.focus).toContain("saying nothing about it");
+    noHousehold(s.focus);
+  });
+
+  it("a no at each step still asks the next; done without a WhatsApp read", async () => {
+    const k = await boot();
+    await k.op("setup_answered", { item: "email", skipped: true }, as("p-priya"));
+    let s = await k.op("status", { person: "Priya" }, as("p-priya"));
+    expect(s.focus).toContain(J_WA);
+    await k.op("setup_answered", { item: "whatsapp", skipped: true }, as("p-priya"));
+    s = await k.op("status", { person: "Priya" }, as("p-priya"));
+    expect(s.done).toBe(true);
+    expect(s.focus).not.toContain("Read the family's WhatsApp groups");
+  });
+
+  it("two joiners stay separate, and the owner's household setup is untouched", async () => {
+    const k = await boot();
+    await k.op("setup_answered", { item: "email" }, as("p-a"));
+    await k.op("setup_answered", { item: "whatsapp", skipped: true }, as("p-a"));
+    expect((await k.op("status", { person: "A" }, as("p-a"))).done).toBe(true);
+    const b = await k.op("status", { person: "B" }, as("p-b"));
+    expect(b.focus).toContain(J_EMAIL);
+    expect(b.focus).toContain("Ask B now");
+    const owner = await k.op("status", { person: "Shiva" });
+    expect(owner.focus).toContain(`"${EMAIL}"`);
+    expect(owner.focus).not.toContain(J_EMAIL);
+    const meta = k.kit.sqlite.query("SELECT key FROM fc_meta WHERE key LIKE 'setup%' ORDER BY key").all().map((r: any) => r.key);
+    expect(meta).toEqual(["setup:joiner:p-a"]);
+  });
+
+  it("a joiner may answer only email and whatsapp, and never school_updates", async () => {
+    const k = await boot();
+    for (const item of ["updates", "activities", "school_app"]) expect((await k.op("setup_answered", { item }, as("p-a"))).code).toBe("APP_REFUSED");
+    expect((await k.op("school_updates", { channels: ["whatsapp"] }, as("p-a"))).code).toBe("APP_REFUSED");
+    expect((await k.op("status", {}, { setupRole: "joiner" })).code).toBe("APP_REFUSED");
+    expect(k.kit.sqlite.query("SELECT key FROM fc_meta WHERE key = 'setup'").get()).toBeNull();
+  });
+
+  it("no role header: the owner's flow exactly as before, even with a person id or a private setup", async () => {
+    const k = await boot();
+    const plain = await k.op("status", { person: "Shiva" });
+    const withId = await k.op("status", { person: "Shiva" }, { personId: "p-shiva", privateSetup: "email" });
+    expect(withId).toEqual(plain);
+    expect((await k.op("setup_answered", { item: "email" }, { personId: "p-shiva" })).ok).toBe(true);
+    expect((await k.op("status", {})).focus).toContain(`"${HOW}"`);
+    expect(k.kit.sqlite.query("SELECT key FROM fc_meta WHERE key LIKE 'setup:joiner:%'").all()).toEqual([]);
   });
 });

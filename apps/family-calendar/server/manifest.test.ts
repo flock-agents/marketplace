@@ -90,25 +90,15 @@ describe("the agent's interface", () => {
     for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
   });
 
-  // 3.6.0-beta.1 (owner 2026-12-03): when someone joins the family group, Flock writes "<who> has set up Family Calendar here
-  // for ..." and follows it with this question alone: no intro sentence, no link (a WhatsApp group message). Only family-related
-  // updates come to the calendar, never the whole mailbox or chats; a yes has their own Personal Assistant connect them privately.
-  it("the family-group joiner gets one plain question: their email first, then the school WhatsApp groups, family updates only, connected privately", () => {
-    const joiner: { id: string; when?: string; fixed?: boolean; ask: string; reask?: string; yes?: unknown[]; no?: unknown[]; help?: string }[] = manifest.setupJoiner;
-    expect(joiner.map((q) => [q.id, q.when, q.fixed])).toEqual([["ownUpdates", "ctx.group", true]]);
-    const [q] = joiner;
-    // Owner 2026-12-06: email first, with the setup's own promise, then the school and class WhatsApp groups.
-    expect(q.ask.startsWith("Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared.")).toBe(true);
-    expect(q.ask).not.toContain("Family Calendar");
-    for (const w of ["school and class WhatsApp groups", "family updates only, never the rest of your chats", "Personal Assistant", "privately"]) expect(q.ask).toContain(w);
-    expect(q.ask.indexOf("email")).toBeLessThan(q.ask.indexOf("WhatsApp"));
-    expect(`${q.ask} ${q.reask}`).not.toMatch(/\{\{|https?:|—/);
-    expect((q.reask ?? "").length).toBeGreaterThan(0);
-    expect(q.yes).toEqual([{ do: "connect_private", services: ["gmail", "whatsapp"] }]);
-    expect(q.no).toEqual([]);
-    expect(q.help).toContain("never the whole mailbox or chats");
-    // The owner's own setup is unchanged: the calendar-setup skill and its tools.
-    expect(manifest.agentInterface.setup).toMatchObject({ skill: "calendar-setup" });
+  // 4.3.0 (owner 2026-12-10): a second person's setup comes from the app's own status, one question at a time, not from
+  // a manifest list Flock posts: setupJoiner is gone, setup.joiner opts in with the joiner's tools.
+  it("has no setupJoiner; setup.joiner declares the joiner's tools, each an operation; the owner's setup is unchanged", () => {
+    expect(manifest.setupJoiner).toBeUndefined();
+    expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
+    for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
+    expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
+    expect(manifest.version).toBe("4.3.0");
+    expect(manifest.minFlockVersion).toBe("0.29.0-beta.18");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
