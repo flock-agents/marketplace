@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "minFlockVersion": "0.29.0-beta.8",
   "type": "fullstack",
   "access": "private",
@@ -67,19 +67,35 @@
       "id": "ownUpdates",
       "when": "ctx.group",
       "fixed": true,
-      "ask": "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Then the kids' school and class WhatsApp groups, the same way: family updates only, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?",
-      "reask": "Shall your Personal Assistant connect your email, then the school WhatsApp groups? Only family updates go to the group.",
+      "ask": "Connect your email and I'll only send family updates to the group: school, classes, trips and family plans. Nothing else from your mail is shared. Your Personal Assistant connects it with you privately. Shall I?",
+      "reask": "Shall your Personal Assistant connect your email? Only family updates go to the group.",
       "yes": [
         {
           "do": "connect_private",
           "services": [
-            "gmail",
+            "gmail"
+          ]
+        }
+      ],
+      "no": [],
+      "help": "yes: they want their email to feed the family calendar (only family updates go to the group: school, classes, trips and family plans; never the whole mailbox); their own Personal Assistant connects it privately. no / later: nothing more. Either way the school WhatsApp groups are asked next, on their own."
+    },
+    {
+      "id": "schoolGroups",
+      "when": "ctx.group",
+      "fixed": true,
+      "ask": "What about the kids' school and class WhatsApp groups? Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?",
+      "reask": "Shall your Personal Assistant connect the kids' school and class WhatsApp groups? Only family updates go to the group.",
+      "yes": [
+        {
+          "do": "connect_private",
+          "services": [
             "whatsapp"
           ]
         }
       ],
       "no": [],
-      "help": "yes: they want their email, then their school and class WhatsApp groups, to feed the family calendar (only family updates go to the group: school, classes, trips and family plans; never the whole mailbox or chats); their own Personal Assistant connects them privately. no / later: nothing more."
+      "help": "yes: they want their kids' school and class WhatsApp groups to feed the family calendar (only family updates go to the group; never the rest of their chats); their own Personal Assistant connects them privately. no / later: nothing more."
     }
   ],
   "routines": [
