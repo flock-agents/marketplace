@@ -910,6 +910,16 @@ describe("the groups the person is in", () => {
     expect(errors.some((e) => String(e[0]).includes("group fetch") && String(e[1]).includes("rate-overlimit"))).toBe(true);
   });
 
+  it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
+    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }));
+    const started = Date.now();
+    const out: any = await w.wa.listChats({});
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
+    expect(w.wa.store.groupsFetchedAt).toBe(0);
+    expect(errors.some((e) => String(e[0]).includes("group fetch (session start)") && String(e[1]).includes("no answer in time"))).toBe(true);
+  });
+
   it("a failed ask at link time is logged, and the first session asks again", async () => {
     const w = track(world((sock, n, w) => {
       if (n === 0) { sock.qr(); setTimeout(() => { w.auth.linked = true; sock.close(515, "restart required"); }, 20); return; }

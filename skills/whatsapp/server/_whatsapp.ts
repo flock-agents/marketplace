@@ -28,12 +28,14 @@ export interface Timings {
   groupsRefreshMs: number;
   /** The least time between two asks for the groups, so lookup misses never cause a storm of them. */
   groupsRetryGapMs: number;
+  /** The longest a call waits for the groups. */
+  groupsWaitMs: number;
 }
 export const TIMINGS: Timings = {
   openWaitMs: 30_000, pendingWaitMs: 15_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
   firstQrWaitMs: 30_000, historyWaitMs: 40_000, contactsWaitMs: 20_000, reconnectDelayMs: 2_000,
   idleCloseMs: 3 * 60_000, sendGapMs: LIMITS.sendGapMs, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
-  groupsRefreshMs: 24 * 60 * 60_000, groupsRetryGapMs: 10 * 60_000,
+  groupsRefreshMs: 24 * 60 * 60_000, groupsRetryGapMs: 10 * 60_000, groupsWaitMs: 15_000,
 };
 /** Reconnects one call (or one link) may make after its first try. */
 export const MAX_RECONNECTS = 2;
@@ -396,7 +398,7 @@ export class WhatsAppService {
       if (first?.kind === "open") {
         await conn.next((u) => u.kind === "pending", Math.min(this.t.pendingWaitMs, left));
         await conn.until(() => this.now() - conn.lastMessageAt >= this.t.settleMs, Math.min(this.t.pendingWaitMs, left));
-        if (this.groupsDue()) await this.fetchGroups(conn, "session start");
+        if (this.groupsDue()) await this.fetchGroups(conn, "session start", left);
         await this.syncContactNames(conn, left);
         this.store.markSynced(this.now());
         noteConnect(true, "", this.limitOpts);
@@ -417,25 +419,32 @@ export class WhatsAppService {
     }
   }
 
-  /** Whether a session start should ask for the groups: none known, or the last ones are a day old.
+  /** Whether a session start should ask for the groups: never fetched since linking, or a day old.
    *  Session starts are capped by the limits, so this never asks often. */
   private groupsDue(): boolean {
-    return !this.store.hasGroups || this.now() - this.store.groupsFetchedAt >= this.t.groupsRefreshMs;
+    return this.now() - this.store.groupsFetchedAt >= this.t.groupsRefreshMs;
   }
 
-  /** Asks WhatsApp for the groups the person is in and stores their names. A failure is logged and
-   *  never fails the call: the next session start (or lookup miss) asks again. Whether it worked. */
-  private async fetchGroups(conn: Connection, why: string): Promise<boolean> {
+  /** Asks WhatsApp for the groups the person is in and stores their names, waiting at most
+   *  `groupsWaitMs` (or `left`). A failure or timeout is logged and never fails the call: the next
+   *  session start (or lookup miss) asks again. Whether it worked. */
+  private async fetchGroups(conn: Connection, why: string, left = Infinity): Promise<boolean> {
     if (!conn.sock.groupFetchAllParticipating) return false;
     this.groupsAskedAt = this.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeUp = new Promise<never>((_, reject) => { timer = unref(setTimeout(() => reject(new Error("no answer in time")), Math.min(this.t.groupsWaitMs, Math.max(0, left)))); });
     try {
-      this.store.applyGroups(await conn.sock.groupFetchAllParticipating());
+      const groups = conn.sock.groupFetchAllParticipating();
+      groups.catch(() => { /* an answer after the timeout is dropped */ });
+      this.store.applyGroups(await Promise.race([groups, timeUp]));
       this.store.markGroupsFetched(this.now());
       this.store.save();
       return true;
     } catch (e) {
       console.error(`[whatsapp] group fetch (${why}) failed:`, (e as Error)?.message ?? e);
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -551,7 +560,7 @@ export class WhatsAppService {
         if (u.kind === "open") {
           this.finishLinked(link);
           await current.until(() => current.historyDone, Math.min(this.t.historyWaitMs, Math.max(0, link.endsAt - this.now())));
-          await this.fetchGroups(current, "link");
+          await this.fetchGroups(current, "link", link.endsAt - this.now());
           await this.syncContactNames(current, link.endsAt - this.now());
           this.store.markSynced(this.now());
           return;

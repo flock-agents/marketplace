@@ -89,8 +89,6 @@ export class Store {
   markSynced(at: number): void { this.data.syncedAt = at; }
   get groupsFetchedAt(): number { return this.data.groupsFetchedAt; }
   markGroupsFetched(at: number): void { this.data.groupsFetchedAt = at; }
-  /** Whether any group chat is known. */
-  get hasGroups(): boolean { return Object.values(this.data.chats).some((c) => c.kind === "group"); }
   get chatCount(): number { return Object.keys(this.data.chats).length; }
 
   /** The name a person or group goes by: what the person saved, else what WhatsApp knows, else the number. */

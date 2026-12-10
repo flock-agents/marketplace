@@ -2,7 +2,7 @@
 
 ## 2.3.1-beta.1
 
-- Groups are known after a relink and stay known: WhatsApp gave the groups only once, while linking, and a slow or failed answer then left every group unknown for good (a group asked for by name was "not found"). Now a session start asks WhatsApp for the groups when none are known or the last ones are a day old, and a chat name that is not found asks once more on the open connection, then looks again (at most once every 10 minutes, so misses never flood WhatsApp). A failed ask is logged and never fails the call.
+- Groups are known after a relink and stay known: WhatsApp gave the groups only once, while linking, and a slow or failed answer then left every group unknown for good (a group asked for by name was "not found"). Now a session start asks WhatsApp for the groups until they have come across since linking, then once a day, and a chat name that is not found asks once more on the open connection, then looks again (at most once every 10 minutes, so misses never flood WhatsApp). Each ask waits at most 15 seconds; a failed or slow one is logged and never fails the call.
 
 ## 2.3.0
 
