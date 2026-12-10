@@ -381,11 +381,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/whatsapp",
-      "latestVersion": "2.3.1-beta.1",
-      "latestTag": "whatsapp-v2.3.1-beta.1",
+      "latestVersion": "2.3.2-beta.1",
+      "latestTag": "whatsapp-v2.3.2-beta.1",
       "minFlockVersion": "0.25.0",
       "publishedAt": "2026-11-25T00:00:00Z",
-      "updatedAt": "2026-12-10T12:00:00Z"
+      "updatedAt": "2026-12-10T18:00:00Z"
     },
     {
       "slug": "slack-desk",

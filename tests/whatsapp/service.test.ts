@@ -829,6 +829,41 @@ describe("who it is signed in as (signedInAs)", () => {
   });
 });
 
+describe("chats by id, and a chat that is gone", () => {
+  const PARENTS = "1203630001@g.us";
+
+  it("list-chats and search give each chat's id; read-chat takes the id, so a renamed group is still read", async () => {
+    const w = track(linkedWorld());
+    const listed: any = await w.wa.listChats({});
+    expect(listed.chats.find((c: any) => c.name === "School Parents").id).toBe(PARENTS);
+    w.wa.store.applyGroups([{ id: PARENTS, subject: "Class 2B Parents (2026-27)" }]);
+    const out: any = await w.wa.readChat({ chat: PARENTS });
+    expect(out).toMatchObject({ chat: "Class 2B Parents (2026-27)", id: PARENTS, kind: "group" });
+    const found: any = await w.wa.search({ query: "sports day" });
+    expect(found.messages[0]).toMatchObject({ chat: "Class 2B Parents (2026-27)", chatId: PARENTS });
+  });
+
+  it("a chat that is not there is one plain, final answer: never a hint to retry or wait", async () => {
+    const w = track(linkedWorld());
+    const err = await w.wa.readChat({ chat: "School Parents old name" }).catch((e) => e);
+    expect(err.code).toBe("CHAT_NOT_FOUND");
+    expect(err.message).toMatch(/renamed, removed, or the person left it/);
+    expect(err.message).toMatch(/final/);
+    expect(err.message).toMatch(/ask if they want to pick that chat again/);
+    expect(err.message).not.toMatch(/try again|retry later|in a (minute|moment)|wait a/i);
+  });
+
+  it("a contact saved in the phone with no chat stored yet is read by its saved name or number, and never sent to", async () => {
+    const w = track(linkedWorld((sock) => { sock.contacts = [{ id: "919861907330@s.whatsapp.net", name: "Koala Jr. Kg." }]; }));
+    await w.wa.listChats({});
+    const byName: any = await w.wa.readChat({ chat: "Koala Jr. Kg." });
+    expect(byName).toMatchObject({ chat: "Koala Jr. Kg.", id: "919861907330@s.whatsapp.net", messages: [] });
+    const byNumber: any = await w.wa.readChat({ chat: "+91 98619 07330" });
+    expect(byNumber.chat).toBe("Koala Jr. Kg.");
+    expect(await codeOf(w.wa.sendMessage({ chat: "Koala Jr. Kg.", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+  });
+});
+
 describe("the groups the person is in", () => {
   const PARENTS = "1203630001@g.us";
   const CHESS = "1203630009@g.us";

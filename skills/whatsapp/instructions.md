@@ -74,7 +74,7 @@ They are roomy for someone working with you, and tight on what WhatsApp treats a
 ## Errors
 
 - `NOT_LINKED`: WhatsApp is not linked (yet, or any more). Follow **Linking** below.
-- `CHAT_NOT_FOUND`: no chat by that exact name. Run `list-chats` (or `search`) and use the name exactly as shown; if it is still not there, the person starts that chat on their phone first.
+- `CHAT_NOT_FOUND`: that chat is not on their WhatsApp now (renamed, removed, or they left it). It is final: never retry it or wait. If `list-chats` or `search` shows it under a new name, use that; otherwise tell the person in one line and ask if they want to pick that chat again.
 - `CHAT_AMBIGUOUS`: two chats have that name. Ask the person which one; renaming one on their phone tells them apart.
 - `MISSING_PARAM`, `BAD_PHONE`, `ONE_RECIPIENT`, `MASS_MENTION`, `TOO_LONG`: the call was refused as asked. Fix it as the message says; never work around it.
 - `LINK_WAITING`: a link is waiting for the person. Try once they are done.

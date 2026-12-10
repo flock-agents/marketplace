@@ -645,21 +645,22 @@ export class WhatsAppService {
     });
   }
 
-  /** The one chat named exactly `name`, or a refusal. A miss asks WhatsApp for the groups once (a group
+  /** The one chat with the id or the exact name `chat`, or a refusal. A miss asks WhatsApp for the groups once (a group
    *  that never came across, or was renamed) and looks again, at most once per `groupsRetryGapMs`. */
-  private async chatNamed(conn: Connection, name: string): Promise<StoredChat> {
-    let found = this.store.findChats(name);
+  private async chatNamed(conn: Connection, chat: string): Promise<StoredChat> {
+    const look = (): StoredChat[] => { const byId = this.store.chatById(chat); return byId ? [byId] : this.store.findChats(chat); };
+    let found = look();
     if (found.length === 0 && this.now() - this.groupsAskedAt >= this.t.groupsRetryGapMs && await this.fetchGroups(conn, "lookup")) {
-      found = this.store.findChats(name);
+      found = look();
     }
-    if (found.length === 0) fail("CHAT_NOT_FOUND", `No chat named exactly "${name}". Use the name exactly as list-chats or search shows it. Only existing chats can be read or sent to.`);
-    if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${name}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
+    if (found.length === 0) fail("CHAT_NOT_FOUND", chatGone(chat));
+    if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${chat}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
     return found[0];
   }
 
   async readChat(params: { chat?: unknown; count?: unknown }): Promise<Record<string, unknown>> {
     const name = text(params.chat);
-    if (!name || Array.isArray(params.chat)) fail("MISSING_PARAM", "Give chat: the chat's exact name as list-chats shows it.");
+    if (!name || Array.isArray(params.chat)) fail("MISSING_PARAM", "Give chat: the chat's exact name or id as list-chats shows it.");
     const n = count(params.count, 10, 30);
     return this.call("read-chat", async () => {
       return this.withConnection(async (conn) => {
@@ -668,7 +669,7 @@ export class WhatsAppService {
           from: m.from, time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
         }));
         const thin = messages.length < n;
-        return this.answer({ chat: chat.name, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
+        return this.answer({ chat: chat.name, id: chat.jid, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
       });
     });
   }
@@ -689,13 +690,14 @@ export class WhatsAppService {
     if (Array.isArray(params.chat) || LIST_PARAMS.some((p) => p in params)) fail("ONE_RECIPIENT", "One existing chat per send: give chat as one chat's name. Lists, broadcasts and new numbers are never sent to.");
     const name = text(params.chat);
     const message = typeof params.text === "string" ? params.text.replace(/\r\n/g, "\n").trim() : "";
-    if (!name) fail("MISSING_PARAM", "Give chat: the chat's exact name as list-chats shows it.");
+    if (!name) fail("MISSING_PARAM", "Give chat: the chat's exact name or id as list-chats shows it.");
     if (!message) fail("MISSING_PARAM", "Give text: the message the person approved.");
     if (message.length > MAX_SEND_TEXT) fail("TOO_LONG", `The message is ${message.length} characters; at most ${MAX_SEND_TEXT}.`);
     if (MASS_MENTION.test(message)) fail("MASS_MENTION", "Messages that mention everyone in a group are never sent.");
     return this.call("send-message", async () => {
       return this.withConnection(async (conn) => {
         const chat = await this.chatNamed(conn, name);
+        if (!this.store.hasChat(chat.jid)) fail("CHAT_NOT_FOUND", `There is no chat with "${chat.name}" on this WhatsApp yet, so nothing is sent: only chats the person already has. This is final: tell them in one line that they start that chat on their phone first.`);
         const jitterMs = this.t.sendJitterMinMs + Math.floor(this.random() * (this.t.sendJitterMaxMs - this.t.sendJitterMinMs));
         await this.sleep(reserveSend(chat.jid, message, { ...this.limitOpts, gapMs: this.t.sendGapMs, jitterMs }));
         if (conn.ended) fail("SEND_FAILED", "The connection to WhatsApp dropped before sending; nothing went out. Try again.");
@@ -706,11 +708,16 @@ export class WhatsAppService {
           fail("SEND_FAILED", `WhatsApp did not take the message (${(e as Error).message}). It may not have gone out: read the chat before sending again.`);
         }
         if (sent?.key) this.store.addMessages([{ ...sent, key: { ...sent.key, fromMe: true } }]);
-        return this.answer({ chat: chat.name, kind: isGroupJid(chat.jid) ? "group" : "person", sent: true, message: "Sent." }, conn.auth);
+        return this.answer({ chat: chat.name, id: chat.jid, kind: isGroupJid(chat.jid) ? "group" : "person", sent: true, message: "Sent." }, conn.auth);
       });
     });
   }
 }
+
+/** A chat that is not on this WhatsApp (any more): final, never a hint to try again or wait. */
+export const chatGone = (chat: string): string =>
+  `"${chat}" is not on this WhatsApp now: it was renamed, removed, or the person left it. This is final: do not retry or wait. ` +
+  "If list-chats or search shows it under a new name, use that; otherwise tell the person in one line and ask if they want to pick that chat again.";
 
 /** A refusal as the agent gets it. */
 export function failureOf(e: unknown): { error: string; message: string } {
