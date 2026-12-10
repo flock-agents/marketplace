@@ -63,8 +63,8 @@ export function storeOf(platform: unknown): StoreApi | null {
  * The form's put: a person typed this change. `byPerson` (their person id) tells the store their value wins over another
  * source's for the fields they changed; `eventId` makes an edit land on the event the page showed. Only the form sends these:
  * mail, trips and the agent's writes are not a person typing. An older Flock that knows no options (it refuses them as
- * unknown fields) gets the plain put, as before; a person Flock does not place in the app's group gets the change kept as the
- * app's own, so the save never fails for want of a person.
+ * unknown fields) gets the plain put, as before; Flock's by_person_not_allowed (not an admin, or not of the group) is final: the change is
+ * refused, never kept as the app's own.
  */
 export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: StorePutOptions): Promise<StoreResult<StorePutResult>> {
   const o: StorePutOptions = { ...(opts.byPerson ? { byPerson: opts.byPerson } : {}), ...(opts.eventId ? { eventId: opts.eventId } : {}) };
@@ -72,21 +72,20 @@ export async function putAsPerson(store: StoreApi, item: StorePutItem, opts: Sto
   const r = await store.put(item, o);
   if (r.ok) return r;
   if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson|eventId/.test(r.message)) return store.put(item);
-  if (isAdminsOnly(r)) return r;   // Flock's refusal of a non-admin is final: never kept as the app's own change
-  if (r.code === "by_person_not_allowed" && o.byPerson) return o.eventId ? store.put(item, { eventId: o.eventId }) : store.put(item);
+  // by_person_not_allowed is Flock's refusal (not an admin, or not of the group): final, never kept as the app's own change.
   return r;
 }
 
-/** Flock's refusal of a change by someone who is not an admin of the group (code by_person_not_allowed): its words are the reason to
- *  show. Another by_person_not_allowed (a person Flock does not place in the group) is not this one. */
-export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "by_person_not_allowed" && /admin/i.test(r.message);
+/** Flock's refusal of a person's change (code by_person_not_allowed: not an admin of the group, or not of the group at all): its
+ *  words are the reason to show. Judged by the code alone, so rewording the message never turns a refusal into a bypass. */
+export const isAdminsOnly = (r: { code: string; message: string }): boolean => r.code === "by_person_not_allowed";
 /** Delete as a person: `byPerson` tells Flock who, and Flock refuses a non-admin. An older Flock that knows no byPerson, or a
  *  person it does not place in the group, gets the plain cancel, as before. */
 export async function cancelAsPerson(store: StoreApi, req: { ref: string; sourceAt?: string | null }, byPerson: string | undefined): Promise<StoreResult<StoreCancelResult>> {
   if (!byPerson) return store.cancel(req);
   const r = await store.cancel({ ...req, byPerson });
   if (r.ok || isAdminsOnly(r)) return r;
-  if ((r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) || r.code === "by_person_not_allowed") return store.cancel(req);
+  if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) return store.cancel(req);
   return r;
 }
 /** Undo a delete as a person: the same put with `byPerson`, with the same fallbacks as cancelAsPerson. */
@@ -94,7 +93,7 @@ export async function restoreAsPerson(store: StoreApi, item: StorePutItem, byPer
   if (!byPerson) return store.put(item);
   const r = await store.put(item, { byPerson });
   if (r.ok || isAdminsOnly(r)) return r;
-  if ((r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) || r.code === "by_person_not_allowed") return store.put(item);
+  if (r.code === "bad_request" && /unknown field/i.test(r.message) && /byPerson/.test(r.message)) return store.put(item);
   return r;
 }
 

@@ -282,3 +282,20 @@ describe("skipped days and a series end (Flock's event store, 0.29)", () => {
     for (const r of ["owner", "admin", null, undefined]) expect(canEdit(r)).toBe(true);
   });
 });
+
+describe("nextOccurrence never returns a past or skipped day", () => {
+  it("a monthly event whose next day is skipped gives the one after", () => {
+    const e = { date: "2026-10-06", repeat: "monthly", skipDates: ["2026-12-06"] };
+    expect(nextOccurrence(e, "2026-12-01")).toBe("2027-01-06");
+  });
+  it("every day of the window skipped: looks further, not the first date", () => {
+    const e = { date: "2026-10-06", repeat: "monthly", skipDates: ["2026-12-06", "2027-01-06"] };
+    expect(nextOccurrence(e, "2026-12-01")).toBe("2027-02-06");
+  });
+  it("nothing left before repeatUntil: null", () => {
+    expect(nextOccurrence({ date: "2026-10-06", repeat: "monthly", skipDates: ["2026-12-06"], repeatUntil: "2026-12-20" }, "2026-12-01")).toBeNull();
+  });
+  it("repeatUntil before the first day: null, even when from is before repeatUntil", () => {
+    expect(nextOccurrence({ date: "2026-12-10", repeat: "weekly", repeatUntil: "2026-12-05" }, "2026-12-01")).toBeNull();
+  });
+});

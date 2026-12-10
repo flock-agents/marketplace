@@ -29,7 +29,7 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
   const names = family.rows.map((m) => m.name);
   const repeatingRows = store ? found.filter(repeats) : repeating.rows;
   // A series that ended (its repeatUntil is past) has no next day and is not coming up.
-  const upcoming = (e: Event): Event[] => { const next = nextOccurrence(e, today); return next === null && e.repeatUntil ? [] : [{ ...e, date: next ?? e.date }]; };
+  const upcoming = (e: Event): Event[] => { const next = nextOccurrence(e, today); return next === null ? [] : [{ ...e, date: next ?? e.date }]; };
   const rows = (store ? [...found.filter((e) => !repeats(e)), ...repeatingRows.flatMap(upcoming)]
     : [...list.rows.filter((e) => !repeats(e)), ...ongoing.rows.filter((e) => !repeats(e)), ...repeating.rows.flatMap(upcoming)]).sort(eventOrder);
   /** A repeating event's own first day (it is listed at its next one): "Monthly on the 31st" stays so in a 30-day month. */

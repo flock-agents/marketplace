@@ -142,8 +142,16 @@ function startsRaw(e: Repeating, from: string, to: string): string[] {
 /** Does the event repeat? */
 export const repeats = (e: { repeat?: string | null }): boolean => e.repeat === "daily" || e.repeat === "weekly" || e.repeat === "monthly" || e.repeat === "yearly";
 /** The next date an event falls on, on or after `from`; null for a one-off already past. */
-export const nextOccurrence = (e: Repeating, from: string): string | null =>
-  repeats(e) ? occurrences(e, from, addMonths(from, e.repeat === "yearly" || byWeekday(e) ? 13 : 1))[0] ?? (e.repeatUntil && e.repeatUntil < from ? null : e.date) : e.date >= from ? e.date : null;
+export const nextOccurrence = (e: Repeating, from: string): string | null => {
+  if (!repeats(e)) return e.date >= from ? e.date : null;
+  if (e.repeatUntil && (e.repeatUntil < from || e.repeatUntil < e.date)) return null;
+  const found = occurrences(e, from, addMonths(from, e.repeat === "yearly" || byWeekday(e) ? 13 : 1))[0];
+  if (found) return found;
+  // Nothing in the window: with no skips or end it is the old answer (the event's own date); with skips, look further, and null when the series is over.
+  if (!e.skipDates?.length && !e.repeatUntil) return e.date;
+  const far = occurrences(e, from, e.repeatUntil ?? addYears(from, 5))[0];
+  return far ?? null;
+};
 
 /** The local moment `minutes` before a date and time, as "YYYY-MM-DDTHH:MM". */
 export const minutesBefore = (date: string, time: string, minutes: number): string => {

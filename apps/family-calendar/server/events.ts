@@ -373,7 +373,7 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     return { res: c.json({ ok: false, reason: `This event came from ${sourceWords(got.data.sources)}: ask the assistant in the chat to change it.` }, 409) };
   };
   const failed = (c: Context, message: string) => c.json({ ok: false, reason: `Flock did not take it: ${message}` }, 502);
-  /** A refusal of Flock's: the admins-only one is said in Flock's own words (403), any other as a failure to take it. */
+  /** A refusal of Flock's: by_person_not_allowed (whatever its words) is said in Flock's own words (403), any other as a failure to take it. */
   const refused = (c: Context, r: { code: string; message: string }) => isAdminsOnly(r) ? c.json({ ok: false, code: r.code, reason: r.message }, 403) : failed(c, r.message);
   /** Who is saving, as Flock knows them (a person typed this, so their change wins over another source's): none for the owner. */
   const byPerson = (c: Context): string | undefined => personIdOf(c.req.header("x-flock-user")) ?? undefined;
@@ -385,7 +385,7 @@ function mountFormRoutes(hono: Hono<any>, cal: Cal, store: () => StoreApi | null
     if (!r.ok) return c.json({ ok: false, reason: "Some fields need a fix", errors: r.errors }, 400);
     const ref = `form:${crypto.randomUUID()}`;
     const put = await putAsPerson(s, itemOf(ref, r.row), { byPerson: byPerson(c) });
-    if (!put.ok) return failed(c, put.message);
+    if (!put.ok) return refused(c, put);
     keepRef(sqlite, ref, put.data.id, "form");
     return c.json({ ok: true, id: put.data.id });
   });

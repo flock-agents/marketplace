@@ -95,11 +95,11 @@ export function fakePlatform() {
  */
 export function fakeStore(opts: { adoptSteps?: boolean; prepInCore?: boolean; includeCancelled?: boolean; /** false: an older Flock that refuses put's options as unknown fields */ putOptions?: boolean;
   /** The people Flock places in the app's group (byPerson); any other is refused as by_person_not_allowed. */ people?: string[];
-  /** Set: only these people (a subset of `people`) may change or delete an event; another named by byPerson is refused with Flock's admins-only words. */ admins?: string[] } = {}) {
+  /** Set: only these people (a subset of `people`) may change or delete an event; another named by byPerson is refused with Flock's admins-only words. */ admins?: string[]; /** Flock's words for the admins-only refusal, if reworded */ adminsMessage?: string } = {}) {
   const byId = new Map<string, StoreEvent>();
   const sources: { eventId: string; source: string; sourceRef: string; label: string | null; firstSeenAt: number; lastSeenAt: number }[] = [];
   const puts: { source: string; item: StorePutItem; opts?: StorePutOptions }[] = [], cancels: { ref: string; people?: string[]; sourceAt?: string | null; byPerson?: string }[] = [];
-  const adminsOnly = { ok: false as const, code: "by_person_not_allowed", message: "Only an admin of the group can change or delete its events." };
+  const adminsOnly = { ok: false as const, code: "by_person_not_allowed", message: opts.adminsMessage ?? "Only an admin of the group can change or delete its events." };
   const adopted: { eventId: string; steps: AdoptStep[] }[] = [];
   const lists: { from: string; to: string; includeCancelled?: boolean }[] = [];
   let core = false, down = false, n = 0;
