@@ -57,7 +57,7 @@ describe("startsWhen in the manifest", () => {
       const r = manifest.routines.find((x: { id: string }) => x.id === id);
       expect(r.startsWhen, id).toBe("Starts once your first event is on the calendar");
     }
-    expect(manifest.minFlockVersion).toBe("0.29.0-beta.8");
+    expect(manifest.minFlockVersion).toBe("0.29.1");
   });
 });
 

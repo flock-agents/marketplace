@@ -2,7 +2,7 @@
 
 ## 4.3.0
 
-A second person's setup comes from the calendar itself. Needs Flock 0.29.0-beta.18 or later.
+A second person's setup comes from the calendar itself. Needs Flock 0.29.1 or later.
 
 - **A person who joins the family group is asked their own setup, one question at a time.** Flock tells the calendar who a call is for (its own headers: the person, the joiner role, and which private setup is under way); `status` then gives that person's focus: their email ("… Your Personal Assistant connects it with you privately. Shall I?"), a wait while it is connected, the kids' school and class WhatsApp groups, a wait, then done (with one read of the WhatsApp groups when they shared chats). Each question is optional, the second is asked even after a no, and they are asked by name. They are never asked the household's questions.
 - **Kept per person.** A joiner's answers live under `setup:joiner:<personId>`; two people joining never mix, and the household's own setup is untouched. For a joiner, `setup_answered` takes only `email` and `whatsapp`, and `school_updates` is refused.

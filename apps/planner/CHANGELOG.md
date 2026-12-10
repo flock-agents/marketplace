@@ -13,6 +13,7 @@
   (`joiner:<personId>`), or under their person in the household when the owner named them (a spouse who joined). The
   house's main and fallback apps never change; a new app of theirs joins the house's connected apps, so its orders are read.
 - A spouse who joins and answers the connect offer is not asked for their own account again by the planner.
+- Needs Flock 0.29.1 or later (the joiner headers).
 
 ## 5.4.0-beta.2
 
@@ -22,7 +23,7 @@
   only saves them, and the household's own apps never change. The household's setup questions are never theirs.
 - **Connecting a joiner's grocery apps waits on a decision:** the step is built but off (`JOINER_CONNECT_STEP`).
 - The old `setupJoiner` questions are gone: `agentInterface.setup.joiner` declares the joiner's tools (status, joiner_apps).
-- The owner's setup is unchanged. Needs Flock 0.29.0-beta.18 or later (the joiner headers).
+- The owner's setup is unchanged. Needs Flock 0.29.1 or later (the joiner headers).
 
 ## 5.4.0-beta.1
 

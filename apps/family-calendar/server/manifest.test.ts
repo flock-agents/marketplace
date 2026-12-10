@@ -98,7 +98,7 @@ describe("the agent's interface", () => {
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
     expect(manifest.version).toBe("4.3.0");
-    expect(manifest.minFlockVersion).toBe("0.29.0-beta.18");
+    expect(manifest.minFlockVersion).toBe("0.29.1");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder

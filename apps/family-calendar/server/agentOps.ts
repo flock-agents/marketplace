@@ -79,7 +79,7 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   "- setup_answered { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates)"].join("\n");
 
 /** Who the call is for: Flock's SDK reads its own headers (x-flock-person-id, x-flock-setup-role, x-flock-private-setup;
- *  never an agent's) into ctx, from Flock 0.29.0-beta.18. The name is status's `person`. No role: the household's setup. */
+ *  never an agent's) into ctx, from Flock 0.29.1. The name is status's `person`. No role: the household's setup. */
 export function whoOf(ctx: unknown, payload: Record<string, unknown>): Who {
   const c = (ctx ?? {}) as { personId?: unknown; setupRole?: unknown; privateSetup?: unknown };
   return {
