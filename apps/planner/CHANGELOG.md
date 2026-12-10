@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.4.0
+
+Release of 5.4.0-beta.1; requires Flock 0.29.0.
+
 ## 5.4.0-beta.1
 
 Stage beta of 5.4.0-exp.1 to 5.4.0-exp.3 (below), for test Flocks. Needs Flock 0.29.0-beta.17 or later (app-started routines).
