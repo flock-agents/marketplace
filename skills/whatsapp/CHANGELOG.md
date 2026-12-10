@@ -1,13 +1,11 @@
 # Changelog
 
-## 2.3.2-beta.2
+## 2.3.2
 
 - People are shown by the name saved in the phone, not the name they gave themselves on WhatsApp. When both are known and differ, a sender shows as `Saved Name (~Profile Name)`; with no saved name, their WhatsApp name; the number only when nothing else is known. Senders are named when a chat is read, so contacts that come across later show on older messages too (`read-chat`, `search` and the group preview in `list-chats`).
 - A person's chat keeps its saved name as `name`, with `profileName` when their WhatsApp name differs (`list-chats`, `search`, `read-chat`).
 - A person can be read or sent to by their WhatsApp name as well as their saved name. A chat named that way always comes first; more than one match still asks which one.
 - The store keeps WhatsApp names apart from saved names; an older store loads as before.
-
-## 2.3.2-beta.1
 
 - Chats are known by WhatsApp's own id: `list-chats` and `search` give each chat's `id` (and each found message its `chatId`), `read-chat` and `send-message` answer with it, and `read-chat` takes an id as well as a name. A group renamed on the phone is still read by its id, so Flock can keep the chats a person chose by id and follow a rename.
 - `CHAT_NOT_FOUND` is one plain, final answer: the chat was renamed, removed or left; never retry or wait; use its new name if `list-chats` or `search` shows one, otherwise tell the person in one line and ask if they want to pick it again.
