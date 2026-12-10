@@ -73,17 +73,23 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  *  next tick for a mailbox read before this), one Gmail search for booking-subject mail of the last `days`, at most
  *  `maxThreads` threads. Those threads are exempt from the run's horizon, open window and thread cap (their own cap); they
  *  go through the same rules, extraction and family push as any mail (the push's own event gate drops a past trip). */
-export const BOOKING_LOOKBACK = { days: 180, maxThreads: 20 } as const;
+export const BOOKING_LOOKBACK = { days: 180, maxThreads: 40 } as const;
+/** The lookback's one search asks Gmail's whole first page (50 rows, as the inbox listing does); the rows are then sorted newest
+ *  first (Gmail returns them by relevance, so CI mails could crowd out a ticket) and the newest `maxThreads` kept. */
+export const BOOKING_SEARCH_ROWS = 50;
+/** Threads per lookback getThreads call (it reads at most 25 by id, 20 s each): `maxThreads` are read in batches of this. */
+export const LOOKBACK_BATCH_SIZE = 20;
 /** KEEP_SUBJECT's travel and booking words (lib/personal-mail-rules.ts rule 2), plus "itinerary" and "boarding pass". */
 export const BOOKING_SUBJECT_WORDS: readonly string[] = [
-  "booking", "booked", "e-ticket", "ticket", "pnr", "reservation", "itinerary", "boarding pass", "check-in",
+  "booking", "booked", "e-ticket", "ticket", "tickets", "pnr", "reservation", "itinerary", "boarding pass", "check-in",
+  "voucher", "e-voucher", "entry pass",
 ];
 // Not "trip", "confirmation" or "confirmed" alone (review M1): order, account and support mail say them, and the newest 20
 // of those would fill the cap before a booking made months ago. "Booking confirmation/confirmed" is matched by "booking".
 /** The lookback's one search: booking-subject mail of the last `days`, not the person's own sent copies. */
 export function bookingLookbackQuery(days: number): string {
   const words = BOOKING_SUBJECT_WORDS.map((w) => (/[^a-z0-9]/i.test(w) ? `"${w}"` : w)).join(" OR ");
-  return `subject:(${words}) newer_than:${Math.max(1, Math.ceil(days))}d -in:sent`;
+  return `subject:(${words}) newer_than:${Math.max(1, Math.ceil(days))}d -in:sent -from:notifications@github.com`;
 }
 /** THE LOOKBACK'S THREADS STAY ITS OWN UNTIL READ (review I1). A thread the lookback found is 5 to 180 days old, so the
  *  routine's 5-day horizon would drop it for good if this run left it unread (a deferred chunk, a failed thread read, over
@@ -135,7 +141,7 @@ export function markLookbackExtractFailed(db: Database, accountId: string, threa
   );
 }
 
-/** A lookback batch read: up to 20 threads (getThreads reads at most 25 by id, 20 s each): the manifest's own timeout. */
+/** A lookback batch read: up to LOOKBACK_BATCH_SIZE (20) threads (getThreads reads at most 25 by id, 20 s each): the manifest's own timeout. */
 const LOOKBACK_BATCH_TIMEOUT_MS = 330_000;
 
 const CLAIM_LIMIT = 100;
@@ -709,17 +715,18 @@ async function gatherUnderTurn(
   const lookbackThreads = pendingLookbackThreads(db, accountId, now);
   const rereading = rereadThreads(db, accountId);
   if (opts.lookback) {
-    const found = await gmail("searchEmails", { query: bookingLookbackQuery(opts.lookback.days), maxResults: opts.lookback.maxThreads }, LIST_TIMEOUT_MS);
+    const found = await gmail("searchEmails", { query: bookingLookbackQuery(opts.lookback.days), maxResults: BOOKING_SEARCH_ROWS }, LIST_TIMEOUT_MS);
     const foundStop = stopReason(found);
     if (foundStop) return { ...out, note: `mailbox not read (${foundStop})`, stopped: foundStop, lookback: "stopped" };
     if (found.ok) {
       const rows = parsed(found.data);
       const hits = (Array.isArray(rows) ? rows : [])
         .filter((i: unknown): i is Record<string, unknown> => !!i && typeof i === "object")
-        .slice(0, opts.lookback.maxThreads)
         .map((i) => normalizeInboxRow(i, accountId))
         .filter(isValidEvent)
-        .filter(afterDelete);
+        .filter(afterDelete)
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, opts.lookback.maxThreads);
       appendEvents(db, accountId, hits);
       reopenTooOld(db, accountId, hits.map((e) => e.eventId));
       for (const e of hits) if (e.threadKey && !lookbackThreads.has(e.threadKey)) lookbackThreads.set(e.threadKey, now);
@@ -800,7 +807,9 @@ async function gatherUnderTurn(
   const freshAfter = work.flatMap((b) => b.rows).reduce((m, r) => Math.max(m, r.createdAt ?? 0), 0) || undefined;
   const threads = new Map<string, unknown>();
   // The run's threads in one held session; the lookback's in a second, with its own budget.
-  for (const [group, timeoutMs] of [[inboxWork, THREAD_TIMEOUT_MS * 2], [lookbackWork, LOOKBACK_BATCH_TIMEOUT_MS]] as const) {
+  const lookbackBatches: Block[][] = [];
+  for (let i = 0; i < lookbackWork.length; i += LOOKBACK_BATCH_SIZE) lookbackBatches.push(lookbackWork.slice(i, i + LOOKBACK_BATCH_SIZE));
+  for (const [group, timeoutMs] of [[inboxWork, THREAD_TIMEOUT_MS * 2], ...lookbackBatches.map((g) => [g, LOOKBACK_BATCH_TIMEOUT_MS] as const)] as (readonly [Block[], number])[]) {
     if (group.length === 0) continue;
     const batch = await gmail("getThreads", {
       threadIds: group.map((b) => b.key), maxBodyChars: BATCH_MAX_BODY_CHARS, ...(freshAfter ? { freshAfter } : {}),

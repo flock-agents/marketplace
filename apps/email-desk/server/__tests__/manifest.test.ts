@@ -89,7 +89,7 @@ describe("Email Desk manifest", () => {
   });
 
   test("marketplace file and catalog item agree", () => {
-    expect(marketplace.version).toBe("3.2.0");
+    expect(marketplace.version).toBe("3.2.1");
     // 3.2.0 retires the family push: Flock routes family items itself from 0.26.0-beta.1 (the events-sorted-to-owners
     // release; a beta sorts before its release, so 0.26.0 would refuse 0.26.0-beta.1). It covers R28's readTurn (0.25.0-beta.1).
     expect(marketplace.minFlockVersion).toBe("0.26.0-beta.1");

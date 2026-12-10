@@ -542,11 +542,11 @@ describe("the booking lookback", () => {
   });
 
   test("the query: booking subject words over the last 180 days, not sent copies", () => {
-    expect(BOOKING_LOOKBACK).toEqual({ days: 180, maxThreads: 20 });
+    expect(BOOKING_LOOKBACK).toEqual({ days: 180, maxThreads: 40 });
     const q = bookingLookbackQuery(180);
-    expect(q).toBe('subject:(booking OR booked OR "e-ticket" OR ticket OR pnr OR reservation OR itinerary OR "boarding pass" OR "check-in") newer_than:180d -in:sent');
+    expect(q).toBe('subject:(booking OR booked OR "e-ticket" OR ticket OR tickets OR pnr OR reservation OR itinerary OR "boarding pass" OR "check-in" OR voucher OR "e-voucher" OR "entry pass") newer_than:180d -in:sent -from:notifications@github.com');
     // Review M1: no bare words that order, account and support mail use.
-    for (const w of ["trip", "confirmation", "confirmed", "tickets"]) expect(q).not.toMatch(new RegExp(`[( ]${w}[ )]`));
+    for (const w of ["trip", "confirmation", "confirmed", "order"]) expect(q).not.toMatch(new RegExp(`[( ]${w}[ )]`));
   });
 
   test("first read: one search; a 60-day-old booking is read, a 60-day-old non-booking thread is still dropped", async () => {
@@ -557,7 +557,7 @@ describe("the booking lookback", () => {
 
     const searches = lookbackSearches(f);
     expect(searches).toHaveLength(1);
-    expect(searches[0]!.params).toEqual({ query: bookingLookbackQuery(180), maxResults: 20 });
+    expect(searches[0]!.params).toEqual({ query: bookingLookbackQuery(180), maxResults: 50 });
     expect(searches[0]!.opts).toMatchObject({ turnId: "turn-1", account: ACCOUNT });
     expect(r.lookback).toBe("searched");
     expect(r.kept.map((k) => k.threadId).sort()).toEqual(["t-asha", "t-book-1"]);
@@ -575,15 +575,50 @@ describe("the booking lookback", () => {
   });
 
   test("the lookback reads at most its own cap of threads, outside the run's cap", async () => {
-    const hits = Array.from({ length: 25 }, (_, i) => booking(i, 40 + i));
+    const hits = Array.from({ length: 45 }, (_, i) => booking(i, 40 + i));
     const f = fake({ mailbox: "family.home@gmail.com", inbox: [{ ...ASHA, to: ["family.home@gmail.com"] }], lookback: hits });
     const r = await gatherNewMail(f.ctx, ACCOUNT, { ...FIRST, maxThreads: 1 });
-    expect(r.kept.filter((k) => k.threadId.startsWith("t-book-"))).toHaveLength(20);
+    expect(r.kept.filter((k) => k.threadId.startsWith("t-book-"))).toHaveLength(40);
     // The run's own cap still reads its newest inbox thread.
     expect(r.kept.some((k) => k.threadId === "t-asha")).toBe(true);
-    // The lookback's read is its own batch, of at most 20.
+    // The lookback's read is its own batches, of at most 20 each.
     const batches = f.calls.filter((c) => c.fn === "getThreads");
-    expect(batches.map((c) => (c.params.threadIds as string[]).length)).toEqual([1, 20]);
+    expect(batches.map((c) => (c.params.threadIds as string[]).length)).toEqual([1, 20, 20]);
+  });
+
+  test("ticket mails come through when Gmail ranks CI noise first: newest-first over 50 rows, tickets of any kind", async () => {
+    const mk = (threadId: string, from: string, subject: string, body: string, daysAgo: number): Mail =>
+      ({ threadId, from, subject, body, minutesAgo: daysAgo * DAY, to: ["family.home@gmail.com"] });
+    // Gmail's relevance order: GitHub CI mails (newest, repeating "booking") first, then older rows in no date order.
+    const noise = Array.from({ length: 30 }, (_, i) =>
+      mk(`t-ci-${i}`, "GitHub <notifications@github.com>", `[acme/app] PR run failed: cancellations by booking id ${i}`, "Run failed.", 3 + i * 0.1));
+    const tickets = [
+      mk("t-irctc", "IRCTC <ticketadmin@irctc.co.in>", "Booking Confirmation on IRCTC, Train: 06555, SMVB - VAK", "PNR 4521. Train 06555.", 14),
+      mk("t-confirmtkt", "ConfirmTkt <no-reply@confirmtkt.com>", "Train Ticket -TK123", "Your train ticket.", 14),
+      mk("t-movie", "BookMyShow <tickets@bookmyshow.com>", "Your Tickets for Dune: Part Three", "Dune: Part Three, Sat 7pm, PVR.", 20),
+      mk("t-voucher", "Klook <no-reply@klook.com>", "Your e-voucher for Sentosa Skyline Luge", "Entry pass attached. Sentosa.", 45),
+      mk("t-itin", "Ankita <ankita.m@gmail.com>", "Fwd: ITINERARY for MISHRA/ANKITA", "Flight itinerary.", 22),
+    ];
+    const hits = [...noise.slice(0, 15), tickets[4]!, ...noise.slice(15), ...tickets.slice(0, 4)];
+    const f = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: hits });
+    const r = await gatherNewMail(f.ctx, ACCOUNT, FIRST);
+    expect(lookbackSearches(f)[0]!.params.maxResults).toBe(50);
+    expect(String(lookbackSearches(f)[0]!.params.query)).toContain("-from:notifications@github.com");
+    const kept = r.kept.map((k) => k.threadId);
+    for (const t of ["t-irctc", "t-confirmtkt", "t-movie", "t-voucher", "t-itin"]) expect(kept).toContain(t);
+    // Newest first: the thread reads go out in date order, whatever order Gmail answered in.
+    const ids = f.calls.filter((c) => c.fn === "getThreads").flatMap((c) => c.params.threadIds as string[]);
+    expect(ids.indexOf("t-ci-0")).toBeLessThan(ids.indexOf("t-irctc"));
+    expect(ids.indexOf("t-irctc")).toBeLessThan(ids.indexOf("t-voucher"));
+  });
+
+  test("a row beyond the cap is the oldest, not the last Gmail listed", async () => {
+    const hits = Array.from({ length: 50 }, (_, i) => booking(i, 150 - i)); // listed oldest first
+    const f = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: hits });
+    const r = await gatherNewMail(f.ctx, ACCOUNT, FIRST);
+    const kept = r.kept.map((k) => k.threadId);
+    expect(kept).toContain("t-book-49");
+    expect(kept).not.toContain("t-book-0");
   });
 
   test("the newest inbox mail is still read when the lookback's old rows fill the first claim page", async () => {
