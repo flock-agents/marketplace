@@ -900,6 +900,32 @@
         }
       },
       {
+        "name": "read_until",
+        "description": "How far you have read one shopping app's past orders, or one account of it: the read_until import_order_history last answered you. { app: by id or name, account?: the same account you send to import_order_history }. Answers { read_until: YYYY-MM-DD, or null when nothing is read yet }. Read-only: it records and changes nothing.",
+        "use": "Before reading an app's past orders, to start from where the last read stopped.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "A shopping app by id or name"
+            },
+            "account": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ],
+              "description": "Which of your accounts of this app, as sent to import_order_history"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "record_bought_outside",
         "description": "The family bought an item outside the apps (\"got atta from the kirana\"). { item, date?: YYYY-MM-DD, today when left out }. It counts as a purchase of the usual amount and restarts the item's estimate. Answers { event_id } or { duplicate: true }, and { item }.",
         "use": "The family bought an item outside the apps (\"got atta from the kirana\").",

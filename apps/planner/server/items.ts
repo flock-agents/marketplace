@@ -274,6 +274,14 @@ function mergeLines(lines: Line[]): Line[] {
   return [...by.values()];
 }
 
+/** The key an app's (or one account of it's) reading is kept under: "<app>", or "<app>:<account>" with the account as given
+ *  (a number as text, runs of spaces as one). */
+function historyKey(app: string, given: unknown): { key: string; account?: string } {
+  const account = given == null ? undefined : typeof given === "number" ? String(given) : name(given, "account").replace(/\s+/g, " ");
+  if (account && account.length > ACCOUNT_MAX) refuse(`account must be a short name of the shop account, at most ${ACCOUNT_MAX} characters`);
+  return { key: account ? `${app}:${account}` : app, account };
+}
+
 export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date } = {}) {
   const write = writeRoutes(hono);
   const today = () => todayStr((opts.now ?? (() => new Date()))());
@@ -295,9 +303,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   write("/api/order-history", (b, by) => {
     const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
     if (!Array.isArray(b.orders)) refuse(HISTORY_SHAPE);
-    const account = b.account == null ? undefined : typeof b.account === "number" ? String(b.account) : name(b.account, "account").replace(/\s+/g, " ");
-    if (account && account.length > ACCOUNT_MAX) refuse(`account must be a short name of the shop account, at most ${ACCOUNT_MAX} characters`);
-    const key = account ? `${app}:${account}` : app;
+    const { key, account } = historyKey(app, b.account);
     const readTo = (s: HistorySynced) => readUntil(s, key, by);
     const day = today(), since = addDays(day, -HISTORY_DAYS);
     const read = (b.orders as unknown[]).map((o) => {
@@ -346,6 +352,14 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     noteOrdersRead(by, app, (opts.now ?? (() => new Date()))().getTime());
     return { body: { recorded, duplicates, skipped_old: read.length - kept.length - future, skipped_future: future, needs_group: out.filter((r) => !r.group).map((r) => r.name),
       probably_out: probably, read_until: readTo(houseView(getHouse(db)).history_synced), said: boughtSaid(db) } };
+  });
+
+  // read_until { app, account? }: how far this caller has read the app's orders (or that account of it), as
+  // import_order_history answers it: YYYY-MM-DD, or null when nothing is read yet. Read-only: Flock asks it before and after
+  // each small order job; nothing is stamped or noted.
+  write("/api/order-history/read-until", (b, by) => {
+    const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
+    return { body: { read_until: readUntil(houseView(getHouse(db)).history_synced, historyKey(app, b.account).key, by) } };
   });
 
   // record_bought_outside { item, date? }: bought outside the apps ("from the kirana"): a purchase of the usual amount.

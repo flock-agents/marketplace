@@ -21,6 +21,7 @@ export const ROUTES: Record<string, Route> = {
   // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
+  read_until: (p) => ({ method: "POST", path: "/api/order-history/read-until", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
   set_subscription: (p) => ({ method: "POST", path: "/api/items/subscription", body: p }),
@@ -60,6 +61,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
+  read_until: { fields: ["app", "account"], need: ["app"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },

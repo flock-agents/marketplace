@@ -5,6 +5,7 @@ import { boot } from "./testkit";
 import { ingredients, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { pickAsks } from "./estimate";
 import { itemStates, recordPurchase } from "./items";
+import { _resetOrdersReadForTesting, ordersToReadFirst } from "./ordersRead";
 
 const TODAY = "2026-11-21";
 /** The agent the tests call as (testkit op), as the app stamps it. */
@@ -290,6 +291,38 @@ describe("import_order_history", () => {
     expect(r.recorded).toBe(1);
     expect(k.rows("item_events")[0]).toMatchObject({ app: "amazon", amount: 1000 });
     expect(k.rows("products")).toEqual([expect.objectContaining({ item: "ghee", app: "amazon", product_id: "B0X" })]);
+  });
+});
+
+describe("read_until", () => {
+  // Flock reads a site's past orders in small silent jobs and asks the planner how far it has read, before and after each.
+  it("answers how far the caller read an app (or one account of it), as import_order_history does, and changes nothing", async () => {
+    const k = await start();
+    expect(await k.op("read_until", { app: "Example Greens" })).toEqual({ read_until: null });
+    await k.op("import_order_history", { app: "Example Greens", orders: [{ date: "2026-11-02", order_ref: "E1", items: [{ item: "milk", group: "daily", pack: "1 l" }] }] });
+    await k.op("import_order_history", { app: "examplegreens", account: 42, orders: [{ date: "2026-11-09", order_ref: "E2", items: [{ item: "milk", pack: "1 l" }] }] });
+    await k.op("import_order_history", { app: "examplegreens", account: "Example  Greens (dad)", orders: [{ date: "2026-11-12", order_ref: "E3", items: [{ item: "milk", pack: "1 l" }] }] });
+    const before = { house: house(k), events: k.rows("item_events").length };
+    _resetOrdersReadForTesting();   // the imports noted their reading; read_until must not
+    // The app however it is written; the account as the import keys it (a number as text, runs of spaces as one).
+    expect(await k.op("read_until", { app: "example greens" })).toEqual({ read_until: "2026-11-02" });
+    expect(await k.op("read_until", { app: "examplegreens", account: 42 })).toEqual({ read_until: "2026-11-09" });
+    expect(await k.op("read_until", { app: "examplegreens", account: "42" })).toEqual({ read_until: "2026-11-09" });
+    expect(await k.op("read_until", { app: "examplegreens", account: "Example Greens   (dad)" })).toEqual({ read_until: "2026-11-12" });
+    // An account not read yet has no reading: the plain one never stands in.
+    expect(await k.op("read_until", { app: "examplegreens", account: "the child" })).toEqual({ read_until: null });
+    // Each caller's reading is its own.
+    expect(await k.op("read_until", { app: "examplegreens" }, "another-agent")).toEqual({ read_until: null });
+    // Nothing is written, stamped or noted as read.
+    expect(house(k)).toEqual(before.house);
+    expect(k.rows("item_events")).toHaveLength(before.events);
+    expect(ordersToReadFirst(ME, "run-1", ["examplegreens"], new Date(2026, 10, 21, 12).getTime())).toEqual(["examplegreens"]);
+  });
+
+  it("refuses what the import refuses: no app, a word that is no app, a field it does not take, an account that is not a short name", async () => {
+    const k = await start();
+    for (const p of [{}, { app: "" }, { app: 7 }, { app: "zepto", orders: [] }, { app: "zepto", account: "x".repeat(81) }, { app: "zepto", account: { id: 1 } }])
+      expect([p, (await k.op("read_until", p)).status]).toEqual([p, 400]);
   });
 });
 
