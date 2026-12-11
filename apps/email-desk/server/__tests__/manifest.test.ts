@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 
 const root = join(import.meta.dir, "../..");
@@ -19,14 +19,21 @@ describe("Email Desk manifest", () => {
     expect(manifest.model).toBe(true);
   });
 
-  test("process config", () => {
-    expect(manifest.processConfig).toEqual({
-      command: "bun run server/index.ts",
-      healthCheckPath: "/health",
-      readyPattern: "email-desk listening on",
-      readyTimeoutMs: 15000,
-      maxRestarts: 3,
-    });
+  test("a kit app: built once per version on Flock's kit, the bundled backend answering the kit's health", () => {
+    expect(manifest.assemble).toBe(true);
+    expect(manifest.type).toBe("fullstack");
+    expect(manifest.version).toBe(marketplace.version);
+    expect(manifest.processConfig).toEqual({ command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" });
+    expect(manifest).toMatchObject({ buildCommand: "bun run app:build", buildDir: "dist", deployDir: ".flock-out", apiPrefix: "/api", spa: true });
+    expect(manifest.design).toBeUndefined();
+  });
+
+  test("the build bundles the backend after the page, and the package carries no copy of Flock's library", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
+    expect(pkg.scripts["app:build"]).toMatch(/vite build && bun scripts\/bundle-server\.ts$/);
+    expect(pkg.version).toBe(marketplace.version);
+    expect(existsSync(join(root, "src", "flock"))).toBe(false);
+    expect(readFileSync(join(root, "index.html"), "utf-8")).toContain("<title>__APP_NAME__</title>");
   });
 
   test("requires gmail and a paired agent", () => {
@@ -89,18 +96,17 @@ describe("Email Desk manifest", () => {
   });
 
   test("marketplace file and catalog item agree", () => {
-    expect(marketplace.version).toBe("3.2.1");
-    // 3.2.0 retires the family push: Flock routes family items itself from 0.26.0-beta.1 (the events-sorted-to-owners
-    // release; a beta sorts before its release, so 0.26.0 would refuse 0.26.0-beta.1). It covers R28's readTurn (0.25.0-beta.1).
-    expect(marketplace.minFlockVersion).toBe("0.26.0");
-    expect(manifest.minFlockVersion).toBe("0.26.0");
+    expect(marketplace.version).toBe("3.3.0-beta.1");
+    // 3.3.0 is a kit app: Flock moves an installed prebuilt copy onto a kit version from 0.30.0-beta.2 (a beta sorts before
+    // its release, so 0.30.0-beta.2 is above 0.30.0-beta.1 and below 0.30.0).
+    expect(marketplace.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(manifest.minFlockVersion).toBe("0.30.0-beta.2");
     const item = catalog.items.find((i: any) => i.slug === "email-desk");
-    // The catalog still describes the released 3.1.14 (it moves with the release tag), which needs only 0.25.0-beta.1.
-    expect(item.minFlockVersion).toBe("0.26.0");
+    expect(item.minFlockVersion).toBe("0.30.0-beta.2");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
-    // The catalog entry moves with the release tag (cut at merge), so it still names the last released version here.
-    expect(item.latestVersion).toBe("3.2.1");
+    expect(item.latestVersion).toBe(marketplace.version);
+    expect(item.latestTag).toBe(`email-desk-v${marketplace.version}`);
     expect(item.path).toBe("apps/email-desk");
     expect(item.personalAssistant).toEqual({ always: true, useCase: "email", skills: ["gmail"] });
   });

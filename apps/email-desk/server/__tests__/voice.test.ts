@@ -618,7 +618,7 @@ describe("the settings routes", () => {
     open();
   });
 
-  test("the old settings page is gone: the app's own page is its settings (routes/page.ts)", async () => {
+  test("the old settings page is gone: the app's own page is its settings (src/pages)", async () => {
     expect((await app().request("/settings")).status).toBe(404);
   });
 });
