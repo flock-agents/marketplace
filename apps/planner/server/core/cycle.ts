@@ -8,7 +8,7 @@ import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, mealsSavedLine, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
@@ -1109,11 +1109,6 @@ export function cycle(d: CycleDeps) {
     // the name it is planned or kept under and a person by code's word for them (keep.ts pairingLine).
     // Every other need saved, changed or removed is said too, worded from the saved need (fix round 1: "Aarav doesn't like the
     // bottle gourd" was saved and never said): while a plan is out, after the setup's first plan, or when a choice was answered.
-    // During setup, the meals as saved, said back from the stored rows whenever this message changed them (owner, 11 Dec).
-    if (!(hadPlan || settled || stored.setup.firstPlan)) {
-      const meals = mealsSavedLine(known.routine.meals, household.routine.meals);
-      if (meals) keepLines.push(meals);
-    }
     if (hadPlan || settled || stored.setup.firstPlan) {
       const dishNames = [...ahead.flatMap((m) => m.dishes), ...(d.options?.() ?? []).map((o) => o.name)];
       // A person is worded as whoever said the need meant them (its said.by, as plan.ts goesWith reads it), not as whoever
