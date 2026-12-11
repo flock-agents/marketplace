@@ -108,8 +108,8 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 - **A new time for the reminder** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM`. When it answers `ok: false`, say you could not change it; else say its `said`.
 - **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which), then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
 - **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
-- **To "Yesterday's plan had <dish>..."**, a new dish's "OK to make it, or swap?", or how a dish went, said any time:
-  `tell`, in their words. No reply: no call. Never ask whether the plan was cooked: a plan is a suggestion.
+- **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about
+  dishes; never ask whether the plan was cooked or how a dish went: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
   ghee", "rajma follows the plan":** `set_item`.
 - **A yes to a cart,** or "Order my <App> cart" (the Order button on the Shopping page): the yes to that app's cart.

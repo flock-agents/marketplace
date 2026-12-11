@@ -22,6 +22,9 @@
   shopping message ("Idli dosa batter, for tomorrow's breakfast") only when it may be running low. No reminder line for it.
 - **One prep question in setup, in place of the cook's time.** When your dishes have dosa batter or sprouts, setup asks once
   whether you make them at home or buy them ready. The cook's visit time is no longer asked.
+- **Shorter reminders: no more questions about dishes.** The 3 pm reminder no longer asks "Yesterday's plan had X, which was
+  new. Did you make it, did you like it…?" and the 7 pm one no longer asks "Tomorrow's new dish: OK to make it, or swap?".
+  The reminders are the plan, the prep and the shopping. Tell the planner how a dish went any time and it is still kept.
 - **Sunday's message lists the week's prep.** "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts".
 - **"We use canned chole" is remembered.** Said any time, it is kept as how you make chole: no soaking line comes for it
   again, and a dish with more than one step (chole bhature) keeps its other line ("Bhatura dough: make it tomorrow morning,
