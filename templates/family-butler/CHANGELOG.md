@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.2-beta.1
+
+- **A new calendar event says so.** The morning and evening briefs said "New: Sports day, Sat 19 Dec", and a family asked why they were being reminded of it so early. The line now reads "New event added: Sports day, Sat 19 Dec (school)", one event per line.
+- **New Butlers only**, as every template change since Flock 0.26: a Butler that exists keeps its own prompts.
+
 ## 1.13.1
 
 - **The evening reminder names no to-dos.** A to-do already reminds the family on its own, so the 9 pm message was a reminder for a reminder. It now says tomorrow's events and what changed or is new, and reads no to-dos at all. When that is all empty it sends nothing. The morning brief's "To do" line stays.
