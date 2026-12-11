@@ -98,11 +98,17 @@ export type PlannedMeal = {
   note?: string | null;
   /** What a dish needs done the night before, by dish name, as the plan step marked it (plan.ts prep_ahead): kept on the dish's
    *  row for the evening reminder; the catalog's own word wins (planStore.ts). Never shown on a plate. */
-  prep?: Record<string, PrepAhead>;
+  prep?: Record<string, PrepAhead[]>;
 };
 /** The steps ahead a dish can need (the catalog's words, kinds.json `prep`): soak, batter (ferment_overnight), set curd, marinate,
  *  sprout (two nights), dough (core/prep.ts PREP_RULES). */
 export const PREPS_AHEAD = ["soak_overnight", "ferment_overnight", "set_curd", "marinate", "sprout", "dough"] as const;
 export type PrepAhead = (typeof PREPS_AHEAD)[number];
+/** The preps a stored or given value names, in order, each once (owner, 11 Dec: a dish can need several, chole bhature is a
+ *  soak and a dough): a list, a comma list ("soak_overnight,dough"), or one value as stored before; [] for none. */
+export const prepsOf = (v: unknown): PrepAhead[] => {
+  const xs = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
+  return [...new Set(xs.map((x) => String(x).trim()).filter((x): x is PrepAhead => (PREPS_AHEAD as readonly string[]).includes(x)))];
+};
 /** A meal as a key: "2026-12-04 Lunch". */
 export const mealKey = (m: Pick<PlannedMeal, "date" | "meal">): string => `${m.date} ${m.meal}`;

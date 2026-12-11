@@ -122,6 +122,21 @@ describe("M2: the first plan", () => {
     expect(wedDinner.dishes).toEqual(["Phulka", "Dal", "Bhindi sabzi"]);
   });
 
+  // Live run 11 Dec: "OK" right after the first plan was read with no plan before it (planOk false, the week never planned).
+  it("the first plan is kept as the assistant's last line, so the family's \"OK\" is read as the reply to it", async () => {
+    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY], read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const k = await setup(model);
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
+    const last = k.planner.week.households.load().setup.chat.at(-1)!;
+    expect(last.who).toBe("Assistant");
+    expect(r.message).toContain(last.text.split("\n")[0]);
+    await k.op("tell", { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
+    const read = model.calls.find((c) => c.purpose === "read")!;
+    expect(read.user).toContain("Earlier in the chat");
+    expect(read.user).toContain(r.message.split("\n")[0]);
+    expect(read.system).toContain('"ok plan the rest": plan_ok true');
+  });
+
   it("nothing fails: plan, score, reply; three calls", async () => {
     const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
     const k = await setup(model);

@@ -1,7 +1,7 @@
 // Where a dish's prep and the family's prep habits are kept (owner, 11 Dec). A dish's prep: the family's dish book first
-// (library.prep: one of PREPS_AHEAD, or "none" when they said it needs nothing; null is not known), then the catalog, then
-// the plan step's tag. A tag the plan step gives a dish the catalog does not know is kept in the dish book the first time;
-// the family's own word on a dish is kept over anything. The habits (home or buy, per prep item) are one JSON list on the
+// (library.prep: a comma list of PREPS_AHEAD, or "none"; null is not known), then the catalog, then the plan step's tag. A
+// tag the plan step gives a dish the catalog does not know is kept in the dish book the first time. How the family makes a
+// dish ("canned chole") is a prep habit (prep.ts), not a dish-book word. The habits (home or buy, per prep item) are one JSON list on the
 // house row (house.prep_habits), the newest answer for an item replacing the older.
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { house, library, slot_days, slot_dishes } from "../db/schema";
@@ -10,46 +10,39 @@ import { dishKey } from "../dishText";
 import { catalogPrep, inCatalog, norm } from "./catalog";
 import { KIND_OF_PREP, PREP_KINDS, withHabit, type PrepHabit, type PrepKind } from "./prep";
 import type { Stored } from "./householdStore";
-import { PREPS_AHEAD, type PrepAhead } from "./types";
+import { prepsOf, type PrepAhead } from "./types";
 
-/** What the dish book says a dish needs ahead: a prep, "none" (the family said it needs nothing), or null (not known). */
-export function bookPrep(db: Db, dish: string): PrepAhead | "none" | null {
+/** What the dish book says a dish needs ahead: its preps, "none" (kept as needing nothing), or null (not known). A row keeps a
+ *  comma list (one value from before 5.5.0 reads the same). */
+export function bookPrep(db: Db, dish: string): PrepAhead[] | "none" | null {
+  // The dish book holds the planner's own tags for dishes the catalog does not know: a catalog dish's row (a tag kept before
+  // the catalog knew it, like "Chole bhature|dough" in the 11 Dec run) never overrides the catalog.
+  if (inCatalog(dish)) return null;
   const vals = db.select({ prep: library.prep }).from(library).where(eq(library.key, dishKey(dish))).all().map((r) => r.prep);
   if (vals.includes("none")) return "none";
-  const p = vals.find((v) => (PREPS_AHEAD as readonly string[]).includes(v ?? ""));
-  return (p as PrepAhead | undefined) ?? null;
+  const p = vals.map(prepsOf).find((x) => x.length);
+  return p ?? null;
 }
 
-/** A dish's prep: the dish book, then the catalog when it knows the dish, then the plan step's tag. */
-export function resolvePrep(db: Db, dish: string, tagged?: Readonly<Record<string, PrepAhead>> | null): PrepAhead | null {
+/** A dish's preps: the catalog when it knows the dish, else the dish book (the planner's tag kept), else the plan step's tag. */
+export function resolvePrep(db: Db, dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] {
   const book = bookPrep(db, dish);
-  if (book) return book === "none" ? null : book;
+  if (book) return book === "none" ? [] : book;
   if (inCatalog(dish)) return catalogPrep(dish);
-  const t = tagged ? Object.entries(tagged).find(([d]) => norm(d) === norm(dish))?.[1] : undefined;
-  return t && (PREPS_AHEAD as readonly string[]).includes(t) ? t : null;
+  return prepsOf(tagged ? Object.entries(tagged).find(([d]) => norm(d) === norm(dish))?.[1] : undefined);
 }
 
 const addRow = (db: Db, dish: string, meal: string, by: string) =>
   db.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin: "family_added", contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
 
 /** The plan step's tag for a dish the catalog does not know, kept in the dish book the first time (a dish with no row gets one
- *  at its meal, as the contents read keeps it). Never over a prep already kept, the family's "none" included. */
-export function keepModelPrep(db: Db, dish: string, meal: string, prep: PrepAhead, by: string, emit?: Emit): boolean {
-  if (inCatalog(dish) || bookPrep(db, dish)) return false;
+ *  at its meal, as the contents read keeps it). Never over preps already kept. The family's own word on how they make a dish
+ *  ("we use canned chole, no soaking") is a prep habit (prep.ts), never written here (owner, 11 Dec). */
+export function keepModelPrep(db: Db, dish: string, meal: string, prep: readonly PrepAhead[], by: string, emit?: Emit): boolean {
+  if (!prep.length || inCatalog(dish) || bookPrep(db, dish)) return false;
   const rows = db.select().from(library).where(eq(library.key, dishKey(dish))).all();
   const ids = rows.length ? rows.map((r) => r.id) : [addRow(db, dish, meal, by).id];
-  for (const id of ids) { db.update(library).set({ prep, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.id, id)).run(); emit?.("library", id, rows.length ? "update" : "insert", by); }
-  return true;
-}
-
-/** The family's own word on what a dish needs ahead ("we use canned chole, no soaking": none), kept on every row of the dish
- *  (one made at `meal` when it has none), over anything kept before. */
-export function setFamilyPrep(db: Db, dish: string, meal: string | null, prep: PrepAhead | "none", by: string, emit?: Emit): boolean {
-  if (!dish.trim()) return false;
-  const rows = db.select().from(library).where(eq(library.key, dishKey(dish))).all();
-  if (!rows.length && !meal) return false;
-  const ids = rows.length ? rows.map((r) => r.id) : [addRow(db, dish, meal!, by).id];
-  for (const id of ids) { db.update(library).set({ prep, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.id, id)).run(); emit?.("library", id, "update", by); }
+  for (const id of ids) { db.update(library).set({ prep: prep.join(","), updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.id, id)).run(); emit?.("library", id, rows.length ? "update" : "insert", by); }
   return true;
 }
 
@@ -74,10 +67,11 @@ export function plannedPrep(db: Db, from: string, to: string): { date: string; s
   const rows = db.select({ date: slot_days.date, slot: slot_days.slot, dish: slot_dishes.dish, prep: slot_dishes.prep })
     .from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
     .where(and(gte(slot_days.date, from), lte(slot_days.date, to), isNull(slot_days.skip))).all();
+  // One entry per prep: a dish that needs several (chole bhature: soak and dough) has each at its own lead.
   return rows.flatMap((r) => {
     const b = bookPrep(db, r.dish);
-    const prep = b ? (b === "none" ? null : b) : (PREPS_AHEAD as readonly string[]).includes(r.prep ?? "") ? (r.prep as PrepAhead) : null;
-    return prep && r.date ? [{ date: r.date, slot: r.slot, dish: r.dish, prep }] : [];
+    const preps = b ? (b === "none" ? [] : b) : prepsOf(r.prep);
+    return r.date ? preps.map((prep) => ({ date: r.date!, slot: r.slot, dish: r.dish, prep })) : [];
   });
 }
 
@@ -94,11 +88,11 @@ export function prepOpenOf(db: Db, stored: Stored): { kind: PrepKind; word: stri
   const said = [...h.routine.meals.map((m) => m.usual ?? ""), ...h.tree.flatMap((n) => n.needs.map((x) => x.text))].join(" ").toLowerCase();
   const batter = new Set<string>(), kinds = new Set<PrepKind>();
   const see = (dish: string) => {
-    const p = resolvePrep(db, dish);
-    if (!p) return;
-    const k = KIND_OF_PREP[p];
-    kinds.add(k);
-    if (k === "batter") { const w = BATTER_WORDS.find((x) => dish.toLowerCase().includes(x)); if (w) batter.add(w); }
+    for (const p of resolvePrep(db, dish)) {
+      const k = KIND_OF_PREP[p];
+      kinds.add(k);
+      if (k === "batter") { const w = BATTER_WORDS.find((x) => dish.toLowerCase().includes(x)); if (w) batter.add(w); }
+    }
   };
   for (const n of names) see(n);
   // The words they said: a batter dish or sprouts named anywhere in them.

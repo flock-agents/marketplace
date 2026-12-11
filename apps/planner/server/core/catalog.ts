@@ -2,9 +2,9 @@
 // planned dish's ingredient names when the catalog knows the dish. Planning never depends on it: the plan holds the dish names the
 // model chose.
 import catalogJson from "../kinds.json";
-import { PREPS_AHEAD, type PrepAhead } from "./types";
+import { prepsOf, type PrepAhead } from "./types";
 
-type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string };
+type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[] };
 type JsonKind = { name: string; aka?: string[]; staple?: boolean; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
@@ -26,18 +26,14 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 
 /** What a dish the catalog knows by this name (or aka) needs the night before (kinds.json `prep`: soak, ferment, set curd,
  *  marinate); null for a dish that needs nothing or one the catalog does not know. */
-export const catalogPrep = (dish: string): PrepAhead | null => {
-  const p = ITEMS.get(norm(dish))?.prep;
-  return p && (PREPS_AHEAD as readonly string[]).includes(p) ? (p as PrepAhead) : null;
-};
+export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm(dish))?.prep);
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
 /** What a planned dish needs the night before: the catalog's word when it knows the dish (its "nothing" included), else what
  *  the plan step marked (`tagged`, plan.ts prep_ahead), else nothing. */
-export const prepFor = (dish: string, tagged?: Readonly<Record<string, PrepAhead>> | null): PrepAhead | null => {
+export const prepFor = (dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] => {
   if (inCatalog(dish)) return catalogPrep(dish);
-  const t = tagged ? Object.entries(tagged).find(([d]) => norm(d) === norm(dish))?.[1] : undefined;
-  return t && (PREPS_AHEAD as readonly string[]).includes(t) ? t : null;
+  return prepsOf(tagged ? Object.entries(tagged).find(([d]) => norm(d) === norm(dish))?.[1] : undefined);
 };
 
 /** What is soaked or marinated for a dish the catalog knows (its main ingredients, the tomato, coconut, potato, butter and

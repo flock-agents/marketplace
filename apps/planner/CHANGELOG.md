@@ -9,11 +9,12 @@
   link; it only plans a day of it that has nothing yet.
 - **Soaking is said the evening before.** When tomorrow has rajma, chole, idli or anything else that needs soaking, fermenting,
   marinating or curd set overnight, the 7 pm reminder says so: "Tonight: soak the rajma for tomorrow's lunch."
-- **Nothing that needed last night is planned for today.** A change or a new plan for today's meals never picks a dish that
-  needed soaking or fermenting overnight.
+- **Nothing that needed last night is planned for today.** The planner is told not to pick a dish for today that needed
+  soaking or fermenting overnight. Ask for one today and the reply says why and offers the next day: "Rajma needs soaking
+  overnight, so not tonight. Put it on tomorrow's dinner instead?" Say it is soaked already or canned, and it is planned as asked.
 - **Six kinds of work ahead, each said in time.** Soaking, batter, sprouts, dough, marinating and curd. Sprouts made at home
-  are said two evenings before: "Tonight: soak the moong for Saturday's sprouts." Bhatura dough: "Make the bhatura dough
-  tomorrow morning, or tonight."
+  are said two evenings before: "Tonight: soak the moong for Saturday's sprouts." Dough the evening
+  before: "Bhatura dough: make it tomorrow morning, or tonight."
 - **Made at home or bought ready, your way.** The planner keeps whether you make batter, sprouts, curd or marinated meat at
   home or buy it, from setup, from anything you say, or from your reply on Sunday; your latest word counts. Curd is taken as
   bought unless you say you set it at home.
@@ -22,9 +23,15 @@
 - **One prep question in setup, in place of the cook's time.** When your dishes have dosa batter or sprouts, setup asks once
   whether you make them at home or buy them ready. The cook's visit time is no longer asked.
 - **Sunday's message lists the week's prep.** "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts".
-- **Your word on a dish holds.** "We use canned chole, no soaking" is kept on the dish and no soaking line comes for it again.
-  A dish the planner tagged that the catalogue does not know is remembered in your dish book.
-- **No new sprouts made at home for tomorrow either**, when the plan changes late; bought sprouts are fine.
+- **"We use canned chole" is remembered.** Said any time, it is kept as how you make chole: no soaking line comes for it
+  again, and a dish with more than one step (chole bhature) keeps its other line ("Bhatura dough: make it tomorrow morning,
+  or tonight.").
+- **A dish can need more than one step.** Chole bhature gets both lines: "Tonight: soak the chole for tomorrow's dinner
+  (Chole bhature)." and the bhatura dough line, each at its own time.
+- **No new sprouts made at home for tomorrow either**: the planner is told sprouts need two nights.
+- **"OK" after the first plan is understood.** A short yes right after the first plan ("ok", "looks good", "👍") now counts
+  as approving it, so the rest of the week gets planned.
+- **No dish two days running**, also when one is at lunch and the next at dinner (rajma Saturday lunch, then Sunday dinner).
 - Requires Flock 0.29.1.
 
 ## 5.5.0-beta.1

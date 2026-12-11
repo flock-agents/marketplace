@@ -14,7 +14,7 @@ import { scorerOf, type ScorerKind } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
-import { prepHabits, prepOpenOf, resolvePrep, setFamilyPrep, setPrepHabit } from "./prepBook";
+import { prepHabits, prepOpenOf, setPrepHabit } from "./prepBook";
 import { mountCoreRoutes } from "./routes";
 import { householdFacts, interviewOpen, openSetupQuestions, setupStatus } from "./setup";
 
@@ -57,13 +57,8 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
       catch (e) { log(`contents of ${c.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
     },
     // What a dish needs ahead (the dish book, the catalog, the plan's tag) and the family's habits for it (owner, 11 Dec).
-    prepOf: (dish, tagged) => resolvePrep(d.db, dish, tagged),
     prepHabits: () => prepHabits(d.db),
     setPrepHabit: (h, by) => setPrepHabit(d.db, h, by, d.emit),
-    setDishPrep: (dish, meal, prep, by) => {
-      try { return setFamilyPrep(d.db, dish, meal, prep, by, d.emit); }
-      catch (e) { log(`prep of ${dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return false; }
-    },
   });
   mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, household: d.household, now: d.now, ...(d.attached ? { attached: d.attached } : {}) });
   return { week: { plans, households }, cycle: run };

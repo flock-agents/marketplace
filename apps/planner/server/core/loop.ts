@@ -17,8 +17,7 @@
 // shape's exclude included, is one plain line, logged (unfixed), never said. Code never adds a dish and never takes one off.
 import type { Ask } from "./ask";
 import { codeChecked, mealLine } from "./context";
-import { norm, prepFor } from "./catalog";
-import { nightsAhead } from "./prep";
+import { norm } from "./catalog";
 import { weekdayLong } from "../dates";
 import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shapes";
 export { dishKey };
@@ -29,11 +28,7 @@ import { perPerson, planStep, type Target } from "./plan";
 import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
-import { allNeeds, mealKey, type Household, type PlannedMeal, type PrepAhead, type TreeNode } from "./types";
-
-/** A night-before step as the same-day finding says it. */
-const PREP_SAID: Record<PrepAhead, string> = { soak_overnight: "soaking the night before", ferment_overnight: "its batter fermented the night before", set_curd: "curd set the night before",
-  marinate: "marinating the night before", sprout: "two nights to sprout", dough: "its dough made ahead" };
+import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -58,10 +53,6 @@ export type LoopInput = {
    *  range that is not locked is checked against the household as it is now, and may change where it now fails (a plate, a need,
    *  a cooking session, code's check); variety alone never re-plans a meal here. */
   recheck?: { meals: ReadonlySet<string>; who: ReadonlySet<string> };
-  /** A dish's prep (prepBook.ts resolvePrep: dish book, catalog, the plan's tag); the catalog and the tag when not given. */
-  prepOf?: (dish: string, tagged?: PlannedMeal["prep"]) => PrepAhead | null;
-  /** The family's prep habits (prep.ts): a prep they buy ready needs no evening ahead. */
-  prepHabits?: readonly import("./prep").PrepHabit[];
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
@@ -211,19 +202,6 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   for (const t of i.targets) if (t.remove?.length) removes[mealKey(t)] = [...new Set([...(removes[mealKey(t)] ?? []), ...t.remove])];
   const removeTargets = Object.entries(removes).map(([k, remove]) => { const t = i.targets.find((x) => mealKey(x) === k)!; return { date: t.date, meal: t.meal, remove }; });
   const stillOn = (current: PlannedMeal[]) => removedStill(current, removeTargets);
-  /** Same-day prep (owner, 11 Dec): a dish new on one of today's meals that needs the night before (catalog, else the plan's
-   *  prep_ahead) is a finding on that meal, fed to the revise like the others; a dish already on it stays. */
-  const startDishes = new Map(i.range.map((m) => [mealKey(m), new Set(m.dishes.map(norm))]));
-  // The evenings a dish needs at home (prep.ts): a meal fewer days ahead than that has no time left (sprouts made at home: not
-  // today or tomorrow); bought ready, it needs none.
-  const prepOf = i.prepOf ?? ((d: string, tagged?: PlannedMeal["prep"]) => prepFor(d, tagged));
-  const daysTo = (date: string) => Math.round((Date.parse(date) - Date.parse(i.today)) / 86_400_000);
-  const prepToday = (current: PlannedMeal[]): string[] => current.filter((m) => m.status === "cook" && !i.locked.has(mealKey(m)) && daysTo(m.date) < 2)
-    .flatMap((m) => m.dishes.filter((d) => !startDishes.get(mealKey(m))?.has(norm(d))).flatMap((d) => {
-      const p = prepOf(d, m.prep);
-      if (!p || daysTo(m.date) >= nightsAhead(i.prepHabits ?? [], p, d)) return [];
-      return [`${mealKey(m)}: ${d} needs ${PREP_SAID[p]}, and this meal is ${daysTo(m.date) === 0 ? "today" : "tomorrow"}: plan a dish that needs nothing done ahead.`];
-    }));
   // Code-found hard-need breaks fail, revise and rank only the meals this message asked for (one message changes only those);
   // a break on another meal is logged once, never revised.
   // A hard need saved or changed in this message (i.changedNeeds) makes a meal it breaks revisable too, asked or not (final review
@@ -364,7 +342,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       : [...failing(s)].filter(([k]) => mayChange(k)
         && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
     // A dish the family took off, or one a hard need keeps off that plate, still on a plate fails its meal, whatever the scorer said.
-    for (const f of [...stillOn(current), ...hardBroken(current), ...prepToday(current)]) {
+    for (const f of [...stillOn(current), ...hardBroken(current)]) {
       const k = f.slice(0, f.indexOf(":"));
       if (!mayChange(k)) continue;
       const at = out.find(([x]) => x === k);
@@ -438,11 +416,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     targets.forEach((t) => everTried.add(mealKey(t)));
     const hardNow = hardFailed(s.json, candidate, roundKeys), hardBefore = hardFailed(bestScores, best, roundKeys);
     const left = stillOn(candidate).length, had = stillOn(best).length;
-    const prepNow = prepToday(candidate).length, prepBefore = prepToday(best).length;
     // A re-check is judged on the change only (owner, 10 Dec): fewer of the meals it is about failing on it, before the total,
     // whose noise on meals the change is not about must never drop a round that fixed it.
     const inScope = i.recheck ? [revisable(s.json, candidate).length, revisable(bestScores, best).length] : [0, 0];
-    const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had : prepNow !== prepBefore ? prepNow < prepBefore
+    const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had
       : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : total(s.json, i.household.weights) > total(bestScores, i.household.weights);
     log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
@@ -457,7 +434,6 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const unfixed = [...new Set([
     ...problems(best).filter((p) => p.exclude || counts(p, everTried)).map((p) => sayUnfixed(p, best, i.household, has)),
     ...textBreakList(best, i.household, undefined, has).filter((b) => !i.locked.has(b.key)).map((b) => sayBreak(b, best, i.household)),
-    ...prepToday(best),
   ])];
   for (const l of unfixed) log(`loop: still not as the rule says after the last round: ${l}`);
   const before = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
