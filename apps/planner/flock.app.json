@@ -73,7 +73,7 @@
   },
   "useCases": {
     "for": [
-      "The family's meals for the week, planned every Sunday for every day of the week, each with its dishes",
+      "The family's meals for the next 7 days, always planned ahead, each day with its dishes, and next week's plan sent every Sunday",
       "A guess of what is running out (atta, dal, oil) from the family's own order history on their shopping apps",
       "A reminder at 3 pm and 7 pm with tonight's or tomorrow's meals, the items that may be running low and one cart per shopping app, ordered only when the family says yes",
       "The family's saved recipes and each dish's video, planned into the week, and how each dish went last time"
@@ -520,7 +520,7 @@
       "startsWhen": "Starts once your first week of meals is planned",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
-      "description": "Every Sunday at 11, plans next week's meals, every day of it, from everything the family said, checks and fixes the plan, saves the week, and asks the agent only to send the family the plan. It plans only: nothing is bought.",
+      "description": "Every Sunday at 11, a reminder of next week's meals: plans any day of it that has none yet, then asks the agent only to send the family the week as it is planned. Nothing is bought.",
       "trigger": {
         "type": "schedule",
         "cron": "0 11 * * 0"
@@ -532,7 +532,7 @@
       "id": "afternoon-reminder",
       "startsWhen": "Starts once your first week of meals is planned",
       "name": "Afternoon reminder",
-      "description": "Every day at 3 pm, when there is something to say: tonight's dinner, the ingredients to check, what you buy every day put on the cart as it comes due, and anything that may be running low. Nothing is ordered until you reply.",
+      "description": "Every day at 3 pm: first plans any of the next 7 days that has no meals yet, so the plan always runs a week ahead; then, when there is something to say, tonight's dinner, what you buy every day put on the cart as it comes due, and anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
         "type": "schedule",
         "cron": "0 15 * * *"

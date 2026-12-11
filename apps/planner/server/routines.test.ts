@@ -6,6 +6,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
 import { stopSaid } from "./model";
+import { householdClock } from "./dates";
 import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
@@ -13,7 +14,7 @@ import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/r
 import { SEND_TO_LINE } from "./core/sendTo";
 import { orderClock } from "./routines/order-clock";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
-import type { Cycle, RangeResult } from "./core/cycle";
+import { PLAN_LATER, type Cycle, type TopUpResult } from "./core/cycle";
 import type { TreeNode } from "./core/types";
 
 const MON = "2026-11-23";
@@ -39,11 +40,17 @@ const platformOf = (facts: Record<string, unknown> = { people: [{ name: "Asha" }
   ...(model ? { model: { json: async () => ({ ok: true, json: {} }) } } : {}),
 });
 
-/** A stand-in for the core's cycle: planRange answers `result` and records each call. */
-function standInCycle(result: RangeResult = { ok: true, from: MON, to: "2026-11-29", message: "Your week is planned.", trace: [] }) {
-  const calls: [string, number][] = [];
-  const c = { planRange: async (from: string, days: number) => { calls.push([from, days]); return result; }, message: async () => { throw new Error("not used"); } };
-  return Object.assign(c as unknown as Cycle, { calls });
+/** A stand-in for the core's cycle: topUp answers `fill` (or throws it) and records each call in `calls` ([from, days]) with its
+ *  options in `opts`; savedMessage answers `saved` (the week as saved) and records its calls in `shown`. Nothing plans a whole
+ *  range any more (planRange throws). */
+function standInCycle(o: { fill?: TopUpResult | Error; saved?: string | null } = {}) {
+  const calls: [string, number][] = [], opts: unknown[] = [], shown: [string, number][] = [];
+  const fill = o.fill ?? { ok: true, filled: [] };
+  const c = {
+    topUp: async (from: string, days: number, op?: unknown) => { calls.push([from, days]); opts.push(op); if (fill instanceof Error) throw fill; return fill; },
+    savedMessage: (from: string, days: number) => { shown.push([from, days]); return o.saved === undefined ? "Your week is planned." : o.saved; },
+    planRange: async () => { throw new Error("the weekly run plans no range"); }, message: async () => { throw new Error("not used"); } };
+  return Object.assign(c as unknown as Cycle, { calls, opts, shown });
 }
 
 /** An app and a routine context on it that records the wakes. `family: false` leaves the household unsaved (not known yet). */
@@ -77,11 +84,13 @@ async function app(opts: { family?: boolean; now?: () => Date } = {}) {
 }
 
 describe("weekly plan", () => {
-  it("Sunday 11:00 plans next week (Monday tomorrow) with the cycle and wakes the agent once, under Flock's limits, to send its message word for word", async () => {
+  it("Sunday 11:00 is a reminder of next week (Monday tomorrow): any empty day filled, then the week as saved sent word for word, once, under Flock's limits", async () => {
     const k = await app({ family: false });
     k.knownFamily([person("Asha")], ["Thursday fast"]);
     await weeklyPlan(k.ctx(WEEKLY), SUN_MORNING);
+    // The safety net fills next Monday to Sunday (no time cut: none of it is today); the message is the saved week's.
     expect(k.cycle.calls).toEqual([[MON, 7]]);
+    expect(k.cycle.shown).toEqual([[MON, 7]]);
     expect(k.wakes).toHaveLength(1);
     expect(flockRefusal(k.wakes[0].message, k.wakes[0].data)).toBeNull();
     expect(k.house().plan_time).toBe("11:00");
@@ -100,22 +109,37 @@ describe("weekly plan", () => {
     expect(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
   });
 
-  it("a run on a Monday plans the week after", async () => {
+  it("a run on a Monday is about the week after", async () => {
     const k = await app();
     await weeklyPlan(k.ctx(), new Date(2026, 10, 23, 18, 0));
     expect(k.cycle.calls).toEqual([["2026-11-30", 7]]);
     expect(k.wakes[0].data.week_start).toBe("2026-11-30");
   });
 
-  it("no week (the cycle could not plan, or a Flock with no model call): the agent is woken only to say so, plainly", async () => {
+  it("a fill that fails, or a Flock with no model call: the week goes out as saved", async () => {
     const k = await app();
-    routineEnv.cycle = standInCycle({ ok: false, code: "unavailable", say: "I couldn't plan the meals just now. I'll try again shortly.", trace: [] });
-    await weeklyPlan(k.ctx(), SUN_MORNING);
-    expect(k.wakes[0]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: "I couldn't plan the meals just now. I'll try again shortly." } });
+    for (const fill of [{ ok: false as const, code: "unavailable", filled: [] }, new Error("model down")]) {
+      routineEnv.cycle = standInCycle({ fill, saved: "Monday to Friday is planned." });
+      await weeklyPlan(k.ctx(), SUN_MORNING);
+    }
     routineEnv.cycle = k.cycle;
     await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
-    expect(k.wakes[1]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: stopSaid("not_declared") } });
+    expect(k.wakes.map((w) => w.data.message)).toEqual(["Monday to Friday is planned.", "Monday to Friday is planned.", "Your week is planned."]);
+    // No model call on this Flock: nothing is filled, the saved week is still sent.
     expect(k.cycle.calls).toEqual([]);
+  });
+
+  it("nothing saved for next week: the agent is woken only to say so, plainly; nothing at all while the setup still owes its first week", async () => {
+    const k = await app();
+    routineEnv.cycle = standInCycle({ fill: { ok: false, code: "unavailable", filled: [] }, saved: null });
+    await weeklyPlan(k.ctx(), SUN_MORNING);
+    expect(k.wakes[0]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: PLAN_LATER } });
+    routineEnv.cycle = standInCycle({ saved: null });
+    await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
+    expect(k.wakes[1]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: stopSaid("not_declared") } });
+    routineEnv.cycle = standInCycle({ fill: { ok: true, filled: [], skipped: "setup" }, saved: null });
+    await weeklyPlan(k.ctx(), SUN_MORNING);
+    expect(k.wakes).toHaveLength(2);
   });
 
   it("a weekly cron of 30 10 * * 0 stores 10:30; one that is not one time a week stores nothing", async () => {
@@ -150,7 +174,7 @@ describe("the family gate", () => {
     expect(k.wakes).toEqual([]);
   });
 
-  it("gated: no household saved → no plan and no wake; once it is saved the weekly run plans", async () => {
+  it("gated: no household saved → no plan and no wake; once it is saved the weekly run sends the week", async () => {
     const k = await app({ family: false });
     await routines["weekly-plan"](k.ctx(), SUN_MORNING);
     expect(k.wakes).toEqual([]);
@@ -216,6 +240,40 @@ describe("the reminders", () => {
     // Each writes only its own; a trigger that is not one daily time clears it.
     await reminder(k.ctx({ type: "schedule", cron: "0 15 * * 1-5" }), "afternoon", MON_3PM);
     expect([k.house().afternoon_time, k.house().evening_time]).toEqual([null, "20:15"]);
+  });
+
+  describe("the rolling top-up (owner, 11 Dec: always 7 days planned ahead)", () => {
+    it("the 15:00 run tops up today and the six days after it first, today only from the meals 4 hours away; the 19:00 run does not", async () => {
+      const k = await family({ dinner: true });
+      await run(k, "afternoon", MON_3PM);
+      expect(k.cycle.calls).toEqual([[MON, 7]]);
+      // The household's clock (India), whatever the server's zone: 15:00 there is dinner from 19:00 on.
+      const ist = householdClock(MON_3PM);
+      expect(k.cycle.opts).toEqual([{ fromMinute: ist.getHours() * 60 + ist.getMinutes() + 4 * 60 }]);
+      expect(k.wakes).toHaveLength(1);
+      await run(k, "evening", MON_7PM);
+      expect(k.cycle.calls).toHaveLength(1);
+    });
+
+    it("a top-up that fails or throws never stops the reminder: it goes out with what is planned", async () => {
+      for (const fill of [{ ok: false as const, code: "unavailable", filled: [] }, new Error("planner down")]) {
+        const k = await family({ dinner: true });
+        routineEnv.cycle = standInCycle({ fill });
+        await run(k, "afternoon", MON_3PM);
+        expect(k.wakes.map((w) => w.data.which)).toEqual(["afternoon"]);
+      }
+    });
+
+    it("no top-up before the first plan, or on a Flock with no model call", async () => {
+      const k = await family({ dinner: true });
+      k.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
+      await run(k, "afternoon", MON_3PM);
+      expect(k.cycle.calls).toEqual([]);
+      const none = await family({ dinner: true });
+      await reminder(none.ctx(DAILY_3PM, undefined, platformOf(undefined, false)), "afternoon", MON_3PM);
+      expect(none.cycle.calls).toEqual([]);
+      expect(none.wakes).toHaveLength(1);
+    });
   });
 
   it("the afternoon run with nothing to say does not wake; the evening run wakes for the history read when an app is connected", async () => {

@@ -2,7 +2,7 @@
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf, weekdayLong, weekdayOf } from "../dates";
-import { andList } from "../messages";
+import { andList, PLAN_QUESTION } from "../messages";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
@@ -183,6 +183,9 @@ export type MessageResult = {
 } | { ok: false; notRead: true; trace: string[] };
 
 export const WEEK_PAGE_LINE = "The whole week is up on this page. Add it to your home screen and it works like an app.";
+
+/** The rolling top-up's answer (cycle.ts topUp): the dates it planned; `skipped` when it planned nothing by rule. */
+export type TopUpResult = { ok: true; filled: string[]; skipped?: "setup" | "nothing_missing" } | { ok: false; code: string; filled: string[] };
 
 export type RangeResult = { ok: true; from: string; to: string; message: string; trace: string[] } | { ok: false; code: string; say: string; trace: string[] };
 
@@ -463,6 +466,8 @@ export function cycle(d: CycleDeps) {
   /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed,
    *  something still fails or they asked about the plan. `shown`: the plan the family sees, read after saving. */
   async function planAndReply(o: { stored: Stored; range: StoredMeal[]; start: string; targets: Target[]; talk: Talk; trace: string[]; newPlan: boolean; shown: () => PlannedMeal[]; changedNeeds: ReadonlySet<string> | null;
+    /** Saved only, no reply call (the rolling top-up: nothing is said, the reminders show the meals). */
+    quiet?: boolean;
     /** The meals the family is shown out of `shown()`, given the changed ones; all of them when not given. */
     pick?: (changed: PlannedMeal[], all: PlannedMeal[]) => PlannedMeal[];
     /** The generic path (a household change, no meal asked): every meal ahead but `locked` is checked again and changes where it
@@ -484,7 +489,7 @@ export function cycle(d: CycleDeps) {
     const shown = o.pick ? o.pick(loop.changed, all) : all;
     const fails = anyFails(loop.scores);
     // The generic path is said in code's words only (owner, 10 Dec): what changed is shown from the rows, with no reply call.
-    if (o.recheck) return { ...loop, shown, words: { message: "", question: null } };
+    if (o.recheck || o.quiet) return { ...loop, shown, words: { message: "", question: null } };
     if (!o.newPlan && !loop.changed.length && !fails && !o.talk.planQuestion && !loop.unfixed.length) return { ...loop, shown, words: { message: "", question: o.talk.readQuestion } };
     const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.needs.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
     // Something still failing with nothing changed or asked: the words are about the whole plan.
@@ -1217,7 +1222,7 @@ export function cycle(d: CycleDeps) {
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
    *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
@@ -1237,7 +1242,7 @@ export function cycle(d: CycleDeps) {
     const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
     const talk: Talk = opts.talk ? { ...opts.talk, planQuestion: null } : { asked: [], understood: [], planQuestion: null, readQuestion: null };
     const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, talk, trace, newPlan: true, changedNeeds: null,
-      shown: () => inOrder(stored, d.plans.list(from, to)) });
+      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}) });
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
@@ -1283,6 +1288,59 @@ export function cycle(d: CycleDeps) {
     return { ok: true, from: r.from, to: r.to, message: r.message, trace: r.trace };
   }
 
+  /** The rolling plan (owner, 11 Dec: "we need to have meals planned for next 7 days"): the days from `from` for `days` days
+   *  that have no planned meal at all (no slot-day row: a day eaten out or skipped is a row too, and is planned) are planned,
+   *  quietly (no reply call, nothing said: the reminders and the Sunday message show them), each contiguous run of them as one
+   *  range. A day with any meal saved is never touched. Code first: with no empty day there is no model call. `fromMinute`:
+   *  on `from` itself (today), only the meals eaten at or after that minute, as the first plan starts (setup.ts firstPlanStart).
+   *  Waits for the setup: only once the first plan exists and the family has answered it (setup.settledAt or feedbackAt), the
+   *  setup is done (doneAt), or the setup week is over; and never while the setup week still owes days (restOfSetupWeek:
+   *  those are planned on their OK, with the Week page message). */
+  async function topUp(from: string, days: number, opts: { fromMinute?: number | null } = {}): Promise<TopUpResult> {
+    const stored = d.households.load();
+    const today = d.today();
+    const { firstPlan, settledAt, feedbackAt, doneAt } = stored.setup;
+    const setupWeekOver = !!firstPlan && today >= addDays(firstPlan.from, SETUP_WEEK_DAYS);
+    if (!firstPlan || !(doneAt || settledAt || feedbackAt || setupWeekOver) || restOfSetupWeek(stored, today)) return { ok: true, filled: [], skipped: "setup" };
+    const to = addDays(from, days - 1);
+    const saved = new Set(d.plans.list(from, to).map((m) => m.date));
+    const skipped = new Set(skippedMealsOf(stored.setup));
+    const slots = stored.household.routine.meals;
+    const empty = Array.from({ length: days }, (_, n) => addDays(from, n)).filter((date) => date >= today && !saved.has(date)
+      && slotDays(slots, date, 1).some((t) => !skipped.has(t.meal.trim().toLowerCase())
+        && !(opts.fromMinute != null && date === today && mealMinutes(slots, t.meal) < opts.fromMinute)));
+    if (!empty.length) return { ok: true, filled: [], skipped: "nothing_missing" };
+    const runs: { from: string; days: number }[] = [];
+    for (const date of empty) {
+      const last = runs[runs.length - 1];
+      if (last && addDays(last.from, last.days) === date) last.days++;
+      else runs.push({ from: date, days: 1 });
+    }
+    const filled: string[] = [];
+    for (const r of runs) {
+      const done = await rangeRun(r.from, r.days, { fillOnly: true, quiet: true, fromMinute: r.from === today ? opts.fromMinute ?? null : null });
+      if (!done.ok) {
+        if (done.code === "nothing_to_fill") continue;
+        d.log(`top-up: ${r.from} for ${r.days} day(s) not planned (${done.code})`);
+        return { ok: false, code: done.code, filled };
+      }
+      const now = new Set(d.plans.list(r.from, addDays(r.from, r.days - 1)).map((m) => m.date));
+      filled.push(...empty.filter((x) => x >= r.from && x < addDays(r.from, r.days) && now.has(x)));
+    }
+    d.log(`top-up: ${filled.length ? `planned ${filled.join(", ")}` : "nothing planned"}`);
+    return { ok: true, filled };
+  }
+
+  /** A stretch of the plan as saved, as the family is shown it (the Sunday reminder of the coming week, owner 11 Dec): its days
+   *  that have meals under their title, the plan question and the Week page link of `from`'s week. Null with no meal saved. */
+  function savedMessage(from: string, days: number): string | null {
+    const stored = d.households.load();
+    const meals = inOrder(stored, d.plans.list(from, addDays(from, days - 1)));
+    if (!meals.length) return null;
+    const dates = meals.map((m) => m.date).sort();
+    return linkLast(messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals, ...view(stored), words: null, question: PLAN_QUESTION, link: d.link(mondayOf(from)) }));
+  }
+
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
   let running: Promise<unknown> = Promise.resolve();
   const inTurn = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => {
@@ -1290,6 +1348,6 @@ export function cycle(d: CycleDeps) {
     running = next.catch(() => undefined);
     return next;
   };
-  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan };
+  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage };
 }
 export type Cycle = ReturnType<typeof cycle>;

@@ -96,7 +96,7 @@ export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookN
  *  rest of the week is not looked at (a status built without the plan rows). */
 export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[] }; now: Date; spouseReached?: boolean; read?: boolean };
 
-export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
+export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals kept planned a week ahead with next week's plan every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
 /** Connecting a named grocery app stays open after the setup: on a yes to the offer, or whenever they ask ("connect Zepto"). */
 export const connectStillOpen = (apps: string[]): string =>

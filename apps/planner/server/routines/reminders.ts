@@ -5,7 +5,9 @@
 // really runs at, for the how-to-use intro to name.
 import { eq } from "drizzle-orm";
 import { house } from "../db/schema";
-import { addDays, todayStr } from "../dates";
+import { addDays, householdClock, todayStr } from "../dates";
+import { hasModel } from "../model";
+import { FIRST_PLAN_LEAD_HOURS } from "../core/setup";
 import { getHouse, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
@@ -57,12 +59,35 @@ export const REMINDER_PROMPT = (which: Which): string => [
 export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Date()): Promise<void> {
   recordTime(ctx, which === "afternoon" ? "afternoon_time" : "evening_time", dailyTime(ctx.routine?.trigger));
   if (!familyKnown(ctx.kit.sqlite)) return;
+  // The rolling plan first (owner, 11 Dec): the next 7 days always planned, so tonight's dinner and tomorrow's meals are there.
+  if (which === "afternoon") await topUpAhead(ctx, now);
   // No meal plan (owner 9 Dec): the 15:00 reminder is about tonight's dinner, so it says nothing; the 19:00 one runs and, with
   // no meals to lead with, is the shopping message only (silent when nothing is low).
   if (which === "afternoon" && !hasPlan(ctx.kit.db)) return;
   await askSpouse(ctx, now);
   await remind(ctx, which, now);
   if (which === "afternoon") await nudgeGrocery(ctx, now);
+}
+
+/** How many days ahead, today included, the plan is kept filled (owner, 11 Dec: "meals planned for next 7 days"). */
+export const ROLLING_DAYS = 7;
+
+/** The rolling top-up (cycle.ts topUp), at the start of the 15:00 run: today and the six days after it, each day with no
+ *  planned meal planned, today only from the meals at least FIRST_PLAN_LEAD_HOURS away (tonight's dinner, at 15:00). Normally
+ *  that is the one new day at the end; a gap (a first week that ran out) fills itself on the first run. Days with meals are
+ *  never touched; with none missing there is no model call. Never throws: a failure is logged and the reminder goes on with
+ *  what is planned. */
+export async function topUpAhead(ctx: RoutineCtx, now: Date): Promise<void> {
+  try {
+    if (!hasPlan(ctx.kit.db)) return;
+    const cycle = routineEnv.cycle;
+    if (!cycle?.topUp) return;
+    if (!hasModel(ctx.platform)) { console.warn("[planner] top-up: no model call on this Flock, nothing planned"); return; }
+    const clock = householdClock(now);
+    const fromMinute = clock.getHours() * 60 + clock.getMinutes() + FIRST_PLAN_LEAD_HOURS * 60;
+    const r = await cycle.topUp(todayStr(clock), ROLLING_DAYS, { fromMinute });
+    if (!r.ok) console.warn(`[planner] top-up failed (${r.code}); the reminder goes on with what is planned`);
+  } catch (e) { console.warn("[planner] top-up failed; the reminder goes on with what is planned", e); }
 }
 
 /** The spouse's own-account ask (grocery.ts spouseAskDue, owner 9 Dec): said by the planner itself, word for word, in the

@@ -150,8 +150,10 @@ items a call, one app a call), `record_bought_outside`, `set_item`, `set_subscri
 `set_house_rules`, `set_family_dishes`, `set_cooking_days`) are gone. The `sync-cart` intent asks the agent to make an
 app's own cart match a cart.
 
-**Routines and the gate.** `weekly-plan` (Sunday 11:00) plans next week with `make_plan` and wakes the agent only to send
-its message and, once, the intro, with one question when a festival the family likely keeps is near (the agent judges it
+**Routines and the gate.** The plan is kept 7 days ahead: `afternoon-reminder` first plans each day from today to six days
+ahead that has no meal (cycle.ts `topUp`, no model call when none is missing, never once the setup still owes its first
+week). `weekly-plan` (Sunday 11:00) is a reminder: it fills any empty day of next week the same way and wakes the agent only
+to send next week as saved (cycle.ts `savedMessage`) and, once, the intro, with one question when a festival the family likely keeps is near (the agent judges it
 from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. `afternoon-reminder` (15:00) and `evening-reminder` (19:00) check as a dry run whether
 there is anything to say and wake the agent only then (the evening one also when an app is connected, for the day's read of
 its history); each records the time it really runs at, which the intro names. The woken agent reads the order history first,

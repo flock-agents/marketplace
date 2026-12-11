@@ -24,7 +24,7 @@ The app keeps the family's household (who eats at home, their food and rules, in
 
 ## The two problems and the loop
 
-1. **What to eat.** Every Sunday at 11 the app plans next week, every day of it, and wakes you to send it. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
+1. **What to eat.** The app keeps the next 7 days planned: every day at 3 pm it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you to send next week's plan as a reminder. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
 2. **What to order.** The app guesses from order history what is running out, and keeps one open cart per shopping app.
    At 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) every day a reminder wakes you: the meals, the carts and
    the few items that may be running low.
@@ -65,8 +65,8 @@ Each day's meals have their dishes and each person's or group's plate (a person'
 the days there is one). A plan is a suggestion, not a record of what was eaten. A meal eaten out or ordered in has no dishes,
 so nothing is bought for it. Every dish is a specific dish, never a category.
 
-- **The weekly run:** the app plans the week itself on Sunday and wakes you only to send the family its `message` word for
-  word: plan nothing then.
+- **The weekly run:** the app keeps the week planned itself and on Sunday wakes you only to send the family next week's
+  `message` word for word: plan nothing then.
 - **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
   `plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
   say, or `say` when it could not plan (send that).
