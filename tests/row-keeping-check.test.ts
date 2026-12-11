@@ -1,0 +1,73 @@
+// The publish-time row-keeping check (tools/row-keeping-check): an app's new version keeps the rows of every released version.
+// Needs FLOCK_DIR=<Flock checkout> for the app kit, as test:apps does.
+import { afterAll, describe, expect, it } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { REPO, checkApp, prepareWorkspace, releasedTagsWithSchema, rowLosses } from "../tools/row-keeping-check/lib";
+
+const flockDir = process.env.FLOCK_DIR;
+if (!flockDir) throw new Error("Set FLOCK_DIR to a Flock checkout (it supplies the app kit, as for test:apps).");
+const made: string[] = [];
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+
+describe("rowLosses", () => {
+  const clear = { kind: "clear-table", table: "events", column: "imported", rows: 19 };
+  it("names a row-losing change", () => {
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [clear] } }, "x-v1.0.0")).toEqual([
+      'from x-v1.0.0: clear-table events.imported: deletes all 19 rows of "events" (the new required field "imported" has no default value)']);
+  });
+  it("passes a plan that keeps rows: no change, an empty table, an added field, a reviewed exception", () => {
+    expect(rowLosses({ body: { schema: "ok" } }, "t")).toEqual([]);
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [{ ...clear, rows: 0 }] } }, "t")).toEqual([]);
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [] } }, "t")).toEqual([]);
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [clear] } }, "t", [{ from: "t", change: "clear-table events.imported", reason: "r" }])).toEqual([]);
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [clear] } }, "t", [{ from: "t", change: "*", reason: "r" }])).toEqual([]);
+    expect(rowLosses({ body: { schema: "drift", schemaChanges: [clear] } }, "u", [{ from: "t", change: "*", reason: "r" }])).toHaveLength(1);
+  });
+  it("fails a version that does not start or whose schema step errs", () => {
+    expect(rowLosses({ problem: "it exited (1)" }, "t")[0]).toContain("did not start");
+    expect(rowLosses({ body: { schema: "error", error: "boom" } }, "t")[0]).toContain("boom");
+  });
+});
+
+describe("family-calendar against its released versions", () => {
+  /** A copy of the current family-calendar with one schema edit. */
+  const editedCopy = (from: string, to: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "row-keeping-test-"));
+    made.push(dir);
+    const app = join(dir, "family-calendar");
+    cpSync(join(REPO, "apps", "family-calendar"), app, { recursive: true, filter: (p) => !p.includes("node_modules") });
+    const schema = join(app, "server", "db", "schema.ts");
+    const text = readFileSync(schema, "utf8");
+    if (!text.includes(from)) throw new Error(`schema.ts has no ${from}`);
+    writeFileSync(schema, text.replace(from, to));
+    return app;
+  };
+
+  it("a new required field without a default fails, with the change named", async () => {
+    const app = editedCopy('  emoji: text("emoji"),', '  emoji: text("emoji"),\n  nickname: text("nickname").notNull(),');
+    const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v4.2.0"] });
+    expect(failures).toEqual([
+      'from family-calendar-v4.2.0: clear-table members.nickname: deletes all 3 rows of "members" (the new required field "nickname" has no default value)']);
+  }, 120_000);
+
+  it("the 4.2.0 bug is caught: a plain 0 default reads as none to drizzle-kit and would empty 2.0.3's events", async () => {
+    const app = editedCopy("default(sql`0`)", "default(0)");
+    const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v2.0.3"] });
+    expect(failures).toEqual([
+      'from family-calendar-v2.0.3: clear-table events.imported: deletes all 3 rows of "events" (the new required field "imported" has no default value)']);
+  }, 120_000);
+
+  it("the current version keeps every row of 2.0.3 and every later release", async () => {
+    const tags = releasedTagsWithSchema("family-calendar");
+    expect(tags[0]).toBe("family-calendar-v2.0.0");
+    expect(tags).toContain("family-calendar-v2.0.3");
+    expect(tags).toContain("family-calendar-v4.2.0");
+    const root = prepareWorkspace(join(REPO, "apps", "family-calendar"), flockDir);
+    made.push(root);
+    const { checked, failures } = await checkApp("family-calendar", join(REPO, "apps", "family-calendar"), flockDir, { workspace: root });
+    expect(checked).toEqual(tags);
+    expect(failures).toEqual([]);
+  }, 300_000);
+});
