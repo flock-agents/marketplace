@@ -13,6 +13,8 @@ type Route = (p: Record<string, unknown>) => Call | { error: string; code: strin
 export const ROUTES: Record<string, Route> = {
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
+  // A joiner's own grocery apps, kept per person (core/joinerSetup.ts): joiner ctx only, never the household's apps.
+  joiner_apps: (p) => ({ method: "POST", path: "/api/setup/joiner-apps", body: p }),
   // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
@@ -52,6 +54,7 @@ export const ROUTES: Record<string, Route> = {
 export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
   set_shopping_apps: { fields: ["main", "fallback", "connected", "signed_in", "disconnected"] },
   status: { fields: ["person"] },
+  joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start"] },
   update_plan: { fields: ["meals"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
@@ -132,13 +135,25 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
 const TIMED = new Set(["tell", "plan", "update_plan"]);
 
+/** The headers Flock set on the op, passed on to the app's own route as a direct call would carry them: the agent, and for a
+ *  joiner's setup who is asking (x-flock-person-id, x-flock-setup-role, x-flock-private-setup, from the SDK ctx; read loosely,
+ *  so an older SDK still works). Never from the payload. */
+export function flockHeaders(ctx: unknown): Record<string, string> {
+  const c = (ctx ?? {}) as { agentId?: unknown; personId?: unknown; setupRole?: unknown; privateSetup?: unknown };
+  const out: Record<string, string> = {};
+  const put = (k: string, v: unknown) => { if (typeof v === "string" && v) out[k] = v; };
+  put("x-flock-agent", c.agentId); put("x-flock-person-id", c.personId);
+  if (c.setupRole === "joiner") out["x-flock-setup-role"] = "joiner";
+  if (c.privateSetup === "email" || c.privateSetup === "whatsapp") out["x-flock-private-setup"] = c.privateSetup;
+  return out;
+}
+
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(ROUTES);
 
 export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
-  const caller = (agentId: string | null) => async (c: Call) => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (agentId) headers["x-flock-agent"] = agentId;
+  const caller = (ctx: unknown) => async (c: Call) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json", ...flockHeaders(ctx) };
     const res = await hono().request(c.path, { method: c.method, headers, body: c.body === undefined ? undefined : JSON.stringify(c.body) });
     const text = await res.text();
     let body: unknown = text;
@@ -153,7 +168,7 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       const c = route(payload ?? {});
       if ("error" in c) return c;
       const started = Date.now(), calls = modelStats.calls, byPurpose = { ...modelStats.byPurpose };
-      const res = await caller(ctx.agentId)(c);
+      const res = await caller(ctx)(c);
       // How long it took and how many model calls it made, by purpose, for diagnosis (perf, 27 Nov), and logged.
       if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
         const made = modelStats.calls - calls, by = callsSince(byPurpose);

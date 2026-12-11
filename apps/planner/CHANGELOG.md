@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.5.0-beta.1
+
+- **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order
+  groceries on?", Butler offers once to connect the apps they named, in the group. It is always a new account of theirs, even
+  of an app the house already has: every account's orders count for the pantry. A no or "later" ends it.
+- **Grocery sign-ins use Flock's phone sign-in** (`/api/internal/agent-browser/mcp-sign-in`, `anotherAccount: true`), for a
+  joiner and for the spouse's own account. Butler asks for the number and the one-time code in the chat it is in, a group
+  too (owner, 10 Dec: a trusted group). Before, the planner named a connector hand-off that Flock refused (`zepto-mcp` is a
+  catalog connector, not a skill), and Butler then handed the sign-in to the Flock Assistant.
+- **Their sign-in is kept as theirs.** `set_shopping_apps { signed_in }` with a joiner's name records it under them
+  (`joiner:<personId>`), or under their person in the household when the owner named them (a spouse who joined). The
+  house's main and fallback apps never change; a new app of theirs joins the house's connected apps, so its orders are read.
+- A spouse who joins and answers the connect offer is not asked for their own account again by the planner.
+- Needs Flock 0.29.1 or later (the joiner headers).
+
+## 5.4.0-beta.2
+
+- **A person who joins the family gets their own Meal Planner setup.** Flock tells the app who is asking (its joiner
+  headers); the joiner is asked one question by name, "Which apps do you order groceries on: Zepto, Blinkit, Instamart,
+  BigBasket or Amazon? Or none?", and their answer is kept as theirs (`joiner_apps`, [] for none or a skip). Naming apps
+  only saves them, and the household's own apps never change. The household's setup questions are never theirs.
+- **Connecting a joiner's grocery apps waits on a decision:** the step is built but off (`JOINER_CONNECT_STEP`).
+- The old `setupJoiner` questions are gone: `agentInterface.setup.joiner` declares the joiner's tools (status, joiner_apps).
+- The owner's setup is unchanged. Needs Flock 0.29.1 or later (the joiner headers).
+
 ## 5.4.0
 
 Release of 5.4.0-beta.1; requires Flock 0.29.0.

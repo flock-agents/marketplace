@@ -4,8 +4,8 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.4.0",
-  "minFlockVersion": "0.29.0",
+  "version": "5.5.0-beta.1",
+  "minFlockVersion": "0.29.1",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -514,47 +514,6 @@
       "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the message, word for word. Nothing is ordered now."
     }
   ],
-  "setupJoiner": [
-    {
-      "id": "intro",
-      "when": "!ctx.group",
-      "fixed": true,
-      "ask": "This is the family's Meal Planner: the week's meals, the shopping list and the food rules, in one place. Here it is: {{offerLink}}",
-      "help": "Not a question: nothing to read from a reply."
-    },
-    {
-      "id": "connectOwn",
-      "when": "!ctx.group",
-      "fixed": true,
-      "ask": "If you connect your own grocery apps, I can track your house's pantry better, with your orders in it too. Shall we connect them?",
-      "yes": [
-        "moveChatToGroup",
-        "connect"
-      ],
-      "no": [
-        "ownInterview"
-      ],
-      "help": "yes false too for \"I don't order the groceries\"."
-    },
-    {
-      "id": "ownApps",
-      "when": "ctx.group",
-      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders so the plan and the shopping list fit what your home buys, and I can fill the cart for you. Nothing is ordered without your yes.",
-      "reask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?",
-      "fills": [
-        "person.groceryApps:list"
-      ],
-      "then": [
-        {
-          "do": "connect",
-          "each": "person.groceryApps"
-        }
-      ],
-      "help": "person.groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] for a skip, none, or \"I don't order the groceries\". The sign-ins are theirs, here in the group; Flock reads each app's past orders itself.",
-      "default": [],
-      "fixed": true
-    }
-  ],
   "routines": [
     {
       "id": "weekly-plan",
@@ -642,6 +601,28 @@
             "person": {
               "type": "string",
               "description": "Who you are talking to, by name"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "joiner_apps",
+        "description": "A person who just joined: the grocery apps they order on, kept as theirs only (the household's apps are set_shopping_apps and never change here). Only in that person's own setup, when status asked their apps question. { apps?: [the apps they named, by name; [] for none, a skip or \"I don't order the groceries\"], connect_offered?: true once the connect offer went }. Naming an app only saves it: start no sign-in from this call. Answers { ok, apps, not_ours?, done, focus } like status: do what focus says.",
+        "use": "A person who just joined answered the Meal Planner's grocery apps question in their own setup.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The apps they named, by name; [] for none or a skip"
+            },
+            "connect_offered": {
+              "type": "boolean",
+              "description": "true once the offer to connect their apps went, with their answer"
             }
           },
           "additionalProperties": false
@@ -1651,7 +1632,13 @@
         "set_shopping_apps",
         "answer_running_low",
         "set_reminder_time"
-      ]
+      ],
+      "joiner": {
+        "tools": [
+          "status",
+          "joiner_apps"
+        ]
+      }
     },
     "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, and send its message word for word; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }

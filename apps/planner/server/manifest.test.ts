@@ -20,7 +20,6 @@ type Target = { operation?: string; setting?: string; preference?: string };
 type SetupQ = { id: string; ask?: string; recall?: string; reask?: string; clarify?: string; fallback?: string; help?: string; when?: string; fixed?: boolean; multi?: boolean; fills?: string[]; after?: string[]; default?: unknown;
   action?: string; args?: unknown; answer?: Target | Target[]; show?: Record<string, { operation: string; field: string }> };
 const setup: SetupQ[] = manifest.setup;
-const joiner: SetupQ[] = manifest.setupJoiner;
 /** A question's answer targets, as a list (3.4.0: `answer` may be a list). */
 const targetsOf = (t: Target | Target[] | undefined): Target[] => (t === undefined ? [] : Array.isArray(t) ? t : [t]);
 const targets = (q: SetupQ): string[] => targetsOf(q.answer).map((t) => t.operation ?? t.setting ?? t.preference ?? "");
@@ -37,7 +36,7 @@ describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
     const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
-    expect(manifest.minFlockVersion).toBe("0.29.0");
+    expect(manifest.minFlockVersion).toBe("0.29.1");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
   });
@@ -146,54 +145,39 @@ describe("the agent's interface", () => {
 
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
-    expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "answer_running_low", "set_reminder_time"] });
+    const { joiner: _joiner, ...ownerSetup } = manifest.agentInterface.setup;
+    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "answer_running_low", "set_reminder_time"] });
     // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
     // offer follows; answer_running_low and set_reminder_time, because the 7 pm reminder runs before the setup is done (a
     // connected app, no plan yet) and asks both: the reply "send it at 8" was refused (403 setup_tools).
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
     expect(setup.filter((q) => q.show).map((q) => q.id)).toEqual(["orderFindings"]);
-    for (const q of [...setup, ...joiner]) expect((q.help ?? "").length, q.id).toBeLessThanOrEqual(800);
+    for (const q of setup) expect((q.help ?? "").length, q.id).toBeLessThanOrEqual(800);
     const about: string = manifest.setupOptions.about;
     expect(about.length).toBeLessThanOrEqual(800);
     expect(about).toContain("tell");
   });
 
 
-  // 5.1.0-beta.3: shared into a family group, Flock writes the intro ("<who> has set up the Meal Planner here for ...") and
-  // follows it with this app's group question, so the question stands alone: which grocery apps they order on, offering to
-  // connect them, with no intro sentence and no link. The DM path is as before.
-  it("a group joiner's question is the grocery-apps question alone, with no intro and no link; the DM path is as before", () => {
-    type JoinerQ = SetupQ & { then?: unknown[]; yes?: unknown[]; no?: unknown[] };
-    const all = joiner as JoinerQ[];
-    const group = all.filter((q) => (q.when ?? "").split(/\s+and\s+/).includes("ctx.group"));
-    expect(group).toHaveLength(1);
-    const [intro] = group;
-    expect(all.filter((q) => !q.when || !/!ctx\.group/.test(q.when)).map((q) => q.id)).toEqual([intro.id]);
-    expect(intro.fixed).toBe(true);
-    const ask = intro.ask ?? "";
-    expect(ask.startsWith("Which apps do you order groceries on")).toBe(true);
-    expect(ask).not.toContain("Meal Planner");
-    for (const app of ["Zepto", "Blinkit", "Instamart", "BigBasket", "Amazon"]) expect(ask).toContain(app);
-    expect(ask).toContain("past orders");
-    expect(ask).toContain("Nothing is ordered without your yes");
-    expect(ask).not.toMatch(/\{\{(offerLink|appLink|sharedAppLink)\}\}|https?:/);
-    expect(intro.fills).toEqual(["person.groceryApps:list"]);
-    expect(intro.then).toEqual([{ do: "connect", each: "person.groceryApps" }]);
-    expect(intro.default).toEqual([]);
-    expect((intro.reask ?? "").length).toBeGreaterThan(0);
-    // The DM path: the intro with its link, then the consent whose yes moves them to the group and connects.
-    const dm = all.filter((q) => q.when === "!ctx.group");
-    expect(dm.map((q) => q.id)).toEqual(["intro", "connectOwn"]);
-    expect(dm[0].ask).toContain("{{offerLink}}");
-    expect(dm[1].yes).toEqual(["moveChatToGroup", "connect"]);
+  // 5.4.0-beta.2 (joiner app setup): a joiner's setup is the app's own (core/joinerSetup.ts), read from status with Flock's
+  // joiner headers; the old setupJoiner questions are gone, and Flock's greeting carries the intro.
+  it("a joiner's setup is the app's own: setup.joiner with status and joiner_apps, no update, no setupJoiner", () => {
+    expect(manifest.setupJoiner).toBeUndefined();
+    expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
+    expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
+    expect(operations.map((o) => o.name)).toContain("joiner_apps");
+    expect(manifest.version).toBe("5.5.0-beta.1");
+    const market = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.marketplace.json"), "utf8"));
+    expect(market.version).toBe(manifest.version);
+    expect(market.minFlockVersion).toBe(manifest.minFlockVersion);
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
   // target's payload, reading `help`. So an ask is the line a person reads, and a help speaks to that reader, not the Butler.
   it("every setup line is the exact line a person reads, and every help is how to read the reply", () => {
     const FLOCK_VALUES = ["firstName", "inviter", "sharedApps", "appLink", "appId", "appName", "plannerId", "offerLink", "sharedAppLink", "shareQuestion", "said", "menu", "householdPeople", "householdCook", "householdMeals", "you", "cookName", "children", "lunchKnown", "undecided"];
-    for (const q of [...setup, ...joiner]) {
+    for (const q of setup) {
       if (q.action) continue;
       expect(q.fixed, q.id).toBe(true);
       const ask = q.ask ?? "";
@@ -206,7 +190,7 @@ describe("the agent's interface", () => {
         expect(operations.some((o) => o.name === from.operation) && typeof from.field === "string", `${q.id} ${name}`).toBe(true);
       }
     }
-    for (const q of [...setup, ...joiner])
+    for (const q of setup)
       for (const butler of ["yourself", "end the turn", "end your turn", "Flock asks", "never start", "Delegate", "family_members", "send the how-to", "Then the next question"])
         expect(q.help ?? "", `${q.id}: ${butler}`).not.toContain(butler);
     // Each target is an operation the app has, named once.

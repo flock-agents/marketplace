@@ -3,7 +3,7 @@
 // connection was the house's, and Navi was never asked for his own.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { connectorOf, groupSignInLine, setupFocus } from "../setupFocus";
+import { connectorOf, setupFocus } from "../setupFocus";
 import { routineEnv } from "../routines/ctx";
 import { NUDGE_PROMPT, nudgeGrocery, reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
@@ -188,7 +188,7 @@ describe("every planning adult connects their own (family-a)", () => {
     const yes = await k.op("tell", { lines: [said("yes", "Navi", 30, "husband")] }, "navi-agent");
     expect(households.load().setup.grocery?.declined ?? []).not.toContain("husband");
     expect(yes.done).toBe(false);
-    expect(yes.focus).toContain("On a yes, start the Zepto sign-in for Navi yourself, at once");
+    expect(yes.focus).toContain("On a yes, sign Navi in to Zepto yourself, at once");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"], signed_in: { app: "zepto", person: "Navi", relation: "husband" } }, "navi-agent");
     expect((await k.op("tell", { lines: [said("done", "Navi", 40, "husband")] }, "navi-agent")).done).toBe(true);
   });
@@ -398,15 +398,16 @@ describe("the planner asks the spouse itself, in the chat it is attached to (own
     expect(wakes.filter((w) => w.data?.ask)).toHaveLength(0);
   });
 
-  it("Navi's \"yes\": the focus names the hand-off, forbids delegating it, and gives the group its one line", async () => {
+  it("Navi's \"yes\": the focus names Flock's phone sign-in, forbids delegating it, and asks the number and code in the chat", async () => {
     const { k, g } = await home();
     await reminder(routine(k, []) as never, "afternoon", new Date("2026-12-08T15:00:00"));
     const yes = await k.op("tell", { lines: [said("yes", "Navi", 18000, "husband")] });
     // His own new account, never Jaya's: the literal connector and anotherAccount, or Flock answers already_connected with hers.
-    expect(yes.focus).toContain('POST /api/internal/connector-handoffs with { reason, target: { skillId: "zepto-mcp", anotherAccount: true } }');
+    // Live 10 Dec: connector-handoffs refused zepto-mcp (not a skill); the catalog connector signs in through mcp-sign-in.
+    expect(yes.focus).toContain('POST /api/internal/agent-browser/mcp-sign-in with {"agentId": "$FLOCK_AGENT_ID", "sessionId": "$FLOCK_SESSION_ID", "catalogId": "zepto-mcp", "anotherAccount": true}');
+    expect(yes.focus).not.toContain("connector-handoffs");
     expect(yes.focus).toContain("Never delegate this to the Flock Assistant");
-    expect(yes.focus).toContain(`"${groupSignInLine("Zepto")}"`);
-    expect(groupSignInLine("Zepto")).toBe("Sent you the Zepto sign-in in your chat with me.");
+    expect(yes.focus).toContain("ask Navi, by name, here in this chat (a group too), for the phone number");
     expect(yes.focus).not.toContain("the Zepto connector's skill id");
     expect(g()?.declined ?? []).not.toContain("husband");
   });
