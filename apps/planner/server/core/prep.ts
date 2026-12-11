@@ -38,7 +38,9 @@ export const prepKindOf = (word: unknown): PrepKind | null => {
  *  else the kind's own; the newest of equals. */
 export function habitFor(habits: readonly PrepHabit[], prep: PrepAhead, dish: string): PrepHabit | null {
   const kind = KIND_OF_PREP[prep];
-  const words = new Set(norm(`${dish} ${prepItem(dish, prep)}`).split(" ").map((w) => w.replace(/s$/, "")));
+  // The dish's words, the part prepped ("chole" in Chole bhature) and the catalog's main ingredient ("chickpeas"): "canned chole"
+  // (soak, item chole) drops the soak of Chole bhature and leaves its dough.
+  const words = new Set(norm(`${dish} ${prepItem(dish, prep)} ${prepWhat(dish) ?? ""}`).split(" ").map((w) => w.replace(/s$/, "")));
   const mine = habits.filter((h) => h.kind === kind);
   const named = mine.filter((h) => h.item && norm(h.item).split(" ").every((w) => words.has(w.replace(/s$/, ""))));
   const pick = (xs: PrepHabit[]) => [...xs].sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null;
@@ -51,13 +53,15 @@ export const prepMode = (habits: readonly PrepHabit[], prep: PrepAhead, dish: st
 export const nightsAhead = (habits: readonly PrepHabit[], prep: PrepAhead | null, dish: string): number =>
   prep && prepMode(habits, prep, dish) === "home" ? PREP_RULES[KIND_OF_PREP[prep]].nights : 0;
 
+/** A soaked legume named in the dish ("chole" in Chole bhature): said as the family says it. */
+const LEGUME = /\b(rajma|chole|chana|lobia|matar|moong|matki|vatana|kadala|karamani|pattani|payaru|kollu)\b/;
 const BATTER_KINDS = new Set(["Idli", "Dosa", "Uttapam"]);
 /** The word for what the work is on: the legume soaked or sprouted ("rajma", "moong"), the meat marinated ("chicken"), the
  *  dough's bread ("bhatura"), the dish for a batter, "curd". */
 export function prepItem(dish: string, prep: PrepAhead): string {
   const d = dish.trim().toLowerCase(), what = prepWhat(dish)?.toLowerCase() ?? null;
   switch (KIND_OF_PREP[prep]) {
-    case "soak": return what ?? d;
+    case "soak": return LEGUME.exec(d)?.[1] ?? what?.split(" and ")[0] ?? d;
     case "sprout": return !what || /sprout/.test(what) ? "moong" : what.replace(/^whole /, "");
     case "marinate": return what ?? d;
     case "dough": return /bhatur/.test(d) ? "bhatura" : /kulcha/.test(d) ? "kulcha" : d;
@@ -78,7 +82,7 @@ export function prepTonightLine(dish: string, prep: PrepAhead, slot: string, dat
     case "soak": return `Tonight: soak the ${item} for ${when}${named}.`;
     case "sprout": return `Tonight: soak the ${item} for ${weekdayLong(date)}'s sprouts${/sprout/i.test(d) ? "" : ` (${d})`}.`;
     case "batter": return `Tonight: set the ${low} batter to ferment for ${when}.`;
-    case "dough": return `Make the ${item} dough tomorrow morning, or tonight, for ${when}${named}.`;
+    case "dough": return `${item.charAt(0).toUpperCase()}${item.slice(1)} dough: make it tomorrow morning, or tonight.`;
     case "marinate": return `Tonight: marinate the ${item} for ${when}${named}.`;
     case "set_curd": return `Tonight: set the curd for ${when}${named}.`;
   }
@@ -101,9 +105,9 @@ export function boughtItem(dish: string, prep: PrepAhead): string | null {
 
 /** The Sunday line (owner, 11 Dec): next week's prep the family does at home, by the evening it is done, from `today` on:
  *  "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts · Fri chickpeas + bhatura dough". Null with none. */
-export function weekPrepLine(meals: readonly { date: string; dishes: readonly { name: string; prep: PrepAhead | null }[] }[], habits: readonly PrepHabit[], today: string): string | null {
+export function weekPrepLine(meals: readonly { date: string; dishes: readonly { name: string; prep: readonly PrepAhead[] }[] }[], habits: readonly PrepHabit[], today: string): string | null {
   const byEvening = new Map<string, string[]>();
-  for (const m of meals) for (const x of m.dishes) {
+  for (const m of meals) for (const x of m.dishes.flatMap((d) => d.prep.map((prep) => ({ name: d.name, prep })))) {
     const n = nightsAhead(habits, x.prep, x.name);
     if (!n || !x.prep) continue;
     const evening = addDays(m.date, -n);
@@ -134,11 +138,6 @@ const KIND_WORDS: Record<PrepKind, string> = { soak: "soaking", batter: "batter"
 /** The saved line for a habit, in code's words: "Saved: you buy batter ready.", "Saved: you make sprouts at home.". */
 export function prepHabitLine(kind: PrepKind, item: string | null, value: "home" | "buy"): string {
   const what = kind === "marinate" ? `marinated ${item ?? "meat"}` : kind === "soak" ? `${item ?? "beans"} soaked` : item ? `${item} ${KIND_WORDS[kind]}`.replace(/^(\w+) curd$/, "$1") : KIND_WORDS[kind];
+  if (value === "buy" && kind === "soak") return `Saved: you use ${item ?? "beans"} ready, no soaking.`;
   return value === "buy" ? `Saved: you buy ${what} ready.` : kind === "soak" ? `Saved: you soak ${item ?? "beans"} at home.` : `Saved: you make ${what} at home.`;
-}
-/** The saved line for one dish's own prep: "Saved: Chole needs nothing done ahead.", "Saved: Sundal needs sprouts.". */
-export function dishPrepLine(dish: string, prep: PrepAhead | "none"): string {
-  if (prep === "none") return `Saved: ${dish.trim()} needs nothing done ahead.`;
-  const said: Record<PrepKind, string> = { soak: "soaking overnight", batter: "batter fermented overnight", sprout: "sprouts, two nights ahead", dough: "its dough made ahead", marinate: "marinating overnight", set_curd: "curd set overnight" };
-  return `Saved: ${dish.trim()} needs ${said[KIND_OF_PREP[prep]]}.`;
 }

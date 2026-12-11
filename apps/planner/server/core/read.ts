@@ -7,11 +7,11 @@ import { householdText, mealsText } from "./context";
 import { ownNeeds, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
-import { PREP_OF_KIND, prepKindOf, type PrepKind } from "./prep";
+import { prepKindOf, type PrepKind } from "./prep";
 import { norm } from "./catalog";
 import { targetOf, validTarget } from "./shapes";
 import { KEEPS, longDay, type Keep, type OptionAsked, type RulesAsked } from "./keep";
-import type { Household, PlannedMeal, PrepAhead } from "./types";
+import type { Household, PlannedMeal } from "./types";
 
 /** A planned meal a message touches, what the family wants there, and the dishes they asked to take off it (every plate of that
  *  meal, unless they named a person for the removal itself). */
@@ -45,8 +45,7 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   contents: DishContentsSaid[];
   /** Whether they make a prep item at home or buy it ready (prep.ts PrepHabit), as said. */
   prepHabits?: { kind: PrepKind; item: string | null; value: "home" | "buy"; quote: string }[];
-  /** What one dish needs ahead, said as a fact about it ("canned chole, no soaking": none): kept in the dish book over anything. */
-  dishPrep?: { dish: string; meal: string | null; prep: PrepAhead | "none"; quote: string }[] };
+};
 export type DishContentsSaid = { dish: string; meal: string | null; has: string[]; not: string[]; quote: string; by: string | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
@@ -332,13 +331,11 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
 - prep_habits: whether the family makes a prep item at home or buys it ready, said in any words, or as the answer to a question
   about it (the setup's "do you make them at home or buy them ready?", the Sunday "Night-before prep" line): "we get batter from
   the shop": { kind: "batter", value: "buy" }; "I set curd at home": { kind: "set_curd", value: "home" }; "we buy marinated
-  chicken": { kind: "marinate", item: "chicken", value: "buy" }; "both at home": one item each kind the question named. kind:
+  chicken": { kind: "marinate", item: "chicken", value: "buy" }; "by the way we use canned chole, no soaking needed": { kind:
+  "soak", item: "chole", value: "buy" } (canned, ready or bought means no soaking: buy); "we soak our own rajma": { kind: "soak",
+  item: "rajma", value: "home" }; "both at home": one item each kind the question named. kind:
   soak, batter, sprout, dough, marinate or set_curd; item: a word naming which only when they narrow it, else null; quote: their
   own words, a short span. Never a need or a routine word.
-- dish_prep: what one dish of theirs needs ahead, said as a fact about that dish: "we use canned chole, no soaking": { dish:
-  "Chole", prep: "none" }; "our sundal is from sprouted moong": { dish: "Sundal", prep: "sprout" }. prep: soak, batter, sprout,
-  dough, marinate, set_curd, or none; meal: the meal it is eaten at when they say it, else null; quote: their own words. A habit
-  about a whole kind ("we buy batter") is prep_habits, not this.
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
   how often they want something (a dish they add as one of a meal's options goes in "options" instead). Save each with common sense, as a clean and specific rule a cook can act on: for whom, at
@@ -427,6 +424,11 @@ they name, as saved, else null }. Code answers it with the saved list: plan_ques
 separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
+A short approval sent right after the assistant's last line was a plan asking for their OK is plan_ok true, however short:
+"ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the rest". Examples, with the plan ("...Do you want to
+change any of this? Or let's go ahead with this as plan?") as the assistant's last line earlier in the chat: new line "OK":
+plan_ok true; new line "ok plan the rest": plan_ok true; new line "👍": plan_ok true; new line "ok but no rajma on Friday": plan_ok
+false (a change). Such an approval is never "not about the plan".
 Also true for "go with this for now", "we'll decide on Saturday", "let's see how the week goes": they accept the plan for now,
 and nothing else is saved from those words (no need, no rule). False whenever the same lines change, swap or ask about a
 planned meal, or tell something new about how the household eats (a habit, a rule, who eats where or when): that is feedback
@@ -536,8 +538,6 @@ export const READ_SCHEMA = {
       items: { type: "object", properties: { dish: S, meal: NS, has: STRS, not: STRS, quote: S, by: NS }, required: ["dish", "has", "not", "quote"] } },
     prep_habits: { type: "array", description: "Whether they make a prep item at home or buy it ready.", items: { type: "object", properties: {
       kind: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] }, item: NS, value: { type: "string", enum: ["home", "buy"] }, quote: S }, required: ["kind", "value", "quote"] } },
-    dish_prep: { type: "array", description: "What one dish of theirs needs ahead, said as a fact about that dish.", items: { type: "object", properties: {
-      dish: S, meal: NS, prep: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd", "none"] }, quote: S }, required: ["dish", "prep", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
@@ -548,7 +548,7 @@ type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: C
   touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
-  prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; dish_prep?: { dish?: unknown; meal?: unknown; prep?: unknown; quote?: unknown }[] };
+  prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
 
 /** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
 export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
@@ -669,11 +669,6 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     prepHabits: (Array.isArray(j.prep_habits) ? j.prep_habits : []).flatMap((h) => {
       const kind = prepKindOf(h?.kind), value = h?.value === "home" || h?.value === "buy" ? h.value : null;
       return kind && value ? [{ kind, item: str(h?.item) || null, value, quote: str(h?.quote) }] : [];
-    }),
-    dishPrep: (Array.isArray(j.dish_prep) ? j.dish_prep : []).flatMap((x) => {
-      const dish = str(x?.dish), w = str(x?.prep).toLowerCase(), kind = prepKindOf(w);
-      const prep = w === "none" ? "none" as const : kind ? PREP_OF_KIND[kind] : null;
-      return dish && prep ? [{ dish, meal: str(x?.meal) || null, prep, quote: str(x?.quote) }] : [];
     }),
   } };
 }

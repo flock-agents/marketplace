@@ -22,8 +22,8 @@ import { readStep, verifyStep, withoutOneMeal, type DishContentsSaid, type DishR
 import { daysText, inDayOrder, linkLast, messageText, namedTree, ownerName, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
-import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type PrepAhead } from "./types";
-import { dishPrepLine, PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
+import { allNeeds, mealKey, type Household, type Need, type PlannedMeal } from "./types";
+import { PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
 
 /** A line's words as lines are compared for repeats. */
@@ -166,13 +166,9 @@ export type CycleDeps = {
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
-  /** A dish's prep (prepBook.ts resolvePrep: the dish book, the catalog, the plan's tag). */
-  prepOf?: (dish: string, tagged?: PlannedMeal["prep"]) => PrepAhead | null;
   /** The family's prep habits (prep.ts), and keeping one they said. */
   prepHabits?: () => PrepHabit[];
   setPrepHabit?: (h: PrepHabit, by: string) => void;
-  /** Keep the family's word on what a dish needs ahead ("canned chole, no soaking": none) in the dish book; false when not kept. */
-  setDishPrep?: (dish: string, meal: string | null, prep: PrepAhead | "none", by: string) => boolean;
   log: (line: string) => void;
 };
 
@@ -485,8 +481,7 @@ export function cycle(d: CycleDeps) {
     const targets = withOptions(o.targets, o.range);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
       locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
-      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}),
-      ...(d.prepOf ? { prepOf: d.prepOf } : {}), prepHabits: d.prepHabits?.() ?? [] }, d.log);
+      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
@@ -906,11 +901,6 @@ export function cycle(d: CycleDeps) {
       const line = prepHabitLine(h.kind, h.item, h.value);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     }
-    for (const x of r.dishPrep ?? []) {
-      if (!d.setDishPrep?.(x.dish, x.meal, x.prep, opts.by)) { d.log(`prep of ${x.dish} not kept`); continue; }
-      const line = dishPrepLine(x.dish, x.prep);
-      if (!contentsLines.includes(line)) contentsLines.push(line);
-    }
     d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
@@ -1283,6 +1273,12 @@ export function cycle(d: CycleDeps) {
       // questions does not (owner, 8 Dec).
       link: opts.quick || opts.noLink ? null : opts.first ? null : d.link(mondayOf(from)) });
     const message = firstPlanMessage(plan, !!opts.first, !!stored.setup.firstPlan);
+    // A plan sent during the setup (the first plan, before their feedback), as sent, is kept in the read's chat (owner, 11 Dec: an "OK" right after it was read with no plan before
+    // it, so the rest of the week never came): the family's next line is read as the reply to it.
+    if ((firstNow || !stored.setup.feedbackAt) && message) {
+      const cur = d.households.load();
+      d.households.save({ ...cur, setup: { ...cur.setup, chat: [...cur.setup.chat, { who: ASSISTANT, text: message, at: new Date().toISOString() }].slice(-CHAT_KEPT) } }, "app");
+    }
     return { ok: true, from, to, message, trace, words, planned: done.changed };
   }
   /** The setup's first plan, from `from` to `to`. */

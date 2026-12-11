@@ -72,7 +72,7 @@ export const slot_dishes = sqliteTable("slot_dishes", {
   note: text("note"),                                          // only when this dish needs a change for someone
   not_for: text("not_for"),                                    // JSON string[]: people at the slot-day a hard rule keeps it from (code's, never the model's); null/[] = everyone
   for_people: text("for_people"),                              // JSON string[]: a dish only for these people (a swap's item); null = the slot-day's people
-  prep: text("prep"),                                          // what it needs ahead: soak_overnight | ferment_overnight | set_curd | marinate | sprout | dough (core/types.ts PREPS_AHEAD); null = nothing, or a row from before 5.4.1
+  prep: text("prep"),                                          // what it needs ahead: comma list of soak_overnight | ferment_overnight | set_curd | marinate | sprout | dough (core/types.ts prepsOf; one value reads the same); null = nothing
 });
 
 /** What a planned dish needs bought, in the amount for this family. The SQL table is dish_ingredients: "ingredients" is a
@@ -203,7 +203,7 @@ export const library = sqliteTable("library", {
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it
   disliked: integer("disliked").default(0),                    // 1: made and not liked; never planned again
-  prep: text("prep"),                                          // what it needs ahead (core/types.ts PREPS_AHEAD), or "none" when the family said it needs nothing; null = not known (core/prepBook.ts)
+  prep: text("prep"),                                          // the planner's tag for a dish the catalog does not know: comma list of PREPS_AHEAD (core/types.ts prepsOf); null = not known (core/prepBook.ts)
   video_url: text("video_url"),                                // a YouTube video, an Instagram reel or any page: the link only
   video_title: text("video_title"),
   video_thumbnail: text("video_thumbnail"),

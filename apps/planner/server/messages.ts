@@ -108,8 +108,8 @@ export function prepLine(dish: string, prep: string | null | undefined, slot: st
 /** The night-before lines of tomorrow's meals, in the day's order, each dish once a meal; none for a meal not cooked at home. */
 export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" | "dishes">[]): string[] {
   const out: string[] = [];
-  for (const m of meals) for (const d of m.ordered_in ? [] : m.dishes) {
-    const l = prepLine(d.name, d.prep, m.slot, d.prep_what);
+  for (const m of meals) for (const d of m.ordered_in ? [] : m.dishes) for (const p of d.prep ?? []) {
+    const l = prepLine(d.name, p, m.slot, d.prep_what);
     if (l && !out.includes(l)) out.push(l);
   }
   return out;

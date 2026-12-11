@@ -7,8 +7,9 @@ import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { habitFor, nightsAhead, PREP_RULES, prepKindOf, prepMode, prepTonightLine, weekPrepLine, withHabit, type PrepHabit } from "./prep";
 import { catalogPrep } from "./catalog";
-import { bookPrep, prepHabits, prepOpenOf, resolvePrep, setFamilyPrep, setPrepHabit } from "./prepBook";
+import { bookPrep, prepHabits, prepOpenOf, resolvePrep, setPrepHabit } from "./prepBook";
 import { prepHabitAsk } from "./setup";
+import { READ_SYSTEM } from "./read";
 import type { PlannedMeal } from "./types";
 
 const habit = (kind: PrepHabit["kind"], value: PrepHabit["value"], at: string, item?: string): PrepHabit => ({ kind, value, at, from: "chat", ...(item ? { item } : {}) });
@@ -40,15 +41,18 @@ describe("each kind's default and lead time, fixed in code", () => {
   });
 
   it("the catalog: sprouts, bhatura dough, marinated meat curries, curd only where it is the dish; oats porridge and upma untagged", () => {
-    expect(catalogPrep("Sprouts salad")).toBe("sprout");
-    expect(catalogPrep("Moong usal")).toBe("sprout");
-    expect(catalogPrep("Bhatura")).toBe("dough");
-    expect(catalogPrep("Chicken curry")).toBe("marinate");
-    expect(catalogPrep("Rogan josh")).toBe("marinate");
-    expect(catalogPrep("Cucumber raita")).toBe("set_curd");
-    expect(catalogPrep("Curd")).toBe("set_curd");
-    expect(catalogPrep("Overnight oats")).toBe("soak_overnight");
-    for (const d of ["Oats porridge", "Oats upma", "Oats chilla", "Ven pongal", "Rava idli", "Dahi vada", "Chicken stew"]) expect(catalogPrep(d), d).toBeNull();
+    expect(catalogPrep("Sprouts salad")).toEqual(["sprout"]);
+    expect(catalogPrep("Moong usal")).toEqual(["sprout"]);
+    expect(catalogPrep("Bhatura")).toEqual(["dough"]);
+    expect(catalogPrep("Chicken curry")).toEqual(["marinate"]);
+    expect(catalogPrep("Rogan josh")).toEqual(["marinate"]);
+    expect(catalogPrep("Cucumber raita")).toEqual(["set_curd"]);
+    expect(catalogPrep("Curd")).toEqual(["set_curd"]);
+    expect(catalogPrep("Overnight oats")).toEqual(["soak_overnight"]);
+    for (const d of ["Oats porridge", "Oats upma", "Oats chilla", "Ven pongal", "Rava idli", "Dahi vada", "Chicken stew"]) expect(catalogPrep(d), d).toEqual([]);
+    // A dish can need several (owner, 11 Dec): chole bhature is soaked chole and bhatura dough; rajma chawal stays a soak.
+    expect(catalogPrep("Chole bhature")).toEqual(["soak_overnight", "dough"]);
+    expect(catalogPrep("Rajma chawal")).toEqual(["soak_overnight"]);
   });
 });
 
@@ -138,7 +142,8 @@ describe("reminders: home prep at its lead, bought prep on the cart only when lo
 
   it("the line for each kind at home", () => {
     expect(prepTonightLine("Rajma chawal", "soak_overnight", "Lunch", "2026-11-24", "2026-11-23")).toBe("Tonight: soak the rajma for tomorrow's lunch (Rajma chawal).");
-    expect(prepTonightLine("Bhatura", "dough", "Lunch", "2026-11-24", "2026-11-23")).toBe("Make the bhatura dough tomorrow morning, or tonight, for tomorrow's lunch.");
+    expect(prepTonightLine("Bhatura", "dough", "Lunch", "2026-11-24", "2026-11-23")).toBe("Bhatura dough: make it tomorrow morning, or tonight.");
+    expect(prepTonightLine("Chole bhature", "soak_overnight", "Dinner", "2026-11-24", "2026-11-23")).toBe("Tonight: soak the chole for tomorrow's dinner (Chole bhature).");
     expect(prepTonightLine("Masala dosa", "ferment_overnight", "Breakfast", "2026-11-24", "2026-11-23")).toBe("Tonight: set the masala dosa batter to ferment for tomorrow's breakfast.");
     expect(prepTonightLine("Chicken curry", "marinate", "Dinner", "2026-11-24", "2026-11-23")).toBe("Tonight: marinate the chicken for tomorrow's dinner (Chicken curry).");
   });
@@ -181,13 +186,13 @@ describe("reminders: home prep at its lead, bought prep on the cart only when lo
 describe("the Sunday prep line", () => {
   it("next week's home prep by the evening it is done; bought prep left out", () => {
     const meals = [
-      { date: "2026-12-17", dishes: [{ name: "Rajma", prep: "soak_overnight" as const }, { name: "Steamed rice", prep: null }] },
-      { date: "2026-12-19", dishes: [{ name: "Sprouts salad", prep: "sprout" as const }] },
-      { date: "2026-12-19", dishes: [{ name: "Chole", prep: "soak_overnight" as const }, { name: "Bhatura", prep: "dough" as const }] },
-      { date: "2026-12-16", dishes: [{ name: "Cucumber raita", prep: "set_curd" as const }] },
+      { date: "2026-12-17", dishes: [{ name: "Rajma", prep: ["soak_overnight" as const] }, { name: "Steamed rice", prep: [] }] },
+      { date: "2026-12-19", dishes: [{ name: "Sprouts salad", prep: ["sprout" as const] }] },
+      { date: "2026-12-19", dishes: [{ name: "Chole bhature", prep: ["soak_overnight" as const, "dough" as const] }] },
+      { date: "2026-12-16", dishes: [{ name: "Cucumber raita", prep: ["set_curd" as const] }] },
     ];
     const line = weekPrepLine(meals, [], "2026-12-13");
-    expect(line).toBe(`Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts · Fri soak ${prepWord("Chole")} + bhatura dough`);
+    expect(line).toBe("Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts · Fri soak chole + bhatura dough");
     expect(weekPrepLine(meals, [habit("sprout", "buy", "2026-12-01"), habit("soak", "buy", "2026-12-01")], "2026-12-13")).toBe("Night-before prep: Fri bhatura dough");
     expect(weekPrepLine([], [], "2026-12-13")).toBeNull();
   });
@@ -201,40 +206,43 @@ describe("the Sunday prep line", () => {
   });
 });
 
-describe("the dish book: the plan step's tag kept the first time, the family's word over all", () => {
+describe("the dish book: the plan step's tag kept the first time, the catalog over it", () => {
   it("a tag for a dish the catalog does not know is saved to the dish book; a catalog dish's is not", async () => {
     const k = await boot({ now: () => new Date("2026-12-11T09:30:00Z") });
     const db = k.kit.db as never;
     k.planner.week.plans.save([{ date: "2026-12-12", meal: "Lunch", status: "cook", dishes: ["Ajji's kadale usli", "Phulka"], plates: [{ who: "household", dishes: ["Ajji's kadale usli", "Phulka"] }],
-      prep: { "Ajji's kadale usli": "sprout", Phulka: "marinate" } }], "app");
-    expect(bookPrep(db, "Ajji's kadale usli")).toBe("sprout");
+      prep: { "Ajji's kadale usli": ["soak_overnight", "sprout"], Phulka: ["marinate"] } }], "app");
+    expect(bookPrep(db, "Ajji's kadale usli")).toEqual(["soak_overnight", "sprout"]);
     expect(bookPrep(db, "Phulka")).toBeNull();
+    // A tag kept before the catalog knew the dish (the 11 Dec run: "Chole bhature|dough") never overrides the catalog.
+    k.kit.sqlite.run("INSERT INTO library (id, key, slot, name, origin, contains, contains_read, prep, updated_by, created_at, updated_at) VALUES ('old', 'chole bhature', 'Dinner', 'Chole bhature', 'family_added', '[]', '[]', 'dough', 'test', 'x', 'x')");
+    expect(resolvePrep(db, "Chole bhature")).toEqual(["soak_overnight", "dough"]);
     // Kept: a later plan with no tag still knows it, before the catalog and the tag.
     k.planner.week.plans.save([{ date: "2026-12-14", meal: "Lunch", status: "cook", dishes: ["Ajji's kadale usli"], plates: [{ who: "household", dishes: ["Ajji's kadale usli"] }] }], "app");
-    expect(k.rows("slot_dishes").filter((d: any) => d.dish === "Ajji's kadale usli").map((d: any) => d.prep)).toEqual(["sprout", "sprout"]);
+    expect(k.rows("slot_dishes").filter((d: any) => d.dish === "Ajji's kadale usli").map((d: any) => d.prep)).toEqual(["soak_overnight,sprout", "soak_overnight,sprout"]);
   });
 
-  it("their correction (canned chole, no soaking) is kept as none, distinct from not known, and wins over the catalog", async () => {
-    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], dish_prep: [{ dish: "Chole", meal: "Dinner", prep: "none", quote: "we use canned chole, no soaking" }] }] });
+  it("\"we use canned chole, no soaking\" is a soak habit for chole: only the soak of Chole bhature goes, its dough line stays", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], prep_habits: [{ kind: "soak", item: "chole", value: "buy", quote: "we use canned chole, no soaking needed" }] }] });
     const k = await boot({ model, now: () => new Date(2026, 10, 23, 19) });
     k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
-    const db = k.kit.db as never;
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, setup: { ...st.setup, answered: ["apps"] } }, "test");
-    k.planner.week.plans.save([{ date: "2026-11-24", meal: "Dinner", status: "cook", dishes: ["Chole", "Phulka"], plates: [{ who: "household", dishes: ["Chole", "Phulka"] }] }], "app");
-    expect(bookPrep(db, "Chole")).toBeNull();
-    expect((await k.op("get_reminder", { which: "evening" })).prep).toEqual(["Tonight: soak the chickpeas for tomorrow's dinner (Chole)."]);
-    const told = await k.op("tell", { lines: [{ id: "a", text: "we use canned chole, no soaking", who: "Asha" }] });
-    expect(JSON.stringify(told)).toContain("Saved: Chole needs nothing done ahead.");
-    expect(bookPrep(db, "Chole")).toBe("none");
-    expect(resolvePrep(db, "Chole")).toBeNull();
-    expect((await k.op("get_reminder", { which: "evening" })).prep).toEqual([]);
-    // A family word on a dish with no row and no meal is not kept.
-    expect(setFamilyPrep(db, "Something new", null, "none", "test")).toBe(false);
+    k.planner.week.plans.save([{ date: "2026-11-24", meal: "Dinner", status: "cook", dishes: ["Chole bhature"], plates: [{ who: "household", dishes: ["Chole bhature"] }] }], "app");
+    expect((await k.op("get_reminder", { which: "evening" })).prep).toEqual(["Tonight: soak the chole for tomorrow's dinner (Chole bhature).", "Bhatura dough: make it tomorrow morning, or tonight."]);
+    const told = await k.op("tell", { lines: [{ id: "a", text: "By the way we use canned chole, no soaking needed", who: "Asha" }] });
+    expect(JSON.stringify(told)).toContain("Saved: you use chole ready, no soaking.");
+    expect(prepHabits(k.kit.db as never)).toMatchObject([{ kind: "soak", item: "chole", value: "buy" }]);
+    const r = await k.op("get_reminder", { which: "evening" });
+    expect(r.prep).toEqual(["Bhatura dough: make it tomorrow morning, or tonight."]);
+    // A soak bought ready is nothing to buy ahead: no cart ask for it.
+    expect(r.asks).toEqual([]);
+    // The dish book is untouched: what the dish needs is the catalog's, how they make it is their habit.
+    expect(bookPrep(k.kit.db as never, "Chole bhature")).toBeNull();
+    expect(resolvePrep(k.kit.db as never, "Chole bhature")).toEqual(["soak_overnight", "dough"]);
+  });
+
+  it("the read is told to save canned or ready chole as a soak habit", () => {
+    expect(READ_SYSTEM).toContain('"by the way we use canned chole, no soaking needed": { kind:\n  "soak", item: "chole", value: "buy" }');
   });
 });
-
-/** What the catalog soaks for a dish (its main legume), as the lines say it. */
-function prepWord(dish: string): string {
-  return prepTonightLine(dish, "soak_overnight", "Lunch", "2026-12-14", "2026-12-13").replace(/^Tonight: soak the (.+?) for .*$/, "$1");
-}

@@ -1,10 +1,10 @@
 // The same-day rule (owner, 11 Dec): a meal planned for today never takes a new dish that needs the night before (soak,
-// ferment, marinate, set curd): code finds it and the revise fixes it, and the plan prompt says so when today is asked.
+// ferment, marinate, set curd). Guidance only (owner, 11 Dec): the plan prompt says it, and the reply says why when they asked for one.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
-import { NEXT_DAY_LINE, SAME_DAY_LINE } from "./plan";
-import { setPrepHabit } from "./prepBook";
+import { NEXT_DAY_LINE, PLAN_SYSTEM, SAME_DAY_LINE } from "./plan";
+import { REPLY_SYSTEM } from "./reply";
 import { addDays } from "../dates";
 import type { ModelRequest } from "../model";
 
@@ -48,74 +48,33 @@ const days = (from: string, n: number) => Array.from({ length: n }, (_, i) => ad
 /** The love-horn home: onboarded Thu 3 Dec, a first week of 4 to 10 Dec, answered. */
 const LOVE_HORN = { firstPlan: { from: "2026-12-04", to: "2026-12-10" }, settledAt: "2026-12-04T10:00:00Z" };
 
-describe("the same-day rule (owner, 11 Dec: chole suggested at 5:30 pm for that night)", () => {
-  it("today's meal planned with a dish that needs soaking is a finding for the revise, and the prompt says so; tomorrow's is not", async () => {
-    let revised = 0;
-    const model = fakeModel({
-      plan: [answer((date, meal) => (meal === "Dinner" ? ["Phulka", "Chole"] : ["Steamed rice", "Rajma"]))],
-      score: [PASS],
-      revise: [(req: ModelRequest) => { revised++; return answer(() => ["Phulka", "Aloo gobi"])(req); }],
-    });
+describe("the same-day rule is guidance only (owner, 11 Dec: chole suggested at 5:30 pm for that night; no code check)", () => {
+  it("a plan for today carries the same-day line, a plan for tomorrow the sprouts line; code never revises for it", async () => {
+    const model = fakeModel({ plan: [answer((date, meal) => (meal === "Dinner" ? ["Phulka", "Chole"] : ["Steamed rice", "Sprouts curry"]))], score: [PASS] });
     const k = await home(model, LOVE_HORN, days("2026-12-04", 7));
     await k.planner.cycle.topUp(TODAY, 2, { fromMinute: 19 * 60 });
     expect(String(model.calls[0].user)).toContain(SAME_DAY_LINE);
-    expect(revised).toBe(1);
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(askedIds(revise)).toEqual([{ date: TODAY, meal: "Dinner" }]);
-    expect(String(revise.user)).toContain("Chole needs soaking the night before, and this meal is today");
+    expect(String(model.calls[0].user)).toContain(NEXT_DAY_LINE);
+    expect(model.purposes()).toEqual(["plan", "score"]);
     const dishesOn = (date: string, meal: string) => {
       const day = k.rows("slot_days").find((r: any) => r.date === date && r.slot === meal);
-      return k.rows("slot_dishes").filter((d: any) => d.slot_day_id === day.id).map((d: any) => [d.dish, d.prep]);
+      return k.rows("slot_dishes").filter((d: any) => d.slot_day_id === day.id).map((d: any) => d.dish);
     };
-    expect(dishesOn(TODAY, "Dinner")).toEqual([["Phulka", null], ["Aloo gobi", null]]);
-    // Tomorrow's chole and rajma stay: tonight is their night before, and their prep is kept for the 19:00 reminder.
-    expect(dishesOn("2026-12-12", "Dinner")).toEqual([["Phulka", null], ["Chole", "soak_overnight"]]);
-    expect(dishesOn("2026-12-12", "Lunch")).toEqual([["Steamed rice", null], ["Rajma", "soak_overnight"]]);
+    expect(dishesOn(TODAY, "Dinner")).toEqual(["Phulka", "Chole"]);
+    expect(SAME_DAY_LINE).toContain("say it is soaked already, canned or bought ready, plan it as asked");
   });
 
-  it("a dish the catalog does not know, tagged by the plan step, is held to the same rule", async () => {
-    const model = fakeModel({
-      plan: [answer(() => ["Phulka", "Ajji's kadale usli"], () => [{ dish: "Ajji's kadale usli", prep: "soak" }])],
-      score: [PASS],
-      revise: [answer(() => ["Phulka", "Aloo gobi"])],
-    });
-    const k = await home(model, LOVE_HORN, days("2026-12-04", 7));
-    await k.planner.cycle.topUp(TODAY, 1, { fromMinute: 19 * 60 });
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(String(revise.user)).toContain("Ajji's kadale usli needs soaking the night before");
-  });
-
-  it("a plan for days after today carries no same-day line and no finding", async () => {
+  it("a plan for days after tomorrow carries neither line", async () => {
     const model = fakeModel({ plan: [answer(() => ["Phulka", "Chole"])], score: [PASS] });
-    const k = await home(model, LOVE_HORN, days("2026-12-04", 8));
-    await k.planner.cycle.topUp("2026-12-12", 1);
-    expect(String(model.calls[0].user)).not.toContain(SAME_DAY_LINE);
-    expect(model.purposes()).toEqual(["plan", "score"]);
-  });
-
-  // Sprouts made at home take two nights (owner, 11 Dec): at a re-plan, tomorrow is too late as well, unless they buy sprouts
-  // ready, when no evening is needed at all.
-  it("sprouts made at home: a new sprouts dish for tomorrow is a finding too; bought ready, it stays", async () => {
-    const sprouts = (date: string, meal: string) => (meal === "Lunch" ? ["Steamed rice", "Sprouts curry"] : ["Phulka", `Dinner sabzi of ${date}`]);
-    const model = fakeModel({ plan: [answer(sprouts)], score: [PASS], revise: [answer(() => ["Steamed rice", "Toor dal"])] });
-    const k = await home(model, LOVE_HORN, days("2026-12-04", 8));
-    await k.planner.cycle.topUp("2026-12-12", 1);
-    expect(String(model.calls[0].user)).toContain(NEXT_DAY_LINE);
-    const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(String(revise.user)).toContain("2026-12-12 Lunch: Sprouts curry needs two nights to sprout, and this meal is tomorrow");
-
-    const bought = fakeModel({ plan: [answer(sprouts)], score: [PASS] });
-    const b = await home(bought, LOVE_HORN, days("2026-12-04", 8));
-    setPrepHabit(b.kit.db as never, { kind: "sprout", value: "buy", from: "interview", at: "2026-12-05T10:00:00Z" }, "test");
-    await b.planner.cycle.topUp("2026-12-12", 1);
-    expect(bought.purposes()).toEqual(["plan", "score"]);
-    expect(b.rows("slot_dishes").map((d: any) => d.dish)).toContain("Sprouts curry");
-  });
-
-  it("a sprouts dish two days ahead needs no change: the evening after next is still there", async () => {
-    const model = fakeModel({ plan: [answer((date, meal) => (meal === "Lunch" ? ["Steamed rice", "Sprouts curry"] : ["Phulka", "Aloo gobi"]))], score: [PASS] });
     const k = await home(model, LOVE_HORN, days("2026-12-04", 9));
     await k.planner.cycle.topUp("2026-12-13", 1);
-    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(String(model.calls[0].user)).not.toContain(SAME_DAY_LINE);
+    expect(String(model.calls[0].user)).not.toContain(NEXT_DAY_LINE);
+  });
+
+  it("the reply says why a dish asked for tonight is not there and offers the next day; the variety rule covers lunch then dinner", () => {
+    expect(REPLY_SYSTEM).toContain('message "Rajma needs soaking overnight, so not tonight."');
+    expect(REPLY_SYSTEM).toContain('question "Put it\non tomorrow\'s dinner instead?"'.replace("\\n", "\n"));
+    expect(PLAN_SYSTEM).toContain("rajma at Saturday lunch and again at Sunday dinner is two days\n  running");
   });
 });

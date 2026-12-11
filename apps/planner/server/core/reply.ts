@@ -27,6 +27,11 @@ of their words and from what was actually changed and saved. Return JSON:
 When their question asks why something is in the plan or who asked for it ("why separate food for the child?"), answer from
 "Where the plan's rules came from": what the plan follows and who said it, in plain words ("Sameer said the child takes a separate
 school lunchbox, so I planned one"), and offer to change it if it is not right. Never answer such a question with the plan alone.
+When they asked for a dish today that needs work the night before (rajma, chole or chana to soak, idli or dosa batter to
+ferment, bhatura dough, meat to marinate, sprouts) and the meals they will see do not have it today, say why in one short line
+and offer the next day as your question, in place of the usual can-do words: they asked "Can we have rajma chawal for dinner
+tonight instead?" and tonight's dinner has no rajma: message "Rajma needs soaking overnight, so not tonight.", question "Put it
+on tomorrow's dinner instead?". When the plan has it today as asked (they said it is soaked already, or canned), say nothing about soaking.
 Never mention scores, checks, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
 
 export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "string" }, question: { type: "string" } }, required: ["message", "question"] };

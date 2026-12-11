@@ -64,7 +64,8 @@ const MEAL_RULES = `How a meal is planned:
 - A meal eaten out or ordered in has status eat_out or order_in and no dishes; the leftovers of the meal before, leftovers. A meal
   nobody eats has status skip.
 - A dish the family keeps for a set day ("Friday is khichdi night") comes on that day and not on other days.
-- Variety: no dish two days running or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
+- Variety: no dish two days running, at any meals of the two days (rajma at Saturday lunch and again at Sunday dinner is two days
+  running), or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
   family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept.
 - Fit the cook: what shares a dough, batter, pan or pot is one piece of work (roti and a paratha from the same dough, rice and curd
   rice from one pot); a dish with its own separate preparation is more.
@@ -84,8 +85,8 @@ const MEAL_RULES = `How a meal is planned:
 - new_to_family: the dishes you planned that this family has not mentioned or had before.
 - prep_ahead: for each meal, every dish of it that needs work done ahead, with which: soak (rajma, chole, chana soaked overnight),
   batter (idli or dosa batter fermented overnight), sprout (moong or matki sprouted over two nights), dough (bhatura or kulcha dough
-  rested), marinate (meat marinated), set_curd (curd set at home); leave out dishes that need nothing. It is data for a reminder
-  ahead, never a note on a plate.`;
+  rested), marinate (meat marinated), set_curd (curd set at home); a dish that needs several lists them all (chole bhature: soak
+  and dough); leave out dishes that need nothing. It is data for a reminder ahead, never a note on a plate.`;
 
 export const PLAN_SYSTEM = `You plan a family's meals. Plan exactly the meals asked, from what you know of this household: their tree
 (the household, groups and people, each with its needs: hard ones always kept, soft ones as asked, with their counts; a need marked
@@ -122,7 +123,7 @@ export const PLAN_SCHEMA = {
       id: { type: "string" }, date: { type: "string" }, meal: { type: "string" }, status: { type: "string", enum: ["cook", "eat_out", "order_in", "leftovers", "skip"] }, cook: { type: "string" },
       dishes: { type: "array", items: { type: "string" } }, plates: { type: "array", items: PLATE },
       prep_ahead: { type: "array", description: "The dishes of this meal that need something done the night before; none: empty.", items: { type: "object", properties: {
-        dish: { type: "string" }, prep: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] } }, required: ["dish", "prep"] } } },
+        dish: { type: "string" }, preps: { type: "array", items: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] } } }, required: ["dish", "preps"] } } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
   },
@@ -200,9 +201,9 @@ function reviseContext(i: PlanInput): string[] {
 
 /** Said when today's meals are among those to plan (owner, 11 Dec: chole suggested at 5:30 pm for that night): nothing that
  *  needed the night before can be made today. */
-export const SAME_DAY_LINE = "Today's meals: no new dish that needs something done the night before (soaking rajma, chole or chana, fermented idli or dosa batter, bhatura dough, marinating, curd set at home, sprouts): there is no night before left. A dish already on today's meal stays.";
-/** Sprouts made at home need two nights (owner, 11 Dec): a new sprouts dish is not planned for tomorrow either. Code drops it
- *  when the family buys sprouts ready (loop.ts prepToday reads their habit); the prompt only steers. */
+export const SAME_DAY_LINE = "Today's meals: no new dish that needs something done the night before (soaking rajma, chole or chana, fermented idli or dosa batter, bhatura dough, marinating, curd set at home, sprouts): there is no night before left. A dish already on today's meal stays. When they ask for such a dish today and say it is soaked already, canned or bought ready, plan it as asked.";
+/** Sprouts made at home need two nights (owner, 11 Dec): a new sprouts dish is not planned for tomorrow either. Guidance only
+ *  (owner, 11 Dec: the soaking rule is never a code check). */
 export const NEXT_DAY_LINE = "Tomorrow's meals: no new sprouts dish (sprouts salad, sprouts curry, usal): sprouts take two nights. A dish already on the meal stays.";
 
 /** The plan schema for this household: a plate's who is one of the tree's ids. */
@@ -243,13 +244,18 @@ type RawMeal = { id?: string; date?: string; meal?: string; status?: string; coo
 /** The plan step's prep words as the catalog says them. */
 const PREP_WORDS: Record<string, PrepAhead> = { soak: "soak_overnight", soak_overnight: "soak_overnight", ferment: "ferment_overnight", ferment_overnight: "ferment_overnight",
   batter: "ferment_overnight", sprout: "sprout", sprouts: "sprout", dough: "dough", marinate: "marinate", set_curd: "set_curd" };
-/** A meal's prep_ahead as dish name → prep, only for dishes of the meal; nothing when none. */
-const prepOf = (m: RawMeal, dishes: readonly string[]): Record<string, PrepAhead> | undefined => {
-  const out: Record<string, PrepAhead> = {};
+/** A meal's prep_ahead as dish name → its preps (several for one dish: chole bhature is a soak and a dough), only for dishes of
+ *  the meal; nothing when none. An item may give one prep or a list ("prep" or "preps"). */
+const prepOf = (m: RawMeal, dishes: readonly string[]): Record<string, PrepAhead[]> | undefined => {
+  const out: Record<string, PrepAhead[]> = {};
   for (const x of Array.isArray(m.prep_ahead) ? m.prep_ahead : []) {
     const dish = dishes.find((d) => d.trim().toLowerCase() === str(x?.dish).toLowerCase());
-    const prep = PREP_WORDS[str(x?.prep).toLowerCase()];
-    if (dish && prep) out[dish] = prep;
+    const raw = x as { prep?: unknown; preps?: unknown };
+    const words = [...(Array.isArray(raw?.preps) ? raw.preps : []), ...(Array.isArray(raw?.prep) ? raw.prep : [raw?.prep])];
+    for (const w of words) {
+      const prep = PREP_WORDS[str(w).toLowerCase()];
+      if (dish && prep && !(out[dish] ??= []).includes(prep)) out[dish].push(prep);
+    }
   }
   return Object.keys(out).length ? out : undefined;
 };
