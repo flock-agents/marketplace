@@ -29,11 +29,8 @@ describe("the plan message", () => {
     expect(planMessage({ ...base, empty: true })).toBe("");
   });
 
-  it("the afternoon's next-day question follows the plan, and stands alone with no meals", () => {
-    const feedback = [{ dish: "Besan cheela", from: "suggestion" as const }];
-    const line = "Yesterday's plan had Besan cheela, which was new. Did you make it, did you like it, and should I suggest it again?";
-    expect(planMessage({ ...base, which: "afternoon", meals: [meal("Dinner", ["dal"])], feedback })).toBe(`Tonight's dinner: dal\n\n${PLAN_QUESTION}\n\n${line}`);
-    expect(planMessage({ ...base, which: "afternoon", meals: [], feedback })).toBe(line);
+  it("the afternoon's plan message is the plan and its question, with no question about a dish (owner, 11 Dec)", () => {
+    expect(planMessage({ ...base, which: "afternoon", meals: [meal("Dinner", ["dal"])] })).toBe(`Tonight's dinner: dal\n\n${PLAN_QUESTION}`);
   });
 });
 

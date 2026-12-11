@@ -44,30 +44,8 @@ export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; 
   ordered: { order_id: string; app: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
   /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
    *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
-  prep?: string[];
-  /** The next-day question (spec §5.7): yesterday's dishes the family had not eaten before, one line each. */
-  feedback?: { dish: string; from: "suggestion" | "reel" }[];
-  /** The evening's question (owner, 25 Nov): tomorrow's brand-new dishes, each at its meal as said ("breakfast", "Leo's
-   *  tiffin") with the family's dish it is like. */
-  new_dishes?: TomorrowNew[] };
+  prep?: string[] };
 
-/** A brand-new dish on tomorrow's plan, as the evening reminder names it. */
-/** A new dish's text in a message, at most this long. */
-const NEW_DISH_TEXT_MAX = 60;
-export type TomorrowNew = { dish: string; meal: string; like?: string | null };
-/** "Ragi puttu at breakfast (like your Puttu)". */
-const atMealText = (n: TomorrowNew): string => {
-  const like = n.like?.trim();
-  const text = `${capital(n.dish)} at ${n.meal}`;
-  return like && dishKey(like) !== dishKey(n.dish) && `${n.dish} (like your ${like})`.length <= NEW_DISH_TEXT_MAX ? `${text} (like your ${like})` : text;
-};
-/** The evening before a brand-new dish is cooked, the same question as the week's message (owner, 25 Nov): "Tomorrow's new
- *  dish: Ragi puttu at breakfast (like your Puttu). OK to make it, or swap?". Null with none. */
-export function tomorrowNewLine(news: TomorrowNew[]): string | null {
-  if (!news.length) return null;
-  const one = news.length === 1;
-  return `Tomorrow's new dish${one ? "" : "es"}: ${andList(news.map(atMealText))}. ${one ? "OK to make it, or swap?" : "OK to make them, or swap any?"}`;
-}
 
 type ExtraDish = { name: string; video?: { url: string } | null; last_time?: Parameters<typeof lastTimeText>[0] };
 /** What the cook should know about the meals' dishes, a line each, only for a dish with something to say: how it went last time
@@ -85,11 +63,6 @@ export function dishExtras(meals: { ordered_in?: boolean; dishes: ExtraDish[] }[
   return out;
 }
 
-/** The next-day question about one dish the family had not eaten before (spec §5.7, word for word): a planner suggestion, or
- *  a dish from a reel or recipe link they sent. The only question the app asks about what was cooked. */
-export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day?: string }): string => f.from === "reel"
-  ? `${f.day ?? "Yesterday"}'s plan had ${f.dish} from the reel you sent. Did you make it, did you like it, and should I keep suggesting it?`
-  : `${f.day ?? "Yesterday"}'s plan had ${f.dish}, which was new. Did you make it, did you like it, and should I suggest it again?`;
 
 /** The night-before line for one dish of tomorrow (owner, 11 Dec: "if the meal plan has dishes that need soaking, then the
  *  reminder needs to send it before"): "Tonight: soak the rajma for tomorrow's lunch.". Null for a dish that needs nothing. */
@@ -119,8 +92,7 @@ export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" |
 export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 
 /** The plan message (owner, 6 Dec): the meals it covers, each on its own line by its name in the day's order ("Tomorrow's meal
- *  plan:\nBreakfast: poha\nLunch: rajma chawal"), what the cook should know about a dish, tomorrow's new dishes, and the
- *  question; then, in the afternoon, the next-day questions about yesterday's new dishes. No ingredients: nobody is asked
+ *  plan:\nBreakfast: poha\nLunch: rajma chawal"), what the cook should know about a dish, and the question. No ingredients: nobody is asked
  *  what they have. "" when there is nothing to say. */
 export function planMessage(r: ReminderText): string {
   if (r.empty) return "";
@@ -133,12 +105,8 @@ export function planMessage(r: ReminderText): string {
     // The evening before, what tomorrow's dishes need done tonight (soak, ferment, marinate, set curd).
     if (r.which === "evening") lines.push(...(r.prep ?? prepLines(r.meals)));
     lines.push(...dishExtras(r.meals));
-    const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
-    if (news) lines.push(news);
     parts.push(lines.join("\n"), PLAN_QUESTION);
   } else if (r.which === "evening" && r.prep?.length) parts.push(r.prep.join("\n"));
-  const asked = (r.feedback ?? []).map(feedbackLine).join("\n");
-  if (asked) parts.push(asked);
   return parts.join("\n\n");
 }
 
