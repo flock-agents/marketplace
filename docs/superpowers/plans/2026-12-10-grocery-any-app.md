@@ -225,15 +225,15 @@ Trace: `.superpowers/sdd/2026-12-10-grocery-any-app/live-fix-trace.md`.
 
 ### Task 10: Flock: orders are read by small independent silent jobs
 - `grocery-order-sync.ts` stops waking the evening-reminder routine. It runs silent agent jobs (agent-job.ts pattern: `createSession(..., userFacing=false)`, `silentJob`, `sendMessage`, wait for turn end), one after another per account (one signed-in browser per site):
-  1. **List job**: open the profile's orders page, return the orders in the read window (date, order ref, link) as JSON, and stop.
+  1. **List jobs, one per page**: order history can be paginated. Each list job reads ONE page of the orders list (the profile says how the site pages: next button, page URL, or load-more/scroll) and returns that page's orders in the read window (date, order ref, link) plus how to reach the next page, or `done` when there is none or the page already reaches past the read window. Code starts the next page's job until `done`, with a page cap (10) as a safety net.
   2. **Batch jobs**: about 3 orders each: open them, call `import_order_history` with that batch, stop. A failed batch is retried once; the others are already saved.
   3. Then `set_shopping_apps` marks the account read (code, not the agent).
 - Fix the account label (name/email, never the bare id).
-- Tests: list → batches → import calls; a failing batch keeps the others; nothing posted to any chat.
+- Tests: two list pages then `done` → batches → import calls; stops at the first page past the window; a failing batch keeps the others; nothing posted to any chat.
 
 ### Task 11: Flock: the profile is built while signed in, and is ready before orders are read
 - grocery-app guide: find the website yourself (knowledge, then search); ask the person only if neither finds it.
-- Create the profile with a stub, sign in, THEN probe signed in and replace the instructions (`PUT /api/skills/<id>`) using the outline, which now leads with the direct orders URL and how to open one order. Prove one past order. Only then set `grocery.ready: true` and say "<App> is connected."
+- Create the profile with a stub, sign in, THEN probe signed in and replace the instructions (`PUT /api/skills/<id>`) using the outline, which now leads with the direct orders URL, how to open one order, and how the orders list pages (next button, page URL, load more). Prove one past order. Only then set `grocery.ready: true` and say "<App> is connected."
 - A sign-in on a profile that isn't ready wakes the Flock Assistant thread that built it (not the Butler) to finish steps probe → prove → ready.
 - Orders are read (Task 10) when a profile turns ready, and on later sign-ins of ready profiles; never on a profile that isn't ready.
 - Tests: marker `ready` validated; sign-in on a not-ready profile wakes the Assistant, not the order read; turning ready starts the order read.
