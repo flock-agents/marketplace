@@ -549,7 +549,7 @@
     {
       "id": "grocery-shop",
       "name": "Grocery shop",
-      "description": "Shop on a grocery app that has a site profile: read past orders, search, fill and read the cart, and walk checkout to the payment card."
+      "description": "Shop on a grocery app that has a site profile: read past orders (one call to Flock, never delegated or browsed), search, fill and read the cart, and walk checkout to the payment card."
     }
   ],
   "agentInterface": {
