@@ -1,6 +1,6 @@
 // The person's voice editor (Task 2.9, ruling R6): `GET /api/voice` reads the person's voice for each of their mailboxes,
 // `PUT /api/voice` edits, forgets or restores one row (written as 'owner-edit', which no re-learn overwrites), or learns a
-// mailbox again. The page that uses them is the app's own page (src/App.tsx, served by routes/page.ts).
+// mailbox again. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
 // Ported from Flock's Voice tab (wiki/voice-page.ts, routes/wiki.ts) and its re-crawl route (email-desk/routes/voice-crawl.ts).
 //
 // WHO REACHES IT. Flock's proxy is the only way in (the app listens on loopback): its gate (app-gate.ts) opens an app paired
