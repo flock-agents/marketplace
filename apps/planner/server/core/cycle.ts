@@ -16,13 +16,14 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
-import { FIRST_PLAN_LEAD_HOURS, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
+import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, verifyStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, linkLast, messageText, namedTree, ownerName, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
-import { allNeeds, mealKey, type Household, type Need, type PlannedMeal } from "./types";
+import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type PrepAhead } from "./types";
+import { dishPrepLine, PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
 
 /** A line's words as lines are compared for repeats. */
@@ -165,6 +166,13 @@ export type CycleDeps = {
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
+  /** A dish's prep (prepBook.ts resolvePrep: the dish book, the catalog, the plan's tag). */
+  prepOf?: (dish: string, tagged?: PlannedMeal["prep"]) => PrepAhead | null;
+  /** The family's prep habits (prep.ts), and keeping one they said. */
+  prepHabits?: () => PrepHabit[];
+  setPrepHabit?: (h: PrepHabit, by: string) => void;
+  /** Keep the family's word on what a dish needs ahead ("canned chole, no soaking": none) in the dish book; false when not kept. */
+  setDishPrep?: (dish: string, meal: string | null, prep: PrepAhead | "none", by: string) => boolean;
   log: (line: string) => void;
 };
 
@@ -477,7 +485,8 @@ export function cycle(d: CycleDeps) {
     const targets = withOptions(o.targets, o.range);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
       locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
-      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}) }, d.log);
+      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}),
+      ...(d.prepOf ? { prepOf: d.prepOf } : {}), prepHabits: d.prepHabits?.() ?? [] }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
@@ -885,6 +894,22 @@ export function cycle(d: CycleDeps) {
       d.log(`contents of ${saved.name}: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)} (${JSON.stringify(own.quote)})`);
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
+    }
+    // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
+    // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
+    const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text.includes(PREP_LINE_START);
+    const prepAsked = [...(stored.setup.handedOut ?? []), ...stored.setup.answered].includes(PREP_HABIT_ID);
+    for (const h of r.prepHabits ?? []) {
+      if (!d.setPrepHabit) break;
+      const had = (d.prepHabits?.() ?? []).some((x) => x.kind === h.kind);
+      d.setPrepHabit({ kind: h.kind, item: h.item, value: h.value, quote: h.quote || null, at: now, from: sunday ? "sunday" : prepAsked && !had ? "interview" : "chat" }, opts.by);
+      const line = prepHabitLine(h.kind, h.item, h.value);
+      if (!contentsLines.includes(line)) contentsLines.push(line);
+    }
+    for (const x of r.dishPrep ?? []) {
+      if (!d.setDishPrep?.(x.dish, x.meal, x.prep, opts.by)) { d.log(`prep of ${x.dish} not kept`); continue; }
+      const line = dishPrepLine(x.dish, x.prep);
+      if (!contentsLines.includes(line)) contentsLines.push(line);
     }
     d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
@@ -1335,10 +1360,13 @@ export function cycle(d: CycleDeps) {
    *  that have meals under their title, the plan question and the Week page link of `from`'s week. Null with no meal saved. */
   function savedMessage(from: string, days: number): string | null {
     const stored = d.households.load();
-    const meals = inOrder(stored, d.plans.list(from, addDays(from, days - 1)));
+    const saved = d.plans.list(from, addDays(from, days - 1));
+    const meals = inOrder(stored, saved);
     if (!meals.length) return null;
     const dates = meals.map((m) => m.date).sort();
-    return linkLast(messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals, ...view(stored), words: null, question: PLAN_QUESTION, link: d.link(mondayOf(from)) }));
+    // The week's prep done at home, by the evening it is done (owner, 11 Dec): a reply to it about a habit goes to tell.
+    const prep = weekPrepLine(saved.filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) })), d.prepHabits?.() ?? [], d.today());
+    return linkLast(messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals, ...view(stored), words: prep, question: PLAN_QUESTION, link: d.link(mondayOf(from)) }));
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.

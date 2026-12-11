@@ -1018,9 +1018,14 @@ const CAPFREE_ITEMS = new Set(["Boiled eggs", "Plain paratha", "Seasonal fruit",
 // Design C6: the dishes that need the night before (soaked beans, a fermented batter, a long marinade); never planned for the
 // day the plan is made. Only the obvious ones: an instant batter (rava, oats, besan with soda) or a short soak is none.
 const PREP = Object.fromEntries([
-  ["soak_overnight", "Rajma|Jammu rajma|Chole|Pindi chole|Kala chana curry|Lobia|Safed matar|Ghugni|Kadala curry|Chana ghassi|Matki usal|Moong usal|Vatana usal|Dal makhani|Ragda pattice|Chana sundal|Karamani sundal|Pattani sundal|Pachai payaru sundal"],
+  ["soak_overnight", "Rajma|Jammu rajma|Chole|Pindi chole|Kala chana curry|Lobia|Safed matar|Ghugni|Kadala curry|Chana ghassi|Vatana usal|Usal pav|Dal makhani|Ragda pattice|Chana sundal|Karamani sundal|Pattani sundal|Pachai payaru sundal|Overnight oats"],
+  // Owner, 11 Dec: sprouts take two nights (soaked, then sprouted); dough for bhatura rests; the meat curries are marinated; curd
+  // is set only where it is the dish itself (curd, raita), never a dish with a spoon of curd in it.
+  ["sprout", "Sprouts salad|Sprouts curry|Matki usal|Moong usal"],
+  ["dough", "Bhatura"],
+  ["set_curd", "Curd|Boondi raita|Cucumber raita|Onion raita|Mixed vegetable raita|Mint raita|Pineapple raita|Aloo raita|Lauki raita|Beetroot raita|Vellarikka pachadi"],
   ["ferment_overnight", "Idli|Kanchipuram idli|Mini idli|Ghee podi idli|Thatte idli|Sambar idli|Ragi idli|Plain dosa|Masala dosa|Mysore masala dosa|Ghee roast dosa|Benne dosa|Onion dosa|Set dosa|Kal dosai|Egg dosa|Onion uttapam|Tomato uttapam|Mixed vegetable uttapam|Plain uttapam|Podi uttapam|Appam|Kallappam|Khatta dhokla|Handvo|Vegetable handvo"],
-  ["marinate", "Tandoori chicken|Chicken tikka"],
+  ["marinate", "Tandoori chicken|Chicken tikka|Butter chicken|Chicken curry|Chicken korma|Kadai chicken|Chettinad chicken|Nadan chicken curry|Andhra chicken curry|Kolhapuri chicken|Chicken xacuti|Kosha murgi|Chicken fry|Chicken 65|Pepper chicken|Chicken sukka|Chicken ghee roast|Kerala chicken roast|Chicken biryani|Mutton curry|Mutton korma|Rogan josh|Laal maas|Kosha mangsho|Mutton sukka|Kerala mutton roast|Mutton biryani"],
 ].flatMap(([prep, names]) => names.split("|").map((n) => [n, prep])));
 const NO_SUGGEST_KINDS = new Set(["Roti", "Bhakri", "Rice", "Curd", "Mudde", "Puri"]);
 // Owner round 5: recognised only = the same dish in another shape, or needing other equipment or its own plate.

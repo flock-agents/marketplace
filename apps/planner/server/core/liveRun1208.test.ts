@@ -243,7 +243,7 @@ describe("the pieces", () => {
 });
 
 describe("where the first plan starts (owner, 8 Dec: Jaya asked at 3 pm, lunch was already decided)", () => {
-  const ALL = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+  const ALL = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
   const asked = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
   async function first(at: string, meals: RoutineMeal[] = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }]) {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });

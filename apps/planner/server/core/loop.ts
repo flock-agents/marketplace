@@ -18,6 +18,7 @@
 import type { Ask } from "./ask";
 import { codeChecked, mealLine } from "./context";
 import { norm, prepFor } from "./catalog";
+import { nightsAhead } from "./prep";
 import { weekdayLong } from "../dates";
 import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shapes";
 export { dishKey };
@@ -31,7 +32,8 @@ import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type PrepAhead, type TreeNode } from "./types";
 
 /** A night-before step as the same-day finding says it. */
-const PREP_SAID: Record<PrepAhead, string> = { soak_overnight: "soaking", ferment_overnight: "its batter fermented", set_curd: "curd set", marinate: "marinating" };
+const PREP_SAID: Record<PrepAhead, string> = { soak_overnight: "soaking the night before", ferment_overnight: "its batter fermented the night before", set_curd: "curd set the night before",
+  marinate: "marinating the night before", sprout: "two nights to sprout", dough: "its dough made ahead" };
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -56,6 +58,10 @@ export type LoopInput = {
    *  range that is not locked is checked against the household as it is now, and may change where it now fails (a plate, a need,
    *  a cooking session, code's check); variety alone never re-plans a meal here. */
   recheck?: { meals: ReadonlySet<string>; who: ReadonlySet<string> };
+  /** A dish's prep (prepBook.ts resolvePrep: dish book, catalog, the plan's tag); the catalog and the tag when not given. */
+  prepOf?: (dish: string, tagged?: PlannedMeal["prep"]) => PrepAhead | null;
+  /** The family's prep habits (prep.ts): a prep they buy ready needs no evening ahead. */
+  prepHabits?: readonly import("./prep").PrepHabit[];
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
@@ -208,10 +214,15 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   /** Same-day prep (owner, 11 Dec): a dish new on one of today's meals that needs the night before (catalog, else the plan's
    *  prep_ahead) is a finding on that meal, fed to the revise like the others; a dish already on it stays. */
   const startDishes = new Map(i.range.map((m) => [mealKey(m), new Set(m.dishes.map(norm))]));
-  const prepToday = (current: PlannedMeal[]): string[] => current.filter((m) => m.date === i.today && m.status === "cook" && !i.locked.has(mealKey(m)))
+  // The evenings a dish needs at home (prep.ts): a meal fewer days ahead than that has no time left (sprouts made at home: not
+  // today or tomorrow); bought ready, it needs none.
+  const prepOf = i.prepOf ?? ((d: string, tagged?: PlannedMeal["prep"]) => prepFor(d, tagged));
+  const daysTo = (date: string) => Math.round((Date.parse(date) - Date.parse(i.today)) / 86_400_000);
+  const prepToday = (current: PlannedMeal[]): string[] => current.filter((m) => m.status === "cook" && !i.locked.has(mealKey(m)) && daysTo(m.date) < 2)
     .flatMap((m) => m.dishes.filter((d) => !startDishes.get(mealKey(m))?.has(norm(d))).flatMap((d) => {
-      const p = prepFor(d, m.prep);
-      return p ? [`${mealKey(m)}: ${d} needs ${PREP_SAID[p]} the night before, and this meal is today: plan a dish that needs nothing done ahead.`] : [];
+      const p = prepOf(d, m.prep);
+      if (!p || daysTo(m.date) >= nightsAhead(i.prepHabits ?? [], p, d)) return [];
+      return [`${mealKey(m)}: ${d} needs ${PREP_SAID[p]}, and this meal is ${daysTo(m.date) === 0 ? "today" : "tomorrow"}: plan a dish that needs nothing done ahead.`];
     }));
   // Code-found hard-need breaks fail, revise and rank only the meals this message asked for (one message changes only those);
   // a break on another meal is logged once, never revised.

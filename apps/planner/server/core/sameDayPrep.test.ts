@@ -3,7 +3,8 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
-import { SAME_DAY_LINE } from "./plan";
+import { NEXT_DAY_LINE, SAME_DAY_LINE } from "./plan";
+import { setPrepHabit } from "./prepBook";
 import { addDays } from "../dates";
 import type { ModelRequest } from "../model";
 
@@ -89,6 +90,32 @@ describe("the same-day rule (owner, 11 Dec: chole suggested at 5:30 pm for that 
     const k = await home(model, LOVE_HORN, days("2026-12-04", 8));
     await k.planner.cycle.topUp("2026-12-12", 1);
     expect(String(model.calls[0].user)).not.toContain(SAME_DAY_LINE);
+    expect(model.purposes()).toEqual(["plan", "score"]);
+  });
+
+  // Sprouts made at home take two nights (owner, 11 Dec): at a re-plan, tomorrow is too late as well, unless they buy sprouts
+  // ready, when no evening is needed at all.
+  it("sprouts made at home: a new sprouts dish for tomorrow is a finding too; bought ready, it stays", async () => {
+    const sprouts = (date: string, meal: string) => (meal === "Lunch" ? ["Steamed rice", "Sprouts curry"] : ["Phulka", `Dinner sabzi of ${date}`]);
+    const model = fakeModel({ plan: [answer(sprouts)], score: [PASS], revise: [answer(() => ["Steamed rice", "Toor dal"])] });
+    const k = await home(model, LOVE_HORN, days("2026-12-04", 8));
+    await k.planner.cycle.topUp("2026-12-12", 1);
+    expect(String(model.calls[0].user)).toContain(NEXT_DAY_LINE);
+    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    expect(String(revise.user)).toContain("2026-12-12 Lunch: Sprouts curry needs two nights to sprout, and this meal is tomorrow");
+
+    const bought = fakeModel({ plan: [answer(sprouts)], score: [PASS] });
+    const b = await home(bought, LOVE_HORN, days("2026-12-04", 8));
+    setPrepHabit(b.kit.db as never, { kind: "sprout", value: "buy", from: "interview", at: "2026-12-05T10:00:00Z" }, "test");
+    await b.planner.cycle.topUp("2026-12-12", 1);
+    expect(bought.purposes()).toEqual(["plan", "score"]);
+    expect(b.rows("slot_dishes").map((d: any) => d.dish)).toContain("Sprouts curry");
+  });
+
+  it("a sprouts dish two days ahead needs no change: the evening after next is still there", async () => {
+    const model = fakeModel({ plan: [answer((date, meal) => (meal === "Lunch" ? ["Steamed rice", "Sprouts curry"] : ["Phulka", "Aloo gobi"]))], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-04", 9));
+    await k.planner.cycle.topUp("2026-12-13", 1);
     expect(model.purposes()).toEqual(["plan", "score"]);
   });
 });

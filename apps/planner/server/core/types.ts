@@ -100,8 +100,9 @@ export type PlannedMeal = {
    *  row for the evening reminder; the catalog's own word wins (planStore.ts). Never shown on a plate. */
   prep?: Record<string, PrepAhead>;
 };
-/** The night-before steps a dish can need (the catalog's words, kinds.json `prep`). */
-export const PREPS_AHEAD = ["soak_overnight", "ferment_overnight", "set_curd", "marinate"] as const;
+/** The steps ahead a dish can need (the catalog's words, kinds.json `prep`): soak, batter (ferment_overnight), set curd, marinate,
+ *  sprout (two nights), dough (core/prep.ts PREP_RULES). */
+export const PREPS_AHEAD = ["soak_overnight", "ferment_overnight", "set_curd", "marinate", "sprout", "dough"] as const;
 export type PrepAhead = (typeof PREPS_AHEAD)[number];
 /** A meal as a key: "2026-12-04 Lunch". */
 export const mealKey = (m: Pick<PlannedMeal, "date" | "meal">): string => `${m.date} ${m.meal}`;

@@ -142,7 +142,9 @@ describe("the messages", () => {
     const plan = r.messages[0].split("\n");
     expect(plan[0]).toBe("Tomorrow's meal plan:");
     expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
-    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
+    // The night-before line (owner, 11 Dec) comes before what the cook should know about a dish.
+    expect(plan[2]).toMatch(/^Tonight: soak the rajma for /);
+    expect(plan[3]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
     expect(r.messages[0]).not.toContain("Jeera aloo, last time");
   });
 

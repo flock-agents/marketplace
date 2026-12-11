@@ -12,6 +12,7 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import type { PlanStore } from "./planStore";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
+import { prepOpenOf } from "./prepBook";
 import { carriesGroceryAsk, carriesReoffer, GROCERY_ASK, namesShopApp, personOf, planningAdults, REOFFER_ASK, spouseReached } from "./grocery";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
@@ -70,7 +71,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const { connected, connections } = shoppingApps(d.db);
     const household = await d.household().catch(() => null);
     return setupStatus({ person, stored, facts: householdFacts(household), planned: plannedDates(), apps: { named: namedApps(d.db), connected, connections }, now: d.now(),
-      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read });
+      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read, prepOpen: prepOpenOf(d.db, stored) });
   };
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */

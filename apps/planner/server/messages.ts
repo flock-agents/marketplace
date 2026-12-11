@@ -40,8 +40,11 @@ const daysAgo = (n: number): string => `${n} day${n === 1 ? "" : "s"} ago`;
 /** What a reminder's messages are made of (reminder.ts Reminder). `carts` holds the lines of the carts it ordered; `asks`
  *  the items that may be running low, `n` their number in the shopping message. */
 export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
-  cart_items: string[]; asks: { n?: number; item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
+  cart_items: string[]; asks: { n?: number; item: string; days_ago: number; /** a bought prep item: the meal it is for ("Wednesday's breakfast") */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
+  /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
+   *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
+  prep?: string[];
   /** The next-day question (spec §5.7): yesterday's dishes the family had not eaten before, one line each. */
   feedback?: { dish: string; from: "suggestion" | "reel" }[];
   /** The evening's question (owner, 25 Nov): tomorrow's brand-new dishes, each at its meal as said ("breakfast", "Leo's
@@ -128,12 +131,12 @@ export function planMessage(r: ReminderText): string {
       ? [`Tonight's ${r.meals[0].slot.toLowerCase()}: ${meal(r.meals[0])}`]
       : [r.which === "afternoon" ? "Tonight:" : "Tomorrow's meal plan:", ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)];
     // The evening before, what tomorrow's dishes need done tonight (soak, ferment, marinate, set curd).
-    if (r.which === "evening") lines.push(...prepLines(r.meals));
+    if (r.which === "evening") lines.push(...(r.prep ?? prepLines(r.meals)));
     lines.push(...dishExtras(r.meals));
     const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
     if (news) lines.push(news);
     parts.push(lines.join("\n"), PLAN_QUESTION);
-  }
+  } else if (r.which === "evening" && r.prep?.length) parts.push(r.prep.join("\n"));
   const asked = (r.feedback ?? []).map(feedbackLine).join("\n");
   if (asked) parts.push(asked);
   return parts.join("\n\n");
@@ -166,14 +169,17 @@ export function shoppingMessage(r: ReminderText): string {
   if (cart.length) head.push(`Your shopping cart has ${andList(cart)} for tomorrow.`);
   if (r.delivery_gap) head.push(`${rupees(r.delivery_gap.rupees)} short of free delivery on ${r.delivery_gap.app}.`);
   const other = head.length ? " other" : "";
+  // A bought prep item (owner, 11 Dec): asked by the meal it is for, never by when it was last ordered.
+  const ago = (a: (typeof r.asks)[number]) => (a.for ? `for ${a.for}` : orderedAgo(a.days_ago));
   if (r.asks.length === 1) {
     const a = r.asks[0];
-    head.push(`${capital(a.item)} was ${orderedAgo(a.days_ago)}. Is it still in stock or should I add it to the cart?`);
+    head.push(a.for ? `${capital(a.item)} is needed for ${a.for}. Is it in stock or should I add it to the cart?` : `${capital(a.item)} was ${orderedAgo(a.days_ago)}. Is it still in stock or should I add it to the cart?`);
     return [head.join(" "), repliesLine(false)].join("\n\n");
   }
   if (!r.asks.length) return head.join(" ");
-  head.push(`A few${other} items were bought a while ago. Are they still in stock or should I add them to the cart?`);
-  const list = r.asks.map((a, i) => `${a.n ?? i + 1}. ${capital(a.item)}, ${orderedAgo(a.days_ago)}`).join("\n");
+  head.push(r.asks.every((a) => a.for) ? `A few${other} items are needed for the coming meals. Are they in stock or should I add them to the cart?`
+    : `A few${other} items were bought a while ago. Are they still in stock or should I add them to the cart?`);
+  const list = r.asks.map((a, i) => `${a.n ?? i + 1}. ${capital(a.item)}, ${ago(a)}`).join("\n");
   return [head.join(" "), list, repliesLine(true)].join("\n\n");
 }
 

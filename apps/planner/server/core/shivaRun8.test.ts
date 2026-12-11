@@ -1,7 +1,8 @@
 // The Shiva family's run on build v5-8 (DeepSeek): three revise calls thought through their whole reply budget and answered nothing
 // (the revise prompt carried the whole household, every meal's plates and the dish ideas); bisi bele bath, their Saturday dish, went
 // on Thursday; Appa's usual ragi dosa never came, then replaced everyone's breakfast; "less spicy for Agastya" showed as a note;
-// Appa's Thursday fast kept a plate because code filled in the plate the model left out; setup never asked the cook's times.
+// Appa's Thursday fast kept a plate because code filled in the plate the model left out; setup never asked the cook's times
+// (owner, 11 Dec: no longer asked; the prep question takes its place).
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
@@ -12,7 +13,7 @@ import { READ_SYSTEM } from "./read";
 import { REPLY_SYSTEM } from "./reply";
 import { mealText } from "./render";
 import { platesText, SCORE_SYSTEM, scorePrompt } from "./score";
-import { cookTimeAsk, setupStatus } from "./setup";
+import { setupStatus } from "./setup";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -146,44 +147,40 @@ describe("a fast through a meal: the model's plates are kept as given", () => {
   });
 });
 
-describe("d: the cook's times are asked once, in recall form, and nothing known is asked again", () => {
+describe("d: the cook's time is not asked; the one prep question takes its place (owner, 11 Dec)", () => {
   const facts = { people: [{ name: "Shiva", child: false }, { name: "Ankita", child: false }], cookName: "Lakshmi", hasCook: true };
-  const status = (answered: string[], cooks = HOUSE.routine.cooks) => setupStatus({ stored: { household: { ...HOUSE, routine: { ...HOUSE.routine, cooks } }, setup: { ...emptySetup(), answered: ["apps", ...answered] } },
-    facts, planned: [], apps: { named: [], connected: [] }, now: NOW() });
+  const status = (answered: string[], prepOpen?: { kind: string; word: string }[]) => setupStatus({ stored: { household: HOUSE, setup: { ...emptySetup(), answered: ["apps", ...answered] } },
+    facts, planned: [], apps: { named: [], connected: [] }, now: NOW(), ...(prepOpen ? { prepOpen } : {}) });
 
-  it("the cook named with days and meals but no times: asked next, recalling what they said", () => {
+  it("the cook named with days and meals but no times: no time question; the next round follows", () => {
     const s = status(["whoCooks", "cook", "otherDays", "roles"]);
-    expect(s.step).toEqual({ do: "ask", ids: ["cookTime"] });
-    expect(s.gaps[0].ask).toBe("You said Lakshmi comes Mon to Sat for breakfast, lunch and dinner. What time does she come, and how much time does she have to cook?");
-    expect(s.handOut).toEqual(["cookTime"]);
+    expect(s.gaps.map((g) => g.id)).not.toContain("cookTime");
+    expect(s.gaps.every((g) => !/what time|how much time/i.test(g.ask))).toBe(true);
   });
 
-  it("only the missing piece; nothing when both are known or the question was asked", () => {
-    const at = [{ ...HOUSE.routine.cooks[0], at: "07:00" }];
-    expect(cookTimeAsk({ household: { ...HOUSE, routine: { ...HOUSE.routine, cooks: at } }, setup: emptySetup() })).toBe("You said Lakshmi comes Mon to Sat at 07:00 for breakfast, lunch and dinner. How much time does she have to cook?");
-    // Fields the read left empty are left out, and the same words are said once.
-    const owner = [{ cook: "the cook", paid: true, days: null, at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, days: null, at: "06:00", meals: ["Breakfast", "Lunch"] }];
-    expect(cookTimeAsk({ household: { ...HOUSE, routine: { ...HOUSE.routine, cooks: owner as never } }, setup: emptySetup() })).toBe("You said the cook comes at 06:00 for breakfast and lunch. How much time does she have to cook?");
-    expect(status(["whoCooks", "cook", "otherDays", "roles"], [{ ...at[0], time: "about two hours" }]).gaps.map((g) => g.id)).not.toContain("cookTime");
-    expect(status(["whoCooks", "cook", "otherDays", "roles", "cookTime"]).gaps.map((g) => g.id)).not.toContain("cookTime");
-    // Before her visits are known the cook's own question asks them.
-    expect(status(["whoCooks"]).gaps.map((g) => g.id)).not.toContain("cookTime");
+  it("their dishes have dosa batter: the prep question, naming only it, handed out once", () => {
+    const s = status(["whoCooks", "cook", "otherDays", "roles"], [{ kind: "batter", word: "dosa batter" }]);
+    expect(s.step).toEqual({ do: "ask", ids: ["prepHabit"] });
+    expect(s.gaps[0].ask).toBe("Some dishes need work the night before. Dosa batter: do you make it at home or buy it ready?");
+    expect(s.handOut).toEqual(["prepHabit"]);
+    expect(status(["whoCooks", "cook", "otherDays", "roles", "prepHabit"], [{ kind: "batter", word: "dosa batter" }]).gaps.map((g) => g.id)).not.toContain("prepHabit");
   });
 
-  it("asked once: the family's next reply closes it, also when it does not give the times", async () => {
+  it("asked once: the family's next reply closes it", async () => {
     const model = fakeModel({ read: [
-      { routine: { cooks: { upsert: [{ cook: "Lakshmi", paid: true, days: "Mon to Sat", meals: ["Breakfast", "Lunch", "Dinner"] }] } }, touches: [], answered: ["cook", "otherDays", "roles"], saved: [] },
+      { routine: { meals: { upsert: [] }, cooks: { upsert: [{ cook: "Lakshmi", paid: true, days: "Mon to Sat", meals: ["Breakfast", "Lunch", "Dinner"] }] } }, touches: [], answered: ["cook", "otherDays", "roles"], saved: [] },
       { touches: [], answered: [], saved: [] },
     ] });
     const household = async () => ({ "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }], "household.help": [{ role: "cook", name: "Lakshmi" }] });
     const k = await boot({ model, now: NOW, household });
-    // The grocery apps were asked first (groceryFirst.test.ts).
     const st = k.planner.week.households.load();
-    k.planner.week.households.save({ ...st, setup: { ...st.setup, answered: ["apps"] } }, "test");
+    // Their breakfast is idli and dosa (said before): the batter is asked about once the cook's round closes.
+    k.planner.week.households.save({ ...st, household: { ...st.household, routine: { ...st.household.routine, meals: [{ name: "Breakfast", usual: "idli dosa poha upma" }] } }, setup: { ...st.setup, answered: ["apps"] } }, "test");
     const first = await k.op("tell", { lines: [{ id: "a", text: "we have a cook, lakshmi. comes mon to sat for breakfast lunch and dinner. sunday my wife manages", who: "Shiva" }] });
-    expect(first.focus).toContain("What time does she come, and how much time does she have to cook?");
-    const next = await k.op("tell", { lines: [{ id: "b", text: "not sure, she manages", who: "Shiva" }] });
-    expect(next.focus).not.toContain("What time does she come");
+    expect(first.focus).toContain("Dosa batter: do you make it at home or buy it ready?");
+    expect(first.focus).not.toContain("What time does she come");
+    const next = await k.op("tell", { lines: [{ id: "b", text: "not sure", who: "Shiva" }] });
+    expect(next.focus).not.toContain("Dosa batter: do you make it");
   });
 });
 

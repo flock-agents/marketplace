@@ -259,30 +259,29 @@
       "id": "cook",
       "fixed": true,
       "when": "household.help has cook",
-      "ask": "Which meals does {{cookName}} make, and when does she come?",
+      "ask": "Which meals does {{cookName}} make, and on which days does she come?",
       "recall": "About the cook you said: {{heard}}. Anything to add?",
-      "reask": "Which meals does your cook make, and when does she come?",
-      "fallback": "Which meals does your cook make, and when does she come?",
+      "reask": "Which meals does your cook make, and on which days does she come?",
+      "fallback": "Which meals does your cook make, and on which days does she come?",
       "fills": [
         "cook:text"
       ],
-      "help": "cook: which meals the cook makes and when she comes (days and times), in their words, with her name when said.",
+      "help": "cook: which meals the cook makes and on which days she comes, in their words, with her name when said.",
       "required": "first_plan",
-      "core": "each cook's visits: days, time, meals"
+      "core": "each cook's visits: days, meals"
     },
     {
-      "id": "cookTime",
+      "id": "prepHabit",
       "fixed": true,
-      "when": "household.help has cook",
-      "ask": "Is {{cookName}} short of time, so only a few dishes?",
-      "reask": "Does your cook have time for the whole meal, or only a few dishes?",
-      "fallback": "Is your cook short of time, so only a few dishes?",
+      "when": "undecided",
+      "ask": "Some dishes need work the night before. Dosa batter and sprouts: do you make them at home or buy them ready?",
+      "reask": "Do you make the batter and sprouts at home, or buy them ready?",
       "fills": [
-        "cookTime:text"
+        "prepHabit:text"
       ],
       "default": "assume",
-      "assume": "I assumed the cook has time for the full meal.",
-      "help": "cookTime: the cook's time in their words (\"about an hour in the morning, two dishes for lunch\"), \"\" when she has time for the full meal.",
+      "assume": "I assumed you make them at home.",
+      "help": "prepHabit: whether they make the prep item asked about (batter, sprouts) at home or buy it ready, in their words; read into prep_habits. Asked by code only when their dishes need it (core/setup.ts prepHabitAsk).",
       "required": "later"
     },
     {
@@ -520,7 +519,7 @@
       "startsWhen": "Starts once your first week of meals is planned",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
-      "description": "Every Sunday at 11, a reminder of next week's meals: plans any day of it that has none yet, then asks the agent only to send the family the week as it is planned. Nothing is bought.",
+      "description": "Every Sunday at 11, a reminder of next week's meals: plans any day of it that has none yet, then asks the agent only to send the family the week as it is planned, with one line of the week's night-before prep. Nothing is bought.",
       "trigger": {
         "type": "schedule",
         "cron": "0 11 * * 0"
@@ -544,7 +543,7 @@
       "id": "evening-reminder",
       "startsWhen": "Starts once you connect a grocery app or plan your first week",
       "name": "Evening reminder",
-      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals and what to do tonight for them (soak, ferment, marinate), puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
+      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals and what to do tonight for the meals ahead (soak, batter, sprouts two nights ahead, dough, marinate, curd), unless you buy it ready, puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
         "type": "schedule",
         "cron": "0 19 * * *"

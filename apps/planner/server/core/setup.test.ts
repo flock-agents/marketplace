@@ -200,12 +200,12 @@ describe("the household's people from the planner's own tree (no Flock facts: st
   });
 
   it("the tree's child brings the children's question, by name; their name is not asked again", () => {
-    const s = setupStatus(noFacts(home(jaya, ["cook", "cookTime", "otherDays", "roles"])));
+    const s = setupStatus(noFacts(home(jaya, ["cook", "prepHabit", "otherDays", "roles"])));
     expect(ids(s)).toContain("childSame");
     expect(s.gaps.find((g) => g.id === "childSame")!.ask).toContain("Aarav");
     expect(ids(s)).not.toContain("childName");
     // The children's own plate is asked in the meals round only while the read has not closed childSame.
-    expect(ids(setupStatus(noFacts(home(jaya, ["cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]))))).not.toContain("childMeals");
+    expect(ids(setupStatus(noFacts(home(jaya, ["cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame"]))))).not.toContain("childMeals");
   });
 
   it("the speaker alone, with the cook and someone not usually home: one person, who decides is not asked", () => {
@@ -223,6 +223,6 @@ describe("the household's people from the planner's own tree (no Flock facts: st
   it("an adult with an age in the tree is no child", () => {
     const s = setupStatus(noFacts(home([person("self", "Jaya", { about: ["34 years old"] }), person("husband", "Navi", { about: ["married 10 years"] })])));
     expect(ids(s)).toContain("roles");
-    expect(ids(setupStatus(noFacts(home([person("self", "Jaya", { about: ["34 years old"] }), person("husband", "Navi")], ["cook", "cookTime", "otherDays", "roles"]))))).not.toContain("childSame");
+    expect(ids(setupStatus(noFacts(home([person("self", "Jaya", { about: ["34 years old"] }), person("husband", "Navi")], ["cook", "prepHabit", "otherDays", "roles"]))))).not.toContain("childSame");
   });
 });

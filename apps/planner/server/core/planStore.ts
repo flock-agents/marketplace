@@ -4,7 +4,8 @@
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { ingredients, slot_days, slot_dishes } from "../db/schema";
 import type { Db, Emit } from "../family";
-import { ingredientsOf, norm, prepFor } from "./catalog";
+import { ingredientsOf, norm } from "./catalog";
+import { bookPrep, keepModelPrep, resolvePrep } from "./prepBook";
 import { PREPS_AHEAD, type Plate, type PlannedMeal, type PrepAhead } from "./types";
 
 /** A meal as stored: the plan's meal plus its row id, whether the family edited it, and each dish's id and ingredients. */
@@ -55,7 +56,8 @@ export function planStore(db: Db, emit: Emit): PlanStore {
       return {
         id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, asked: askedOf(r.asked),
         dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
-        dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1, prep: prepCol(d.prep),
+        // The family's word in the dish book holds over what the row was saved with ("canned chole, no soaking").
+        dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1, prep: effective(d.dish, prepCol(d.prep)),
           ingredients: ings.filter((i) => i.slot_dish_id === d.id).map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
       };
     });
@@ -77,14 +79,19 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     return row.id;
   };
 
-  const writeDishes = (dayId: string, list: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[], by: string, tagged?: PlannedMeal["prep"]) => {
+  /** A row's prep as it holds now: the dish book's word when it has one ("none" is nothing), else the row's. */
+  const effective = (dish: string, row: PrepAhead | null): PrepAhead | null => { const b = bookPrep(db, dish); return b ? (b === "none" ? null : b) : row; };
+  const writeDishes = (dayId: string, list: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[], by: string, tagged?: PlannedMeal["prep"], meal?: string) => {
     // A dish kept on the meal keeps what its row said it needs, when neither the catalog nor this plan says (a revise of other
     // plates of the meal returns the dish without its tag).
     const had = new Map(db.select({ dish: slot_dishes.dish, prep: slot_dishes.prep }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, dayId)).all()
       .filter((x) => prepCol(x.prep)).map((x) => [norm(x.dish), prepCol(x.prep)!]));
     clear(dayId, by);
     list.forEach((d, position) => {
-      const prep = prepFor(d.dish, { ...Object.fromEntries([...had].map(([k, v]) => [k, v])), ...tagged });
+      const tag = tagged ? Object.entries(tagged).find(([x]) => norm(x) === norm(d.dish))?.[1] : undefined;
+      // The plan step's tag for a dish the catalog does not know is kept in the dish book the first time.
+      if (tag && meal) keepModelPrep(db, d.dish, meal, tag, by, emit);
+      const prep = resolvePrep(db, d.dish, { ...Object.fromEntries([...had].map(([k, v]) => [k, v])), ...tagged });
       const row = db.insert(slot_dishes).values({ slot_day_id: dayId, position, dish: d.dish, note: d.note ?? null, new: d.isNew ? 1 : 0, prep, updated_by: by }).returning().get();
       emit("slot_dishes", row.id, "insert", by);
       const items: Ingredient[] = d.ingredients ?? ingredientsOf(d.dish).map((item) => ({ item }));
@@ -102,7 +109,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
           const people = [...new Set(m.plates.map((p) => p.who))];
           const dayId = upsertDay(m.date, m.meal, { skip: SKIP_OF[m.status], plates: JSON.stringify(m.plates), cook: m.cook ?? null, note: m.note ?? null,
             people: JSON.stringify(people), status: "planned", edited: 0 }, by);
-          writeDishes(dayId, m.status === "cook" ? m.dishes.map((dish) => ({ dish, isNew: fresh.has(dish) })) : [], by, m.prep);
+          writeDishes(dayId, m.status === "cook" ? m.dishes.map((dish) => ({ dish, isNew: fresh.has(dish) })) : [], by, m.prep, m.meal);
         }
       });
     },

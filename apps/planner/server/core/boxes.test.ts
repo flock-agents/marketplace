@@ -45,7 +45,7 @@ describe("a separate box is its own slot", () => {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => NOW });
     const s = k.planner.week.households.load();
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
     k.planner.week.households.save({ ...s, household: { ...s.household, tree, routine: { ...withBox, meals: withBox.meals.slice(0, 3), where: [] } }, setup: { ...emptySetup(), answered: all } }, "test");
     k.planner.week.plans.save([{ date: "2026-12-08", meal: "Lunch", status: "cook", dishes: ["Poha"], plates: [plate("son")] } as any], "test");
     // The slot arrives after the plan exists.
@@ -92,7 +92,7 @@ describe("a meal marked skip while people eat it", () => {
     const model = fakeModel({ plan: [answer(true), answer(false)], score: [allPass([])], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => NOW });
     const s = k.planner.week.households.load();
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
     k.planner.week.households.save({ ...s, household: { ...s.household, tree, routine: { meals: [{ name: "Breakfast" }], where: [], cooks: [], words: [] } }, setup: { ...emptySetup(), answered: all } }, "test");
     await k.op("plan", { from: "2026-12-14", days: 1 });
     const asks = model.calls.filter((c) => c.purpose === "plan");
@@ -181,7 +181,7 @@ describe("a status that is not cooked comes from the family's words for that day
     const model = fakeModel({ plan: [answer(true), answer(false)], score: [allPass([])], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date(`${dates[0]}T10:00:00+05:30`) });
     const s = k.planner.week.households.load();
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
     k.planner.week.households.save({ ...s, household: { ...s.household, tree, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [], ...routine } }, setup: { ...emptySetup(), answered: all } }, "test");
     await k.op("plan", { from: dates[0], days: dates.length });
     const again = model.calls.filter((c) => c.purpose === "plan")[1]?.user.split("Your last answer")[1] ?? "";
@@ -208,7 +208,7 @@ describe("a status that is not cooked comes from the family's words for that day
     const model = fakeModel({ plan: [answer], score: [allPass([])], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: () => new Date("2026-12-14T10:00:00+05:30") });
     const s = k.planner.week.households.load();
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
     k.planner.week.households.save({ ...s, household: { ...s.household, tree: withNeed as never, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } }, setup: { ...emptySetup(), answered: all } }, "test");
     await k.op("plan", { from: "2026-12-14", days: 1 });
     const again = model.calls.filter((c) => c.purpose === "plan")[1]?.user.split("Your last answer")[1] ?? "";

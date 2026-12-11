@@ -450,7 +450,8 @@ describe("the reminder", () => {
     for (const which of ["evening", "afternoon"] as const) {
       const r = await k.reminder(which);
       expect(r.messages.join("\n\n")).not.toMatch(/soak the rajma tonight|soak overnight|less spicy/i);
-      expect("prep" in r).toBe(false);
+      // The prep lines are code's own, from the dish (core/prep.ts), never a note's words.
+      expect(r.prep).toEqual(which === "evening" ? ["Tonight: soak the rajma for tomorrow's lunch."] : []);
     }
     // The evening before, the catalog's word for Rajma (soak overnight) is one line; the 15:00 one (tonight) has none.
     expect((await k.reminder("evening")).messages[0]).toContain("Lunch: Rajma\nTonight: soak the rajma for tomorrow's lunch.\n");
