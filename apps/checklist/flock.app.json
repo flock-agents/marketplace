@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One list of things to tick off, grouped, with who and by when: a move, a trip, a launch.",
-  "version": "1.1.2",
+  "version": "1.1.3-beta.1",
   "minFlockVersion": "0.15.0",
   "type": "fullstack",
   "access": "private",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3-beta.1
+
+- Staging load test build: no changes from 1.1.2.
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the notebook drawn in its header), in place of the ✅ emoji.
