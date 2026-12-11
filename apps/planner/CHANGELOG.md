@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.5.0-beta.3
+
+- The app's declared tables include its own dish list (`household_dishes`), so the catalogue and row schema the planner checks a request against match the app's server. The Week page's unused title label is gone.
+- The agent guide reads the same; one wrapped line is joined.
+- A fresh install starts empty: checking which routines may start no longer saves an empty household row before anyone uses the app.
+- The test request's rows (`e2e-rows.json`) carry only the app's own tables: the family lives in the household, not in rows.
+
 ## 5.5.0-beta.2
 
 - **One message for a meal change.** "Saved for this Friday only." now opens the updated plan instead of arriving as a

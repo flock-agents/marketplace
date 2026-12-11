@@ -3,9 +3,9 @@
 // tag the plan step gives a dish the catalog does not know is kept in the dish book the first time. How the family makes a
 // dish ("canned chole") is a prep habit (prep.ts), not a dish-book word. The habits (home or buy, per prep item) are one JSON list on the
 // house row (house.prep_habits), the newest answer for an item replacing the older.
-import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { house, library, slot_days, slot_dishes } from "../db/schema";
-import type { Db, Emit } from "../family";
+import { findHouse, type Db, type Emit } from "../family";
 import { dishKey } from "../dishText";
 import { catalogPrep, inCatalog, norm } from "./catalog";
 import { KIND_OF_PREP, PREP_KINDS, withHabit, type PrepHabit, type PrepKind } from "./prep";
@@ -46,17 +46,16 @@ export function keepModelPrep(db: Db, dish: string, meal: string, prep: readonly
   return true;
 }
 
-const houseRow = (db: Db) => db.select().from(house).orderBy(asc(house.created_at)).limit(1).get();
 /** The family's prep habits as kept (house.prep_habits); [] when none or unreadable. */
 export function prepHabits(db: Db): PrepHabit[] {
   try {
-    const v = JSON.parse(houseRow(db)?.prep_habits ?? "[]");
+    const v = JSON.parse(findHouse(db)?.prep_habits ?? "[]");
     return Array.isArray(v) ? v.filter((h) => h && (PREP_KINDS as readonly string[]).includes(h.kind) && (h.value === "home" || h.value === "buy")) : [];
   } catch { return []; }
 }
 /** Keep one habit: the same kind and item answered again replaces the older answer. */
 export function setPrepHabit(db: Db, h: PrepHabit, by: string, emit?: Emit): void {
-  const row = houseRow(db) ?? db.insert(house).values({ updated_by: by }).returning().get();
+  const row = findHouse(db) ?? db.insert(house).values({ updated_by: by }).returning().get();
   db.update(house).set({ prep_habits: JSON.stringify(withHabit(prepHabits(db), h)), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, row.id)).run();
   emit?.("house", row.id, "update", by);
 }
