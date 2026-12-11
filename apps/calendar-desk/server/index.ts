@@ -9,10 +9,12 @@ import { widgetRoutes } from "./widget";
 import { startMinuteLoop } from "./scheduler";
 import { retryUnfinishedInits } from "./init-retry";
 import { moveToStore } from "./central";
+import { healthRoutes } from "./health";
 
 const flock = createFlockApp({ lifecycle: calendarDeskHooks, ops });
 // The linked SDK resolves its own hono copy; the types differ nominally, the runtime is one Hono.
 flock.hono.route("/", widgetRoutes as never);
+flock.hono.route("/", healthRoutes(flock.env.appId) as never);
 flock.listen();
 // Each minute: first reads that have not landed, then (3.0, once) moving this app's own rows and steps into Flock's
 // event store. Both are cheap once done; a Flock with no event store skips the move.

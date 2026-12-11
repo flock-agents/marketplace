@@ -1,8 +1,9 @@
 {
   "name": "Slack Desk",
+  "version": "1.5.0-beta.1",
   "usage": "app",
   "slug": "slack-desk",
-  "type": "managed",
+  "type": "fullstack",
   "visibility": "headless",
   "icon": "icon.svg",
   "description": "Builds memory from your Slack conversations and surfaces anything that looks like a task you missed. Reads only — it never posts.",
@@ -33,11 +34,11 @@
     "accountPartitioned": true
   },
   "processConfig": {
-    "command": "bun run server/index.ts",
-    "healthCheckPath": "/health",
-    "readyPattern": "slack-desk listening on",
-    "readyTimeoutMs": 15000,
-    "maxRestarts": 3
+    "command": "bun",
+    "args": [
+      "server/index.js"
+    ],
+    "healthCheckPath": "/api/health"
   },
   "publishedSkills": [
     {
@@ -121,5 +122,8 @@
       "prompt": "Morning Slack digest. Read what Slack Desk holds from the last 16 hours: the Slack TODOs it surfaced and the conversations it remembered that mention the owner. Give the owner a prioritized summary of their Slack TODOs and mentions, what needs them first at the top. If there is nothing, say so in one line."
     }
   ],
-  "buildCommand": "bun install"
+  "buildCommand": "bun run app:build",
+  "minFlockVersion": "0.30.0-beta.2",
+  "assemble": true,
+  "deployDir": ".flock-out"
 }

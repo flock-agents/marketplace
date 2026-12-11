@@ -73,10 +73,13 @@ describe("Calendar Desk copies", () => {
 });
 
 describe("Private Calendar 3.0 (event store, step 3)", () => {
-  test("needs the Flock with the event store (EVENTS_MIN_FLOCK 0.28.0), in flock.app.json and flock.marketplace.json, so older Flocks stay on 2.2.1", () => {
+  test("is a kit app (one shared build per version) and needs the Flock that moves a prebuilt copy onto it, in flock.app.json and flock.marketplace.json", () => {
     const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.marketplace.json"), "utf-8"));
-    expect(manifest.minFlockVersion).toBe("0.28.0");
-    expect(marketplace.minFlockVersion).toBe("0.28.0");
+    expect(manifest.assemble).toBe(true);
+    expect(manifest.version).toBe(marketplace.version);
+    expect(manifest.processConfig).toEqual({ command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" });
+    expect(manifest.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(marketplace.minFlockVersion).toBe("0.30.0-beta.2");
   });
   test("is the Private Calendar, keeps the calendar-desk slug so existing copies upgrade, and declares the event store", () => {
     expect(manifest.name).toBe("Private Calendar");
