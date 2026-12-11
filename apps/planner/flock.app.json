@@ -1019,7 +1019,7 @@
       },
       {
         "name": "merge_items",
-        "description": "Make items the family says are one food one item (\"imli and tamarind are the same\", \"elaichi banana is just banana\"). { items: [2 or more item names], into?: the name to keep (else the one bought most often) }. Every purchase, answer and cart line moves to the one kept, an order both had counts once, and the other names are remembered so later orders sent by them land on it. Different foods are never merged (toor and moong dal, garam and chaat masala). Answers { item, merged, purchases }.",
+        "description": "Make items the family says are one food one item (\"imli and tamarind are the same\", \"elaichi banana is just banana\"). { items: [2 or more item names, or one with into], into?: the name to keep, one of items or a plainer name for the food (\"chips\" for uncle chipps and bingo; else the one bought most often is kept) }. Every purchase, answer and cart line moves to the one kept, an order both had counts once, and the other names are remembered so later orders sent by them land on it. Different foods are never merged (toor and moong dal, garam and chaat masala). Answers { item, merged, purchases }.",
         "use": "The family says two items on the Pantry are the same thing.",
         "input": {
           "type": "object",
@@ -1029,12 +1029,12 @@
               "items": {
                 "type": "string"
               },
-              "minItems": 2,
+              "minItems": 1,
               "description": "The item names that are one food"
             },
             "into": {
               "type": "string",
-              "description": "The name to keep, one of items"
+              "description": "The name to keep: one of items, or the plain food name"
             }
           },
           "required": [

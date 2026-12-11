@@ -35,11 +35,13 @@ export const MATCH_SYSTEM = [
   "The same food is one item whatever its brand, variety, size, pack, colour, grade or language: Yelakki and Robusta banana are banana; Tata and Rajdhani toor dal are toor dal; imli is tamarind; tori is ridge gourd; methi leaves are methi; red and green capsicum are capsicum (bell pepper).",
   "Different foods stay apart, even when the words are close: toor dal and moong dal; garam masala and chaat masala; green chilli and red chilli powder (fresh and powder are different); coconut and coconut oil; milk and curd; potato and sweet potato; Coke and Diet Coke.",
   "When unsure, they are different. List only the names that are the same; a new name that is new food is left out.",
-  "Answer JSON only: {\"same\": [{\"name\": <a new name, as given>, \"as\": <a known item's name, or another new name, as given>}]}.",
+  "A new name that is a brand or a product's name, not the food (Uncle Chipps, Bingo and Lays are chips; Amul Gold is milk; Aashirvaad is atta; Colgate is toothpaste), also gets its plain food name in plain, lower case. A product that is its own thing keeps its name and is left out of plain: Diet Coke, Sprite Zero, Maggi, peanut butter.",
+  "Answer JSON only: {\"same\": [{\"name\": <a new name, as given>, \"as\": <a known item's name, or another new name, as given>}], \"plain\": [{\"name\": <a new name, as given>, \"food\": <its plain food name>}]}.",
 ].join("\n");
 
-const SCHEMA = { type: "object", required: ["same"], properties: { same: { type: "array", items: { type: "object", required: ["name", "as"],
-  properties: { name: { type: "string" }, as: { type: "string" } } } } } };
+const SCHEMA = { type: "object", required: ["same", "plain"], properties: {
+  same: { type: "array", items: { type: "object", required: ["name", "as"], properties: { name: { type: "string" }, as: { type: "string" } } } },
+  plain: { type: "array", items: { type: "object", required: ["name", "food"], properties: { name: { type: "string" }, food: { type: "string" } } } } } };
 
 /** Products a known item was bought as (for the model to see what the name means), at most `n`. */
 function productNames(db: Db, it: ItemRow, n = 2): string[] {
@@ -49,8 +51,9 @@ function productNames(db: Db, it: ItemRow, n = 2): string[] {
   return [...seen];
 }
 
-/** Each sent name (normalised) and the name it is filed under: a known item's name, or the sent name (or another sent
- *  one's) when it is new food. `model` is asked once, only for names no rule placed. */
+/** Each sent name (normalised) and the name it is filed under: a known item's name, else (new food) its plain food name
+ *  when it was sent by a brand, else the sent name (or another sent one's). `model` is asked once, only for names no rule
+ *  placed. */
 export async function matchItems(db: Db, app: string, lines: NameLine[], model: ModelCall, log: (l: string) => void = () => {}): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const all = db.select().from(items).all();
@@ -81,7 +84,7 @@ export async function matchItems(db: Db, app: string, lines: NameLine[], model: 
     unknown.set(key, u);
   }
   for (const [k, u] of unknown) out.set(k, u.name);
-  if (!unknown.size || (!all.length && unknown.size < 2)) return out;
+  if (!unknown.size) return out;
 
   const known = all.map((i) => ({ name: i.name, products: productNames(db, i) }));
   const fresh = [...unknown.values()].map((u) => ({ name: u.name, products: [...u.products].slice(0, 3) }));
@@ -89,6 +92,7 @@ export async function matchItems(db: Db, app: string, lines: NameLine[], model: 
     maxTokens: READ_MAX_TOKENS, purpose: "items: same food" });
   if (!res.ok) { log(`[planner] items: same food not read (${res.code}): names kept as sent`); return out; }
   const same = (res.json as { same?: unknown } | undefined)?.same;
+  const plain = (res.json as { plain?: unknown } | undefined)?.plain;
   if (!Array.isArray(same)) return out;
   // A new name joins a known item, or another new name (followed to where that one went, never round in a circle).
   const to = new Map<string, string>();
@@ -104,10 +108,21 @@ export async function matchItems(db: Db, app: string, lines: NameLine[], model: 
     while (to.has(at) && !seen.has(to.get(at)!)) { at = to.get(at)!; seen.add(at); }
     return at;
   };
+  // A new name that is a brand ("uncle chipps") goes under its plain food name ("chips"): a known item of that name, else
+  // a new one by it. A plain name longer than a short item name, or the same as the name sent, changes nothing.
+  const food = new Map<string, string>();
+  if (Array.isArray(plain)) for (const p of plain) {
+    if (!p || typeof p !== "object") continue;
+    const name = normItem(String((p as any).name ?? "")), f = normItem(String((p as any).food ?? ""));
+    if (unknown.has(name) && f && f !== name && f.length <= 40) food.set(name, f);
+  }
   for (const k of unknown.keys()) {
     const end = resolve(k);
-    if (end === k) continue;
-    out.set(k, byKey.get(end)?.name ?? unknown.get(end)!.name);
+    const f = food.get(end) ?? food.get(k);
+    const to = end !== k ? (byKey.get(end)?.name ?? unknown.get(end)!.name) : null;
+    const named = f ? (byKey.get(f) ?? all.find((i) => akaOf(i).includes(f)))?.name ?? f : null;
+    if (!to && !named) continue;
+    out.set(k, byKey.has(end) ? to! : named ?? to!);
     log(`[planner] items: "${unknown.get(k)!.name}" filed under "${out.get(k)}"`);
   }
   return out;

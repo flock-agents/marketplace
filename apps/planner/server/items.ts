@@ -398,14 +398,18 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   // that both had (same app and order_ref) counts once; the kept item takes the others' names as other names (so a later
   // order sent by them lands on it) and any setting it has none of; the others are gone. Answers { item, merged, purchases }.
   write("/api/items/merge", (b, by) => {
-    if (!Array.isArray(b.items) || b.items.length < 2) refuse("items must be a list of 2 or more item names that are one food");
+    if (!Array.isArray(b.items) || b.items.length < (b.into == null ? 2 : 1)) refuse("items must be a list of 2 or more item names that are one food (or one, with into: its plain name)");
     const found = (b.items as unknown[]).map((v) => { const n = name(v, "items: an item's name"); return itemFor(db, n) ?? refuse(`no item ${n}`); });
     const all = [...new Map(found.map((i) => [i.id, i])).values()];
-    if (all.length < 2) refuse("those names are already one item");
+    if (all.length < 2 && b.into == null) refuse("those names are already one item");
     const bought = (tx: Db, id: string) => tx.select().from(item_events).where(and(eq(item_events.item_id, id), eq(item_events.kind, "purchase"))).all().length;
-    const keep = b.into != null ? (() => { const k = itemFor(db, name(b.into, "into")) ?? refuse(`no item ${String(b.into)}`);
-      return all.some((i) => i.id === k.id) ? k : refuse("into must be one of items"); })()
-      : [...all].sort((x, y) => bought(db, y.id) - bought(db, x.id))[0];
+    // into: one of items, or a plainer name for the food that is no item yet ("chips" for uncle chipps and bingo): the
+    // most bought is kept, by that name.
+    const into = b.into == null ? null : name(b.into, "into");
+    const named = into ? itemFor(db, into) : null;
+    if (named && !all.some((i) => i.id === named.id)) refuse("into must be one of items, or a name that is no other item");
+    if (all.length < 2 && named) refuse("those names are already one item");
+    const keep = named ?? [...all].sort((x, y) => bought(db, y.id) - bought(db, x.id))[0];
     const gone = all.filter((i) => i.id !== keep.id);
     const changes: Change[] = [];
     const out = db.transaction((txRaw) => {
@@ -441,6 +445,12 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
         tx.delete(items).where(eq(items.id, d.id)).run();
         changes.push(["items", d.id, "delete", by]);
         addAka(tx, tx.select().from(items).where(eq(items.id, keep.id)).get()!, d.item, ...akaOf(d));
+      }
+      if (into && !named) {
+        // Renamed: its products follow, and the old name is one of its other names.
+        tx.update(products).set({ item: normItem(into) }).where(eq(products.item, keep.item)).run();
+        tx.update(items).set({ item: normItem(into), name: into }).where(eq(items.id, keep.id)).run();
+        addAka(tx, tx.select().from(items).where(eq(items.id, keep.id)).get()!, keep.item);
       }
       tx.update(items).set(stamp(by)).where(eq(items.id, keep.id)).run();
       const row = recomputeItem(tx, keep.id, today());

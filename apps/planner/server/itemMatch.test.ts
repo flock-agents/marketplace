@@ -10,9 +10,9 @@ const names = (k: K) => k.rows("items").map((i) => i.name).sort();
 const evs = (k: K, name: string) => { const it = k.rows("items").find((i) => i.name === name); return k.rows("item_events").filter((e) => e.item_id === it?.id); };
 
 /** A fake model that answers `same` and keeps every request it was asked. */
-const fake = (same: { name: string; as: string }[]) => {
+const fake = (same: { name: string; as: string }[], plain: { name: string; food: string }[] = []) => {
   const asked: ModelRequest[] = [];
-  const model: ModelCall = async (req) => { asked.push(req); return { ok: true, json: { same }, model: "fake" }; };
+  const model: ModelCall = async (req) => { asked.push(req); return { ok: true, json: { same, plain }, model: "fake" }; };
   return { asked, model };
 };
 const order = (app: string, date: string, ref: string, items: object[]) => ({ app, orders: [{ date, order_ref: ref, items }] });
@@ -22,7 +22,7 @@ describe("orders from any shop land on one item per food", () => {
     const m = fake([{ name: "Robusta banana", as: "banana" }]);
     const k = await start(m.model);
     await k.op("import_order_history", order("handpickd", "2026-11-01", "H1", [{ item: "banana", group: "few_days", product: "Banana Yelakki", pack: "500 g" }]));
-    expect(m.asked).toHaveLength(0);
+    expect(m.asked).toHaveLength(1);
     const r = await k.op("import_order_history", order("zepto", "2026-11-10", "Z1", [{ item: "Robusta banana", group: "few_days", product: "Banana Robusta", product_id: "z9", pack: "1 kg" }]));
     expect(r).toMatchObject({ recorded: 1 });
     expect(names(k)).toEqual(["banana"]);
@@ -32,7 +32,7 @@ describe("orders from any shop land on one item per food", () => {
     expect(JSON.parse(k.rows("items")[0].aka)).toEqual(["robusta banana"]);
     // Sent by that name again: no model call, the same item.
     await k.op("import_order_history", order("zepto", "2026-11-18", "Z2", [{ item: "robusta banana", product: "Banana Robusta", pack: "1 kg" }]));
-    expect(m.asked).toHaveLength(1);
+    expect(m.asked).toHaveLength(2);
     expect(evs(k, "banana")).toHaveLength(3);
   });
 
@@ -53,9 +53,10 @@ describe("orders from any shop land on one item per food", () => {
     const m = fake([]);
     const k = await start(m.model);
     await k.op("import_order_history", order("handpickd", "2026-11-01", "H1", [{ item: "ridge gourd", group: "few_days", product: "Tori Ridge Gourd Large" }]));
+    const before = m.asked.length;
     await k.op("import_order_history", order("handpickd", "2026-11-12", "H2", [{ item: "tori", group: "few_days", product: "Tori Ridge Gourd Large" }]));
     expect(names(k)).toEqual(["ridge gourd"]);
-    expect(m.asked).toHaveLength(0);
+    expect(m.asked).toHaveLength(before);
   });
 
   it("different foods stay apart, and a name the model gets wrong is ignored", async () => {
@@ -72,6 +73,23 @@ describe("orders from any shop land on one item per food", () => {
     const r = await k.op("import_order_history", order("zepto", "2026-11-12", "Z2", [{ item: "kela", group: "few_days" }]));
     expect(r).toMatchObject({ recorded: 1 });
     expect(names(k)).toEqual(["banana", "kela"]);
+  });
+});
+
+describe("plain food names", () => {
+  it("items sent by a brand go under the food's plain name, and join it once it is known", async () => {
+    const m = fake([{ name: "bingo", as: "uncle chipps" }], [{ name: "uncle chipps", food: "chips" }, { name: "bingo", food: "chips" }]);
+    const k = await start(m.model);
+    await k.op("import_order_history", order("zepto", "2026-11-01", "Z1", [{ item: "uncle chipps", group: "monthly", product: "Uncle Chipps Spicy Treat" },
+      { item: "bingo", group: "monthly", product: "Campus Bold Moves Bingo" }, { item: "diet coke", group: "few_days", product: "Diet Coke Can" }]));
+    expect(names(k)).toEqual(["chips", "diet coke"]);
+    expect(evs(k, "chips").map((e) => e.product)).toEqual(["Uncle Chipps Spicy Treat"]);
+    expect(JSON.parse(k.rows("items").find((i) => i.name === "chips").aka).sort()).toEqual(["bingo", "uncle chipps"]);
+    // Next time "Uncle Chipps" lands on chips with no model call.
+    const before = m.asked.length;
+    await k.op("import_order_history", order("zepto", "2026-11-12", "Z2", [{ item: "Uncle Chipps", product: "Uncle Chipps Spicy Treat" }]));
+    expect(m.asked).toHaveLength(before);
+    expect(evs(k, "chips")).toHaveLength(2);
   });
 });
 
@@ -102,5 +120,10 @@ describe("merge_items", () => {
     expect(await k.op("merge_items", { items: ["methi", "methi leaves"], into: "methi" })).toMatchObject({ item: "methi", merged: ["methi leaves"] });
     expect(await k.op("merge_items", { items: ["methi", "methi leaves"] })).toMatchObject({ error: expect.stringContaining("already one item") });
     expect(await k.op("merge_items", { items: ["methi", "saffron"] })).toMatchObject({ error: expect.stringContaining("no item saffron") });
+    // into a plainer name that is no item yet: the kept item is renamed, its old name kept as another name.
+    expect(await k.op("merge_items", { items: ["methi"], into: "fenugreek" })).toMatchObject({ item: "fenugreek", merged: [] });
+    expect(names(k)).toEqual(["fenugreek"]);
+    await k.op("import_order_history", order("zepto", "2026-11-12", "Z2", [{ item: "methi leaves", group: "few_days" }]));
+    expect(names(k)).toEqual(["fenugreek"]);
   });
 });
