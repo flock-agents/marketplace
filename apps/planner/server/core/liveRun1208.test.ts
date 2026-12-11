@@ -67,7 +67,7 @@ describe("'can we make it curd rice for Aarav for dinner' (Navi, Tuesday 15:00)"
     const model = live(CURD);
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: CURD, who: "Navi", relation: "spouse" }] });
-    expect(r.message).toStartWith("Updated the plan:\n\n*Tuesday*\n• Dinner: Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav\n\nAarav gets curd rice at dinner tonight.");
+    expect(r.message).toStartWith("Saved for this Tuesday only.\n\nUpdated the plan:\n\n*Tuesday*\n• Dinner: Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav\n\nAarav gets curd rice at dinner tonight.");
     for (const day of ["*Wednesday*", "*Thursday*", "*Sunday*"]) expect(r.message).not.toContain(day);
     const reply = model.calls.find((c) => c.purpose === "reply")!.user;
     expect(reply).toContain("The meals they will see (only these; your words are about these meals and no others):\n*Tuesday*\n• Dinner:");

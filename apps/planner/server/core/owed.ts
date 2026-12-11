@@ -2,7 +2,9 @@
 // records here what the plan owes for it; update_plan re-plans exactly that. Plumbing only: no meaning is read here.
 
 /** One meal they changed this time ("change Tuesday dinner to rajma"): planned again with their ask. */
-export type OwedTarget = { date: string; meal: string; want?: string; remove?: string[] };
+/** `said`: the line that says it is saved ("Saved for this Friday only."), sent at the top of update_plan's message, never on
+ *  its own before it (live cosmic-grove 11 Dec: it went out as a message by itself, ahead of the plan). */
+export type OwedTarget = { date: string; meal: string; want?: string; remove?: string[]; said?: string };
 
 /** What one tell left owed. `meals`/`who`: the planned meals (by meal key) and people a rule is about (loop.ts changeScope);
  *  `needs`: the need ids it changed (the re-plan's changedNeeds). */

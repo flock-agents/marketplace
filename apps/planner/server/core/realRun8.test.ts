@@ -124,7 +124,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(changed).toContain("Dinner: Phulka, Matar paneer");
     expect(changed).not.toContain("Friday");
     // The changed day in full (owner, 10 Dec): every meal of Wednesday, no other day.
-    expect(r.message).toStartWith("Updated the plan:\n\n*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer\n");
+    expect(r.message).toStartWith("Saved for this Wednesday only.\n\nUpdated the plan:\n\n*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer\n");
     expect(r.message).not.toContain("*Friday*");
   });
 });

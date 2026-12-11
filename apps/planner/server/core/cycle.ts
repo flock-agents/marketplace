@@ -549,6 +549,8 @@ export function cycle(d: CycleDeps) {
     const trace: string[] = [];
     const changed: PlannedMeal[] = [];
     const words: string[] = [];
+    // What tell saved for these meals ("Saved for this Friday only."), said first in this message (owed.ts OwedTarget.said).
+    const savedFirst = (m: string) => { const lines = [...new Set(want.targets.filter((t) => asked.has(mealKey(t))).map((t) => t.said).filter((x): x is string => !!x))]; return lines.length ? `${lines.join(" ")}${m ? `\n\n${m}` : ""}` : m; };
     const failed = (code: string): UpdatePlanResult => { d.log(`update_plan failed (${code}): what is owed stays owed`); return { ok: false, say: COULD_NOT_UPDATE }; };
     try {
       if (targets.length) {
@@ -585,12 +587,12 @@ export function cycle(d: CycleDeps) {
     const days = new Set([...changed.map((m) => m.date), ...changedDates(before, all)]);
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: the plan already fits");
     // Nothing changed: what is still on a plate they asked off is said (from the rows), else the plan already fits.
-    if (!days.size) return { ok: true, message: words.join("\n\n") || PLAN_FITS, changed: [] };
+    if (!days.size) { const w = words.join("\n\n"); return { ok: true, message: w ? savedFirst(w) : savedFirst("") ? `${savedFirst("")} ${PLAN_FITS}` : PLAN_FITS, changed: [] }; }
     const shown = wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days);
     const { tree, slots } = view(stored);
     const message = messageText({ title: "Updated the plan:", meals: wholePlanShown(shown, all) ? weekFrom(shown, today) : shown, tree, slots, words: words.join("\n\n"),
       question: null, link: wholePlanShown(shown, all) ? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
-    return { ok: true, message: linkLast(message), changed: changed.map(mealLine) };
+    return { ok: true, message: linkLast(savedFirst(message)), changed: changed.map(mealLine) };
   }
 
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
@@ -916,7 +918,10 @@ export function cycle(d: CycleDeps) {
       const scope = householdChanged ? changeScope(known, household, ahead.map(asPlanned)) : { meals: new Set<string>(), who: new Set<string>() };
       // A change about no planned meal leaves the plan fitting it, as on the generic path.
       owedFits = householdChanged && !owedTouches.length && !scope.meals.size;
-      const targets: OwedTarget[] = owedTouches.map((t) => ({ date: t.date, meal: t.meal, ...(t.want ? { want: t.want } : {}), ...(t.remove?.length ? { remove: t.remove } : {}) }));
+      // Only a one-time change says "for this <day> only" (a meal that follows a lasting rule is said by that rule's own line).
+      const saidOf = (t: Touch) => (asked1 && mealKey(asked1.touch) === mealKey(t)) || ((t.keep ?? "this_time") !== "this_time" && t.keep !== "unclear")
+        ? undefined : keepLine({ keep: "this_time", weekday: weekdayLong(t.date), meal: t.meal, saved: true });
+      const targets: OwedTarget[] = owedTouches.map((t) => { const said = saidOf(t); return { date: t.date, meal: t.meal, ...(t.want ? { want: t.want } : {}), ...(t.remove?.length ? { remove: t.remove } : {}), ...(said ? { said } : {}) }; });
       if (targets.length || scope.meals.size) {
         d.households.setOwed(addOwed(d.households.owed(), { targets, meals: [...scope.meals], who: [...scope.who], needs: scope.meals.size ? [...changedNeeds] : [] }), "app");
         d.log(`owed: ${targets.map(mealKey).join(", ") || "no meal asked"}; ${scope.meals.size} meal${scope.meals.size === 1 ? "" : "s"} a rule is about`);
@@ -1052,9 +1057,10 @@ export function cycle(d: CycleDeps) {
       }
       steps++;
     }
-    // An owed meal change is said now as saved ("Saved for this Tuesday only."; owner, 10 Dec: it is saved, not changed yet);
-    // update_plan says what the meal became.
-    for (const t of owedTouches) {
+    // An owed meal change is said as saved ("Saved for this Tuesday only."; owner, 10 Dec: it is saved, not changed yet), at the
+    // top of update_plan's message, which says what the meal became (owed target's `said`). Said here only when the plan
+    // update is not coming: never a message of its own ahead of the plan (live cosmic-grove 11 Dec).
+    for (const t of owing ? [] : owedTouches) {
       if (asked1 && mealKey(asked1.touch) === mealKey(t)) continue;
       // Only a one-time change says "for this <day> only": a meal that follows a lasting rule is said by that rule's own
       // "Saved: …" line (live 10 Dec: "<child> doesn't like <dish>" said "Saved for this Sunday only.").

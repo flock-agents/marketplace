@@ -80,11 +80,14 @@ describe("tell saves, update_plan re-plans", () => {
     // The answer itself says to call update_plan, first, ahead of the focus.
     expect(r.next).toMatch(/planner_update_plan/);
     expect(Object.keys(r).indexOf("next")).toBeLessThan(Object.keys(r).indexOf("focus"));
-    expect(r.message).toContain("Saved for this Saturday only.");
+    // The saved line is never a message of its own ahead of the plan (live cosmic-grove 11 Dec): update_plan's message opens with it.
+    expect(String(r.message ?? "")).not.toContain("Saved for this Saturday only.");
+    expect(owed(k).targets[0].said).toBe("Saved for this Saturday only.");
     expect(dishes(k)).toEqual(before);
     expect(owed(k)).toMatchObject({ targets: [{ date: SAT, meal: "Dinner", want: "rajma" }], meals: [] });
     const done = await k.op("update_plan");
     expect(done.ok).toBe(true);
+    expect(done.message).toStartWith("Saved for this Saturday only.\n\nUpdated the plan:");
     expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
     expect(meal(k, "Breakfast").dishes).toEqual(before.Breakfast);
     expect(meal(k, "Lunch").dishes).toEqual(before.Lunch);
