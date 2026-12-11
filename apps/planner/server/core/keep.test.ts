@@ -73,8 +73,9 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const before = needsOf(k, "father-in-law").length;
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "father-in-law").length).toBe(before);
-    // The kept line ends the reply, above the Week page link, which is always last (owner, 10 Dec): saved, not "Changed" (tell no longer changes it).
-    expect(String(r.message).trim().replace(/\n*\[Week page\]\([^)]*\)$/, "").endsWith("Saved for this Saturday only.")).toBe(true);
+    // Saved, not "Changed" (tell no longer changes it), said once, at the top of the plan update (live cosmic-grove 11 Dec).
+    expect(String(r.message)).toStartWith("Saved for this Saturday only.");
+    expect(String(r.message).split("Saved for this Saturday only.").length).toBe(2);
   });
 
   it("the model saves a need for a this_time touch (the live failure): code drops it, nothing standing saved", async () => {

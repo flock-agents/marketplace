@@ -2,6 +2,9 @@
 
 ## 5.5.0-beta.2
 
+- **One message for a meal change.** "Saved for this Friday only." now opens the updated plan instead of arriving as a
+  message of its own first.
+- **Asking for a recipe video never changes the plan.** A dish that isn't in your plan gets the link in the reply.
 - **The meals are always planned a week ahead.** Every afternoon the planner plans any of the next 7 days that has no meals
   yet, so tonight's dinner and tomorrow's meals are always there. A home whose first week ran out gets its next 7 days on the
   next afternoon run. Days already planned, and your own changes, are never touched.

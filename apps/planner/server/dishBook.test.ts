@@ -64,7 +64,7 @@ describe("a dish's video", () => {
     expect((await k.op("set_dish_video", { dish_id: "nope", url: RAJMA_VIDEO })).error).toContain("no planned dish");
     expect((await k.op("set_dish_video", { url: RAJMA_VIDEO })).error).toContain("dish");
     // A dish the family never had and the library does not know has no row to keep a video on.
-    expect((await k.op("set_dish_video", { dish: "Rajma", url: RAJMA_VIDEO })).error).toBe("Rajma is not one of the family's dishes and was never planned");
+    expect((await k.op("set_dish_video", { dish: "Rajma", url: RAJMA_VIDEO })).error).toBe("Rajma is not one of the family's dishes and was never planned: nothing is kept. Send the link in your reply; never change the plan to keep a video");
     expect(getDish(k, "never heard of it")).toEqual({ name: "never heard of it", video: null, rating: null, note: null, rated_on: null, said_by: null, history: [] });
   });
 });
