@@ -81,8 +81,8 @@ A household's week of meals, what the family needs to buy gathered into one cart
 out for each item, and saved recipes. The agent reasons (plans, answers the questions, copies carts to the apps, checks out);
 the app stores, estimates, builds the carts and runs the clock.
 
-**Meal Planner 5 (`server/core/`, design in `docs/v5-core.md`).** The meals run on one cycle (`core/cycle.ts`): read, verify,
-plan, score, revise, reply; the model judges meaning, code only stores. The read answers `plan_ok` (the plan accepted, also
+**Meal Planner 5 (`server/core/`, design in `docs/v5-core.md`).** The meals run on one cycle (`core/cycle.ts`): read (one
+model call, saved as read: no second check call, owner 11 Dec), plan, score, revise, reply; the model judges meaning, code only stores. The read answers `plan_ok` (the plan accepted, also
 with a question beside it or "for now"; sets `setup.settledAt`) and `plan_range` (days the family asks to have planned, filled
 where nothing is planned, in the turn's one message). A node upsert that brings only `said` or `about` is stored but changes
 no plan (`edits.ts changesAnything`). Revise may rewrite a shown meal only when it was asked, or a need this message saved or
@@ -214,9 +214,7 @@ reel the family saved: never a file) and how it went, the same on each row of th
 library has no row to keep them on. Every
 planned dish reads both by its name (`DishView.video`, `last_time`: a rating from before the meal's day), so a video
 attached last week shows this week with no call. A rating is kept only when the family says it (`rate_dishes`): a plan is a
-suggestion, and no message asks whether it was cooked. The one question about cooking is the 15:00 reminder's next-day
-question (spec §5.7): one line for each dish on yesterday's plan the family had not eaten before (a planner suggestion, or a
-dish from a reel they sent; never one named in the interview), each placement asked once, answered with `record_feedback`. Last time's note is under the dish on the Week page and in the cook's message (the reminder's text,
+suggestion, and no message asks whether it was cooked. No reminder asks about the dishes (owner, 11 Dec): how a dish went is kept only when the family says it. Last time's note is under the dish on the Week page and in the cook's message (the reminder's text,
 the Sunday message), beside the dish's video link.
 
 **Product pictures.** An item's `image` is the shopping app's picture: from an order's item in `import_order_history` (the

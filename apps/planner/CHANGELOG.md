@@ -28,7 +28,14 @@
 - **Shorter reminders: no more questions about dishes.** The 3 pm reminder no longer asks "Yesterday's plan had X, which was
   new. Did you make it, did you like it…?" and the 7 pm one no longer asks "Tomorrow's new dish: OK to make it, or swap?".
   The reminders are the plan, the prep and the shopping. Tell the planner how a dish went any time and it is still kept.
-- **Sunday's message lists the week's prep.** "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts".
+- **Sunday's message lists the week's prep, one entry per task.** "Night-before prep: soak moong for sprouts Sun–Fri ·
+  marinate chicken Mon, Wed, Sat · soak rajma Fri".
+- **The days not shown are named.** A plan message lists 5 days at most; the rest now say which days they are: "Saturday and
+  Sunday are on the Week page."
+- **A meal's days are when you eat it.** "Our cook comes Monday to Saturday" or "weekday breakfast is idli or dosa" no longer
+  turns breakfast into a weekday-only meal; the dish keeps its days, and "we have breakfast every day" sets it back.
+- **One meal said two ways is kept whole.** "Idli or dosa on weekdays, poha on weekends" keeps both.
+- **Batter is one item.** Idli and dosa both need the one "Idli dosa batter", asked about once.
 - **"We use canned chole" is remembered.** Said any time, it is kept as how you make chole: no soaking line comes for it
   again, and a dish with more than one step (chole bhature) keeps its other line ("Bhatura dough: make it tomorrow morning,
   or tonight.").
