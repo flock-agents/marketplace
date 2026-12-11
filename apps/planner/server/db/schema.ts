@@ -71,6 +71,7 @@ export const slot_dishes = sqliteTable("slot_dishes", {
   note: text("note"),                                          // only when this dish needs a change for someone
   not_for: text("not_for"),                                    // JSON string[]: people at the slot-day a hard rule keeps it from (code's, never the model's); null/[] = everyone
   for_people: text("for_people"),                              // JSON string[]: a dish only for these people (a swap's item); null = the slot-day's people
+  prep: text("prep"),                                          // what it needs the night before: soak_overnight | ferment_overnight | set_curd | marinate (core/types.ts PREPS_AHEAD); null = nothing, or a row from before 5.4.1
 });
 
 /** What a planned dish needs bought, in the amount for this family. The SQL table is dish_ingredients: "ingredients" is a

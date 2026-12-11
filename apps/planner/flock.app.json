@@ -544,7 +544,7 @@
       "id": "evening-reminder",
       "startsWhen": "Starts once you connect a grocery app or plan your first week",
       "name": "Evening reminder",
-      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals, puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
+      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals and what to do tonight for them (soak, ferment, marinate), puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
         "type": "schedule",
         "cron": "0 19 * * *"

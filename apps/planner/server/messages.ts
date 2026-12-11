@@ -88,6 +88,30 @@ export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day
   ? `${f.day ?? "Yesterday"}'s plan had ${f.dish} from the reel you sent. Did you make it, did you like it, and should I keep suggesting it?`
   : `${f.day ?? "Yesterday"}'s plan had ${f.dish}, which was new. Did you make it, did you like it, and should I suggest it again?`;
 
+/** The night-before line for one dish of tomorrow (owner, 11 Dec: "if the meal plan has dishes that need soaking, then the
+ *  reminder needs to send it before"): "Tonight: soak the rajma for tomorrow's lunch.". Null for a dish that needs nothing. */
+export function prepLine(dish: string, prep: string | null | undefined, slot: string, what?: string | null): string | null {
+  const d = dish.trim().toLowerCase(), meal = ["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.trim().toLowerCase() : slot.trim();
+  // What is soaked or marinated, when the catalog says ("rajma" for Rajma chawal), with the dish named after when it differs.
+  const w = what?.trim().toLowerCase(), named = w && w !== d ? `the ${w} for tomorrow's ${meal} (${dish.trim()})` : `the ${d} for tomorrow's ${meal}`;
+  switch (prep) {
+    case "soak_overnight": return `Tonight: soak ${named}.`;
+    case "ferment_overnight": return `Tonight: set the ${d} batter to ferment for tomorrow's ${meal}.`;
+    case "marinate": return `Tonight: marinate ${named}.`;
+    case "set_curd": return `Tonight: set the curd for tomorrow's ${meal} (${d}).`;
+    default: return null;
+  }
+}
+/** The night-before lines of tomorrow's meals, in the day's order, each dish once a meal; none for a meal not cooked at home. */
+export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" | "dishes">[]): string[] {
+  const out: string[] = [];
+  for (const m of meals) for (const d of m.ordered_in ? [] : m.dishes) {
+    const l = prepLine(d.name, d.prep, m.slot, d.prep_what);
+    if (l && !out.includes(l)) out.push(l);
+  }
+  return out;
+}
+
 /** The closing question of the plan message (owner, 6 Dec). */
 export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 
@@ -103,6 +127,8 @@ export function planMessage(r: ReminderText): string {
     const lines = r.which === "afternoon" && r.meals.length === 1
       ? [`Tonight's ${r.meals[0].slot.toLowerCase()}: ${meal(r.meals[0])}`]
       : [r.which === "afternoon" ? "Tonight:" : "Tomorrow's meal plan:", ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)];
+    // The evening before, what tomorrow's dishes need done tonight (soak, ferment, marinate, set curd).
+    if (r.which === "evening") lines.push(...prepLines(r.meals));
     lines.push(...dishExtras(r.meals));
     const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
     if (news) lines.push(news);
