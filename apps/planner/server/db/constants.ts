@@ -48,7 +48,7 @@ const ALIASES: Record<string, KnownApp> = {
   bigbasket: "bigbasket", "big basket": "bigbasket",
   amazon: "amazon", "amazon fresh": "amazon", "amazon-fresh": "amazon",
 };
-/** A name with only its lowercase letters and digits: "4AM Fresh", "4amfresh" and "4am-fresh" are one app. */
+/** A name with only its lowercase letters and digits: "6AM Basket", "6ambasket" and "6am-basket" are one app. */
 const clean = (v: string): string => v.toLowerCase().replace(/[^a-z0-9]+/g, "");
 /** The aliases and ids written the cleaned way ("Big-Basket" is "bigbasket"), so a known app is known however it is punctuated. */
 const CLEANED: Record<string, KnownApp> = Object.fromEntries([...Object.entries(ALIASES), ...KNOWN_APPS.map((a) => [a, a] as const)].map(([k, id]) => [clean(k), id]));
@@ -62,7 +62,7 @@ export const knownAppOf = (v: unknown): KnownApp | null => {
   if (typeof v !== "string") return null;
   return ALIASES[v.trim().toLowerCase().replace(/\s+/g, " ")] ?? CLEANED[clean(v)] ?? null;
 };
-/** An app however it is written, as its id: a known app's id, else the cleaned id of the name ("4AM Fresh" is `4amfresh`). Null for
+/** An app however it is written, as its id: a known app's id, else the cleaned id of the name ("6AM Basket" is `6ambasket`). Null for
  *  nothing, a placeholder ("none", "n/a", "-") and a food-delivery name (NOT_GROCERY). */
 export const appOf = (v: unknown): GroceryApp | null => {
   if (typeof v !== "string") return null;

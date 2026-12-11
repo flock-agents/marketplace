@@ -575,15 +575,15 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
 
 describe("any grocery app: reading the reply and the asks", () => {
   it("a line answering the grocery question that names an app the planner does not know counts", () => {
-    expect(namesShopApp("We mostly use FirstClub", true)).toBe(true);
-    expect(namesShopApp("We mostly use FirstClub")).toBe(false);
+    expect(namesShopApp("We mostly use Example Greens", true)).toBe(true);
+    expect(namesShopApp("We mostly use Example Greens")).toBe(false);
     expect(namesShopApp("we order dinner on Zomato", true)).toBe(false);
     expect(namesShopApp("none", true)).toBe(false);
     expect(namesShopApp("Zepto")).toBe(true);
     expect(namesShopApp("We order from Domino's", true)).toBe(false);
     expect(namesShopApp("Swiggy", true)).toBe(false);
     expect(namesShopApp("Sure, later", true)).toBe(false);
-    expect(namesShopApp("Mostly FirstClub", true)).toBe(true);
+    expect(namesShopApp("Mostly Example Greens", true)).toBe(true);
     expect(namesShopApp("Instamart", false)).toBe(true);
   });
   it("carriesGroceryAsk matches the old and the new question", () => {
@@ -592,13 +592,13 @@ describe("any grocery app: reading the reply and the asks", () => {
     expect(GROCERY_ASK).toBe("Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket, Amazon or any other");
   });
   it("a connect ask names an unknown app as the family wrote it", () => {
-    const names = { firstclub: "FirstClub" };
+    const names = { examplegreens: "Example Greens" };
     const stored: Stored = { household: { ...emptyHousehold(), tree: [person("wife", "Asha"), person("husband", "Ravi")] }, setup: emptySetup() };
     const by = planningAdults(stored)[0]!;
-    const ask = ownAsk(stored, planningAdults(stored)[1]!, [{ app: "firstclub", person: by.id }], ["firstclub"], names);
-    expect(ask).toContain("FirstClub");
-    expect(ask).not.toContain("firstclub");
-    expect(askedApp(planningAdults(stored)[1]!, [{ app: "firstclub", person: by.id }], ["firstclub"], names)).toBe("FirstClub");
-    expect(connectNamedAsk([appName("firstclub", names)])).toContain("FirstClub account");
+    const ask = ownAsk(stored, planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names);
+    expect(ask).toContain("Example Greens");
+    expect(ask).not.toContain("examplegreens");
+    expect(askedApp(planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names)).toBe("Example Greens");
+    expect(connectNamedAsk([appName("examplegreens", names)])).toContain("Example Greens account");
   });
 });

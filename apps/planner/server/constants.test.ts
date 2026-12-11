@@ -11,22 +11,22 @@ describe("appOf", () => {
   });
 
   it("keeps any other grocery app under a cleaned id, and refuses food-delivery names", () => {
-    for (const [said, id] of [["4AM Fresh", "4amfresh"], ["4amfresh", "4amfresh"], ["First Club", "firstclub"], ["FirstClub", "firstclub"], ["Handpickd", "handpickd"], ["dmart", "dmart"],
+    for (const [said, id] of [["6AM Basket", "6ambasket"], ["6ambasket", "6ambasket"], ["Example Greens", "examplegreens"], ["ExampleGreens", "examplegreens"], ["Example Pantry", "examplepantry"], ["dmart", "dmart"],
       ["Big Basket", "bigbasket"], ["Zepto", "zepto"], ["Blinkit", "zomato-blinkit"], ["instamart", "swiggy-instamart"], ["amazon fresh", "amazon"], ["Amazon", "amazon"], ["Swiggy", "swiggy-instamart"]])
       expect(appOf(said), said).toBe(id);
     for (const no of ["Zomato", "Domino's", "dominos", "EatSure", "Magicpin", "Uber Eats"]) expect(appOf(no), no).toBeNull();
-    expect(appOf(appOf("First Club"))).toBe("firstclub");
+    expect(appOf(appOf("Example Greens"))).toBe("examplegreens");
     for (const no of ["none", "None", "n/a", "NA", "nil", "no", "-"]) expect(appOf(no), no).toBeNull();
   });
 
   it("names and carts: a known app has its own name and cart rule, any other the family's words and a cart", () => {
     expect(isKnownApp("zepto")).toBe(true);
-    expect(isKnownApp("firstclub")).toBe(false);
+    expect(isKnownApp("examplegreens")).toBe(false);
     expect(appName("zepto", "ZEPTO")).toBe("Zepto");
-    expect(appName("firstclub", "FirstClub")).toBe("FirstClub");
-    expect(appName("firstclub")).toBe("firstclub");
+    expect(appName("examplegreens", "ExampleGreens")).toBe("ExampleGreens");
+    expect(appName("examplegreens")).toBe("examplegreens");
     expect(cartSync("amazon")).toBe(false);
-    expect(cartSync("firstclub")).toBe(true);
+    expect(cartSync("examplegreens")).toBe(true);
     expect(cartSync("zepto")).toBe(true);
   });
 

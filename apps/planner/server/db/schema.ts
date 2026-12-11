@@ -26,7 +26,7 @@ export const house = sqliteTable("house", {
   plan_time: text("plan_time"),                                // "HH:MM": the same for the weekly plan
   connected_apps: text("connected_apps"),                      // JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)
   connections: text("connections"),                            // JSON { app, person }[]: who in the family signed in to each app, by tree id (grocery.ts connectionsOf); an app in connected_apps no one is kept for is the owner's
-  app_names: text("app_names"),                                // JSON { [app id]: name }: an app the planner does not know, as the family wrote it ("FirstClub"); null = none
+  app_names: text("app_names"),                                // JSON { [app id]: name }: an app the planner does not know, as the family wrote it ("Example Greens"); null = none
   history_synced: text("history_synced"),                      // JSON { [app or "app:account"]: { [reader]: "YYYY-MM-DD" } }: how far each reader (a person's agent) read each app's order history, per shop account when named; a plain date is from before readers were kept apart
   regulars_moved_at: text("regulars_moved_at"),                // when the old everyday items (the retired regulars table's rows) became item cycles
   asks_confirmed: integer("asks_confirmed").default(0),

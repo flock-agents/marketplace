@@ -16,16 +16,16 @@ const apps = async (k: Awaited<ReturnType<typeof boot>>) => {
 describe("set_shopping_apps keeps what was saved", () => {
   it("keeps an app the planner does not know, under one id and the name the family wrote", async () => {
     const k = await boot();
-    await k.op("set_shopping_apps", { main: "FirstClub", fallback: "Zepto", connected: [] });
+    await k.op("set_shopping_apps", { main: "Example Greens", fallback: "Zepto", connected: [] });
     const first = (await k.owner("GET", "/api/family")).body;
-    expect(first.shopping.main).toBe("firstclub");
-    expect(first.house.app_names).toEqual({ firstclub: "FirstClub" });
-    await k.op("set_shopping_apps", { main: "first club", fallback: "Zepto", connected: ["first club"] });
+    expect(first.shopping.main).toBe("examplegreens");
+    expect(first.house.app_names).toEqual({ examplegreens: "Example Greens" });
+    await k.op("set_shopping_apps", { main: "example greens", fallback: "Zepto", connected: ["example greens"] });
     const s = (await k.owner("GET", "/api/family")).body;
-    expect(s.shopping.main).toBe("firstclub");
-    expect(s.shopping.connected).toEqual(["firstclub"]);
-    expect(s.house.app_names).toEqual({ firstclub: "FirstClub" });
-    expect(appName("firstclub", s.house.app_names.firstclub)).toBe("FirstClub");
+    expect(s.shopping.main).toBe("examplegreens");
+    expect(s.shopping.connected).toEqual(["examplegreens"]);
+    expect(s.house.app_names).toEqual({ examplegreens: "Example Greens" });
+    expect(appName("examplegreens", s.house.app_names.examplegreens)).toBe("Example Greens");
   });
 
   it("a house saved before app names were kept loads with none", async () => {
@@ -77,14 +77,14 @@ describe("set_shopping_apps keeps what was saved", () => {
 });
 
 describe("messages name an unknown app as the family wrote it", () => {
-  it("the ordering line says FirstClub, not firstclub", async () => {
+  it("the ordering line says Example Greens, not examplegreens", async () => {
     const k = await boot();
-    await k.op("set_shopping_apps", { main: "FirstClub", fallback: null, connected: ["FirstClub"] });
+    await k.op("set_shopping_apps", { main: "Example Greens", fallback: null, connected: ["Example Greens"] });
     await k.op("set_cart_line", { item: "curd", qty: 2 });
-    const r = await k.op("order_cart", { app: "FirstClub" });
+    const r = await k.op("order_cart", { app: "Example Greens" });
     const text = JSON.stringify(r);
-    expect(text).toContain("FirstClub");
-    expect(text).not.toContain("on firstclub");
+    expect(text).toContain("Example Greens");
+    expect(text).not.toContain("on examplegreens");
   });
 });
 
@@ -108,7 +108,7 @@ describe("fallback none, and a database from before app names", () => {
     const loaded = (await k.owner("GET", "/api/family")).body;
     expect(loaded.shopping.connected).toEqual(["zepto"]);
     expect(loaded.house.app_names).toEqual({});
-    await k.op("set_shopping_apps", { main: "FirstClub", fallback: null, connected: [] });
-    expect((await k.owner("GET", "/api/family")).body.house.app_names).toEqual({ firstclub: "FirstClub" });
+    await k.op("set_shopping_apps", { main: "Example Greens", fallback: null, connected: [] });
+    expect((await k.owner("GET", "/api/family")).body.house.app_names).toEqual({ examplegreens: "Example Greens" });
   });
 });

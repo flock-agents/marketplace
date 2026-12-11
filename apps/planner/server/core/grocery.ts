@@ -54,7 +54,7 @@ const NOT_AN_APP = new Set(["i", "we", "our", "my", "us", "the", "a", "an", "yes
 /** A word a reply spells like a name (capitalised), that no sentence-filler word is: a candidate for an app the planner does not know. */
 const nameLike = (w: string): boolean => /^[A-Z][A-Za-z0-9]*('[A-Za-z]+)?$/.test(w) && !NOT_AN_APP.has(w.toLowerCase()) && !!appOf(w);
 /** Does a line name a grocery app? A known app's word always does. A line `answering` the grocery question also does when it
- *  names any app appOf accepts ("we mostly use FirstClub"); elsewhere an unknown name counts for nothing (every word would).
+ *  names any app appOf accepts ("we mostly use Example Greens"); elsewhere an unknown name counts for nothing (every word would).
  *  This only guides: the read decides. */
 export const namesShopApp = (text: string, answering = false): boolean =>
   APP_WORDS.some((w) => words(text).includes(` ${w} `)) || (answering && text.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").replace(/[\u2019]/g, "'")).some(nameLike));

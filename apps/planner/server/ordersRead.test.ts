@@ -53,7 +53,7 @@ describe("get_reminder asks for order history first", () => {
 
 describe("which apps' order history is read", () => {
   it("any app the planner does not know is readable; Amazon is not; the four known ones are", () => {
-    expect(isReadable("firstclub")).toBe(true);
+    expect(isReadable("examplegreens")).toBe(true);
     expect(isReadable("amazon")).toBe(false);
     for (const a of ["zepto", "swiggy-instamart", "zomato-blinkit", "bigbasket"]) expect(isReadable(a), a).toBe(true);
   });

@@ -286,7 +286,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
         ...(signed && signer && signer !== writer ? [{ app: signed.app, person: signer }] : [])];
     const keptApps = [...new Set(kept.map((c) => c.app))];
     const apps = [...KNOWN_APPS.filter((a) => keptApps.includes(a)), ...keptApps.filter((a) => !isKnownApp(a))];
-    // The first name said for an app is kept: a later spelling ("first club") does not rename it.
+    // The first name said for an app is kept: a later spelling ("example greens") does not rename it.
     const names = { ...said, ...appNamesOf(row.app_names) };
     saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))),
       ...(Object.keys(names).length ? { app_names: JSON.stringify(names) } : {}) }, by);

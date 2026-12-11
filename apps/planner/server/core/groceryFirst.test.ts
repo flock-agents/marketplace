@@ -198,9 +198,9 @@ describe("grocery apps are the first setup question", () => {
 describe("any grocery app", () => {
   it("an app the planner does not know is set up by the Flock Assistant, naming the app only", async () => {
     const k = await boot({ now: () => NOW });
-    const r = await k.op("set_shopping_apps", { main: "Handpickd", connected: [] });
-    expect(String(r.next)).toContain("set up Handpickd and connect it");
-    expect(String(r.next)).toContain("I'll set up Handpickd. Sign in when I send the link.");
+    const r = await k.op("set_shopping_apps", { main: "Example Pantry", connected: [] });
+    expect(String(r.next)).toContain("set up Example Pantry and connect it");
+    expect(String(r.next)).toContain("I'll set up Example Pantry. Sign in when I send the link.");
     expect(String(r.next)).not.toMatch(/zepto|-mcp|connector|skillId/i);
   });
 
@@ -212,9 +212,9 @@ describe("any grocery app", () => {
 
   it("the connect offer names an unknown app as the family wrote it", async () => {
     const k = await boot({ now: () => NOW });
-    await k.op("set_shopping_apps", { main: "FirstClub", connected: [] });
+    await k.op("set_shopping_apps", { main: "Example Greens", connected: [] });
     const focus = String((await k.op("status")).focus);
-    expect(focus).toContain("They order groceries on FirstClub, not connected yet.");
-    expect(focus).not.toContain("firstclub");
+    expect(focus).toContain("They order groceries on Example Greens, not connected yet.");
+    expect(focus).not.toContain("examplegreens");
   });
 });
