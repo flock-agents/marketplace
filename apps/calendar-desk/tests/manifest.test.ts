@@ -1,10 +1,10 @@
-// apps/calendar-desk/server/__tests__/manifest.test.ts
+// apps/calendar-desk/tests/manifest.test.ts: the package itself (manifests, instructions), never copied into an app.
 import { describe, test, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { kindTable } from "../kinds";
+import { kindTable } from "../server/kinds";
 
-const manifest = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf-8"));
+const manifest = JSON.parse(readFileSync(join(import.meta.dir, "../flock.app.json"), "utf-8"));
 
 describe("Calendar Desk manifest lifecycle", () => {
   test("initializes an account only after Email Desk has (its dated facts come from Email Desk's read)", () => {
@@ -25,12 +25,12 @@ describe("Calendar Desk manifest lifecycle", () => {
 describe("Calendar Desk manifest planning", () => {
   test("the plan_events intent carries planning-instructions.md verbatim (run scripts/embed-instructions.ts after editing it)", () => {
     const intent = manifest.agentInterface.intents.find((i: any) => i.name === "plan_events");
-    expect(intent.instructions).toBe(readFileSync(join(import.meta.dir, "../../planning-instructions.md"), "utf8"));
+    expect(intent.instructions).toBe(readFileSync(join(import.meta.dir, "../planning-instructions.md"), "utf8"));
     expect(intent.payloadSchema.required).toEqual(["planId", "events"]);
   });
   test("the prompt's kind table is rendered from kindTable(), in the .md and in the embedded copy", () => {
     const intent = manifest.agentInterface.intents.find((i: any) => i.name === "plan_events");
-    const md = readFileSync(join(import.meta.dir, "../../planning-instructions.md"), "utf8");
+    const md = readFileSync(join(import.meta.dir, "../planning-instructions.md"), "utf8");
     for (const text of [md, intent.instructions]) {
       const m = text.match(/<!-- kinds -->\n([\s\S]*?)\n<!-- \/kinds -->/);
       expect(m).not.toBeNull();
@@ -73,10 +73,13 @@ describe("Calendar Desk copies", () => {
 });
 
 describe("Private Calendar 3.0 (event store, step 3)", () => {
-  test("needs the Flock with the event store (EVENTS_MIN_FLOCK 0.28.0), in flock.app.json and flock.marketplace.json, so older Flocks stay on 2.2.1", () => {
-    const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.marketplace.json"), "utf-8"));
-    expect(manifest.minFlockVersion).toBe("0.28.0");
-    expect(marketplace.minFlockVersion).toBe("0.28.0");
+  test("is a kit app (one shared build per version) and needs the Flock that moves a prebuilt copy onto it, in flock.app.json and flock.marketplace.json", () => {
+    const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../flock.marketplace.json"), "utf-8"));
+    expect(manifest.assemble).toBe(true);
+    expect(manifest.version).toBe(marketplace.version);
+    expect(manifest.processConfig).toEqual({ command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" });
+    expect(manifest.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(marketplace.minFlockVersion).toBe("0.30.0-beta.2");
   });
   test("is the Private Calendar, keeps the calendar-desk slug so existing copies upgrade, and declares the event store", () => {
     expect(manifest.name).toBe("Private Calendar");

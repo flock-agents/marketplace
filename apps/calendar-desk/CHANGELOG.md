@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0-beta.1
+
+- A kit app now (`assemble: true`). Flock builds each version once and every copy, in every Flock on a host, shares that build. Before, each copy built itself. A copy still gets its own id, name and data when it runs. Installed copies update in place and keep their data, connected accounts and settings.
+- The server ships as one bundled file (`bun server/index.js`, built by `app:build`) and answers Flock's kit health at `GET /api/health`. `/health` still answers.
+- Needs Flock 0.30.0-beta.2, the first that moves an installed prebuilt copy onto a kit build. An older Flock stays on 3.0.0.
+- The build type check covers the server only, not its tests (as other kit apps do).
+
 ## 3.0.0
 
 - Calendar Desk is now the **Private Calendar**. The slug and package id stay `calendar-desk`, so existing copies upgrade in place. It stays headless: no pages.
