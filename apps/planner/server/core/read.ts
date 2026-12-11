@@ -266,9 +266,12 @@ The household is mostly their own words, organised by group or person:
   words when said, else your own judgement from the meal and the cook's visits ("Evening snack": "17:00"). Every slot other than
   Breakfast, Lunch and Dinner has a time: it places the slot in their day. Breakfast, Lunch and Dinner get a time only when the
   family says when they eat it. The days it happens: weekdays
-  ("Mon".."Sun"; [] for every day), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
+  ("Mon".."Sun"; [] for every day on a new slot; on a saved slot [] keeps its days as saved, so a saved slot that is now every
+  day lists all seven), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
   (dates it does not happen). A family that plans only lunch and dinner has only those slots; "no breakfast on Sundays" is
-  Breakfast on Mon to Sat; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and
+  Breakfast on Mon to Sat; the days are when the meal is eaten, never the days of a cook's visit or of a dish they have then: "the
+  cook comes Monday to Saturday", "weekday breakfast is idli or dosa", "chicken curry on Sunday dinner" leave Breakfast and
+  Dinner on every day, with the dish and its days in the usual; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and
   Lunch on Mon to Sat. off: the days a slot is eaten out, ordered in, leftovers or skipped, each { weekdays or dates, how }
   ("Saturday dinner we order in": Dinner with off [{ weekdays [Sat], how order_in }]; "Sunday lunch we eat out": Lunch with off
   [{ weekdays [Sun], how eat_out }]); a slot's off days are added to the saved ones, and off_drop takes one away. A meal eaten
