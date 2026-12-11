@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1-beta.1
+
+- The Route, Stays and Places & days page titles follow the app's own labels, as Bookings already did. They read the same by default.
+- A saved stay's heart and its shadow take the theme's colours, so they suit the dark theme too.
+- The trip's name and currency settings are in the catalogue and settings files the planner checks a request against, and those files are regenerated from the app's own server.
+
 ## 0.12.0
 
 - **The trip goes into Flock's event store.** Each booking (flight, train, bus, stay, a booked ticket) and each place kept on a day is written to Flock's central event store, where every calendar will read from. It lands with whoever the app's chat belongs to: a trip planned in the Personal Assistant chat is the person's, one in the Family group is the family's. Flock 0.28.0 or later; the app declares `"events": true`.
