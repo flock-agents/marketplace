@@ -11,7 +11,7 @@ describe("appOf", () => {
   });
 
   it("keeps any other grocery app under a cleaned id, and refuses food-delivery names", () => {
-    for (const [said, id] of [["6AM Basket", "6ambasket"], ["6ambasket", "6ambasket"], ["Example Greens", "examplegreens"], ["ExampleGreens", "examplegreens"], ["Example Pantry", "examplepantry"], ["dmart", "dmart"],
+    for (const [said, id] of [["6AM Basket", "6ambasket"], ["6ambasket", "6ambasket"], ["Example Greens", "examplegreens"], ["ExampleGreens", "examplegreens"], ["Example Pantry", "examplepantry"], ["examplemart", "examplemart"],
       ["Big Basket", "bigbasket"], ["Zepto", "zepto"], ["Blinkit", "zomato-blinkit"], ["instamart", "swiggy-instamart"], ["amazon fresh", "amazon"], ["Amazon", "amazon"], ["Swiggy", "swiggy-instamart"]])
       expect(appOf(said), said).toBe(id);
     for (const no of ["Zomato", "Domino's", "dominos", "EatSure", "Magicpin", "Uber Eats"]) expect(appOf(no), no).toBeNull();

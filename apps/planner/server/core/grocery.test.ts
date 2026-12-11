@@ -593,7 +593,7 @@ describe("any grocery app: reading the reply and the asks", () => {
   });
   it("a connect ask names an unknown app as the family wrote it", () => {
     const names = { examplegreens: "Example Greens" };
-    const stored: Stored = { household: { ...emptyHousehold(), tree: [person("wife", "Asha"), person("husband", "Ravi")] }, setup: emptySetup() };
+    const stored: Stored = { household: { ...emptyHousehold(), tree: [person("wife", "Alex"), person("husband", "Sam")] }, setup: emptySetup() };
     const by = planningAdults(stored)[0]!;
     const ask = ownAsk(stored, planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names);
     expect(ask).toContain("Example Greens");
