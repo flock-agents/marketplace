@@ -210,3 +210,32 @@ No code unless a step fails; fixes go back to the owning task's files with a tes
 - [ ] **Step 2:** Run `manifest.test.ts`; update its version expectation if it pins one.
 - [ ] **Step 3:** Write PR texts (one marketplace, one Flock) to `~/.flock-all3/pr-texts/grocery-any-app-{marketplace,flock}.md`: Problem, What changes, Live results table, Tests (single files), Pairs with. No real names.
 - [ ] **Step 4: Commit** `chore(planner): 5.5.0-exp.1`. Stop: no push or PR until the owner says go.
+
+---
+
+## Amendment 1 (2026-12-11, after the live test): owner rulings and fixes
+
+Owner rulings: no internal text ever reaches WhatsApp or the Flock app; the Flock Assistant asks for a website only when it doesn't know it; never raise the step limit, split the work into independent jobs; order history must be easy to find from the profile.
+Trace: `.superpowers/sdd/2026-12-10-grocery-any-app/live-fix-trace.md`.
+
+### Task 9: Flock: a quiet job never posts, and a step-limit summary never reaches a person
+- `cron.ts` `onRunTurnEnd` / `postRoutineResult`: a wake armed `quiet` never posts its final reply (logged only), whatever the text.
+- Any user-facing chat: a turn that ended on the engine's step limit (OpenCode max-steps summary) posts one plain line ("I couldn't finish that. I'll try again.") instead of the summary; the summary goes to the log.
+- Tests: quiet run with a non-token final reply posts nothing; step-limit turn in an owner chat posts the plain line only.
+
+### Task 10: Flock: orders are read by small independent silent jobs
+- `grocery-order-sync.ts` stops waking the evening-reminder routine. It runs silent agent jobs (agent-job.ts pattern: `createSession(..., userFacing=false)`, `silentJob`, `sendMessage`, wait for turn end), one after another per account (one signed-in browser per site):
+  1. **List job**: open the profile's orders page, return the orders in the read window (date, order ref, link) as JSON, and stop.
+  2. **Batch jobs**: about 3 orders each: open them, call `import_order_history` with that batch, stop. A failed batch is retried once; the others are already saved.
+  3. Then `set_shopping_apps` marks the account read (code, not the agent).
+- Fix the account label (name/email, never the bare id).
+- Tests: list → batches → import calls; a failing batch keeps the others; nothing posted to any chat.
+
+### Task 11: Flock: the profile is built while signed in, and is ready before orders are read
+- grocery-app guide: find the website yourself (knowledge, then search); ask the person only if neither finds it.
+- Create the profile with a stub, sign in, THEN probe signed in and replace the instructions (`PUT /api/skills/<id>`) using the outline, which now leads with the direct orders URL and how to open one order. Prove one past order. Only then set `grocery.ready: true` and say "<App> is connected."
+- A sign-in on a profile that isn't ready wakes the Flock Assistant thread that built it (not the Butler) to finish steps probe → prove → ready.
+- Orders are read (Task 10) when a profile turns ready, and on later sign-ins of ready profiles; never on a profile that isn't ready.
+- Tests: marker `ready` validated; sign-in on a not-ready profile wakes the Assistant, not the order read; turning ready starts the order read.
+
+Order: 9, 11, 10. Then re-run the live test (4AMFresh with a fresh order if possible, and Handpickd), then Task 8.
