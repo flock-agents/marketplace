@@ -1,6 +1,6 @@
 {
   "name": "family-calendar",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "description": "Family events, schedules, and reminders at a glance",
   "objects": [
     "calendar"
@@ -95,7 +95,7 @@
           "required": false,
           "nullable": false,
           "default": "event",
-          "note": "event | deadline (a day something is due by)"
+          "note": "the plan step's kind (server/kinds.ts); empty for a source's own to-do"
         },
         "status": {
           "type": "string",
@@ -140,6 +140,18 @@
           "required": false,
           "nullable": true,
           "note": "ISO date: the last day of an event over several days (a trip); empty for one day"
+        },
+        "changed_at": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "note": "ms: the latest changed_at this source sent for the item; empty when none"
+        },
+        "travellers": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON string[]: a booking's passengers as its ticket names them (an import's travellers); empty when none said"
         }
       }
     }
