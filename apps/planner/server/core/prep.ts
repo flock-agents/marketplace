@@ -105,32 +105,40 @@ export function boughtItem(dish: string, prep: PrepAhead): string | null {
   }
 }
 
-/** The Sunday line (owner, 11 Dec): next week's prep the family does at home, by the evening it is done, from `today` on:
- *  "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts · Fri chickpeas + bhatura dough". Null with none. */
+const SHORT_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** Evenings in short, in order: three or more in a row as a span ("Sun–Fri"), else listed ("Mon, Wed, Sat"). */
+function eveningsText(dates: readonly string[]): string {
+  const d = [...new Set(dates)].sort(), day = (x: string) => SHORT_DAY[new Date(`${x}T12:00:00Z`).getUTCDay()];
+  const run = d.length >= 3 && d.every((x, i) => i === 0 || addDays(d[i - 1], 1) === x);
+  return run ? `${day(d[0])}–${day(d[d.length - 1])}` : d.map(day).join(", ");
+}
+
+/** The Sunday line (owner, 11 Dec): next week's prep the family does at home, one entry per task with the evenings it is done,
+ *  from `today` on (owner, 11 Dec: by evening it ran to a line per night): "Night-before prep: soak moong for sprouts Sun–Fri ·
+ *  marinate chicken Mon, Wed, Sat · bhatura dough Tue, Thu, Sat · soak rajma Fri". Null with none. */
 export function weekPrepLine(meals: readonly { date: string; dishes: readonly { name: string; prep: readonly PrepAhead[] }[] }[], habits: readonly PrepHabit[], today: string): string | null {
-  const byEvening = new Map<string, string[]>();
+  const byTask = new Map<string, string[]>();
   for (const m of meals) for (const x of m.dishes.flatMap((d) => d.prep.map((prep) => ({ name: d.name, prep })))) {
     const n = nightsAhead(habits, x.prep, x.name);
     if (!n || !x.prep) continue;
     const evening = addDays(m.date, -n);
     if (evening < today) continue;
     const item = prepItem(x.name, x.prep);
-    const part = (() => {
+    const task = (() => {
       switch (KIND_OF_PREP[x.prep]) {
         case "soak": return `soak ${item}`;
-        case "sprout": return `soak ${item} for ${weekdayLong(m.date)}'s sprouts`;
+        case "sprout": return `soak ${item} for sprouts`;
         case "batter": return `${item} batter`;
         case "dough": return `${item} dough`;
         case "marinate": return `marinate ${item}`;
         case "set_curd": return "set curd";
       }
     })();
-    const list = byEvening.get(evening) ?? [];
-    if (!list.includes(part)) list.push(part);
-    byEvening.set(evening, list);
+    byTask.set(task, [...(byTask.get(task) ?? []), evening]);
   }
-  if (!byEvening.size) return null;
-  return `${PREP_LINE_START} ${[...byEvening].sort((a, b) => a[0].localeCompare(b[0])).map(([day, parts]) => `${weekdayOf(day)} ${parts.join(" + ")}`).join(" · ")}`;
+  if (!byTask.size) return null;
+  const first = (xs: string[]) => [...xs].sort()[0];
+  return `${PREP_LINE_START} ${[...byTask].sort((a, b) => first(a[1]).localeCompare(first(b[1])) || a[0].localeCompare(b[0])).map(([task, evenings]) => `${task} ${eveningsText(evenings)}`).join(" · ")}`;
 }
 
 /** How the Sunday line starts: a reply after it about a habit was heard there. */

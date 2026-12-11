@@ -192,8 +192,8 @@ describe("the Sunday prep line", () => {
       { date: "2026-12-16", dishes: [{ name: "Cucumber raita", prep: ["set_curd" as const] }] },
     ];
     const line = weekPrepLine(meals, [], "2026-12-13");
-    expect(line).toBe("Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts · Fri soak chole + bhatura dough");
-    expect(weekPrepLine(meals, [habit("sprout", "buy", "2026-12-01"), habit("soak", "buy", "2026-12-01")], "2026-12-13")).toBe("Night-before prep: Fri bhatura dough");
+    expect(line).toBe("Night-before prep: soak rajma Wed · soak moong for sprouts Thu · bhatura dough Fri · soak chole Fri");
+    expect(weekPrepLine(meals, [habit("sprout", "buy", "2026-12-01"), habit("soak", "buy", "2026-12-01")], "2026-12-13")).toBe("Night-before prep: bhatura dough Fri");
     expect(weekPrepLine([], [], "2026-12-13")).toBeNull();
   });
 
@@ -202,7 +202,7 @@ describe("the Sunday prep line", () => {
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, household: { ...st.household, routine: { ...st.household.routine, meals: [{ name: "Lunch", usual: "rice, dal" }] } } }, "test");
     k.planner.week.plans.save([{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Rajma", "Steamed rice"], plates: [{ who: "household", dishes: ["Rajma", "Steamed rice"] }] }], "app");
-    expect(k.planner.cycle.savedMessage("2026-12-14", 7)).toContain("Night-before prep: Wed soak rajma");
+    expect(k.planner.cycle.savedMessage("2026-12-14", 7)).toContain("Night-before prep: soak rajma Wed");
   });
 });
 
@@ -251,5 +251,14 @@ describe("a bought batter is one item whatever the dish is called (run 2, 11 Dec
   it("plain Idli and Dosa, and masala dosa, are all the one idli dosa batter", async () => {
     const { boughtItem } = await import("./prep");
     for (const d of ["Idli", "Dosa", "dosa", "Masala dosa", "Plain dosa"]) expect(boughtItem(d, "ferment_overnight")).toBe("Idli dosa batter");
+  });
+});
+
+describe("the Sunday prep line, one entry per task (owner, 11 Dec: a line per night ran long)", () => {
+  it("each task once, with its evenings: three or more in a row as a span", () => {
+    const day = (date: string, name: string, prep: "sprout" | "marinate" | "dough") => ({ date, dishes: [{ name, prep: [prep] }] });
+    const meals = [...["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"].map((d) => day(d, "Sprouted moong salad", "sprout")),
+      day("2026-12-15", "Chicken curry", "marinate"), day("2026-12-17", "Chicken curry", "marinate"), day("2026-12-20", "Chicken curry", "marinate")];
+    expect(weekPrepLine(meals, [], "2026-12-13")).toBe("Night-before prep: soak moong for sprouts Sun–Wed · marinate chicken Mon, Wed, Sat");
   });
 });
