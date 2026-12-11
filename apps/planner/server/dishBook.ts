@@ -323,7 +323,7 @@ export function keepReadContents(db: Db, read: readonly ContentsRead[], by: stri
 /** A food as the family named it, as kept: lowercase, each word singular ("Eggs" to "egg"). */
 export const foodWord = (f: string): string => foodWords(f).join(" ");
 
-/** What the family said a dish has in it, or not ("satti soru has egg in it", "no egg in our pongal"): kept on all its rows with
+/** What the family said a dish has in it, or not ("no egg in our pongal"): kept on all its rows with
  *  their words, over what was known (the catalog's or a model's), and every later word of theirs on it added. A dish with no row
  *  gets one at the meal it was last planned at, else the meal they said; with neither it is not kept (null). */
 export function setFamilyContents(db: Db, c: { dish: string; meal?: string | null; has: string[]; not: string[]; quote: string; who: string | null }, by: string, emit?: Emit): { name: string; has: string[]; not: string[] } | null {

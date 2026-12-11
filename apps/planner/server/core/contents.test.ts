@@ -217,7 +217,8 @@ describe("the read keeps a family's words about a dish's contents", () => {
     expect(p.items.properties.not.type).toBe("array");
     expect(p.items.properties.quote.type).toBe("string");
     expect(READ_SYSTEM).toContain("dish_contents");
-    expect(READ_SYSTEM).toContain("satti soru has egg in it");
+    expect(READ_SYSTEM).toContain("there's no egg in our pongal");
+    expect(READ_SYSTEM).not.toContain("satti soru");
   });
   it("keeps the read's dish_contents as given, foods singular and lowercase; an empty one is dropped", async () => {
     const ask = (json: object) => (async () => ({ ok: true, json })) as any;

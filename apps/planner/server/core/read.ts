@@ -40,7 +40,7 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   /** They said the family eats one meal together from now on (on), or that a separate dish for someone is fine (off), with their
    *  words; null when the lines say neither. Code saves it on the routine (cycle.ts). */
   oneMeal: { on: boolean; quote: string; by: string | null } | null;
-  /** What a dish of theirs has in it, or not, said as a fact about the dish ("satti soru has egg in it"): foods lowercase and
+  /** What a dish of theirs has in it, or not, said as a fact about the dish ("there's no egg in our pongal"): foods lowercase and
    *  singular. Code keeps it on the dish (dishBook.ts setFamilyContents) and checks hard needs against it. */
   contents: DishContentsSaid[];
   /** Whether they make a prep item at home or buy it ready (prep.ts PrepHabit), as said. */
@@ -310,8 +310,8 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   ("once a month": 30), else null, quote: their own words, a short span, never yours }. A touch for it, when that meal is
   planned, has keep "option". A count a week ("rajma twice a week") or a set day that always holds ("Friday is khichdi night")
   stays a need.
-- dish_contents: what a dish of theirs has in it, or does not, said as a fact about the dish ("satti soru has egg in it": { dish:
-  "Satti Soru", has: ["egg"], not: [] }; "there's no egg in our pongal": { dish: "Pongal", has: [], not: ["egg"] }). dish: its
+- dish_contents: what a dish of theirs has in it, or does not, said as a fact about the dish ("there's no egg in our pongal":
+  { dish: "Pongal", has: [], not: ["egg"] }). dish: its
   name as planned or kept when it is one of those, else their words; meal: the meal it is eaten at when they say it, else null;
   has and not: only the foods their words name, a word or two each, singular; quote: their own words, a short span, never
   yours; by: who said it. Code keeps it on the dish and keeps the dish off the plate of anyone who can't eat what it has. A
