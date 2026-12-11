@@ -83,7 +83,7 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 ## Items and their cycles
 
 Every item has one cycle for the house: how much is bought and how often ("500 ml every day", "30 pc about once a week"), worked out from everyone's purchases and shown on the Pantry page. A `daily` item goes on the cart by itself when it is due; the others are asked about.
-Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
+Two items they say are one food ("imli and tamarind are the same"): `merge_items { items, into? }` (orders from any shop already land on one item per food; this fixes one that split). Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
 pack_unit }` keeps the product an item is bought as: `item` is the family's word ("milk"), never the name on the app.
 
 ## A reminder

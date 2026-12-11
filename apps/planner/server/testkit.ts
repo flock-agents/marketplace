@@ -97,7 +97,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     const typed = meals.flatMap((m) => (m.dishes ?? []).some((d) => d.ingredients) ? [m] : []);
     for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, isNew: d.new, ingredients: d.ingredients ?? [] })) }, by);
   };
-  mountItemRoutes(hono, kit.db, kit.emitChange, { now });
+  mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });

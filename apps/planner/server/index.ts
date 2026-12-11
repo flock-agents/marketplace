@@ -49,7 +49,7 @@ mountProductRoutes(flock.hono, kit.db, kit.emitChange);
 mountRecipeRoutes(flock.hono, kit.db, kit.emitChange);
 // Each dish's video and how it went, kept by its name across weeks (dishBook.ts).
 mountDishBookRoutes(flock.hono, kit.db, kit.emitChange);
-mountItemRoutes(flock.hono, kit.db, kit.emitChange);
+mountItemRoutes(flock.hono, kit.db, kit.emitChange, { model: (req) => sdkModel(flock.platform)(req) });
 // The app's real carts are copied by the agent: an edit on the page asks it (the sync-cart intent) once the taps stop.
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const schedule = (key: string, run: (() => void) | null, ms: number) => {

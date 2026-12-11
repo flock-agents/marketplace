@@ -112,6 +112,7 @@ export const items = sqliteTable("items", {
   run_out: text("run_out"),
   confident: integer("confident").default(0),
   image: text("image"),                                        // the product's picture from the shopping app (an order's item, else the first cart line that had one); never made up
+  aka: text("aka"),                                            // JSON string[]: other names it was sent by (normalised), "tamarind" for imli
 });
 
 /** What happened to an item: a purchase, an answer to a stock question, a question asked or one that went unanswered. */

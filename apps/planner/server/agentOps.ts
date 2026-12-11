@@ -24,6 +24,7 @@ export const ROUTES: Record<string, Route> = {
   read_until: (p) => ({ method: "POST", path: "/api/order-history/read-until", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
+  merge_items: (p) => ({ method: "POST", path: "/api/items/merge", body: p }),
   set_subscription: (p) => ({ method: "POST", path: "/api/items/subscription", body: p }),
   answer_running_low: (p) => ({ method: "POST", path: "/api/items/answers", body: p }),
   get_reminder: (p) => typeof p.which === "string"
@@ -64,6 +65,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   read_until: { fields: ["app", "account"], need: ["app"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
+  merge_items: { fields: ["items", "into"], need: ["items"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   answer_running_low: { fields: ["answers"], need: ["answers"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },

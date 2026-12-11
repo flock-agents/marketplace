@@ -15,6 +15,8 @@ import { imageUrl, normItem, parsePack, positive, productFor, productId, remembe
 import { cycleText, pantryStatus, pattern, quantityText, runOut, tagEvents, type DailyState, type Ev, type ItemState } from "./estimate";
 import { cartOf, emitAll, lineApp, lineFor, setLine, type Change } from "./cart";
 import { noteOrdersRead } from "./ordersRead";
+import { addAka, akaOf, itemByAka, matchItems } from "./itemMatch";
+import { NO_MODEL, type ModelCall } from "./model";
 
 export type ItemRow = typeof items.$inferSelect;
 export type EventRow = typeof item_events.$inferSelect;
@@ -35,9 +37,10 @@ export function boughtSaid(db: Db): string {
 const utc = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
 const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / DAY_MS);
 
-/** The item by its name however it is written; made (with its group, when one is given) when `create` says so. */
+/** The item by its name however it is written, or by another name it was sent by (its aka); made (with its group, when
+ *  one is given) when `create` says so. */
 export function itemFor(db: Db, given: string, opts: { group?: string; create?: boolean } = {}): ItemRow | null {
-  const had = db.select().from(items).where(eq(items.item, normItem(given))).get();
+  const had = db.select().from(items).where(eq(items.item, normItem(given))).get() ?? itemByAka(db, given);
   if (had || !opts.create) return had ?? null;
   return db.insert(items).values({ item: normItem(given), name: given.trim(), group: opts.group ?? null, updated_by: "app" }).returning().get();
 }
@@ -282,7 +285,8 @@ function historyKey(app: string, given: unknown): { key: string; account?: strin
   return { key: account ? `${app}:${account}` : app, account };
 }
 
-export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date } = {}) {
+/** `model`: the app's model call, for an order's new names (itemMatch.ts); with none, every name is kept as sent. */
+export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date; model?: ModelCall } = {}) {
   const write = writeRoutes(hono);
   const today = () => todayStr((opts.now ?? (() => new Date()))());
   const tdb = (tx: unknown) => tx as Db;
@@ -300,7 +304,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   // accounts of an app: "Zepto (Ravi)", "Zepto (Asha)") the reading is kept per account too, under "<app>:<account>", so
   // reading one account never moves another's. An account not read yet has no reading (the plain "<app>" one never stands
   // in, so nothing of a second person's account is skipped): its orders are read again from 3 months back, recorded once.
-  write("/api/order-history", (b, by) => {
+  write("/api/order-history", async (b, by) => {
     const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
     if (!Array.isArray(b.orders)) refuse(HISTORY_SHAPE);
     const { key, account } = historyKey(app, b.account);
@@ -315,6 +319,15 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     // An order dated after today is a mistyped date: skipped and counted, so it can never move history_synced past today.
     const future = read.filter((o) => o.date > day).length;
     const kept = read.filter((o) => o.date >= since && o.date <= day).sort((x, y) => x.date.localeCompare(y.date));
+    // Each line filed under the house's item for the same food (itemMatch.ts), its sent name remembered on that item.
+    const filed = await matchItems(db, app, kept.flatMap((o) => o.lines), opts.model ?? NO_MODEL, (l) => console.log(l));
+    const sentAs = new Map<string, Set<string>>();
+    for (const o of kept) for (const l of o.lines) {
+      const to = filed.get(normItem(l.item)) ?? l.item;
+      if (normItem(to) !== normItem(l.item)) (sentAs.get(normItem(to)) ?? sentAs.set(normItem(to), new Set()).get(normItem(to))!).add(l.item);
+      l.item = to;
+      if (l.remember) l.remember.item = to;
+    }
     let recorded = 0, duplicates = 0;
     const touched = new Set<string>(), changed = new Map<string, Parameters<Emit>>(), had = itemIds();
     const out = db.transaction((txRaw) => {
@@ -333,6 +346,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
         const row = rememberProduct(tx, l.remember, by);
         if (!changed.has(row.id)) changed.set(row.id, ["products", row.id, had ? "update" : "insert", by]);
       }
+      for (const [to, names] of sentAs) { const it = itemFor(tx, to); if (it) addAka(tx, it, ...names); }
       const rows = [...touched].map((id) => recomputeItem(tx, id, day));
       for (const r of rows) changed.set(r.id, ["items", r.id, op(had, r.id), by]);
       if (kept.length) {
@@ -377,6 +391,64 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     emit("items", res.row.id, op(had, res.row.id), by);
     if ("event_id" in res.r) emit("item_events", res.r.event_id, "insert", by);
     return { body: { ...res.r, item: res.row } };
+  });
+
+  // merge_items { items: [2 or more names], into? }: names the family says are one food become one item. Every purchase,
+  // answer, cart line and remembered product moves to the one kept (`into`, else the one bought most often); an order
+  // that both had (same app and order_ref) counts once; the kept item takes the others' names as other names (so a later
+  // order sent by them lands on it) and any setting it has none of; the others are gone. Answers { item, merged, purchases }.
+  write("/api/items/merge", (b, by) => {
+    if (!Array.isArray(b.items) || b.items.length < 2) refuse("items must be a list of 2 or more item names that are one food");
+    const found = (b.items as unknown[]).map((v) => { const n = name(v, "items: an item's name"); return itemFor(db, n) ?? refuse(`no item ${n}`); });
+    const all = [...new Map(found.map((i) => [i.id, i])).values()];
+    if (all.length < 2) refuse("those names are already one item");
+    const bought = (tx: Db, id: string) => tx.select().from(item_events).where(and(eq(item_events.item_id, id), eq(item_events.kind, "purchase"))).all().length;
+    const keep = b.into != null ? (() => { const k = itemFor(db, name(b.into, "into")) ?? refuse(`no item ${String(b.into)}`);
+      return all.some((i) => i.id === k.id) ? k : refuse("into must be one of items"); })()
+      : [...all].sort((x, y) => bought(db, y.id) - bought(db, x.id))[0];
+    const gone = all.filter((i) => i.id !== keep.id);
+    const changes: Change[] = [];
+    const out = db.transaction((txRaw) => {
+      const tx = tdb(txRaw);
+      for (const d of gone) {
+        const mine = tx.select().from(item_events).where(eq(item_events.item_id, keep.id)).all();
+        for (const e of tx.select().from(item_events).where(eq(item_events.item_id, d.id)).all()) {
+          const twice = e.kind === "purchase" && e.order_ref && mine.some((m) => m.kind === "purchase" && m.app === e.app && m.order_ref === e.order_ref);
+          if (twice) { tx.delete(item_events).where(eq(item_events.id, e.id)).run(); changes.push(["item_events", e.id, "delete", by]); }
+          else {
+            // An amount in another unit than the kept item's (pieces of one bought by weight) is kept as text, as recordPurchase does.
+            const other = e.amount != null && d.unit && keep.unit && d.unit !== keep.unit;
+            tx.update(item_events).set({ item_id: keep.id, ...(other ? { amount: null, note: e.note ?? `${e.amount} ${d.unit}` } : {}) }).where(eq(item_events.id, e.id)).run();
+            changes.push(["item_events", e.id, "update", by]);
+          }
+        }
+        for (const l of tx.select().from(order_lines).where(eq(order_lines.item_id, d.id)).all()) {
+          tx.update(order_lines).set({ item_id: keep.id, item: keep.name }).where(eq(order_lines.id, l.id)).run();
+          changes.push(["order_lines", l.id, "update", by]);
+        }
+        for (const p of tx.select().from(products).where(eq(products.item, d.item)).all()) {
+          // The kept item's own product on an app stays; one only the other had moves over.
+          if (productFor(tx, keep.item, p.app)) { tx.delete(products).where(eq(products.id, p.id)).run(); changes.push(["products", p.id, "delete", by]); }
+          else { tx.update(products).set({ item: keep.item }).where(eq(products.id, p.id)).run(); changes.push(["products", p.id, "update", by]); }
+        }
+        const cur = tx.select().from(items).where(eq(items.id, keep.id)).get()!;
+        const fill: Partial<typeof items.$inferInsert> = {};
+        for (const k of ["group", "unit", "subscription", "stated_amount", "stated_days", "image", "snoozed_until"] as const)
+          if (cur[k] == null && d[k] != null) (fill as Record<string, unknown>)[k] = d[k];
+        if (d.follows_plan && !cur.follows_plan) fill.follows_plan = 1;
+        if (d.dont_ask && !cur.dont_ask) fill.dont_ask = 1;
+        if (Object.keys(fill).length) tx.update(items).set(fill).where(eq(items.id, keep.id)).run();
+        tx.delete(items).where(eq(items.id, d.id)).run();
+        changes.push(["items", d.id, "delete", by]);
+        addAka(tx, tx.select().from(items).where(eq(items.id, keep.id)).get()!, d.item, ...akaOf(d));
+      }
+      tx.update(items).set(stamp(by)).where(eq(items.id, keep.id)).run();
+      const row = recomputeItem(tx, keep.id, today());
+      changes.push(["items", row.id, "update", by]);
+      return { item: row.name, merged: gone.map((d) => d.name), purchases: bought(tx, row.id) };
+    });
+    emitAll(emit, changes);
+    return { body: out };
   });
 
   // set_item { item, group?, usual_amount?, every_days?, follows_plan?, dont_ask?, snooze_days?, unit? }: one item, made when it is
