@@ -113,6 +113,45 @@ function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | und
   return out;
 }
 
+const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const dayIndexes = (weekdays: readonly string[] | undefined): number[] =>
+  [...new Set((weekdays ?? []).map((d) => SHORT_DAYS.findIndex((w) => w.toLowerCase() === String(d).trim().slice(0, 3).toLowerCase())).filter((i) => i >= 0))].sort((a, b) => a - b);
+/** A meal's days in short: "every day", "Mon–Fri", "Sat, Sun". */
+export function mealDaysText(weekdays: readonly string[] | undefined): string {
+  const idx = dayIndexes(weekdays);
+  if (!idx.length || idx.length === 7) return "every day";
+  const run = idx.length >= 3 && idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  return run ? `${SHORT_DAYS[idx[0]]}–${SHORT_DAYS[idx[idx.length - 1]]}` : idx.map((i) => SHORT_DAYS[i]).join(", ");
+}
+
+/** One change's slots of the same name made one. Slots are saved by name, so two of them (live 11 Dec: the read sent
+ *  Breakfast Mon–Fri "idli or dosa" and Breakfast Sat, Sun "poha or upma") left only the second, and weekday breakfast was
+ *  lost. The days are joined; each part's usual food is kept, with its days when the parts differ ("idli or dosa (Mon–Fri);
+ *  poha or upma (Sat, Sun)"); lists are joined; any other field is the last part's that says it. */
+export function oneSlotPerName<T extends Partial<RoutineMeal>>(given: T[]): T[] {
+  const groups: T[][] = [];
+  for (const u of given) {
+    const g = str(u.name) ? groups.find((x) => str(x[0].name).toLowerCase() === str(u.name).toLowerCase()) : undefined;
+    if (g) g.push(u); else groups.push([u]);
+  }
+  return groups.map((parts) => {
+    if (parts.length === 1) return parts[0];
+    const said = (v: unknown) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length);
+    const one = parts.reduce((a, p) => ({ ...a, ...Object.fromEntries(Object.entries(p).filter(([, v]) => said(v))) }), {} as Record<string, unknown>);
+    for (const f of ["for", "dates", "except", "off"] as const) {
+      const all = parts.flatMap((p) => arr<unknown>(p[f]));
+      if (all.length) one[f] = all.filter((x, n) => all.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === n);
+    }
+    const days = dayIndexes(parts.flatMap((p) => arr<string>(p.weekdays)));
+    if (days.length) one.weekdays = days.map((i) => SHORT_DAYS[i]);
+    const foods = parts.filter((p) => str(p.usual).trim());
+    const distinct = [...new Set(foods.map((p) => str(p.usual).trim().toLowerCase()))];
+    if (distinct.length > 1) one.usual = foods.map((p) => (arr<string>(p.weekdays).length ? `${str(p.usual).trim()} (${mealDaysText(arr<string>(p.weekdays))})` : str(p.usual).trim())).join("; ");
+    one.id = parts.find((p) => p.id)?.id ?? one.id;
+    return one as T;
+  });
+}
+
 /** A slot's change: its off days are added to the saved ones (each once), and `off_drop` takes saved ones away. */
 function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: SlotOff[] }): RoutineMeal {
   const k = (o: SlotOff) => JSON.stringify([o.how, [...(o.weekdays ?? [])].sort(), [...(o.dates ?? [])].sort()]);
@@ -127,7 +166,7 @@ function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: Slot
  *  fill is not logged.) */
 function slotsOf(list: RoutineMeal[], c: ListChanges<RoutineMeal> | undefined): RoutineMeal[] {
   if (!c) return list;
-  const given = arr<Partial<RoutineMeal> & { fill?: unknown; planned?: unknown }>(c.upsert);
+  const given = oneSlotPerName(arr<Partial<RoutineMeal> & { fill?: unknown; planned?: unknown }>(c.upsert));
   const clean = given.map((u) => {
     const { fill, planned, ...rest } = u;
     const f = fill === undefined || fill === null ? null : validFill(fill);

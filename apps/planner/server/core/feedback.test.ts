@@ -138,17 +138,17 @@ describe("M3: feedback", () => {
       reply: [{ message: "No more dal at lunch: just roti and one sabzi.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "verify", "plan", "score", "revise", "score", "reply"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score", "reply"]);
     // The read sees the plan it is about.
     expect(model.calls[0].user).toContain("2026-12-03 Lunch: Chapati, Bhindi sabzi, Masoor dal");
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
     const h = k.planner.week.households.load().household;
     expect(h.tree.find((n) => n.id === "household")!.needs.map((x) => x.text)).toContain("lunch is roti and one sabzi, no dal");
     // The touched meal is planned from what it is now: only what the family wants changes.
-    expect(model.calls[2].user).toContain("- 2026-12-02|Lunch\n  now: Chapati, Aloo gobi, Moong dal, Steamed rice | plates: household: Chapati, Aloo gobi, Moong dal, Steamed rice\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
-    expect(model.calls[3].user).toContain("2026-12-04 Dinner");
-    expect(model.calls[4].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Masoor dal");
-    expect(model.calls[4].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: Thursday lunch still has masoor dal");
+    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  now: Chapati, Aloo gobi, Moong dal, Steamed rice | plates: household: Chapati, Aloo gobi, Moong dal, Steamed rice\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
+    expect(model.calls[2].user).toContain("2026-12-04 Dinner");
+    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Masoor dal");
+    expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: Thursday lunch still has masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     expect(r.changed).toHaveLength(2);
@@ -182,7 +182,7 @@ describe("M3: feedback", () => {
       score: [allPass(WEEK)] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "nobody eats mushrooms", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "verify", "score"]);
+    expect(model.purposes()).toEqual(["read", "score"]);
     // What was saved is said, worded from the saved need (Task 9 fix round 1); no reply call. The plan ahead was checked against
     // it and nothing had to change. Since 5.4.0-exp.2 tell says the saved line and update_plan the fit, each its own message.
     expect(r.update.message).toBe(PLAN_FITS);

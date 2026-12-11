@@ -1,0 +1,169 @@
+// The rolling plan (owner, 11 Dec: "we need to have meals planned for next 7 days"): the 15:00 run plans each day from today
+// to six days ahead that has no meal, quietly, and never touches a day with meals; the Sunday run sends next week as saved. A
+// family onboarded Thu 3 Dec had a first week of 4 to 10 Dec and nothing after: the first 15:00 run on 11 Dec fills 11 to 17.
+import { describe, expect, it } from "bun:test";
+import { boot } from "../testkit";
+import { fakeModel } from "./fakeModel.fixture";
+import { addDays } from "../dates";
+import type { ModelRequest } from "../model";
+import { routineEnv } from "../routines/ctx";
+import { reminder } from "../routines/reminders";
+import { weeklyPlan } from "../routines/weekly-plan";
+
+/** Fri 11 Dec 2026, 15:00 in India (the household's clock), whatever the server's zone. */
+const FRI_3PM = new Date("2026-12-11T09:30:00Z");
+const TODAY = "2026-12-11";
+const SUN_11AM = new Date("2026-12-13T05:30:00Z");
+
+const HOUSEHOLD = {
+  tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] },
+    { id: "asha", kind: "person", name: "Asha", parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }],
+  routine: { meals: [{ name: "Lunch", usual: "rice, dal, sabzi", time: "13:00" }, { name: "Dinner", usual: "roti, sabzi", time: "20:00" }], where: [], cooks: [], words: [] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
+};
+
+/** The meal ids a plan or revise prompt asks for ("- 2026-12-11|Dinner"). */
+const askedIds = (req: ModelRequest): { date: string; meal: string }[] => {
+  const user = String(req.user ?? "");
+  const part = user.split(/Meals to (?:plan|fix):/)[1]?.split(/\n\n/)[0] ?? "";
+  return [...part.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(\w[\w ]*)$/gm)].map((m) => ({ date: m[1], meal: m[2] }));
+};
+/** A plan answer for every meal asked: `dish(date, meal)`'s dishes on everyone's plate. */
+const answer = (dish: (date: string, meal: string) => string[], prep?: (date: string, meal: string) => { dish: string; prep: string }[]) => (req: ModelRequest) => ({
+  meals: askedIds(req).map(({ date, meal }) => ({ id: `${date}|${meal}`, status: "cook", dishes: dish(date, meal), plates: [{ who: "household", dishes: dish(date, meal) }],
+    ...(prep ? { prep_ahead: prep(date, meal) } : {}) })),
+  new_to_family: [],
+});
+const PASS = { meals: [], sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] }, needs: [] };
+const everyday = (date: string, meal: string) => (meal === "Lunch" ? ["Steamed rice", "Toor dal", `Sabzi of ${date}`] : ["Phulka", `Dinner sabzi of ${date}`]);
+
+async function home(model: ReturnType<typeof fakeModel>, setup: object, savedDays: string[], now = FRI_3PM) {
+  const k = await boot({ model, now: () => now });
+  const stored = k.planner.week.households.load();
+  k.planner.week.households.save({ ...stored, household: HOUSEHOLD as never, setup: { ...stored.setup, answered: ["apps"], ...setup } }, "test");
+  k.planner.week.plans.save(savedDays.flatMap((date) => ["Lunch", "Dinner"].map((meal) => ({ date, meal, status: "cook" as const, dishes: ["Old dish"], plates: [{ who: "household", dishes: ["Old dish"] }] }))), "app");
+  const dates = () => [...new Set(k.rows("slot_days").map((r: any) => r.date as string))].sort();
+  const mealsOn = (date: string) => k.rows("slot_days").filter((r: any) => r.date === date).map((r: any) => r.slot).sort();
+  return Object.assign(k, { dates, mealsOn });
+}
+
+const days = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
+/** The love-horn home: onboarded Thu 3 Dec, a first week of 4 to 10 Dec, answered. */
+const LOVE_HORN = { firstPlan: { from: "2026-12-04", to: "2026-12-10" }, settledAt: "2026-12-04T10:00:00Z" };
+
+describe("the rolling top-up", () => {
+  it("the love-horn gap: a first week of 4 to 10 Dec, the run on 11 Dec at 15:00 plans 11 to 17, today from dinner on, quietly", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-04", 7));
+    const r = await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 });
+    expect(r).toEqual({ ok: true, filled: days(TODAY, 7) });
+    expect(k.dates()).toEqual(days("2026-12-04", 14));
+    // Lunch at 13:00 is past by 15:00: today is dinner only.
+    expect(k.mealsOn(TODAY)).toEqual(["Dinner"]);
+    expect(k.mealsOn("2026-12-12")).toEqual(["Dinner", "Lunch"]);
+    // One range, one plan call; no reply call (nothing is said).
+    expect(model.purposes()).toEqual(["plan", "score"]);
+    // The days of the first week are as they were.
+    expect(k.rows("slot_dishes").filter((d: any) => d.dish === "Old dish")).toHaveLength(14);
+  });
+
+  it("the normal roll: only the one new day at the end is planned; days with meals are never touched", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days(TODAY, 6));
+    const before = JSON.stringify(k.rows("slot_dishes"));
+    const r = await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 });
+    expect(r).toEqual({ ok: true, filled: ["2026-12-17"] });
+    expect(askedIds(model.calls[0])).toEqual([{ date: "2026-12-17", meal: "Lunch" }, { date: "2026-12-17", meal: "Dinner" }]);
+    expect(JSON.stringify(k.rows("slot_dishes").filter((d: any) => d.dish === "Old dish"))).toBe(JSON.stringify(JSON.parse(before)));
+  });
+
+  it("two gaps are two ranges, each planned alone", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, [TODAY, "2026-12-12", "2026-12-14", "2026-12-15", "2026-12-16"]);
+    const r = await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 });
+    expect(r).toEqual({ ok: true, filled: ["2026-12-13", "2026-12-17"] });
+    expect(model.purposes().filter((p) => p === "plan")).toHaveLength(2);
+  });
+
+  it("nothing missing: no model call at all", async () => {
+    const model = fakeModel({});
+    const k = await home(model, LOVE_HORN, days(TODAY, 7));
+    expect(await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 })).toEqual({ ok: true, filled: [], skipped: "nothing_missing" });
+    expect(model.calls).toEqual([]);
+  });
+
+  it("waits for the setup: no first plan, a first plan nobody answered in its own week, or the setup week still owing days", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    // No first plan yet.
+    const none = await home(model, {}, []);
+    expect(await none.planner.cycle.topUp(TODAY, 7)).toEqual({ ok: true, filled: [], skipped: "setup" });
+    // A 3-day first plan from yesterday, not answered yet: its week's other days are planned on their OK.
+    const waiting = await home(model, { firstPlan: { from: "2026-12-10", to: "2026-12-12" } }, days("2026-12-10", 3));
+    expect(await waiting.planner.cycle.topUp(TODAY, 7)).toEqual({ ok: true, filled: [], skipped: "setup" });
+    // Feedback given but the rest of the setup week not planned yet: still the setup's.
+    const owing = await home(model, { firstPlan: { from: "2026-12-10", to: "2026-12-12" }, feedbackAt: "2026-12-10T12:00:00Z" }, days("2026-12-10", 3));
+    expect(await owing.planner.cycle.topUp(TODAY, 7)).toEqual({ ok: true, filled: [], skipped: "setup" });
+    expect(model.calls).toEqual([]);
+    // A first week nobody answered, now over: the rolling plan takes over.
+    const quiet = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), { firstPlan: { from: "2026-12-04", to: "2026-12-10" } }, days("2026-12-04", 7));
+    expect((await quiet.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 })).ok).toBe(true);
+    expect(quiet.dates()).toContain("2026-12-17");
+  });
+
+  it("a planner that fails answers ok: false and keeps nothing", async () => {
+    const k = await home(fakeModel({}), LOVE_HORN, days("2026-12-04", 7));
+    const r = await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 });
+    expect(r.ok).toBe(false);
+    expect(k.dates()).toEqual(days("2026-12-04", 7));
+  });
+});
+
+describe("the routines on the real cycle", () => {
+  const ctx = (k: Awaited<ReturnType<typeof home>>, wakes: { message: string; data: any }[]) => ({
+    kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange }, routine: { trigger: { type: "schedule", cron: "0 15 * * *" } },
+    platform: { household: { get: async () => ({ ok: true, data: { household: { people: [{ name: "Asha" }] } } }) }, model: { json: async () => ({ ok: true, json: {} }) } },
+    wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; },
+  });
+
+  it("love-horn at 15:00 on 11 Dec: the week is filled first, so tonight's reminder has a dinner to send", async () => {
+    const k = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), LOVE_HORN, days("2026-12-04", 7));
+    routineEnv.week = k.planner.week;
+    routineEnv.cycle = k.planner.cycle;
+    const wakes: { message: string; data: any }[] = [];
+    await reminder(ctx(k, wakes) as never, "afternoon", FRI_3PM);
+    expect(k.dates()).toEqual(days("2026-12-04", 14));
+    expect(wakes.map((w) => w.data.which)).toEqual(["afternoon"]);
+    const r = await k.op("get_reminder", { which: "afternoon", date: TODAY });
+    expect(r.messages[0]).toContain(`Tonight's dinner: Phulka, Dinner sabzi of ${TODAY}`);
+  });
+
+  it("Sunday sends next week as saved, with no new plan when every day of it has meals", async () => {
+    const model = fakeModel({});
+    const k = await home(model, LOVE_HORN, days("2026-12-11", 10), SUN_11AM);
+    routineEnv.week = k.planner.week;
+    routineEnv.cycle = k.planner.cycle;
+    const wakes: { message: string; data: any }[] = [];
+    await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
+    expect(model.calls).toEqual([]);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0].data.week_start).toBe("2026-12-14");
+    const message: string = wakes[0].data.message;
+    expect(message.startsWith("Monday to Sunday is planned.")).toBe(true);
+    expect(message).toContain("Old dish");
+    expect(message).toContain("Do you want to change any of this?");
+    expect(message.trim().endsWith("[Week page](/a/t/?flock_scope=app#/week?week=2026-12-14)")).toBe(true);
+  });
+
+  it("Sunday fills an empty day of next week first, then sends the week with it", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-11", 8), SUN_11AM);
+    routineEnv.week = k.planner.week;
+    routineEnv.cycle = k.planner.cycle;
+    const wakes: { message: string; data: any }[] = [];
+    await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
+    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(askedIds(model.calls[0]).map((x) => x.date)).toEqual(["2026-12-19", "2026-12-19", "2026-12-20", "2026-12-20"]);
+    expect(k.dates()).toContain("2026-12-20");
+    expect(wakes).toHaveLength(1);
+  });
+});

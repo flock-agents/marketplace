@@ -207,7 +207,6 @@ describe("a hard break on dad's plate", () => {
   const VEG = ["Vegetable Satti Soru", "Moong dal", "Aloo fry"];
   const loopModel = () => fakeModel({
     read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg curry or boiled eggs; steamed rice for father", remove: [], keep: "this_time" }], answered: [], saved: [] }],
-    verify: [{}],
     plan: [plates([...BASE, "Steamed rice"], BASE)],
     revise: [plates([...VEG, "Steamed rice"], VEG)],
     score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
@@ -244,7 +243,7 @@ describe("a wish naming dad, with one meal saved", () => {
   const run = async (oneMeal: boolean) => {
     const m = fakeModel({
       read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg for father", remove: [], keep: "this_time" }], answered: [], saved: [] }],
-      verify: [{}], plan: [all(VEG)], revise: [all(VEG)], score: [allPass([])], reply: [{ message: "Saturday lunch changed.", question: "" }] });
+      plan: [all(VEG)], revise: [all(VEG)], score: [allPass([])], reply: [{ message: "Saturday lunch changed.", question: "" }] });
     const k = await familyB(m, oneMeal);
     const lunch = (k.planner.week.plans.list(SAT, SAT) as any[]).find((x) => x.meal === "Lunch");
     // Saturday lunch as planned before: Egg Satti Soru on every plate but dad's.

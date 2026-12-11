@@ -188,6 +188,7 @@ Luchi: maida
 Radhaballabhi: maida, urad dal
 Bedmi puri: atta, urad dal
 Bhatura: maida, curd
+Chole bhature: chickpeas, maida | tomato, onion, curd
 Pakwan: maida
 Mangalore buns: maida, banana, sugar, curd
 

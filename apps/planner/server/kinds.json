@@ -90,7 +90,9 @@
             "dal"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "tier": "everyday",
           "sub": "Idli"
         },
@@ -175,7 +177,9 @@
             "dal"
           ],
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         },
         {
@@ -209,7 +213,9 @@
             "dal"
           ],
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         },
         {
@@ -247,7 +253,9 @@
             "dal"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         },
         {
@@ -276,7 +284,9 @@
             "dal"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         },
         {
@@ -349,7 +359,9 @@
             "dal"
           ],
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         },
         {
@@ -396,7 +408,9 @@
             "dal"
           ],
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Idli"
         }
       ],
@@ -468,7 +482,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "tier": "everyday",
           "sub": "Dosa"
         },
@@ -511,7 +527,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "tier": "everyday",
           "sub": "Dosa"
         },
@@ -569,7 +587,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -605,7 +625,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -649,7 +671,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -691,7 +715,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -775,7 +801,9 @@
           ],
           "diet": "veg",
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -902,7 +930,9 @@
           ],
           "diet": "veg",
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -944,7 +974,9 @@
           ],
           "diet": "egg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -1229,7 +1261,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "tier": "everyday",
           "sub": "Dosa"
         },
@@ -1266,7 +1300,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -1313,7 +1349,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -1350,7 +1388,9 @@
           ],
           "diet": "veg",
           "suggest": false,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         },
         {
@@ -1425,7 +1465,9 @@
           ],
           "diet": "veg",
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dosa"
         }
       ],
@@ -3623,7 +3665,9 @@
             }
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Appam"
         },
         {
@@ -3652,7 +3696,9 @@
             }
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Appam"
         },
         {
@@ -4693,6 +4739,56 @@
             "curd"
           ],
           "suggest": false,
+          "prep": [
+            "dough"
+          ],
+          "sub": "Puri"
+        },
+        {
+          "name": "Chole bhature",
+          "aka": [
+            "chole bhatura",
+            "chana bhatura"
+          ],
+          "contains": [
+            "wheat",
+            "dairy",
+            "onion_garlic",
+            "root_veg"
+          ],
+          "contains_main": [
+            "wheat"
+          ],
+          "ingredients": [
+            {
+              "name": "chickpeas",
+              "main": true
+            },
+            {
+              "name": "maida",
+              "main": true
+            },
+            {
+              "name": "tomato",
+              "main": false
+            },
+            {
+              "name": "onion",
+              "main": false
+            },
+            {
+              "name": "curd",
+              "main": false
+            }
+          ],
+          "protein": [
+            "chickpeas"
+          ],
+          "suggest": false,
+          "prep": [
+            "soak_overnight",
+            "dough"
+          ],
           "sub": "Puri"
         },
         {
@@ -5038,6 +5134,9 @@
             "milk"
           ],
           "suggest": true,
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Porridge"
         },
         {
@@ -6646,7 +6745,9 @@
             "curd"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dhokla"
         },
         {
@@ -6879,7 +6980,9 @@
             "curd"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dhokla"
         },
         {
@@ -6958,7 +7061,9 @@
             "curd"
           ],
           "suggest": true,
-          "prep": "ferment_overnight",
+          "prep": [
+            "ferment_overnight"
+          ],
           "sub": "Dhokla"
         }
       ],
@@ -7192,6 +7297,9 @@
             "beans"
           ],
           "suggest": true,
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Misal"
         },
         {
@@ -8224,6 +8332,9 @@
             "curd"
           ],
           "suggest": false,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Curd"
         }
       ],
@@ -8875,7 +8986,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Dal"
         },
         {
@@ -9598,7 +9711,9 @@
             "rajma"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "tier": "everyday",
           "sub": "Rajma/Chole"
         },
@@ -9638,7 +9753,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9679,7 +9796,9 @@
             "chickpeas"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "tier": "everyday",
           "sub": "Rajma/Chole"
         },
@@ -9716,7 +9835,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9751,7 +9872,9 @@
             "chickpeas"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9787,7 +9910,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9819,7 +9944,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9860,7 +9987,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9896,7 +10025,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "sprout"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9932,7 +10063,9 @@
             "sprouts"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "sprout"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -9969,7 +10102,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -10008,7 +10143,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -10037,7 +10174,9 @@
           ],
           "suggest": true,
           "regional": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -10072,6 +10211,9 @@
             "sprouts"
           ],
           "suggest": true,
+          "prep": [
+            "sprout"
+          ],
           "sub": "Rajma/Chole"
         },
         {
@@ -16394,6 +16536,9 @@
           ],
           "diet": "nonveg",
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Biryani"
         },
         {
@@ -16436,6 +16581,9 @@
           ],
           "diet": "nonveg",
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Biryani"
         },
         {
@@ -19237,6 +19385,9 @@
             "chicken"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "tier": "everyday",
           "sub": "Curry"
         },
@@ -19291,6 +19442,9 @@
             "chicken"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19334,6 +19488,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19377,6 +19534,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19486,6 +19646,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "kids": false,
           "sub": "Curry"
         },
@@ -19530,6 +19693,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19611,6 +19777,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "kids": false,
           "sub": "Curry"
         },
@@ -19652,6 +19821,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "kids": false,
           "sub": "Curry"
         },
@@ -19693,6 +19865,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19772,6 +19947,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -19839,6 +20017,9 @@
             "chicken"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -19880,6 +20061,9 @@
             "chicken"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -19914,6 +20098,9 @@
             "chicken"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -19957,6 +20144,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -19997,6 +20187,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -20031,6 +20224,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -20064,7 +20260,9 @@
             "curd"
           ],
           "suggest": false,
-          "prep": "marinate",
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -20106,7 +20304,9 @@
             "curd"
           ],
           "suggest": false,
-          "prep": "marinate",
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         }
       ],
@@ -20229,6 +20429,9 @@
             "mutton"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -20276,6 +20479,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -20317,6 +20523,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -20393,6 +20602,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "kids": false,
           "sub": "Curry"
         },
@@ -20439,6 +20651,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Curry"
         },
         {
@@ -20517,6 +20732,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -20551,6 +20769,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "marinate"
+          ],
           "sub": "Fry/Dry"
         },
         {
@@ -22375,6 +22596,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "tier": "everyday",
           "sub": "Raita"
         },
@@ -22403,6 +22627,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "tier": "everyday",
           "sub": "Raita"
         },
@@ -22435,6 +22662,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22469,6 +22699,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22496,6 +22729,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22525,6 +22761,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22551,6 +22790,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22575,6 +22817,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22601,6 +22846,9 @@
             "curd"
           ],
           "suggest": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         },
         {
@@ -22639,6 +22887,9 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": [
+            "set_curd"
+          ],
           "sub": "Raita"
         }
       ],
@@ -22849,6 +23100,9 @@
           ],
           "suggest": true,
           "capFree": true,
+          "prep": [
+            "sprout"
+          ],
           "sub": "Salad"
         },
         {
@@ -26362,7 +26616,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Chaat"
         },
         {
@@ -26538,7 +26794,9 @@
             "chickpeas"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Sundal"
         },
         {
@@ -26592,7 +26850,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Sundal"
         },
         {
@@ -26618,7 +26878,9 @@
             "beans"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Sundal"
         },
         {
@@ -26644,7 +26906,9 @@
             "sprouts"
           ],
           "suggest": true,
-          "prep": "soak_overnight",
+          "prep": [
+            "soak_overnight"
+          ],
           "sub": "Sundal"
         }
       ],

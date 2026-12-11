@@ -11,7 +11,7 @@ import { FIRST_PLAN_CLOSE } from "./keep";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
-const ALL = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
+const ALL = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
 /** Every asked meal planned as poha. */
 const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
 const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...extra });
@@ -200,7 +200,7 @@ describe("a setup question closes only when it was asked", () => {
 
 describe("a skipped meal (owner, 7 Dec, Esha)", () => {
   const BLD = { meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }], where: [], cooks: [], words: [] };
-  async function esha(model: ReturnType<typeof fakeModel>, answered = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame"]) {
+  async function esha(model: ReturnType<typeof fakeModel>, answered = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame"]) {
     const k = await boot({ model, now: NOW });
     const s = k.planner.week.households.load();
     k.planner.week.households.save({ ...s, household: { ...s.household, routine: BLD }, setup: { ...s.setup, answered } }, "test");

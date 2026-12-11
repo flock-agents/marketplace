@@ -167,7 +167,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.0-beta.1");
+    expect(manifest.version).toBe("5.5.0-beta.2");
     const market = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.marketplace.json"), "utf8"));
     expect(market.version).toBe(manifest.version);
     expect(market.minFlockVersion).toBe(manifest.minFlockVersion);
@@ -225,7 +225,7 @@ describe("the agent's interface", () => {
       expect(q.ask ?? "", q.id).not.toMatch(/[()]/);
       expect(Boolean(q.fallback), `${q.id} (${q.when ?? "always"}) fallback iff its ask has a value`).toBe(/\{\{\w+\}\}/.test(q.ask ?? ""));
     }
-    expect(setup.find((q) => q.id === "cook")!.reask).toBe("Which meals does your cook make, and when does she come?");
+    expect(setup.find((q) => q.id === "cook")!.reask).toBe("Which meals does your cook make, and on which days does she come?");
     expect(setup.find((q) => q.id === "orderFindings")!.fallback).toBe("Is there anything your home buys every week that I should know about?");
   });
 
@@ -237,7 +237,7 @@ describe("the agent's interface", () => {
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
-    expect(askedIds()).toEqual(["whoCooks", "pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
+    expect(askedIds()).toEqual(["whoCooks", "pain", "apps", "mainApp", "lunchWhere", "cook", "prepHabit", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
       "childMeals", "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
@@ -246,7 +246,7 @@ describe("the agent's interface", () => {
 
   it("each fact is the contract's, each help names what it fills, and every meal question is read in their words", () => {
     const fills: Record<string, string[]> = {
-      lunchWhere: ["lunchWhere:text"], cook: ["cook:text"], cookTime: ["cookTime:text"], otherDays: ["otherDays:text"],
+      lunchWhere: ["lunchWhere:text"], cook: ["cook:text"], prepHabit: ["prepHabit:text"], otherDays: ["otherDays:text"],
       childSame: ["childSame:text", "childDiffers:list"], familyBreakfast: ["pastWeek.breakfast:text"], familyLunch: ["pastWeek.lunch:text"],
       familyDinner: ["pastWeek.dinner:text"], childMeals: ["childMeals:text"], differently: ["differently:text"],
     };
@@ -268,8 +268,10 @@ describe("the agent's interface", () => {
   it("the approved wording, word for word", () => {
     const ask = (id: string, when?: string) => setup.find((q) => q.id === id && q.when === when)!;
     expect(first("lunchWhere").ask).toBe("{{lunchKnown}} Who carries lunch from home, and who eats out?");
-    expect(first("cook").ask).toBe("Which meals does {{cookName}} make, and when does she come?");
-    expect(first("cookTime").ask).toBe("Is {{cookName}} short of time, so only a few dishes?");
+    // Owner, 11 Dec: the cook's days and meals only, no time; the prep question takes the cook's time's place.
+    expect(first("cook").ask).toBe("Which meals does {{cookName}} make, and on which days does she come?");
+    expect(first("prepHabit").ask).toBe("Some dishes need work the night before. Dosa batter and sprouts: do you make them at home or buy them ready?");
+    expect(setup.some((q) => q.id === "cookTime")).toBe(false);
     expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?");
     expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home? And do you ever eat out or order in? On set days, or now and then?");
     expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
@@ -350,7 +352,7 @@ describe("the agent's interface", () => {
       }
       expect(r, q.id).not.toMatch(/[()\[\]]/);
     }
-    expect(first("cookTime").recall).toBeUndefined();
+    expect(first("prepHabit").recall).toBeUndefined();
   });
 
   it("no meal question calls a child he, she or their, and each asks what they generally eat, the last few days too", () => {

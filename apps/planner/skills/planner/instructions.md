@@ -24,7 +24,7 @@ The app keeps the family's household (who eats at home, their food and rules, in
 
 ## The two problems and the loop
 
-1. **What to eat.** Every Sunday at 11 the app plans next week, every day of it, and wakes you to send it. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
+1. **What to eat.** The app keeps the next 7 days planned: every day at 3 pm it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you to send next week's plan as a reminder. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
 2. **What to order.** The app guesses from order history what is running out, and keeps one open cart per shopping app.
    At 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) every day a reminder wakes you: the meals, the carts and
    the few items that may be running low.
@@ -65,8 +65,8 @@ Each day's meals have their dishes and each person's or group's plate (a person'
 the days there is one). A plan is a suggestion, not a record of what was eaten. A meal eaten out or ordered in has no dishes,
 so nothing is bought for it. Every dish is a specific dish, never a category.
 
-- **The weekly run:** the app plans the week itself on Sunday and wakes you only to send the family its `message` word for
-  word: plan nothing then.
+- **The weekly run:** the app keeps the week planned itself and on Sunday wakes you only to send the family next week's
+  `message` word for word: plan nothing then.
 - **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
   `plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
   say, or `say` when it could not plan (send that).
@@ -108,8 +108,8 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 - **A new time for the reminder** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM`. When it answers `ok: false`, say you could not change it; else say its `said`.
 - **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which), then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
 - **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
-- **To "Yesterday's plan had <dish>..."**, a new dish's "OK to make it, or swap?", or how a dish went, said any time:
-  `tell`, in their words. No reply: no call. Never ask whether the plan was cooked: a plan is a suggestion.
+- **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about
+  dishes; never ask whether the plan was cooked or how a dish went: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
   ghee", "rajma follows the plan":** `set_item`.
 - **A yes to a cart,** or "Order my <App> cart" (the Order button on the Shopping page): the yes to that app's cart.
@@ -147,4 +147,5 @@ take the name and ingredients from the link's title and caption (none when it li
 ask the family what to call it and save again with `name`. A link shared twice is saved once. When it is for a dish, it is that dish's video too.
 **A dish's video is its own,** kept by its name: `set_dish_video { dish, url, title, thumbnail }` once (a dish of the
 family's, or one planned before), and every week the dish is planned shows it (the Week page, the cook's message). "Find a video for rajma": search yourself (YouTube), pick one and
-attach it; a link only, never a file.
+attach it; a link only, never a file. Asking for a video is never a meal change: a dish not in the plan and not the
+family's gets the link in your reply only, and is never sent to `planner_tell` or put on a meal to keep its video.

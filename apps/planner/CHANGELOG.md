@@ -1,5 +1,52 @@
 # Changelog
 
+## 5.5.0-beta.2
+
+- **One message for a meal change.** "Saved for this Friday only." now opens the updated plan instead of arriving as a
+  message of its own first.
+- **Asking for a recipe video never changes the plan.** A dish that isn't in your plan gets the link in the reply.
+- **The meals are always planned a week ahead.** Every afternoon the planner plans any of the next 7 days that has no meals
+  yet, so tonight's dinner and tomorrow's meals are always there. A home whose first week ran out gets its next 7 days on the
+  next afternoon run. Days already planned, and your own changes, are never touched.
+- **Sunday is a reminder of the coming week.** The Sunday message shows next week as it is already planned, with the Week page
+  link; it only plans a day of it that has nothing yet.
+- **Soaking is said the evening before.** When tomorrow has rajma, chole, idli or anything else that needs soaking, fermenting,
+  marinating or curd set overnight, the 7 pm reminder says so: "Tonight: soak the rajma for tomorrow's lunch."
+- **Nothing that needed last night is planned for today.** The planner is told not to pick a dish for today that needed
+  soaking or fermenting overnight. Ask for one today and the reply says why and offers the next day: "Rajma needs soaking
+  overnight, so not tonight. Put it on tomorrow's dinner instead?" Say it is soaked already or canned, and it is planned as asked.
+- **Six kinds of work ahead, each said in time.** Soaking, batter, sprouts, dough, marinating and curd. Sprouts made at home
+  are said two evenings before: "Tonight: soak the moong for Saturday's sprouts." Dough the evening
+  before: "Bhatura dough: make it tomorrow morning, or tonight."
+- **Made at home or bought ready, your way.** The planner keeps whether you make batter, sprouts, curd or marinated meat at
+  home or buy it, from setup, from anything you say, or from your reply on Sunday; your latest word counts. Curd is taken as
+  bought unless you say you set it at home.
+- **Bought ready means it goes on the cart.** Dosa batter, sprouts or curd for a meal in the next 3 days is asked about in the
+  shopping message ("Idli dosa batter, for tomorrow's breakfast") only when it may be running low. No reminder line for it.
+- **One prep question in setup, in place of the cook's time.** When your dishes have dosa batter or sprouts, setup asks once
+  whether you make them at home or buy them ready. The cook's visit time is no longer asked.
+- **Shorter reminders: no more questions about dishes.** The 3 pm reminder no longer asks "Yesterday's plan had X, which was
+  new. Did you make it, did you like it…?" and the 7 pm one no longer asks "Tomorrow's new dish: OK to make it, or swap?".
+  The reminders are the plan, the prep and the shopping. Tell the planner how a dish went any time and it is still kept.
+- **Sunday's message lists the week's prep, one entry per task.** "Night-before prep: soak moong for sprouts Sun–Fri ·
+  marinate chicken Mon, Wed, Sat · soak rajma Fri".
+- **The days not shown are named.** A plan message lists 5 days at most; the rest now say which days they are: "Saturday and
+  Sunday are on the Week page."
+- **A meal's days are when you eat it.** "Our cook comes Monday to Saturday" or "weekday breakfast is idli or dosa" no longer
+  turns breakfast into a weekday-only meal; the dish keeps its days, and "we have breakfast every day" sets it back.
+- **One meal said two ways is kept whole.** "Idli or dosa on weekdays, poha on weekends" keeps both.
+- **Batter is one item.** Idli and dosa both need the one "Idli dosa batter", asked about once.
+- **"We use canned chole" is remembered.** Said any time, it is kept as how you make chole: no soaking line comes for it
+  again, and a dish with more than one step (chole bhature) keeps its other line ("Bhatura dough: make it tomorrow morning,
+  or tonight.").
+- **A dish can need more than one step.** Chole bhature gets both lines: "Tonight: soak the chole for tomorrow's dinner
+  (Chole bhature)." and the bhatura dough line, each at its own time.
+- **No new sprouts made at home for tomorrow either**: the planner is told sprouts need two nights.
+- **"OK" after the first plan is understood.** A short yes right after the first plan ("ok", "looks good", "👍") now counts
+  as approving it, so the rest of the week gets planned.
+- **No dish two days running**, also when one is at lunch and the next at dinner (rajma Saturday lunch, then Sunday dinner).
+- Requires Flock 0.29.1.
+
 ## 5.5.0-beta.1
 
 - **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order

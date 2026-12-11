@@ -239,6 +239,7 @@ aka poori, luchi, bhatura, pakwan; north, west, east, south; staple; breakfast, 
 - Radhaballabhi [bengal]: maida, urad dal
 - Bedmi puri [north]: atta, urad dal
 - Bhatura (bhature) [dairy]: maida, curd
+- Chole bhature (chole bhatura, chana bhatura) [dairy, onion/garlic, root veg]: chickpeas, maida; *without:* tomato, onion, curd
 - Pakwan [sindhi]: maida
 - Mangalore buns (banana puri) [sugar, dairy; karnataka]: maida, banana, sugar, curd
 

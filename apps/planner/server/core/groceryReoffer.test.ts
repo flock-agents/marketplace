@@ -124,7 +124,7 @@ describe("the connect offer once more with the first plan", () => {
     const ok = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: true, question: null };
     const k = await boot({ model: fakeModel({ read: [ok], plan: [asked, asked], score: [allPass([]), allPass([])], reply: [{ message: "", question: "" }, { message: "", question: "" }] }), now: () => new Date("2026-12-03T05:00:00") });
     const cur = k.planner.week.households.load();
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } }, setup: { ...cur.setup, answered: all } }, "test");
     const r = await k.op("plan", {});
     expect(r.ok).toBe(true);
