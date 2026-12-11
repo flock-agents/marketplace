@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.2.1-beta.1
+## 4.2.1
 
 - **An update from 2.x keeps every event.** The `imported` field that 3.0 added to events now carries its default as SQL (`0`): the schema tool read the plain `0` as "no default" and would have emptied the events table when an older calendar updated. Existing events get `imported` 0, as before. Same Flock as 4.2.0 (0.29.0 or later).
 
