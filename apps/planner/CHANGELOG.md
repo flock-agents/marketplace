@@ -1,5 +1,32 @@
 # Changelog
 
+## 5.5.0-beta.2
+
+- **The meals are always planned a week ahead.** Every afternoon the planner plans any of the next 7 days that has no meals
+  yet, so tonight's dinner and tomorrow's meals are always there. A home whose first week ran out gets its next 7 days on the
+  next afternoon run. Days already planned, and your own changes, are never touched.
+- **Sunday is a reminder of the coming week.** The Sunday message shows next week as it is already planned, with the Week page
+  link; it only plans a day of it that has nothing yet.
+- **Soaking is said the evening before.** When tomorrow has rajma, chole, idli or anything else that needs soaking, fermenting,
+  marinating or curd set overnight, the 7 pm reminder says so: "Tonight: soak the rajma for tomorrow's lunch."
+- **Nothing that needed last night is planned for today.** A change or a new plan for today's meals never picks a dish that
+  needed soaking or fermenting overnight.
+- **Six kinds of work ahead, each said in time.** Soaking, batter, sprouts, dough, marinating and curd. Sprouts made at home
+  are said two evenings before: "Tonight: soak the moong for Saturday's sprouts." Bhatura dough: "Make the bhatura dough
+  tomorrow morning, or tonight."
+- **Made at home or bought ready, your way.** The planner keeps whether you make batter, sprouts, curd or marinated meat at
+  home or buy it, from setup, from anything you say, or from your reply on Sunday; your latest word counts. Curd is taken as
+  bought unless you say you set it at home.
+- **Bought ready means it goes on the cart.** Dosa batter, sprouts or curd for a meal in the next 3 days is asked about in the
+  shopping message ("Idli dosa batter, for tomorrow's breakfast") only when it may be running low. No reminder line for it.
+- **One prep question in setup, in place of the cook's time.** When your dishes have dosa batter or sprouts, setup asks once
+  whether you make them at home or buy them ready. The cook's visit time is no longer asked.
+- **Sunday's message lists the week's prep.** "Night-before prep: Wed soak rajma · Thu soak moong for Saturday's sprouts".
+- **Your word on a dish holds.** "We use canned chole, no soaking" is kept on the dish and no soaking line comes for it again.
+  A dish the planner tagged that the catalogue does not know is remembered in your dish book.
+- **No new sprouts made at home for tomorrow either**, when the plan changes late; bought sprouts are fine.
+- Requires Flock 0.29.1.
+
 ## 5.5.0-beta.1
 
 - **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order

@@ -167,7 +167,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.0-beta.1");
+    expect(manifest.version).toBe("5.5.0-beta.2");
     const market = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.marketplace.json"), "utf8"));
     expect(market.version).toBe(manifest.version);
     expect(market.minFlockVersion).toBe(manifest.minFlockVersion);
