@@ -246,3 +246,10 @@ describe("the dish book: the plan step's tag kept the first time, the catalog ov
     expect(READ_SYSTEM).toContain('"by the way we use canned chole, no soaking needed": { kind:\n  "soak", item: "chole", value: "buy" }');
   });
 });
+
+describe("a bought batter is one item whatever the dish is called (run 2, 11 Dec)", () => {
+  it("plain Idli and Dosa, and masala dosa, are all the one idli dosa batter", async () => {
+    const { boughtItem } = await import("./prep");
+    for (const d of ["Idli", "Dosa", "dosa", "Masala dosa", "Plain dosa"]) expect(boughtItem(d, "ferment_overnight")).toBe("Idli dosa batter");
+  });
+});
