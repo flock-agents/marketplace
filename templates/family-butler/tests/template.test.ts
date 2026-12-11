@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.1 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.1");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.1\n/);
+  it("is 1.13.2 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.2");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.2\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.1");
-    expect(entry.latestTag).toBe("family-butler-v1.13.1");
+    expect(entry.latestVersion).toBe("1.13.2");
+    expect(entry.latestTag).toBe("family-butler-v1.13.2");
   });
 });
 
@@ -333,5 +333,15 @@ describe("soul-history.json (read by Flock 0.25 only)", () => {
   });
   it("holds the older shipped versions too (1.0.0 through 1.11.15)", () => {
     for (const v of ["1.0.0", "1.7.0", "1.9.0", "1.11.15"]) expect(Object.keys(history.versions).some((k) => k === v || k.startsWith(`${v}@`))).toBe(true);
+  });
+});
+
+describe("1.13.2: a new calendar event is named as one", () => {
+  it("both briefs say \"New event added:\", never a bare \"New:\"", () => {
+    for (const t of [morning, evening]) {
+      expect(t.prompt).toContain("\"New event added:\"");
+      expect(t.prompt).toContain("New event added: Annual Day, Fri 12 Dec (MyClassBoard).");
+      expect(t.prompt).not.toMatch(/(^|[\s"])New: /);
+    }
   });
 });
