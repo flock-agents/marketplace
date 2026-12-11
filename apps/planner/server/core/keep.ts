@@ -2,7 +2,8 @@
 // is; code holds the guarantees: a standing need is saved only for "from now on", an unclear one is held back and asked about
 // with two options, and the family is told in one line, worded here from what was saved, never by the model.
 import type { LibraryDish } from "../dishBook";
-import { findPerson, ownerRelation, quoteWords, relationWord, type Changes } from "./edits";
+import { findPerson, mealDaysText, ownerRelation, quoteWords, relationWord, type Changes } from "./edits";
+export { mealDaysText };
 import { ASSISTANT, type ChatLine } from "./householdStore";
 import type { ReadResult, Touch } from "./read";
 import { allNeeds, holdsFor, type Household, type Need, type Routine, type RoutineMeal, type TreeNode } from "./types";
@@ -462,14 +463,6 @@ export function routineLines(before: Pick<Routine, "meals" | "words">, after: Pi
   return lines;
 }
 
-const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-/** A meal's days in short: "every day", "Mon–Fri", "Sat, Sun". */
-export function mealDaysText(weekdays: readonly string[] | undefined): string {
-  const idx = [...new Set((weekdays ?? []).map((d) => SHORT_DAYS.findIndex((w) => w.toLowerCase() === d.trim().slice(0, 3).toLowerCase())).filter((i) => i >= 0))].sort((a, b) => a - b);
-  if (!idx.length || idx.length === 7) return "every day";
-  const run = idx.length >= 3 && idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
-  return run ? `${SHORT_DAYS[idx[0]]}–${SHORT_DAYS[idx[idx.length - 1]]}` : idx.map((i) => SHORT_DAYS[i]).join(", ");
-}
 /** During setup, the meals as saved, said back whenever a message changed one's usual food or days (owner, 11 Dec: the reply
  *  never said which meal the weekend rajma chawal went to, so a wrong save went unseen). Every meal with usual food, in the
  *  routine's order, from the rows as stored: "Saved:\nBreakfast (Mon–Fri): idli or dosa\nDinner (Sun): chicken curry". */
