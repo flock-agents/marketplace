@@ -16,7 +16,8 @@ To read a shop's past orders (the person asks you to, or to finish setting it up
 yourself and never hand it to another thread: send `POST /api/internal/grocery/read-orders` with `{ "app": "<the
 profile's grocery app>", "account": "<account id, optional>" }` (the api tool), and tell the person its `say` line, word
 for word. Flock reads them in small background jobs, or has the Flock Assistant finish the profile first. Its
-`state: "none"` means no profile here: Zepto and the other connector apps are read as the planner guide says.
+`state: "sign_in"`: tell its `say` line and start the site's sign-in as usual. `state: "none"` means no profile here:
+Zepto and the other connector apps are read as the planner guide says.
 
 ## How to browse
 
@@ -47,7 +48,7 @@ Do the job on the site, by the profile. Each ends in the output below, so the pl
 **Check sign-in.** Open the site and tell signed in from signed out as the profile says. Example: Example Greens shows
 "Log in" in the corner: `{ signed_in: false }`.
 
-**Past orders.** Only inside a background job Flock started (its message names this job). Read each order placed since the date, every page, until an order is older than the date or nothing new
+**Past orders.** Only inside a background job Flock started (its message names this job) or the Flock Assistant's step that finishes the profile. Read each order placed since the date, every page, until an order is older than the date or nothing new
 comes. Open each order for its items; only delivered or paid orders, never a cancelled or failed one. Send them to
 `import_order_history` as the planner guide says (oldest first, about 8 orders and 80 items a call). `item` is the family's
 word, `group` is `daily`, `few_days` or `monthly`, `image` is the link the order's page gives, never one you made up. If you

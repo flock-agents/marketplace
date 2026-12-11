@@ -84,7 +84,7 @@ setting up <App> and will say when it's ready. Never say it is connected, and ne
 `connected` or `signed_in` then. The Flock Assistant says "<App> is connected." when it is ready.
 When the person asks you to read such a shop's past orders (or to finish it and read them), never browse its orders
 yourself and never hand it to another thread: send `POST /api/internal/grocery/read-orders` with `{ "app": "<its app>" }`
-(add `"account"` for one sign-in) and tell them its `say` line as written.
+(add `"account"` for one sign-in) and tell them its `say` line as written; on `state: "sign_in"` start the sign-in as usual.
 
 When the setup is done, tell them once, in one short message, how it goes from here (the focus says what).
 

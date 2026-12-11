@@ -516,6 +516,7 @@ describe("Grocery shop skill", () => {
       expect(t, name).toMatch(/never browse (its orders|them) yourself/);
       expect(t, name).toContain("hand");
       expect(t, name).toContain("`say` line");
+      expect(t, name).toContain('state: "sign_in"');
     }
   });
   it("set_shopping_apps takes any app, not only five", () => {
