@@ -126,10 +126,11 @@ The owner picked B on 2026-12-10.
 - Marked as a grocery shop so Flock and the planner can find it: a `grocery` field on the skill,
   `{ app: "<id>", name: "<display name>", uses: "grocery-shop" }`, where `<id>` is the planner's app id (lowercase,
   hyphenated name: `firstclub`).
-- Its `instructions` are the profile, in a fixed outline:
+- Its `instructions` are the profile, in a fixed outline (the same order as Flock's grocery-app guide):
+  - Orders, first: the direct orders URL; how to open one order; how the list pages (next button, page URL, load more or
+    scroll); where items, packs, counts and images are; how far back it goes.
   - Sign-in page, and how to tell signed in from signed out.
   - Delivery address: where it is chosen, and whether it must be set before search.
-  - Past orders: the page, how to open one order, where items, packs, counts and images are, how far back it goes.
   - Search: the URL pattern or the search box.
   - Product: what serves as `product_id`; how to add and change quantity.
   - Cart: the page or drawer; where the total and delivery fee are; minimum order for free delivery.
@@ -218,3 +219,15 @@ The owner picked B on 2026-12-10.
 - The probe may add and remove one cart item (Part 3).
 - Long cart fills finish over two turns and say so (Part 1).
 - Grocery shop ships inside the planner (Part 1).
+
+## Amendment after the live test (2026-12-11)
+
+- **Profile ready flag.** A profile is used only once the Flock Assistant marks it ready (`grocery.ready: true`), after it
+  proved one past order. Until then the app is signed in but not connected: Flock's sign-in reply says so, the Butler says
+  only that it is finishing setting up the app, and the Flock Assistant says "<App> is connected." when it is ready.
+- **Built signed in.** The stub is created before the sign-in and probed only after it; nothing is probed signed out.
+- **Small silent order jobs.** Flock reads a site's past orders in small background jobs, one list page or one batch of
+  orders at a time, silent to the family, and stops at the first failed batch.
+- **`read_until` op.** The planner's read-only `read_until { app, account? }` answers how far the caller has read that app
+  (or that account of it), keyed as `import_order_history` keys it, so Flock starts each read where the last one stopped and
+  checks each batch landed. It records nothing.
