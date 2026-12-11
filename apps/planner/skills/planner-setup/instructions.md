@@ -77,6 +77,11 @@ hand-off; never through the Flock Assistant, except for an app that has no conne
 one plain line the focus gives. Once one is connected, never read or import its
 orders here (an app with a profile skill too): Flock reads them in a background step. Say one line ("Zepto is connected; I'm reading your past orders in the
 background") and go on. Never ask who orders the groceries.
+A shop that is set up through the Flock Assistant (it has a site profile) is not connected when you have signed in to it:
+Flock's sign-in reply says whether it is ready. When its `next` says "<App> is signed in but not connected yet: the Flock
+Assistant is finishing its shop profile and reports when <App> is connected", tell the person only that you're finishing
+setting up <App> and will say when it's ready. Never say it is connected, and never send it in `set_shopping_apps`
+`connected` or `signed_in` then. The Flock Assistant says "<App> is connected." when it is ready.
 
 When the setup is done, tell them once, in one short message, how it goes from here (the focus says what).
 

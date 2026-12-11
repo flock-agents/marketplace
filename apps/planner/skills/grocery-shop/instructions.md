@@ -6,6 +6,12 @@ Use this for a grocery app the family shops on that has a profile skill: a skill
 `{ app, name, uses: "grocery-shop" }`. The profile skill is the site's own guide; this skill is the six jobs done on it.
 Never use it for Zepto, Swiggy Instamart, Blinkit, BigBasket or Amazon Fresh: those use their connectors.
 
+A profile is used once it is ready. When you sign in to a site whose profile is not ready, Flock's sign-in reply says
+"<App> is signed in but not connected yet: the Flock Assistant is finishing its shop profile and reports when <App> is
+connected". Then tell the person only that you're finishing setting up <App> and will say when it's ready: never that it
+is connected, and do not send it to `set_shopping_apps` as connected. The Flock Assistant says "<App> is connected." when
+it is ready.
+
 ## How to browse
 
 Read the profile skill's instructions first, every time, before any job. The profile's `browser_session` service is the

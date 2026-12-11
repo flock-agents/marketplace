@@ -491,9 +491,20 @@ describe("Grocery shop skill", () => {
     expect(manifest.publishedSkills.map((s: { id: string }) => s.id)).toContain("grocery-shop");
     for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "show-payment-qr.sh", "api/internal/payments/preference", "\"payment\": true"]) expect(skill).toContain(w);
   });
-  it("names no real shop outside the five known apps", () => {
-    expect(JSON.stringify(manifest.agentInterface.operations.find((o: { name: string }) => o.name === "set_shopping_apps"))).not.toMatch(/firstclub/i);
-    expect(guide).not.toMatch(/firstclub/i);
+  it("names no shop outside the five known apps: the tests' made-up shop never reaches the agent's texts", () => {
+    expect(JSON.stringify(manifest.agentInterface.operations.find((o: { name: string }) => o.name === "set_shopping_apps"))).not.toMatch(/example ?greens/i);
+    expect(guide).not.toMatch(/example ?greens/i);
+  });
+  // Live 11 Dec: the Butler said "<App> is connected" right after its own sign-in, before Flock had finished the shop profile.
+  it("a shop whose profile is not ready is never called connected: Flock's sign-in reply says so, and the Flock Assistant says when it is", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
+    for (const [name, text] of [["grocery-shop", skill], ["planner", guide], ["planner-setup", setupSkill]] as const) {
+      const t = text.replace(/\s+/g, " ");
+      expect(t, name).toContain("signed in but not connected yet");
+      expect(t, name).toContain("finishing setting up <App> and will say when it's ready");
+      expect(t, name).toContain("The Flock Assistant says \"<App> is connected.\" when");
+      expect(t, name).toMatch(/set_shopping_apps/);
+    }
   });
   it("set_shopping_apps takes any app, not only five", () => {
     const d = operations.find((o) => o.name === "set_shopping_apps")!.description;
