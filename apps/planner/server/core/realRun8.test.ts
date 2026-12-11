@@ -74,7 +74,7 @@ describe("A: after a change the whole plan is sent", () => {
     const shown = order.slice(0, 5), rest = order.slice(5);
     expect(shown.every((n, i) => n > 0 && (i === 0 || n > shown[i - 1]))).toBe(true);
     expect(rest.every((n) => n === -1)).toBe(true);
-    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
     expect(r.message).toContain("*Friday*\n• Breakfast: Plain omelette, Chapati\n• Lunch: Chapati, Cabbage sabzi\n• Dinner: Phulka, Palak paneer");
     expect(r.message).toContain("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Aloo matar");
     // That dinner is past the fifth day: on the Week page, not in the chat.

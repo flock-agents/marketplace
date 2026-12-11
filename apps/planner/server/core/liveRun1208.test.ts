@@ -104,7 +104,7 @@ describe("a change to most of the plan, or a change with 'show me the week', sho
     // The whole plan, five days of it in the chat (owner, 10 Dec): Sunday, the sixth, is on the Week page.
     for (const day of ["*Tuesday*", "*Wednesday*", "*Thursday*", "*Saturday*"]) expect(r.message).toContain(day);
     expect(r.message).not.toContain("*Sunday*");
-    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
   });
 
   it("one dinner changed and 'send the week' asked: the whole plan", async () => {
@@ -112,7 +112,7 @@ describe("a change to most of the plan, or a change with 'show me the week', sho
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "no rajma thursday, and send the week", who: "Jaya" }] });
     for (const day of ["*Tuesday*", "*Thursday*", "*Saturday*"]) expect(r.message).toContain(day);
-    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
   });
 });
 

@@ -98,7 +98,7 @@ describe("approval, more days, one message", () => {
     expect(r.message).toContain("Aloo methi");
     // Ten days planned; the chat lists five (owner, 10 Dec), the rest are on the Week page.
     expect((r.message.match(/Dinner:/g) ?? []).length).toBe(5);
-    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
   });
 
   it("a plan_range alone shows the whole plan, old days with the new", async () => {

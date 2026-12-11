@@ -176,17 +176,26 @@ export function rangeTitle(from: string, to: string): string {
  *  (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
 /** The most days a chat message lists (owner, 10 Dec): the rest are on the Week page, which they can keep as an app. */
 export const MAX_CHAT_DAYS = 5;
-export const REST_ON_WEEK_PAGE = "The rest of the week is on the Week page.";
+/** How the line for the days past MAX_CHAT_DAYS ends; restOnWeekPage names them. */
+export const REST_ON_WEEK_PAGE = "on the Week page.";
+/** The days a message leaves out, named (owner, 11 Dec: "Monday to Sunday is planned" over five days read as wrong):
+ *  "Saturday is on the Week page.", "Saturday and Sunday are on the Week page.", "Friday to Sunday are on the Week page." */
+export function restOnWeekPage(dates: readonly string[]): string {
+  const d = [...dates].sort(), name = (x: string) => dayName(weekdayOf(x));
+  if (d.length === 1) return `${name(d[0])} is ${REST_ON_WEEK_PAGE}`;
+  return `${d.length === 2 ? `${name(d[0])} and ${name(d[1])}` : `${name(d[0])} to ${name(d[d.length - 1])}`} are ${REST_ON_WEEK_PAGE}`;
+}
 
 /** The message the family gets: the title, the meals (at most MAX_CHAT_DAYS days; past that, a line saying the rest are on the
  *  Week page, with `weekLink` when no `link` is given), the model's short words and question, and the Week page link when
  *  given (owner, 8 Dec: only with the whole plan shown, never under a one-meal answer or a small change). */
 export function messageText(o: { title: string; meals: readonly PlannedMeal[]; tree: readonly TreeNode[]; slots?: readonly RoutineMeal[]; words?: string | null; question?: string | null; link?: string | null; weekLink?: string | null }): string {
-  const days = [...new Set(o.meals.map((m) => m.date))].sort().slice(0, MAX_CHAT_DAYS);
-  const cut = new Set(o.meals.map((m) => m.date)).size > MAX_CHAT_DAYS;
+  const all = [...new Set(o.meals.map((m) => m.date))].sort();
+  const days = all.slice(0, MAX_CHAT_DAYS);
+  const cut = all.length > MAX_CHAT_DAYS;
   const meals = cut ? o.meals.filter((m) => days.includes(m.date)) : o.meals;
   const link = o.link ?? (cut ? o.weekLink ?? null : null);
-  return [o.title, "", daysText(meals, o.tree, o.slots), ...(cut ? ["", REST_ON_WEEK_PAGE] : []), ...(o.words ? ["", o.words] : []),
+  return [o.title, "", daysText(meals, o.tree, o.slots), ...(cut ? ["", restOnWeekPage(all.slice(MAX_CHAT_DAYS))] : []), ...(o.words ? ["", o.words] : []),
     ...(o.question ? ["", o.question] : []), ...(link ? ["", `[Week page](${link})`] : [])].join("\n");
 }
 
