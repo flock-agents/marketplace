@@ -126,7 +126,7 @@
       "repo": "flock-agents/marketplace",
       "path": "templates/family-butler",
       "latestVersion": "1.13.2-beta.1",
-      "latestTag": "family-butler-v1.13.2-beta.1",
+      "latestTag": "test/prep-habits",
       "minFlockVersion": "0.25.0-beta.1",
       "onboardingCard": {
         "id": "household",
@@ -803,8 +803,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.4.0",
-      "latestTag": "planner-v5.4.0",
+      "latestVersion": "5.5.0-beta.2",
+      "latestTag": "test/prep-habits",
       "minFlockVersion": "0.29.0",
       "publishedAt": "2026-10-11T00:00:00Z",
       "updatedAt": "2026-12-10T00:00:00Z"
