@@ -2,8 +2,7 @@
 // is; code holds the guarantees: a standing need is saved only for "from now on", an unclear one is held back and asked about
 // with two options, and the family is told in one line, worded here from what was saved, never by the model.
 import type { LibraryDish } from "../dishBook";
-import { findPerson, mealDaysText, ownerRelation, quoteWords, relationWord, type Changes } from "./edits";
-export { mealDaysText };
+import { findPerson, ownerRelation, quoteWords, relationWord, type Changes } from "./edits";
 import { ASSISTANT, type ChatLine } from "./householdStore";
 import type { ReadResult, Touch } from "./read";
 import { allNeeds, holdsFor, type Household, type Need, type Routine, type RoutineMeal, type TreeNode } from "./types";
@@ -463,16 +462,6 @@ export function routineLines(before: Pick<Routine, "meals" | "words">, after: Pi
   return lines;
 }
 
-/** During setup, the meals as saved, said back whenever a message changed one's usual food or days (owner, 11 Dec: the reply
- *  never said which meal the weekend rajma chawal went to, so a wrong save went unseen). Every meal with usual food, in the
- *  routine's order, from the rows as stored: "Saved:\nBreakfast (Mon–Fri): idli or dosa\nDinner (Sun): chicken curry". */
-export function mealsSavedLine(before: readonly RoutineMeal[], after: readonly RoutineMeal[]): string | null {
-  const said = (m: RoutineMeal) => `${m.name.trim().toLowerCase()}|${mealDaysText(m.weekdays)}|${(m.usual ?? "").trim().toLowerCase()}`;
-  const had = new Set(before.map(said));
-  const shown = after.filter((m) => m.usual?.trim());
-  if (!shown.some((m) => !had.has(said(m)))) return null;
-  return `Saved:\n${shown.map((m) => `${m.name.trim()} (${mealDaysText(m.weekdays)}): ${m.usual!.trim().replace(/[.\s]+$/, "")}`).join("\n")}`;
-}
 
 /** The one short line the setup's first plan closes with (owner, 10 Dec): does it look right, and the rest of the week follows. */
 export const FIRST_PLAN_CLOSE = "Does this look right? Tell me what to change, or say OK, and I'll plan the rest of the week.";
