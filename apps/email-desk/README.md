@@ -12,4 +12,4 @@ A companion app on Flock's app kit: its own process, its own store (`APP_DATA_DI
 - Routines: `memory-extraction` (builds memory from new mail) and `follow-up` (daily).
 - Skills: `judge-mail`, `write-reply`.
 
-Tests: `bun test server/__tests__/<file>`, one file at a time.
+Tests: `bun test server/__tests__/<file>` for the app, `bun test tests` for the package (its manifests and catalog entry; they stay in the package, not the app).

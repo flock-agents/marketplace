@@ -2,7 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 
-const root = join(import.meta.dir, "../..");
+const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "flock.app.json"), "utf-8"));
 const marketplace = JSON.parse(readFileSync(join(root, "flock.marketplace.json"), "utf-8"));
 const catalog = JSON.parse(readFileSync(join(root, "../../catalog.json"), "utf-8"));
@@ -96,6 +96,7 @@ describe("Email Desk manifest", () => {
   });
 
   test("marketplace file and catalog item agree", () => {
+    expect(marketplace.name).toBe("email-desk");
     expect(marketplace.version).toBe("3.3.0-beta.1");
     // 3.3.0 is a kit app: Flock moves an installed prebuilt copy onto a kit version from 0.30.0-beta.2 (a beta sorts before
     // its release, so 0.30.0-beta.2 is above 0.30.0-beta.1 and below 0.30.0).
