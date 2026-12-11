@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 import { kitColumns } from "@flock/app-kit";
 
@@ -30,7 +31,8 @@ export const events = sqliteTable("events", {
   added_by: text("added_by"),                                 // the member who added it; empty for an import (it shows its sources)
   planned_at: integer("planned_at"),                          // ms: when its prep was last planned (imported events only)
   plan_basis: text("plan_basis"),                             // "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM": the date and time it was planned for
-  imported: integer("imported").notNull().default(0),         // 1: first made by import_events (only these are planned)
+  // The default is SQL, not a plain 0: drizzle-kit 0.31 reads a 0 default as none and would empty a 2.x install's events.
+  imported: integer("imported").notNull().default(sql`0`),    // 1: first made by import_events (only these are planned)
   monthly_by: text("monthly_by"),                             // a monthly event: empty or date (the 6th) | weekday (the 1st Sunday) | last_weekday
   end_date: text("end_date"),                                 // ISO date: the last day of an event over several days (a trip); empty for one day
   changed_at: integer("changed_at"),                          // ms: when the latest change it took happened (an import's changed_at); empty when none said
