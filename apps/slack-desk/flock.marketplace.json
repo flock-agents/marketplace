@@ -1,5 +1,5 @@
 {
-  "name": "Slack Desk",
+  "name": "slack-desk",
   "slug": "slack-desk",
   "description": "Builds memory from your Slack conversations and surfaces tasks you missed \u2014 reads only, never posts",
   "version": "1.5.0-beta.1",
