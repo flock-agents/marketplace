@@ -506,6 +506,18 @@ describe("Grocery shop skill", () => {
       expect(t, name).toMatch(/set_shopping_apps/);
     }
   });
+  // Live 11 Dec: asked to read a shop's past orders, the Butler handed it to a thread of itself that browsed the history in
+  // one long turn and saved nothing. A site profile's orders are read by Flock's small background jobs.
+  it("a shop profile's past orders are read through Flock's read-orders route, never browsed in the chat turn", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
+    for (const [name, text] of [["grocery-shop", skill], ["planner", guide], ["planner-setup", setupSkill]] as const) {
+      const t = text.replace(/\s+/g, " ");
+      expect(t, name).toContain("POST /api/internal/grocery/read-orders");
+      expect(t, name).toMatch(/never browse (its orders|them) yourself/);
+      expect(t, name).toContain("hand");
+      expect(t, name).toContain("`say` line");
+    }
+  });
   it("set_shopping_apps takes any app, not only five", () => {
     const d = operations.find((o) => o.name === "set_shopping_apps")!.description;
     expect(d).not.toContain("main: zepto | swiggy-instamart");

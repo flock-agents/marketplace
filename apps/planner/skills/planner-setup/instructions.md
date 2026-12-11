@@ -82,6 +82,9 @@ Flock's sign-in reply says whether it is ready. When its `next` says "<App> is s
 Assistant is finishing its shop profile and reports when <App> is connected", tell the person only that you're finishing
 setting up <App> and will say when it's ready. Never say it is connected, and never send it in `set_shopping_apps`
 `connected` or `signed_in` then. The Flock Assistant says "<App> is connected." when it is ready.
+When the person asks you to read such a shop's past orders (or to finish it and read them), never browse its orders
+yourself and never hand it to another thread: send `POST /api/internal/grocery/read-orders` with `{ "app": "<its app>" }`
+(add `"account"` for one sign-in) and tell them its `say` line as written.
 
 When the setup is done, tell them once, in one short message, how it goes from here (the focus says what).
 
