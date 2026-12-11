@@ -1,0 +1,11 @@
+{
+  "family-calendar": [
+    { "from": "*", "change": "drop-column events.photo", "reason": "Owner decision 2026-12-07 (f0f2f946): photos come out of the Family Calendar. Only the stage betas 3.7.0-beta.1 to beta.4 had the photo fields." },
+    { "from": "*", "change": "drop-column events.photo_url", "reason": "As events.photo (f0f2f946)." },
+    { "from": "*", "change": "drop-column events.photo_by", "reason": "As events.photo (f0f2f946)." },
+    { "from": "*", "change": "drop-column events.photo_for", "reason": "As events.photo (f0f2f946)." }
+  ],
+  "planner": [
+    { "from": "planner-v3.1.0-famcal-rc1", "change": "*", "reason": "A test-only tag for the Family Calendar live test (073afc99, \"not for release\"), on no catalog branch: no Flock outside that test ran it." }
+  ]
+}
