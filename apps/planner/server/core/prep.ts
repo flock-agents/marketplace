@@ -95,7 +95,9 @@ export function boughtItem(dish: string, prep: PrepAhead): string | null {
   const item = prepItem(dish, prep);
   switch (KIND_OF_PREP[prep]) {
     case "soak": return null;
-    case "batter": { const k = kindOf(dish); return k && BATTER_KINDS.has(k) ? "Idli dosa batter" : `${cap(k?.toLowerCase() ?? dish.trim().toLowerCase())} batter`; }
+    // A dish named just by its kind ("Dosa", "Idli") is that kind too (run 2, 11 Dec: "Dosa" was asked as "Dosa batter" beside
+    // Idli's "Idli dosa batter", one batter twice).
+    case "batter": { const k = kindOf(dish) ?? [...BATTER_KINDS].find((b) => b.toLowerCase() === dish.trim().toLowerCase()) ?? null; return k && BATTER_KINDS.has(k) ? "Idli dosa batter" : `${cap(k?.toLowerCase() ?? dish.trim().toLowerCase())} batter`; }
     case "sprout": return `${cap(item)} sprouts`;
     case "dough": return `${cap(item)} dough`;
     case "marinate": return `Marinated ${item}`;
