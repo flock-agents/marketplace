@@ -30,7 +30,8 @@ describe("Email Desk manifest", () => {
 
   test("the build bundles the backend after the page, and the package carries no copy of Flock's library", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
-    expect(pkg.scripts["app:build"]).toMatch(/vite build && bun scripts\/bundle-server\.ts$/);
+    expect(pkg.scripts["app:build"]).toBe("bun install && tsc --noEmit && vite build && bun scripts/bundle-server.ts");
+    expect(JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf-8")).include).toEqual(["src", "server"]);
     expect(pkg.version).toBe(marketplace.version);
     expect(existsSync(join(root, "src", "flock"))).toBe(false);
     expect(readFileSync(join(root, "index.html"), "utf-8")).toContain("<title>__APP_NAME__</title>");
