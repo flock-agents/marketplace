@@ -102,68 +102,18 @@ describe("a meal marked skip while people eat it", () => {
   });
 });
 
-describe("the check never undoes what the fresh lines said", () => {
+describe("a where item the read adds replaces a saved one", () => {
   const quiet = { touches: [], answered: [], skipped: [], saved: ["x"], partly: [], plan_ok: false, question: null };
-  async function told(read: object, verify: object, routine: object) {
-    const k = await boot({ model: fakeModel({ read: [{ ...quiet, ...read }], verify: [verify] }), now: () => NOW });
-    const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, household: { ...s.household, tree, routine: { meals: [{ name: "Breakfast" }, { name: "Lunch" }], where: [], cooks: [], words: [], ...routine } } }, "test");
-    await k.op("tell", { lines: [{ text: "Chirag takes his lunch in a tiffin", who: "Jaya", relation: "self" }] });
-    return k.planner.week.households.load().household.routine;
-  }
   const packed = { id: "son-lunch-packed", who: "son", meal: "Lunch", weekdays: WEEKDAYS, where: "packed" };
-
-  it("a packed where item the read added stays when the check removes it, and replaces the saved home one", async () => {
-    const r = await told({ routine: { where: { upsert: [packed] } } }, { routine: { where: { remove: ["son-lunch-packed"] } } },
-      { where: [{ id: "son-lunch", who: "son", meal: "Lunch", weekdays: WEEKDAYS, where: "home" }] });
-    expect(r.where.map((w) => `${w.who} ${w.meal} ${w.where}`)).toEqual(["son Lunch packed"]);
+  it("the read's packed lunch replaces the saved home one, with no second model call", async () => {
+    const k = await boot({ model: fakeModel({ read: [{ ...quiet, routine: { where: { upsert: [{ ...packed }] } } }] }), now: () => NOW });
+    const s = k.planner.week.households.load();
+    k.planner.week.households.save({ ...s, household: { ...s.household, tree, routine: { meals: [{ name: "Breakfast" }, { name: "Lunch" }], where: [{ id: "son-lunch-home", who: "son", meal: "Lunch", weekdays: WEEKDAYS, where: "home" }], cooks: [], words: [] } } } as never, "test");
+    const r: any = await k.op("tell", { lines: [{ text: "Chirag takes his lunch in a tiffin", who: "Jaya", relation: "self" }] });
+    expect(r.trace ?? []).not.toContain("verify");
+    expect(k.planner.week.households.load().household.routine.where.map((w) => `${w.who} ${w.where}`)).toEqual(["son packed"]);
   });
-
-  it("a slot the read added stays when the check removes it with nothing in its place; a slot saved before is never the check's to remove", async () => {
-    const r = await told({ routine: { slots: { upsert: [{ id: "bus-snack", name: "Bus snack", time: "15:30", weekdays: WEEKDAYS }] } } }, { routine: { slots: { remove: ["bus-snack", "old-slot"] } } },
-      { meals: [{ name: "Breakfast" }, { id: "old-slot", name: "Old slot" }] });
-    expect(r.meals.map((m) => m.name)).toEqual(["Breakfast", "Old slot", "Bus snack"]);
-  });
-
-  it("a slot saved before this message stays when the check removes it", async () => {
-    const r = await told({ touches: [] }, { routine: { slots: { remove: ["bus-snack"] } } },
-      { meals: [{ name: "Breakfast" }, { id: "bus-snack", name: "Bus snack", for: ["son"], time: "15:00", weekdays: WEEKDAYS }] });
-    expect(r.meals.map((m) => m.name)).toEqual(["Breakfast", "Bus snack"]);
-  });
-
-  describe("needs", () => {
-    const old = { id: "old-need", text: "No mixture at breakfast", meals: [], days: null, from: null, to: null, hard: true, scope: "plate", said: { quote: "", by: null, on: "2026-12-01" } };
-    const needsAfter = async (read: object, verify: object) => {
-      const k = await boot({ model: fakeModel({ read: [{ ...quiet, ...read }], verify: [verify] }), now: () => NOW });
-      const s = k.planner.week.households.load();
-      const withOld = tree.map((n: any) => (n.id === "household" ? { ...n, needs: [old] } : n));
-      k.planner.week.households.save({ ...s, household: { ...s.household, tree: withOld, routine: { meals: [{ name: "Breakfast" }], where: [], cooks: [], words: [] } } }, "test");
-      await k.op("tell", { lines: [{ text: "The child takes his lunch in a tiffin", who: "Parent A", relation: "self" }] });
-      return k.planner.week.households.load().household.tree.flatMap((n) => n.needs.map((x) => x.id));
-    };
-    it("a need saved before this message stays when the check removes it", async () => {
-      expect(await needsAfter({}, { needs: { remove: ["old-need"] } })).toContain("old-need");
-    });
-    it("a need the read added in this message is the check's to remove", async () => {
-      const ids = await needsAfter({ needs: { upsert: [{ node: "household", id: "new-need", text: "No egg", hard: false, scope: "range" }] } }, { needs: { remove: ["new-need"] } });
-      expect(ids).toContain("old-need");
-      expect(ids).not.toContain("new-need");
-    });
-  });
-
-  it("the check may remove a bogus slot made for a tiffin that is a meal, putting the packed where item in its place", async () => {
-    const r = await told({ routine: { slots: { upsert: [{ id: "tiffin", name: "School tiffin", time: "08:00", weekdays: WEEKDAYS }] } } },
-      { routine: { slots: { remove: ["school-tiffin"] }, where: { upsert: [{ id: "son-lunch-packed", who: "son", meal: "Lunch", weekdays: WEEKDAYS, where: "packed" }] } } }, {});
-    expect(r.meals.map((m) => m.name)).toEqual(["Breakfast", "Lunch"]);
-    expect(r.where.map((w) => `${w.who} ${w.meal} ${w.where}`)).toEqual(["son Lunch packed"]);
-  });
-
-  it("the check may dedupe two where items the read added for one person and meal: the latest stays", async () => {
-    const r = await told({ routine: { where: { upsert: [{ ...packed }, { ...packed, where: "out", weekdays: ["Mon", "Tue"] }] } } }, { routine: { where: { remove: ["son-lunch"] } } }, {});
-    expect(r.where.map((w) => `${w.id} ${w.where}`)).toEqual(["son-lunch-2 out"]);
-  });
-
-  it("a saved where item with no id is replaced too, matched by person, meal and days", () => {
+  it("a saved where item with no id is replaced, matched by person, meal and days", () => {
     const base = { tree: [], weights: {}, bars: {} } as any;
     const old = { who: "son", meal: "Lunch", weekdays: WEEKDAYS, where: "home" as const };
     const before = { ...base, routine: { meals: [], where: [old], cooks: [], words: [] } };

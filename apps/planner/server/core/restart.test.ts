@@ -64,7 +64,7 @@ describe("start the setup again", () => {
   it("a restart removes nothing the family saved (the read's and the check's removals alike) and plans nothing that turn", async () => {
     const restart = quiet({ setup_restart: true, needs: { remove: ["veg"] }, routine: { cooks: { remove: ["Sunita"] }, words: { remove: ["x"] } },
       tree: { remove: ["navi"] }, touches: [{ date: "2026-12-09", meal: "Dinner", want: "start fresh" }] });
-    const model = fakeModel({ read: [restart], verify: [{ needs: { remove: ["veg"] }, routine: { cooks: { remove: ["Sunita"] } } }] });
+    const model = fakeModel({ read: [restart] });
     const k = await boot({ model, now: () => NOW });
     k.planner.week.households.save(setupOf(), "test");
     const rows = ["2026-12-09", "2026-12-10"].map((date) => ({ date, slot: "Dinner", dishes: [{ name: "Roti" }, { name: "Dal" }] }));

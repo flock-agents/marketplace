@@ -6,9 +6,9 @@ import { andList, PLAN_QUESTION } from "../messages";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
-import { keepWhatWasSaid } from "./guard";
 import type { ContentsBook } from "./contents";
-import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { keepWhatWasSaid } from "./guard";
+import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, mealsSavedLine, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
@@ -18,7 +18,7 @@ import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
-import { readStep, verifyStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
+import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, linkLast, messageText, namedTree, ownerName, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
@@ -504,18 +504,6 @@ export function cycle(d: CycleDeps) {
     return { ...loop, shown, words: said };
   }
 
-  /** The household with a read's changes in and, when it saved anything, one check's corrections applied once through the
-   *  same edit path; null when the check did not answer (the lines are read again next time, never saved unchecked). */
-  async function checked(h: Household, changes: Changes, lines: ChatLine[], today: string, trace: string[], guard: (c: Changes) => Changes = (c) => c): Promise<Household | null> {
-    const read = applyChanges(h, changes, today);
-    if (!changesAnything(changes, h)) return read;
-    trace.push("verify");
-    const v = await verifyStep(d.ask, { lines, saved: changes, household: read });
-    if (!v.ok) { d.log(`verify failed: ${v.code} ${v.message}`); return null; }
-    d.log(`verify corrections: ${JSON.stringify(v.json).slice(0, 4000)}`);
-    return applyChanges(read, keepWhatWasSaid(h, read, guard(v.json), d.log), today);
-  }
-
   /** A message from the family: read it, save it, and fix the plan where it now fails. `feedback`: said about the plan. */
   /** The update_plan run in flight: a second call (or tell's fallback) waits for it, then plans what is still owed. */
   let updating: Promise<unknown> = Promise.resolve();
@@ -786,20 +774,12 @@ export function cycle(d: CycleDeps) {
     changes = keepAll(changes, "read");
     const r = { ...asRead0, changes, ...(rulesAsked || restart ? { planQuestion: null, planMeals: [], planWhy: false } : {}),
       ...(restart ? { planRange: null, touches: [] } : {}) };
-    // The check's corrections keep the same rules as the read (fix round 1: the check saved the pairing the read held back, and
-    // a weekday need at a this-time touch): held back at the same touches, asked about when the read asked nothing.
-    let checkHeld: ReturnType<typeof holdBack>["held"] = null;
-    const household = await checked(known, r.changes, fresh, today, trace, (c) => {
-      const h = holdBack(notStanding(samePerson.length ? oneEntry(plain(c), applyChanges(known, r.changes, today)) : plain(c)), keepTouches);
-      if (h.dropped.length) d.log(`check's standing needs held back for this-time touches: ${h.dropped.map((n) => n.text).join("; ")}`);
-      if (!held.held && !checkHeld && h.held) checkHeld = h.held;
-      const v = dropOptionNeeds(h.changes, options);
-      if (v.dropped.length) d.log(`check's needs for options dropped: ${v.dropped.map((n) => n.text).join("; ")}`);
-      // The one-meal field is code's alone: the check never writes it.
-      return keepAll(noOneMealNeeds({ ...v.changes, ...(v.changes.routine ? { routine: withoutOneMeal(v.changes.routine) } : {}) }), "check");
-    });
-    if (!household) return { ok: false, notRead: true, trace };
-    const asked1 = held.held ?? checkHeld as ReturnType<typeof holdBack>["held"];
+    // The read alone is saved (owner, 11 Dec: a second model call checking it never agrees with it exactly, and its rewrites
+    // lost meals the read had right; the reply says back the meals as saved instead).
+    // A where item the read added for a person's meal replaces a saved one that says something else (guard.ts): code decides.
+    const read0 = applyChanges(known, r.changes, today);
+    const household = applyChanges(read0, keepWhatWasSaid(known, read0, {}, d.log), today);
+    const asked1 = held.held;
     // What goes with a dish is asked as "every time <dish> is made"; anything else as "every <weekday>". A meal not planned
     // when asked keeps its date, so "Just this <weekday>" holds on that day.
     const choice: PendingChoice | null = asked1
@@ -1123,6 +1103,11 @@ export function cycle(d: CycleDeps) {
     // the name it is planned or kept under and a person by code's word for them (keep.ts pairingLine).
     // Every other need saved, changed or removed is said too, worded from the saved need (fix round 1: "Aarav doesn't like the
     // bottle gourd" was saved and never said): while a plan is out, after the setup's first plan, or when a choice was answered.
+    // During setup, the meals as saved, said back from the stored rows whenever this message changed them (owner, 11 Dec).
+    if (!(hadPlan || settled || stored.setup.firstPlan)) {
+      const meals = mealsSavedLine(known.routine.meals, household.routine.meals);
+      if (meals) keepLines.push(meals);
+    }
     if (hadPlan || settled || stored.setup.firstPlan) {
       const dishNames = [...ahead.flatMap((m) => m.dishes), ...(d.options?.() ?? []).map((o) => o.name)];
       // A person is worded as whoever said the need meant them (its said.by, as plan.ts goesWith reads it), not as whoever

@@ -14,7 +14,6 @@ import { tmpdir } from "os";
 import { boot } from "../server/testkit";
 import type { ModelCall, ModelRequest } from "../server/model";
 import { askWith } from "../server/core/ask";
-import { verifyStep } from "../server/core/read";
 import { appModel, DEFAULT_UPSTREAM, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal, TreeNode } from "../server/core/types";
@@ -193,11 +192,6 @@ export async function replayRead(family: string, o: { model: (req: ModelRequest)
     steps.push(`### ${o.local ? `line ${o.local.src[i]}` : lines[i].text.slice(0, 120)}\n\n${r.not_read_yet ? "NOT READ\n" : ""}Read answer: \`${raw.slice(0, 3000)}\`${verified ? `\n\nVerify: \`${JSON.stringify(verified).slice(0, 2000)}\`` : ""}\n\n${(r.saved ?? []).map((x: string) => `- ${x}`).join("\n")}\n\n\`\`\`json\n${JSON.stringify({ tree: h.tree.map((n) => ({ name: n.name, about: n.about, needs: n.needs.map((x) => x.text), presence: n.presence })), routine: h.routine })}\n\`\`\``);
   }
   const household = k.planner.week.households.load().household;
-  for (const re of VERIFY_AT[family] ?? []) for (const x of log.filter((x) => re.test(x.line))) {
-    const v = await verifyStep(askWith(model as ModelCall), { lines: x.chat, saved: readChanges(x), household: x.before });
-    x.direct = v.ok ? v.json : null;
-    steps.push(`### Check called on: ${x.line.slice(0, 120)}\n\n\`${JSON.stringify(v.ok ? v.json : v).slice(0, 3000)}\``);
-  }
   rmSync(dir, { recursive: true, force: true });
   const table = checkTable(family, household, log);
   const twice = sameShape(household);

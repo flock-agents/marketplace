@@ -44,7 +44,7 @@ const tell = (k: Kit, text: string): Promise<any> => k.op("tell", { lines: [{ id
 const meal = (k: Kit, name: string) => k.planner.week.plans.list(SAT, SAT).find((m) => m.meal === name)!;
 const dishes = (k: Kit) => Object.fromEntries(["Breakfast", "Lunch", "Dinner"].map((m) => [m, meal(k, m).dishes]));
 const owed = (k: Kit) => joinOwed(k.planner.week.households.owed().entries);
-const planning = (purposes: string[]) => purposes.filter((p) => !["read", "verify"].includes(p));
+const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
 
 describe("tell saves, update_plan re-plans", () => {
   it("three rule messages: three Saved answers with update_plan, no plan change until update_plan; one update_plan re-plans once", async () => {
