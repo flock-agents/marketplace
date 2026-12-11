@@ -90,19 +90,20 @@ export function bookView(r: BookRow | null, dish: string): BookView {
 
 /** The dish's rows, one made when it has none: at the slot it was last planned at, named as it was planned. A dish never
  *  planned and not in the library is refused (add_dish puts a new one in the library). */
-function bookRows(tx: Db, dish: string, by: string, changes: Change[]): BookRow {
+function bookRows(tx: Db, dish: string, by: string, changes: Change[], hint = ""): BookRow {
   const had = bookFor(tx, dish);
   if (had) return had;
   const planned = tx.select({ dish: slot_dishes.dish, slot: slot_days.slot }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
     .where(sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`).orderBy(desc(slot_dishes.created_at)).limit(1).get();
-  if (!planned) return refuse(`${dish.trim()} is not one of the family's dishes and was never planned`);
+  if (!planned) return refuse(`${dish.trim()} is not one of the family's dishes and was never planned${hint}`);
   return addLibrary(tx, planned.dish, planned.slot, by, changes);
 }
 
 /** Give a dish its video, or take it away (null). The thumbnail, when none is given, is a YouTube link's own. A dish planned with
  *  a video_url gets it here too: the video is the dish's, so the next week it is planned in shows it. */
 export function setVideo(tx: Db, dish: string, video: { url: string; title?: string | null; thumbnail?: string | null } | null, by: string, changes: Change[]): BookRow {
-  const row = bookRows(tx, dish, by, changes);
+  // Live cosmic-grove 11 Dec: refused a video for a dish never planned, the Butler put the dish on tonight's plan to keep it.
+  const row = bookRows(tx, dish, by, changes, video ? ": nothing is kept. Send the link in your reply; never change the plan to keep a video" : "");
   const same = !!video && row.video_url === video.url;
   const set = video
     ? { video_url: video.url,
