@@ -190,16 +190,6 @@ export const FILL_EXAMPLES = `  Worked examples of a fill (words, then the slot 
       of its own, never the meal's fill.
 `;
 
-/** What a right save of a hard rule looks like, for the check. */
-export const RULE_CHECKLIST = `Check each hard rule the lines state firmly; a missing or wrong shape is corrected by the need's id:
-- a count ("three idlis for him") is include [that food] with count on that person and meal;
-- a pairing ("when X, no Y" / "with X, Z for her") is when { has [X], not [Y] or then [Z] } and the need's when [X];
-- a limit ("never more than three things") is max_dishes on that meal;
-- a never ("never eats X") is exclude [X] on that person; an only ("only X at night") is include [X] on that meal, its text saying only;
-- a box's fixed items ("a banana and two dates") are its slot's fill always, each with its count; a box that takes another
-  meal's dish has fill from { meal } plus its own always parts.
-`;
-
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
 (for what "he", "that one" or "yes" refer to) and the NEW lines. Return, as JSON, only what the new lines add, change or remove. Code
 saves exactly what you write; what you leave out stays as it is.
@@ -673,52 +663,3 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
   } };
 }
 
-export const VERIFY_SYSTEM = `You check what was just saved from an Indian family's new chat lines into their meal planner's household, with common
-sense, as someone who cooks for them would read it. You get the new lines, what the read saved from them, and the household now
-(every need and routine item with its id). Return, as JSON, only corrections, in the read's shape: needs { upsert, remove } (a need's
-id in upsert changes that need; a new need names its node), routine { slots, where, cooks: { upsert, remove } }. Code applies them
-once, as given; what you leave out stays.
-
-You correct only what the read saved from these new lines; what was saved before them stays, except where something just
-saved duplicates it. You may correct how something was saved: its scope, its person, its meals, a mixed need split, duplicates
-merged. Remove a need only when it duplicates another need or is a shopping fact (how often something is bought, what is running
-low, order history).
-You never remove what the family said: a need or routine word that came from their lines stays, corrected when it needs it.
-What is about one occasion (a dated away or stay, a touch, an entry with dates) stays about that occasion: never turn it into
-something that holds every week (a need with days, a where item, a slot's off weekdays), and never add a lasting rule or need the
-read did not save. A saved where item or need from before these lines is never narrowed or widened for one occasion.
-
-Look for: something the lines said that was missed; a need too broad (saved for every meal when it is about some, or a dish
-preference without its when); too literal (a label kept instead of what they mean); a mixed need not broken into its parts; a need
-on the wrong person or meals; and duplicates (the same need, or two needs for the same people, meal and days: keep one, its text holding the parts that still
-stand, and remove the extra by its id; two needs of one person on the same meal that say different things about what that meal is
-(a fixed dish or count saved before, and newer words that make it the family's meal with an exception): the later words win,
-so upsert the older need's id with the rule as it now stands, or remove it, so that one stands; the same visit at the same time saved twice: remove the extra; two slots for the same
-person's box or the same meal, one saved before and one just added under another name: keep the saved one, give it the new
-one's fill, and remove the new one by its id). A cook who comes twice a day has two visits, each with its own time and meals (morning: breakfast and lunch; evening:
-dinner): never merge two visits into one, never drop a visit's time. Every slot other than Breakfast, Lunch and Dinner has a time ("HH:MM", 24-hour): one saved without it
-gets its time, their words when said, else your own judgement from the meal and the family's day (a school box: when it is
-eaten at school), and a box for a school, office or class has the days it goes (a school's: Mon to Fri) when the family gave
-none. A tiffin that is only a meal's own food with no
-routine.where item packed for that person and meal is missing it: add it (Mon to Fri for school). Two where items for one
-person, meal and days: keep the one the family's latest words describe (a tiffin they just told us: packed, not home) and remove
-the other. Never add a slot for a box that is only a meal packed, and never remove the packed where item that the new lines gave
-for it. How a need is saved:
-${NEED_RULES}${LAYOUT_RULES}${RULE_CHECKLIST}A hard need in firm words about named foods carries its shape, and a correction never rewrites such a need without it; a shape
-the lines do not support (a quality, hedged words, a meal's makeup, a guess) is cleared with shape null.
-Change nothing that is right. Parts of a meal joined by "and" are each in always, also when they asked for options of that
-meal: a fill you correct (a target's word) keeps each such part in always, never in own. When nothing needs correcting,
-return {}.`;
-
-export const VERIFY_SCHEMA = { type: "object", properties: { needs: READ_SCHEMA.properties.needs, routine: ROUTINE } };
-
-export type VerifyInput = { lines: ChatLine[]; saved: Changes; household: Household };
-
-/** One check of what a read saved: its corrections, to apply once through the same edit path. */
-export async function verifyStep(ask: Ask, i: VerifyInput): Promise<Asked<Changes>> {
-  const user = ["New lines:", ...i.lines.map((l) => `${l.who}: ${l.text}`), "", "What the read saved from them:", JSON.stringify(i.saved), "",
-    "Household now:", householdText(i.household)].join("\n");
-  const r = await ask<{ needs?: Changes["needs"]; routine?: Changes["routine"] }>("verify", { system: VERIFY_SYSTEM, user, schema: VERIFY_SCHEMA });
-  if (!r.ok) return r;
-  return { ok: true, json: resolveChanges({ needs: r.json?.needs, routine: r.json?.routine }) };
-}

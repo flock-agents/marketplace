@@ -462,6 +462,25 @@ export function routineLines(before: Pick<Routine, "meals" | "words">, after: Pi
   return lines;
 }
 
+const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** A meal's days in short: "every day", "Mon–Fri", "Sat, Sun". */
+export function mealDaysText(weekdays: readonly string[] | undefined): string {
+  const idx = [...new Set((weekdays ?? []).map((d) => SHORT_DAYS.findIndex((w) => w.toLowerCase() === d.trim().slice(0, 3).toLowerCase())).filter((i) => i >= 0))].sort((a, b) => a - b);
+  if (!idx.length || idx.length === 7) return "every day";
+  const run = idx.length >= 3 && idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  return run ? `${SHORT_DAYS[idx[0]]}–${SHORT_DAYS[idx[idx.length - 1]]}` : idx.map((i) => SHORT_DAYS[i]).join(", ");
+}
+/** During setup, the meals as saved, said back whenever a message changed one's usual food or days (owner, 11 Dec: the reply
+ *  never said which meal the weekend rajma chawal went to, so a wrong save went unseen). Every meal with usual food, in the
+ *  routine's order, from the rows as stored: "Saved:\nBreakfast (Mon–Fri): idli or dosa\nDinner (Sun): chicken curry". */
+export function mealsSavedLine(before: readonly RoutineMeal[], after: readonly RoutineMeal[]): string | null {
+  const said = (m: RoutineMeal) => `${m.name.trim().toLowerCase()}|${mealDaysText(m.weekdays)}|${(m.usual ?? "").trim().toLowerCase()}`;
+  const had = new Set(before.map(said));
+  const shown = after.filter((m) => m.usual?.trim());
+  if (!shown.some((m) => !had.has(said(m)))) return null;
+  return `Saved:\n${shown.map((m) => `${m.name.trim()} (${mealDaysText(m.weekdays)}): ${m.usual!.trim().replace(/[.\s]+$/, "")}`).join("\n")}`;
+}
+
 /** The one short line the setup's first plan closes with (owner, 10 Dec): does it look right, and the rest of the week follows. */
 export const FIRST_PLAN_CLOSE = "Does this look right? Tell me what to change, or say OK, and I'll plan the rest of the week.";
 /** The first plan's message (owner, 10 Dec): the plan only, no saved lines before it (the plan is what the family checks),
