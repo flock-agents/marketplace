@@ -26,4 +26,11 @@ export function ordersToReadFirst(by: string, run: string, connected: readonly s
   return unread;
 }
 
+/** An import_order_history that went through: who, which shop and account, and the orders' refs (shopReads.ts waits on a
+ *  browser batch job's import by these). */
+export type ImportNote = { by: string; app: string; account?: string; refs: string[] };
+const importListeners = new Set<(n: ImportNote) => void>();
+export function onImport(fn: (n: ImportNote) => void): () => void { importListeners.add(fn); return () => { importListeners.delete(fn); }; }
+export function noteImport(n: ImportNote): void { for (const fn of [...importListeners]) { try { fn(n); } catch { /* a listener never breaks an import */ } } }
+
 export function _resetOrdersReadForTesting(): void { lastRead.clear(); asked.clear(); }

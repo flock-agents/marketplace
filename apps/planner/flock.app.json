@@ -926,6 +926,126 @@
         }
       },
       {
+        "name": "shop_connected",
+        "description": "Flock only: Flock calls it when a shop is connected; never call it yourself. { app: the shop's app id, name: its shown name, account?: { id, name }, skill: the connector's skill id, routine: the routine whose agent runs the read's jobs, how: { kind: connector, recipe? } or { kind: browser, site, profile? } }. Saves how the shop is read and starts the planner's own read of its past orders. Answers { started, state }.",
+        "use": "Never: Flock's own call when a shop is connected.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "The shop's app id"
+            },
+            "name": {
+              "type": "string",
+              "description": "The shop's shown name"
+            },
+            "account": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The shop account: { id, name }"
+            },
+            "skill": {
+              "type": "string",
+              "description": "The connector's skill id"
+            },
+            "routine": {
+              "type": "string",
+              "description": "The routine whose agent runs the read's jobs"
+            },
+            "how": {
+              "type": "object",
+              "description": "{ kind: connector, recipe? } or { kind: browser, site, profile? }"
+            }
+          },
+          "required": [
+            "app",
+            "routine",
+            "how"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_orders",
+        "description": "Read a connected shop's past orders again: the planner reads them itself, in the background, back to where its last read stopped (3 months for a shop never read). { app: the shop by id or name, account?: which account of it (its id or name), every account when left out }. Answers { started, state } (state reading: a read is already running, nothing more to do), or code NOT_CONNECTED for a shop Flock has not connected for reads yet.",
+        "use": "When the family asks to read a shop's orders. Never read orders yourself.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "A shopping app by id or name"
+            },
+            "account": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Which account of the shop, by id or name"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "orders_page",
+        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link? }], next: the next page's URL or how to reach it, else null, done: true when there is no next page or the page shows an order older than the start date }. Answers { ok, taken }.",
+        "use": "Only in a page job the planner started, once, with that page's orders.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "string",
+              "description": "The read id the job gave"
+            },
+            "page": {
+              "type": "number",
+              "description": "The page number the job gave"
+            },
+            "orders": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "description": "[{ id, date, link? }]"
+            },
+            "next": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The next page's URL or how to reach it"
+            },
+            "done": {
+              "type": "boolean",
+              "description": "No more pages to read"
+            }
+          },
+          "required": [
+            "read",
+            "page",
+            "orders"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_status",
+        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. {}. Answers { reads: [{ app, name, account, account_name, state: reading | done | stopped, started_at, finished_at, pages, listed, imported, stopped_reason }] }. Read-only.",
+        "use": "When the family asks whether their orders are read, or what is still being read.",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "record_bought_outside",
         "description": "The family bought an item outside the apps (\"got atta from the kirana\"). { item, date?: YYYY-MM-DD, today when left out }. It counts as a purchase of the usual amount and restarts the item's estimate. Answers { event_id } or { duplicate: true }, and { item }.",
         "use": "The family bought an item outside the apps (\"got atta from the kirana\").",

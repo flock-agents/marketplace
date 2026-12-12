@@ -19,7 +19,8 @@ import { routines } from "./routines";
 import { starts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
 import { sdkDecide, sdkModel } from "./model";
-import { householdOf } from "./platform";
+import { householdOf, shopPlatform } from "./platform";
+import { mountShopReads } from "./shopReads";
 import { mountPlanner } from "./core/app";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
@@ -59,7 +60,10 @@ const schedule = (key: string, run: (() => void) | null, ms: number) => {
 };
 mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
 // The reminder the agent sends at 15:00 and 19:00 (get_reminder); a cart it orders drops the copy to its app still waiting.
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true });
+// The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
+const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
+  now: () => new Date(), hono: () => flock.hono });
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
 
 flock.listen();

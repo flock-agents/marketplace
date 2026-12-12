@@ -20,6 +20,7 @@ import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
 import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
+import { mountShopReads, type ShopPlatform } from "./shopReads";
 import type { PlannedMeal } from "./core/types";
 
 /** A meal as a test writes it: its dishes, everyone's plate unless plates are given; `ordered_in` is ordered in. */
@@ -99,7 +100,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst });
+  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, timeout: opts.shopTimeout });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads };
 }

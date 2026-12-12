@@ -46,6 +46,11 @@ export const ROUTES: Record<string, Route> = {
     ? { method: "POST", path: `/api/orders/${encodeURIComponent(p.order_id)}/cancel`, body: p }
     : { error: "order_id is required: the order_id order_cart answered", code: "APP_REFUSED", status: 400 },
   remember_product: (p) => ({ method: "POST", path: "/api/products", body: p }),
+  // The planner's own reads of a shop's past orders (shopReads.ts): shop_connected is Flock's, the rest the agent's.
+  shop_connected: (p) => ({ method: "POST", path: "/api/shop-reads/connected", body: p }),
+  read_orders: (p) => ({ method: "POST", path: "/api/shop-reads/read", body: p }),
+  orders_page: (p) => ({ method: "POST", path: "/api/shop-reads/page", body: p }),
+  read_status: () => ({ method: "POST", path: "/api/shop-reads/status", body: {} }),
   save_recipe: (p) => ({ method: "POST", path: "/api/recipes/save", body: p }),
   set_dish_video: (p) => ({ method: "POST", path: "/api/dish-book/video", body: p }),
 };
@@ -77,6 +82,10 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   record_order: { fields: ["order_id", "placed", "paid", "app_order_ref", "total"], need: ["order_id"] },
   cancel_order: { fields: ["order_id"], need: ["order_id"] },
   remember_product: { fields: ["item", "app", "product_id", "name_on_app", "pack", "pack_amount", "pack_unit", "price", "image"], need: ["item", "app", "product_id", "name_on_app"] },
+  shop_connected: { fields: ["app", "name", "account", "skill", "routine", "how"], need: ["app", "routine", "how"] },
+  read_orders: { fields: ["app", "account"], need: ["app"] },
+  orders_page: { fields: ["read", "page", "orders", "next", "done"], need: ["read", "page", "orders"] },
+  read_status: { fields: [] },
   save_recipe: { fields: ["recipe_id", "name", "links", "notes", "ingredients", "tags", "for", "thumbnail"] },
   set_dish_video: { fields: ["dish", "dish_id", "url", "title", "thumbnail", "remove"] },
 };

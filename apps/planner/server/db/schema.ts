@@ -263,3 +263,25 @@ export const planner_household = sqliteTable("planner_household", {
   bars: text("bars").notNull().default("{}"),                  // JSON Bars: the decision scorer's pass bars
   setup: text("setup").notNull(),                              // JSON SetupState
 });
+
+/** The planner's reads of a shop's past orders (shopReads.ts): one row per shop and account ("" for none). `how` is what Flock
+ *  said of the shop in shop_connected (JSON: a connection's recipe, or a browser shop's site and profile); `agent` the paired
+ *  agent the orders are read for (the read point is kept per reader). state: reading | done | stopped. */
+export const shop_reads = sqliteTable("shop_reads", {
+  ...kitColumns(),
+  app: text("app").notNull(),
+  account: text("account").notNull(),                          // the shop account's id, "" for none
+  account_name: text("account_name"),
+  name: text("name"),                                          // the shop's shown name, as Flock gave it
+  skill: text("skill"),
+  routine: text("routine"),
+  agent: text("agent"),
+  how: text("how"),                                            // JSON
+  state: text("state").notNull(),
+  started_at: text("started_at"),
+  finished_at: text("finished_at"),
+  pages: integer("pages"),
+  listed: integer("listed"),
+  imported: integer("imported"),
+  stopped_reason: text("stopped_reason"),
+});
