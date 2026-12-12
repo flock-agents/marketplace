@@ -21,7 +21,7 @@ const household = () => ({ ...emptyHousehold(),
     cooks: [{ cook: "Sunita", days: "Mon to Sat", at: "07:00", meals: ["Lunch"], time: "an hour", paid: true }] } });
 const FIRST_DONE = { firstPlan: { from: "2026-12-02", to: "2026-12-08" }, feedbackAt: "2026-12-07T09:00:00Z", settledAt: "2026-12-07T09:00:00Z" };
 const setupOf = (extra: Partial<Stored["setup"]> = {}): Stored => ({ household: household() as never,
-  setup: { ...emptySetup(), answered: [...ASKED, "cookTime", "special", "apps"], skipped: ["cookTime", "familyBreakfast"], ...FIRST_DONE, ...extra } });
+  setup: { ...emptySetup(), answered: [...ASKED, "prepHabit", "special", "apps"], skipped: ["prepHabit", "familyBreakfast"], ...FIRST_DONE, ...extra } });
 const status = (stored: Stored) => setupStatus({ stored, facts: { people: [], cookName: null, hasCook: false }, apps: { named: [], connected: [] }, now: NOW });
 
 async function boots(read: object[], setup: Partial<Stored["setup"]> = {}) {
@@ -64,7 +64,7 @@ describe("start the setup again", () => {
   it("a restart removes nothing the family saved (the read's and the check's removals alike) and plans nothing that turn", async () => {
     const restart = quiet({ setup_restart: true, needs: { remove: ["veg"] }, routine: { cooks: { remove: ["Sunita"] }, words: { remove: ["x"] } },
       tree: { remove: ["navi"] }, touches: [{ date: "2026-12-09", meal: "Dinner", want: "start fresh" }] });
-    const model = fakeModel({ read: [restart], verify: [{ needs: { remove: ["veg"] }, routine: { cooks: { remove: ["Sunita"] } } }] });
+    const model = fakeModel({ read: [restart] });
     const k = await boot({ model, now: () => NOW });
     k.planner.week.households.save(setupOf(), "test");
     const rows = ["2026-12-09", "2026-12-10"].map((date) => ({ date, slot: "Dinner", dishes: [{ name: "Roti" }, { name: "Dal" }] }));
@@ -94,7 +94,7 @@ describe("start the setup again", () => {
   });
 
   it("the review reply closes it (not as an answered question), then unasked questions, then the first plan", async () => {
-    const { k, load } = await boots([quiet({ setup_restart: true }), quiet(), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special", "apps") });
+    const { k, load } = await boots([quiet({ setup_restart: true }), quiet(), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("prepHabit", "special", "apps") });
     await k.op("tell", { lines: [JAYA("lets start the meal planning from start")] });
     await k.op("status"); // the review is handed out
     expect(load().setup.handedOut).toContain(REVIEW_ID);
@@ -107,12 +107,12 @@ describe("start the setup again", () => {
     expect(load().setup.answered).not.toContain("familyLunch");
     await k.op("tell", { lines: [JAYA("lunch is dal chawal", 3)] });
     // Once none is open: the first plan, 3 days (owner, 10 Dec).
-    k.planner.week.households.save({ ...load(), setup: { ...load().setup, answered: [...ASKED, "cookTime", "special", "apps"] } }, "test");
+    k.planner.week.households.save({ ...load(), setup: { ...load().setup, answered: [...ASKED, "prepHabit", "special", "apps"] } }, "test");
     expect(status(load()).step).toEqual({ do: "first_plan", from: firstPlanStart(NOW).day, days: FIRST_PLAN_DAYS });
   });
 
   it("a restart line answers no open question: the handed-out ask is still asked later", async () => {
-    const { k, load } = await boots([quiet({ setup_restart: true }), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("cookTime", "special", "apps"),
+    const { k, load } = await boots([quiet({ setup_restart: true }), quiet()], { answered: ASKED.filter((id) => id !== "familyLunch").concat("prepHabit", "special", "apps"),
       handedOut: ["familyLunch"], handedAt: { familyLunch: new Date(NOW.getTime() - 3_600_000).toISOString() } });
     await k.op("tell", { lines: [JAYA("start over")] });
     expect(load().setup.answered).not.toContain("familyLunch");
@@ -125,7 +125,7 @@ describe("start the setup again", () => {
   });
 
   it("restartSetup keeps answered, questions, chat and read; clears the plan state; keeps only meal skips", () => {
-    const s = { ...emptySetup(), answered: ["cook"], read: ["a"], chat: [{ who: "Jaya", text: "hi" }], skipped: ["cookTime", "familyDinner", "lunchWhere"], offer: "x", paused: true, doneAt: "d", ...FIRST_DONE };
+    const s = { ...emptySetup(), answered: ["cook"], read: ["a"], chat: [{ who: "Jaya", text: "hi" }], skipped: ["prepHabit", "familyDinner", "lunchWhere"], offer: "x", paused: true, doneAt: "d", ...FIRST_DONE };
     const r = restartSetup(s, "2026-12-08T04:30:00Z");
     expect(r).toMatchObject({ review: "2026-12-08T04:30:00Z", firstPlan: null, feedbackAt: null, settledAt: null, offer: null, paused: false, doneAt: null,
       skipped: ["familyDinner"], answered: ["cook"], read: ["a"], chat: s.chat });

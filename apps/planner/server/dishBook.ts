@@ -90,19 +90,20 @@ export function bookView(r: BookRow | null, dish: string): BookView {
 
 /** The dish's rows, one made when it has none: at the slot it was last planned at, named as it was planned. A dish never
  *  planned and not in the library is refused (add_dish puts a new one in the library). */
-function bookRows(tx: Db, dish: string, by: string, changes: Change[]): BookRow {
+function bookRows(tx: Db, dish: string, by: string, changes: Change[], hint = ""): BookRow {
   const had = bookFor(tx, dish);
   if (had) return had;
   const planned = tx.select({ dish: slot_dishes.dish, slot: slot_days.slot }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
     .where(sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`).orderBy(desc(slot_dishes.created_at)).limit(1).get();
-  if (!planned) return refuse(`${dish.trim()} is not one of the family's dishes and was never planned`);
+  if (!planned) return refuse(`${dish.trim()} is not one of the family's dishes and was never planned${hint}`);
   return addLibrary(tx, planned.dish, planned.slot, by, changes);
 }
 
 /** Give a dish its video, or take it away (null). The thumbnail, when none is given, is a YouTube link's own. A dish planned with
  *  a video_url gets it here too: the video is the dish's, so the next week it is planned in shows it. */
 export function setVideo(tx: Db, dish: string, video: { url: string; title?: string | null; thumbnail?: string | null } | null, by: string, changes: Change[]): BookRow {
-  const row = bookRows(tx, dish, by, changes);
+  // Live cosmic-grove 11 Dec: refused a video for a dish never planned, the Butler put the dish on tonight's plan to keep it.
+  const row = bookRows(tx, dish, by, changes, video ? ": nothing is kept. Send the link in your reply; never change the plan to keep a video" : "");
   const same = !!video && row.video_url === video.url;
   const set = video
     ? { video_url: video.url,
@@ -323,7 +324,7 @@ export function keepReadContents(db: Db, read: readonly ContentsRead[], by: stri
 /** A food as the family named it, as kept: lowercase, each word singular ("Eggs" to "egg"). */
 export const foodWord = (f: string): string => foodWords(f).join(" ");
 
-/** What the family said a dish has in it, or not ("satti soru has egg in it", "no egg in our pongal"): kept on all its rows with
+/** What the family said a dish has in it, or not ("no egg in our pongal"): kept on all its rows with
  *  their words, over what was known (the catalog's or a model's), and every later word of theirs on it added. A dish with no row
  *  gets one at the meal it was last planned at, else the meal they said; with neither it is not kept (null). */
 export function setFamilyContents(db: Db, c: { dish: string; meal?: string | null; has: string[]; not: string[]; quote: string; who: string | null }, by: string, emit?: Emit): { name: string; has: string[]; not: string[] } | null {

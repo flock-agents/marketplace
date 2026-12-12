@@ -74,7 +74,7 @@ describe("A: after a change the whole plan is sent", () => {
     const shown = order.slice(0, 5), rest = order.slice(5);
     expect(shown.every((n, i) => n > 0 && (i === 0 || n > shown[i - 1]))).toBe(true);
     expect(rest.every((n) => n === -1)).toBe(true);
-    expect(r.message).toContain("The rest of the week is on the Week page.");
+    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
     expect(r.message).toContain("*Friday*\n• Breakfast: Plain omelette, Chapati\n• Lunch: Chapati, Cabbage sabzi\n• Dinner: Phulka, Palak paneer");
     expect(r.message).toContain("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Aloo matar");
     // That dinner is past the fifth day: on the Week page, not in the chat.
@@ -124,7 +124,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(changed).toContain("Dinner: Phulka, Matar paneer");
     expect(changed).not.toContain("Friday");
     // The changed day in full (owner, 10 Dec): every meal of Wednesday, no other day.
-    expect(r.message).toStartWith("Updated the plan:\n\n*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer\n");
+    expect(r.message).toStartWith("Saved for this Wednesday only.\n\nUpdated the plan:\n\n*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer\n");
     expect(r.message).not.toContain("*Friday*");
   });
 });
@@ -188,8 +188,8 @@ describe("E: a small fix stays small", () => {
       plan: [{ meals: touched }], score: [score], revise: [{ meals: [] }], reply: [{ message: "Tuesday lunch is beetroot now, and the omelette comes with chapati.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "verify", "plan", "score", "reply"]);
-    expect(model.calls[3].user).toContain("Meals that may change:\n2026-12-08 Breakfast, 2026-12-08 Lunch");
+    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(model.calls[2].user).toContain("Meals that may change:\n2026-12-08 Breakfast, 2026-12-08 Lunch");
     expect(r.changed).toHaveLength(2);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-07").map((m) => m.dishes.join(", "));
     expect(saved).toEqual(WEEK.filter((m) => m.date <= "2026-12-07").map((m) => m.dishes.join(", ")));
@@ -208,8 +208,8 @@ describe("E: a small fix stays small", () => {
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
     k.planner.week.plans.save(withToast, "app");
     await tellAndUpdate(k, { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "verify", "plan", "score", "revise", "score", "reply"]);
-    expect(model.calls[4].user).toContain("- 2026-12-05|Breakfast");
+    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score", "reply"]);
+    expect(model.calls[3].user).toContain("- 2026-12-05|Breakfast");
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05").find((m) => m.meal === "Breakfast")!.dishes).toEqual(["Egg bhurji", "Phulka"]);
   });
 });

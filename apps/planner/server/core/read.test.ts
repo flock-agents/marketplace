@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
-import { LAYOUT_RULES, NEED_RULES, READ_SCHEMA, READ_SYSTEM, VERIFY_SYSTEM, readStep, resolveTargets, verifyStep } from "./read";
+import { LAYOUT_RULES, NEED_RULES, READ_SCHEMA, READ_SYSTEM, readStep, resolveTargets } from "./read";
 import { targetOf } from "./shapes";
 
 const TODAY = "2026-12-09";
@@ -65,14 +65,12 @@ describe("need rules", () => {
     expect(feedback()).toContain("upsert that need's id");
     expect(feedback()).toContain("never a second need for the same people, meal and days");
   });
-  it("a lasting change to a fixed meal replaces the earlier need, in the read and in the check", () => {
+  it("a lasting change to a fixed meal replaces the earlier need, in the read", () => {
     expect(feedback()).toContain("A lasting change replaces");
     expect(feedback()).toContain("never a second need beside it");
     expect(feedback()).toContain("will also eat what we make");
     expect(feedback()).toContain("the later words win");
     expect(feedback()).toContain("A one-time change (\"just this Saturday\") leaves the lasting need as it is.");
-    expect(VERIFY_SYSTEM).toContain("two needs of one person on the same meal that say different things about what that meal is");
-    expect(VERIFY_SYSTEM).toContain("the later words win");
   });
   it("asks one question on a clash, and saves neither part", () => {
     expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");
@@ -82,12 +80,6 @@ describe("need rules", () => {
     expect(READ_SYSTEM).toContain("class timetables");
     expect(READ_SYSTEM).toContain("(no changes, no touches, no question)");
     expect(READ_SYSTEM).toContain("A person's school, daycare, office or age still goes in their about; a school app, its address and class times");
-  });
-  it("the check never removes the family's words, only duplicates and shopping facts", () => {
-    expect(VERIFY_SYSTEM).toContain("never remove what the family said");
-    expect(VERIFY_SYSTEM).toContain("Every slot other than Breakfast, Lunch and Dinner has a time");
-    expect(VERIFY_SYSTEM).toContain("a box for a school, office or class has the days it goes");
-    expect(VERIFY_SYSTEM).toContain("only when it duplicates another need or is a shopping fact");
   });
 });
 
@@ -146,23 +138,15 @@ describe("shapes, fills and unplanned slots", () => {
     expect(n?.when).toEqual(["biryani"]);
     expect(n?.shape).toEqual({ when: { has: [targetOf("biryani")], not: [{ dish: "egg curry" }] } });
   });
-  it("verify keeps shapes and makes a box with its own items a slot", async () => {
-    expect(VERIFY_SYSTEM).toContain("When unsure, no shape");
-    expect(VERIFY_SYSTEM).toContain(LAYOUT_RULES);
+  it("a box with its own items is a slot", () => {
     expect(LAYOUT_RULES).toContain("A box is a slot of\n    its own when it takes only a share of a meal");
-    expect(VERIFY_SYSTEM).not.toContain("never a slot of its own; a box the family");
     expect(NEED_RULES).toContain("then: what goes on their plate instead or as well; not: what comes off it,");
     expect(LAYOUT_RULES).toContain("depends on what\n    the other meal has, is never in a fill");
-    const r = await verifyStep(fake({ needs: { upsert: [{ node: "household", text: "No egg", hard: true, scope: "plate", shape: { exclude: [{ dish: "egg" }] } }] } }),
-      { lines: [], saved: {}, household: emptyHousehold() });
-    if (!r.ok) throw new Error("verify failed");
-    const n = applyChanges(emptyHousehold(), r.json, TODAY).tree.flatMap((t) => t.needs ?? [])[0];
-    expect(n?.shape).toEqual({ exclude: [targetOf("egg")] });
   });
 });
 
 describe("hard rules from worked examples", () => {
-  it("the read has one worked example per kind of hard rule, and the check a checklist of the same kinds", () => {
+  it("the read has one worked example per kind of hard rule", () => {
     expect(READ_SYSTEM).toContain('a count: "Kabir has three idlis at breakfast"');
     expect(READ_SYSTEM).toContain('a pairing: "when there is rajma, no extra potato"');
     expect(READ_SYSTEM).toContain('a limit: "lunch is never more than three things"');
@@ -170,8 +154,6 @@ describe("hard rules from worked examples", () => {
     expect(READ_SYSTEM).toContain('an only: "only fruit at night for Dadu"');
     expect(READ_SYSTEM).toContain('a box\'s fixed items: "her gym box is a banana and two dates every time"');
     expect(READ_SYSTEM).toContain('{ from: { meal: "Lunch" }, always: [{ dish: "roti", count: 2 }] }');
-    expect(VERIFY_SYSTEM).toContain("Check each hard rule the lines state firmly");
-    expect(VERIFY_SYSTEM).toContain("a box's fixed items");
   });
   it("an optional list or object written as null is absent, never the loss of the whole shape or fill", () => {
     expect(resolveTargets({ exclude: [{ dish: "mushroom" }], include: null })).not.toHaveProperty("include");

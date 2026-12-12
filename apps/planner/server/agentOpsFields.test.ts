@@ -13,4 +13,10 @@ describe("an operation's fields", () => {
     expect(r?.error).toContain("tell does not take words");
     expect(r?.error).toContain("Its fields: lines, butler.");
   });
+
+  test("joiner_apps takes apps and connect_offered only; status still takes person only", () => {
+    expect(checkFields("joiner_apps", { apps: ["Zepto"], connect_offered: true })).toBeNull();
+    expect(checkFields("joiner_apps", { apps: [], person: "Priya" })?.error).toContain("Its fields: apps, connect_offered.");
+    expect(checkFields("status", { person: "Priya", role: "joiner" })?.error).toContain("Its fields: person.");
+  });
 });

@@ -1,6 +1,6 @@
 // A fake model for the core's tests: each purpose answers from a list in order (the last answer repeats), and every call is
-// recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried. The read's check (verify)
-// corrects nothing unless a test gives it answers. What a new dish contains (contents.ts) is read only for a test that gives it
+// recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried.
+// What a new dish contains (contents.ts) is read only for a test that gives it
 // answers: otherwise that call reads nothing (as a failed call: nothing is kept, only dish names are checked) and is kept in
 // `unlisted`, out of `calls` and `purposes()`, so a test about the plan's own steps sees only those.
 import type { ModelCall, ModelRequest } from "../model";
@@ -17,7 +17,7 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
   const call = (async (req: ModelRequest) => {
     if (req.purpose === "contents" && !answers.contents) { unlisted.push(req); return { ok: false, code: "unavailable", message: "no fake answer for contents" }; }
     calls.push(req);
-    const list = answers[req.purpose ?? ""] ?? (req.purpose === "verify" ? [{}] : undefined);
+    const list = answers[req.purpose ?? ""];
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
     const n = used[req.purpose!] ?? 0;
     used[req.purpose!] = n + 1;

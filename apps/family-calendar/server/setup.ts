@@ -159,9 +159,65 @@ export function usableOf(cal: { kit: { sqlite: Cal["kit"]["sqlite"] } }): boolea
 
 export type SetupStatus = { done: boolean; focus: string; usable: boolean; share_with: { name: string; relation: string }[] };
 
-/** status { person? }: this turn's instruction, { done, focus, usable, share_with }. */
-export async function setupStatus(cal: Cal): Promise<SetupStatus> {
-  return { ...(await statusOf(cal)), usable: usableOf(cal), share_with: [] };
+/** Who a call is for, from Flock's own headers (the SDK's ctx): set only while that person has a live joiner setup of this
+ *  app in the chat. No role: the household's own setup (the owner's), exactly as before. */
+export type Who = { personId?: string | null; role?: "joiner" | null; privateSetup?: "email" | "whatsapp" | null; name?: string | null };
+export const isJoiner = (who?: Who | null): who is Who & { personId: string; role: "joiner" } => who?.role === "joiner" && said(who.personId);
+
+/** status { person? }: this turn's instruction, { done, focus, usable, share_with }. A joiner's call gets their own steps. */
+export async function setupStatus(cal: Cal, who?: Who | null): Promise<SetupStatus | OpError> {
+  if (who?.role === "joiner" && !said(who.personId)) return refuse("A joiner's status needs the person it is for.");
+  const st = isJoiner(who) ? joinerStatusOf(cal, who) : await statusOf(cal);
+  return { ...st, usable: usableOf(cal), share_with: [] };
+}
+
+// A second person's (joiner's) setup in the family group (owner 2026-12-10): their email, then (while their Personal
+// Assistant connects it privately) nothing; then the kids' school and class WhatsApp groups, then nothing while that is
+// connected; then done. Each question optional, the second asked even when the first was a no; never the household's
+// questions; by name. Kept per person in fc_meta "setup:joiner:<personId>"; the household's "setup" is never touched.
+export const JOINER_ITEMS = ["email", "whatsapp"] as const;
+type JoinerItem = (typeof JOINER_ITEMS)[number];
+type JoinerState = { answered: Partial<Record<JoinerItem, "answered" | "skipped">> };
+const joinerKey = (personId: string) => `setup:joiner:${personId}`;
+export const readJoinerState = (cal: Cal, personId: string): JoinerState => getMeta<JoinerState>(cal.kit.sqlite, joinerKey(personId)) ?? { answered: {} };
+const writeJoinerState = (cal: Cal, personId: string, s: JoinerState) => setMeta(cal.kit.sqlite, joinerKey(personId), s);
+
+export const JOINER_EMAIL_QUESTION = `${EMAIL_QUESTION.replace(/ Shall I connect it\?$/, "")} Your Personal Assistant connects it with you privately. Shall I?`;
+export const JOINER_WHATSAPP_QUESTION = "What about the kids' school and class WhatsApp groups? Only family updates from them come to the group, never the rest of your chats. Your Personal Assistant connects them with you privately. Shall I?";
+
+function joinerStatusOf(cal: Cal, who: Who & { personId: string }): { done: boolean; focus: string } {
+  const s = readJoinerState(cal, who.personId);
+  const name = said(who.name) ? who.name.trim() : "the person who just joined";
+  const head = [`Family Calendar setup for ${name}, who just joined the family group. Address ${name} by name; only ${name} answers these.`,
+    `The household's calendar is set up already: never ask ${name} how the school sends updates, about a school app, or the classes and activities. One question per message, in plain words.`];
+  let step: string[];
+  if (!s.answered.email) {
+    step = [`Ask ${name} now, by name, word for word: "${JOINER_EMAIL_QUESTION}"`,
+      "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. connect_email answers that their Gmail is connected already: say so in one short line, then call status and ask its next question in the same message. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect my email\"; then call status and ask its next question in the same message."];
+  } else if (who.privateSetup === "email") {
+    step = [`Waiting for ${name}'s email in their private chat. Ask nothing; when Flock's line that they connected arrives, call status.`];
+  } else if (!s.answered.whatsapp) {
+    step = [`Ask ${name} now, by name, word for word: "${JOINER_WHATSAPP_QUESTION}"`,
+      "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"."];
+  } else if (who.privateSetup === "whatsapp") {
+    step = [`Waiting for ${name}'s WhatsApp in their private chat. Ask nothing; when Flock's line that they connected arrives, call status.`];
+  } else {
+    const run = s.answered.whatsapp === "answered"
+      ? [`If Flock's line said ${name}'s WhatsApp is connected and chats are shared: the api tool, GET /api/routines, the one named "Read the family's WhatsApp groups", then POST /api/routines/<its id>/run, once, saying nothing about it (its result comes as its own message).`]
+      : [];
+    return { done: true, focus: [head[0], `Everything is asked. Nothing to ask ${name}.`, ...run].join("\n") };
+  }
+  return { done: false, focus: [...head, ...step].join("\n") };
+}
+
+/** setup_answered for a joiner: only their email and their WhatsApp groups, kept as theirs. */
+function joinerAnswered(cal: Cal, personId: string, p: Record<string, unknown>): { ok: true } | OpError {
+  if (typeof p.item !== "string" || !(JOINER_ITEMS as readonly string[]).includes(p.item)) return refuse(`For a person who joined, item must be one of ${JOINER_ITEMS.join(", ")}.`);
+  if (p.skipped !== undefined && typeof p.skipped !== "boolean") return refuse("skipped must be true or false.");
+  if (p.via !== undefined || p.words !== undefined) return refuse("via and words are only for item activities_updates: how the activities send updates.");
+  const s = readJoinerState(cal, personId);
+  writeJoinerState(cal, personId, { ...s, answered: { ...s.answered, [p.item]: p.skipped ? "skipped" : "answered" } });
+  return { ok: true };
 }
 
 async function statusOf(cal: Cal): Promise<{ done: boolean; focus: string }> {
@@ -230,7 +286,8 @@ async function statusOf(cal: Cal): Promise<{ done: boolean; focus: string }> {
 
 /** school_updates { channels?, app?, app_url?, words?, check_time?, whatsapp_for? }: how the school sends updates, as they
  *  said it. Answers { ok, saved }. WhatsApp and email are asked about as setup steps of their own, never told in passing. */
-export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true; saved: string } | OpError {
+export function schoolUpdates(cal: Cal, p: Record<string, unknown>, who?: Who | null): { ok: true; saved: string } | OpError {
+  if (who?.role === "joiner") return refuse("How the school sends updates is the household's setup, set up already: never ask a person who joined about it.");
   const s = readState(cal);
   let channels = s.channels;
   if (p.channels !== undefined) {
@@ -258,7 +315,8 @@ export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true;
 }
 
 /** setup_answered { item, skipped? }: a setup question answered with nothing more to save, or left for now. */
-export function setupAnswered(cal: Cal, p: Record<string, unknown>): { ok: true } | OpError {
+export function setupAnswered(cal: Cal, p: Record<string, unknown>, who?: Who | null): { ok: true } | OpError {
+  if (who?.role === "joiner") return said(who.personId) ? joinerAnswered(cal, who.personId, p) : refuse("A joiner's answer needs the person it is for.");
   if (typeof p.item !== "string" || !(ITEMS as readonly string[]).includes(p.item)) return refuse(`item must be one of ${ITEMS.join(", ")}.`);
   if (p.skipped !== undefined && typeof p.skipped !== "boolean") return refuse("skipped must be true or false.");
   if ((p.via !== undefined || p.words !== undefined) && p.item !== "activities_updates") return refuse("via and words are only for item activities_updates: how the activities send updates.");

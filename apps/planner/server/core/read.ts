@@ -7,6 +7,7 @@ import { householdText, mealsText } from "./context";
 import { ownNeeds, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
+import { prepKindOf, type PrepKind } from "./prep";
 import { norm } from "./catalog";
 import { targetOf, validTarget } from "./shapes";
 import { KEEPS, longDay, type Keep, type OptionAsked, type RulesAsked } from "./keep";
@@ -39,9 +40,12 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   /** They said the family eats one meal together from now on (on), or that a separate dish for someone is fine (off), with their
    *  words; null when the lines say neither. Code saves it on the routine (cycle.ts). */
   oneMeal: { on: boolean; quote: string; by: string | null } | null;
-  /** What a dish of theirs has in it, or not, said as a fact about the dish ("satti soru has egg in it"): foods lowercase and
+  /** What a dish of theirs has in it, or not, said as a fact about the dish ("there's no egg in our pongal"): foods lowercase and
    *  singular. Code keeps it on the dish (dishBook.ts setFamilyContents) and checks hard needs against it. */
-  contents: DishContentsSaid[] };
+  contents: DishContentsSaid[];
+  /** Whether they make a prep item at home or buy it ready (prep.ts PrepHabit), as said. */
+  prepHabits?: { kind: PrepKind; item: string | null; value: "home" | "buy"; quote: string }[];
+};
 export type DishContentsSaid = { dish: string; meal: string | null; has: string[]; not: string[]; quote: string; by: string | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
@@ -186,16 +190,6 @@ export const FILL_EXAMPLES = `  Worked examples of a fill (words, then the slot 
       of its own, never the meal's fill.
 `;
 
-/** What a right save of a hard rule looks like, for the check. */
-export const RULE_CHECKLIST = `Check each hard rule the lines state firmly; a missing or wrong shape is corrected by the need's id:
-- a count ("three idlis for him") is include [that food] with count on that person and meal;
-- a pairing ("when X, no Y" / "with X, Z for her") is when { has [X], not [Y] or then [Z] } and the need's when [X];
-- a limit ("never more than three things") is max_dishes on that meal;
-- a never ("never eats X") is exclude [X] on that person; an only ("only X at night") is include [X] on that meal, its text saying only;
-- a box's fixed items ("a banana and two dates") are its slot's fill always, each with its count; a box that takes another
-  meal's dish has fill from { meal } plus its own always parts.
-`;
-
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
 (for what "he", "that one" or "yes" refer to) and the NEW lines. Return, as JSON, only what the new lines add, change or remove. Code
 saves exactly what you write; what you leave out stays as it is.
@@ -272,9 +266,12 @@ The household is mostly their own words, organised by group or person:
   words when said, else your own judgement from the meal and the cook's visits ("Evening snack": "17:00"). Every slot other than
   Breakfast, Lunch and Dinner has a time: it places the slot in their day. Breakfast, Lunch and Dinner get a time only when the
   family says when they eat it. The days it happens: weekdays
-  ("Mon".."Sun"; [] for every day), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
+  ("Mon".."Sun"; [] for every day on a new slot; on a saved slot [] keeps its days as saved, so a saved slot that is now every
+  day lists all seven), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
   (dates it does not happen). A family that plans only lunch and dinner has only those slots; "no breakfast on Sundays" is
-  Breakfast on Mon to Sat; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and
+  Breakfast on Mon to Sat; the days are when the meal is eaten, never the days of a cook's visit or of a dish they have then: "the
+  cook comes Monday to Saturday", "weekday breakfast is idli or dosa", "chicken curry on Sunday dinner" leave Breakfast and
+  Dinner on every day, with the dish and its days in the usual; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and
   Lunch on Mon to Sat. off: the days a slot is eaten out, ordered in, leftovers or skipped, each { weekdays or dates, how }
   ("Saturday dinner we order in": Dinner with off [{ weekdays [Sat], how order_in }]; "Sunday lunch we eat out": Lunch with off
   [{ weekdays [Sun], how eat_out }]); a slot's off days are added to the saved ones, and off_drop takes one away. A meal eaten
@@ -316,14 +313,22 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   ("once a month": 30), else null, quote: their own words, a short span, never yours }. A touch for it, when that meal is
   planned, has keep "option". A count a week ("rajma twice a week") or a set day that always holds ("Friday is khichdi night")
   stays a need.
-- dish_contents: what a dish of theirs has in it, or does not, said as a fact about the dish ("satti soru has egg in it": { dish:
-  "Satti Soru", has: ["egg"], not: [] }; "there's no egg in our pongal": { dish: "Pongal", has: [], not: ["egg"] }). dish: its
+- dish_contents: what a dish of theirs has in it, or does not, said as a fact about the dish ("there's no egg in our pongal":
+  { dish: "Pongal", has: [], not: ["egg"] }). dish: its
   name as planned or kept when it is one of those, else their words; meal: the meal it is eaten at when they say it, else null;
   has and not: only the foods their words name, a word or two each, singular; quote: their own words, a short span, never
   yours; by: who said it. Code keeps it on the dish and keeps the dish off the plate of anyone who can't eat what it has. A
   wish for how a dish is made ("no edamame in poha", "less oil in the dal") is a need, never this; what else changes when the
   dish is made ("it already has egg, so no egg curry beside it") is still read as before, beside this. The fact itself is
   never also a need or a routine word.
+- prep_habits: whether the family makes a prep item at home or buys it ready, said in any words, or as the answer to a question
+  about it (the setup's "do you make them at home or buy them ready?", the Sunday "Night-before prep" line): "we get batter from
+  the shop": { kind: "batter", value: "buy" }; "I set curd at home": { kind: "set_curd", value: "home" }; "we buy marinated
+  chicken": { kind: "marinate", item: "chicken", value: "buy" }; "by the way we use canned chole, no soaking needed": { kind:
+  "soak", item: "chole", value: "buy" } (canned, ready or bought means no soaking: buy); "we soak our own rajma": { kind: "soak",
+  item: "rajma", value: "home" }; "both at home": one item each kind the question named. kind:
+  soak, batter, sprout, dough, marinate or set_curd; item: a word naming which only when they narrow it, else null; quote: their
+  own words, a short span. Never a need or a routine word.
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
   how often they want something (a dish they add as one of a meal's options goes in "options" instead). Save each with common sense, as a clean and specific rule a cook can act on: for whom, at
@@ -412,6 +417,11 @@ they name, as saved, else null }. Code answers it with the saved list: plan_ques
 separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
+A short approval sent right after the assistant's last line was a plan asking for their OK is plan_ok true, however short:
+"ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the rest". Examples, with the plan ("...Do you want to
+change any of this? Or let's go ahead with this as plan?") as the assistant's last line earlier in the chat: new line "OK":
+plan_ok true; new line "ok plan the rest": plan_ok true; new line "👍": plan_ok true; new line "ok but no rajma on Friday": plan_ok
+false (a change). Such an approval is never "not about the plan".
 Also true for "go with this for now", "we'll decide on Saturday", "let's see how the week goes": they accept the plan for now,
 and nothing else is saved from those words (no need, no rule). False whenever the same lines change, swap or ask about a
 planned meal, or tell something new about how the household eats (a habit, a rule, who eats where or when): that is feedback
@@ -519,6 +529,8 @@ export const READ_SCHEMA = {
       properties: { on: { type: "boolean" }, quote: { type: "string" }, by: NS }, required: ["on", "quote"] },
     dish_contents: { type: "array", description: "What a dish of theirs has in it, or not, said as a fact about the dish: never a wish for how to make it.",
       items: { type: "object", properties: { dish: S, meal: NS, has: STRS, not: STRS, quote: S, by: NS }, required: ["dish", "has", "not", "quote"] } },
+    prep_habits: { type: "array", description: "Whether they make a prep item at home or buy it ready.", items: { type: "object", properties: {
+      kind: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] }, item: NS, value: { type: "string", enum: ["home", "buy"] }, quote: S }, required: ["kind", "value", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
@@ -528,7 +540,8 @@ export const READ_SCHEMA = {
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
   touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
-  dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[] };
+  dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
+  prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
 
 /** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
 export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
@@ -646,55 +659,10 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     oneMeal: j.one_meal && typeof j.one_meal === "object" && typeof j.one_meal.on === "boolean" ? { on: j.one_meal.on, quote: str(j.one_meal.quote), by: str(j.one_meal.by) || null } : null,
     contents: (Array.isArray(j.dish_contents) ? j.dish_contents : []).map((c) => ({ dish: str(c?.dish), meal: str(c?.meal) || null,
       has: foods(c?.has), not: foods(c?.not), quote: str(c?.quote), by: str(c?.by) || null })).filter((c) => c.dish && (c.has.length || c.not.length)),
+    prepHabits: (Array.isArray(j.prep_habits) ? j.prep_habits : []).flatMap((h) => {
+      const kind = prepKindOf(h?.kind), value = h?.value === "home" || h?.value === "buy" ? h.value : null;
+      return kind && value ? [{ kind, item: str(h?.item) || null, value, quote: str(h?.quote) }] : [];
+    }),
   } };
 }
 
-export const VERIFY_SYSTEM = `You check what was just saved from an Indian family's new chat lines into their meal planner's household, with common
-sense, as someone who cooks for them would read it. You get the new lines, what the read saved from them, and the household now
-(every need and routine item with its id). Return, as JSON, only corrections, in the read's shape: needs { upsert, remove } (a need's
-id in upsert changes that need; a new need names its node), routine { slots, where, cooks: { upsert, remove } }. Code applies them
-once, as given; what you leave out stays.
-
-You correct only what the read saved from these new lines; what was saved before them stays, except where something just
-saved duplicates it. You may correct how something was saved: its scope, its person, its meals, a mixed need split, duplicates
-merged. Remove a need only when it duplicates another need or is a shopping fact (how often something is bought, what is running
-low, order history).
-You never remove what the family said: a need or routine word that came from their lines stays, corrected when it needs it.
-What is about one occasion (a dated away or stay, a touch, an entry with dates) stays about that occasion: never turn it into
-something that holds every week (a need with days, a where item, a slot's off weekdays), and never add a lasting rule or need the
-read did not save. A saved where item or need from before these lines is never narrowed or widened for one occasion.
-
-Look for: something the lines said that was missed; a need too broad (saved for every meal when it is about some, or a dish
-preference without its when); too literal (a label kept instead of what they mean); a mixed need not broken into its parts; a need
-on the wrong person or meals; and duplicates (the same need, or two needs for the same people, meal and days: keep one, its text holding the parts that still
-stand, and remove the extra by its id; two needs of one person on the same meal that say different things about what that meal is
-(a fixed dish or count saved before, and newer words that make it the family's meal with an exception): the later words win,
-so upsert the older need's id with the rule as it now stands, or remove it, so that one stands; the same visit at the same time saved twice: remove the extra; two slots for the same
-person's box or the same meal, one saved before and one just added under another name: keep the saved one, give it the new
-one's fill, and remove the new one by its id). A cook who comes twice a day has two visits, each with its own time and meals (morning: breakfast and lunch; evening:
-dinner): never merge two visits into one, never drop a visit's time. Every slot other than Breakfast, Lunch and Dinner has a time ("HH:MM", 24-hour): one saved without it
-gets its time, their words when said, else your own judgement from the meal and the family's day (a school box: when it is
-eaten at school), and a box for a school, office or class has the days it goes (a school's: Mon to Fri) when the family gave
-none. A tiffin that is only a meal's own food with no
-routine.where item packed for that person and meal is missing it: add it (Mon to Fri for school). Two where items for one
-person, meal and days: keep the one the family's latest words describe (a tiffin they just told us: packed, not home) and remove
-the other. Never add a slot for a box that is only a meal packed, and never remove the packed where item that the new lines gave
-for it. How a need is saved:
-${NEED_RULES}${LAYOUT_RULES}${RULE_CHECKLIST}A hard need in firm words about named foods carries its shape, and a correction never rewrites such a need without it; a shape
-the lines do not support (a quality, hedged words, a meal's makeup, a guess) is cleared with shape null.
-Change nothing that is right. Parts of a meal joined by "and" are each in always, also when they asked for options of that
-meal: a fill you correct (a target's word) keeps each such part in always, never in own. When nothing needs correcting,
-return {}.`;
-
-export const VERIFY_SCHEMA = { type: "object", properties: { needs: READ_SCHEMA.properties.needs, routine: ROUTINE } };
-
-export type VerifyInput = { lines: ChatLine[]; saved: Changes; household: Household };
-
-/** One check of what a read saved: its corrections, to apply once through the same edit path. */
-export async function verifyStep(ask: Ask, i: VerifyInput): Promise<Asked<Changes>> {
-  const user = ["New lines:", ...i.lines.map((l) => `${l.who}: ${l.text}`), "", "What the read saved from them:", JSON.stringify(i.saved), "",
-    "Household now:", householdText(i.household)].join("\n");
-  const r = await ask<{ needs?: Changes["needs"]; routine?: Changes["routine"] }>("verify", { system: VERIFY_SYSTEM, user, schema: VERIFY_SCHEMA });
-  if (!r.ok) return r;
-  return { ok: true, json: resolveChanges({ needs: r.json?.needs, routine: r.json?.routine }) };
-}

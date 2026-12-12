@@ -1,9 +1,12 @@
-// The weekly run (Sunday 11:00): next week is planned with the cycle (core/cycle.ts: plan, score, revise until it is no better,
-// then the reply's words), saved, and the agent is woken only to send the family the message the app wrote, with one question
-// when a festival the family likely keeps is near (FESTIVAL_PROMPT). It plans only: nothing is bought or put on a cart here.
+// The weekly run (Sunday 11:00): a reminder of the coming week (owner, 11 Dec: "The Sunday message is just a reminder to the
+// user for the upcoming week"). The plan is kept 7 days ahead every day by the 15:00 run's top-up (reminders.ts topUpAhead);
+// here any day of next Monday to Sunday still with no meal is filled the same way (cycle.ts topUp, a safety net), and the agent
+// is woken only to send the family the week as saved, in the app's words (cycle.ts savedMessage), with one question when a
+// festival the family likely keeps is near (FESTIVAL_PROMPT). Nothing is bought or put on a cart here.
 import { addDays, dayLabel, nextMonday, todayStr } from "../dates";
 import { WEEK_SEND_TEXT } from "../messages";
 import { hasModel, stopSaid } from "../model";
+import { PLAN_LATER } from "../core/cycle";
 import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { allNeeds } from "../core/types";
@@ -11,7 +14,7 @@ import { routineEnv, wake, type RoutineCtx } from "./ctx";
 import { householdStore } from "../core/householdStore";
 import { recordTime, scheduleTime } from "./reminders";
 
-/** The wake once the week is planned: deliver what the app wrote, nothing else. */
+/** The wake with the coming week as saved: deliver what the app wrote, nothing else. */
 export const DELIVER_PROMPT =
   `Send this message to the family word for word: \`message\` in the data below. ${WEEK_SEND_TEXT} Plan nothing and change nothing: the week is already saved.`;
 
@@ -36,14 +39,20 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   const weekStart = nextMonday(todayStr(now));
   const { cycle, week } = routineEnv;
   if (!cycle || !week) throw new Error("the planner's cycle is not set up");
-  // A Flock whose SDK gives the app no model call cannot plan: the family is told to update it.
-  if (!hasModel(ctx.platform)) {
-    await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: stopSaid("not_declared") });
-    return;
+  // The safety net: a day of next week with no meal yet is planned (code checks first; no model call when none is missing). A
+  // failure is logged and the week goes out as saved.
+  const model = hasModel(ctx.platform);
+  let fill: Awaited<ReturnType<typeof cycle.topUp>> | null = null;
+  if (model) {
+    try { fill = await cycle.topUp(weekStart, 7); if (!fill.ok) console.warn(`[planner] weekly: next week not filled (${fill.code}); sent as saved`); }
+    catch (e) { console.warn("[planner] weekly: next week not filled; sent as saved", e); }
   }
-  const r = await cycle.planRange(weekStart, 7);
-  if (!r.ok) {
-    await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: r.say });
+  const message = cycle.savedMessage(weekStart, 7);
+  if (!message) {
+    // Nothing saved for next week. While the setup still owes its first week (the top-up waits for it), say nothing: the
+    // setup's own messages carry the plan. Else the family is told plainly (a Flock with no model call: to update it).
+    if (fill?.ok && fill.skipped === "setup") return;
+    await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: model ? PLAN_LATER : stopSaid("not_declared") });
     return;
   }
   // What the festival question is judged from: the family's names and their own words about fasts and observances.
@@ -51,5 +60,5 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);
   const observances = allNeeds(h).map((x) => x.said.quote).filter(Boolean);
   await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
-    { week_start: weekStart, message: r.message, send_to: sendTo(await householdOf(ctx.platform), h), family, ...(observances.length ? { observances } : {}) });
+    { week_start: weekStart, message, send_to: sendTo(await householdOf(ctx.platform), h), family, ...(observances.length ? { observances } : {}) });
 }
