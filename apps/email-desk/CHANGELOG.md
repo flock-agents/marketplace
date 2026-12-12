@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.0-beta.6
+
+- Staging load test build: no changes.
+
 ## 3.3.0-beta.5
 
 - Back to the 3.3.0-beta.3 content. The earlier step back to older content was a mistake and is undone; only the version moves on.
