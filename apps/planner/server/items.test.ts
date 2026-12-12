@@ -116,6 +116,15 @@ describe("import_order_history", () => {
     expect(k.rows("item_events").filter((e: any) => e.product_id === "dc1")).toHaveLength(2);
   });
 
+  it("a product name cut to 60 characters matches the full name recorded before (imports now cut it)", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const full = "Prasuma Veg & Paneer Momos | No Preservatives, MSG or Palm Oil | Only Fresh Paneer & Veggies";
+    expect("event_id" in recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full, product_id: "pm1", order_ref: "SNK1" })).toBe(true);
+    expect(recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full.slice(0, 60).trim(), order_ref: "SNK1" })).toEqual({ duplicate: true });
+    expect(recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full.slice(0, 60).trim() })).toEqual({ duplicate: true });
+  });
+
   it("orders older than 3 months are skipped, and history_synced moves to the newest order", async () => {
     const k = await start();
     // 3 months back is 21 Aug: an order that day is read, one the day before is not.

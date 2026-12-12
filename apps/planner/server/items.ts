@@ -89,7 +89,8 @@ export function recomputeItem(db: Db, itemId: string, _today: string): ItemRow {
  *  as the one recorded (only a late payment brings it back). The amount is put in its base unit; one that has none is kept
  *  with no amount. The caller recomputes the item. */
 export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { duplicate: true } {
-  const lower = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
+  // Product names compare on their first PRODUCT_MAX characters: imports cut them there (a name recorded whole before matches).
+  const lower = (v: string | null | undefined) => (v ?? "").trim().slice(0, PRODUCT_MAX).trim().toLowerCase();
   // The same order_ref and product on any item is the same purchase, however the import named the item; checked before an item is created.
   if (p.order_ref) {
     const twin = tx.select().from(item_events).where(and(eq(item_events.kind, "purchase"), eq(item_events.app, p.app), eq(item_events.order_ref, p.order_ref))).all()
