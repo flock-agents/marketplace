@@ -47,6 +47,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
   /** The planner's log (silent unless given). */ log?: (line: string) => void;
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
+  /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
+  /** The shop reads' step timer (the tests hold it). */ shopTimeout?: (ms: number) => Promise<void>;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.

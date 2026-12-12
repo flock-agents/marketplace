@@ -283,10 +283,11 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           });
           if (!raw.length || !take(orders) || !recipe.pageArg) break;
         } else {
-          let answer: { orders: Listed[]; next: string | null; done: boolean } | null = null;
+          type PageAnswer = { orders: Listed[]; next: string | null; done: boolean };
+          let answer: PageAnswer | null = null;
           for (let attempt = 0; attempt < 2 && !answer; attempt++) {
             const key = `${row.id}:${page}`;
-            const got = new Promise<typeof answer>((r) => pageWaiters.set(key, r));
+            const got = new Promise<PageAnswer>((r) => pageWaiters.set(key, r));
             const w = await platform.wake(row.routine ?? "", pageJobText(job, page, next, since), { queueKey, read: row.id, page }, { fresh: true });
             answer = w.ok ? await Promise.race([got, timeout(STEP_MS).then(() => null)]) : null;
             pageWaiters.delete(key);
