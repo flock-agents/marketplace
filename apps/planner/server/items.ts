@@ -92,10 +92,11 @@ export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { du
   // Product names compare on their first PRODUCT_MAX characters: imports cut them there (a name recorded whole before matches).
   const lower = (v: string | null | undefined) => (v ?? "").trim().slice(0, PRODUCT_MAX).trim().toLowerCase();
   // The same order_ref and product on any item is the same purchase, however the import named the item; checked before an item is created.
-  if (p.order_ref) {
+  // A line with no product named says nothing about which product it was: two such lines of one order are two purchases.
+  if (p.order_ref && (p.product_id || lower(p.product))) {
     const twin = tx.select().from(item_events).where(and(eq(item_events.kind, "purchase"), eq(item_events.app, p.app), eq(item_events.order_ref, p.order_ref))).all()
       .sort((x, y) => (x.void ?? 0) - (y.void ?? 0))
-      .find((e) => !(e.account && p.account && e.account !== p.account) && (e.product_id && p.product_id ? e.product_id === p.product_id : lower(e.product) === lower(p.product)));
+      .find((e) => !(e.account && p.account && e.account !== p.account) && (e.product_id && p.product_id ? e.product_id === p.product_id : !!lower(p.product) && lower(e.product) === lower(p.product)));
     if (twin) return { duplicate: true };
   }
   let it = itemFor(tx, p.item, { group: p.group, create: true })!;

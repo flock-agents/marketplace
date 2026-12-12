@@ -122,6 +122,16 @@ describe("import_order_history", () => {
     expect(k.rows("item_events").filter((e: any) => e.product_id === "dc1")).toHaveLength(2);
   });
 
+  it("two lines of one order with no product named are two purchases, each under its own item", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const line = { date: "2026-11-13", app: "zepto" as const, order_ref: "NP1", amount: 1, unit: "kg" };
+    expect("event_id" in recordPurchase(db, { ...line, item: "onion" })).toBe(true);
+    expect("event_id" in recordPurchase(db, { ...line, item: "potato" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "NP1")).toHaveLength(2);
+    expect(k.rows("items").map((i: any) => i.name)).toEqual(expect.arrayContaining(["onion", "potato"]));
+  });
+
   it("a product name cut to 60 characters matches the full name recorded before (imports now cut it)", async () => {
     const k = await start();
     const db = k.kit.db;
