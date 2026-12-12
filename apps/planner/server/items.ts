@@ -235,7 +235,10 @@ const groupOf = (v: unknown, what = "group"): string => {
   return known ?? refuse(`${what} must be one of: ${GROUP_MEANS}`);
 };
 const ACCOUNT_MAX = 80;
-const HISTORY_SHAPE = "orders must be a list of { date, order_ref?, items: [{ item, group?, product?, product_id?, pack?, pack_amount?, pack_unit?, count?, price?, image? }] }";
+// What an order import asks for: no image or product_id (owner 2026-12-12), though an old caller's are still taken.
+const HISTORY_SHAPE = "orders must be a list of { date, order_ref?, items: [{ item, group?, product?, pack?, pack_amount?, pack_unit?, count? }] }";
+/** The shop's product name an order import keeps: cut to 60 characters. */
+export const PRODUCT_MAX = 60;
 
 type Line = { item: string; group?: string; product?: string; product_id?: string; amount: number | null; unit: string | null; count: number;
   price?: number; pack?: string; image?: string; remember?: ProductInput };
@@ -247,7 +250,7 @@ function lineOf(i: unknown, date: string, app: GroceryApp): Line {
   const at = `${date}: ${item}: `;
   const count = i.count == null ? 1 : typeof i.count === "number" && Number.isFinite(i.count) && i.count > 0 ? i.count : refuse(`${at}count must be a number above 0`);
   const pack = i.pack == null ? undefined : words(i.pack, `${at}pack`) ?? undefined;
-  const product = i.product == null ? undefined : words(i.product, `${at}product`) ?? undefined;
+  const product = i.product == null ? undefined : words(i.product, `${at}product`)?.slice(0, PRODUCT_MAX).trim() || undefined;
   const price = i.price == null ? undefined : typeof i.price === "number" && Number.isFinite(i.price) && i.price >= 0 ? i.price : refuse(`${at}price must be a number, 0 or more`);
   let size: { amount: number; unit: string } | null = null;
   if (i.pack_amount != null || i.pack_unit != null) {

@@ -358,6 +358,45 @@ describe("a fresh job that ended with no answer", () => {
   });
 });
 
+// Owner 2026-12-12: an order import carries no images and no product ids; the shop's product name is cut to 60 characters.
+describe("an order import carries no images or product ids", () => {
+  it("the connector path asks the model for neither, and drops a product_id the model gives anyway", async () => {
+    const asked: any[] = [];
+    const greedy: ModelCall = async (req) => {
+      if (req.purpose !== "orders: items") return { ok: false, code: "unavailable", message: "only the orders' items here" };
+      asked.push(req);
+      const sent = JSON.parse(req.user) as { orders: { order: string }[] };
+      return { ok: true, model: "fake", json: { orders: sent.orders.map((o) => ({ order: o.order, lines: [
+        { item: "banana", group: "few_days", amount: 6, unit: "pc", count: 1, product: "Fresh Banana", product_id: "pid-1", image: "https://x.example/b.png" }] })) } };
+    };
+    const { shop } = connector([[v7(daysBack(2), 1)], []]);
+    const k = await boot({ now: () => NOW, model: greedy, shop, shopTimeout: clock().timeout });
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    const req = asked.find((r) => r.purpose === "orders: items");
+    expect(req.system).not.toContain("product_id");
+    expect(req.system).not.toContain("image");
+    expect(req.system).toContain("60");
+    expect(JSON.stringify(req.schema)).not.toContain("product_id");
+    expect(JSON.stringify(req.schema)).not.toContain("image");
+    expect(k.rows("item_events").map((e) => e.product_id)).toEqual([null]);
+    expect(k.rows("products")).toEqual([]);
+  });
+
+  it("the batch job asks for each item's name, product, pack, count and group, never an image or product id", async () => {
+    const { shop, wakes } = connector([]);
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected({ kind: "browser", site: "examplegreens.in" }));
+    await until(() => wakes.length === 1);
+    await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [{ id: "G1", date: daysBack(3) }], next: null, done: true });
+    await until(() => wakes.length === 2);
+    const text = wakes[1].message;
+    for (const w of ["item", "product", "pack", "count", "group", "daily", "few_days", "monthly", "60 characters"]) expect(text, w).toContain(w);
+    expect(text).toMatch(/no image/i);
+    expect(text).not.toContain("product_id");
+  });
+});
+
 describe("a restart mid-read", () => {
   it("a read left reading is marked stopped on boot, so the reminder is never held for ever", async () => {
     const { shop, wakes } = connector([]);

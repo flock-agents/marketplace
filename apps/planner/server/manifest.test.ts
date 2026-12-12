@@ -390,12 +390,11 @@ describe("the agent's interface", () => {
     const d = operations.find((o) => o.name === "import_order_history")!.description;
     for (const text of [guide, d]) for (const said of ["8 orders", "80 items", "one app a call", "oldest", "delivered or paid"]) expect(text).toContain(said);
     for (const text of [guide, d]) expect(text).not.toContain("most recent");
-    // 8 orders of 10 items in the full shape at its longest (45-character product names, 20-character product ids, group and
-    // price given) fit Flock's 16,384 bytes for an operation's body.
-    const item = (i: number) => ({ item: `toned milk ${i}`, group: "few_days", product: `Amul Taaza Toned Fresh Milk Pouch Homogenis ${i}`,
-      product_id: `prod_0123456789abcd${i}`, pack: "500 ml", count: 2, price: 29 });
-    expect(item(0).product).toHaveLength(45);
-    expect(item(0).product_id).toHaveLength(20);
+    // 8 orders of 10 items in the shape asked for at its longest (60-character product names, group given) fit Flock's
+    // 16,384 bytes for an operation's body.
+    const item = (i: number) => ({ item: `toned milk ${i}`, group: "few_days", product: `Amul Taaza Toned Fresh Milk Pouch Homogenised Pasteurise ${i}`.padEnd(60, "x"),
+      pack: "500 ml", count: 2 });
+    expect(item(0).product).toHaveLength(60);
     const history = { app: "swiggy-instamart", orders: Array.from({ length: 8 }, (_, k) => ({
       date: `2026-11-${String(k + 1).padStart(2, "0")}`, order_ref: `ORD-2026-11-${String(k + 1).padStart(2, "0")}-000123456`,
       items: Array.from({ length: 10 }, (_, i) => item(i)) })) };
@@ -484,6 +483,32 @@ describe("the agent's interface", () => {
       REMINDER_PROMPT("afternoon"), REMINDER_PROMPT("evening")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);
+  });
+});
+
+// Owner 2026-12-12: an order import carries only each order's date and ref, and each item's short name, the shop's product
+// name (60 characters at most), pack, count and group: no images, no product ids. An old caller's are still accepted.
+describe("an order import asks for no images or product ids", () => {
+  const op = (manifest.agentInterface.operations as any[]).find((o) => o.name === "import_order_history");
+  it("its description names neither", () => {
+    expect(op.description).not.toContain("image");
+    expect(op.description).not.toContain("product_id");
+    expect(op.description).toContain("60 characters");
+  });
+  it("its input still takes them from an old caller, each marked to leave out", () => {
+    const props = op.input.properties.orders.items.properties.items.items.properties;
+    for (const k of ["image", "product_id"]) expect(props[k].description).toMatch(/^Leave out/);
+  });
+  it("the Grocery shop skill's past-orders job asks for neither", () => {
+    const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
+    const row = skill.split("\n").find((l) => l.startsWith("| Past orders"))!;
+    expect(row).not.toContain("`image`");
+    expect(row).not.toContain("product_id");
+    expect(row).toContain("no images, no product ids");
+    const job = skill.slice(skill.indexOf("**Past orders.**"), skill.indexOf("**Search.**"));
+    expect(job).not.toContain("`image` is");
+    expect(job).not.toContain("product_id");
+    expect(job).toContain("no images or product ids");
   });
 });
 

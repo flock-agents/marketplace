@@ -40,6 +40,20 @@ describe("import_order_history", () => {
     expect(r).toMatchObject({ duplicates: 0, skipped_old: 0, skipped_future: 0, needs_group: [], probably_out: [], read_until: "2026-11-01" });
   });
 
+  // Owner 2026-12-12: an order import carries the product's name cut to 60 characters; an old caller's image and
+  // product_id are still accepted.
+  it("cuts the shop's product name to 60 characters; an old caller's image and product_id are still taken", async () => {
+    const k = await start();
+    const long = "Amul Taaza Toned Fresh Milk Pouch Homogenised Pasteurised 500 ml Pack of Two";
+    expect(long.length).toBeGreaterThan(60);
+    const r = await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-10", order_ref: "Z60", items: [
+      { item: "milk", group: "daily", product: long, pack: "500 ml", count: 2 },
+      { item: "curd", group: "daily", product: "Mother Dairy Dahi", product_id: "z-curd", image: "https://cdn.zeptonow.com/curd.png", pack: "400 g" }] }] });
+    expect(r).toMatchObject({ recorded: 2 });
+    expect(events(k, "milk")[0].product).toBe(long.slice(0, 60).trim());
+    expect(events(k, "curd")[0].product_id).toBe("z-curd");
+  });
+
   it("the same order imported twice is recorded once (order_ref; else date and product)", async () => {
     const k = await start();
     await atta(k);

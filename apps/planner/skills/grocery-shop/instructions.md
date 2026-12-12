@@ -40,7 +40,7 @@ Do the job on the site, by the profile. Each ends in the output below, so the pl
 | Job | Output |
 |---|---|
 | Check sign-in | `{ signed_in: boolean }` |
-| Past orders since a date | the exact input of planner `import_order_history`: orders with `date`, `order_ref`, items with `item`, `group`, `product`, `product_id`, `pack`, `count`, `image` (the site's own image link) |
+| Past orders since a date | the exact input of planner `import_order_history`: orders with `date`, `order_ref`, items with `item`, `group`, `product` (at most 60 characters), `pack`, `count`; no images, no product ids |
 | Search a product | `[{ product_id, name, pack, price, in_stock, image }]` |
 | Set a cart line | sets one product to a quantity (0 removes) |
 | Read the cart | the exact input of planner `sync_cart`: lines, `total`, `delivery_gap`, `outside_lines` |
@@ -52,7 +52,7 @@ Do the job on the site, by the profile. Each ends in the output below, so the pl
 **Past orders.** Only inside a background job Flock started (its message names this job) or the Flock Assistant's step that finishes the profile. Read each order placed since the date, every page, until an order is older than the date or nothing new
 comes. Open each order for its items; only delivered or paid orders, never a cancelled or failed one. Send them to
 `import_order_history` as the planner guide says (oldest first, about 8 orders and 80 items a call). `item` is the family's
-word, `group` is `daily`, `few_days` or `monthly`, `image` is the link the order's page gives, never one you made up. If you
+word, `group` is `daily`, `few_days` or `monthly`, `product` is the site's name cut to 60 characters; send no images or product ids. If you
 were told "Grocery shop with the <name> profile" and an account, read that account's orders. Example: an Example Greens
 order of 3 Nov with "Toned milk 500 ml" x 2 gives `{ item: "toned milk", group: "daily", product: "Toned milk",
 pack: "500 ml", count: 2, ... }`.
