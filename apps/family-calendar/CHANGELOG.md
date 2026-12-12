@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.3.0
+
+A second person's setup comes from the calendar itself. Needs Flock 0.29.1 or later.
+
+- **A person who joins the family group is asked their own setup, one question at a time.** Flock tells the calendar who a call is for (its own headers: the person, the joiner role, and which private setup is under way); `status` then gives that person's focus: their email ("… Your Personal Assistant connects it with you privately. Shall I?"), a wait while it is connected, the kids' school and class WhatsApp groups, a wait, then done (with one read of the WhatsApp groups when they shared chats). Each question is optional, the second is asked even after a no, and they are asked by name. They are never asked the household's questions.
+- **Kept per person.** A joiner's answers live under `setup:joiner:<personId>`; two people joining never mix, and the household's own setup is untouched. For a joiner, `setup_answered` takes only `email` and `whatsapp`, and `school_updates` is refused.
+- **The manifest's `setupJoiner` question is gone**, replaced by `agentInterface.setup.joiner: { tools: ["status", "setup_answered"] }`.
+- **The owner's setup is unchanged.** A call without the joiner role runs exactly as before.
+
 ## 4.2.1
 
 - **An update from 2.x keeps every event.** The `imported` field that 3.0 added to events now carries its default as SQL (`0`): the schema tool read the plain `0` as "no default" and would have emptied the events table when an older calendar updated. Existing events get `imported` 0, as before. Same Flock as 4.2.0 (0.29.0 or later).

@@ -1,5 +1,102 @@
 # Changelog
 
+## 5.5.0
+
+Releases 5.4.0-beta.2 to 5.5.0-beta.5 below, with no changes since 5.5.0-beta.5:
+- **A week ahead:** the next 7 days are always planned; Sunday's message is a reminder of the coming week.
+- **Night-before prep:** soaking, sprouts, batter, marinating and dough are said the evening before they are needed. Prep habits (home or bought) are asked once.
+- **Joiner setup:** a second person in the family group sets up their own grocery apps from the planner's own status.
+- **Read fixes** from the live runs (5.5.0-beta.2).
+
+Needs Flock 0.29.1 or later; the first release with it is Flock 0.30.0.
+
+## 5.5.0-beta.5
+
+- Back to the 5.5.0-beta.3 content. The earlier step back to older content was a mistake and is undone; only the version moves on.
+
+## 5.5.0-beta.4
+
+- Back to the 5.5.0-beta.2 content: the changes since then are undone, only the version moves on.
+
+## 5.5.0-beta.3
+
+- The app's declared tables include its own dish list (`household_dishes`), so the catalogue and row schema the planner checks a request against match the app's server. The Week page's unused title label is gone.
+- The agent guide reads the same; one wrapped line is joined.
+- A fresh install starts empty: checking which routines may start no longer saves an empty household row before anyone uses the app.
+- The test request's rows (`e2e-rows.json`) carry only the app's own tables: the family lives in the household, not in rows.
+
+## 5.5.0-beta.2
+
+- **One message for a meal change.** "Saved for this Friday only." now opens the updated plan instead of arriving as a
+  message of its own first.
+- **Asking for a recipe video never changes the plan.** A dish that isn't in your plan gets the link in the reply.
+- **The meals are always planned a week ahead.** Every afternoon the planner plans any of the next 7 days that has no meals
+  yet, so tonight's dinner and tomorrow's meals are always there. A home whose first week ran out gets its next 7 days on the
+  next afternoon run. Days already planned, and your own changes, are never touched.
+- **Sunday is a reminder of the coming week.** The Sunday message shows next week as it is already planned, with the Week page
+  link; it only plans a day of it that has nothing yet.
+- **Soaking is said the evening before.** When tomorrow has rajma, chole, idli or anything else that needs soaking, fermenting,
+  marinating or curd set overnight, the 7 pm reminder says so: "Tonight: soak the rajma for tomorrow's lunch."
+- **Nothing that needed last night is planned for today.** The planner is told not to pick a dish for today that needed
+  soaking or fermenting overnight. Ask for one today and the reply says why and offers the next day: "Rajma needs soaking
+  overnight, so not tonight. Put it on tomorrow's dinner instead?" Say it is soaked already or canned, and it is planned as asked.
+- **Six kinds of work ahead, each said in time.** Soaking, batter, sprouts, dough, marinating and curd. Sprouts made at home
+  are said two evenings before: "Tonight: soak the moong for Saturday's sprouts." Dough the evening
+  before: "Bhatura dough: make it tomorrow morning, or tonight."
+- **Made at home or bought ready, your way.** The planner keeps whether you make batter, sprouts, curd or marinated meat at
+  home or buy it, from setup, from anything you say, or from your reply on Sunday; your latest word counts. Curd is taken as
+  bought unless you say you set it at home.
+- **Bought ready means it goes on the cart.** Dosa batter, sprouts or curd for a meal in the next 3 days is asked about in the
+  shopping message ("Idli dosa batter, for tomorrow's breakfast") only when it may be running low. No reminder line for it.
+- **One prep question in setup, in place of the cook's time.** When your dishes have dosa batter or sprouts, setup asks once
+  whether you make them at home or buy them ready. The cook's visit time is no longer asked.
+- **Shorter reminders: no more questions about dishes.** The 3 pm reminder no longer asks "Yesterday's plan had X, which was
+  new. Did you make it, did you like it…?" and the 7 pm one no longer asks "Tomorrow's new dish: OK to make it, or swap?".
+  The reminders are the plan, the prep and the shopping. Tell the planner how a dish went any time and it is still kept.
+- **Sunday's message lists the week's prep, one entry per task.** "Night-before prep: soak moong for sprouts Sun–Fri ·
+  marinate chicken Mon, Wed, Sat · soak rajma Fri".
+- **The days not shown are named.** A plan message lists 5 days at most; the rest now say which days they are: "Saturday and
+  Sunday are on the Week page."
+- **A meal's days are when you eat it.** "Our cook comes Monday to Saturday" or "weekday breakfast is idli or dosa" no longer
+  turns breakfast into a weekday-only meal; the dish keeps its days, and "we have breakfast every day" sets it back.
+- **One meal said two ways is kept whole.** "Idli or dosa on weekdays, poha on weekends" keeps both.
+- **Batter is one item.** Idli and dosa both need the one "Idli dosa batter", asked about once.
+- **"We use canned chole" is remembered.** Said any time, it is kept as how you make chole: no soaking line comes for it
+  again, and a dish with more than one step (chole bhature) keeps its other line ("Bhatura dough: make it tomorrow morning,
+  or tonight.").
+- **A dish can need more than one step.** Chole bhature gets both lines: "Tonight: soak the chole for tomorrow's dinner
+  (Chole bhature)." and the bhatura dough line, each at its own time.
+- **No new sprouts made at home for tomorrow either**: the planner is told sprouts need two nights.
+- **"OK" after the first plan is understood.** A short yes right after the first plan ("ok", "looks good", "👍") now counts
+  as approving it, so the rest of the week gets planned.
+- **No dish two days running**, also when one is at lunch and the next at dinner (rajma Saturday lunch, then Sunday dinner).
+- Requires Flock 0.29.1.
+
+## 5.5.0-beta.1
+
+- **A person who joins connects their own grocery apps, in the group (owner, 10 Dec).** After "Which apps do you order
+  groceries on?", Butler offers once to connect the apps they named, in the group. It is always a new account of theirs, even
+  of an app the house already has: every account's orders count for the pantry. A no or "later" ends it.
+- **Grocery sign-ins use Flock's phone sign-in** (`/api/internal/agent-browser/mcp-sign-in`, `anotherAccount: true`), for a
+  joiner and for the spouse's own account. Butler asks for the number and the one-time code in the chat it is in, a group
+  too (owner, 10 Dec: a trusted group). Before, the planner named a connector hand-off that Flock refused (`zepto-mcp` is a
+  catalog connector, not a skill), and Butler then handed the sign-in to the Flock Assistant.
+- **Their sign-in is kept as theirs.** `set_shopping_apps { signed_in }` with a joiner's name records it under them
+  (`joiner:<personId>`), or under their person in the household when the owner named them (a spouse who joined). The
+  house's main and fallback apps never change; a new app of theirs joins the house's connected apps, so its orders are read.
+- A spouse who joins and answers the connect offer is not asked for their own account again by the planner.
+- Needs Flock 0.29.1 or later (the joiner headers).
+
+## 5.4.0-beta.2
+
+- **A person who joins the family gets their own Meal Planner setup.** Flock tells the app who is asking (its joiner
+  headers); the joiner is asked one question by name, "Which apps do you order groceries on: Zepto, Blinkit, Instamart,
+  BigBasket or Amazon? Or none?", and their answer is kept as theirs (`joiner_apps`, [] for none or a skip). Naming apps
+  only saves them, and the household's own apps never change. The household's setup questions are never theirs.
+- **Connecting a joiner's grocery apps waits on a decision:** the step is built but off (`JOINER_CONNECT_STEP`).
+- The old `setupJoiner` questions are gone: `agentInterface.setup.joiner` declares the joiner's tools (status, joiner_apps).
+- The owner's setup is unchanged. Needs Flock 0.29.1 or later (the joiner headers).
+
 ## 5.4.0
 
 Release of 5.4.0-beta.1; requires Flock 0.29.0.

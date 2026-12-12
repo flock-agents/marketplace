@@ -94,9 +94,11 @@ export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookN
  *  message, never a focus. `read`: a status read, which never asks anything it does not keep as asked. */
 /** `planned`: the dates with a saved slot-day (the setup week's rest is open until each of its days has one); not given, the
  *  rest of the week is not looked at (a status built without the plan rows). */
-export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[] }; now: Date; spouseReached?: boolean; read?: boolean };
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[] }; now: Date; spouseReached?: boolean; read?: boolean;
+  /** The prep kinds their dishes need whose habit is not known, with the word to ask it by ("dosa batter", "sprouts"): prepBook.ts prepOpenOf. */
+  prepOpen?: { kind: string; word: string }[] };
 
-export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
+export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals kept planned a week ahead with next week's plan every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
 /** Connecting a named grocery app stays open after the setup: on a yes to the offer, or whenever they ask ("connect Zepto"). */
 export const connectStillOpen = (apps: string[]): string =>
@@ -225,17 +227,17 @@ function knownOf(s: Stored): string[] {
   ];
 }
 
-/** The cook's question for effort: her visits as saved (the read's structured fields), and what is missing of when she comes and
- *  how much time she has, in recall form ("You said Sunita comes Mon to Sat for breakfast, lunch and dinner. What time does she
- *  come, and how much time does she have to cook?"). Null when every paid visit has both. Asked once (handed out). */
-export const COOK_TIME_ID = "cookTime";
-export function cookTimeAsk(s: Stored): string | null {
-  const visits = s.household.routine.cooks.filter((c) => c.paid && (!c.at || !c.time));
-  if (!visits.length) return null;
-  const said = [...new Set(visits.map((c) => [`${c.cook} comes`, c.days, c.at ? `at ${c.at}` : "", c.meals.length ? `for ${andList(c.meals.map((m) => m.toLowerCase()))}` : ""].filter(Boolean).join(" ")))];
-  const noAt = visits.some((c) => !c.at), noTime = visits.some((c) => !c.time);
-  const ask = noAt && noTime ? "What time does she come, and how much time does she have to cook?" : noAt ? "What time does she come?" : "How much time does she have to cook?";
-  return `You said ${andList(said)}. ${ask}`;
+/** The one prep question (owner, 11 Dec: it replaces the cook's time): whether they make the prep their own dishes need at home
+ *  or buy it ready, naming only what applies ("Dosa batter and sprouts: do you make them at home or buy them ready?"). Asked
+ *  only for batter and sprouts (soaking, dough, marinating and curd never are), only when their dishes (said, in the dish
+ *  book, or planned) have them and the habit is not known (StatusInput.prepOpen, prepBook.ts prepOpenOf). Asked once (handed out). */
+export const PREP_HABIT_ID = "prepHabit";
+export function prepHabitAsk(open: readonly { kind: string; word: string }[] | undefined): string | null {
+  const words = (open ?? []).filter((o) => o.kind === "batter" || o.kind === "sprout").map((o) => o.word);
+  if (!words.length) return null;
+  const said = andList(words);
+  const them = words.length > 1 || /s$/.test(words[0]!) ? "them" : "it";
+  return `Some dishes need work the night before. ${said.charAt(0).toUpperCase()}${said.slice(1)}: do you make ${them} at home or buy ${them} ready?`;
 }
 
 /** A child known only by a description ("my toddler", "the kid"): their name is asked once, in an early round (owner, 7 Dec:
@@ -259,7 +261,9 @@ export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   const child = childNameOpen(s, (id) => closed.has(id));
   const skippedMeals = QUESTIONS.filter((q) => q.id in MEAL_QUESTIONS && s.setup.skipped.includes(q.id) && !s.setup.answered.includes(q.id))
     .map((q) => ({ id: q.id, ask: `(skipped: ${MEAL_QUESTIONS[q.id]} is not planned; list this id in answered only when they ask for ${MEAL_QUESTIONS[q.id]} to be planned)` }));
-  return [...QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask })), ...skippedMeals,
+  // The prep question is the read's only once it was put to them (its words are code's: setup.ts prepHabitAsk).
+  const handed = new Set(s.setup.handedOut ?? []);
+  return [...QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id) && (q.id !== PREP_HABIT_ID || handed.has(q.id))).map((q) => ({ id: q.id, ask: q.ask })), ...skippedMeals,
     ...(child ? [{ id: CHILD_NAME_ID, ask: `${childNameAsk(child.desc)} (the child's node, id ${child.id}: on the answer its name becomes it, its id stays)` }] : [])];
 }
 
@@ -335,6 +339,9 @@ function statusOf(i: StatusInput): SetupStatus {
   // The first plan (3 days) is asked about in its own message; once they answer it, the rest of the week follows by tell,
   // planned only on their OK (cycle.ts, owner 10 Dec). The grocery apps were asked first, before who cooks (owner, 9 Dec).
   if (!setup.feedbackAt) return { ...base, stage: "feedback", gaps: [], step: { do: "ask_feedback", pending: { shown: true } } };
+  // Batter or sprouts first seen in the first plan: the prep question, once, after they answered the plan.
+  const prep = prepAsked(i, closed);
+  if (prep) return { ...base, stage: "feedback", ...prep };
   const rest = i.planned ? restOfWeek(firstDay, todayStr(householdClock(i.now)), new Set(i.planned), i.stored.household.routine.meals) : null;
   if (rest) return { ...base, stage: "feedback", gaps: [], step: { do: "plan_rest", ...rest } };
   // Each planning adult connects their own account or says no for themselves (owner, 8 Dec), checked per person: the one who
@@ -415,12 +422,17 @@ function groceryFirst(i: StatusInput, closed: (id: string) => boolean): Pick<Set
   return null;
 }
 
-/** The setup before the first plan: the cook's time, the rounds, the confirms, then the first plan (FIRST_PLAN_DAYS). */
+const prepAsked = (i: StatusInput, closed: (id: string) => boolean): Pick<SetupStatus, "gaps" | "step" | "handOut"> | null => {
+  const ask = closed(PREP_HABIT_ID) ? null : prepHabitAsk(i.prepOpen);
+  return ask ? { gaps: [{ id: PREP_HABIT_ID, ask, topic: "now" }], step: { do: "ask", ids: [PREP_HABIT_ID] }, handOut: [PREP_HABIT_ID] } : null;
+};
+
+/** The setup before the first plan: the prep question, the rounds, the confirms, then the first plan (FIRST_PLAN_DAYS). */
 function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: string[]; usable: boolean }, open: Question[] | undefined, closed: (id: string) => boolean): SetupStatus {
   const { setup } = i.stored;
-  // The cook's time of day and how long she has (effort is judged against them), once her visits are known and they are not.
-  const cookTime = closed("cook") && !closed(COOK_TIME_ID) ? cookTimeAsk(i.stored) : null;
-  if (cookTime) return { ...base, stage: "asking", gaps: [{ id: COOK_TIME_ID, ask: cookTime, topic: "now" }], step: { do: "ask", ids: [COOK_TIME_ID] }, handOut: [COOK_TIME_ID] };
+  // The one prep question, once their dishes show batter or sprouts and the habit is not known (owner, 11 Dec).
+  const prep = prepAsked(i, closed);
+  if (prep) return { ...base, stage: "asking", ...prep };
   // A child known only as "my toddler": their name, once, merged into this round's question.
   const child = childNameOpen(i.stored, closed);
   const childAsk = child ? childNameAsk(child.desc) : null;

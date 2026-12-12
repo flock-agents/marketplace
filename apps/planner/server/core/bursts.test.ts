@@ -44,7 +44,7 @@ const tell = (k: Kit, text: string): Promise<any> => k.op("tell", { lines: [{ id
 const meal = (k: Kit, name: string) => k.planner.week.plans.list(SAT, SAT).find((m) => m.meal === name)!;
 const dishes = (k: Kit) => Object.fromEntries(["Breakfast", "Lunch", "Dinner"].map((m) => [m, meal(k, m).dishes]));
 const owed = (k: Kit) => joinOwed(k.planner.week.households.owed().entries);
-const planning = (purposes: string[]) => purposes.filter((p) => !["read", "verify"].includes(p));
+const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
 
 describe("tell saves, update_plan re-plans", () => {
   it("three rule messages: three Saved answers with update_plan, no plan change until update_plan; one update_plan re-plans once", async () => {
@@ -80,11 +80,14 @@ describe("tell saves, update_plan re-plans", () => {
     // The answer itself says to call update_plan, first, ahead of the focus.
     expect(r.next).toMatch(/planner_update_plan/);
     expect(Object.keys(r).indexOf("next")).toBeLessThan(Object.keys(r).indexOf("focus"));
-    expect(r.message).toContain("Saved for this Saturday only.");
+    // The saved line is never a message of its own ahead of the plan (live cosmic-grove 11 Dec): update_plan's message opens with it.
+    expect(String(r.message ?? "")).not.toContain("Saved for this Saturday only.");
+    expect(owed(k).targets[0].said).toBe("Saved for this Saturday only.");
     expect(dishes(k)).toEqual(before);
     expect(owed(k)).toMatchObject({ targets: [{ date: SAT, meal: "Dinner", want: "rajma" }], meals: [] });
     const done = await k.op("update_plan");
     expect(done.ok).toBe(true);
+    expect(done.message).toStartWith("Saved for this Saturday only.\n\nUpdated the plan:");
     expect(meal(k, "Dinner").dishes).toEqual(["Rajma", "Rice"]);
     expect(meal(k, "Breakfast").dishes).toEqual(before.Breakfast);
     expect(meal(k, "Lunch").dishes).toEqual(before.Lunch);

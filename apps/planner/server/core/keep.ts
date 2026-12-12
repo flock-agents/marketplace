@@ -462,6 +462,7 @@ export function routineLines(before: Pick<Routine, "meals" | "words">, after: Pi
   return lines;
 }
 
+
 /** The one short line the setup's first plan closes with (owner, 10 Dec): does it look right, and the rest of the week follows. */
 export const FIRST_PLAN_CLOSE = "Does this look right? Tell me what to change, or say OK, and I'll plan the rest of the week.";
 /** The first plan's message (owner, 10 Dec): the plan only, no saved lines before it (the plan is what the family checks),

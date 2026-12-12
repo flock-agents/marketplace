@@ -36,6 +36,7 @@ export const house = sqliteTable("house", {
   setup_answered: text("setup_answered"),                      // JSON string[]: setup question ids answered with nothing to save (set_answered)
   update_state: text("update_state"),                          // JSON (update.ts): the chat ids read, the chat kept for the reader, updates held for a question, the last gaps
   setup_skipped: text("setup_skipped"),                        // JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan
+  prep_habits: text("prep_habits"),                            // JSON PrepHabit[] (core/prep.ts): per prep item (batter, sprouts, curd...), made at home or bought, where it was heard and when; newest wins
   roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
   data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
 });
@@ -71,6 +72,7 @@ export const slot_dishes = sqliteTable("slot_dishes", {
   note: text("note"),                                          // only when this dish needs a change for someone
   not_for: text("not_for"),                                    // JSON string[]: people at the slot-day a hard rule keeps it from (code's, never the model's); null/[] = everyone
   for_people: text("for_people"),                              // JSON string[]: a dish only for these people (a swap's item); null = the slot-day's people
+  prep: text("prep"),                                          // what it needs ahead: comma list of soak_overnight | ferment_overnight | set_curd | marinate | sprout | dough (core/types.ts prepsOf; one value reads the same); null = nothing
 });
 
 /** What a planned dish needs bought, in the amount for this family. The SQL table is dish_ingredients: "ingredients" is a
@@ -201,7 +203,7 @@ export const library = sqliteTable("library", {
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it
   disliked: integer("disliked").default(0),                    // 1: made and not liked; never planned again
-  prep: text("prep"),                                          // later: "soak overnight"
+  prep: text("prep"),                                          // the planner's tag for a dish the catalog does not know: comma list of PREPS_AHEAD (core/types.ts prepsOf); null = not known (core/prepBook.ts)
   video_url: text("video_url"),                                // a YouTube video, an Instagram reel or any page: the link only
   video_title: text("video_title"),
   video_thumbnail: text("video_thumbnail"),

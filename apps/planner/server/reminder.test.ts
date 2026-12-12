@@ -15,6 +15,7 @@ const ATTA_DAL = "1. Atta, ordered 31 days ago\n2. Toor dal, ordered 26 days ago
 const EVENING_SAMPLE = [`Tomorrow's meal plan:
 Breakfast: poha
 Lunch: rajma chawal, bhindi
+Tonight: soak the rajma for tomorrow's lunch (rajma chawal).
 
 ${PLAN_QUESTION}`, `Your shopping cart has curd and bread for tomorrow. ₹35 short of free delivery on Zepto. ${STALE}
 
@@ -442,15 +443,19 @@ describe("the reminder", () => {
     expect(item(k, "coriander powder").snoozed_until).not.toBeNull();
   });
 
-  it("notes are never reminders: no night-before step, no meal, dish or plate note in a reminder (owner, v5-6)", async () => {
+  it("notes are never reminders: no meal, dish or plate note in a reminder (owner, v5-6); the night-before line comes from the dish's prep only (owner, 11 Dec)", async () => {
     const k = await start({ lunch: [{ name: "Rajma", ingredients: [{ item: "rajma", amount: 250, unit: "g" }] }] });
     k.kit.sqlite.run(`UPDATE slot_days SET note = 'soak the rajma tonight', plates = '[{"who":"evani","dishes":["Rajma"],"note":"less spicy"}]' WHERE slot = 'Lunch'`);
     k.kit.sqlite.run(`UPDATE slot_dishes SET note = 'soak overnight'`);
     for (const which of ["evening", "afternoon"] as const) {
       const r = await k.reminder(which);
-      expect(r.messages.join("\n\n")).not.toMatch(/soak|less spicy/i);
-      expect("prep" in r).toBe(false);
+      expect(r.messages.join("\n\n")).not.toMatch(/soak the rajma tonight|soak overnight|less spicy/i);
+      // The prep lines are code's own, from the dish (core/prep.ts), never a note's words.
+      expect(r.prep).toEqual(which === "evening" ? ["Tonight: soak the rajma for tomorrow's lunch."] : []);
     }
+    // The evening before, the catalog's word for Rajma (soak overnight) is one line; the 15:00 one (tonight) has none.
+    expect((await k.reminder("evening")).messages[0]).toContain("Lunch: Rajma\nTonight: soak the rajma for tomorrow's lunch.\n");
+    expect((await k.reminder("afternoon")).messages.join("\n")).not.toMatch(/soak/i);
   });
 
   it("nothing to say is empty", async () => {

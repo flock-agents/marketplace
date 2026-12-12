@@ -64,7 +64,7 @@ describe("a dish's video", () => {
     expect((await k.op("set_dish_video", { dish_id: "nope", url: RAJMA_VIDEO })).error).toContain("no planned dish");
     expect((await k.op("set_dish_video", { url: RAJMA_VIDEO })).error).toContain("dish");
     // A dish the family never had and the library does not know has no row to keep a video on.
-    expect((await k.op("set_dish_video", { dish: "Rajma", url: RAJMA_VIDEO })).error).toBe("Rajma is not one of the family's dishes and was never planned");
+    expect((await k.op("set_dish_video", { dish: "Rajma", url: RAJMA_VIDEO })).error).toBe("Rajma is not one of the family's dishes and was never planned: nothing is kept. Send the link in your reply; never change the plan to keep a video");
     expect(getDish(k, "never heard of it")).toEqual({ name: "never heard of it", video: null, rating: null, note: null, rated_on: null, said_by: null, history: [] });
   });
 });
@@ -142,7 +142,9 @@ describe("the messages", () => {
     const plan = r.messages[0].split("\n");
     expect(plan[0]).toBe("Tomorrow's meal plan:");
     expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
-    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
+    // The night-before line (owner, 11 Dec) comes before what the cook should know about a dish.
+    expect(plan[2]).toMatch(/^Tonight: soak the rajma for /);
+    expect(plan[3]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
     expect(r.messages[0]).not.toContain("Jeera aloo, last time");
   });
 

@@ -84,7 +84,7 @@ describe("M1: the profile from a real setup chat", () => {
     const chat = conversation("shiva-exp25").slice(0, 12).map((l, i) => ({ id: `m${i}`, who: l.who, text: l.text }));
     const r = await k.op("tell", { lines: chat, butler: "Butler" });
     expect(r.ok).toBe(true);
-    expect(model.purposes()).toEqual(["read", "verify"]);
+    expect(model.purposes()).toEqual(["read"]);
     // The Butler's lines are the assistant's, the family's are theirs.
     expect(model.calls[0].user).toContain("Assistant: Hi Shiva!");
     expect(model.calls[0].user).toContain("Shiva: ya so we're all veg");
@@ -123,7 +123,7 @@ describe("M1: the profile from a real setup chat", () => {
     const chat = [{ id: "a", who: "Shiva", text: "we're all veg" }];
     await k.op("tell", { lines: chat });
     await k.op("tell", { lines: chat });
-    expect(model.purposes()).toEqual(["read", "verify"]);
+    expect(model.purposes()).toEqual(["read"]);
   });
 
   it("only the Butler's own lines: no call", async () => {
@@ -152,8 +152,8 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [{ ...SHIVA_READ, answered: [...SHIVA_READ.answered, "whoCooks", "roles", "childSame", "childMeals"], question: "Which days does Agastya have school?" }] });
     const household = async () => ({ "household.people": [{ name: "Shiva" }, { name: "Agastya", age: 6 }] });
     const k = await boot({ model, now: NOW, household });
-    // The grocery apps were asked first (groceryFirst.test.ts).
-    k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, answered: ["apps"] } }, "test");
+    // The grocery apps were asked first (groceryFirst.test.ts); the batter question too (shivaRun8.test.ts).
+    k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, answered: ["apps", "prepHabit"] } }, "test");
     await k.op("tell", { lines: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });
     expect(k.planner.week.households.load().household.tree.flatMap((n) => n.needs)).toHaveLength(8);
     const s = await k.op("status", {});
@@ -163,7 +163,7 @@ describe("M1: the profile from a real setup chat", () => {
 
 describe("the special question before the first plan", () => {
   it("a read cannot close 'anything special?': the first plan waits until it is asked and answered", async () => {
-    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
+    const all = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
     const model = fakeModel({ read: [{ touches: [], answered: all, saved: [] }] });
     const household = async () => ({ "household.people": [{ name: "Asha" }, { name: "Ravi" }], "household.help": [{ role: "cook" }] });
     const k = await boot({ model, now: NOW, household });

@@ -5,7 +5,9 @@
 // really runs at, for the how-to-use intro to name.
 import { eq } from "drizzle-orm";
 import { house } from "../db/schema";
-import { addDays, todayStr } from "../dates";
+import { addDays, householdClock, todayStr } from "../dates";
+import { hasModel } from "../model";
+import { FIRST_PLAN_LEAD_HOURS } from "../core/setup";
 import { getHouse, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
@@ -48,7 +50,7 @@ export const REMINDER_PROMPT = (which: Which): string => [
   "3. For each cart in `carts` with sync: true, put the same lines in that app's cart with its connector, then sync_cart what the app's cart now holds (its delivery gap included).",
   `4. Call get_reminder { which: "${which}", date } again with the same date: the same reminder, nothing is asked or added twice, and its delivery_gap is now the app's cart as it is. Send each of that answer's \`messages\` as its own message, in order, word for word, nothing added (in your one reply, a line with only --- between them: Flock sends each part as its own message), in every chat (WhatsApp, the family group, the app chat); never send a block. ${SEND_TO_LINE}`,
   "5. For each cart in `ordered` (Order without asking is on; a retry lists the same ones): send its `message` word for word, check out on its app as the guide says, then record_order { order_id, placed: true, app_order_ref }.",
-  "6. The family's replies: to the shopping message's numbered items (\"1 3 2 5 4\", \"ketchup low, rest fine for a week\", or a voice note's words), the answers come in the items' order (\"1 3 2 5 4\": item 1 is option 1, item 2 is option 3, and so on), so match each to its item in `asks` by `n` and save them all in ONE answer_running_low call: option 1 is answer \"low\"; 2 is \"in_stock\" with days 3; 3 is days 7; 4 is days 14; 5 is \"in_stock\" without days. \"add dal\" is set_cart_line; a yes to a cart is order_cart { app }. To the plan message: a change (\"change Tuesday dinner\"), the answer to \"Yesterday's plan had <dish>...\" or to \"Tomorrow's new dish...: OK to make it, or swap?\", and anything else they say about the meals, goes to tell { lines } in their words; \"go ahead\" or no reply, no call. A new time for this reminder (\"send it at 8\") is set_reminder_time { time } in 24-hour HH:MM. When it answers ok: false, say you could not change it. A yes to \"Want me to connect your grocery app?\" is connected here in this chat with the app's connector (the apps they named, else ask which), then set_shopping_apps { main, fallback, connected, signed_in } as usual; a no or later is final, say nothing more. Pass any reply to it to tell { lines } too. Never ask anything else about what was cooked.",
+  "6. The family's replies: to the shopping message's numbered items (\"1 3 2 5 4\", \"ketchup low, rest fine for a week\", or a voice note's words), the answers come in the items' order (\"1 3 2 5 4\": item 1 is option 1, item 2 is option 3, and so on), so match each to its item in `asks` by `n` and save them all in ONE answer_running_low call: option 1 is answer \"low\"; 2 is \"in_stock\" with days 3; 3 is days 7; 4 is days 14; 5 is \"in_stock\" without days. \"add dal\" is set_cart_line; a yes to a cart is order_cart { app }. To the plan message: a change (\"change Tuesday dinner\"), how a dish went, and anything else they say about the meals, goes to tell { lines } in their words; \"go ahead\" or no reply, no call. A new time for this reminder (\"send it at 8\") is set_reminder_time { time } in 24-hour HH:MM. When it answers ok: false, say you could not change it. A yes to \"Want me to connect your grocery app?\" is connected here in this chat with the app's connector (the apps they named, else ask which), then set_shopping_apps { main, fallback, connected, signed_in } as usual; a no or later is final, say nothing more. Pass any reply to it to tell { lines } too. Never ask what was cooked or how a dish went: the reminders do not ask about dishes.",
 ].join("\n");
 
 /** One reminder's run: record its time; for a family the app knows, wake the agent when the reminder has something to say
@@ -57,12 +59,35 @@ export const REMINDER_PROMPT = (which: Which): string => [
 export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Date()): Promise<void> {
   recordTime(ctx, which === "afternoon" ? "afternoon_time" : "evening_time", dailyTime(ctx.routine?.trigger));
   if (!familyKnown(ctx.kit.sqlite)) return;
+  // The rolling plan first (owner, 11 Dec): the next 7 days always planned, so tonight's dinner and tomorrow's meals are there.
+  if (which === "afternoon") await topUpAhead(ctx, now);
   // No meal plan (owner 9 Dec): the 15:00 reminder is about tonight's dinner, so it says nothing; the 19:00 one runs and, with
   // no meals to lead with, is the shopping message only (silent when nothing is low).
   if (which === "afternoon" && !hasPlan(ctx.kit.db)) return;
   await askSpouse(ctx, now);
   await remind(ctx, which, now);
   if (which === "afternoon") await nudgeGrocery(ctx, now);
+}
+
+/** How many days ahead, today included, the plan is kept filled (owner, 11 Dec: "meals planned for next 7 days"). */
+export const ROLLING_DAYS = 7;
+
+/** The rolling top-up (cycle.ts topUp), at the start of the 15:00 run: today and the six days after it, each day with no
+ *  planned meal planned, today only from the meals at least FIRST_PLAN_LEAD_HOURS away (tonight's dinner, at 15:00). Normally
+ *  that is the one new day at the end; a gap (a first week that ran out) fills itself on the first run. Days with meals are
+ *  never touched; with none missing there is no model call. Never throws: a failure is logged and the reminder goes on with
+ *  what is planned. */
+export async function topUpAhead(ctx: RoutineCtx, now: Date): Promise<void> {
+  try {
+    if (!hasPlan(ctx.kit.db)) return;
+    const cycle = routineEnv.cycle;
+    if (!cycle?.topUp) return;
+    if (!hasModel(ctx.platform)) { console.warn("[planner] top-up: no model call on this Flock, nothing planned"); return; }
+    const clock = householdClock(now);
+    const fromMinute = clock.getHours() * 60 + clock.getMinutes() + FIRST_PLAN_LEAD_HOURS * 60;
+    const r = await cycle.topUp(todayStr(clock), ROLLING_DAYS, { fromMinute });
+    if (!r.ok) console.warn(`[planner] top-up failed (${r.code}); the reminder goes on with what is planned`);
+  } catch (e) { console.warn("[planner] top-up failed; the reminder goes on with what is planned", e); }
 }
 
 /** The spouse's own-account ask (grocery.ts spouseAskDue, owner 9 Dec): said by the planner itself, word for word, in the

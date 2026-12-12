@@ -10,7 +10,7 @@ import { GET_EVENTS_FIELDS, getEvents, getStoreEvents } from "./getEvents";
 import { storeOf } from "./store";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
-import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus } from "./setup";
+import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus, type Who } from "./setup";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
  *  field never passes unread. `need`: the fields it cannot do without. */
@@ -78,6 +78,18 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM, whatsapp_for?: school | activities | both } (the setup: how the school sends updates, and when a school app is read each day)",
   "- setup_answered { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates)"].join("\n");
 
+/** Who the call is for: Flock's SDK reads its own headers (x-flock-person-id, x-flock-setup-role, x-flock-private-setup;
+ *  never an agent's) into ctx, from Flock 0.29.1. The name is status's `person`. No role: the household's setup. */
+export function whoOf(ctx: unknown, payload: Record<string, unknown>): Who {
+  const c = (ctx ?? {}) as { personId?: unknown; setupRole?: unknown; privateSetup?: unknown };
+  return {
+    personId: typeof c.personId === "string" && c.personId ? c.personId : null,
+    role: c.setupRole === "joiner" ? "joiner" : null,
+    privateSetup: c.privateSetup === "email" || c.privateSetup === "whatsapp" ? c.privateSetup : null,
+    name: typeof payload.person === "string" ? payload.person : null,
+  };
+}
+
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);
 
@@ -111,8 +123,8 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
     trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),
     get_booking_travellers: async (payload, ctx) => checkFields("get_booking_travellers", payload ?? {}) ?? getBookingTravellers(withFlock(ctx), payload ?? {}),
-    status: async (payload, ctx) => checkFields("status", payload ?? {}) ?? setupStatus(withFlock(ctx)),
-    school_updates: async (payload, ctx) => checkFields("school_updates", payload ?? {}) ?? schoolUpdates(withFlock(ctx), payload ?? {}),
-    setup_answered: async (payload, ctx) => checkFields("setup_answered", payload ?? {}) ?? setupAnswered(withFlock(ctx), payload ?? {}),
+    status: async (payload, ctx) => checkFields("status", payload ?? {}) ?? setupStatus(withFlock(ctx), whoOf(ctx, payload ?? {})),
+    school_updates: async (payload, ctx) => checkFields("school_updates", payload ?? {}) ?? schoolUpdates(withFlock(ctx), payload ?? {}, whoOf(ctx, payload ?? {})),
+    setup_answered: async (payload, ctx) => checkFields("setup_answered", payload ?? {}) ?? setupAnswered(withFlock(ctx), payload ?? {}, whoOf(ctx, payload ?? {})),
   };
 }

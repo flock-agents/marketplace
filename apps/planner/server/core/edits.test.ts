@@ -323,3 +323,25 @@ describe("nameSpeakers", () => {
     expect(nameSpeakers(two, [{ who: "Raj", relation: "father" }], "Assistant").tree.find((n) => n.id === "dad")!.name).toBe("Raj");
   });
 });
+
+describe("one meal sent as two slots in one change (live 11 Dec)", () => {
+  const ALL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const saved = applyChanges(emptyHousehold(), { routine: { slots: { upsert: [
+    { name: "Breakfast", usual: "usually idli or dosa", weekdays: ALL.slice(0, 6) }] } } } as Changes, TODAY);
+  it("keeps both parts: the days joined, each usual food with its days", () => {
+    const h = applyChanges(saved, { routine: { slots: { upsert: [
+      { id: "breakfast", name: "Breakfast", usual: "idli or dosa", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"] },
+      { id: "breakfast-weekend", name: "Breakfast", usual: "poha or upma", weekdays: ["Sat", "Sun"] }] } } } as Changes, TODAY);
+    const b = h.routine.meals.filter((m) => m.name === "Breakfast");
+    expect(b).toHaveLength(1);
+    expect(b[0].weekdays).toEqual(ALL);
+    expect(b[0].usual).toBe("idli or dosa (Mon–Fri); poha or upma (Sat, Sun)");
+  });
+  it("the same usual food twice is said once", () => {
+    const h = applyChanges(emptyHousehold(), { routine: { slots: { upsert: [
+      { name: "Lunch", usual: "rajma chawal", weekdays: ["Sat"] }, { name: "lunch", usual: "Rajma chawal", weekdays: ["Sun"] }] } } } as Changes, TODAY);
+    const l = h.routine.meals.filter((m) => m.name.toLowerCase() === "lunch");
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ usual: "Rajma chawal", weekdays: ["Sat", "Sun"] });
+  });
+});

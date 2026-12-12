@@ -40,31 +40,12 @@ const daysAgo = (n: number): string => `${n} day${n === 1 ? "" : "s"} ago`;
 /** What a reminder's messages are made of (reminder.ts Reminder). `carts` holds the lines of the carts it ordered; `asks`
  *  the items that may be running low, `n` their number in the shopping message. */
 export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
-  cart_items: string[]; asks: { n?: number; item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
+  cart_items: string[]; asks: { n?: number; item: string; days_ago: number; /** a bought prep item: the meal it is for ("Wednesday's breakfast") */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
-  /** The next-day question (spec §5.7): yesterday's dishes the family had not eaten before, one line each. */
-  feedback?: { dish: string; from: "suggestion" | "reel" }[];
-  /** The evening's question (owner, 25 Nov): tomorrow's brand-new dishes, each at its meal as said ("breakfast", "Leo's
-   *  tiffin") with the family's dish it is like. */
-  new_dishes?: TomorrowNew[] };
+  /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
+   *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
+  prep?: string[] };
 
-/** A brand-new dish on tomorrow's plan, as the evening reminder names it. */
-/** A new dish's text in a message, at most this long. */
-const NEW_DISH_TEXT_MAX = 60;
-export type TomorrowNew = { dish: string; meal: string; like?: string | null };
-/** "Ragi puttu at breakfast (like your Puttu)". */
-const atMealText = (n: TomorrowNew): string => {
-  const like = n.like?.trim();
-  const text = `${capital(n.dish)} at ${n.meal}`;
-  return like && dishKey(like) !== dishKey(n.dish) && `${n.dish} (like your ${like})`.length <= NEW_DISH_TEXT_MAX ? `${text} (like your ${like})` : text;
-};
-/** The evening before a brand-new dish is cooked, the same question as the week's message (owner, 25 Nov): "Tomorrow's new
- *  dish: Ragi puttu at breakfast (like your Puttu). OK to make it, or swap?". Null with none. */
-export function tomorrowNewLine(news: TomorrowNew[]): string | null {
-  if (!news.length) return null;
-  const one = news.length === 1;
-  return `Tomorrow's new dish${one ? "" : "es"}: ${andList(news.map(atMealText))}. ${one ? "OK to make it, or swap?" : "OK to make them, or swap any?"}`;
-}
 
 type ExtraDish = { name: string; video?: { url: string } | null; last_time?: Parameters<typeof lastTimeText>[0] };
 /** What the cook should know about the meals' dishes, a line each, only for a dish with something to say: how it went last time
@@ -82,18 +63,36 @@ export function dishExtras(meals: { ordered_in?: boolean; dishes: ExtraDish[] }[
   return out;
 }
 
-/** The next-day question about one dish the family had not eaten before (spec §5.7, word for word): a planner suggestion, or
- *  a dish from a reel or recipe link they sent. The only question the app asks about what was cooked. */
-export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day?: string }): string => f.from === "reel"
-  ? `${f.day ?? "Yesterday"}'s plan had ${f.dish} from the reel you sent. Did you make it, did you like it, and should I keep suggesting it?`
-  : `${f.day ?? "Yesterday"}'s plan had ${f.dish}, which was new. Did you make it, did you like it, and should I suggest it again?`;
+
+/** The night-before line for one dish of tomorrow (owner, 11 Dec: "if the meal plan has dishes that need soaking, then the
+ *  reminder needs to send it before"): "Tonight: soak the rajma for tomorrow's lunch.". Null for a dish that needs nothing. */
+export function prepLine(dish: string, prep: string | null | undefined, slot: string, what?: string | null): string | null {
+  const d = dish.trim().toLowerCase(), meal = ["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.trim().toLowerCase() : slot.trim();
+  // What is soaked or marinated, when the catalog says ("rajma" for Rajma chawal), with the dish named after when it differs.
+  const w = what?.trim().toLowerCase(), named = w && w !== d ? `the ${w} for tomorrow's ${meal} (${dish.trim()})` : `the ${d} for tomorrow's ${meal}`;
+  switch (prep) {
+    case "soak_overnight": return `Tonight: soak ${named}.`;
+    case "ferment_overnight": return `Tonight: set the ${d} batter to ferment for tomorrow's ${meal}.`;
+    case "marinate": return `Tonight: marinate ${named}.`;
+    case "set_curd": return `Tonight: set the curd for tomorrow's ${meal} (${d}).`;
+    default: return null;
+  }
+}
+/** The night-before lines of tomorrow's meals, in the day's order, each dish once a meal; none for a meal not cooked at home. */
+export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" | "dishes">[]): string[] {
+  const out: string[] = [];
+  for (const m of meals) for (const d of m.ordered_in ? [] : m.dishes) for (const p of d.prep ?? []) {
+    const l = prepLine(d.name, p, m.slot, d.prep_what);
+    if (l && !out.includes(l)) out.push(l);
+  }
+  return out;
+}
 
 /** The closing question of the plan message (owner, 6 Dec). */
 export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 
 /** The plan message (owner, 6 Dec): the meals it covers, each on its own line by its name in the day's order ("Tomorrow's meal
- *  plan:\nBreakfast: poha\nLunch: rajma chawal"), what the cook should know about a dish, tomorrow's new dishes, and the
- *  question; then, in the afternoon, the next-day questions about yesterday's new dishes. No ingredients: nobody is asked
+ *  plan:\nBreakfast: poha\nLunch: rajma chawal"), what the cook should know about a dish, and the question. No ingredients: nobody is asked
  *  what they have. "" when there is nothing to say. */
 export function planMessage(r: ReminderText): string {
   if (r.empty) return "";
@@ -103,13 +102,11 @@ export function planMessage(r: ReminderText): string {
     const lines = r.which === "afternoon" && r.meals.length === 1
       ? [`Tonight's ${r.meals[0].slot.toLowerCase()}: ${meal(r.meals[0])}`]
       : [r.which === "afternoon" ? "Tonight:" : "Tomorrow's meal plan:", ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)];
+    // The evening before, what tomorrow's dishes need done tonight (soak, ferment, marinate, set curd).
+    if (r.which === "evening") lines.push(...(r.prep ?? prepLines(r.meals)));
     lines.push(...dishExtras(r.meals));
-    const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
-    if (news) lines.push(news);
     parts.push(lines.join("\n"), PLAN_QUESTION);
-  }
-  const asked = (r.feedback ?? []).map(feedbackLine).join("\n");
-  if (asked) parts.push(asked);
+  } else if (r.which === "evening" && r.prep?.length) parts.push(r.prep.join("\n"));
   return parts.join("\n\n");
 }
 
@@ -140,14 +137,17 @@ export function shoppingMessage(r: ReminderText): string {
   if (cart.length) head.push(`Your shopping cart has ${andList(cart)} for tomorrow.`);
   if (r.delivery_gap) head.push(`${rupees(r.delivery_gap.rupees)} short of free delivery on ${r.delivery_gap.app}.`);
   const other = head.length ? " other" : "";
+  // A bought prep item (owner, 11 Dec): asked by the meal it is for, never by when it was last ordered.
+  const ago = (a: (typeof r.asks)[number]) => (a.for ? `for ${a.for}` : orderedAgo(a.days_ago));
   if (r.asks.length === 1) {
     const a = r.asks[0];
-    head.push(`${capital(a.item)} was ${orderedAgo(a.days_ago)}. Is it still in stock or should I add it to the cart?`);
+    head.push(a.for ? `${capital(a.item)} is needed for ${a.for}. Is it in stock or should I add it to the cart?` : `${capital(a.item)} was ${orderedAgo(a.days_ago)}. Is it still in stock or should I add it to the cart?`);
     return [head.join(" "), repliesLine(false)].join("\n\n");
   }
   if (!r.asks.length) return head.join(" ");
-  head.push(`A few${other} items were bought a while ago. Are they still in stock or should I add them to the cart?`);
-  const list = r.asks.map((a, i) => `${a.n ?? i + 1}. ${capital(a.item)}, ${orderedAgo(a.days_ago)}`).join("\n");
+  head.push(r.asks.every((a) => a.for) ? `A few${other} items are needed for the coming meals. Are they in stock or should I add them to the cart?`
+    : `A few${other} items were bought a while ago. Are they still in stock or should I add them to the cart?`);
+  const list = r.asks.map((a, i) => `${a.n ?? i + 1}. ${capital(a.item)}, ${ago(a)}`).join("\n");
   return [head.join(" "), list, repliesLine(true)].join("\n\n");
 }
 

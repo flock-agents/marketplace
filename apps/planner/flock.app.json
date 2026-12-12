@@ -4,8 +4,8 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.4.0",
-  "minFlockVersion": "0.29.0",
+  "version": "5.5.0",
+  "minFlockVersion": "0.29.1",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -54,7 +54,8 @@
     "orders",
     "order_lines",
     "products",
-    "saved_recipes"
+    "saved_recipes",
+    "household_dishes"
   ],
   "objects": [
     "grocery-bag"
@@ -66,14 +67,13 @@
     "nav.shopping": "Shopping",
     "nav.pantry": "Pantry",
     "nav.recipes": "Recipes",
-    "title.week": "This week's meals",
     "title.shopping": "Shopping",
     "title.pantry": "Pantry",
     "title.recipes": "Recipes"
   },
   "useCases": {
     "for": [
-      "The family's meals for the week, planned every Sunday for every day of the week, each with its dishes",
+      "The family's meals for the next 7 days, always planned ahead, each day with its dishes, and next week's plan sent every Sunday",
       "A guess of what is running out (atta, dal, oil) from the family's own order history on their shopping apps",
       "A reminder at 3 pm and 7 pm with tonight's or tomorrow's meals, the items that may be running low and one cart per shopping app, ordered only when the family says yes",
       "The family's saved recipes and each dish's video, planned into the week, and how each dish went last time"
@@ -259,30 +259,29 @@
       "id": "cook",
       "fixed": true,
       "when": "household.help has cook",
-      "ask": "Which meals does {{cookName}} make, and when does she come?",
+      "ask": "Which meals does {{cookName}} make, and on which days does she come?",
       "recall": "About the cook you said: {{heard}}. Anything to add?",
-      "reask": "Which meals does your cook make, and when does she come?",
-      "fallback": "Which meals does your cook make, and when does she come?",
+      "reask": "Which meals does your cook make, and on which days does she come?",
+      "fallback": "Which meals does your cook make, and on which days does she come?",
       "fills": [
         "cook:text"
       ],
-      "help": "cook: which meals the cook makes and when she comes (days and times), in their words, with her name when said.",
+      "help": "cook: which meals the cook makes and on which days she comes, in their words, with her name when said.",
       "required": "first_plan",
-      "core": "each cook's visits: days, time, meals"
+      "core": "each cook's visits: days, meals"
     },
     {
-      "id": "cookTime",
+      "id": "prepHabit",
       "fixed": true,
-      "when": "household.help has cook",
-      "ask": "Is {{cookName}} short of time, so only a few dishes?",
-      "reask": "Does your cook have time for the whole meal, or only a few dishes?",
-      "fallback": "Is your cook short of time, so only a few dishes?",
+      "when": "undecided",
+      "ask": "Some dishes need work the night before. Dosa batter and sprouts: do you make them at home or buy them ready?",
+      "reask": "Do you make the batter and sprouts at home, or buy them ready?",
       "fills": [
-        "cookTime:text"
+        "prepHabit:text"
       ],
       "default": "assume",
-      "assume": "I assumed the cook has time for the full meal.",
-      "help": "cookTime: the cook's time in their words (\"about an hour in the morning, two dishes for lunch\"), \"\" when she has time for the full meal.",
+      "assume": "I assumed you make them at home.",
+      "help": "prepHabit: whether they make the prep item asked about (batter, sprouts) at home or buy it ready, in their words; read into prep_habits. Asked by code only when their dishes need it (core/setup.ts prepHabitAsk).",
       "required": "later"
     },
     {
@@ -514,54 +513,13 @@
       "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the message, word for word. Nothing is ordered now."
     }
   ],
-  "setupJoiner": [
-    {
-      "id": "intro",
-      "when": "!ctx.group",
-      "fixed": true,
-      "ask": "This is the family's Meal Planner: the week's meals, the shopping list and the food rules, in one place. Here it is: {{offerLink}}",
-      "help": "Not a question: nothing to read from a reply."
-    },
-    {
-      "id": "connectOwn",
-      "when": "!ctx.group",
-      "fixed": true,
-      "ask": "If you connect your own grocery apps, I can track your house's pantry better, with your orders in it too. Shall we connect them?",
-      "yes": [
-        "moveChatToGroup",
-        "connect"
-      ],
-      "no": [
-        "ownInterview"
-      ],
-      "help": "yes false too for \"I don't order the groceries\"."
-    },
-    {
-      "id": "ownApps",
-      "when": "ctx.group",
-      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders so the plan and the shopping list fit what your home buys, and I can fill the cart for you. Nothing is ordered without your yes.",
-      "reask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?",
-      "fills": [
-        "person.groceryApps:list"
-      ],
-      "then": [
-        {
-          "do": "connect",
-          "each": "person.groceryApps"
-        }
-      ],
-      "help": "person.groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] for a skip, none, or \"I don't order the groceries\". The sign-ins are theirs, here in the group; Flock reads each app's past orders itself.",
-      "default": [],
-      "fixed": true
-    }
-  ],
   "routines": [
     {
       "id": "weekly-plan",
       "startsWhen": "Starts once your first week of meals is planned",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
-      "description": "Every Sunday at 11, plans next week's meals, every day of it, from everything the family said, checks and fixes the plan, saves the week, and asks the agent only to send the family the plan. It plans only: nothing is bought.",
+      "description": "Every Sunday at 11, a reminder of next week's meals: plans any day of it that has none yet, then asks the agent only to send the family the week as it is planned, with one line of the week's night-before prep. Nothing is bought.",
       "trigger": {
         "type": "schedule",
         "cron": "0 11 * * 0"
@@ -573,7 +531,7 @@
       "id": "afternoon-reminder",
       "startsWhen": "Starts once your first week of meals is planned",
       "name": "Afternoon reminder",
-      "description": "Every day at 3 pm, when there is something to say: tonight's dinner, the ingredients to check, what you buy every day put on the cart as it comes due, and anything that may be running low. Nothing is ordered until you reply.",
+      "description": "Every day at 3 pm: first plans any of the next 7 days that has no meals yet, so the plan always runs a week ahead; then, when there is something to say, tonight's dinner, what you buy every day put on the cart as it comes due, and anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
         "type": "schedule",
         "cron": "0 15 * * *"
@@ -585,7 +543,7 @@
       "id": "evening-reminder",
       "startsWhen": "Starts once you connect a grocery app or plan your first week",
       "name": "Evening reminder",
-      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals, puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
+      "description": "Every day at 7 pm: reads new orders from your connected shopping apps, then tells you tomorrow's meals and what to do tonight for the meals ahead (soak, batter, sprouts two nights ahead, dough, marinate, curd), unless you buy it ready, puts what you buy every day on the cart as it comes due and asks about anything that may be running low. Nothing is ordered until you reply.",
       "trigger": {
         "type": "schedule",
         "cron": "0 19 * * *"
@@ -642,6 +600,28 @@
             "person": {
               "type": "string",
               "description": "Who you are talking to, by name"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "joiner_apps",
+        "description": "A person who just joined: the grocery apps they order on, kept as theirs only (the household's apps are set_shopping_apps and never change here). Only in that person's own setup, when status asked their apps question. { apps?: [the apps they named, by name; [] for none, a skip or \"I don't order the groceries\"], connect_offered?: true once the connect offer went }. Naming an app only saves it: start no sign-in from this call. Answers { ok, apps, not_ours?, done, focus } like status: do what focus says.",
+        "use": "A person who just joined answered the Meal Planner's grocery apps question in their own setup.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The apps they named, by name; [] for none or a skip"
+            },
+            "connect_offered": {
+              "type": "boolean",
+              "description": "true once the offer to connect their apps went, with their answer"
             }
           },
           "additionalProperties": false
@@ -1651,7 +1631,13 @@
         "set_shopping_apps",
         "answer_running_low",
         "set_reminder_time"
-      ]
+      ],
+      "joiner": {
+        "tools": [
+          "status",
+          "joiner_apps"
+        ]
+      }
     },
     "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, and send its message word for word; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }

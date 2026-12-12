@@ -73,8 +73,9 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const before = needsOf(k, "father-in-law").length;
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "father-in-law").length).toBe(before);
-    // The kept line ends the reply, above the Week page link, which is always last (owner, 10 Dec): saved, not "Changed" (tell no longer changes it).
-    expect(String(r.message).trim().replace(/\n*\[Week page\]\([^)]*\)$/, "").endsWith("Saved for this Saturday only.")).toBe(true);
+    // Saved, not "Changed" (tell no longer changes it), said once, at the top of the plan update (live cosmic-grove 11 Dec).
+    expect(String(r.message)).toStartWith("Saved for this Saturday only.");
+    expect(String(r.message).split("Saved for this Saturday only.").length).toBe(2);
   });
 
   it("the model saves a need for a this_time touch (the live failure): code drops it, nothing standing saved", async () => {
@@ -215,7 +216,7 @@ describe("an option goes on the dish list", () => {
   });
 
   it("the read also writes the option as a need (the live failure): code drops it, the read's check cannot add it back", async () => {
-    const m = fakeModel({ read: [optionRead({ needs: { upsert: [SATTI_NEED] } })], verify: [{ needs: { upsert: [SATTI_NEED] } }],
+    const m = fakeModel({ read: [optionRead({ needs: { upsert: [SATTI_NEED] } })],
       plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "ok", question: "" }] });
     const k = await familyB(m, tuesday());
     withoutOption(k);
@@ -590,7 +591,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   const FRIDAY_TOUCH = { date: FRI, meal: "Dinner", want: "paneer for dinner", remove: [] };
   const voiceRead = (keep: string, needs: object[]) => ({ touches: [{ ...FRIDAY_TOUCH, keep }], answered: [], saved: [], needs: { upsert: needs } });
   const fridayNeeds = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => /^paneer for dinner on fridays/i.test(n.text));
-  const withVerify = (reads: object[], verify: object[]) => fakeModel({ read: reads, verify, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
+  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
 
   it("the read's pairing rule never takes a dish wanted now and then on a day (khichdi sometimes on Sundays): that is an option", async () => {
     const { NEED_RULES } = await import("./read");
@@ -598,24 +599,8 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     expect(pairing).toMatch(/now and then on a day[\s\S]*is an option \(the read's "options"\), never a need/);
   });
 
-  it("the voice note: the bottle gourd is said from what was saved; Friday dinner (not planned) the check saved as every Friday is asked", async () => {
-    // The read: a this-time touch on Friday dinner (only Saturday is planned) and the dislike; its check adds "every Friday".
-    const m = withVerify([voiceRead("this_time", [GOURD]), nothing], [{ needs: { upsert: [PANEER] } }, {}]);
-    const k = await familyB(m, tuesday());
-    const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    expect(needsOf(k, "son").map((n) => n.text)).toContain("No bottle gourd for Yash");
-    expect(fridayNeeds(k)).toEqual([]);
-    expect(String(r.message)).toContain("Saved: no bottle gourd for Yash.");
-    expect(String(r.message)).not.toContain("Saved: every Friday from now on.");
-    expect(r.question).toBe("Just this Friday, or every Friday?");
-    expect(r.options).toEqual(["Just this Friday", "Every Friday"]);
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every Friday", who: "Manish", relation: "husband" }] });
-    expect(fridayNeeds(k).map((n) => [n.text, n.from ?? null])).toEqual([["Paneer for dinner on Fridays", null]]);
-    expect(String(r2.message)).toContain("Saved: every Friday from now on.");
-  });
-
   it("the voice note, \"Just this Friday\": kept for that Friday only, and said so", async () => {
-    const m = withVerify([voiceRead("this_time", [GOURD, PANEER]), nothing], [{}]);
+    const m = withReads([voiceRead("this_time", [GOURD, PANEER]), nothing]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     expect(r.question).toBe("Just this Friday, or every Friday?");
@@ -625,7 +610,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   });
 
   it("a pending Friday choice answered by an unrelated line is this time only, even when the check writes every Friday again", async () => {
-    const m = withVerify([voiceRead("this_time", [GOURD, PANEER]), nothing], [{}, { needs: { upsert: [PANEER] } }]);
+    const m = withReads([voiceRead("this_time", [GOURD, PANEER]), nothing]);
     const k = await familyB(m, tuesday());
     await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "also four eggs for me at lunch", who: "Manish", relation: "husband" }] });
@@ -636,7 +621,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   });
 
   it("the voice note read as from now on: both lines, the exact Friday one and the dislike", async () => {
-    const m = withVerify([voiceRead("from_now", [GOURD, PANEER])], [{}]);
+    const m = withReads([voiceRead("from_now", [GOURD, PANEER])]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     expect(String(r.message)).toContain("Saved: every Friday from now on.");
@@ -647,19 +632,19 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   it("an option is only what their words ask as one: the pairing line and the voice note add none, and claim none", async () => {
     const SATTI = { dish: "Egg Satti Soru", meal: "Lunch", weekdays: ["Sat"], every_days: null };
     for (const [text, quote] of [["since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad", "since the satti soru already has egg in it"], [VOICE, "can we do paneer on Friday dinner"]]) {
-      const k = await familyB(withVerify([{ ...nothing, options: [{ ...SATTI, quote }] }], [{}]), tuesday());
+      const k = await familyB(withReads([{ ...nothing, options: [{ ...SATTI, quote }] }]), tuesday());
       const r: any = await tellAndUpdate(k, { lines: [{ text, who: "Manish", relation: "husband" }] });
       expect(listOptions(k.kit.db as any).map((o) => o.name)).toEqual([]);
       expect(String(r.message ?? "")).not.toContain("options.");
     }
     // Asked as one, it is kept.
-    const k = await familyB(withVerify([{ ...nothing, options: [{ ...SATTI, quote: "Add this rice for Saturday lunch option" }] }], [{}]), tuesday());
+    const k = await familyB(withReads([{ ...nothing, options: [{ ...SATTI, quote: "Add this rice for Saturday lunch option" }] }]), tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Add this rice for Saturday lunch option", who: "Manish", relation: "husband" }] });
     expect(String(r.message)).toContain("Added to your Saturday lunch options.");
   });
 
   it("a removed need is said too, worded from what was saved", async () => {
-    const m = withVerify([{ ...nothing, needs: { upsert: [], remove: ["keep-her-meals-healthy"] } }], [{}]);
+    const m = withReads([{ ...nothing, needs: { upsert: [], remove: ["keep-her-meals-healthy"] } }]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: "forget the healthy meals thing for me", who: "Lata" }] });
     expect(String(r.message)).toContain("Removed: Keep her meals healthy.");
@@ -671,23 +656,8 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
       hard: false, scope: "plate", when: ["satti soru"], said: { quote: "since the satti soru already has egg in it", by: "Manish" } };
     const pairingsOf = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => (n.when ?? []).some((w) => /satti soru/i.test(w)));
 
-    it("the check writes the pairing the read left out (the e2e run): it is asked, not saved, and no line is said", async () => {
-      // The read saved something else (so the check ran) and no pairing; the check wrote the pairing.
-      const m = withVerify([readOf("this_time", [GOURD]), nothing], [{ needs: { upsert: [PAIR] } }, {}]);
-      const k = await familyB(m, tuesday());
-      const r: any = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
-      expect(pairingsOf(k)).toEqual([]);
-      expect(r.question).toBe("Just this Saturday, or every time Egg Satti Soru is made?");
-      expect(String(r.message ?? "")).not.toContain("Saved: whenever");
-      expect(String(r.message ?? "")).not.toContain("Changed this Saturday only.");
-      const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Manish", relation: "husband" }] });
-      expect(pairingsOf(k)).toHaveLength(1);
-      expect(String(r2.message)).toContain("Saved: whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad.");
-      expect(String(r2.message)).not.toContain("Changed this Saturday only.");
-    });
-
     it("\"Just this Saturday\" saves nothing standing and says no whenever line", async () => {
-      const m = withVerify([readOf("this_time", [PAIR]), nothing], [{}]);
+      const m = withReads([readOf("this_time", [PAIR]), nothing]);
       const k = await familyB(m, tuesday());
       await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
       const r2: any = await tellAndUpdate(k, { lines: [{ text: "Just this Saturday", who: "Manish", relation: "husband" }] });
@@ -697,7 +667,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
 
     it("a pairing saved at once (said for every time) never comes with \"Changed this Saturday only.\"", async () => {
       // A this-time touch for the rice, and the pending choice answered "Every time" in the same message.
-      const m = withVerify([readOf("this_time", [PAIR]), readOf("this_time")], [{}]);
+      const m = withReads([readOf("this_time", [PAIR]), readOf("this_time")]);
       const k = await familyB(m, tuesday());
       await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
       const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time, and steamed rice for dad this saturday", who: "Manish", relation: "husband" }] });
@@ -709,8 +679,8 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
 
   it("\"my dad has lunch at home\" on the old tree (father \"my dad\" and father-in-law): one home lunch, where his is saved", async () => {
     const WHERE = (who: string) => ({ who, meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "home" });
-    // The read writes it on father, its check again on father-in-law (the e2e failure: a second lunch-at-home rule for dad).
-    const m = withVerify([{ ...nothing, routine: { where: { upsert: [WHERE("father")] } } }], [{ routine: { where: { upsert: [WHERE("father-in-law")] } } }]);
+    // The read writes it on father; the fixture already holds his home lunch (the e2e failure was a second lunch-at-home rule for dad).
+    const m = withReads([{ ...nothing, routine: { where: { upsert: [WHERE("father")] } } }]);
     const k = await familyB(m, tuesday());
     await tellAndUpdate(k, { lines: [{ text: "my dad has lunch at home", who: "Manish", relation: "husband" }] });
     const home = k.planner.week.households.load().household.routine.where.filter((w) => ["father", "father-in-law"].includes(w.who) && /lunch/i.test(w.meal) && w.where === "home");
@@ -721,11 +691,11 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
   it("the same, both written by the read: one entry; and \"my dad and my father-in-law\" are two people, left as said", async () => {
     const WHERE = (who: string) => ({ who, meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "home" });
     const both = { ...nothing, routine: { where: { upsert: [WHERE("father"), WHERE("father-in-law")] } } };
-    const k = await familyB(withVerify([both], [{}]), tuesday());
+    const k = await familyB(withReads([both]), tuesday());
     await tellAndUpdate(k, { lines: [{ text: "my dad has lunch at home", who: "Manish", relation: "husband" }] });
     const homeOf = (kk: typeof k) => kk.planner.week.households.load().household.routine.where.filter((w) => ["father", "father-in-law"].includes(w.who) && /lunch/i.test(w.meal)).map((w) => w.who);
     expect(homeOf(k)).toEqual(["father"]);
-    const k2 = await familyB(withVerify([both], [{}]), tuesday());
+    const k2 = await familyB(withReads([both]), tuesday());
     await k2.op("tell", { lines: [{ text: "my dad and my father-in-law have lunch at home", who: "Manish", relation: "husband" }] });
     expect(homeOf(k2).sort()).toEqual(["father", "father-in-law"]);
   });
@@ -736,12 +706,12 @@ describe("Task 9 fix round 2", () => {
   const VOICE = "uh hi, it's Manish, so uh, Yash doesn't like the bottle gourd, and can we do paneer on Friday dinner, ok thanks";
   const PANEER = { node: "household", text: "Paneer for dinner on Fridays", meals: ["Dinner"], days: "Fridays", hard: false, scope: "range", said: { quote: "can we do paneer on Friday dinner", by: "Manish" } };
   const FRIDAY_TOUCH = { date: FRI, meal: "Dinner", want: "paneer for dinner", remove: [] };
-  const withVerify = (reads: object[], verify: object[]) => fakeModel({ read: reads, verify, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
+  const withReads = (reads: object[]) => fakeModel({ read: reads, plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
   const fridayNeeds = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => /^paneer for dinner on fridays/i.test(n.text));
 
   it("an option the read wrongly lists for the voice note's dish never takes the family's need with it", async () => {
     const wrong = { dish: "Paneer", meal: "Dinner", weekdays: ["Fri"], every_days: null, quote: "can we do paneer on Friday dinner" };
-    const m = withVerify([{ touches: [{ ...FRIDAY_TOUCH, keep: "from_now" }], answered: [], saved: [], options: [wrong], needs: { upsert: [PANEER] } }], [{ needs: { upsert: [PANEER] } }]);
+    const m = withReads([{ touches: [{ ...FRIDAY_TOUCH, keep: "from_now" }], answered: [], saved: [], options: [wrong], needs: { upsert: [PANEER] } }]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k)).toHaveLength(1);
@@ -754,8 +724,8 @@ describe("Task 9 fix round 2", () => {
     const legacy = { id: "old-rasam", text: "Rasam on Wednesdays for lunch", meals: ["Lunch"], days: "Wednesdays", hard: false, when: [], said: { quote: "rasam on wednesdays", by: "Lata" } };
     const resent = { node: "household", id: "old-rasam", text: "Rasam on Wednesdays for lunch", meals: ["Lunch"], days: "Wednesdays", hard: false, scope: "plate", said: { quote: "rasam on wednesdays", by: "Lata" } };
     const gourd = { node: "son", text: "No bottle gourd for Yash", meals: [], hard: false, scope: "plate", said: { quote: "Yash doesn't like the bottle gourd", by: "Manish" } };
-    // Sent back as it is by the read and by its check alike.
-    const m = withVerify([{ ...nothing, needs: { upsert: [gourd, resent] } }], [{ needs: { upsert: [resent] } }]);
+    // Sent back as it is by the read.
+    const m = withReads([{ ...nothing, needs: { upsert: [gourd, resent] } }]);
     const k = await familyB(m, tuesday());
     const h = k.planner.week.households.load();
     k.planner.week.households.save({ ...h, household: { ...h.household, tree: h.household.tree.map((n) => (n.id === "household" ? { ...n, needs: [...n.needs, legacy as any] } : n)) } }, "fixture");
@@ -766,12 +736,12 @@ describe("Task 9 fix round 2", () => {
 
   it("a Friday choice settled by an unrelated line keeps it that Friday and says nothing; \"Just this Friday\" says it", async () => {
     const read = { touches: [{ ...FRIDAY_TOUCH, keep: "this_time" }], answered: [], saved: [], needs: { upsert: [PANEER] } };
-    const k = await familyB(withVerify([read, nothing], [{}]), tuesday());
+    const k = await familyB(withReads([read, nothing]), tuesday());
     await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "what time is the cook coming", who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
     expect(String(r2.message ?? "")).not.toContain("Saved for this Friday only.");
-    const k2 = await familyB(withVerify([read, nothing], [{}]), tuesday());
+    const k2 = await familyB(withReads([read, nothing]), tuesday());
     await k2.op("tell", { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     const r3: any = await k2.op("tell", { lines: [{ text: "Just this Friday", who: "Manish", relation: "husband" }] });
     expect(String(r3.message)).toBe(`Saved for this Friday only. ${PLAN_FITS}`);
@@ -781,7 +751,7 @@ describe("Task 9 fix round 2", () => {
     const ADD = "Add this rice for Saturday lunch option";
     const read = { touches: [{ date: SAT, meal: "Lunch", want: "add Egg Satti Soru", remove: [], keep: "this_time" }],
       answered: [], saved: [], options: [{ dish: "Egg Satti Soru", meal: "Lunch", weekdays: ["Sat"], every_days: null, quote: ADD }] };
-    const m = withVerify([read], [{}]);
+    const m = withReads([read]);
     const k = await familyB(m, tuesday());
     const before = JSON.stringify(k.planner.week.plans.list(SAT, SAT));
     const r: any = await tellAndUpdate(k, { lines: [{ text: ADD, who: "Manish", relation: "husband" }] });
@@ -797,7 +767,7 @@ describe("Task 9 fix round 2", () => {
     const read = { touches: [{ date: SAT, meal: "Lunch", want: "add Egg Satti Soru", remove: [], keep: "this_time" },
       { date: TUE, meal: "Dinner", want: "no paneer", remove: ["Paneer butter masala"], keep: "this_time" }],
       answered: [], saved: [], options: [{ dish: "Egg Satti Soru", meal: "Lunch", weekdays: ["Sat"], every_days: null, quote: MIXED }] };
-    const m = withVerify([read], [{}]);
+    const m = withReads([read]);
     const k = await familyB(m, tuesday());
     const tueDinner = { date: TUE, meal: "Dinner", status: "cook", dishes: ["Phulka", "Paneer butter masala"], plates: [], cook: "the cook", note: null };
     k.planner.week.plans.save([...fixture().plans, tueDinner] as any, "fixture");
@@ -815,7 +785,7 @@ describe("Task 9 fix round 2", () => {
   it("a new need is said even when its quote is their words paraphrased", async () => {
     const LINE = "Yash won't touch mushrooms anymore";
     const needAsRead = { node: "son", text: "No mushrooms for Yash", meals: [], hard: false, scope: "plate", said: { quote: "he hates mushrooms", by: "Manish" } };
-    const k = await familyB(withVerify([{ ...nothing, needs: { upsert: [needAsRead] } }], [{}]), tuesday());
+    const k = await familyB(withReads([{ ...nothing, needs: { upsert: [needAsRead] } }]), tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "son").some((n) => /mushroom/i.test(n.text))).toBe(true);
     expect(String(r.message)).toContain("Saved: no mushrooms for Yash.");
@@ -826,7 +796,7 @@ describe("Task 9 fix round 2", () => {
   it("a pairing on the very dish it keeps off is saved and said as a plain dislike", async () => {
     const LINE = "Aarav doesn't like the bottle gourd";
     const asRead = { node: "son", text: "When Bottle Gourd is made, no bottle gourd for Aarav", when: ["Bottle Gourd"], meals: [], hard: false, scope: "plate", said: { quote: LINE, by: "Manish" } };
-    const k = await familyB(withVerify([{ ...nothing, needs: { upsert: [asRead] } }], [{}]), tuesday());
+    const k = await familyB(withReads([{ ...nothing, needs: { upsert: [asRead] } }]), tuesday());
     const s = k.planner.week.households.load();
     const tree = s.household.tree.map((n: any) => (n.id === "son" ? { ...n, name: "Aarav" } : n));
     k.planner.week.households.save({ ...s, household: { ...s.household, tree } }, "test");
@@ -847,7 +817,6 @@ describe("Task 9 fix round 2", () => {
       { who: "self", dishes: rest }, { who: "son", dishes: aarav }, { who: "husband", dishes: rest }, { who: "father-in-law", dishes: rest }, { who: "father", dishes: dad }] })) });
     const m = fakeModel({
       read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg curry or boiled eggs; steamed rice for father", remove: ["Egg curry", "Two boiled eggs", "One boiled egg", "Four boiled eggs"], keep: "this_time" }], answered: [], saved: [] }],
-      verify: [{}],
       // The plan step leaves Egg Satti Soru on dad's plate beside his rice (a hard break); the revise swaps the whole table.
       plan: [plates([...ONE, "Steamed rice"], ONE)],
       revise: [plates(["Vegetable Satti Soru", "Steamed rice", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Plain paratha"])],
@@ -874,7 +843,6 @@ describe("Task 9 fix round 2", () => {
     const cashewFails = { ...allPass([]), needs: [{ id: "cashew-allergy", met: false, why: "The kheer on Yash's plate has cashews", meals: [LUNCH] }] };
     const m = fakeModel({
       read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg curry or boiled eggs; steamed rice for father", remove: ["Egg curry", "Two boiled eggs", "One boiled egg", "Four boiled eggs"], keep: "this_time" }], answered: [], saved: [] }],
-      verify: [{}],
       plan: [plates([...ONE, "Steamed rice"], ONE)],
       revise: [plates(["Vegetable Satti Soru", "Steamed rice", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Moong dal", "Aloo fry"], ["Egg Satti Soru", "Moong dal", "Plain paratha"])],
       score: [cashewFails, allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
