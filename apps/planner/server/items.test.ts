@@ -5,6 +5,7 @@ import { boot } from "./testkit";
 import { ingredients, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { pickAsks } from "./estimate";
 import { itemStates, recordPurchase } from "./items";
+import { _resetOrdersReadForTesting, ordersToReadFirst } from "./ordersRead";
 
 const TODAY = "2026-11-21";
 /** The agent the tests call as (testkit op), as the app stamps it. */
@@ -25,6 +26,12 @@ const buys = (k: K, it: string, group: string | undefined, pack: string, dates: 
   k.op("import_order_history", { app, orders: dates.map((date) => ({ date, items: [{ item: it, ...(group ? { group } : {}), pack }] })) });
 
 describe("import_order_history", () => {
+  it("an order with items: [] is accepted, so a read moves past an order with nothing to keep", async () => {
+    const k = await boot();
+    const r = await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-10", order_ref: "Z-empty", items: [] }] });
+    expect(r).toMatchObject({ recorded: 0, duplicates: 0 });
+  });
+
   it("import_order_history records each purchase with brand, pack × count, date and app", async () => {
     const k = await start();
     const r = await atta(k);
@@ -37,6 +44,20 @@ describe("import_order_history", () => {
     // An item with its product id is remembered as that app's product, under the family's word for it.
     expect(k.rows("products")).toEqual([expect.objectContaining({ item: "atta", app: "zepto", product_id: "p1", name_on_app: "Aashirvaad Select", pack: "5 kg", pack_amount: 5, pack_unit: "kg" })]);
     expect(r).toMatchObject({ duplicates: 0, skipped_old: 0, skipped_future: 0, needs_group: [], probably_out: [], read_until: "2026-11-01" });
+  });
+
+  // Owner 2026-12-12: an order import carries the product's name cut to 60 characters; an old caller's image and
+  // product_id are still accepted.
+  it("cuts the shop's product name to 60 characters; an old caller's image and product_id are still taken", async () => {
+    const k = await start();
+    const long = "Amul Taaza Toned Fresh Milk Pouch Homogenised Pasteurised 500 ml Pack of Two";
+    expect(long.length).toBeGreaterThan(60);
+    const r = await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-10", order_ref: "Z60", items: [
+      { item: "milk", group: "daily", product: long, pack: "500 ml", count: 2 },
+      { item: "curd", group: "daily", product: "Mother Dairy Dahi", product_id: "z-curd", image: "https://cdn.zeptonow.com/curd.png", pack: "400 g" }] }] });
+    expect(r).toMatchObject({ recorded: 2 });
+    expect(events(k, "milk")[0].product).toBe(long.slice(0, 60).trim());
+    expect(events(k, "curd")[0].product_id).toBe("z-curd");
   });
 
   it("the same order imported twice is recorded once (order_ref; else date and product)", async () => {
@@ -82,6 +103,42 @@ describe("import_order_history", () => {
     // Two product ids that differ are two products, whatever the names.
     expect("event_id" in recordPurchase(db, { item: "dal", date: "2026-11-12", app: "zepto", product: "Tata Sampann Toor Dal", product_id: "d2", amount: 1, unit: "kg" })).toBe(true);
     expect(k.rows("item_events")).toHaveLength(4);
+  });
+
+  it("the same order_ref and product under two item names is one purchase; another product or another order_ref is still recorded", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const coke = { date: "2026-11-13", app: "zepto" as const, product: "Diet Coke Can | Cola Sparkling Soft Drink", product_id: "dc1", order_ref: "JVRK1", amount: 330, unit: "ml" };
+    expect("event_id" in recordPurchase(db, { ...coke, item: "diet coke" })).toBe(true);
+    const itemsBefore = k.rows("items").length;
+    expect(recordPurchase(db, { ...coke, item: "soft drink" })).toEqual({ duplicate: true });
+    expect(k.rows("items")).toHaveLength(itemsBefore);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "JVRK1")).toHaveLength(1);
+    // Same order, another product: recorded.
+    expect("event_id" in recordPurchase(db, { ...coke, item: "chips", product: "Lays Classic", product_id: "lc1" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "JVRK1")).toHaveLength(2);
+    // Two orders, same product and date: two purchases.
+    expect("event_id" in recordPurchase(db, { ...coke, item: "diet coke", order_ref: "JVRK2" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.product_id === "dc1")).toHaveLength(2);
+  });
+
+  it("two lines of one order with no product named are two purchases, each under its own item", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const line = { date: "2026-11-13", app: "zepto" as const, order_ref: "NP1", amount: 1, unit: "kg" };
+    expect("event_id" in recordPurchase(db, { ...line, item: "onion" })).toBe(true);
+    expect("event_id" in recordPurchase(db, { ...line, item: "potato" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "NP1")).toHaveLength(2);
+    expect(k.rows("items").map((i: any) => i.name)).toEqual(expect.arrayContaining(["onion", "potato"]));
+  });
+
+  it("a product name cut to 60 characters matches the full name recorded before (imports now cut it)", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const full = "Prasuma Veg & Paneer Momos | No Preservatives, MSG or Palm Oil | Only Fresh Paneer & Veggies";
+    expect("event_id" in recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full, product_id: "pm1", order_ref: "SNK1" })).toBe(true);
+    expect(recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full.slice(0, 60).trim(), order_ref: "SNK1" })).toEqual({ duplicate: true });
+    expect(recordPurchase(db, { item: "momos", date: "2026-11-11", app: "zepto", product: full.slice(0, 60).trim() })).toEqual({ duplicate: true });
   });
 
   it("orders older than 3 months are skipped, and history_synced moves to the newest order", async () => {
@@ -276,7 +333,7 @@ describe("import_order_history", () => {
   it("refuses a history it cannot read, and records none of it; Amazon's history is taken", async () => {
     const k = await start();
     const good = { date: "2026-10-01", items: [{ item: "Milk", product_id: "z-1" }] };
-    for (const bad of [{ app: "walmart", orders: [good] }, { orders: [good] }, { app: "zepto" }, { app: "zepto", orders: [{ ...good, date: "last week" }] },
+    for (const bad of [{ app: "zomato", orders: [good] }, { orders: [good] }, { app: "zepto" }, { app: "zepto", orders: [{ ...good, date: "last week" }] },
       { app: "zepto", orders: [good, { date: "2026-10-02" }] }, { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ count: 1 }] }] },
       { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ item: "Curd", count: "two" }] }] },
       { app: "zepto", orders: [good, { date: "2026-10-02", items: [{ item: "Curd", count: 0 }] }] },
@@ -290,6 +347,38 @@ describe("import_order_history", () => {
     expect(r.recorded).toBe(1);
     expect(k.rows("item_events")[0]).toMatchObject({ app: "amazon", amount: 1000 });
     expect(k.rows("products")).toEqual([expect.objectContaining({ item: "ghee", app: "amazon", product_id: "B0X" })]);
+  });
+});
+
+describe("read_until", () => {
+  // Flock reads a site's past orders in small silent jobs and asks the planner how far it has read, before and after each.
+  it("answers how far the caller read an app (or one account of it), as import_order_history does, and changes nothing", async () => {
+    const k = await start();
+    expect(await k.op("read_until", { app: "Example Greens" })).toEqual({ read_until: null });
+    await k.op("import_order_history", { app: "Example Greens", orders: [{ date: "2026-11-02", order_ref: "E1", items: [{ item: "milk", group: "daily", pack: "1 l" }] }] });
+    await k.op("import_order_history", { app: "examplegreens", account: 42, orders: [{ date: "2026-11-09", order_ref: "E2", items: [{ item: "milk", pack: "1 l" }] }] });
+    await k.op("import_order_history", { app: "examplegreens", account: "Example  Greens (dad)", orders: [{ date: "2026-11-12", order_ref: "E3", items: [{ item: "milk", pack: "1 l" }] }] });
+    const before = { house: house(k), events: k.rows("item_events").length };
+    _resetOrdersReadForTesting();   // the imports noted their reading; read_until must not
+    // The app however it is written; the account as the import keys it (a number as text, runs of spaces as one).
+    expect(await k.op("read_until", { app: "example greens" })).toEqual({ read_until: "2026-11-02" });
+    expect(await k.op("read_until", { app: "examplegreens", account: 42 })).toEqual({ read_until: "2026-11-09" });
+    expect(await k.op("read_until", { app: "examplegreens", account: "42" })).toEqual({ read_until: "2026-11-09" });
+    expect(await k.op("read_until", { app: "examplegreens", account: "Example Greens   (dad)" })).toEqual({ read_until: "2026-11-12" });
+    // An account not read yet has no reading: the plain one never stands in.
+    expect(await k.op("read_until", { app: "examplegreens", account: "the child" })).toEqual({ read_until: null });
+    // Each caller's reading is its own.
+    expect(await k.op("read_until", { app: "examplegreens" }, "another-agent")).toEqual({ read_until: null });
+    // Nothing is written, stamped or noted as read.
+    expect(house(k)).toEqual(before.house);
+    expect(k.rows("item_events")).toHaveLength(before.events);
+    expect(ordersToReadFirst(ME, "run-1", ["examplegreens"], new Date(2026, 10, 21, 12).getTime())).toEqual(["examplegreens"]);
+  });
+
+  it("refuses what the import refuses: no app, a word that is no app, a field it does not take, an account that is not a short name", async () => {
+    const k = await start();
+    for (const p of [{}, { app: "" }, { app: 7 }, { app: "zepto", orders: [] }, { app: "zepto", account: "x".repeat(81) }, { app: "zepto", account: { id: 1 } }])
+      expect([p, (await k.op("read_until", p)).status]).toEqual([p, 400]);
   });
 });
 

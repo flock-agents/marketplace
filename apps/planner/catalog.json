@@ -1,6 +1,6 @@
 {
   "name": "planner",
-  "version": "5.5.0-beta.5",
+  "version": "5.5.0",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
@@ -1172,19 +1172,19 @@
   "settings": [
     {
       "key": "grocery_app",
-      "type": "choice",
+      "type": "string",
       "default": "zepto",
       "label": "Your main grocery app",
       "scope": "owner",
-      "constraint": "grocery_app must be one of: zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon"
+      "constraint": "grocery_app must be a grocery app"
     },
     {
       "key": "fallback_app",
-      "type": "choice",
+      "type": "string",
       "default": "none",
       "label": "When something isn't on your main app",
       "scope": "owner",
-      "constraint": "fallback_app must be one of: none, zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon"
+      "constraint": "fallback_app must be a grocery app, or none"
     },
     {
       "key": "order_without_asking",

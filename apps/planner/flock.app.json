@@ -4,8 +4,8 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.5.0-beta.5",
-  "minFlockVersion": "0.29.1",
+  "version": "5.5.0",
+  "minFlockVersion": "0.30.1",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -87,51 +87,21 @@
   "settings": [
     {
       "key": "grocery_app",
-      "type": "choice",
-      "options": [
-        "zepto",
-        "swiggy-instamart",
-        "zomato-blinkit",
-        "bigbasket",
-        "amazon"
-      ],
-      "optionLabels": {
-        "zepto": "Zepto",
-        "swiggy-instamart": "Swiggy Instamart",
-        "zomato-blinkit": "Blinkit",
-        "bigbasket": "BigBasket",
-        "amazon": "Amazon Fresh"
-      },
+      "type": "string",
       "default": "zepto",
       "scope": "owner",
       "label": "Your main grocery app",
       "group": "How we order",
-      "help": "Carts are filled and orders placed here."
+      "help": "Carts are filled and orders placed here. Any grocery app, by name."
     },
     {
       "key": "fallback_app",
-      "type": "choice",
-      "options": [
-        "none",
-        "zepto",
-        "swiggy-instamart",
-        "zomato-blinkit",
-        "bigbasket",
-        "amazon"
-      ],
-      "optionLabels": {
-        "none": "None",
-        "zepto": "Zepto",
-        "swiggy-instamart": "Swiggy Instamart",
-        "zomato-blinkit": "Blinkit",
-        "bigbasket": "BigBasket",
-        "amazon": "Amazon Fresh"
-      },
+      "type": "string",
       "default": "none",
       "scope": "owner",
       "label": "When something isn't on your main app",
       "group": "How we order",
-      "help": "The app to try for what your main app doesn't have."
+      "help": "The app to try for what your main app doesn't have. Any grocery app, by name, or none."
     },
     {
       "key": "order_without_asking",
@@ -207,8 +177,8 @@
     {
       "id": "apps",
       "fixed": true,
-      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit you from the first week, and I can fill the cart for you. Nothing is ordered without your yes.",
-      "reask": "Which grocery apps do you use: Zepto, Blinkit, Instamart, BigBasket or Amazon?",
+      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit you from the first week, and I can fill the cart for you. Nothing is ordered without your yes.",
+      "reask": "Which grocery apps do you use: Zepto, Blinkit, Instamart, BigBasket, Amazon or any other?",
       "fills": [
         "groceryApps:list"
       ],
@@ -218,7 +188,7 @@
           "each": "groceryApps"
         }
       ],
-      "help": "groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] when someone else orders or they use none. A reply naming one app only also answers mainApp: that app is the main, fallback null.",
+      "help": "groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon, or any other grocery app the family names, as they wrote it); [] when someone else orders or they use none. A reply naming one app only also answers mainApp: that app is the main, fallback null.",
       "default": [],
       "assume": "I left the grocery apps for now; you can connect them any time.",
       "required": "later"
@@ -575,6 +545,11 @@
       "id": "planner",
       "name": "Meal Planner",
       "description": "How to work with the Meal Planner: every food or plan message goes to tell; status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
+    },
+    {
+      "id": "grocery-shop",
+      "name": "Grocery shop",
+      "description": "Shop on a grocery app that has a site profile: read past orders (one call to Flock, never delegated or browsed), search, fill and read the cart, and walk checkout to the payment card."
     }
   ],
   "agentInterface": {
@@ -741,7 +716,7 @@
       },
       {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is needed only the first time; once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps. { main: any grocery app, by id or name (zepto, swiggy-instamart, zomato-blinkit, bigbasket, amazon, or any other app by its name), fallback: the app to try when something is not on the main one, or null, connected: [the apps just signed in to for the person you are talking to, in their Flock; [] when none yet], disconnected?: [apps they signed out of or no longer use], signed_in?: the sign-in just made and who made it, { app, person: their name, relation: their relation to the owner as Flock gives it } }. Each adult who plans the meals connects their own account: send signed_in right after each sign-in, with the person you are talking to. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. connected only ever adds: an app already connected stays until named in disconnected. main is needed only the first time; once saved, a call that records a sign-in (signed_in) or leaves out main keeps main and fallback as they are, so change them only on a call that names main and no sign-in. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",
@@ -788,7 +763,7 @@
       },
       {
         "name": "import_order_history",
-        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first, every page back to the start date. { app: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon (by id or name), account?: which of your accounts of this app, when you hold more than one (its account id, else its label; always the same one), orders: [{ date: YYYY-MM-DD, order_ref?: the app's order id, items: [{ item, group: daily | few_days | monthly (as set_item names them; send it with every item, so none is left to set one by one), product?, product_id?, pack?: \"5 kg\", pack_amount?, pack_unit?, count?, price?, image?: the product's picture link from the order's details }] }] }. item is the family's word for it (atta), product the name on the app, image the product's picture as the app's order details give it (Zepto's order detail, Instamart's order items), never one you made or searched for; count is how many packs (1 when left out). Send the oldest orders first, at most about 8 orders and 80 items a call, one app a call (a call carries 16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a purchase; the same order sent again is recorded once, so a call may overlap the last. An item with its product_id is remembered as that app's product. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Uma)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. Answers { recorded, duplicates, skipped_old, skipped_future, needs_group: [items to give a group with set_item], probably_out: [{ item, days_ago }], read_until: how far you have read this app, or this account of it (YYYY-MM-DD), said: what the house buys most often and how often, in a line (\"milk (1 l every day), eggs (30 pc once a week)\"), \"\" when nothing yet }.",
+        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first, every page back to the start date. { app: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon (by id or name), account?: which of your accounts of this app, when you hold more than one (its account id, else its label; always the same one), orders: [{ date: YYYY-MM-DD, order_ref?: the app's order id, items: [{ item, group: daily | few_days | monthly (as set_item names them; send it with every item, so none is left to set one by one), product?, pack?: \"5 kg\", pack_amount?, pack_unit?, count? }] }] }. item is the family's short word for it (atta; the app files it under the house's item for the same food itself, whatever the shop, brand or variety), product the name on the app, at most 60 characters (a longer one is cut); count is how many packs (1 when left out). Send nothing else for an item: no pictures, no product ids. Send the oldest orders first, at most about 8 orders and 80 items a call, one app a call (a call carries 16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a purchase; the same order sent again is recorded once, so a call may overlap the last. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Uma)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. Answers { recorded, duplicates, skipped_old, skipped_future, needs_group: [items to give a group with set_item], probably_out: [{ item, days_ago }], read_until: how far you have read this app, or this account of it (YYYY-MM-DD), said: what the house buys most often and how often, in a line (\"milk (1 l every day), eggs (30 pc once a week)\"), \"\" when nothing yet }.",
         "use": "After reading one shopping app's past orders with its connector: one app a call, oldest first.",
         "input": {
           "type": "object",
@@ -849,14 +824,15 @@
                             "string",
                             "null"
                           ],
-                          "description": "The name on the app"
+                          "description": "The name on the app, at most 60 characters"
                         },
                         "product_id": {
                           "type": [
                             "string",
                             "number",
                             "null"
-                          ]
+                          ],
+                          "description": "Leave out: not asked for (an older caller's is still taken)"
                         },
                         "pack": {
                           "type": [
@@ -898,7 +874,7 @@
                             "string",
                             "null"
                           ],
-                          "description": "The product's picture link from the order's details"
+                          "description": "Leave out: not asked for (an older caller's is still taken)"
                         }
                       },
                       "required": [
@@ -921,6 +897,209 @@
             "app",
             "orders"
           ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_until",
+        "description": "How far you have read one shopping app's past orders, or one account of it: the read_until import_order_history last answered you. { app: by id or name, account?: the same account you send to import_order_history }. Answers { read_until: YYYY-MM-DD, or null when nothing is read yet }. Read-only: it records and changes nothing.",
+        "use": "Before reading an app's past orders, to start from where the last read stopped.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "A shopping app by id or name"
+            },
+            "account": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ],
+              "description": "Which of your accounts of this app, as sent to import_order_history"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "shop_connected",
+        "description": "Flock only: Flock calls it when a shop is connected; never call it yourself. { app: the shop's app id, name: its shown name, account?: { id, name }, skill: the connector's skill id, routine: the routine whose agent runs the read's jobs, how: { kind: connector, recipe? } or { kind: browser, site, profile? } }. Saves how the shop is read and starts the planner's own read of its past orders. Answers { started, state }.",
+        "use": "Never: Flock's own call when a shop is connected.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "The shop's app id"
+            },
+            "name": {
+              "type": "string",
+              "description": "The shop's shown name"
+            },
+            "account": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The shop account: { id, name }"
+            },
+            "skill": {
+              "type": "string",
+              "description": "The connector's skill id"
+            },
+            "routine": {
+              "type": "string",
+              "description": "The routine whose agent runs the read's jobs"
+            },
+            "how": {
+              "type": "object",
+              "description": "{ kind: connector, recipe? } or { kind: browser, site, profile? }"
+            }
+          },
+          "required": [
+            "app",
+            "routine",
+            "how"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_orders",
+        "description": "Read a connected shop's past orders again: the planner reads them itself, in the background, back to where its last read stopped (3 months for a shop never read). { app: the shop by id or name, account?: which account of it (its id or name), every account when left out }. Answers { started, state } (state reading: a read is already running, nothing more to do), or code NOT_CONNECTED for a shop Flock has not connected for reads yet.",
+        "use": "When the family asks to read a shop's orders. Never read orders yourself.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "description": "A shopping app by id or name"
+            },
+            "account": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Which account of the shop, by id or name"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "orders_page",
+        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link?, items?: an order with no link of its own, opened from the list and read there: [{ item, product (at most 60 characters), pack, count, group: daily | few_days | monthly }], [] when nothing is kept }], next: the next page's URL or how to reach it (or where to go on from), else null, done: true when there is no next page or the page shows an order older than the start date }. An order with items is imported by the planner itself. Answers { ok, taken }.",
+        "use": "Only in a page job the planner started, once, with that page's orders.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "string",
+              "description": "The read id the job gave"
+            },
+            "page": {
+              "type": "number",
+              "description": "The page number the job gave"
+            },
+            "orders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The order's id or number as shown"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "YYYY-MM-DD"
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The order's URL"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "string"
+                        },
+                        "product": {
+                          "type": "string",
+                          "description": "At most 60 characters"
+                        },
+                        "pack": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "count": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "exclusiveMinimum": 0
+                        },
+                        "group": {
+                          "type": "string",
+                          "enum": [
+                            "daily",
+                            "few_days",
+                            "monthly"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item"
+                      ]
+                    },
+                    "description": "The order's items, read on the list; [] when nothing is kept"
+                  }
+                }
+              },
+              "description": "[{ id, date, link?, items? }]"
+            },
+            "next": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The next page's URL or how to reach it"
+            },
+            "done": {
+              "type": "boolean",
+              "description": "No more pages to read"
+            }
+          },
+          "required": [
+            "read",
+            "page",
+            "orders"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_status",
+        "description": "What the planner is reading of the shops' past orders, and how each shop's last read ended. {}. Answers { reads: [{ app, name, account, account_name, state: reading | done | stopped, started_at, finished_at, pages, listed, imported, stopped_reason }] }. Read-only.",
+        "use": "When the family asks whether their orders are read, or what is still being read.",
+        "input": {
+          "type": "object",
+          "properties": {},
           "additionalProperties": false
         }
       },
@@ -1012,6 +1191,32 @@
           },
           "required": [
             "item"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "merge_items",
+        "description": "Make items the family says are one food one item (\"imli and tamarind are the same\", \"elaichi banana is just banana\"). { items: [2 or more item names, or one with into], into?: the name to keep, one of items or a plainer name for the food (\"chips\" for uncle chipps and bingo; else the one bought most often is kept) }. Every purchase, answer and cart line moves to the one kept, an order both had counts once, and the other names are remembered so later orders sent by them land on it. Different foods are never merged (toor and moong dal, garam and chaat masala). Answers { item, merged, purchases }.",
+        "use": "The family says two items on the Pantry are the same thing.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "The item names that are one food"
+            },
+            "into": {
+              "type": "string",
+              "description": "The name to keep: one of items, or the plain food name"
+            }
+          },
+          "required": [
+            "items"
           ],
           "additionalProperties": false
         }

@@ -20,6 +20,7 @@ import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
 import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
+import { mountShopReads, type ShopPlatform } from "./shopReads";
 import type { PlannedMeal } from "./core/types";
 
 /** A meal as a test writes it: its dishes, everyone's plate unless plates are given; `ordered_in` is ordered in. */
@@ -46,6 +47,9 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
   /** The planner's log (silent unless given). */ log?: (line: string) => void;
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
+  /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
+  /** The shop reads' step timer (the tests hold it). */ shopTimeout?: (ms: number) => Promise<void>;
+  /** The shop reads' wait between asks of a fresh job's state (the tests shorten it). */ shopPoll?: (ms: number) => Promise<void>;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -97,9 +101,10 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     const typed = meals.flatMap((m) => (m.dishes ?? []).some((d) => d.ingredients) ? [m] : []);
     for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, isNew: d.new, ingredients: d.ingredients ?? [] })) }, by);
   };
-  mountItemRoutes(hono, kit.db, kit.emitChange, { now });
+  mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst });
+  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, timeout: opts.shopTimeout, poll: opts.shopPoll });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads };
 }

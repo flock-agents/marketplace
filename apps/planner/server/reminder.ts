@@ -11,10 +11,10 @@
 import type { Hono } from "hono";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { house, item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
-import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
+import { cartSync, ESTIMATE, type GroceryApp } from "./db/constants";
 import { dishKey } from "./dishText";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
-import { getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
+import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
 import { FEEDBACK_ANSWERED, FEEDBACK_ASKED } from "./dishBook";
 import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
@@ -29,7 +29,7 @@ const MAX_NIGHTS = Math.max(...Object.values(PREP_RULES).map((r) => r.nights));
 /** A bought prep item is a need of its meal within these days (owner: "the cart always contains items needed for the next 3 days"). */
 export const PREP_CART_DAYS = 3;
 import { reminderMessages } from "./messages";
-import { ordersToReadFirst } from "./ordersRead";
+import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
 import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE } from "./reminderAsks";
 
 export const WHICH = ["afternoon", "evening"] as const;
@@ -40,7 +40,7 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   asks: { n: number; item: string; days_ago: number; /** a bought prep item: the meal it is for */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
   /** Evening only: what is done at home tonight for a meal ahead, at each kind's lead (core/prep.ts): sprouts two evenings ahead. */
   prep: string[];
-  ordered: { order_id: string; app: GroceryApp; message: string }[]; empty: boolean;
+  ordered: { order_id: string; app: GroceryApp; app_name?: string; message: string }[]; empty: boolean;
   /** What the agent sends, each its own message, in order, word for word: the plan, then the shopping (left out when there
    *  is no cart and nothing to ask). No block: the stock check is the shopping message's numbered list, in every chat. */
   messages: string[];
@@ -182,6 +182,9 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
       added.push({ app, item: s.name });
     }
   } else {
+    // While a shop's orders are being read, nothing is asked as bought a while ago: its newest orders may not be in yet. A
+    // bought prep item for a meal ahead is still asked (stage's prep habits): it is about that meal, not a past order.
+    const reading = readRunning(tx);
     const done = new Set<string>(prepLow.map((p) => p.it.id));
     for (const p of prepLow.slice(0, ESTIMATE.maxAsks)) {
       if (p.it.last_ask_key !== key) {
@@ -193,7 +196,7 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
       const open = cartOf(tx, lineApp(tx, p.it), "open");
       if (!(open && lineFor(tx, open.id, p.it.name))) setLine(tx, { item: p.it.name, qty: 0, source: "low", for_note: `for ${p.when}` }, by, opts);
     }
-    while (asks.length < ESTIMATE.maxAsks) {
+    while (!reading && asks.length < ESTIMATE.maxAsks) {
       const next = pickAsks(states.filter((s) => !done.has(s.id)), date)[0];
       if (!next) break;
       done.add(next.id);
@@ -237,16 +240,16 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     for (const c of cartsView(tx).carts) if (c.status === "open" && shop.connected.includes(c.app as GroceryApp)) orderCart(tx, c.app as GroceryApp, by, { ...opts, reminder_key: key, schedule });
   }
   const ordered: Reminder["ordered"] = tx.select().from(orders).where(and(eq(orders.status, "ordering"), eq(orders.reminder_key, key))).all()
-    .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, message: a.message }; });
+    .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, app_name: appLabel(tx, o.app), message: a.message }; });
 
   const all = cartsView(tx).carts;
   const open = all.filter((c) => c.status === "open" && c.lines.some((l) => (l.qty ?? 0) > 0));
   const cart_items = [...new Set(open.flatMap((c) => c.lines.filter((l) => (l.qty ?? 0) > 0).map((l) => l.item)))];
   const short = open.find((c) => (c.delivery_gap ?? 0) > 0);
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
-    sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
+    sync: c.status === "open" && cartSync(c.app) && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const r: Reminder = { which, date, meals, added, cart_items, asks, prep,
-    delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
+    delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !prep.length && !cart_items.length && !asks.length && !ordered.length, messages: [], carts };
   r.messages = reminderMessages(r);
   if (which === "evening" && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);
@@ -272,13 +275,11 @@ export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts
   return out!;
 }
 
-/** get_reminder's answer when orders are to be read first. */
-export const READ_FIRST = "Step 1 first: read these apps' past orders since `since` (3 months back for an app not in it) and give them to import_order_history, one app a call, oldest first; then call get_reminder again with the same date. An app whose connector cannot read orders, or has nothing new: call get_reminder again and go on.";
-
 /** get_reminder { which, date? } → POST /api/reminders/:which: the reminder, for real. `date` is the one the routine's wake
  *  carried; only a reminder of today's run or yesterday's (a wake held past midnight) is built, any other date is refused. */
 export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
-  deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void; ordersFirst?: boolean }) {
+  deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void; ordersFirst?: boolean;
+    /** The planner's shop reads (shopReads.ts): refresh starts a read of every saved shop not read in `staleMs`. */ reads?: { refresh(staleMs: number): number } }) {
   const write = writeRoutes(hono);
   write("/api/reminders/:which", (b, by, c) => {
     const which = c.req.param("which") ?? "";
@@ -290,11 +291,9 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
       const today = todayStr(now);
       if (![today, addDays(today, -1)].includes(runDay(which as Which, date))) refuse(`date ${date} is not the date of today's ${which} reminder or yesterday's: send the date the wake gave`);
     }
-    // Order history first (ordersRead.ts): once per run, when a connected app was not read by this caller lately.
-    if (deps.ordersFirst) {
-      const unread = ordersToReadFirst(by, `${which}|${date ?? todayStr(now)}|${by}`, shoppingApps(db).connected, now.getTime());
-      if (unread.length) return { body: { read_orders_first: unread, next: READ_FIRST } };
-    }
+    // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder leaves
+    // out its bought-a-while-ago asks while a read runs (build). The agent never reads orders for it.
+    if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
     return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
   });
 }

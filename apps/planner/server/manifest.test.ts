@@ -4,7 +4,6 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { FIELDS, OPERATION_NAMES, ROUTES } from "./agentOps";
-import { APP_NAMES } from "./db/constants";
 import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
@@ -36,7 +35,9 @@ describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
     const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
-    expect(manifest.minFlockVersion).toBe("0.29.1");
+    // Flock 0.30.1 is the release with fresh wakes, routines.job and shop_connected (crafo-claw #622).
+    expect(manifest.minFlockVersion).toBe("0.30.1");
+    expect(manifest.version).toBe("5.5.0");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
   });
@@ -120,11 +121,11 @@ describe("the agent's interface", () => {
     }
   });
 
-  it("the grocery app settings show each app by its name, not its id", () => {
-    const named = { ...APP_NAMES, none: "None" } as Record<string, string>;
+  it("the grocery app settings take any grocery app by name: text, not a closed list", () => {
     for (const key of ["grocery_app", "fallback_app"]) {
-      const s: { options: string[]; optionLabels: Record<string, string> } = manifest.settings.find((x: { key: string }) => x.key === key);
-      expect(s.optionLabels, key).toEqual(Object.fromEntries(s.options.map((o) => [o, named[o]])));
+      const s: { type: string; options?: string[] } = manifest.settings.find((x: { key: string }) => x.key === key);
+      expect(s.type, key).toBe("string");
+      expect(s.options, key).toBeUndefined();
     }
   });
 
@@ -167,7 +168,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.0-beta.5");
+    expect(manifest.version).toBe("5.5.0");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -389,12 +390,11 @@ describe("the agent's interface", () => {
     const d = operations.find((o) => o.name === "import_order_history")!.description;
     for (const text of [guide, d]) for (const said of ["8 orders", "80 items", "one app a call", "oldest", "delivered or paid"]) expect(text).toContain(said);
     for (const text of [guide, d]) expect(text).not.toContain("most recent");
-    // 8 orders of 10 items in the full shape at its longest (45-character product names, 20-character product ids, group and
-    // price given) fit Flock's 16,384 bytes for an operation's body.
-    const item = (i: number) => ({ item: `toned milk ${i}`, group: "few_days", product: `Amul Taaza Toned Fresh Milk Pouch Homogenis ${i}`,
-      product_id: `prod_0123456789abcd${i}`, pack: "500 ml", count: 2, price: 29 });
-    expect(item(0).product).toHaveLength(45);
-    expect(item(0).product_id).toHaveLength(20);
+    // 8 orders of 10 items in the shape asked for at its longest (60-character product names, group given) fit Flock's
+    // 16,384 bytes for an operation's body.
+    const item = (i: number) => ({ item: `toned milk ${i}`, group: "few_days", product: `Amul Taaza Toned Fresh Milk Pouch Homogenised Pasteurise ${i}`.padEnd(60, "x"),
+      pack: "500 ml", count: 2 });
+    expect(item(0).product).toHaveLength(60);
     const history = { app: "swiggy-instamart", orders: Array.from({ length: 8 }, (_, k) => ({
       date: `2026-11-${String(k + 1).padStart(2, "0")}`, order_ref: `ORD-2026-11-${String(k + 1).padStart(2, "0")}-000123456`,
       items: Array.from({ length: 10 }, (_, i) => item(i)) })) };
@@ -483,5 +483,89 @@ describe("the agent's interface", () => {
       REMINDER_PROMPT("afternoon"), REMINDER_PROMPT("evening")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);
+  });
+});
+
+// Owner 2026-12-12: an order import carries only each order's date and ref, and each item's short name, the shop's product
+// name (60 characters at most), pack, count and group: no images, no product ids. An old caller's are still accepted.
+describe("an order import asks for no images or product ids", () => {
+  const op = (manifest.agentInterface.operations as any[]).find((o) => o.name === "import_order_history");
+  it("its description names neither", () => {
+    expect(op.description).not.toContain("image");
+    expect(op.description).not.toContain("product_id");
+    expect(op.description).toContain("60 characters");
+  });
+  it("its input still takes them from an old caller, each marked to leave out", () => {
+    const props = op.input.properties.orders.items.properties.items.items.properties;
+    for (const k of ["image", "product_id"]) expect(props[k].description).toMatch(/^Leave out/);
+  });
+  it("the Grocery shop skill's past-orders job asks for neither", () => {
+    const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
+    const row = skill.split("\n").find((l) => l.startsWith("| Past orders"))!;
+    expect(row).not.toContain("`image`");
+    expect(row).not.toContain("product_id");
+    expect(row).toContain("no images, no product ids");
+    const job = skill.slice(skill.indexOf("**Past orders.**"), skill.indexOf("**Search.**"));
+    expect(job).not.toContain("`image` is");
+    expect(job).not.toContain("product_id");
+    expect(job).toContain("no images or product ids");
+  });
+});
+
+describe("Grocery shop skill", () => {
+  const skill = readFileSync(join(import.meta.dir, "..", "skills", "grocery-shop", "instructions.md"), "utf8");
+  it("is published, and its instructions name the jobs' outputs", () => {
+    expect(manifest.publishedSkills.map((s: { id: string }) => s.id)).toContain("grocery-shop");
+    for (const w of ["import_order_history", "sync_cart", "outside_lines", "Pay ₹", "show-payment-qr.sh", "api/internal/payments/preference", "\"payment\": true"]) expect(skill).toContain(w);
+  });
+  it("names no shop outside the five known apps: the tests' made-up shop never reaches the agent's texts", () => {
+    expect(JSON.stringify(manifest.agentInterface.operations.find((o: { name: string }) => o.name === "set_shopping_apps"))).not.toMatch(/example ?greens/i);
+    expect(guide).not.toMatch(/example ?greens/i);
+  });
+  // Live 11 Dec: the Butler said "<App> is connected" right after its own sign-in, before Flock had finished the shop profile.
+  it("a shop whose profile is not ready is never called connected: Flock's sign-in reply says so, and the Flock Assistant says when it is", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
+    // The planner's guide sends a read to read_orders now: the planner reads a shop's orders itself (shopReads.ts).
+    for (const [name, text] of [["grocery-shop", skill], ["planner-setup", setupSkill]] as const) {
+      const t = text.replace(/\s+/g, " ");
+      expect(t, name).toContain("signed in but not connected yet");
+      expect(t, name).toContain("finishing setting up <App> and will say when it's ready");
+      expect(t, name).toContain("The Flock Assistant says \"<App> is connected.\" when");
+      expect(t, name).toMatch(/set_shopping_apps/);
+    }
+  });
+  // Live 11 Dec: asked to read a shop's past orders, the Butler handed it to a thread of itself that browsed the history in
+  // one long turn and saved nothing. A site profile's orders are read by Flock's small background jobs.
+  it("a shop profile's past orders are read through Flock's read-orders route, never browsed in the chat turn", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
+    // The planner's guide sends a read to read_orders now: the planner reads a shop's orders itself (shopReads.ts).
+    for (const [name, text] of [["grocery-shop", skill], ["planner-setup", setupSkill]] as const) {
+      const t = text.replace(/\s+/g, " ");
+      expect(t, name).toContain("POST /api/internal/grocery/read-orders");
+      expect(t, name).toMatch(/never browse (its orders|them) yourself/);
+      expect(t, name).toContain("hand");
+      expect(t, name).toContain("`say` line");
+      expect(t, name).toContain('state: "sign_in"');
+    }
+  });
+  it("set_shopping_apps takes any app, not only five", () => {
+    const d = operations.find((o) => o.name === "set_shopping_apps")!.description;
+    expect(d).not.toContain("main: zepto | swiggy-instamart");
+    expect(d).toContain("any grocery app");
+  });
+});
+
+describe("the shops' orders are the planner's to read (shopReads.ts)", () => {
+  const setup = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+  it("the guide sends a read to read_orders and teaches no shop's way of reading", () => {
+    const flat = guide.replace(/\s+/g, " ");
+    for (const s of ["read_orders", "read_status", "never read orders yourself"]) expect(flat, s).toContain(s);
+    for (const s of ["list_order_history", "get_order_detail", "view-order-history", "track-order", "get_orders", "read-orders"]) expect(flat, s).not.toContain(s);
+  });
+  it("shop_connected is Flock's alone", () => {
+    expect(operations.find((o) => o.name === "shop_connected")!.description).toStartWith("Flock only");
+  });
+  it("a setup question never rides on a reply about other work", () => {
+    expect(setup).toContain("Never add a setup question to a reply about other work; ask it on its own once that work is done.");
   });
 });

@@ -5,12 +5,12 @@ import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { asc, eq } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { house } from "./db/schema";
-import { appOf, SETTINGS, SHOP_APPS, type GroceryApp } from "./db/constants";
+import { appName, appOf, isKnownApp, KNOWN_APPS, SETTINGS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
 import type { Household } from "./core/types";
-import { connectionsOf, OWNER_ID, personOf, type Connection } from "./core/grocery";
+import { connectionsOf, OWNER_ID, personOf, SET_UP_UNKNOWN_NEXT, type Connection } from "./core/grocery";
 import { joinerByName } from "./core/joinerSetup";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -26,12 +26,14 @@ export type CookVisit = { at: string; meals?: string[] };
 export type SavedVisit = { at?: string; meals?: string[] };
 /** The house row with its lists read: what the routes answer with. Every day is planned; a meal not cooked at home is a slot's
  *  skip_days (slotStore.ts). */
-export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "connections" | "history_synced" | "cuisines"> &
+export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "connections" | "app_names" | "history_synced" | "cuisines"> &
   { cook_days: Weekday[]; cook_visits: CookVisit[];
     /** The meals of each visit said with no time (setup: "she comes in the morning for breakfast and lunch"), in order. */
     cook_meal_visits: string[][]; connected_apps: GroceryApp[]; history_synced: HistorySynced;
     /** Who signed in to each connected app, by tree id: an app from before these were kept is the owner's. */
     connections: Connection[];
+    /** Each app the planner does not know, by id, as the family wrote it. */
+    app_names: Record<string, string>;
     /** The family's cuisine profile (kinds.json cuisines); null = not read yet. */
     cuisines: string[] | null };
 /** How far each app's order history was read, by reader: whoever gave the orders (`agent:<id>`, a person's own agent reading
@@ -89,9 +91,22 @@ export function houseView(row: HouseRow): HouseView {
   return { ...row, cook_arrival: visits[0]?.at ?? null, cook_visits: visits, cook_meal_visits: all.filter((v) => !v.at).map((v) => v.meals ?? []),
     cook_days: list(row.cook_days),
     connected_apps: list<GroceryApp>(row.connected_apps), connections: connectionsOf(list<string>(row.connected_apps), row.connections ?? null),
+    app_names: appNamesOf(row.app_names),
     history_synced: historySynced(row.history_synced),
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };
 }
+
+/** house.app_names read: `{ id: name }`; a row from before it was kept, or an unreadable one, has none. */
+export function appNamesOf(json: string | null): Record<string, string> {
+  let v: unknown = null;
+  try { v = json ? JSON.parse(json) : null; } catch { /* unreadable: none kept */ }
+  return isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim())) : {};
+}
+
+/** The names the family wrote for the apps the planner does not know: { id: name }. */
+export const houseAppNames = (db: Db): Record<string, string> => appNamesOf(getHouse(db).app_names);
+/** An app's name for the family: its own for a known app, else as the family wrote it, else its id. */
+export const appLabel = (db: Db, id: GroceryApp): string => appName(id, appNamesOf(getHouse(db).app_names)[id]);
 
 /** One of the app's settings as saved, else its default. */
 export function setting(db: Db, key: string): unknown {
@@ -105,7 +120,7 @@ export function setting(db: Db, key: string): unknown {
 /** The grocery app orders go to: the owner's setting, else its default. */
 export function groceryApp(db: Db): GroceryApp {
   const v = setting(db, "grocery_app");
-  return (SHOP_APPS as readonly unknown[]).includes(v) ? (v as GroceryApp) : (SETTINGS[0].default as GroceryApp);
+  return appOf(v) ?? (SETTINGS[0].default as GroceryApp);
 }
 
 /** The family's shopping profile: the main app, the one tried when something is not on it, every app signed in to (the main
@@ -113,7 +128,7 @@ export function groceryApp(db: Db): GroceryApp {
 export function shoppingApps(db: Db): { main: GroceryApp; fallback: GroceryApp | null; connected: GroceryApp[]; connections: Connection[]; order_without_asking: boolean } {
   const fb = setting(db, "fallback_app");
   const view = houseView(getHouse(db));
-  return { main: groceryApp(db), fallback: (SHOP_APPS as readonly unknown[]).includes(fb) ? (fb as GroceryApp) : null,
+  return { main: groceryApp(db), fallback: fb === "none" ? null : appOf(fb),
     connected: view.connected_apps, connections: view.connections, order_without_asking: setting(db, "order_without_asking") === true };
 }
 
@@ -213,8 +228,14 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
   // sign-in. The main app or the fallback may be one they have not signed in to yet: choosing an app is not signing in to it.
   // Apps by name or id.
   write("/api/family/shopping-apps", async (b, by, c) => {
-    const known = `${SHOP_APPS.join(", ")}`;
-    const one = (v: unknown, what: string): GroceryApp => appOf(v) ?? refuse(`${what}: ${JSON.stringify(v)} is not a shopping app (${known})`);
+    const known = `${KNOWN_APPS.join(", ")}, or any other grocery app by name`;
+    // An app the planner does not know is kept under its cleaned id, and the name the family wrote it in is remembered once.
+    const said: Record<string, string> = {};
+    const one = (v: unknown, what: string): GroceryApp => {
+      const id = appOf(v) ?? refuse(`${what}: ${JSON.stringify(v)} is not a grocery app (${known})`);
+      if (!isKnownApp(id) && typeof v === "string" && v.trim() && !said[id]) said[id] = v.trim();
+      return id;
+    };
     const before = namedApps(db).length ? shoppingApps(db) : null;
     // A sign-in alone, in a house with no app saved yet (a joiner's, before anyone named the house's): its app is the main one.
     const signInOnly = b.main == null && isObject(b.signed_in);
@@ -263,10 +284,16 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
         ...(signed && signer && !had.some((c) => c.app === signed.app && c.person === signer) ? [{ app: signed.app, person: signer }] : [])]
       : [...had.filter((c) => c.person !== writer), ...mine.map((app) => ({ app, person: writer })),
         ...(signed && signer && signer !== writer ? [{ app: signed.app, person: signer }] : [])];
-    const apps = SHOP_APPS.filter((a) => kept.some((c) => c.app === a));
-    saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))) }, by);
+    const keptApps = [...new Set(kept.map((c) => c.app))];
+    const apps = [...KNOWN_APPS.filter((a) => keptApps.includes(a)), ...keptApps.filter((a) => !isKnownApp(a))];
+    // The first name said for an app is kept: a later spelling ("example greens") does not rename it.
+    const names = { ...said, ...appNamesOf(row.app_names) };
+    saveHouse({ connected_apps: JSON.stringify(apps), connections: JSON.stringify(connectionsOf(apps, JSON.stringify(kept))),
+      ...(Object.keys(names).length ? { app_names: JSON.stringify(names) } : {}) }, by);
     const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !kept.some((k) => k.app === a));
-    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
+    // An app the planner has no connector for is set up by the Flock Assistant: its next names the app only.
+    const unknown = unconnected.find((a) => !isKnownApp(a));
+    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unknown ? { next: SET_UP_UNKNOWN_NEXT(appName(unknown, names[unknown])) } : unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
 }
 

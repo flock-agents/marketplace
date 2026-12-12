@@ -20,3 +20,13 @@ describe("an operation's fields", () => {
     expect(checkFields("status", { person: "Priya", role: "joiner" })?.error).toContain("Its fields: person.");
   });
 });
+
+describe("the shop read operations", () => {
+  test("read_orders takes app and account only; orders_page needs its read, page and orders; shop_connected needs how", () => {
+    expect(checkFields("read_orders", { app: "examplemart", pages: 3 })?.error).toContain("read_orders does not take pages");
+    expect(checkFields("read_orders", { app: "examplemart", account: "acct-a" })).toBeNull();
+    expect(checkFields("orders_page", { read: "r1", orders: [] })?.error).toContain("orders_page needs page");
+    expect(checkFields("shop_connected", { app: "examplemart", routine: "r1" })?.error).toContain("needs how");
+    expect(checkFields("read_status", {})).toBeNull();
+  });
+});

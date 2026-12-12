@@ -6,8 +6,8 @@
 // step through the agent.
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { item_events, order_lines, orders } from "./db/schema";
-import { APP_NAMES, CART_SYNC, SHOP_APPS, type GroceryApp, type LineSource } from "./db/constants";
-import { list, refuse, shoppingApps, type Db, type Emit } from "./family";
+import { cartSync, KNOWN_APPS, type GroceryApp, type LineSource } from "./db/constants";
+import { appLabel, list, refuse, shoppingApps, type Db, type Emit } from "./family";
 import { itemFor, recomputeItem, recordPurchase, type ItemRow } from "./items";
 import { imageFor, normItem, parsePack, productFor, setItemImage } from "./products";
 import { todayStr } from "./dates";
@@ -49,7 +49,7 @@ export function lineFor(db: Db, orderId: string, item: string): LineRow | null {
 export function openCart(tx: Db, app: GroceryApp, opts: CartOpts = {}): OrderRow {
   const had = cartOf(tx, app, "open");
   if (had) return had;
-  const row = tx.insert(orders).values({ app, status: "open", sync_state: CART_SYNC[app] ? null : "building_at_order", updated_by: "app" }).returning().get();
+  const row = tx.insert(orders).values({ app, status: "open", sync_state: cartSync(app) ? null : "building_at_order", updated_by: "app" }).returning().get();
   opts.changes?.push(["orders", row.id, "insert", "app"]);
   return row;
 }
@@ -57,12 +57,12 @@ export function openCart(tx: Db, app: GroceryApp, opts: CartOpts = {}): OrderRow
 /** The app an item's line goes to: the one it is bought on when the family is signed in to it, else the main app. */
 export function lineApp(db: Db, item: ItemRow | null): GroceryApp {
   const s = shoppingApps(db), app = item?.app as GroceryApp | null | undefined;
-  return app && (SHOP_APPS as readonly string[]).includes(app) && s.connected.includes(app) ? app : s.main;
+  return app && s.connected.includes(app) ? app : s.main;
 }
 
 /** A cart was edited: it is no longer the same as the app's own cart (Amazon's is only built when she orders). */
 export function touchCart(tx: Db, cart: OrderRow, by: string, opts: CartOpts = {}): void {
-  tx.update(orders).set({ sync_state: CART_SYNC[cart.app as GroceryApp] ? "pending" : "building_at_order",
+  tx.update(orders).set({ sync_state: cartSync(cart.app) ? "pending" : "building_at_order",
     updated_at: after(opts.at ?? new Date(), cart.sync_asked_at), updated_by: by }).where(eq(orders.id, cart.id)).run();
   opts.changes?.push(["orders", cart.id, "update", by]);
 }
@@ -129,7 +129,7 @@ export type OrderAnswer = { order_id: string; app: string; lines: LineRow[]; mes
 /** What is being ordered on a cart, and the message said before it is placed. */
 export function orderAnswer(db: Db, o: OrderRow, already = false): OrderAnswer {
   const lines = linesOf(db, o.id).filter((l) => (l.qty ?? 0) > 0);
-  return { order_id: o.id, app: o.app, lines, message: orderingNowText({ app: o.app, lines }), ...(already ? { already: true as const } : {}) };
+  return { order_id: o.id, app: o.app, lines, message: orderingNowText({ app: o.app, app_name: appLabel(db, o.app), lines }), ...(already ? { already: true as const } : {}) };
 }
 
 /** A yes to one app's cart: order_cart, and the reminder when Order without asking is on. One order at a time per app: while one
@@ -142,7 +142,7 @@ export function orderCart(tx: Db, app: GroceryApp, by: string, opts: CartOpts & 
   const ordering = cartOf(tx, app, "ordering");
   if (ordering) return orderAnswer(tx, ordering, true);
   const cart = cartOf(tx, app, "open");
-  const empty = { refused: `there is nothing on your ${APP_NAMES[app]} cart to order` };
+  const empty = { refused: `there is nothing on your ${appLabel(tx, app)} cart to order` };
   if (!cart) return empty;
   const lines = linesOf(tx, cart.id), picks = opts.picks ?? null;
   if (picks) for (const p of picks) if (!lines.some((l) => l.id === p.line_id)) return { refused: "the cart changed: reload it" };
@@ -286,10 +286,10 @@ export function markPaid(tx: Db, o: OrderRow, by: string, opts: CartOpts = {}): 
 export function cartView(db: Db, o: OrderRow) {
   // A line with no picture of its own shows its product's, else its item's.
   const lines = linesOf(db, o.id).map((l) => (l.image ? l : { ...l, image: imageFor(db, l.item, o.app) }));
-  return { order_id: o.id, app: o.app, app_name: APP_NAMES[o.app as GroceryApp] ?? o.app, status: o.status, lines, reminder_key: o.reminder_key,
+  return { order_id: o.id, app: o.app, app_name: appLabel(db, o.app), status: o.status, lines, reminder_key: o.reminder_key,
     connected: shoppingApps(db).connected.includes(o.app as GroceryApp),
     total: o.total, delivery_gap: o.delivery_gap, sync_state: o.sync_state, synced_at: o.synced_at, sync_asked_at: o.sync_asked_at,
-    outside_lines: list<{ name: string; qty?: number }>(o.outside_lines), building_at_order: !CART_SYNC[o.app as GroceryApp],
+    outside_lines: list<{ name: string; qty?: number }>(o.outside_lines), building_at_order: !cartSync(o.app),
     ordering_at: o.ordering_at, placed_at: o.placed_at, paid_at: o.paid_at, app_order_ref: o.app_order_ref, note: o.note };
 }
 export type CartView = ReturnType<typeof cartView>;
@@ -297,7 +297,7 @@ export type CartView = ReturnType<typeof cartView>;
 /** The open and ordering carts: the main app's first, then the others in the app list's order. */
 export function cartsView(db: Db): { carts: CartView[] } {
   const main = shoppingApps(db).main;
-  const rank = (app: string) => (app === main ? -1 : (SHOP_APPS as readonly string[]).indexOf(app));
+  const rank = (app: string) => (app === main ? -1 : (i => (i < 0 ? KNOWN_APPS.length : i))((KNOWN_APPS as readonly string[]).indexOf(app)));
   const rows = db.select().from(orders).where(inArray(orders.status, ["open", "ordering"])).orderBy(asc(orders.created_at), sql`rowid`).all()
     .map((o, n) => ({ o, n })).sort((a, b) => rank(a.o.app) - rank(b.o.app) || a.n - b.n).map(({ o }) => o);
   return { carts: rows.map((o) => cartView(db, o)) };

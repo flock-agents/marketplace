@@ -9,7 +9,7 @@ import { NUDGE_PROMPT, nudgeGrocery, reminder } from "../routines/reminders";
 import { getHouse, houseView } from "../family";
 import { house } from "../db/schema";
 import { fakeModel } from "./fakeModel.fixture";
-import { adultsToConnect, connectionsOf, GROCERY_ASK, GROCERY_NUDGE, groceryNudge, personOf, planningAdults } from "./grocery";
+import { adultsToConnect, appName, askedApp, carriesGroceryAsk, connectNamedAsk, connectionsOf, namesShopApp, ownAsk, GROCERY_ASK, GROCERY_NUDGE, groceryNudge, personOf, planningAdults } from "./grocery";
 import { PLAN_FITS } from "./cycle";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { HOW_IT_WORKS_NEXT, setupStatus, type StatusInput } from "./setup";
@@ -570,5 +570,35 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     const { answersAsk } = await import("./grocery");
     for (const yes of ["yes", "Yes please", "sure, connect it", "haan", "ok", "not now", "later", "no thanks", "use hers", "my zepto"]) expect(answersAsk(yes)).toBe(true);
     for (const other of ["we are out on Sunday", "dinner was nice", "can we have paneer on Friday", "hi all"]) expect(answersAsk(other)).toBe(false);
+  });
+});
+
+describe("any grocery app: reading the reply and the asks", () => {
+  it("a line answering the grocery question that names an app the planner does not know counts", () => {
+    expect(namesShopApp("We mostly use Example Greens", true)).toBe(true);
+    expect(namesShopApp("We mostly use Example Greens")).toBe(false);
+    expect(namesShopApp("we order dinner on Zomato", true)).toBe(false);
+    expect(namesShopApp("none", true)).toBe(false);
+    expect(namesShopApp("Zepto")).toBe(true);
+    expect(namesShopApp("We order from Domino's", true)).toBe(false);
+    expect(namesShopApp("Swiggy", true)).toBe(false);
+    expect(namesShopApp("Sure, later", true)).toBe(false);
+    expect(namesShopApp("Mostly Example Greens", true)).toBe(true);
+    expect(namesShopApp("Instamart", false)).toBe(true);
+  });
+  it("carriesGroceryAsk matches the old and the new question", () => {
+    expect(carriesGroceryAsk("Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon")).toBe(true);
+    expect(carriesGroceryAsk(GROCERY_ASK)).toBe(true);
+    expect(GROCERY_ASK).toBe("Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket, Amazon or any other");
+  });
+  it("a connect ask names an unknown app as the family wrote it", () => {
+    const names = { examplegreens: "Example Greens" };
+    const stored: Stored = { household: { ...emptyHousehold(), tree: [person("wife", "Alex"), person("husband", "Sam")] }, setup: emptySetup() };
+    const by = planningAdults(stored)[0]!;
+    const ask = ownAsk(stored, planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names);
+    expect(ask).toContain("Example Greens");
+    expect(ask).not.toContain("examplegreens");
+    expect(askedApp(planningAdults(stored)[1]!, [{ app: "examplegreens", person: by.id }], ["examplegreens"], names)).toBe("Example Greens");
+    expect(connectNamedAsk([appName("examplegreens", names)])).toContain("Example Greens account");
   });
 });
