@@ -52,7 +52,7 @@ Do the job on the site, by the profile. Each ends in the output below, so the pl
 **Past orders.** Only inside a background job Flock started (its message names this job) or the Flock Assistant's step that finishes the profile. Read each order placed since the date, every page, until an order is older than the date or nothing new
 comes. Open each order for its items; only delivered or paid orders, never a cancelled or failed one. Send them to
 `import_order_history` as the planner guide says (oldest first, about 8 orders and 80 items a call). `item` is the family's
-word, `group` is `daily`, `few_days` or `monthly`, `product` is the site's name cut to 60 characters; send no images or product ids. If you
+word, `group` is `daily`, `few_days` or `monthly`, `product` is the site's name cut to 60 characters; send no images or product ids. Send only things a household runs out of and buys again (food, drinks, cleaning and household supplies, everyday personal care); skip gifts, toys, party supplies, clothes, electronics, books, beauty treatments and other one-off buys; an order with nothing to keep goes with `items: []`. If you
 were told "Grocery shop with the <name> profile" and an account, read that account's orders. Example: an Example Greens
 order of 3 Nov with "Toned milk 500 ml" x 2 gives `{ item: "toned milk", group: "daily", product: "Toned milk",
 pack: "500 ml", count: 2, ... }`.

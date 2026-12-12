@@ -397,6 +397,49 @@ describe("an order import carries no images or product ids", () => {
   });
 });
 
+// Owner 2026-12-12: only what a household runs out of and buys again is kept; gifts, party things, treatments and the like are skipped.
+describe("an order import keeps only what a household buys again", () => {
+  const RULE = "things a household runs out of and buys again";
+  it("the batch job and the connector's model prompt both carry the keep/skip rule", async () => {
+    const asked: any[] = [];
+    const m: ModelCall = async (req) => {
+      if (req.purpose !== "orders: items") return { ok: false, code: "unavailable", message: "no" };
+      asked.push(req);
+      return { ok: true, model: "fake", json: { orders: [] } };
+    };
+    const { shop } = connector([[v7(daysBack(2), 1)], []]);
+    const k = await boot({ now: () => NOW, model: m, shop, shopTimeout: clock().timeout });
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    expect(asked[0].system).toContain(RULE);
+    expect(asked[0].system).toMatch(/gifts, toys, party supplies/);
+    expect(asked[0].system).toContain("lines: []");
+    const b = connector([]);
+    const { k: k2 } = await start(b.shop);
+    await k2.op("shop_connected", connected({ kind: "browser", site: "examplegreens.in" }));
+    await until(() => b.wakes.length === 1);
+    await k2.op("orders_page", { read: b.wakes[0].data.read, page: 1, orders: [{ id: "G1", date: daysBack(3) }], next: null, done: true });
+    await until(() => b.wakes.length === 2);
+    expect(b.wakes[1].message).toContain(RULE);
+    expect(b.wakes[1].message).toMatch(/gifts, toys, party supplies/);
+    expect(b.wakes[1].message).toContain("items: []");
+  });
+
+  it("an order answered with lines: [] on the connector path imports fine and the read moves on", async () => {
+    const m: ModelCall = async (req) => {
+      if (req.purpose !== "orders: items") return { ok: false, code: "unavailable", message: "no" };
+      const sent = JSON.parse(req.user) as { orders: { order: string }[] };
+      return { ok: true, model: "fake", json: { orders: sent.orders.map((o) => ({ order: o.order, lines: [] })) } };
+    };
+    const { shop } = connector([[v7(daysBack(2), 1)], []]);
+    const k = await boot({ now: () => NOW, model: m, shop, shopTimeout: clock().timeout });
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 1, imported: 1 });
+    expect(k.rows("item_events")).toEqual([]);
+  });
+});
+
 // Live 2026-12-12: a connector answered an empty list ("Found 0 orders") and the page job, not believing it, tried other args,
 // the browser and addresses for 25 minutes. An empty list (or none on or after the date) ends the page job at once.
 describe("an empty list ends the page job", () => {

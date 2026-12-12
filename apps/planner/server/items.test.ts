@@ -26,6 +26,12 @@ const buys = (k: K, it: string, group: string | undefined, pack: string, dates: 
   k.op("import_order_history", { app, orders: dates.map((date) => ({ date, items: [{ item: it, ...(group ? { group } : {}), pack }] })) });
 
 describe("import_order_history", () => {
+  it("an order with items: [] is accepted, so a read moves past an order with nothing to keep", async () => {
+    const k = await boot();
+    const r = await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-10", order_ref: "Z-empty", items: [] }] });
+    expect(r).toMatchObject({ recorded: 0, duplicates: 0 });
+  });
+
   it("import_order_history records each purchase with brand, pack × count, date and app", async () => {
     const k = await start();
     const r = await atta(k);
