@@ -3,7 +3,8 @@
 // hand early sends nothing until it holds.
 import { ne } from "drizzle-orm";
 import { orders } from "../db/schema";
-import { findHouse, houseView, type Db } from "../family";
+import type { Db } from "../family";
+import { shoppingApps } from "../family";
 import { householdStore } from "../core/householdStore";
 
 export const START_IDS = ["weekly-plan", "afternoon-reminder", "evening-reminder", "order-clock"] as const;
@@ -15,9 +16,7 @@ export const hasPlan = (db: Db): boolean => !!householdStore(db, () => {}).load(
 /** What each routine waits for: the first week planned, a connected grocery app, the first order. */
 export function wantedStarts({ db }: { db: Db }): Record<StartId, boolean> {
   const planned = hasPlan(db);
-  // Read only: a start check runs as the kit mounts, before anyone used the app, and must not make the house row.
-  const home = findHouse(db);
-  const connected = !!home && houseView(home).connected_apps.length > 0;
+  const connected = shoppingApps(db).connected.length > 0;
   // The first order, not the first open cart: "Starts with your first order" (an order row is open while it is the cart).
   const ordered = db.select({ id: orders.id }).from(orders).where(ne(orders.status, "open")).limit(1).all().length > 0;
   return { "weekly-plan": planned, "afternoon-reminder": planned, "evening-reminder": connected || planned, "order-clock": ordered };

@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "app:build": "bun install && tsc --noEmit && bun scripts/bundle-server.ts",
     "dev:server": "bun --watch server/index.ts",
     "test": "bun test"
   },

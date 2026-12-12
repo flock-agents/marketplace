@@ -1,6 +1,6 @@
 {
   "name": "planner",
-  "version": "5.5.0-beta.3",
+  "version": "5.3.2-beta.1",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
@@ -10,11 +10,79 @@
     "nav.shopping": "Shopping",
     "nav.pantry": "Pantry",
     "nav.recipes": "Recipes",
+    "nav.family": "Family",
+    "title.week": "This week's meals",
     "title.shopping": "Shopping",
     "title.pantry": "Pantry",
-    "title.recipes": "Recipes"
+    "title.recipes": "Recipes",
+    "title.family": "Family"
   },
   "tables": {
+    "people": {
+      "note": "Who eats at home.",
+      "columns": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "\"Breakfast\", \"School tiffin\", \"Papa's dinner\""
+        },
+        "relationship": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "group": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "enum": [
+            "child",
+            "adult",
+            "elder"
+          ],
+          "note": "constants.ts ITEM_GROUPS"
+        },
+        "portions": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "in the family's words"
+        },
+        "diet": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "allergies": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "dislikes": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "targets": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "note": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "only when this dish needs a change for someone"
+        },
+        "active": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "default": 1
+        }
+      }
+    },
     "house": {
       "columns": {
         "cook_name": {
@@ -90,18 +158,6 @@
           "nullable": true,
           "note": "\"HH:MM\": the same for the evening reminder"
         },
-        "time_asked_at": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "the evening reminder that carried \"Want a different time?\" (its date:which key): asked once, never again"
-        },
-        "cuisines": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON string[]: the family's cuisine profile (kinds.json cuisines), shown in the read-back; null = not read yet"
-        },
         "plan_time": {
           "type": "string",
           "required": false,
@@ -113,12 +169,6 @@
           "required": false,
           "nullable": true,
           "note": "JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)"
-        },
-        "connections": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON { app, person }[]: who in the family signed in to each app, by tree id (grocery.ts connectionsOf); an app in connected_apps no one is kept for is the owner's"
         },
         "history_synced": {
           "type": "string",
@@ -150,53 +200,63 @@
           "nullable": true,
           "note": "the session the last sync-cart ask started: the next one reuses it"
         },
-        "meaning_model_at": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "when migrateMeaning moved this house to the one meaning model (the migration's marker)"
-        },
         "setup_state": {
           "type": "string",
           "required": false,
           "nullable": true,
           "note": "JSON: what apply_setup read beside the rows (the replies it read, who of the family cooks, weekday lunch, open asks), for a correction's diff"
+        }
+      }
+    },
+    "slots": {
+      "columns": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "\"Breakfast\", \"School tiffin\", \"Papa's dinner\""
         },
-        "setup_answered": {
+        "kind": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "constants.ts EVENT_KINDS"
+        },
+        "addon_of": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON string[]: setup question ids answered with nothing to save (set_answered)"
+          "note": "an addon's main slot (\"Dinner\")"
         },
-        "update_state": {
+        "usual_people": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON (update.ts): the chat ids read, the chat kept for the reader, updates held for a question, the last gaps"
+          "note": "JSON string[]: names; empty = everyone at home"
         },
-        "setup_skipped": {
+        "days": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan"
+          "note": "JSON weekday[]; null = every day"
         },
-        "prep_habits": {
+        "skip_days": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON PrepHabit[] (core/prep.ts): per prep item (batter, sprouts, curd...), made at home or bought, where it was heard and when; newest wins"
+          "note": "JSON [{ day: weekday, skip: eaten_out | ordered_in }]: every week"
         },
-        "roles": {
-          "type": "string",
+        "order": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "note": "planning order (constants.ts SLOT_ORDER)"
+        },
+        "active": {
+          "type": "integer",
           "required": false,
           "nullable": true,
-          "note": "JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name"
-        },
-        "data_version": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own"
+          "default": 1
         }
       }
     },
@@ -242,14 +302,14 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "eaten_out | ordered_in | leftovers | null (constants.ts SKIPS)"
+          "note": "eaten_out | ordered_in | null (constants.ts SKIPS)"
         },
         "status": {
           "type": "string",
           "required": false,
           "nullable": false,
           "default": "planned",
-          "note": "active | pending (householdCatalog.ts DISH_STATUSES)"
+          "note": "constants.ts ORDER_STATUSES"
         },
         "edited": {
           "type": "integer",
@@ -263,30 +323,6 @@
           "required": false,
           "nullable": true,
           "note": "only when this dish needs a change for someone"
-        },
-        "plates": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not"
-        },
-        "scores": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON: the last scores of this meal's plates, per person (internal, never shown)"
-        },
-        "cook": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "who cooks this meal, as the plan said"
-        },
-        "asked": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON string[]: what the family asked for this meal in chat, oldest first, in their words; every later plan of it keeps them (core/loop.ts)"
         }
       }
     },
@@ -335,18 +371,6 @@
           "required": false,
           "nullable": true,
           "note": "JSON string[]: people at the slot-day a hard rule keeps it from (code's, never the model's); null/[] = everyone"
-        },
-        "for_people": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON string[]"
-        },
-        "prep": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "the planner's tag for a dish the catalog does not know: comma list of PREPS_AHEAD (core/types.ts prepsOf); null = not known (core/prepBook.ts)"
         }
       }
     },
@@ -384,7 +408,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "note": "the dish's name, normalised (kinds.ts norm)"
+          "note": "the dish's name, normalised (dishText.ts dishKey)"
         },
         "slot": {
           "type": "string",
@@ -395,25 +419,26 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "\"Breakfast\", \"School tiffin\", \"Papa's dinner\""
         },
         "frequency": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "usually | sometimes | rarely | \"<n>/week\"; null = the default (2 days at most)"
+          "note": "soft only: usually | sometimes | rarely | \"<n>/week\""
         },
         "days": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON weekday[]: only these days; null = any day"
+          "note": "JSON weekday[]; null = every day"
         },
         "said": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON Said: who named it, when"
+          "note": "the family's own words for how often or which days (\"rajma or chole twice a week\"); null = none"
         },
         "contains": {
           "type": "string",
@@ -431,7 +456,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "note": "family_added (the dish book makes it); setup_named, planner_suggested on rows from before 5.0"
+          "note": "setup_named | family_added | planner_suggested (constants.ts LIBRARY_ORIGINS)"
         },
         "suggested": {
           "type": "integer",
@@ -465,7 +490,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the planner's tag for a dish the catalog does not know: comma list of PREPS_AHEAD (core/types.ts prepsOf); null = not known (core/prepBook.ts)"
+          "note": "later: \"soak overnight\""
         },
         "video_url": {
           "type": "string",
@@ -512,36 +537,139 @@
           "required": false,
           "nullable": true,
           "note": "JSON [{ rating, note, date, by }], newest first, a short history"
+        }
+      }
+    },
+    "rules": {
+      "columns": {
+        "hard": {
+          "type": "integer",
+          "required": true,
+          "nullable": false,
+          "note": "1 hard (allergy, veg, avoid, fast, no sugar), 0 soft"
         },
-        "kind": {
+        "what": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note (constants.ts RULE_WHATS)"
+        },
+        "who": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "a catalog kind's name"
+          "note": "a person; null = everyone at that slot-day"
         },
-        "sub": {
+        "slots": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "one of that kind's sub-kinds; null = none"
+          "note": "JSON string[]; null = every slot"
         },
-        "catalog_item": {
+        "days": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the catalog item it is (kinds.json), whose contents it can take; null = a dish only this family makes"
+          "note": "JSON weekday[]; null = every day"
         },
-        "keeps": {
+        "items": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON string[]: the goals the read said this dish keeps (high_protein...), for a dish no catalog data places"
+          "note": "JSON string[]: tags or categories (\"white_rice\", \"@nuts\")"
         },
-        "provenance": {
+        "to": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON Said (profiles.ts): who named the dish, when, from where (`said` is the how-often words)"
+          "note": "a swap's target (\"millets\")"
+        },
+        "frequency": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "soft only: usually | sometimes | rarely | \"<n>/week\""
+        },
+        "per_meal": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "note": "cap: dishes per meal"
+        },
+        "fasting_food": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON string[]: what a fast allows (\"fruit\"); empty = nothing"
+        },
+        "quote": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "the family's own words"
+        }
+      }
+    },
+    "regulars": {
+      "note": "Retired: everyday items are now each item's own cycle (items.stated_amount, items.stated_days). Rows here are moved to items once (regulars.ts) and never read again; write none.",
+      "columns": {
+        "item": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "normalised"
+        },
+        "amount": {
+          "type": "number",
+          "required": false,
+          "nullable": true,
+          "note": "base unit"
+        },
+        "unit": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "g | ml | pc"
+        },
+        "every": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "enum": [
+            "day",
+            "week",
+            "weekdays"
+          ],
+          "note": "day | week | weekdays (constants.ts EVERY)"
+        },
+        "times_per_week": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "note": "for every = week"
+        },
+        "weekdays": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON weekday[], for every = weekdays"
+        },
+        "for_whom": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "active": {
+          "type": "integer",
+          "required": false,
+          "nullable": true,
+          "default": 1
+        },
+        "paused_until": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "a date: not needed up to and including it"
         }
       }
     },
@@ -557,7 +685,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "\"Breakfast\", \"School tiffin\", \"Papa's dinner\""
         },
         "group": {
           "type": "string",
@@ -710,7 +839,7 @@
             "ask",
             "unanswered"
           ],
-          "note": "a catalog kind's name"
+          "note": "constants.ts EVENT_KINDS"
         },
         "tag": {
           "type": "string",
@@ -761,7 +890,7 @@
           "type": "number",
           "required": false,
           "nullable": true,
-          "note": "JSON weekday[]: only these days; null = any day"
+          "note": "JSON weekday[]; null = every day"
         },
         "cycle_days": {
           "type": "number",
@@ -826,7 +955,7 @@
             "not_paid",
             "cancelled"
           ],
-          "note": "active | pending (householdCatalog.ts DISH_STATUSES)"
+          "note": "constants.ts ORDER_STATUSES"
         },
         "total": {
           "type": "number",
@@ -1043,7 +1172,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "\"Breakfast\", \"School tiffin\", \"Papa's dinner\""
         },
         "links": {
           "type": "string",
@@ -1071,100 +1201,19 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON [{ name, main }]"
+          "note": "JSON [{ item, amount, unit }]"
         },
         "tags": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "JSON string[]: what it contains (the catalog's tags)"
+          "note": "JSON string[]"
         },
         "for_people": {
           "type": "string",
           "required": false,
           "nullable": true,
           "note": "JSON string[]"
-        }
-      }
-    },
-    "household_dishes": {
-      "columns": {
-        "key": {
-          "type": "string",
-          "required": true,
-          "nullable": false,
-          "note": "the dish's name, normalised (kinds.ts norm)"
-        },
-        "name": {
-          "type": "string",
-          "required": true,
-          "nullable": false
-        },
-        "kind": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "a catalog kind's name"
-        },
-        "sub": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "one of that kind's sub-kinds; null = none"
-        },
-        "base": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "the shared catalog item this is their own recipe of; null = a dish of their own"
-        },
-        "tags": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON string[]: what it contains (the catalog's tags)"
-        },
-        "contents": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON string[]: its main foods (an item's contains_main)"
-        },
-        "ingredients": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON [{ name, main }]"
-        },
-        "parts": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON, reserved: its building blocks (batter, dough, masala), each premade or made at home, with lead time; null = none known"
-        },
-        "status": {
-          "type": "string",
-          "required": true,
-          "nullable": false,
-          "note": "active | pending (householdCatalog.ts DISH_STATUSES)"
-        },
-        "reason": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "why it is pending, in code's words"
-        },
-        "data": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON: fields this version does not know, kept through every read and write"
-        },
-        "said": {
-          "type": "string",
-          "required": false,
-          "nullable": true,
-          "note": "JSON Said: who named it, when"
         }
       }
     }

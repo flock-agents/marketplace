@@ -1,4 +1,10 @@
-{ "slot_days": [
+{ "people": [
+  { "$key": "meera", "name": "Meera", "relationship": "mother", "group": "adult", "portions": "2 rotis, 1 cup rice", "diet": "vegetarian" },
+  { "$key": "agastya", "name": "Agastya", "relationship": "son", "group": "child", "portions": "2 rotis", "dislikes": "bitter gourd" }
+], "slots": [
+  { "$key": "lunch", "name": "Lunch", "kind": "main", "order": 30 },
+  { "$key": "dinner", "name": "Dinner", "kind": "main", "order": 50 }
+], "slot_days": [
   { "$key": "mon-lunch", "date": "2026-11-23", "slot": "Lunch", "status": "planned" },
   { "$key": "mon-dinner", "date": "2026-11-23", "slot": "Dinner", "status": "planned" }
 ], "items": [

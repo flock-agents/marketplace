@@ -27,8 +27,7 @@ import { reminder as routineReminder } from "./routines/reminders";
 import { routineEnv } from "./routines/ctx";
 import { inSlotOrder } from "./core/slots";
 import { ESTIMATE } from "./db/constants";
-import { reminderMessages } from "./messages";
-import { timeAskLine } from "./reminderAsks";
+import { shoppingMessage } from "./messages";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import type { PlannedMeal, Plate } from "./core/types";
 import type { Which } from "./reminder";
@@ -70,9 +69,7 @@ async function family() {
   const k = await boot({ now: () => new Date(t) });
   const h = emptyHousehold();
   k.planner.week.households.save({ household: { ...h, tree: [...h.tree, ...F.people.map((p: { name: string }) =>
-    ({ id: p.name.toLowerCase(), kind: "person", name: p.name, parent: "household", about: [], presence: { usuallyHome: true }, said: [] }))] },
-    // The week is the family's first plan: the 15:00 reminder waits for one (routines/reminders.ts hasPlan).
-    setup: { ...emptySetup(), firstPlan: { from: MON, to: SUN } } }, "app");
+    ({ id: p.name.toLowerCase(), kind: "person", name: p.name, parent: "household", about: [], presence: { usuallyHome: true }, said: [] }))] }, setup: emptySetup() }, "app");
   routineEnv.week = k.planner.week;
   const { plans } = k.planner.week;
   for (const { meal, dishes } of weekMeals()) {
@@ -184,9 +181,6 @@ describe("a week of shopping", () => {
       const asksBefore = k.rows("item_events").filter((e) => e.kind === "ask").length;
       const outOfOpen = k.rows("orders").filter((o) => o.status !== "open").length;
       const ran = await k.run(which, day);
-      // The first evening's last message also asks the reminder time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
-      const once = key === `${MON}:evening` ? `\n\n${timeAskLine(null)}` : "";
-      const withOnce = (m: string[]) => [...m.slice(0, -1), `${m.at(-1)}${once}`];
       // Every reminder this week has something to say (and the evening one always wakes the agent: Zepto is connected).
       expect(ran).not.toBeNull();
       const { wake, first: r, again } = ran!;
@@ -194,15 +188,14 @@ describe("a week of shopping", () => {
 
       // 2. The meals are exactly the right slot-days; no ingredient is asked about (owner, 6 Dec).
       const due = mealsDue(k, which, date);
-      // In the day's reading order: Breakfast, then Kabir's tiffin (no slot time saved: a box is packed in the morning, slots.ts
-      // byName), Lunch, Dinner.
+      // In the day's reading order: Breakfast, Lunch, Dinner, then Kabir's tiffin (the fixture saves no slot times).
       expect(r.meals.map((m: any) => `${m.date} ${m.slot}`)).toEqual(inSlotOrder([], due, (m) => m.meal).map((m) => `${m.date} ${m.meal}`));
       for (const m of r.messages) expect(m).not.toContain("Do you have");
       // 3. A meal eaten out or ordered in has no dishes, so nothing of it is asked.
       for (const m of r.meals.filter((x: any) => x.skip)) expect(m.dishes).toEqual([]);
       // The second call (the agent's step 4, the messages it sends) is the same reminder: nothing asked or added twice. What
       // the first call put on reads as the cart then.
-      expect(again.messages).toEqual(withOnce(reminderMessages({ ...r, added: [] })));
+      expect(again.messages).toEqual(reminderMessages({ ...r, added: [] }));
       expect(again.asks).toEqual(r.asks);
       expect(again.added).toEqual([]);
       // 4. At most ESTIMATE.maxAsks running-low items, each once, each counted once for this reminder (the retry counts none).
@@ -218,9 +211,8 @@ describe("a week of shopping", () => {
       // 6. Nothing leaves an open cart without her yes, but on Sunday night, with Order without asking on.
       expect(k.rows("orders").filter((o) => o.status !== "open").length - outOfOpen).toBe(key === `${SUN}:evening` ? 1 : 0);
       if (key !== `${SUN}:evening`) expect(r.ordered).toEqual([]);
-      // 7. No reminder asks about a dish (owner, 11 Dec): the plan message is the plan (none on a day with no meals), then the
-      //    shopping message.
-      expect(r.messages).toEqual(withOnce(reminderMessages(r)));
+      // 7. No reminder asks about a dish (owner, 11 Dec): the plan message is the plan, then the shopping message.
+      expect(r.messages.slice(1)).toEqual(shoppingMessage(r) ? [shoppingMessage(r)] : []);
 
       table.push({ day, which, meals: r.meals.map((m: any) => `${m.slot}${m.skip ? ` (${m.skip.replace("_", " ")})` : ""}`), 
         added: r.added.map((a: any) => a.item), asks: r.asks.map((a: any) => a.item), ordered: r.ordered.map((o: any) => o.message), feedback: r.messages.filter((m: string) => /did you like it|OK to make (it|them)/i.test(m)) });
@@ -230,7 +222,7 @@ describe("a week of shopping", () => {
       x.added.join(", ") || "-", x.asks.join(", ") || "-", x.feedback.join(", ") || "-", x.ordered.join(" ") || "-"].join(" | ")).join("\n"));
 
     const row = (day: string, which: Which) => table.find((x) => x.day === day && x.which === which)!;
-    const ALL = ["Breakfast", "Kabir's tiffin", "Lunch", "Dinner"];
+    const ALL = ["Breakfast", "Lunch", "Dinner", "Kabir's tiffin"];
     // The whole week, as the family saw it: meals covered, items put on, running-low asks, next-day question.
     expect(table.map((x) => [x.day, x.which, x.meals, x.added, x.asks, x.feedback])).toEqual([
       [MON, "afternoon", ["Dinner"], ["milk", "curd"], ["tea", "sugar", "toor dal", "oil", "ghee"], []],

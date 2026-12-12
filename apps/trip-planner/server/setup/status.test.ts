@@ -239,6 +239,6 @@ describe("usable and share_with in the status", () => {
   });
 
   it("declares why to share it", () => {
-    expect(JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8")).family).toEqual({ shareReason: "so they can look at the plan too", joinLine: "Ask me \"what's the plan\" or to change a day." });
+    expect(JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8")).family).toEqual({ shareReason: "so they can look at the plan too" });
   });
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0-beta.4
+
+- Back to the 3.0.0 content: the changes since then are undone, only the version moves on.
+
 ## 3.1.0-beta.3
 
 - Staging load test build: no changes.

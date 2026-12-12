@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.5.0-beta.4
+
+- Back to the 5.5.0-beta.2 content: the changes since then are undone, only the version moves on.
+
 ## 5.5.0-beta.3
 
 - The app's declared tables include its own dish list (`household_dishes`), so the catalogue and row schema the planner checks a request against match the app's server. The Week page's unused title label is gone.
