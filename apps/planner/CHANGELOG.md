@@ -5,7 +5,7 @@
 The planner reads a shop's past orders itself (shop_reads): a connection with its catalog recipe is listed page by page and read
 in code, a browser shop through fresh background jobs; Flock's shop_connected starts a read, read_orders reads again, read_status
 says what is running. The reminder leaves out its bought-a-while-ago asks while a read runs. The guide teaches no shop's way of
-reading orders. Needs the Flock with fresh wakes and shop_connected (minFlockVersion TODO: still 0.29.1, from stage, until that release is cut).
+reading orders. Needs the Flock with fresh wakes and shop_connected (Flock 0.30.1 or later).
 
 ## 5.5.0-beta.5
 

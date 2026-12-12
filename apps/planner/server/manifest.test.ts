@@ -35,8 +35,8 @@ describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
     const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
-    // TODO(release): the Flock release with fresh wakes and shop_connected (plan Tasks 1-2) is not cut yet; set it then.
-    expect(manifest.minFlockVersion).toBe("0.29.1");
+    // Flock 0.30.1 is the release with fresh wakes, routines.job and shop_connected (crafo-claw #622).
+    expect(manifest.minFlockVersion).toBe("0.30.1");
     expect(manifest.version).toBe("5.5.0");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
