@@ -10,7 +10,7 @@
   "deletable": true,
   "model": true,
   "apiPrefix": "/api",
-  "version": "3.3.0-beta.2",
+  "version": "3.3.0-beta.3",
   "minFlockVersion": "0.30.0-beta.2",
   "_comment": "Runs OUT OF PROCESS on @flock/app-sdk, one copy per person, built once per version on Flock's kit (assemble). Owns that person's raw mail store (account_id kept). The agent drafts through the four declared ops; the send and the platform read ops are served but never declared, so only Flock reaches them.",
   "assemble": true,

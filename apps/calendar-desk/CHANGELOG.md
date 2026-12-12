@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0-beta.3
+
+- Staging load test build: no changes.
+
 ## 3.1.0-beta.2
 
 - Staging load test build: no changes.
