@@ -37,7 +37,7 @@ describe("the routines start when the planner is ready", () => {
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
     // Flock 0.30.1 is the release with fresh wakes, routines.job and shop_connected (crafo-claw #622).
     expect(manifest.minFlockVersion).toBe("0.30.1");
-    expect(manifest.version).toBe("5.5.0");
+    expect(manifest.version).toBe("5.5.1-beta.1");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
   });
@@ -168,7 +168,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.0");
+    expect(manifest.version).toBe("5.5.1-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each

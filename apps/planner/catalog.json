@@ -1,6 +1,6 @@
 {
   "name": "planner",
-  "version": "5.5.0",
+  "version": "5.5.1-beta.1",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
@@ -119,6 +119,12 @@
           "required": false,
           "nullable": true,
           "note": "JSON { app, person }[]: who in the family signed in to each app, by tree id (grocery.ts connectionsOf); an app in connected_apps no one is kept for is the owner's"
+        },
+        "app_names": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON { [app id]: name }: an app the planner does not know, as the family wrote it (\"Example Greens\"); null = none"
         },
         "history_synced": {
           "type": "string",
@@ -395,7 +401,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "the shop's shown name, as Flock gave it"
         },
         "frequency": {
           "type": "string",
@@ -557,7 +564,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "the shop's shown name, as Flock gave it"
         },
         "group": {
           "type": "string",
@@ -682,6 +690,12 @@
           "required": false,
           "nullable": true,
           "note": "the product's picture from the shopping app (an order's item, else the first cart line that had one); never made up"
+        },
+        "aka": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON string[]: other names it was sent by (normalised), \"tamarind\" for imli"
         }
       }
     },
@@ -782,7 +796,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the shop account an imported purchase was bought on, when named"
+          "note": "the shop account's id, \"\" for none"
         },
         "note": {
           "type": "string",
@@ -1043,7 +1057,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "the shop's shown name, as Flock gave it"
         },
         "links": {
           "type": "string",
@@ -1098,7 +1113,8 @@
         "name": {
           "type": "string",
           "required": true,
-          "nullable": false
+          "nullable": false,
+          "note": "the shop's shown name, as Flock gave it"
         },
         "kind": {
           "type": "string",
@@ -1165,6 +1181,90 @@
           "required": false,
           "nullable": true,
           "note": "JSON Said: who named it, when"
+        }
+      }
+    },
+    "shop_reads": {
+      "columns": {
+        "app": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "constants.ts SHOP_APPS"
+        },
+        "account": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "the shop account's id, \"\" for none"
+        },
+        "account_name": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "name": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "the shop's shown name, as Flock gave it"
+        },
+        "skill": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "routine": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON Routine"
+        },
+        "agent": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "how": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "JSON"
+        },
+        "state": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "started_at": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "finished_at": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "pages": {
+          "type": "integer",
+          "required": false,
+          "nullable": true
+        },
+        "listed": {
+          "type": "integer",
+          "required": false,
+          "nullable": true
+        },
+        "imported": {
+          "type": "integer",
+          "required": false,
+          "nullable": true
+        },
+        "stopped_reason": {
+          "type": "string",
+          "required": false,
+          "nullable": true
         }
       }
     }

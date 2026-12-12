@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Card, Empty, FilterPill, Form, InlinePanel, Page, Search, StatStrip, Table, label, useTable } from "../flock/ui";
+import { Button, Empty, FilterPill, Form, InlinePanel, Page, Row, Search, StatStrip, Table, label, useTable } from "../flock/ui";
 import { FIELDS, STATUSES, STATUS_TONES, PRIORITY_TONES, today, type Item } from "./shared";
 
 export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string }) => void }) {
@@ -25,16 +25,14 @@ export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string
     <Page title={label("title.list", "Tracker")} subtitle={`${all.hasMore ? `${all.rows.length}+` : all.rows.length} in the list`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New row" onClose={() => setAdding(false)}>
-          <Card title="New row">
-            <Form fields={[...FIELDS]} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
-          </Card>
+          <Form fields={[...FIELDS]} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       <StatStrip stats={stats} />
-      <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <Row>
         <Search value={q} onChange={setQ} placeholder="Search the list" />
         <FilterPill label="Status" options={STATUSES} value={status} onChange={setStatus} />
-      </div>
+      </Row>
       <Table
         rows={rows} loading={list.loading} error={list.error} hasMore={list.hasMore} onLoadMore={list.loadMore}
         onRowClick={(row) => onOpen(row as Item)}

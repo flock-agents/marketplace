@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.5.1-beta.1
+
+- The kit fields list `shop_reads` among the tables, and `catalog.json` / `row-schema.json` are regenerated: 5.5.0 added the table without them, so the checked-in files were stale. Nothing else changed.
+
 ## 5.5.0
 
 The planner reads a shop's past orders itself (shop_reads): a connection with its catalog recipe is listed page by page and read

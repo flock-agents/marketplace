@@ -1,0 +1,9 @@
+{
+  "name": "email-desk",
+  "version": "3.3.0-beta.7",
+  "description": "Reads your Gmail into your assistant's memory and drafts replies in your voice for you to send. Nothing sends without you.",
+  "objects": [],
+  "labels": {},
+  "tables": {},
+  "settings": []
+}
