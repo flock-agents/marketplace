@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0-beta.2
+
+- Staging load test build: no changes.
+
 ## 3.1.0-beta.1
 
 - A kit app now (`assemble: true`). Flock builds each version once and every copy, in every Flock on a host, shares that build. Before, each copy built itself. A copy still gets its own id, name and data when it runs. Installed copies update in place and keep their data, connected accounts and settings.
