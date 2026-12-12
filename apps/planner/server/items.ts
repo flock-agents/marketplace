@@ -274,6 +274,21 @@ function lineOf(i: unknown, date: string, app: GroceryApp): Line {
   return line;
 }
 
+/** The item fields a page job may send with an order it read (orders_page): no picture, no product id. */
+const PAGE_ITEM_KEYS = ["item", "product", "pack", "count", "group"] as const;
+/** An order's items sent with orders_page, checked as an order import checks them (refused the same way), and kept to the
+ *  fields asked for. */
+export function pageOrderItems(v: unknown, date: string, app: GroceryApp): Record<string, unknown>[] {
+  if (!Array.isArray(v)) return refuse(HISTORY_SHAPE);
+  return v.map((i) => {
+    if (!isObject(i)) return refuse(HISTORY_SHAPE);
+    const kept: Record<string, unknown> = {};
+    for (const k of PAGE_ITEM_KEYS) if (i[k] !== undefined) kept[k] = i[k];
+    lineOf(kept, date, app);
+    return kept;
+  });
+}
+
 /** One order's lines with each item once: two lines of an item (two packs) are one purchase of both. */
 function mergeLines(lines: Line[]): Line[] {
   const by = new Map<string, Line>();

@@ -996,7 +996,7 @@
       },
       {
         "name": "orders_page",
-        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link? }], next: the next page's URL or how to reach it, else null, done: true when there is no next page or the page shows an order older than the start date }. Answers { ok, taken }.",
+        "description": "A page job's answer: only in a background job the planner started to read one page of a shop's past orders, never otherwise. { read: the read id the job gave, page: the page number the job gave, orders: [{ id, date: YYYY-MM-DD, link?, items?: an order with no link of its own, opened from the list and read there: [{ item, product (at most 60 characters), pack, count, group: daily | few_days | monthly }], [] when nothing is kept }], next: the next page's URL or how to reach it (or where to go on from), else null, done: true when there is no next page or the page shows an order older than the start date }. An order with items is imported by the planner itself. Answers { ok, taken }.",
         "use": "Only in a page job the planner started, once, with that page's orders.",
         "input": {
           "type": "object",
@@ -1012,9 +1012,66 @@
             "orders": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The order's id or number as shown"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "YYYY-MM-DD"
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The order's URL"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "string"
+                        },
+                        "product": {
+                          "type": "string",
+                          "description": "At most 60 characters"
+                        },
+                        "pack": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "count": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "exclusiveMinimum": 0
+                        },
+                        "group": {
+                          "type": "string",
+                          "enum": [
+                            "daily",
+                            "few_days",
+                            "monthly"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item"
+                      ]
+                    },
+                    "description": "The order's items, read on the list; [] when nothing is kept"
+                  }
+                }
               },
-              "description": "[{ id, date, link? }]"
+              "description": "[{ id, date, link?, items? }]"
             },
             "next": {
               "type": [

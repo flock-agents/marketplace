@@ -496,3 +496,80 @@ describe("shopPlatform's job call (platform.ts)", () => {
     expect(await flock(async () => ({ ok: true, data: { state: "exploded" } })).job("s9")).toEqual({ state: "unknown" });
   });
 });
+
+// Live 2026-12-12: a Flutter shop's orders have no links. The page job reached the past-orders list and listed 19 orders;
+// every batch job then started from the home page, looked for Past Orders again and ran out of steps. The job already on
+// the list reads the items of an order with no link of its own there (at most 5 a job) and sends them with orders_page.
+describe("a page job reads the items of an order with no link of its own", () => {
+  const how = { kind: "browser", site: "examplegreens.in" };
+  const linked = (id: string, date: string) => ({ id, date, link: `https://examplegreens.in/orders/${id}` });
+  const withItems = (id: string, date: string, items: unknown = [{ item: "spinach", product: "Fresh Spinach 250 g", pack: "250 g", count: 2, group: "few_days" }]) => ({ id, date, items });
+  const begin = async () => {
+    const { shop, wakes } = connector([]);
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected(how));
+    await until(() => wakes.length === 1);
+    return { k, wakes, read: wakes[0].data.read as string };
+  };
+
+  it("orders sent with items are imported at once, no batch job for them; only the order without items is batched", async () => {
+    const { k, wakes, read } = await begin();
+    expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H2", daysBack(3)), withItems("H1", daysBack(5)), linked("H3", daysBack(7))], next: null, done: true })).toMatchObject({ ok: true });
+    await until(() => wakes.length === 2);
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2"]);
+    const batch = wakes[1].message;
+    expect(batch).toContain("H3"); expect(batch).not.toContain("H1"); expect(batch).not.toContain("H2");
+    await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(7), order_ref: "H3", items: [{ item: "milk", group: "daily" }] }] });
+    await k.reads.idle();
+    expect(wakes).toHaveLength(2);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 3, imported: 3, pages: 1 });
+    expect(k.rows("items").map((i) => i.name)).toContain("spinach");
+  });
+
+  it("an order sent with items: [] is read: nothing imported, no batch job", async () => {
+    const { k, wakes, read } = await begin();
+    await k.op("orders_page", { read, page: 1, orders: [withItems("H1", daysBack(3), [])], next: null, done: true });
+    await k.reads.idle();
+    expect(wakes).toHaveLength(1);
+    expect(k.rows("item_events")).toHaveLength(0);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 1, imported: 1 });
+  });
+
+  it("the page job text: an order with no link is opened from the list, at most 5 a job, the rest left to the next job", async () => {
+    const { wakes } = await begin();
+    const text = wakes[0].message;
+    expect(text).toContain("open it from the list, read its items, go back to the list");
+    expect(text).toContain("at most 5");
+    expect(text).toContain("done: false");
+    expect(text).toMatch(/from the 6th order/);
+    expect(text).not.toContain("Open no order.");
+  });
+
+  it("5 orders with items, done: false and a note: page 2's job is given the note", async () => {
+    const { k, wakes, read } = await begin();
+    const five = [1, 2, 3, 4, 5].map((n) => withItems(`H${n}`, daysBack(n)));
+    await k.op("orders_page", { read, page: 1, orders: five, next: "orders list, from the 6th order", done: false });
+    await until(() => wakes.length === 2);
+    expect(wakes[1].data.page).toBe(2);
+    expect(wakes[1].message).toContain("«orders list, from the 6th order»");
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2", "H3", "H4", "H5"]);
+    await k.op("orders_page", { read, page: 2, orders: [withItems("H6", daysBack(6))], next: null, done: true });
+    await k.reads.idle();
+    expect(wakes).toHaveLength(2);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 6, imported: 6, pages: 2 });
+  });
+
+  it("bad items are refused as the import refuses them, and the page job may answer again", async () => {
+    const { k, wakes, read } = await begin();
+    expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H1", daysBack(3), "spinach")], next: null, done: true })).toMatchObject({ code: "APP_REFUSED" });
+    expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H1", daysBack(3), [{ group: "few_days" }])], next: null, done: true })).toMatchObject({ code: "APP_REFUSED" });
+    expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H1", daysBack(3), [{ item: "spinach", count: -1 }])], next: null, done: true })).toMatchObject({ code: "APP_REFUSED" });
+    expect(k.rows("item_events")).toHaveLength(0);
+    // No image or product id reaches the import, though an item that carries one is still taken.
+    expect(await k.op("orders_page", { read, page: 1, orders: [withItems("H1", daysBack(3), [{ item: "spinach", group: "few_days", image: "https://x.example/a.png", product_id: "p1" }])], next: null, done: true })).toMatchObject({ ok: true });
+    await k.reads.idle();
+    expect(wakes).toHaveLength(1);
+    expect(k.rows("item_events").map((e) => e.order_ref)).toEqual(["H1"]);
+    expect(k.rows("products")).toHaveLength(0);
+  });
+});
