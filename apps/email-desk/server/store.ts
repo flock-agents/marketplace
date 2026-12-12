@@ -275,13 +275,12 @@ function createSchema(db: Database): void {
 }
 
 // The copy's one open store, opened on first use in $APP_DATA_DIR (or the dir a caller names, e.g. the platform
-// context's dataDir). Modules that keep the brief's id-only signatures (seen.ts) read it here: with no dir named, the
-// store already open is the one (the platform's dataDir is $APP_DATA_DIR).
+// context's dataDir). Modules that keep the brief's id-only signatures (seen.ts) read it here.
 let current: { dir: string; db: Database } | null = null;
 
 export function getStore(dir?: string): Database {
-  if (current && (!dir || dir === current.dir)) return current.db;
   const want = dir ?? process.env.APP_DATA_DIR;
+  if (current && (!want || want === current.dir)) return current.db;
   if (!want) throw new Error("email-desk store: no APP_DATA_DIR");
   current = { dir: want, db: openStore(want) };
   return current.db;

@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, label, safeHref } from "../flock/ui";
+import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, safeHref } from "../flock/ui";
 import { useApi, dMon } from "./shared";
 import { formatMoney } from "./route-model";
 import { photoSrc } from "./photo";
@@ -269,12 +269,12 @@ export function StaysPage() {
   // Another stop: its own filters (the price bands and sites are that stop's), nothing open; the sort and the view stay.
   useEffect(() => { setPicked(NONE); setOpenId(null); setPin(null); setSay(null); setPanel(false); }, [stopId]);
 
-  if (loading && !data) return <Page width="full" title={label("title.stays", "Stays")}><Skeleton /></Page>;
-  if (error && !data) return <Page width="full" title={label("title.stays", "Stays")}><ErrorCard message={error} onRetry={refetch} /></Page>;
+  if (loading && !data) return <Page width="full" title="Stays"><Skeleton /></Page>;
+  if (error && !data) return <Page width="full" title="Stays"><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const found = data.stops.find((x) => x.row_id === stopId);
   if (!found) {
-    return <Page width="full" title={label("title.stays", "Stays")}><Empty title="No stays yet" hint="Find stays for a stop on the Route page; they are listed here with their photos, ratings and prices." object="plane" /></Page>;
+    return <Page width="full" title="Stays"><Empty title="No stays yet" hint="Find stays for a stop on the Route page; they are listed here with their photos, ratings and prices." object="plane" /></Page>;
   }
   const s: Stop = bad.size ? { ...found, options: found.options.map((o) => ({ ...o, photos: o.photos.filter((x) => !bad.has(x)) })) } : found;
   const cur = data.currency;
@@ -324,7 +324,7 @@ export function StaysPage() {
   const count = `${s.options.length} stay${s.options.length === 1 ? "" : "s"}`;
 
   return (
-    <Page width="full" title={label("title.stays", "Stays")}>
+    <Page width="full" title="Stays">
       {tabs.length > 1 ? (
         <nav className="tp-stays-tabs" aria-label="Stops">
           {tabs.map((t) => (

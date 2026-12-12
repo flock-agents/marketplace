@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1-beta.2
+
+- Back to the 0.12.0 content: the changes since then are undone, only the version moves on.
+
 ## 0.12.1-beta.1
 
 - The Route, Stays and Places & days page titles follow the app's own labels, as Bookings already did. They read the same by default.

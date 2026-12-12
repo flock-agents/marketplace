@@ -8,7 +8,7 @@
 // PURE WHERE IT CAN BE. Everything that decides — which messages count, how threads group, what a
 // task looks like — takes its inputs as arguments so it is testable without a Slack or a platform.
 
-import type { PlatformContext } from "@flock/app-sdk";
+import type { PlatformContext, Result } from "@flock/app-sdk";
 import {
   decayEngagement, upsertMessages, getCursor, setCursor, messagesSince, threadMessages,
   harvestRanToday, markHarvestRan, markPartialSpend, callsSpentToday,

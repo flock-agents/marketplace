@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, label, useApp, useChat, useToast } from "../flock/ui";
+import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
@@ -289,13 +289,13 @@ export function DaysPage() {
   useEffect(() => clearHandedCity(), []);
   const [view, setView] = useState<"list" | "map">(readView);
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
-  if (loading && !data) return <Page width="narrow" title={label("title.days", "Places & days")}><Skeleton /></Page>;
-  if (error && !data) return <Page width="narrow" title={label("title.days", "Places & days")}><ErrorCard message={error} onRetry={refetch} /></Page>;
+  if (loading && !data) return <Page width="narrow" title="Places & days"><Skeleton /></Page>;
+  if (error && !data) return <Page width="narrow" title="Places & days"><ErrorCard message={error} onRetry={refetch} /></Page>;
   const tabs = cityTabs(data?.rows ?? []);
-  if (!tabs.length) return <Page width="narrow" title={label("title.days", "Places & days")}><Empty title="No stops yet" hint="Tell the agent where you are going and the days show here." object="map" /></Page>;
+  if (!tabs.length) return <Page width="narrow" title="Places & days"><Empty title="No stops yet" hint="Tell the agent where you are going and the days show here." object="map" /></Page>;
   const city = tabs.some((t) => t.id === picked) ? picked! : tabs[0].id;
   return (
-    <Page width="narrow" title={label("title.days", "Places & days")}>
+    <Page width="narrow" title="Places & days">
       <div role="group" aria-label="Cities" className="tp-cities">
         {tabs.map((t) => <button key={t.id} type="button" aria-pressed={t.id === city} onClick={() => setPicked(t.id)}>{t.label}</button>)}
       </div>
