@@ -2,7 +2,7 @@
 
 ## 1.1.3-beta.1
 
-- The list page follows the kit's layout rules: the New row form sits in its panel without a second box inside, and the search and filter sit in a `Row` (same spacing) instead of an inline style. Needs Flock 0.22.0 or later (the library with `Row`). Nothing else changed.
+- The list page follows the kit's layout rules: the New row form keeps its heading but no longer sits in a second box inside its panel, and the search and filter sit in a `Row` (same spacing) instead of an inline style. Needs Flock 0.22.0 or later (the library with `Row`). Nothing else changed.
 
 ## 1.1.2
 

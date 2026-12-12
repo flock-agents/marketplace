@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Empty, FilterPill, Form, InlinePanel, Page, Row, Search, StatStrip, Table, label, useTable } from "../flock/ui";
+import { Button, Empty, FilterPill, Form, Heading, InlinePanel, Page, Row, Search, Stack, StatStrip, Table, label, useTable } from "../flock/ui";
 import { FIELDS, STATUSES, STATUS_TONES, PRIORITY_TONES, today, type Item } from "./shared";
 
 export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string }) => void }) {
@@ -25,7 +25,10 @@ export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string
     <Page title={label("title.list", "Tracker")} subtitle={`${all.hasMore ? `${all.rows.length}+` : all.rows.length} in the list`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New row" onClose={() => setAdding(false)}>
-          <Form fields={[...FIELDS]} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
+          <Stack gap="md">
+            <Heading level={3}>New row</Heading>
+            <Form fields={[...FIELDS]} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
+          </Stack>
         </InlinePanel>
       ) : null}
       <StatStrip stats={stats} />
