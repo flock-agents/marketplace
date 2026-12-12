@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "app:build": "bun install && tsc --noEmit && bun scripts/bundle-server.ts",
     "dev:server": "bun --watch server/index.ts",
-    "test": "bun test",
+    "test": "bun test ./server ./tests",
     "eval": "LIVE_EVALS=1 bun test ./evals/planner.eval.test.ts",
     "eval:prep": "LIVE_EVALS=1 bun test ./evals/prep-verdict.eval.test.ts"
   },

@@ -105,8 +105,9 @@ function fake(opts: {
     },
     ...(opts.platformExtra ?? {}),
   };
+  // harvestHour 0: today's 00:00 boundary has always passed, so a run is owed whatever hour the suite runs at.
   f.ctx = {
-    routine: { id: "r1", appRoutineId: "memory-extraction", handler: "memory-extraction", agentId: "pa-1", name: "Build memory", accounts: { gmail: ACCOUNT }, trigger: {}, values: {} },
+    routine: { id: "r1", appRoutineId: "memory-extraction", handler: "memory-extraction", agentId: "pa-1", name: "Build memory", accounts: { gmail: ACCOUNT }, trigger: {}, values: { harvestHour: 0 } },
     trigger: "event",
     platform,
     connectors: { exec },

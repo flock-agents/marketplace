@@ -448,10 +448,12 @@ describe("the routine's wake", () => {
     mailboxKind: "work", draftEligible: true, ...over,
   });
 
+  // harvestHour 0: today's 00:00 boundary has always passed, so a run is owed whatever hour the suite runs at (05:00, the
+  // default, left a run before 05:00 local owing nothing).
   function routine(wakes: Array<{ message: string; data: any }>) {
     return {
       routine: { id: "r1", appRoutineId: "memory-extraction", handler: "memory-extraction", agentId: "butler-1", name: "Build memory",
-        accounts: { gmail: A1 }, trigger: {}, values: {} },
+        accounts: { gmail: A1 }, trigger: {}, values: { harvestHour: 0 } },
       trigger: "event",
       platform: {
         ...f.platform,
@@ -618,7 +620,7 @@ describe("the settings routes", () => {
     open();
   });
 
-  test("the old settings page is gone: the app's own page is its settings (routes/page.ts)", async () => {
+  test("the old settings page is gone: the app's own page is its settings (src/pages)", async () => {
     expect((await app().request("/settings")).status).toBe(404);
   });
 });
