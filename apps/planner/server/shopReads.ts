@@ -26,7 +26,7 @@ export type ShopPlatform = {
   wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }): Promise<{ ok: boolean; data?: unknown; reason?: string }>;
 };
 
-export type Recipe = { listTool: string; pageArg?: string; fixedArgs?: Record<string, unknown>; ordersAt: string; idField: string;
+export type Recipe = { listTool: string; pageArg?: string; fixedArgs?: Record<string, unknown>; ordersAt: string; idField: string; /** The field whose value is the order's ref as the shop shows it; idField when absent. */ refField?: string;
   dateFrom: { field: string; as: "iso" | "uuidv7" }; skipStatus?: { field: string; values: string[] }; detailTool?: string; detailIdArg?: string; itemsIncluded?: boolean };
 export type How = { kind: "connector"; recipe?: Recipe } | { kind: "browser"; site: string; profile?: string };
 
@@ -100,7 +100,7 @@ export function answerOf(data: unknown): Record<string, unknown> | null {
 const at = (o: unknown, path: string): unknown => path.split(".").reduce<unknown>((v, k) => (isObject(v) ? v[k] : undefined), o);
 
 /** One listed order: its id (cleaned), day, link (browser) and, for a recipe with items included, the list's own entry. */
-type Listed = { id: string; date: string | null; link?: string | null; entry?: unknown };
+type Listed = { id: string; date: string | null; link?: string | null; entry?: unknown; ref?: string | null };
 
 // --- the store ----------------------------------------------------------------------------------------------------------
 
@@ -116,7 +116,7 @@ function recipeOf(v: unknown): Recipe | undefined {
   const df = isObject(v.dateFrom) ? v.dateFrom : null;
   if (!s(v.listTool) || !s(v.ordersAt) || !s(v.idField) || !df || !s(df.field) || (df.as !== "iso" && df.as !== "uuidv7")) return undefined;
   const skip = isObject(v.skipStatus) && s(v.skipStatus.field) && Array.isArray(v.skipStatus.values) ? { field: s(v.skipStatus.field)!, values: v.skipStatus.values.map(String) } : undefined;
-  return { listTool: s(v.listTool)!, pageArg: s(v.pageArg), fixedArgs: isObject(v.fixedArgs) ? v.fixedArgs : undefined, ordersAt: s(v.ordersAt)!, idField: s(v.idField)!,
+  return { listTool: s(v.listTool)!, pageArg: s(v.pageArg), fixedArgs: isObject(v.fixedArgs) ? v.fixedArgs : undefined, ordersAt: s(v.ordersAt)!, idField: s(v.idField)!, refField: s(v.refField),
     dateFrom: { field: s(df.field)!, as: df.as }, skipStatus: skip, detailTool: s(v.detailTool), detailIdArg: s(v.detailIdArg), itemsIncluded: v.itemsIncluded === true };
 }
 function howFrom(v: unknown): How {
@@ -279,7 +279,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
             if (!id) return [];
             const dv = at(e, recipe.dateFrom.field);
             const date = recipe.dateFrom.as === "uuidv7" ? uuidv7Day(String(dv ?? "")) : isoDay(dv);
-            return [{ id, date, ...(recipe.itemsIncluded ? { entry: e } : {}) }];
+            return [{ id, date, ...(recipe.refField ? { ref: safeId(at(e, recipe.refField)) } : {}), ...(recipe.itemsIncluded ? { entry: e } : {}) }];
           });
           if (!raw.length || !take(orders) || !recipe.pageArg) break;
         } else {
@@ -304,16 +304,20 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
       const readBatch = async (batch: Listed[]): Promise<boolean> => {
         if (recipe) {
           const details: { id: string; detail: unknown }[] = [];
+          const refs = new Map<string, string>();
           for (const o of batch) {
-            if (recipe.itemsIncluded || !recipe.detailTool) { details.push({ id: o.id, detail: cutDetail(o.entry ?? null) }); continue; }
+            const refOf = (d: unknown) => (recipe.refField ? safeId(at(d, recipe.refField)) : null) ?? o.ref ?? null;
+            if (recipe.itemsIncluded || !recipe.detailTool) { details.push({ id: o.id, detail: cutDetail(o.entry ?? null) }); const f = refOf(o.entry); if (f) refs.set(o.id, f); continue; }
             const r = await platform.exec(row.skill ?? "", recipe.detailTool, { [recipe.detailIdArg ?? "orderId"]: o.id }, acct);
             if (!r.ok) return false;
-            details.push({ id: o.id, detail: cutDetail(answerOf(r.data)) });
+            const ans = answerOf(r.data);
+            details.push({ id: o.id, detail: cutDetail(ans) });
+            const f = refOf(ans); if (f) refs.set(o.id, f);
           }
           const lines = await itemsOf(deps.model, details);
           if (!lines) return false;
           const fallbackDay = day(deps.now());
-          const res = await call("/api/order-history", { app: row.app, ...acct, orders: batch.map((o) => ({ date: o.date ?? fallbackDay, order_ref: o.id, items: lines.get(o.id) ?? [] })) }, row.agent);
+          const res = await call("/api/order-history", { app: row.app, ...acct, orders: batch.map((o) => ({ date: o.date ?? fallbackDay, order_ref: refs.get(o.id) ?? o.id, items: lines.get(o.id) ?? [] })) }, row.agent);
           return res.status === 200;
         }
         let done: () => void = () => {};

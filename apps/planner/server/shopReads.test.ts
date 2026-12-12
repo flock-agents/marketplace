@@ -30,7 +30,7 @@ const model: ModelCall = async (req) => {
 
 type Call = { skill: string; tool: string; args: Record<string, unknown>; account?: string };
 /** A connector whose pages are `pages` (each a list of order ids, newest first); `failDetail` refuses those ids. */
-function connector(pages: string[][], opts: { failDetail?: Set<string>; text?: boolean; shape?: (page: number) => unknown } = {}) {
+function connector(pages: string[][], opts: { failDetail?: Set<string>; code?: boolean; text?: boolean; shape?: (page: number) => unknown } = {}) {
   const calls: Call[] = [], wakes: { routine: string; message: string; data: any; fresh?: boolean }[] = [];
   const shop: ShopPlatform = {
     async exec(skill, tool, args, o) {
@@ -43,7 +43,7 @@ function connector(pages: string[][], opts: { failDetail?: Set<string>; text?: b
       if (tool === "order_detail") {
         const id = String(args.orderId);
         if (opts.failDetail?.has(id)) return { ok: false, reason: "detail failed" };
-        return { ok: true, data: { structuredContent: { id, product: "Banana" } } };
+        return { ok: true, data: { structuredContent: { id, product: "Banana", ...(opts.code ? { code: `CODE-${id.slice(-4)}` } : {}) } } };
       }
       return { ok: false, reason: "unknown tool" };
     },
@@ -101,6 +101,25 @@ describe("a connection with a recipe: listed and read in code", () => {
     expect((await k.op("read_until", { app: "examplemart" })).read_until).toBe(daysBack(1));
     expect((await k.op("read_status", {})).reads).toEqual([expect.objectContaining({ app: "examplemart", state: "done", pages: 3, listed: 16, imported: 16 })]);
     expect(k.rows("items").map((i) => i.name)).toContain("banana");
+  });
+
+  it("refField: the detail's code is the saved order_ref; the detail call still uses the id", async () => {
+    const ids = [v7(daysBack(1), 1), v7(daysBack(2), 2)];
+    const { shop, calls } = connector([ids, []], { code: true });
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected({ kind: "connector", recipe: { ...RECIPE, refField: "code" } }));
+    await k.reads.idle();
+    expect(calls.filter((c) => c.tool === "order_detail").map((c) => c.args.orderId).sort()).toEqual([...ids].sort());
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(ids.map((i) => `CODE-${i.slice(-4)}`).sort());
+  });
+
+  it("without refField the id is still the ref, even when the detail carries a code", async () => {
+    const ids = [v7(daysBack(1), 1), v7(daysBack(2), 2)];
+    const { shop } = connector([ids, []], { code: true });
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
+    await k.reads.idle();
+    expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual([...ids].sort());
   });
 
   it("a page whose oldest order is before the read point ends the list; older orders are left out", async () => {
