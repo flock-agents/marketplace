@@ -109,10 +109,6 @@ const howOf = (r: Row): How | null => { try { return r.how ? JSON.parse(r.how) a
 const view = (r: Row) => ({ app: r.app, name: r.name, account: r.account || null, account_name: r.account_name, state: r.state, started_at: r.started_at,
   finished_at: r.finished_at, pages: r.pages ?? 0, listed: r.listed ?? 0, imported: r.imported ?? 0, stopped_reason: r.stopped_reason });
 
-/** Is any read running (the reminder holds its long-ago asks while one is: reminder.ts)? */
-export function readRunning(db: Db): boolean {
-  return !!db.select({ id: shop_reads.id }).from(shop_reads).where(eq(shop_reads.state, "reading")).get();
-}
 
 function recipeOf(v: unknown): Recipe | undefined {
   if (!isObject(v)) return undefined;

@@ -373,8 +373,10 @@ describe("the reminders", () => {
     await reminder({ ...k.ctx(DAILY_7PM), agentId: "new-agent" }, "evening", MON_7PM);
     expect(k.wakes[5].data.since).toEqual({ zepto: "2026-11-01", "zepto:Zepto (Ankita)": "2026-11-05" });
     expect(flockRefusal(k.wakes[5].message, k.wakes[5].data)).toBeNull();
-    for (const s of ["`account`", "since[\"app:account\"]"]) expect(message, s).toContain(s);
-    for (const s of ["get_reminder", "`date`", "import_order_history", "about 8 orders a call", "one app a call", "3 months", "`since`", "`empty`", "`messages`", "word for word",
+    // The planner reads the shops' orders itself (shopReads.ts): the wake never tells the agent to read them.
+    expect(message).toContain("Never read the shops' orders yourself");
+    for (const s of ["import_order_history", "about 8 orders a call", "read_orders_first"]) expect(message, s).not.toContain(s);
+    for (const s of ["get_reminder", "`date`", "`since`", "`empty`", "`messages`", "word for word",
       "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "answer_running_low", "set_cart_line",
       "order_cart"]) expect(message, s).toContain(s);
     // The steps in their order: history, the reminder, copy its carts to the apps, the reminder again, send, check out, replies.
@@ -382,7 +384,7 @@ describe("the reminders", () => {
     for (const p of [message, REMINDER_PROMPT("afternoon")]) {
       const at = (s: string, from = 0) => p.indexOf(s, from);
       const first = at("get_reminder"), again = at("get_reminder", first + 1);
-      const steps = [at("import_order_history"), first, at("sync_cart"), again, at("word for word"), at("`ordered`"), at("answer_running_low")];
+      const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("word for word"), at("`ordered`"), at("answer_running_low")];
       expect(steps.every((i) => i >= 0)).toBe(true);
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       expect(p).toContain("again with the same date");
@@ -394,8 +396,8 @@ describe("the reminders", () => {
       expect(p).not.toContain("\u2014");
       expect(p).not.toMatch(/about 20 orders/);
     }
-    // Both reminders read the history first: something bought on a connected app is not asked about again.
-    expect(REMINDER_PROMPT("afternoon")).toContain("import_order_history oldest first, delivered or paid orders only, about 8 orders a call, one app a call");
+    // Neither reminder reads the history itself: the planner does (shopReads.ts), and the reminder waits for its read.
+    expect(REMINDER_PROMPT("afternoon")).toContain("Never read the shops' orders yourself");
     expect(REMINDER_PROMPT("afternoon")).toContain("15:00");
   });
 

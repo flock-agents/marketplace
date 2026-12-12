@@ -470,3 +470,20 @@ describe("the reminder", () => {
     expect((await k.op("get_reminder", { which: "night" })).code).toBe("APP_REFUSED");
   });
 });
+
+describe("the reminder waits for a shop read", () => {
+  it("while a read runs, no bought-a-while-ago ask; after it, the ask goes by the newest purchase (24 Nov is 17 days, never 44)", async () => {
+    const k = await boot({ now: () => new Date(2026, 11, 11, 19, 2) });
+    await k.op("set_item", { item: "banana", group: "few_days", usual_amount: 6, unit: "pc", every_days: 7 });
+    // The read imports oldest first: by 19:02 only October's orders are in.
+    await k.op("import_order_history", { app: "examplegreens", orders: ["2026-10-23", "2026-10-28"].map((date) => ({ date, items: [{ item: "banana", pack: "6 pc" }] })) });
+    k.kit.sqlite.query("INSERT INTO shop_reads (id, created_at, updated_at, app, account, state) VALUES ('r1', '2026-12-11', '2026-12-11', 'examplegreens', '', 'reading')").run();
+    const during = await k.op("get_reminder", { which: "evening" });
+    expect(during.asks).toEqual([]);
+    expect(JSON.stringify(during.messages)).not.toContain("44 days");
+    await k.op("import_order_history", { app: "examplegreens", orders: [{ date: "2026-11-24", items: [{ item: "banana", pack: "6 pc" }] }] });
+    k.kit.sqlite.query("UPDATE shop_reads SET state = 'done' WHERE id = 'r1'").run();
+    const after = await k.op("get_reminder", { which: "evening" });
+    expect(after.asks).toEqual([{ n: 1, item: "banana", days_ago: 17 }]);
+  });
+});

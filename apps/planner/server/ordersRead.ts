@@ -3,7 +3,16 @@
 // can be read has no import by that agent in ORDERS_FRESH_MS, answers `read_orders_first` instead of the reminder. A second
 // call for the same run builds it anyway, so a connector that cannot read orders never holds the reminder back. Kept in
 // memory: after a restart the next reminder asks once more, which only costs one call.
+import { eq } from "drizzle-orm";
+import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { isKnownApp, KNOWN_APPS, type GroceryApp } from "./db/constants";
+import { shop_reads } from "./db/schema";
+
+/** Is the planner reading a shop's past orders right now (shopReads.ts)? While one is, the reminder leaves out its
+ *  bought-a-while-ago asks: the newest orders may not be in yet (live 11 Dec: "banana, 44 days ago" for one bought 17 days back). */
+export function readRunning(db: BunSQLiteDatabase<any>): boolean {
+  return !!db.select({ id: shop_reads.id }).from(shop_reads).where(eq(shop_reads.state, "reading")).get();
+}
 
 /** Apps whose past orders a connector can read (Amazon has no order history the agent reads: products.ts). */
 export const READABLE: readonly GroceryApp[] = KNOWN_APPS.filter((a) => a !== "amazon");

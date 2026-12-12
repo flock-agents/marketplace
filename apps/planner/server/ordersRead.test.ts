@@ -1,53 +1,53 @@
-// The 19:00 reminder reads order history first (live 9 Dec: the run went straight to get_reminder, nothing was read): the
-// first get_reminder of a run answers read_orders_first for a connected app not read lately; once read, or on a second call
-// (a connector that cannot read), the reminder comes.
+// The reminder's order history (live 9 Dec: the run went straight to get_reminder, nothing was read; live 11 Dec: a reminder
+// built while a read was still coming in asked about "banana, 44 days ago"). The planner reads the shops itself now
+// (shopReads.ts): get_reminder starts a read of each saved shop not read in 12 hours, never asks the agent to read, and leaves
+// out its bought-a-while-ago asks while a read runs (reminder.test.ts).
 import { describe, it, expect, beforeEach } from "bun:test";
 import { boot } from "./testkit";
 import { _resetOrdersReadForTesting, isReadable, ORDERS_FRESH_MS } from "./ordersRead";
 import { REMINDER_PROMPT } from "./routines/reminders";
+import type { ShopPlatform } from "./shopReads";
 
 let t = new Date(2026, 11, 9, 19).getTime();
+/** A connection whose list is always empty: each list call is one read. */
+const lists: string[] = [];
+const shop: ShopPlatform = {
+  async exec(_s, tool) { lists.push(tool); return { ok: true, data: { structuredContent: { orders: [] } } }; },
+  async wake() { return { ok: false, reason: "no wakes here" }; },
+};
+const RECIPE = { listTool: "list_orders", pageArg: "page", ordersAt: "orders", idField: "id", dateFrom: { field: "date", as: "iso" } };
 const start = async (ordersFirst = true) => {
-  const k = await boot({ now: () => new Date(t), ordersFirst });
-  await k.op("set_shopping_apps", { main: "zepto", fallback: "swiggy-instamart", connected: ["zepto", "swiggy-instamart", "amazon"] });
+  const k = await boot({ now: () => new Date(t), ordersFirst, shop });
+  await k.op("shop_connected", { app: "examplemart", name: "Example Mart", skill: "mcp-examplemart-1", routine: "r1", how: { kind: "connector", recipe: RECIPE } });
+  await k.reads.idle();
   return k;
 };
-const ORDER = { date: "2026-12-01", order_ref: "Z1", items: [{ item: "atta", group: "monthly", product: "Aashirvaad Atta 5 kg" }] };
 
-beforeEach(() => { _resetOrdersReadForTesting(); t = new Date(2026, 11, 9, 19).getTime(); });
+beforeEach(() => { _resetOrdersReadForTesting(); lists.length = 0; t = new Date(2026, 11, 9, 19).getTime(); });
 
-describe("get_reminder asks for order history first", () => {
-  it("first call: the readable connected apps not read (never Amazon); after reading them, the reminder", async () => {
+describe("get_reminder and the shops' orders", () => {
+  it("never asks the agent to read: a shop read within 12 hours is left; after that, get_reminder starts its read", async () => {
     const k = await start();
+    expect(lists).toHaveLength(1);
     const first = await k.op("get_reminder", { which: "evening" });
-    expect(first.read_orders_first).toEqual(["zepto", "swiggy-instamart"]);
-    expect(first.next).toContain("import_order_history");
-    await k.op("import_order_history", { app: "zepto", orders: [ORDER] });
-    await k.op("import_order_history", { app: "swiggy-instamart", orders: [] });
-    const again = await k.op("get_reminder", { which: "evening" });
-    expect(again.read_orders_first).toBeUndefined();
-    expect(again.messages).toBeDefined();
-  });
-
-  it("asked once a run: a second call without reading gets the reminder (a connector that cannot read)", async () => {
-    const k = await start();
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeDefined();
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
-  });
-
-  it("orders read within 12 hours count; the next day's run asks again", async () => {
-    const k = await start();
-    await k.op("import_order_history", { app: "zepto", orders: [ORDER] });
-    await k.op("import_order_history", { app: "swiggy-instamart", orders: [] });
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
+    expect(first.read_orders_first).toBeUndefined();
+    expect(first.messages).toBeDefined();
+    await k.reads.idle();
+    expect(lists).toHaveLength(1);
     t += ORDERS_FRESH_MS + 60_000;
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toEqual(["zepto", "swiggy-instamart"]);
+    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
+    await k.reads.idle();
+    expect(lists).toHaveLength(2);
   });
 
-  it("off unless the app turns it on; the prompt says what to do with it", async () => {
+  it("off unless the app turns it on; the prompt never tells the agent to read orders", async () => {
     const k = await start(false);
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
-    expect(REMINDER_PROMPT("evening")).toContain("If it answers `read_orders_first`, do step 1 for those apps now, then call it again.");
+    t += ORDERS_FRESH_MS + 60_000;
+    await k.op("get_reminder", { which: "evening" });
+    await k.reads.idle();
+    expect(lists).toHaveLength(1);
+    expect(REMINDER_PROMPT("evening")).not.toContain("read_orders_first");
+    expect(REMINDER_PROMPT("evening")).not.toContain("import_order_history");
   });
 });
 
