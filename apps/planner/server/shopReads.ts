@@ -155,7 +155,9 @@ export function pageJobText(j: Job, page: number, next: string | null, since: st
     `Take the orders on this page placed on or after ${since}, delivered or paid only (never a cancelled or failed one). ` +
     `Then call the Meal Planner's orders_page ONCE with { read: "${j.readId}", page: ${page}, orders: [{ id: the order's id or number as shown, date: YYYY-MM-DD, link?: the order's URL, else how to open it from this page }], ` +
     `next: the next page's URL, else a short instruction to reach it (the button to press, load more, scroll), or null, done: true or false }. ` +
-    `done is true when there is no next page, or when this page already shows an order placed before ${since}. Then reply NO_REPLY alone.`;
+    `done is true when there is no next page, or when this page already shows an order placed before ${since}. ` +
+    `When the list is empty, or has no orders on or after ${since}, call orders_page with orders: [] and done: true and stop. Do not try other ways to find orders. ` +
+    `Then reply NO_REPLY alone.`;
 }
 /** The batch job: open exactly these orders and import them. */
 export function batchJobText(j: Job, orders: Listed[]): string {

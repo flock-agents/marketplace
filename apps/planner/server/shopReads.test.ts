@@ -397,6 +397,25 @@ describe("an order import carries no images or product ids", () => {
   });
 });
 
+// Live 2026-12-12: a connector answered an empty list ("Found 0 orders") and the page job, not believing it, tried other args,
+// the browser and addresses for 25 minutes. An empty list (or none on or after the date) ends the page job at once.
+describe("an empty list ends the page job", () => {
+  it("the page job is told: no orders on or after the date, orders_page with orders: [] and done: true, and stop", async () => {
+    const { shop, wakes } = connector([]);
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected({ kind: "connector" }));
+    await until(() => wakes.length === 1);
+    const text = wakes[0].message;
+    expect(text).toContain("When the list is empty, or has no orders on or after");
+    expect(text).toContain("call orders_page with orders: [] and done: true and stop");
+    expect(text).toContain("Do not try other ways to find orders");
+    await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [], done: true });
+    await k.reads.idle();
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 0, imported: 0 });
+    expect(wakes).toHaveLength(1);
+  });
+});
+
 describe("a restart mid-read", () => {
   it("a read left reading is marked stopped on boot, so the reminder is never held for ever", async () => {
     const { shop, wakes } = connector([]);
