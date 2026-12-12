@@ -11,7 +11,8 @@
 // Caps: 10 pages; a page that is empty, repeats ids already seen, or reaches back before the read point ends the list.
 // Orders are read in batches of 3, oldest first; a failed batch is tried once more, then one order a step; an order that
 // still fails stops the read (what was imported stays, and the next read resumes from the read point). A step with no
-// answer in 25 minutes has failed.
+// answer in 25 minutes has failed; so has a job that Flock says ended or failed with no answer (asked every 20 s while
+// waiting, routines.job), so the retry runs at once. A Flock that does not know the job ("unknown") leaves the 25 minutes.
 import type { Hono } from "hono";
 import { and, eq } from "drizzle-orm";
 import { shop_reads } from "./db/schema";
@@ -24,7 +25,10 @@ import type { ModelCall } from "./model";
 export type ShopPlatform = {
   exec(skill: string, tool: string, args: Record<string, unknown>, opts?: { account?: string }): Promise<{ ok: boolean; data?: unknown; reason?: string }>;
   wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }): Promise<{ ok: boolean; data?: unknown; reason?: string }>;
+  /** How the fresh job in `sessionId` (the wake's answer) is going; "unknown" when Flock cannot say. Absent on an older stub. */
+  job?(sessionId: string): Promise<{ state: JobState }>;
 };
+export type JobState = "queued" | "running" | "ended" | "failed" | "unknown";
 
 export type Recipe = { listTool: string; pageArg?: string; fixedArgs?: Record<string, unknown>; ordersAt: string; idField: string; /** The field whose value is the order's ref as the shop shows it; idField when absent. */ refField?: string;
   dateFrom: { field: string; as: "iso" | "uuidv7" }; skipStatus?: { field: string; values: string[] }; detailTool?: string; detailIdArg?: string; itemsIncluded?: boolean };
@@ -33,6 +37,8 @@ export type How = { kind: "connector"; recipe?: Recipe } | { kind: "browser"; si
 export const MAX_PAGES = 10;
 export const BATCH = 3;
 export const STEP_MS = 25 * 60_000;
+/** How often a waiting step asks Flock whether its fresh job is still going. */
+export const POLL_MS = 20_000;
 export const SINCE_DAYS = 90;
 export const ID_MAX = 40;
 const NEXT_MAX = 80;
@@ -204,11 +210,13 @@ function cutDetail(v: unknown): unknown {
 // --- the loop ---------------------------------------------------------------------------------------------------------
 
 export type ShopReadDeps = { platform: () => ShopPlatform | null; model: ModelCall; now: () => Date; hono: () => Hono<any>;
-  /** Resolves once `ms` have passed (the step limit); the tests hold it. */ timeout?: (ms: number) => Promise<void> };
+  /** Resolves once `ms` have passed (the step limit); the tests hold it. */ timeout?: (ms: number) => Promise<void>;
+  /** Resolves once `ms` have passed (between asks of a job's state); the tests shorten it. */ poll?: (ms: number) => Promise<void> };
 
 export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopReadDeps) {
   const write = writeRoutes(hono);
   const timeout = deps.timeout ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as any).unref?.(); }));
+  const poll = deps.poll ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as any).unref?.(); }));
   const running = new Map<string, Promise<void>>();
   /** What a waiting browser step is answered by: a page (orders_page) or an import covering a batch's ids. */
   const pageWaiters = new Map<string, (p: { orders: Listed[]; next: string | null; done: boolean }) => void>();
@@ -234,6 +242,26 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     let b: any = null; try { b = await res.json(); } catch { /* none */ }
     return { status: res.status, body: b };
   };
+  /** A fresh job's answer, else null: when STEP_MS pass, or when Flock says the job ended or failed with no answer. Flock is
+   *  asked every POLL_MS; a Flock that does not know the job (unknown, or no job call) leaves only the step limit. */
+  async function awaitJob<T>(platform: ShopPlatform, woke: { data?: unknown }, answer: Promise<T>, none: T): Promise<T> {
+    const sessionId = isObject(woke.data) && typeof woke.data.sessionId === "string" ? woke.data.sessionId : null;
+    let waiting = true;
+    const never = new Promise<T>(() => {});
+    const ended = async (): Promise<T> => {
+      if (!sessionId || typeof platform.job !== "function") return never;
+      while (waiting) {
+        await poll(POLL_MS);
+        if (!waiting) break;
+        const state = await platform.job(sessionId).then((r) => r?.state, () => "unknown" as const);
+        if (state === "ended" || state === "failed") return Promise.race([answer, Promise.resolve(none)]);
+        if (state !== "queued" && state !== "running") return never;
+      }
+      return never;
+    };
+    try { return await Promise.race([answer, timeout(STEP_MS).then(() => none), ended()]); }
+    finally { waiting = false; }
+  }
   const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   async function run(row: Row): Promise<void> {
@@ -289,7 +317,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
             const key = `${row.id}:${page}`;
             const got = new Promise<PageAnswer>((r) => pageWaiters.set(key, r));
             const w = await platform.wake(row.routine ?? "", pageJobText(job, page, next, since), { queueKey, read: row.id, page }, { fresh: true });
-            answer = w.ok ? await Promise.race([got, timeout(STEP_MS).then(() => null)]) : null;
+            answer = w.ok ? await awaitJob<PageAnswer | null>(platform, w, got, null) : null;
             pageWaiters.delete(key);
           }
           pages = page;
@@ -325,7 +353,7 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         const w = { app: row.app, account: row.account, agent: row.agent ?? "", want: new Set(batch.map((o) => o.id)), done };
         batchWaiters.add(w);
         const r = await platform.wake(row.routine ?? "", batchJobText(job, batch), { queueKey, read: row.id }, { fresh: true });
-        const ok = r.ok ? await Promise.race([finished, timeout(STEP_MS).then(() => false)]) : false;
+        const ok = r.ok ? await awaitJob(platform, r, finished, false) : false;
         batchWaiters.delete(w);
         return ok;
       };

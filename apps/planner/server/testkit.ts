@@ -49,6 +49,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
   /** The shop reads' step timer (the tests hold it). */ shopTimeout?: (ms: number) => Promise<void>;
+  /** The shop reads' wait between asks of a fresh job's state (the tests shorten it). */ shopPoll?: (ms: number) => Promise<void>;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -102,7 +103,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, timeout: opts.shopTimeout });
+  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, timeout: opts.shopTimeout, poll: opts.shopPoll });
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads };
