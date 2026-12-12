@@ -39,10 +39,12 @@ export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "connect
 export type HistorySynced = Record<string, Record<string, string>>;
 export const ANY_READER = "*";
 
+/** The household's one row when it is there: a read that makes nothing. */
+export const findHouse = (db: Db): HouseRow | undefined => db.select().from(house).orderBy(asc(house.created_at)).limit(1).get();
+
 /** The household's one row, made the first time anything asks for it. */
 export function getHouse(db: Db): HouseRow {
-  const row = db.select().from(house).orderBy(asc(house.created_at)).limit(1).get();
-  return row ?? db.insert(house).values({ updated_by: "app" }).returning().get();
+  return findHouse(db) ?? db.insert(house).values({ updated_by: "app" }).returning().get();
 }
 
 export const list = <T>(json: string | null): T[] => { try { const v = json ? JSON.parse(json) : []; return Array.isArray(v) ? v : []; } catch { return []; } };

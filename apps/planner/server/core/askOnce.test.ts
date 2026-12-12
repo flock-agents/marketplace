@@ -20,7 +20,8 @@ describe("ask once", () => {
       score: [allPass(DATES.map(dinner))], reply: [{ message: "Done.", question: Q }, { message: "Done again.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
-    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: DATES[0], to: DATES[2] } } }, "test");
+    // The first plan is settled: while it is still open, a change shows it again closed by its one line and asks nothing (cycle.ts firstOpen).
+    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: DATES[0], to: DATES[2] }, settledAt: "2026-12-01T10:00:00.000Z" } }, "test");
     k.planner.week.plans.save(DATES.map(dinner), "app");
     await tellAndUpdate(k, { lines: [{ text: "make Saturday dinner lighter", who: "Shiva" }] });
     const qs = k.planner.week.households.load().setup.questions;

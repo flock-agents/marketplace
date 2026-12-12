@@ -1,7 +1,6 @@
 {
   "name": "trip-planner",
-  "version": "0.12.1-beta.2",
-  "minFlockVersion": "0.25.0-beta.10",
+  "version": "0.12.1-beta.3",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
   "objects": [
     "plane"
@@ -12,7 +11,9 @@
     "nav.bookings": "Bookings",
     "title.route": "Route",
     "title.days": "Places & days",
-    "title.bookings": "Bookings"
+    "title.bookings": "Bookings",
+    "nav.stays": "Stays",
+    "title.stays": "Stays"
   },
   "tables": {
     "stops": {
@@ -141,6 +142,23 @@
         "photo": {
           "type": "string",
           "required": false,
+          "nullable": true,
+          "note": "a stop's landmark photo link (https); the page loads it through /api/photo"
+        },
+        "photo_by": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "\"lookup\" when the app's Wikipedia lookup set the photo; null: the agent's (never re-judged)"
+        },
+        "page": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "pin_by": {
+          "type": "string",
+          "required": false,
           "nullable": true
         },
         "source": {
@@ -189,6 +207,11 @@
           "required": false,
           "nullable": true
         },
+        "booked_for": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
         "offers": {
           "type": "string",
           "required": false,
@@ -209,6 +232,11 @@
           "required": false,
           "nullable": true,
           "note": "metadata only (foreign keys are off); the server sets it"
+        },
+        "stop_id": {
+          "type": "string",
+          "required": false,
+          "nullable": true
         },
         "best_time": {
           "type": "string",
@@ -231,6 +259,20 @@
       "type": "string",
       "default": "Asia/Kolkata",
       "label": "Time zone used for \"now\"",
+      "scope": "owner"
+    },
+    {
+      "key": "trip_name",
+      "type": "string",
+      "default": "",
+      "label": "The trip's name, short and warm (\"Eurotrip in summer\", \"Christmas in Varkala\"); never a list of places",
+      "scope": "owner"
+    },
+    {
+      "key": "currency",
+      "type": "string",
+      "default": "INR",
+      "label": "Currency prices are shown in (ISO code, e.g. INR); the agent is asked for prices in it",
       "scope": "owner"
     }
   ]

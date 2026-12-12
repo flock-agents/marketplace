@@ -1,15 +1,16 @@
 {
   "name": "Private Calendar",
+  "version": "3.1.0-beta.5",
   "usage": "app",
   "slug": "calendar-desk",
-  "type": "managed",
+  "type": "fullstack",
   "visibility": "headless",
   "icon": "icon.svg",
   "description": "Reads your Google Calendar into your calendar in Flock, and sends a short prep note before a meeting starts. Nothing is written back to Google. Reminders and dated to-dos live on your Flock to-do list.",
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
-  "minFlockVersion": "0.28.0",
+  "minFlockVersion": "0.30.0-beta.2",
   "events": true,
   "_comment": "Runs OUT OF PROCESS like Slack Desk, on @flock/app-sdk (platform-supplied into node_modules). Two clocks: the platform's hourly app-relay tick does the heavy, lease-taking work (scrape); the app's own 1-minute loop evaluates the meeting-prep window from the local store. Reminders are Flock TODOs, not this app's.",
   "config": {
@@ -130,11 +131,11 @@
     "accountPartitioned": true
   },
   "processConfig": {
-    "command": "bun run server/index.ts",
-    "healthCheckPath": "/health",
-    "readyPattern": "calendar-desk listening on",
-    "readyTimeoutMs": 15000,
-    "maxRestarts": 3
+    "command": "bun",
+    "args": [
+      "server/index.js"
+    ],
+    "healthCheckPath": "/api/health"
   },
   "widgets": [
     {
@@ -186,5 +187,7 @@
       "executionMode": "app-relay"
     }
   ],
-  "buildCommand": "bun install"
+  "buildCommand": "bun run app:build",
+  "assemble": true,
+  "deployDir": ".flock-out"
 }

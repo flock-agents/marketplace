@@ -2,23 +2,26 @@
   "name": "Email Desk",
   "usage": "app",
   "slug": "email-desk",
-  "type": "managed",
+  "type": "fullstack",
   "spa": true,
-  "design": "1.10.10",
   "icon": "icon.svg",
   "description": "Reads your Gmail into your assistant's memory and drafts replies in your voice for you to send. Nothing sends without you.",
   "bundled": false,
   "deletable": true,
   "model": true,
   "apiPrefix": "/api",
-  "minFlockVersion": "0.26.0",
-  "_comment": "Runs OUT OF PROCESS on @flock/app-sdk, one copy per person. Owns that person's raw mail store (account_id kept). The agent drafts through the four declared ops; the send and the platform read ops are served but never declared, so only Flock reaches them.",
+  "version": "3.3.0-beta.5",
+  "minFlockVersion": "0.30.0-beta.2",
+  "_comment": "Runs OUT OF PROCESS on @flock/app-sdk, one copy per person, built once per version on Flock's kit (assemble). Owns that person's raw mail store (account_id kept). The agent drafts through the four declared ops; the send and the platform read ops are served but never declared, so only Flock reaches them.",
+  "assemble": true,
+  "buildDir": "dist",
+  "deployDir": ".flock-out",
   "processConfig": {
-    "command": "bun run server/index.ts",
-    "healthCheckPath": "/health",
-    "readyPattern": "email-desk listening on",
-    "readyTimeoutMs": 15000,
-    "maxRestarts": 3
+    "command": "bun",
+    "args": [
+      "server/index.js"
+    ],
+    "healthCheckPath": "/api/health"
   },
   "config": {
     "requires": {

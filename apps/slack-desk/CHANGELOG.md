@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0-beta.3
+
+- Back to the 1.5.0-beta.1 content. The earlier step back to older content was a mistake and is undone; only the version moves on.
+
 ## 1.5.0-beta.2
 
 - Back to the 1.4.6 content: the changes since then are undone, only the version moves on.
