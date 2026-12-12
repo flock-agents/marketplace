@@ -430,8 +430,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.3.0-beta.2",
-      "latestTag": "email-desk-v3.3.0-beta.2",
+      "latestVersion": "3.3.0-beta.3",
+      "latestTag": "email-desk-v3.3.0-beta.3",
       "minFlockVersion": "0.30.0-beta.2",
       "personalAssistant": {
         "always": true,
@@ -471,8 +471,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "3.1.0-beta.2",
-      "latestTag": "calendar-desk-v3.1.0-beta.2",
+      "latestVersion": "3.1.0-beta.3",
+      "latestTag": "calendar-desk-v3.1.0-beta.3",
       "minFlockVersion": "0.30.0-beta.2",
       "personalAssistant": {
         "always": true,
