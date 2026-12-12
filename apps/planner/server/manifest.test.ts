@@ -35,7 +35,9 @@ describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
     const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
+    // TODO(release): the Flock release with fresh wakes and shop_connected (plan Tasks 1-2) is not cut yet; set it then.
     expect(manifest.minFlockVersion).toBe("0.29.1");
+    expect(manifest.version).toBe("5.5.0");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
   });
@@ -166,7 +168,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.0-beta.5");
+    expect(manifest.version).toBe("5.5.0");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -498,7 +500,8 @@ describe("Grocery shop skill", () => {
   // Live 11 Dec: the Butler said "<App> is connected" right after its own sign-in, before Flock had finished the shop profile.
   it("a shop whose profile is not ready is never called connected: Flock's sign-in reply says so, and the Flock Assistant says when it is", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
-    for (const [name, text] of [["grocery-shop", skill], ["planner", guide], ["planner-setup", setupSkill]] as const) {
+    // The planner's guide sends a read to read_orders now: the planner reads a shop's orders itself (shopReads.ts).
+    for (const [name, text] of [["grocery-shop", skill], ["planner-setup", setupSkill]] as const) {
       const t = text.replace(/\s+/g, " ");
       expect(t, name).toContain("signed in but not connected yet");
       expect(t, name).toContain("finishing setting up <App> and will say when it's ready");
@@ -510,7 +513,8 @@ describe("Grocery shop skill", () => {
   // one long turn and saved nothing. A site profile's orders are read by Flock's small background jobs.
   it("a shop profile's past orders are read through Flock's read-orders route, never browsed in the chat turn", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
-    for (const [name, text] of [["grocery-shop", skill], ["planner", guide], ["planner-setup", setupSkill]] as const) {
+    // The planner's guide sends a read to read_orders now: the planner reads a shop's orders itself (shopReads.ts).
+    for (const [name, text] of [["grocery-shop", skill], ["planner-setup", setupSkill]] as const) {
       const t = text.replace(/\s+/g, " ");
       expect(t, name).toContain("POST /api/internal/grocery/read-orders");
       expect(t, name).toMatch(/never browse (its orders|them) yourself/);
@@ -523,5 +527,20 @@ describe("Grocery shop skill", () => {
     const d = operations.find((o) => o.name === "set_shopping_apps")!.description;
     expect(d).not.toContain("main: zepto | swiggy-instamart");
     expect(d).toContain("any grocery app");
+  });
+});
+
+describe("the shops' orders are the planner's to read (shopReads.ts)", () => {
+  const setup = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+  it("the guide sends a read to read_orders and teaches no shop's way of reading", () => {
+    const flat = guide.replace(/\s+/g, " ");
+    for (const s of ["read_orders", "read_status", "never read orders yourself"]) expect(flat, s).toContain(s);
+    for (const s of ["list_order_history", "get_order_detail", "view-order-history", "track-order", "get_orders", "read-orders"]) expect(flat, s).not.toContain(s);
+  });
+  it("shop_connected is Flock's alone", () => {
+    expect(operations.find((o) => o.name === "shop_connected")!.description).toStartWith("Flock only");
+  });
+  it("a setup question never rides on a reply about other work", () => {
+    expect(setup).toContain("Never add a setup question to a reply about other work; ask it on its own once that work is done.");
   });
 });
