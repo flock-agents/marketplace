@@ -85,6 +85,23 @@ describe("import_order_history", () => {
     expect(k.rows("item_events")).toHaveLength(4);
   });
 
+  it("the same order_ref and product under two item names is one purchase; another product or another order_ref is still recorded", async () => {
+    const k = await start();
+    const db = k.kit.db;
+    const coke = { date: "2026-11-13", app: "zepto" as const, product: "Diet Coke Can | Cola Sparkling Soft Drink", product_id: "dc1", order_ref: "JVRK1", amount: 330, unit: "ml" };
+    expect("event_id" in recordPurchase(db, { ...coke, item: "diet coke" })).toBe(true);
+    const itemsBefore = k.rows("items").length;
+    expect(recordPurchase(db, { ...coke, item: "soft drink" })).toEqual({ duplicate: true });
+    expect(k.rows("items")).toHaveLength(itemsBefore);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "JVRK1")).toHaveLength(1);
+    // Same order, another product: recorded.
+    expect("event_id" in recordPurchase(db, { ...coke, item: "chips", product: "Lays Classic", product_id: "lc1" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.order_ref === "JVRK1")).toHaveLength(2);
+    // Two orders, same product and date: two purchases.
+    expect("event_id" in recordPurchase(db, { ...coke, item: "diet coke", order_ref: "JVRK2" })).toBe(true);
+    expect(k.rows("item_events").filter((e: any) => e.product_id === "dc1")).toHaveLength(2);
+  });
+
   it("orders older than 3 months are skipped, and history_synced moves to the newest order", async () => {
     const k = await start();
     // 3 months back is 21 Aug: an order that day is read, one the day before is not.

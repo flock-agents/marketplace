@@ -89,6 +89,14 @@ export function recomputeItem(db: Db, itemId: string, _today: string): ItemRow {
  *  as the one recorded (only a late payment brings it back). The amount is put in its base unit; one that has none is kept
  *  with no amount. The caller recomputes the item. */
 export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { duplicate: true } {
+  const lower = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
+  // The same order_ref and product on any item is the same purchase, however the import named the item; checked before an item is created.
+  if (p.order_ref) {
+    const twin = tx.select().from(item_events).where(and(eq(item_events.kind, "purchase"), eq(item_events.app, p.app), eq(item_events.order_ref, p.order_ref))).all()
+      .sort((x, y) => (x.void ?? 0) - (y.void ?? 0))
+      .find((e) => !(e.account && p.account && e.account !== p.account) && (e.product_id && p.product_id ? e.product_id === p.product_id : lower(e.product) === lower(p.product)));
+    if (twin) return { duplicate: true };
+  }
   let it = itemFor(tx, p.item, { group: p.group, create: true })!;
   if (p.group && !it.group) it = tx.update(items).set({ group: p.group }).where(eq(items.id, it.id)).returning().get();
   // The same purchase, whichever way it came first: two refs decide alone (different refs are two orders), and so do two
@@ -97,9 +105,9 @@ export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { du
   // through the app with no ref and the app's history copy of it (a ref, no order_id) are one purchase on the same date,
   // whatever each calls the product. Two shop accounts named apart (two people's Zepto) are never the same purchase by the
   // date and product: a ref still matches across accounts, and a side with no account (from before accounts) matches either.
+  // Across items, the same app, order_ref and product (two named accounts apart) is one purchase, though the item was named differently.
   // A void purchase matches too (a history copy of an unpaid order must not count again),
   // after the live ones, so a ref learned goes to the purchase that counts.
-  const lower = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
   const appOrder = (x: { order_ref?: string | null; order_id?: string | null }) => !!x.order_id && !x.order_ref;
   const historyCopy = (x: { order_ref?: string | null; order_id?: string | null }) => !!x.order_ref && !x.order_id;
   const same = tx.select().from(item_events).where(and(eq(item_events.item_id, it.id), eq(item_events.kind, "purchase"), eq(item_events.app, p.app))).all()
