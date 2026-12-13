@@ -4,6 +4,7 @@
 
 A simpler cart.
 
+- The Sunday message is now a short summary: next week is planned, with the Week page link, "Want to change anything?", and the night-before prep for the week. The meals of each day are on the Week page.
 - The 3 pm reminder is only tonight's dinner. Nothing about shopping is said then.
 - At 7 pm you get one shopping message: "Tomorrow's cart on Zepto: milk, curd, onions, about ₹412. Remove any, or say order." Each item is said once, the evening before it is needed. When tomorrow's cart is empty, nothing is said.
 - No more questions about what is in stock. An item goes on tomorrow's cart by itself when it is due, once you have bought it three times (or told us how often you buy it), and only if it runs out within a month.

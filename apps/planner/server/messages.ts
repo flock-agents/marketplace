@@ -90,6 +90,10 @@ export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" |
   return out;
 }
 
+/** The Sunday post (owner, 14 Dec): a summary only, no day-by-day meals. Its first line carries the Week page link. */
+export const WEEK_PLANNED = (link: string): string => `Next week is planned: [Week page](${link})`;
+export const WEEK_PLANNED_QUESTION = "Want to change anything?";
+
 /** The closing question of the plan message (owner, 6 Dec). */
 export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 

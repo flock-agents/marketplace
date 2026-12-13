@@ -202,7 +202,11 @@ describe("the Sunday prep line", () => {
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, household: { ...st.household, routine: { ...st.household.routine, meals: [{ name: "Lunch", usual: "rice, dal" }] } } }, "test");
     k.planner.week.plans.save([{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Rajma", "Steamed rice"], plates: [{ who: "household", dishes: ["Rajma", "Steamed rice"] }] }], "app");
-    expect(k.planner.cycle.savedMessage("2026-12-14", 7)).toContain("Night-before prep: soak rajma Wed");
+    const sunday = k.planner.cycle.savedMessage("2026-12-14", 7)!;
+    expect(sunday).toContain("Night-before prep: soak rajma Wed");
+    // The Sunday post is a summary only (owner, 14 Dec): planned + Week page link, the question, the prep line. No meals.
+    expect(sunday).toMatch(/^Next week is planned: \[Week page\]\([^)]*week=2026-12-14[^)]*\)\n\nWant to change anything\?\n\nNight-before prep: /);
+    expect(sunday).not.toContain("Steamed rice");
   });
 });
 

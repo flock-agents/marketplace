@@ -2,7 +2,7 @@
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf, weekdayLong, weekdayOf } from "../dates";
-import { andList, PLAN_QUESTION } from "../messages";
+import { andList, WEEK_PLANNED, WEEK_PLANNED_QUESTION } from "../messages";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
@@ -1338,17 +1338,16 @@ export function cycle(d: CycleDeps) {
     return { ok: true, filled };
   }
 
-  /** A stretch of the plan as saved, as the family is shown it (the Sunday reminder of the coming week, owner 11 Dec): its days
-   *  that have meals under their title, the plan question and the Week page link of `from`'s week. Null with no meal saved. */
+  /** The Sunday post of the coming week (owner, 14 Dec: a summary only, no day-by-day meals): one line that the week is planned
+   *  with the Week page link of `from`'s week, the change question, and the week's night-before prep line. Null with no meal saved. */
   function savedMessage(from: string, days: number): string | null {
     const stored = d.households.load();
     const saved = d.plans.list(from, addDays(from, days - 1));
     const meals = inOrder(stored, saved);
     if (!meals.length) return null;
-    const dates = meals.map((m) => m.date).sort();
     // The week's prep done at home, by the evening it is done (owner, 11 Dec): a reply to it about a habit goes to tell.
     const prep = weekPrepLine(saved.filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) })), d.prepHabits?.() ?? [], d.today());
-    return linkLast(messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals, ...view(stored), words: prep, question: PLAN_QUESTION, link: d.link(mondayOf(from)) }));
+    return [WEEK_PLANNED(d.link(mondayOf(from))), "", WEEK_PLANNED_QUESTION, ...(prep ? ["", prep] : [])].join("\n");
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
