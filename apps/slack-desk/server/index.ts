@@ -7,5 +7,9 @@
 
 import { createFlockApp } from "@flock/app-sdk";
 import { slackDeskHooks } from "./lifecycle";
+import { healthRoutes } from "./health";
 
-createFlockApp({ lifecycle: slackDeskHooks }).listen();
+const flock = createFlockApp({ lifecycle: slackDeskHooks });
+// The linked SDK resolves its own hono copy; the types differ nominally, the runtime is one Hono.
+flock.hono.route("/", healthRoutes(flock.env.appId) as never);
+flock.listen();
