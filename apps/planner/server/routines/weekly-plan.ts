@@ -49,9 +49,9 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   }
   const message = cycle.savedMessage(weekStart, 7);
   if (!message) {
-    // Nothing saved for next week. While the setup still owes its first week (the top-up waits for it), say nothing: the
-    // setup's own messages carry the plan. Else the family is told plainly (a Flock with no model call: to update it).
-    if (fill?.ok && fill.skipped === "setup") return;
+    // Nothing saved for next week: the family is told plainly, also when the top-up waited for the setup (never silence, so a
+    // family is not left with no meals and no word). A Flock with no model call: to update it.
+    if (fill?.ok && fill.skipped === "setup") console.warn("[planner] weekly: next week not filled (waiting for the setup); told the plan is on its way");
     await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: model ? PLAN_LATER : stopSaid("not_declared") });
     return;
   }

@@ -131,7 +131,7 @@ describe("weekly plan", () => {
     expect(k.cycle.calls).toEqual([]);
   });
 
-  it("nothing saved for next week: the agent is woken only to say so, plainly; nothing at all while the setup still owes its first week", async () => {
+  it("nothing saved for next week: the agent is woken only to say so, plainly, also while the setup still owes its first week", async () => {
     const k = await app();
     routineEnv.cycle = standInCycle({ fill: { ok: false, code: "unavailable", filled: [] }, saved: null });
     await weeklyPlan(k.ctx(), SUN_MORNING);
@@ -139,9 +139,10 @@ describe("weekly plan", () => {
     routineEnv.cycle = standInCycle({ saved: null });
     await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
     expect(k.wakes[1]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: stopSaid("not_declared") } });
+    // The top-up waited for the setup and nothing is saved: still told, never silence.
     routineEnv.cycle = standInCycle({ fill: { ok: true, filled: [], skipped: "setup" }, saved: null });
     await weeklyPlan(k.ctx(), SUN_MORNING);
-    expect(k.wakes).toHaveLength(2);
+    expect(k.wakes[2]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: PLAN_LATER } });
   });
 
   it("a weekly cron of 30 10 * * 0 stores 10:30; one that is not one time a week stores nothing", async () => {

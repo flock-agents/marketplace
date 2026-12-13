@@ -1301,14 +1301,18 @@ export function cycle(d: CycleDeps) {
    *  range. A day with any meal saved is never touched. Code first: with no empty day there is no model call. `fromMinute`:
    *  on `from` itself (today), only the meals eaten at or after that minute, as the first plan starts (setup.ts firstPlanStart).
    *  Waits for the setup: only once the first plan exists and the family has answered it (setup.settledAt or feedbackAt), the
-   *  setup is done (doneAt), or the setup week is over; and never while the setup week still owes days (restOfSetupWeek:
-   *  those are planned on their OK, with the Week page message). */
+   *  setup is done (doneAt), or the setup week is over. Once answered, the setup week's open days are filled like any other. */
   async function topUp(from: string, days: number, opts: { fromMinute?: number | null } = {}): Promise<TopUpResult> {
     const stored = d.households.load();
     const today = d.today();
     const { firstPlan, settledAt, feedbackAt, doneAt } = stored.setup;
     const setupWeekOver = !!firstPlan && today >= addDays(firstPlan.from, SETUP_WEEK_DAYS);
-    if (!firstPlan || !(doneAt || settledAt || feedbackAt || setupWeekOver) || restOfSetupWeek(stored, today)) return { ok: true, filled: [], skipped: "setup" };
+    // Once the family has answered the first plan, an open rest of the setup week is planned here like any empty day: a family
+    // that answered on an older version (its rest never planned) would else get no meals until the setup week ended.
+    if (!firstPlan || !(doneAt || settledAt || feedbackAt || setupWeekOver)) {
+      d.log(`top-up: skipped for setup (${!firstPlan ? "no first plan yet" : "the first plan is not answered yet"})`);
+      return { ok: true, filled: [], skipped: "setup" };
+    }
     const to = addDays(from, days - 1);
     const saved = new Set(d.plans.list(from, to).map((m) => m.date));
     const skipped = new Set(skippedMealsOf(stored.setup));
