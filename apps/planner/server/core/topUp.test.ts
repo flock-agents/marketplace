@@ -148,10 +148,9 @@ describe("the routines on the real cycle", () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0].data.week_start).toBe("2026-12-14");
     const message: string = wakes[0].data.message;
-    expect(message.startsWith("Monday to Sunday is planned.")).toBe(true);
-    expect(message).toContain("Old dish");
-    expect(message).toContain("Do you want to change any of this?");
-    expect(message.trim().endsWith("[Week page](/a/t/?flock_scope=app#/week?week=2026-12-14)")).toBe(true);
+    expect(message.startsWith("Next week is planned: [Week page](/a/t/?flock_scope=app#/week?week=2026-12-14)")).toBe(true);
+    expect(message).toContain("Want to change anything?");
+    expect(message).not.toContain("Old dish");
   });
 
   it("Sunday fills an empty day of next week first, then sends the week with it", async () => {
