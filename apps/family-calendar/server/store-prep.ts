@@ -5,7 +5,7 @@
 // Home to-do), the plan marks in fc_store_plan, the trip sources from the store's sources.
 import { addDays, isoDate, lastDay, pad, repeats } from "../src/pages/dates";
 import {
-  basisOf, getMeta, habitsOf, markTripOffers, PLAN_MESSAGE, PLAN_HORIZON_DAYS, PLAN_MAX_CHARS, PLAN_MAX_EVENTS, PLAN_WAIT_MS, setMeta, stepRefusal, typesOf,
+  basisOf, getMeta, habitsOf, markPlanAnswered, markTripOffers, openPlan, PLAN_MESSAGE, PLAN_HORIZON_DAYS, PLAN_MAX_CHARS, PLAN_MAX_EVENTS, PLAN_WAIT_MS, setMeta, stepRefusal, typesOf,
   type Cal, type Habits, type OpError, type PlanRecord, type TravelSnap, type Wake,
 } from "./calendar";
 import { defaultShowFrom } from "./db/reminder-events";
@@ -45,7 +45,7 @@ export function storeEventsToPlan(cal: Cal, rows: StoreRow[]): { e: StoreRow; ch
 
 /** One plan-prep run over the store (calendar.ts planPrep). A Flock that cannot keep steps (no adoptSteps): no wake, since no
  *  step the agent plans could be kept. `only`: just these events (the ones just saved). */
-export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?: ReadonlySet<string>): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" | "no-steps" | "unavailable" }> {
+export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?: ReadonlySet<string>): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" | "no-steps" | "unavailable"; waitUntil?: number }> {
   if (typeof store.adoptSteps !== "function") return { woke: false, skipped: "no-steps" };
   const { sqlite } = cal.kit;
   const rows = await prepRows(cal, store);
@@ -53,10 +53,10 @@ export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?
   let picks = storeEventsToPlan(cal, rows).filter((p) => !only || only.has(p.e.id)).slice(0, PLAN_MAX_EVENTS);
   if (!picks.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
-  const open = getMeta<PlanRecord>(sqlite, "plan");
+  const open = openPlan(sqlite, nowMs);
   // An open plan waits for the agent's answer: a run for just-saved events (`only`) never replaces it (the follow-up job plans
-  // them once it is answered); a catch-up run waits only while the plan holds one of its events.
-  if (open && nowMs - open.createdAt < PLAN_WAIT_MS && (only || open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting" };
+  // them once it is answered or overdue); a catch-up run waits only while the plan holds one of its events.
+  if (open && (only || open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting", waitUntil: open.createdAt + PLAN_WAIT_MS };
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal, stepRows(rows));
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};
@@ -144,6 +144,7 @@ export async function storePlanDone(cal: Cal, store: StoreApi, p: Record<string,
     types[e.id] = type;
   }
   setMeta(sqlite, "types", types);
+  markPlanAnswered(sqlite, plan, nowMs);
   const snap = await storeTravel(cal, store);
   if (snap) markTripOffers(cal, snap);
   return { accepted, refused };

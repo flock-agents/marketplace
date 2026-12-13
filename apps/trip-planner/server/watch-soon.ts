@@ -46,18 +46,20 @@ export function soonWatch(o: SoonWatchOptions) {
     return new Map(times.map((t) => [soonKey(t.stop_id), { at: instantOf(t.at, zone()), stop_id: t.stop_id }]));
   }
 
-  /** Whether the flight's job should be (re)armed: a look time still ahead that differs from the job's; one already passed only
-   *  when a job is still armed for another time (the flight moved: it is looked up once now). A look that already ran is never
-   *  armed again, so a change or the daily run between the look and departure wakes nobody. */
-  const shouldArm = (at: string, armed: string | undefined) =>
-    armed !== at && (Date.parse(at) > clock() || armed !== undefined);
+  /** Whether the flight's job should be (re)armed: a look time still ahead that differs from the job's. One already passed
+   *  (armed at that past time, so Flock runs it now) only when a job is still armed for another time (the flight moved), or
+   *  the soon check still wants the flight (added 2 to 3 hours before it leaves, not looked up in the last 2 hours). A flight
+   *  looked up lately is never armed again, so a change or the daily run between the look and departure wakes nobody. */
+  const shouldArm = (at: string, armed: string | undefined, stillDue: boolean) =>
+    armed !== at && (Date.parse(at) > clock() || armed !== undefined || stillDue);
 
   async function armOnce(): Promise<void> {
     const want = await flights();
+    const due = new Set(want.size ? soonDue(o.kit, now(), clock()).map((d) => d.stop_id) : []);
     const listed = await o.jobs.list();
     const have = new Map(listed.ok ? listed.data.jobs.filter((j) => j.key.startsWith(KEY_PREFIX)).map((j) => [j.key, j.nextAt]) : []);
     for (const [key, w] of want) {
-      if (!shouldArm(w.at, have.get(key))) continue;
+      if (!shouldArm(w.at, have.get(key), due.has(w.stop_id))) continue;
       const r = await o.jobs.schedule(key, { handler: SOON_JOB, at: w.at, payload: { stop_id: w.stop_id } });
       if (!r.ok) console.warn("[trip-planner] could not arm the soon look", key, ":", r.reason);
     }

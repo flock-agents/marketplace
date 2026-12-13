@@ -113,7 +113,7 @@ The app never runs a timer. It registers its work with Flock (`platform.jobs`, `
 1. **`read`**: one one-off job at the next Google read due: the scheduled reads at 06:00 and 13:00, or a light re-read in waking hours (07:00 to 20:59) once the last read is over 2 hours old. Each run re-arms it, never sooner than 30 minutes on. It also withdraws an older build's fact rows.
 2. **`prep:<hash>`**: a one-off per meeting, at its start minus the prep window.
 3. **`init-retry:<account>`**: a first read that did not land, at its backoff time (busy 1 to 10 minutes, failed 5 minutes to 6 hours; a spent daily cap waits for the next day).
-4. **`plan`**: planning again for what a run left over: at an open plan's give-up time, when a details wait ends, an hour after a refused wake, and at once when a report lands.
+4. **`plan`**: planning again for what a run left over: at an open plan's give-up time, when a details wait ends, after a refused wake (1 h, doubling to 6 h), and at once when a report lands with events still to plan.
 5. **`move`**: the 3.0 move into Flock's event store, while unfinished, on a doubling wait (10 minutes to 6 hours).
 6. **`events.saved`** (handler `eventsSaved`): prep jobs follow the calendar, and planning runs when it is on.
 7. **`account.removed`** (handler `accountRemoved`, google-calendar only): the account's retry, first-read record and prep jobs go.

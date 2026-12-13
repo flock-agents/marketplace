@@ -239,9 +239,10 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     expect(wakes).toHaveLength(0);
   });
 
-  it("a flight whose look time has passed is not armed again: a change or the daily run after its look wakes nobody", async () => {
-    const { post, soon, jobs, keys, stopOf, api } = await setup("2026-12-10T09:30");
+  it("a flight looked up lately is not armed again: a change or the daily run after its look wakes nobody", async () => {
+    const { kit, post, soon, jobs, keys, stopOf, api } = await setup("2026-12-10T09:30");
     await post(flight("6E 4", "A4", "2026-12-10T12:00"));      // look at 09:00: passed, though it leaves in 2.5h
+    recordStatus(kit, { stop_id: stopOf("6E 4").id, status: "on_time" }, "a1", "2026-12-10T09:05");   // its look ran
     await soon.watchRan();
     expect(keys()).toEqual([]);
     // Still armed for its time (due, not yet run): kept as it is, not moved.
@@ -249,6 +250,16 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     await api.schedule(key, { handler: SOON_JOB, at: "2026-12-10T03:30:00.000Z", payload: { stop_id: stopOf("6E 4").id } });
     await soon.rearm();
     expect(jobs.get(key)!.at).toBe("2026-12-10T03:30:00.000Z");
+  });
+
+  it("a flight added 2 to 3 hours before it leaves is looked up once, now; not one leaving within 2 hours", async () => {
+    const { post, soon, jobs, keys, stopOf } = await setup("2026-12-10T09:30");
+    await soon.watchRan();
+    await post(flight("6E 4", "A4", "2026-12-10T12:00"));      // look at 09:00: passed, never looked up
+    await post(flight("6E 1", "A1", "2026-12-10T11:00"));      // leaves in 1.5h: too close
+    await soon.rearm();
+    expect(keys()).toEqual([soonKey(stopOf("6E 4").id)]);
+    expect(jobs.get(soonKey(stopOf("6E 4").id))!.at).toBe("2026-12-10T03:30:00.000Z");
   });
 
   it("a flight moved after its job was armed is looked up once at its new look time, even one already passed", async () => {

@@ -4,7 +4,7 @@ import { syncAccount, lastFault, faultKind } from "./sync";
 import { storeRoutineState, storeEnabledRoutines, storeRoutineSettings, routineKey, EVENT_PLANNING } from "./routine-state";
 import { planAndFollowUp } from "./plan-job";
 import { moveAndFollowUp } from "./move-job";
-import { completeFirstRead, planAfterFirstRead } from "./init-retry";
+import { completeFirstRead, planAfterFirstRead, retriesAhead } from "./init-retry";
 import { armDailyJobs, registerJobs } from "./jobs";
 
 const pending = () => listInit().filter((r) => !r.finishedAt || r.outcome === "failed").map((r) => r.accountId);
@@ -12,8 +12,11 @@ const pending = () => listInit().filter((r) => !r.finishedAt || r.outcome === "f
 export const calendarDeskHooks: AppLifecycleHooks = {
   async initialize(ctx) {
     for (const a of ctx.accountIds ?? []) { const rec = listInit().find((r) => r.accountId === a); if (!(rec?.finishedAt && rec.outcome === "done")) markInitStarted(a, "Reading your calendar"); }
-    const todo = (ctx.accountIds?.length ? pending().filter((a) => ctx.accountIds!.includes(a)) : pending());
     const clock = () => ((ctx as any).now as (() => Date) | undefined)?.() ?? new Date();
+    // Accounts Flock names are read now. Otherwise (a start, or a routine switched or edited) a first read that did not
+    // land is left to its retry job while that is still ahead, so neither its backoff nor the daily cap is overrun.
+    const waiting = ctx.accountIds?.length ? new Set<string>() : await retriesAhead(ctx.platform, clock());
+    const todo = pending().filter((a) => (ctx.accountIds?.length ? ctx.accountIds.includes(a) : !waiting.has(a)));
     // The routines the owner has on, and their settings: the whole answer, at every Flock start, app update and new
     // account, and whenever the owner switches or edits one. registerJobs below re-arms the prep jobs with them.
     storeEnabledRoutines(ctx.enabledRoutines);

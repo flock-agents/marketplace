@@ -1,7 +1,7 @@
 // Flock's side of the app's jobs: platform.jobs (one-off jobs and events.saved) and platform.routines.wake (the agent woken as
 // one of the app's routines from a job). Each job key belongs to one routine, so a routine switched off takes its jobs with it.
 import type { Database } from "bun:sqlite";
-import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
+import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import type { Wake } from "./calendar";
 import type { RoutineId } from "./starts";
 import { noteRoutineOff } from "./switches";
@@ -48,16 +48,17 @@ export async function cancelRoutineJobs(platform: unknown, id: RoutineId): Promi
 }
 
 /** A wake of the agent as one of the app's routines from a job: Flock finds the routine by its manifest id, so the wake carries
- *  its prompt, the owner's own instructions and its chat. Refused as off: the routine is noted off and its jobs go. */
+ *  its prompt, the owner's own instructions and its chat. Refused as off (the owner turned it off or paused it): it is noted
+ *  off and its jobs go. Refused as not started yet (app-kit's start check runs a moment after the first event): nothing changes,
+ *  and the next save or the daily run picks the work up. */
 export const routineWake = (ctx: { kit: { sqlite: Database }; platform?: unknown }, id: RoutineId): Wake => async (message, data) => {
   const routines = (ctx.platform as { routines?: { wake(routineId: string, message: string, data?: unknown): Promise<Res> } } | null | undefined)?.routines;
   if (!routines) return { ok: false, reason: "Flock gave the app no routines" };
   const r = await routines.wake(id, message, data);
   if (r.ok) return { ok: true };
-  // Flock will not wake a routine the owner has off, paused or still waiting.
   if (r.code === ROUTINE_OFF_CODE) {
     noteRoutineOff(ctx.kit.sqlite, id);
     await cancelRoutineJobs(ctx.platform, id);
-  }
+  } else if (r.code === ROUTINE_NOT_STARTED_CODE) console.log(`[family-calendar] ${id} has not started yet, so it was not woken`);
   return { ok: false, reason: r.reason };
 };

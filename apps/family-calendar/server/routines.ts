@@ -157,7 +157,7 @@ export async function planPrepRoutine(ctx: RoutineCtx, now: Date = new Date(), o
   const store = storeOf(ctx.platform);
   if (store) await ensureMigrated(cal);
   const only = opts.only ? new Set(opts.only) : undefined;
-  let r: { woke: boolean; planId?: string };
+  let r: { woke: boolean; planId?: string; waitUntil?: number };
   try {
     r = store ? await storePlanPrep(cal, store, ctx.wakeAgent, only) : await planPrep(cal, ctx.wakeAgent);
   } catch (e) {
@@ -169,6 +169,8 @@ export async function planPrepRoutine(ctx: RoutineCtx, now: Date = new Date(), o
     console.log(`[family-calendar] plan-prep: woke the agent with plan ${r.planId}`);
     await armPlanNext(ctx.platform, new Date(now.getTime() + PLAN_WAIT_MS));
   }
+  // Held back by the open plan: planned once it is overdue, if plan_done has not planned it first.
+  else if (r.waitUntil) await armPlanNext(ctx.platform, new Date(r.waitUntil));
 }
 
 /** The follow-up plan-prep run at `at`; `tries` when it is a retry of a failed wake. */

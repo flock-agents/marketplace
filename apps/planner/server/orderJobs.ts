@@ -7,10 +7,14 @@
 // reopenCart, which folds in an open cart made meanwhile), with no wake: nothing was bought, and her next yes orders it.
 // The jobs follow the orders table on the kit's change stream, so any write of an order (the app's routes, the data API, an
 // undo) arms or cancels them when its state changes. The `order-clock` routine runs once a day and arms them all again.
-// They are the order clock's work: while the owner has that routine off (initialize's enabledRoutines, or a wake refused as
-// off) they are cancelled and do nothing; turned on again (initialize, or a run of it) they are all armed again.
+// They are the order clock's work: while the owner has that routine off they are cancelled and do nothing; on again, they
+// are all armed again. Flock says it: initialize lists it (on), a run of it (on), a wake refused as off (off). A routine still
+// waiting for its start rule (starts.ts: the first order) is left out of initialize too, so a left-out order clock is not
+// known yet: while its rule does not hold it is off (no order has a clock anyway); once the rule holds the app starts it
+// itself (platform.routines.start), and the answer settles it: started now means it was waiting, so on; already decided
+// means the owner switched it (it is not listed as on), so off.
 // Nothing here places an order.
-import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
+import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import { eq } from "drizzle-orm";
 import { orders } from "./db/schema";
 import { ORDERING_STALE_MIN, UNPAID_AFTER_HOURS } from "./db/constants";
@@ -19,6 +23,7 @@ import { appLabel, type Db, type Emit } from "./family";
 import { emitAll, orderById, reopenCart, rollUnpaid, type Change, type OrderRow } from "./cart";
 import { unpaidText } from "./messages";
 import type { Answer, AppJobs } from "./platform";
+import { wantedStarts } from "./routines/starts";
 
 export const UNPAID_JOB = "unpaid";
 export const STUCK_JOB = "stuck";
@@ -37,6 +42,9 @@ export type OrderJobDeps = {
   jobs: () => AppJobs | null;
   /** Wake the agent as the `order-clock` routine (platform.routines.wake by its manifest id). */
   wake: (message: string, data: Record<string, unknown>) => Promise<Answer>;
+  /** Start the `order-clock` routine (platform.routines.start): safe to repeat, never turns on one the owner switched off;
+   *  `data.started` counts the waiting rows it started. */
+  start: () => Promise<Answer>;
   now: () => Date;
   /** The SDK's busy hold: job changes still being sent keep the app awake. */
   holdBusy?: () => () => void;
@@ -65,8 +73,19 @@ export function wantedJob(o: OrderRow | null): { handler: string; at: Date } | n
 export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   const log = deps.log ?? ((line: string) => console.warn(`[planner] ${line}`));
   const followed = new Map<string, string>();
-  /** Whether the owner has the order clock on; on until Flock says otherwise. */
-  let on = true;
+  /** Whether the order clock is on as Flock last said it; undefined while it has not (initialize left it out). */
+  let said: boolean | undefined;
+  const isOn = () => said === true;
+  let settling: Promise<void> | null = null;
+  /** A left-out order clock whose start rule holds is started here, and the answer says whether it is on. */
+  const settle = (): Promise<void> => {
+    if (said !== undefined || !wantedStarts({ db })[ORDER_CLOCK]) return Promise.resolve();
+    return (settling ??= deps.start().then((r) => {
+      const started = (r.data as { started?: unknown } | undefined)?.started;
+      if (r.ok) said = typeof started === "number" && started > 0;
+      else log(`the order clock was not started: ${r.reason ?? "no answer"}`);
+    }).finally(() => { settling = null; }));
+  };
   // One after another, so a cancel never overtakes the schedule before it; the app is held busy while any is waiting.
   let queue: Promise<void> = Promise.resolve();
   let waiting = 0, release: (() => void) | null = null;
@@ -87,7 +106,8 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   const sync = (id: string): Promise<void> => enqueue(async () => {
     const jobs = deps.jobs();
     if (!jobs) return;
-    const o = orderById(db, id), want = on ? wantedJob(o) : null;
+    await settle();
+    const on = isOn(), o = orderById(db, id), want = on ? wantedJob(o) : null;
     for (const handler of [UNPAID_JOB, STUCK_JOB]) {
       if (on && handler === UNPAID_JOB && tellPending(o)) continue;
       const key = `${handler}:${id}`;
@@ -119,7 +139,9 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   async function tellUnpaid(o: OrderRow, tries: number): Promise<void> {
     const placedDay = weekdayLong(todayStr(new Date(o.placed_at ?? o.updated_at)));
     const r = await deps.wake(UNPAID_PROMPT, { order_id: o.id, message: unpaidText(appLabel(db, o.app), placedDay) });
-    if (!r.ok && (r as { code?: string }).code === ROUTINE_OFF_CODE) { log(`unpaid order ${o.id} not told: the order clock is off`); await switchTo(false); return; }
+    const code = (r as { code?: string }).code;
+    if (!r.ok && code === ROUTINE_OFF_CODE) { log(`unpaid order ${o.id} not told: the order clock is off`); await switchTo(false); return; }
+    if (!r.ok && code === ROUTINE_NOT_STARTED_CODE) { log(`unpaid order ${o.id} not told yet: the order clock has not started`); await tellAgain(o, tries + 1); return; }
     if (!r.ok) {
       await tellAgain(o, tries + 1);
       throw new Error(`the agent was not woken: ${r.reason ?? "no answer"}`);
@@ -130,16 +152,17 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
 
   /** Every order's clock set again, or (switched off) cancelled. `tell`: also try once more each unpaid line not yet said. */
   async function armAll(opts: { tell: boolean }): Promise<void> {
+    await settle();
     for (const o of db.select().from(orders).all()) {
       followed.set(o.id, stateOf(o));
-      if (wantedJob(o) || (!on && tellPending(o))) void sync(o.id);
-      else if (on && opts.tell && tellPending(o)) void enqueue(async () => { await schedule(`${UNPAID_JOB}:${o.id}`, deps.now(), { tries: 0 }); });
+      if (wantedJob(o) || (!isOn() && tellPending(o))) void sync(o.id);
+      else if (isOn() && opts.tell && tellPending(o)) void enqueue(async () => { await schedule(`${UNPAID_JOB}:${o.id}`, deps.now(), { tries: 0 }); });
     }
     await queue;
   }
   /** The order clock switched on (its jobs all armed again) or off (its jobs cancelled). */
-  async function switchTo(value: boolean): Promise<void> {
-    on = value;
+  async function switchTo(value: boolean | undefined): Promise<void> {
+    said = value;
     await armAll({ tell: false });
   }
 
@@ -147,7 +170,9 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
     /** `unpaid:<order>`: placed and not paid within the day: closed as not paid, then the family told, once. */
     [UNPAID_JOB]: async (item: JobItem): Promise<void> => {
       const id = orderIdOf(item, UNPAID_JOB);
-      if (!id || !on) return;
+      if (!id) return;
+      await settle();
+      if (!isOn()) return;
       const now = deps.now();
       const o = orderById(db, id);
       if (o?.status === "placed" && o.placed_at) {
@@ -161,7 +186,9 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
     /** `stuck:<order>`: being ordered for an hour with nothing recorded: open again, as her cart, with why. */
     [STUCK_JOB]: async (item: JobItem): Promise<void> => {
       const id = orderIdOf(item, STUCK_JOB);
-      if (!id || !on) return;
+      if (!id) return;
+      await settle();
+      if (!isOn()) return;
       const now = deps.now();
       const o = orderById(db, id);
       if (o?.status !== "ordering" || !o.ordering_at) return;
@@ -177,12 +204,13 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
     },
     handlers,
     armAll,
-    /** initialize (each boot when paired, and when the owner switches a routine): `enabledRoutines`, when Flock gives the
-     *  list, says whether the order clock is on; either way every order's clock is set again. */
+    /** initialize (each boot when paired, and when the owner switches a routine): listed in `enabledRoutines`, the order
+     *  clock is on; left out, it is not known yet (settled by its start, above); no list leaves it as it was. Either way every
+     *  order's clock is set again. */
     switched: (enabledRoutines?: string[]): Promise<void> =>
-      switchTo(Array.isArray(enabledRoutines) ? enabledRoutines.includes(ORDER_CLOCK) : on),
+      switchTo(Array.isArray(enabledRoutines) ? (enabledRoutines.includes(ORDER_CLOCK) ? true : undefined) : said),
     /** A run of the order clock: it is on; every order's clock is set again and each unpaid line not yet said tried once more. */
-    async ran(): Promise<void> { on = true; await armAll({ tell: true }); },
+    async ran(): Promise<void> { said = true; await armAll({ tell: true }); },
     /** Resolves once every job change asked for so far was sent (tests). */
     settled: () => queue,
   };

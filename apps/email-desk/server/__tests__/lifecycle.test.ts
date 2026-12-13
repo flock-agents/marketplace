@@ -310,8 +310,10 @@ describe("owed work as one-off jobs (no tick, no timer)", () => {
       await runJob(h, p, initRetryKey(A1));
     }
     expect(failedFirstReads(db, A1)).toBe(6);
-    // A start's initialize retries it too, and keeps the backoff where it was.
+    // A start inside the backoff reads nothing and keeps the backoff where it was.
+    const reads = events.length;
     await h.initialize!({ reason: "onboarding", platform: p });
+    expect(events).toHaveLength(reads);
     expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + 6 * 60 * 60_000));
     fail = false;
     clock += 6 * 60 * 60_000;
@@ -323,6 +325,26 @@ describe("owed work as one-off jobs (no tick, no timer)", () => {
     fail = true;
     await h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1));
     expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_BACKOFF_MS[0]));
+  });
+
+  // Review: Flock starts the app again (initialize, no accounts named) whenever a routine is toggled or edited.
+  test("initialize run again inside a failed read's backoff reads nothing; past it, or naming the mailbox, it reads", async () => {
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); return "failed"; } }, platform([A1, A2]));
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(events.filter((e) => e.startsWith("read"))).toEqual([`read ${A1}`, `read ${A2}`]);
+    events.length = 0;
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(events).toEqual([]);
+    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_BACKOFF_MS[0]));
+    // The account added again (named): read now.
+    await h.initialize!({ reason: "account-added", accountIds: [A2], platform: p });
+    expect(events).toEqual([`read ${A2}`, `voice ${A2}`]);
+    // Past the backoff a start reads it.
+    events.length = 0;
+    clock += RETRY_BACKOFF_MS[0];
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(events.filter((e) => e.startsWith("read"))).toEqual([`read ${A1}`]);
   });
 
   // Review: initialize and an overdue retry job found the mailbox idle across an await and both read it.

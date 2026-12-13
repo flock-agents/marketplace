@@ -94,6 +94,13 @@ function finishSequence(db: Database, accountId: string, landed: boolean, now: n
   );
 }
 
+/** When a failed first read is owed again (its end plus its backoff), or null when the sequence did not fail. */
+function retryDueAt(db: Database, accountId: string): number | null {
+  const seq = row(db, accountId, "sequence");
+  if (!seq || seq.finished_at === null || seq.outcome !== "failed") return null;
+  return seq.finished_at + retryWaitMs(failedFirstReads(db, accountId));
+}
+
 /** One step of a sequence: its stage row, and the sequence's sign of life, stamped at each real step (never on a timer). */
 function step(db: Database, accountId: string, stage: string, patch: Partial<StageRow>, now: number): void {
   writeStage(db, accountId, stage, { ...patch, last_progress_at: now }, now);
@@ -212,8 +219,7 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
     let lookbackAt: number | null = null;
     try {
       const db = getStore();
-      const seq = row(db, accountId, "sequence");
-      if (seq && seq.finished_at !== null && seq.outcome === "failed") retryAt = seq.finished_at + retryWaitMs(failedFirstReads(db, accountId));
+      retryAt = retryDueAt(db, accountId);
       if (isInitialized(db, accountId, now())) lookbackAt = bookingLookbackDueAt(accountId);
     } catch (e: any) {
       log(`[email-desk] owed work of ${accountId.slice(0, 8)} unreadable (${e?.message ?? e})`);
@@ -388,6 +394,13 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
       const reread = rereadFlagSet(ctx.platform.dataDir);
       for (const m of wanted) {
         if (busy(m.accountId)) continue;
+        // A start (no accounts named; Flock also starts it again when a routine changes) leaves a failed first read to its
+        // init-retry job while the backoff is ahead, so restarts never read a failing mailbox faster than the backoff.
+        const retryAt = ctx.accountIds?.length ? null : retryDueAt(db, m.accountId);
+        if (retryAt !== null && retryAt > now()) {
+          await armOwedWork(ctx.platform, m.accountId);
+          continue;
+        }
         if (isInitialized(db, m.accountId, now())) {
           // Already read (a moved db, or a finished sequence): not read again from scratch. The row says done.
           await report(ctx.platform, m.accountId, { status: "done", phase: "drafting", doneLabel: SETUP_DONE_LABEL });

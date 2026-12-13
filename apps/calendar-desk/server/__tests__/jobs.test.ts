@@ -97,19 +97,39 @@ describe("the plan job: planning picks up what a run left", () => {
     const p = platform();
     await planAndFollowUp(p.ctx, new Date());
     J.jobs.clear();
+    S.upsertFlockEvent({ title: "School play", localDate: soon(), refs: [] }, 1);   // came in after the plan started
     const before = Date.now();
     const r: any = await ops.plan_events_done!({ planId: P.openPlan()!.planId, events: [{ event: "e1", type: "appointment", steps: [] }] }, { platform: p.ctx, agentId: "pa" } as any);
     expect(r.done).toBe(true);
     expect(J.atOf(PLAN_JOB_KEY)).toBeGreaterThanOrEqual(before);
     expect(J.atOf(PLAN_JOB_KEY)).toBeLessThanOrEqual(Date.now());
   });
-  test("a refused wake (usage paused) is tried again an hour on", async () => {
+  test("a report that leaves nothing to plan arms nothing", async () => {
     S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
     const p = platform();
+    await planAndFollowUp(p.ctx, new Date());
+    J.jobs.clear();
+    const r: any = await ops.plan_events_done!({ planId: P.openPlan()!.planId, events: [{ event: "e1", type: "appointment", steps: [] }] }, { platform: p.ctx, agentId: "pa" } as any);
+    expect(r.done).toBe(true);
+    expect(J.jobs.has(PLAN_JOB_KEY)).toBe(false);
+  });
+  test("refused wakes wait 1 h, 2 h, 4 h, then 6 h at most; a wake that goes resets it", async () => {
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    const real = (p.ctx as any).agent.intent;
     (p.ctx as any).agent.intent = async () => ({ ok: false, reason: "USAGE_PAUSED" });
-    const now = new Date();
-    expect(await planAndFollowUp(p.ctx, now)).toMatchObject({ skipped: "usage" });
-    expect(J.atOf(PLAN_JOB_KEY)! - Date.now()).toBeGreaterThan(HOUR - 5_000);
+    const waits: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      expect(await planAndFollowUp(p.ctx, new Date())).toMatchObject({ skipped: "usage" });
+      waits.push(Math.round((J.atOf(PLAN_JOB_KEY)! - Date.now()) / HOUR));
+    }
+    expect(waits).toEqual([1, 2, 4, 6, 6]);
+    (p.ctx as any).agent.intent = real;
+    expect(await planAndFollowUp(p.ctx, new Date())).toMatchObject({ woke: true });
+    P.abandonPlan(P.openPlan()!.planId, Date.now(), { countTry: false });
+    (p.ctx as any).agent.intent = async () => ({ ok: false, reason: "USAGE_PAUSED" });
+    await planAndFollowUp(p.ctx, new Date());
+    expect(Math.round((J.atOf(PLAN_JOB_KEY)! - Date.now()) / HOUR)).toBe(1);
   });
   test("an event held back for its details: planning again when its wait ends; nothing left: the job goes", async () => {
     S.upsertEvents("acct", [{ eventKey: "g1", calendar: "primary", title: "Offsite", startAt: Date.now() + 5 * 24 * HOUR, endAt: null, allDay: false, localDate: soon(), attendeesText: null, location: null, rawTimeText: null }], 1);

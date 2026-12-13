@@ -13,7 +13,7 @@ import { routineEnv } from "./routines/ctx";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
 import { SEND_TO_LINE } from "./core/sendTo";
-import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
+import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import { orderJobHandlers, TELL_AGAIN_MIN, UNPAID_PROMPT } from "./orderJobs";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import { PLAN_LATER, type Cycle, type TopUpResult } from "./core/cycle";
@@ -556,6 +556,49 @@ describe("an order's jobs, and the daily order clock", () => {
     await k.run("unpaid", later(4 * 24 * 60), { tries: 0 });
     expect(k.order().unpaid_notice).toBe("sent");
     expect(k.orderWakes).toHaveLength(1);
+  });
+
+  it("a wake refused as not started yet (ROUTINE_NOT_STARTED_CODE) cancels nothing and is tried again later", async () => {
+    const k = await placed();
+    k.answer(() => ({ ok: false, code: ROUTINE_NOT_STARTED_CODE, reason: "platform 400: not started" }));
+    await k.run("unpaid", later(24 * 60));
+    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "pending" });
+    expect(k.jobs.scheduled.get(`unpaid:${k.id}`)).toEqual({ handler: "unpaid", at: later(24 * 60 + TELL_AGAIN_MIN[0]).toISOString(), payload: { tries: 1 } });
+    await k.op("set_cart_line", { item: "dal", qty: 1 });
+    await k.op("order_cart", { app: "zepto" });
+    await k.orderJobs.settled();
+    expect([...k.jobs.scheduled.values()].map((j) => j.handler).sort()).toEqual(["stuck", "unpaid"]);
+  });
+
+  it("a first order arms its job: the waiting order clock is started by the app and counts as on", async () => {
+    const k = await app({ now: () => T0 });
+    await k.orderJobs.switched(["weekly-plan"]);
+    expect(k.orderClock).toEqual({ state: "waiting", starts: 0 });
+    await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    await k.op("set_cart_line", { item: "rice", qty: 1 });
+    const id = (await k.op("order_cart", { app: "zepto" })).order_id as string;
+    await k.orderJobs.settled();
+    expect(k.orderClock.state).toBe("on");
+    expect(k.jobs.scheduled.get(`stuck:${id}`)).toEqual({ handler: "stuck", at: later(60).toISOString() });
+  });
+
+  it("an upgrade with orders keeps their jobs armed, whether initialize lists the order clock or it still waits", async () => {
+    for (const listed of [true, false]) {
+      const k = await app();
+      k.kit.sqlite.run("INSERT INTO orders (id, app, status, placed_at, created_at, updated_at) VALUES ('p1', 'zepto', 'placed', '2026-11-20T10:00:00.000Z', '2026-11-20', '2026-11-20')");
+      if (listed) k.orderClock.state = "on";
+      await k.orderJobs.switched(listed ? ["order-clock", "weekly-plan"] : ["weekly-plan"]);
+      expect(k.jobs.scheduled.get("unpaid:p1"), String(listed)).toEqual({ handler: "unpaid", at: "2026-11-21T10:00:00.000Z" });
+    }
+  });
+
+  it("the owner's off (left out of initialize once started) still cancels", async () => {
+    const k = await placed();
+    k.orderClock.state = "off";
+    await k.orderJobs.switched(["weekly-plan"]);
+    expect(k.jobs.scheduled.size).toBe(0);
+    await k.run("unpaid", later(24 * 60));
+    expect(k.order().status).toBe("placed");
   });
 
   it("a wake refused as off (ROUTINE_OFF_CODE) is not tried again, and the order clock counts as off", async () => {

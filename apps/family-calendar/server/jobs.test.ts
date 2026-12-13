@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Hono } from "hono";
-import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
+import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { boot, fakeStore } from "./testkit";
@@ -227,12 +227,29 @@ describe("review round: plans never overwrite an open one", () => {
     expect(k.flock.scheduled.get("plan-prep-next")).toEqual({ handler: "planPrepNext", at: minutesOn(180).toISOString() });
     const first = k.flock.wakes[0].data;
     const flight = (k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-29", startTime: "10:00" }) as any).data.id;
+    k.flock.scheduled.clear();
     await storeChanged(k.ctx, k.saved(flight), minutesOn(10));
     expect(k.flock.wakes.filter((w) => w.routine === "plan-prep")).toHaveLength(1);
+    // Held back: planned when the open plan is overdue, unless plan_done comes first.
+    expect(k.flock.scheduled.get("plan-prep-next")).toEqual({ handler: "planPrepNext", at: minutesOn(180).toISOString() });
     expect(getMeta<{ planId: string }>(k.kit.sqlite, "plan")!.planId).toBe(first.planId);
     await k.op("plan_done", { planId: first.planId, events: [{ event: "e1", type: "journey", steps: [] }] }, { platform: k.platform });
     expect(k.flock.scheduled.get("plan-prep-next")!.handler).toBe("planPrepNext");
     await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(20));
+    const plans = k.flock.wakes.filter((w) => w.routine === "plan-prep");
+    expect(plans).toHaveLength(2);
+    expect(plans[1].data.events.map((e: any) => e.id)).toEqual([flight]);
+  });
+
+  it("once plan_done answered the plan, an event saved an hour later is planned at once", async () => {
+    const k = await start();
+    const train = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(train), NOW);
+    const first = k.flock.wakes[0].data;
+    await k.op("plan_done", { planId: first.planId, events: [{ event: "e1", type: "journey", steps: [] }] }, { platform: k.platform });
+    expect(getMeta<{ answeredAt?: number }>(k.kit.sqlite, "plan")!.answeredAt).toBe(NOW.getTime());
+    const flight = (k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-29", startTime: "10:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(flight), minutesOn(60));
     const plans = k.flock.wakes.filter((w) => w.routine === "plan-prep");
     expect(plans).toHaveLength(2);
     expect(plans[1].data.events.map((e: any) => e.id)).toEqual([flight]);
@@ -259,6 +276,17 @@ describe("review round: switched off", () => {
     await expect(nudge(k.ctx, { kind: "job", key: nudgeKey(id) }, minutesOn(31))).rejects.toThrow("not woken");
     expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(false);
     expect([...k.flock.scheduled.keys()].filter((key) => key.startsWith("nudge"))).toEqual([]);
+  });
+
+  it("a wake refused as not started yet is not taken as off: the routine stays on", async () => {
+    const k = await start();
+    const id = (k.store.as("email:mail", dentist) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    k.flock.routines.wake = async () => ({ ok: false, reason: "not started", code: ROUTINE_NOT_STARTED_CODE }) as any;
+    await expect(nudge(k.ctx, { kind: "job", key: nudgeKey(id) }, minutesOn(31))).rejects.toThrow("not started");
+    expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(true);
+    // Not taken as off: the send is tried again like any failed one.
+    expect(k.flock.scheduled.has("nudge-retry")).toBe(true);
   });
 
   it("a wake that fails with other words but no off code is not taken as off", async () => {

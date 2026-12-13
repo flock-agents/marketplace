@@ -34,7 +34,7 @@ describe("initialize", () => {
     expect(S.listInit()[0]!.finishedAt).toBeNull();
     expect((calendarDeskHooks.progress!() as any[])[0]).toMatchObject({ state: "running", message: "Reading your calendar…" });
     expect(calendarDeskHooks.status!("acct")).toBe(false);
-    await calendarDeskHooks.initialize({ reason: "onboarding", platform: platform(() => ok({ ok: true, events: [] })).ctx } as any);
+    await calendarDeskHooks.initialize({ reason: "account-added", accountIds: ["acct"], platform: platform(() => ok({ ok: true, events: [] })).ctx } as any);
     expect(S.listInit()[0]).toMatchObject({ outcome: "done" });
     expect(calendarDeskHooks.status!("acct")).toBe(true);
   });
@@ -72,6 +72,24 @@ describe("initialize — a first read that did not land is retried by its job", 
     expect(S.listInit()[0]).toMatchObject({ outcome: "done" });
     expect(p.intents.filter((i) => i.name === "plan_events")).toHaveLength(1);
     setSystemTime();
+  });
+});
+
+describe("initialize again (a start, or a routine switched or edited)", () => {
+  test("a first read waiting for its retry job is left to it; one whose retry is due, or an account Flock names, is read", async () => {
+    const t0 = new Date(2026, 9, 5, 10, 30);
+    S.markInitStarted("acct"); S.markInitFinished("acct", "failed", "Could not read your calendar yet");
+    let scrapes = 0;
+    const p = platform(() => { scrapes++; return { ok: false, reason: "timeout" }; });
+    await J.api.schedule("init-retry:acct", { handler: "initRetry", at: new Date(t0.getTime() + 3 * 3600_000).toISOString(), payload: { accountId: "acct" } });
+    await calendarDeskHooks.initialize({ reason: "onboarding", platform: p.ctx, now: () => t0, enabledRoutines: [] } as any);
+    expect(scrapes).toBe(0);
+    expect(J.atOf("init-retry:acct")).toBe(t0.getTime() + 3 * 3600_000);
+    await calendarDeskHooks.initialize({ reason: "account-added", accountIds: ["acct"], platform: p.ctx, now: () => t0, enabledRoutines: [] } as any);
+    expect(scrapes).toBe(1);
+    await J.api.schedule("init-retry:acct", { handler: "initRetry", at: new Date(t0.getTime() - 60_000).toISOString(), payload: { accountId: "acct" } });
+    await calendarDeskHooks.initialize({ reason: "onboarding", platform: p.ctx, now: () => t0, enabledRoutines: [] } as any);
+    expect(scrapes).toBe(2);
   });
 });
 

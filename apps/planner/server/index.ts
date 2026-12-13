@@ -42,7 +42,7 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts, jobs };
 const kit = await mountKit(flock, kitOpts);
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
-  wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data) });
+  wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data), start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });
 orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).

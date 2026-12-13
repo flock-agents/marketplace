@@ -6,6 +6,7 @@ import { completeFirstRead } from "./init-retry";
 import { handlePlanReport } from "./plan-report";
 import { holdBusy } from "./busy-hold";
 import { planSoon } from "./plan-job";
+import { eventsToPlan } from "./planning-store";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const err = (code: string, message: string, status = 400): OpError => ({ error: message, code, status });
@@ -128,7 +129,7 @@ export const ops: Record<string, OpHandler> = {
   },
   async plan_events_done(p, ctx) {
     const r = await handlePlanReport(p, ctx.platform, new Date());
-    if ("done" in r && r.done) await planSoon(ctx.platform);
+    if ("done" in r && r.done && eventsToPlan(new Date()).length > 0) await planSoon(ctx.platform);
     return r;
   },
   async meeting_prep_done(p) {
