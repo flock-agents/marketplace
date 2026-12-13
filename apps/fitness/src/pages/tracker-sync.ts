@@ -16,6 +16,22 @@ export function outcomeToast(s: SyncStatus): Toast | null {
   return { message: names.length ? `${names.join(", ")} couldn't sync` : "Couldn't sync", tone: "danger" };
 }
 
+/** What one status fetch does to the button. */
+export interface SyncFollow { following: boolean; running: boolean; toast: Toast | null }
+
+/**
+ * The button follows only a pass the page started or saw running when it opened (`own`: the page's own fetch, not one a
+ * server announcement prompted). Any other pass, such as the hourly routine's, shows nothing: no running state, no toast.
+ * A followed pass that ends says how it went.
+ */
+export function followSync(s: SyncStatus, following: boolean, own: boolean): SyncFollow {
+  if (s.running) {
+    const follow = following || own;
+    return { following: follow, running: follow, toast: null };
+  }
+  return { following: false, running: false, toast: following ? outcomeToast(s) : null };
+}
+
 /** The Flock page that installs and connects a tracker's connector; the generic list when there are several to pick from. */
 export const connectPath = (trackers: readonly Pick<TrackerState, "skillId">[]): string =>
   trackers.length === 1 ? `/connectors/${encodeURIComponent(trackers[0].skillId)}` : "/connectors";

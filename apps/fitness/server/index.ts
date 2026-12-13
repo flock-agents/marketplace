@@ -4,7 +4,7 @@ import * as schema from "./db/schema";
 import { spreadSampleReadings } from "./db/seed";
 import { trackerRoutes } from "./trackers/routes";
 import { kitStore } from "./trackers/store";
-import { SYNC_ROUTINE, syncNow } from "./trackers/sync-now";
+import { SYNC_BY, SYNC_ROUTINE, SYNC_TABLE, syncNow } from "./trackers/sync-now";
 import { CALL_TIMEOUT_MS, NOT_SET_UP, runTrackers, trackerStates, type ConnectorState, type ListConnectors } from "./trackers/run";
 import { TRACKERS } from "./trackers";
 import { CONNECT_INTENT, trackerConnector } from "./trackers/connect";
@@ -57,12 +57,12 @@ const context = (t: Tracker) => ({
   now: new Date(),
 });
 const pace = paceService(kitPaceStore(kit), () => paceParams(kit.settings.get), person);
-const sync = syncNow(async () => {
+const sync = syncNow(async (step) => {
   if (!setUp()) return NOT_SET_UP;
-  const report = await runTrackers(TRACKERS, listConnectors, context, LOOKBACK_DAYS);
+  const report = await runTrackers(TRACKERS, listConnectors, context, LOOKBACK_DAYS, step);
   if (report.todayAsOf) await pace.sample(report.todayAsOf);
   return report;
-});
+}, { changed: () => kit.emitChange(SYNC_TABLE, SYNC_ROUTINE, "update", SYNC_BY), holdBusy: () => flock.holdBusy() });
 flock.setRoutines({
   [SYNC_ROUTINE]: async (ctx) => {
     if (!setUp()) return;

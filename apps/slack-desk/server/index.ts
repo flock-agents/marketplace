@@ -6,10 +6,10 @@
 // SDK's, so an app author writes an app.
 
 import { createFlockApp } from "@flock/app-sdk";
-import { slackDeskHooks } from "./lifecycle";
+import { slackDeskHooks, slackDeskJobs } from "./lifecycle";
 import { healthRoutes } from "./health";
 
-const flock = createFlockApp({ lifecycle: slackDeskHooks });
+const flock = createFlockApp({ lifecycle: slackDeskHooks, jobs: slackDeskJobs });
 // The linked SDK resolves its own hono copy; the types differ nominally, the runtime is one Hono.
 flock.hono.route("/", healthRoutes(flock.env.appId) as never);
 flock.listen();

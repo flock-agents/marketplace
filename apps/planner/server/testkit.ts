@@ -1,6 +1,7 @@
 // Shared setup for the server tests: the real kit on a real database (in memory unless a file is given), an HTTP caller that
 // is the owner, the agent's operations, and a raw read of any table.
 import { afterAll } from "bun:test";
+import { routineStateStore } from "@flock/app-sdk";
 import { mkdtempSync, rmSync } from "fs";
 import { join, relative } from "path";
 import { tmpdir } from "os";
@@ -20,12 +21,29 @@ import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
 import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
-import { mountShopReads, type ShopPlatform } from "./shopReads";
+import { mountShopReads } from "./shopReads";
+import { mountOrderJobs } from "./orderJobs";
 import type { PlannedMeal } from "./core/types";
 
 /** A meal as a test writes it: its dishes, everyone's plate unless plates are given; `ordered_in` is ordered in. */
 export type TestMeal = { date: string; slot: string; ordered_in?: boolean; note?: string;
   dishes?: { name: string; new?: boolean; ingredients?: { item: string; amount?: number; unit?: string }[] }[]; plates?: PlannedMeal["plates"] };
+
+/** A stand-in for Flock's platform.jobs: what is scheduled now (`scheduled`, key to { handler, at }), every schedule and
+ *  cancel in order (`calls`), and the subscriptions (`subscribed`, event to handler). */
+export function fakeJobs() {
+  const scheduled = new Map<string, { handler: string; at: string; payload?: Record<string, unknown> }>(), subscribed = new Map<string, string>();
+  const calls: string[] = [];
+  return { scheduled, calls, subscribed,
+    schedule: async (key: string, job: { handler: string; at: string; payload?: Record<string, unknown> }): Promise<{ ok: boolean; data?: unknown; reason?: string }> => {
+      calls.push(`schedule ${key} ${job.at}`);
+      scheduled.set(key, { handler: job.handler, at: job.at, ...(job.payload ? { payload: job.payload } : {}) });
+      return { ok: true, data: { nextAt: job.at } };
+    },
+    cancel: async (key: string): Promise<{ ok: boolean; reason?: string }> => { calls.push(`cancel ${key}`); scheduled.delete(key); return { ok: true }; },
+    on: async (event: string, handler: string) => { subscribed.set(event, handler); return { ok: true }; } };
+}
+export type FakeJobs = ReturnType<typeof fakeJobs>;
 
 /** A fresh temp directory for a test, removed when its test file is done: nothing piles up in the system's temp folder.
  *  The removal is registered here, per directory: this module loads once for the whole run, so a hook at its top level would
@@ -48,8 +66,9 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The planner's log (silent unless given). */ log?: (line: string) => void;
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
-  /** The shop reads' step timer (the tests hold it). */ shopTimeout?: (ms: number) => Promise<void>;
-  /** The shop reads' wait between asks of a fresh job's state (the tests shorten it). */ shopPoll?: (ms: number) => Promise<void>;
+  /** The SDK's busy hold, for the shop reads and the order jobs. */ holdBusy?: () => () => void;
+  /** Flock's answer to the order jobs' wake of the order-clock routine. */ orderWake?: (data: any) => { ok: boolean; reason?: string; code?: string };
+  /** Flock's platform.jobs for the order jobs (orderJobs.ts): a fresh fakeJobs() unless given; `k.jobs`. */ jobs?: FakeJobs;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -102,9 +121,26 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, isNew: d.new, ingredients: d.ingredients ?? [] })) }, by);
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
+  const jobs = opts.jobs ?? fakeJobs();
+  /** The order jobs' wakes of the order-clock routine, in order; each answered by `orderWake` (every one goes unless given). */
+  const orderWakes: { message: string; data: any }[] = [];
+  /** The order-clock routine as Flock holds it: waiting for its start, on, or switched off; `starts` counts the app's
+   *  platform.routines.start calls (a waiting one starts, any other is `already`). */
+  const orderClock = { state: "waiting" as "waiting" | "on" | "off", starts: 0 };
+  /** Where the order clock's last word is kept (the app's routineStateStore): a second mount over it is a restart. */
+  const clockStore = routineStateStore(dataDir, "order-clock-switch");
+  const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {}, holdBusy: opts.holdBusy, store: clockStore,
+    wake: async (message, data) => { const r = opts.orderWake?.(data) ?? { ok: true }; if (r.ok) orderWakes.push({ message, data }); return r; },
+    start: async () => {
+      orderClock.starts++;
+      const started = orderClock.state === "waiting" ? 1 : 0;
+      if (started) orderClock.state = "on";
+      return { ok: true, data: { started, already: 1 - started } };
+    } });
+  orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, timeout: opts.shopTimeout, poll: opts.shopPoll });
+  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderWakes, orderClock, clockStore };
 }

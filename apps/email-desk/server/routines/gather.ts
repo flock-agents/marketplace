@@ -70,7 +70,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** THE BOOKING LOOKBACK (owner, 2026-11-29). A trip is booked weeks or months before it happens, so its confirmations are
  *  older than the first read's window and rarely in the newest page of the inbox. Once per mailbox (the first read, or the
- *  next tick for a mailbox read before this), one Gmail search for booking-subject mail of the last `days`, at most
+ *  lookback job for a mailbox read before this), one Gmail search for booking-subject mail of the last `days`, at most
  *  `maxThreads` threads. Those threads are exempt from the run's horizon, open window and thread cap (their own cap); they
  *  go through the same rules, extraction and family push as any mail (the push's own event gate drops a past trip). */
 export const BOOKING_LOOKBACK = { days: 180, maxThreads: 40 } as const;

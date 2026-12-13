@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3-beta.1
+
+- Today's past times grey out with Flock's shared page clock, not a timer of the page's own.
+- Needs Flock 0.32.0-beta.1 or later.
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the calendar drawn in its header), in place of the 📅 emoji.

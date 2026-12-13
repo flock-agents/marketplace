@@ -227,7 +227,7 @@ function voidPurchases(tx: Db, o: OrderRow, value: 0 | 1, by: string, opts: Cart
 }
 
 /** A placed order that was not paid: `not_paid`, its purchases stop counting, and its lines go back on the app's open cart as
- *  `returned` (an item already there with a qty keeps its line). The family is told once: by the order clock (unpaid_notice
+ *  `returned` (an item already there with a qty keeps its line). The family is told once: by the unpaid job (unpaid_notice
  *  pending), unless `notice: "sent"` (the agent recorded it in the conversation, and says it there itself). */
 export function rollUnpaid(tx: Db, o: OrderRow, by: string, opts: CartOpts & { notice?: "pending" | "sent" } = {}): void {
   tx.update(orders).set({ status: "not_paid", unpaid_notice: opts.notice ?? "pending", updated_at: new Date().toISOString(), updated_by: by }).where(eq(orders.id, o.id)).run();

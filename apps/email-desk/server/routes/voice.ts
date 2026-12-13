@@ -1,6 +1,6 @@
 // The person's voice editor (Task 2.9, ruling R6): `GET /api/voice` reads the person's voice for each of their mailboxes,
 // `PUT /api/voice` edits, forgets or restores one row (written as 'owner-edit', which no re-learn overwrites), or learns a
-// mailbox again. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
+// mailbox again; `GET /api/voice/events` tells the open page when a mailbox's voice state changes. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
 // Ported from Flock's Voice tab (wiki/voice-page.ts, routes/wiki.ts) and its re-crawl route (email-desk/routes/voice-crawl.ts).
 //
 // WHO REACHES IT. Flock's proxy is the only way in (the app listens on loopback): its gate (app-gate.ts) opens an app paired
@@ -10,9 +10,17 @@
 // role at all) is refused. The proxy strips any incoming x-flock-* header, so none of these can be forged through it.
 // Agents read the voice through reply_context, never here.
 import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
 import type { PlatformContext } from "@flock/app-sdk";
 import { EDITABLE_DIMENSIONS, editVoiceRow, forgetVoiceRow, restoreVoiceRow, voiceAccounts, voicePageFor, type VoicePageAccount } from "../voice/store";
 import { beginVoiceCrawl, voiceLearningUntil, voiceStateFor, type VoiceState } from "../voice/crawl";
+import { onVoiceChange } from "../voice/changes";
+
+/** The stream's keep-alive, as the kit's data stream sends it: an idle stream is not dropped (and the page not reloaded). */
+export const PING_MS = 8_000;
+
+/** The table name the page's change events carry (the kit's change event shape, which the page's connectEvents reads). */
+export const VOICE_CHANGES = "voice";
 
 export interface VoiceAccountView extends VoicePageAccount {
   accountId: string;
@@ -59,13 +67,38 @@ export function voiceView(accountId: string, email: string | null): VoiceAccount
   };
 }
 
-export function voiceRoutes(platform: PlatformContext): Hono {
+/** `holdBusy`: holds the app busy until the returned release (a relearn's crawl runs on after the response). */
+export function voiceRoutes(platform: PlatformContext, holdBusy: () => () => void = () => () => {}): Hono {
   const app = new Hono();
 
   app.get("/api/voice", async (c) => {
     if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
     const accounts = (await mailboxes(platform)).map((m) => voiceView(m.accountId, m.email));
     return c.json({ accounts });
+  });
+
+  // The page's push: `ready` once open, then a `change` each time a mailbox's voice state changes (a crawl began or ended).
+  // A ping every PING_MS keeps it open for as long as the page holds it (a keep-alive inside the request, not a check).
+  app.get("/api/voice/events", (c) => {
+    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+    return streamSSE(c, async (stream) => {
+      const closed = new Promise<void>((resolve) => { stream.onAbort(resolve); if (stream.aborted) resolve(); });
+      const stop = onVoiceChange((accountId) => {
+        const change = { table: VOICE_CHANGES, op: "update", id: accountId, by: "app", at: new Date().toISOString() };
+        void stream.writeSSE({ event: "change", data: JSON.stringify(change) }).catch(() => undefined);
+      });
+      let open = true;
+      void closed.then(() => { open = false; });
+      try {
+        await stream.writeSSE({ event: "ready", data: "{}" });
+        while (open) {
+          await Promise.race([closed, stream.sleep(PING_MS)]);
+          if (open) await stream.writeSSE({ event: "ping", data: "" });
+        }
+      } finally {
+        stop();
+      }
+    });
   });
 
   app.put("/api/voice", async (c) => {
@@ -79,7 +112,11 @@ export function voiceRoutes(platform: PlatformContext): Hono {
     if (!mailbox) return c.json({ error: "That mailbox is not one of yours." }, 400);
 
     if (action === "relearn") {
+      // The crawl runs on after the answer: the app stays busy (never frozen by a sleeping Flock) until it ends.
+      const release = holdBusy();
       const begun = await beginVoiceCrawl(platform, accountId, { force: true, interactive: true });
+      if (begun.started) void begun.done.finally(release);
+      else release();
       if (!begun.started) {
         const why = begun.reason === "running" ? "Your voice is already being learned for this mailbox."
           : begun.reason === "busy" ? "Your mailbox is busy right now. Try again in a few minutes."

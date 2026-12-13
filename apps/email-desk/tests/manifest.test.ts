@@ -98,13 +98,12 @@ describe("Email Desk manifest", () => {
 
   test("marketplace file and catalog item agree", () => {
     expect(marketplace.name).toBe("email-desk");
-    expect(marketplace.version).toBe("3.3.0-beta.7");
-    // 3.3.0 is a kit app: Flock moves an installed prebuilt copy onto a kit version from 0.30.0-beta.2 (a beta sorts before
-    // its release, so 0.30.0-beta.2 is above 0.30.0-beta.1 and below 0.30.0).
-    expect(marketplace.minFlockVersion).toBe("0.30.0-beta.2");
-    expect(manifest.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(marketplace.version).toBe("3.3.1-beta.1");
+    // 3.3.1 keeps no timer of its own: its owed work is jobs Flock wakes it for (platform.jobs), from 0.32.0-beta.1.
+    expect(marketplace.minFlockVersion).toBe("0.32.0-beta.1");
+    expect(manifest.minFlockVersion).toBe("0.32.0-beta.1");
     const item = catalog.items.find((i: any) => i.slug === "email-desk");
-    expect(item.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(item.minFlockVersion).toBe("0.32.0-beta.1");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
     expect(item.latestVersion).toBe(marketplace.version);

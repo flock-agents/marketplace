@@ -21,3 +21,8 @@ export const STATUSES = ["active", "cancelled"] as const;
 /** A to-do of an event: `open` until someone ticks it (`done`), the app takes it back (`withdrawn`: its event was cancelled), or
  *  Flock finds the family already has a TODO for that work (`covered`: tied to the event there, never made again here). */
 export const TODO_STATUSES = ["open", "done", "withdrawn", "covered"] as const;
+
+/** The change the server tells open pages of (kit emitChange's table) when Flock saved events: the pages read them again. */
+export const STORE_EVENTS_CHANGE = "fc_store_live";
+/** The change the server tells open pages of when the first start's move into Flock's event store is done. */
+export const STORE_MOVE_CHANGE = "fc_meta";

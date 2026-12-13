@@ -1,4 +1,5 @@
 // The app's own routes (server/routes/voice.ts, server/removal.ts). Relative paths: the page is served under /a/<appId>/.
+import { connectEvents } from "../flock/ui";
 
 export type VoiceState = "ready" | "learning" | "none";
 
@@ -56,4 +57,11 @@ export async function changeVoice(change: VoiceChange): Promise<void> {
 
 export async function deleteMailData(): Promise<void> {
   await call("api/mail-data/delete", json("POST", { confirm: true }), TRY_AGAIN);
+}
+
+/** Calls `onChange` each time a mailbox's voice state changes (a crawl began or ended), and when the stream reopens after a
+ *  drop or the page coming back into view (what changed meanwhile). The page's own first load is not repeated. Returns the
+ *  unfollow. */
+export function followVoiceChanges(onChange: () => void): () => void {
+  return connectEvents(() => onChange(), { url: "api/voice/events", pauseWhenHidden: true, onReconnect: onChange });
 }

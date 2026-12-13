@@ -1,4 +1,4 @@
-// A routine's context built from the platform alone, for work the app starts itself (lifecycle initialize and tick) that runs
+// A routine's context built from the platform alone, for work the app starts itself (lifecycle initialize and its jobs) that runs
 // the same code as a routine run. The paired agent is never woken from it: the wake and the owner message answer "skipped",
 // as they do on an unpaired copy, and the routine's state is kept in memory for the call.
 import { skipped, type PlatformContext } from "@flock/app-sdk";

@@ -351,7 +351,7 @@ export const FIRST_READ_WINDOW = { openDays: 14, horizonDays: 30, maxThreads: 10
 
 // ---- the booking lookback, once per mailbox --------------------------------------------------------------------------------
 // The first read looks back for booking mail; a mailbox whose first read finished before this version gets the same lookback
-// once, on a tick (lifecycle.ts), without the person reconnecting Gmail. Its state is app_meta `booking-lookback:<account>`:
+// once, on its own job (lifecycle.ts), without the person reconnecting Gmail. Its state is app_meta `booking-lookback:<account>`:
 // done once the search answered (the threads it found stay the lookback's until read: gather.ts pendingLookbackThreads, so
 // nothing else about the run decides it). Only a search that answered an error is a try (review N1): it waits
 // LOOKBACK_BACKOFF_MS[tries - 1], and LOOKBACK_MAX_TRIES of them give it up (logged, marked done). Anything else that kept the
@@ -380,11 +380,17 @@ export function bookingLookbackDone(accountId: string): boolean {
   return bookingLookbackState(accountId)?.done !== undefined;
 }
 
+/** When the lookback is owed from (epoch ms; 0 is "now"), or null once it is done. */
+export function bookingLookbackDueAt(accountId: string): number | null {
+  const st = bookingLookbackState(accountId);
+  if (!st) return 0;
+  return st.done === undefined ? st.nextAt ?? 0 : null;
+}
+
 /** Owed now: not done, and past the wait of its last run. */
 export function bookingLookbackOwed(accountId: string, now: number): boolean {
-  const st = bookingLookbackState(accountId);
-  if (!st) return true;
-  return st.done === undefined && (st.nextAt === undefined || now >= st.nextAt);
+  const due = bookingLookbackDueAt(accountId);
+  return due !== null && now >= due;
 }
 
 /** One run's lookback: "searched" (done), "error" (the search answered an error: a try, backed off, given up after the cap),

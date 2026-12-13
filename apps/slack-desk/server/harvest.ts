@@ -90,10 +90,10 @@ export function dayKey(now: Date): string {
  *
  * This one shift is the whole of the harvest-hour rule. Before 05:00 the key is still
  * yesterday's, so a day that finished is refused as already-ran (no new day starts early) and
- * a day that stopped on its budget keeps resuming on the hourly ticks, exactly as it did
+ * a day that stopped on its budget keeps resuming (the `harvest-resume` job), exactly as it did
  * before midnight. At 05:00 the key turns over and the new day's pass runs.
  *
- * The routine is dispatched hourly and the work is daily; before this, the day turned over at
+ * The routine runs daily at this hour (its cron follows the setting); before this, the day turned over at
  * midnight and the "daily" read happened at 00:17. Local time is the app process's clock: the
  * platform passes only TZ through, not the owner's Flock timezone. A DST change moves the
  * boundary by at most an hour on that one day.
@@ -667,7 +667,7 @@ export async function harvestOnce(
       errors++;
       // A REFUSED LEASE IS NOT ONE REFUSED CHANNEL. Calls 61 through 600 each logging a warning
       // and moving on is a slow way of achieving nothing, so guard_busy aborts the pass and
-      // leaves the day unclaimed for the next tick.
+      // leaves the day unclaimed for the resume job.
       if (/guard_busy|budget_exhausted|budget exhausted/i.test(String(res.reason ?? ""))) guardExhausted = true;
       console.warn(`[slack-desk] ${functionName}: ${res.reason}`);
       return null;
@@ -908,7 +908,7 @@ async function extractPass(
   );
 
   // ONLY A PASS THAT FINISHED ITS WORK CLAIMS THE DAY. A pass that ran out of reads, failed to
-  // extract, or left blocks unworked must stay claimable so the next tick resumes it — stamping
+  // extract, or left blocks unworked must stay claimable so the resume job picks it up — stamping
   // it was how a busy Wednesday came to be recorded as harvested while remembering nothing.
   if (st.fetched > 0 && !stopReason) {
     markHarvestRan(accountId, day, extracted, st.reads, null);

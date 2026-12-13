@@ -9,7 +9,10 @@ import { REPO, checkApp, prepareWorkspace, releasedTagsWithSchema, rowLosses } f
 const flockDir = process.env.FLOCK_DIR;
 if (!flockDir) throw new Error("Set FLOCK_DIR to a Flock checkout (it supplies the app kit, as for test:apps).");
 const made: string[] = [];
-afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+// A workspace holds a full bun install (thousands of files): deleting it takes seconds, more under a parallel test run, past bun's 5 s
+// hook limit. Room for that work, as Flock's own build tests give theirs (app-build-tools tests/harness.ts CLEANUP_TIMEOUT_MS).
+const CLEANUP_TIMEOUT_MS = 60_000;
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); }, CLEANUP_TIMEOUT_MS);
 
 describe("rowLosses", () => {
   const clear = { kind: "clear-table", table: "events", column: "imported", rows: 19 };

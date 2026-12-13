@@ -17,7 +17,7 @@ import { decideNudgeEligibility, nextFollowUpAction, ownerMsgKey, businessDaysSe
 import { followUpKindForTo } from "../lib/reply-context";
 import { sentQuery } from "../journal";
 import {
-  followUpConfig, isFollowUpDue, runFollowUpForAccount, settleRepliedFollowUps, followUp, _resetFollowUpPassMemoryForTesting,
+  followUpConfig, isFollowUpDue, runFollowUpForAccount, settleRepliedFollowUps, settleAfterRead, followUp, _resetFollowUpPassMemoryForTesting,
   FOLLOW_UP_CONSUMER, FOLLOW_UP_TURN_TTL_MS, type FollowUpDeps,
 } from "../routines/follow-up";
 import { stopReason } from "../routines/gather";
@@ -506,7 +506,7 @@ describe("runFollowUpForAccount", () => {
   });
 });
 
-describe("settleRepliedFollowUps (hourly, journal only)", () => {
+describe("settleRepliedFollowUps (after each read, journal only)", () => {
   const SINCE = Date.parse("2026-09-24T18:00:00+05:30");
   function journal(threadKey: string, ts: number, from: string, opts: { sent?: boolean } = {}) {
     db.run(
@@ -548,6 +548,23 @@ describe("settleRepliedFollowUps (hourly, journal only)", () => {
     const down = world({ withdrawOk: false });
     expect(await settleRepliedFollowUps(down.ctx, ACCT, OWNER, down.deps)).toBe(0);
     expect(getFollowUp(ACCT, THREAD)).toMatchObject({ status: "offered" });
+  });
+
+  // No hourly tick does it any more: the read that journaled the reply (the memory-extraction run) settles right after.
+  test("settleAfterRead takes down the run's replied TODOs, with no Gmail read; a throw is logged, never thrown", async () => {
+    offer();
+    journal(THREAD, SINCE + 3000, "Priya Shah <priya@acme.com>");
+    const w = world();
+    await settleAfterRead(w.ctx, w.deps);
+    expect(w.withdrawn).toEqual([`follow-up:${THREAD}`]);
+    expect(w.calls).toHaveLength(0);
+    expect(w.turns).toHaveLength(0);
+    const broken = world();
+    broken.ctx.platform.tasks.withdraw = async () => { throw new Error("down"); };
+    offer("t-2");
+    journal("t-2", SINCE + 3000, "priya@acme.com");
+    await settleAfterRead(broken.ctx, broken.deps);
+    expect(getFollowUp(ACCT, "t-2")).toMatchObject({ status: "offered" });
   });
 
   test("with no mailbox address nothing is settled (cannot tell the person's rows from a reply)", async () => {

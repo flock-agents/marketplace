@@ -10,7 +10,7 @@ export const DAILY_SCRAPE_CAP = 8;
 export const ABSENCE_CHECK_MAX = 10;
 const EXISTS_CHECK_TIMEOUT_MS = 30_000;
 export const KEEP_DAYS_AHEAD = 7;
-const FRESH_MS = 2 * 3600_000;
+export const FRESH_MS = 2 * 3600_000;
 const SCRAPE_TIMEOUT_MS = 45_000;
 export const MAX_RESULTS = 200;
 // A scrape that reads details can take the agenda read, a second agenda navigation (up to 30s + 3s) and
@@ -20,6 +20,8 @@ const DETAIL_SCRAPE_TIMEOUT_MS = 195_000;
 
 export function scrapesToday(accountId: string, day: string): number { return Number(getCursor(`scrapes:${accountId}:${day}`) ?? 0); }
 export function lastSyncAt(accountId: string): number | null { const v = getCursor(`last_sync:${accountId}`); return v ? Number(v) : null; }
+/** The last scrape or attempt at one, whichever is later: what a pre-prep or light refresh waits FRESH_MS after. */
+export function lastScrapeAt(accountId: string): number | null { return Math.max(lastSyncAt(accountId) ?? 0, Number(getCursor(`last_attempt:${accountId}`) ?? 0)) || null; }
 export function lastFault(accountId: string): string | null { return getCursor(`fault:${accountId}`) || null; }
 
 export type SyncReason = "scheduled" | "pre-prep" | "init" | "light" | "forced";
@@ -47,7 +49,7 @@ export function faultKind(reason: string): FaultKind {
 export function shouldScrape(accountId: string, now: Date, reason: SyncReason): boolean {
   if (scrapesToday(accountId, ymd(now)) >= DAILY_SCRAPE_CAP) return false;
   if (reason !== "pre-prep" && reason !== "light") return true;
-  const last = Math.max(lastSyncAt(accountId) ?? 0, Number(getCursor(`last_attempt:${accountId}`) ?? 0)) || null;
+  const last = lastScrapeAt(accountId);
   return last == null || now.getTime() - last > FRESH_MS;
 }
 

@@ -12,8 +12,8 @@ export type Extras = Record<string, { sources: string[]; todos: Todo[] }>;
 export type Selected = { table: string; id: string; label: string } | null;
 
 import { useCallback, useEffect, useState } from "react";
-import { REPEATS as REPEAT_LIST, MONTHLY_BY as MONTHLY_BY_LIST, COLOURS as COLOUR_LIST } from "../../server/db/constants";
-import { clockLabel, kitFetch, type ToneT } from "../flock/ui";
+import { REPEATS as REPEAT_LIST, MONTHLY_BY as MONTHLY_BY_LIST, COLOURS as COLOUR_LIST, STORE_EVENTS_CHANGE, STORE_MOVE_CHANGE } from "../../server/db/constants";
+import { clockLabel, kitFetch, subscribeEvents, type ToneT } from "../flock/ui";
 import { lastDay, shortDate, spanLabel, spanPart, weekday } from "./dates";
 
 export const REPEATS: string[] = [...REPEAT_LIST];
@@ -76,18 +76,16 @@ export function useExtras(key: string, ids: string[] = []) {
 
 /** Where the family's events are: "store" (Flock's event store, Family Calendar 4.0), "tables" (an older Flock, or the first
  *  start's move into the store not done yet: the app's own table, as 3.6), or null while it is asked. While the move runs
- *  (`moving`), it is asked again every 15 seconds, so the page switches to the store once the move is done. */
+ *  (`moving`), it is asked again when the server says the move is done, so the page switches to the store then. */
 export function useMode(): "store" | "tables" | null {
   const [mode, setMode] = useState<"store" | "tables" | null>(null);
   useEffect(() => {
-    let gone = false, t: ReturnType<typeof setTimeout> | undefined;
-    const ask = () => kitFetch<{ mode: "store" | "tables"; moving?: boolean }>("events/mode").then((r) => {
-      if (gone) return;
-      setMode(r.mode === "store" ? "store" : "tables");
-      if (r.mode !== "store" && r.moving) t = setTimeout(ask, 15_000);
-    }, () => { if (!gone) setMode("tables"); });
+    let gone = false;
+    const ask = () => kitFetch<{ mode: "store" | "tables" }>("events/mode").then((r) => { if (!gone) setMode(r.mode === "store" ? "store" : "tables"); },
+      () => { if (!gone) setMode("tables"); });
     void ask();
-    return () => { gone = true; clearTimeout(t); };
+    const off = subscribeEvents((e) => { if (e.table === STORE_MOVE_CHANGE) void ask(); });
+    return () => { gone = true; off(); };
   }, []);
   return mode;
 }
@@ -102,7 +100,8 @@ export function useRole(): string | null {
 export const NO_ROWS = { where: { id: "-" }, limit: 1 } as const;
 
 /** The events touching `range` from Flock's event store, and the forms' writes through it (Family Calendar 4.0). `range` null:
- *  nothing is read (an older Flock, or while the mode is asked). Read again after each write and every minute. */
+ *  nothing is read (an older Flock, or while the mode is asked). Read again after each write and whenever the server says
+ *  Flock saved events (any source: the Butler, mail, a trip). */
 export function useStoreEvents(range: { from: string; to: string } | null) {
   const [rows, setRows] = useState<Event[]>([]);
   const [loading, setLoading] = useState(false);
@@ -118,8 +117,7 @@ export function useStoreEvents(range: { from: string; to: string } | null) {
   useEffect(() => {
     if (!key) return;
     setLoading(true); void refetch();
-    const t = setInterval(() => void refetch(), 60_000);
-    return () => clearInterval(t);
+    return subscribeEvents((e) => { if (e.table === STORE_EVENTS_CHANGE) void refetch(); });
   }, [key, refetch]);
   const write = async (path: string, method: string, body?: unknown) => {
     try { return await kitFetch<{ ok: boolean; id?: string }>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }

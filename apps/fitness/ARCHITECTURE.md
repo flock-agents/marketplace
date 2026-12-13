@@ -114,7 +114,9 @@ Each adapter is `server/trackers/<id>/index.ts` exporting `{ id, name, skillId, 
 `server/trackers/index.ts`, with its connector in `flock.app.json` `config.requires.skills` as `{ skillId, optional: true }`.
 `run.ts` runs every adapter whose connector `connectors.list()` reports granted and ready, one at a time, each isolated;
 none is a quiet no-op. The `tracker-sync` routine (hourly, 6:30–22:30) and the Sync button (`POST /api/trackers/sync-now`)
-share one pass; a failed adapter's reason shows beside the button. Rows are written as `app:<id>-sync` with ids
+share one pass; a failed adapter's reason shows beside the button. Each step of a pass (start, each adapter done, finish)
+is announced on the kit's change stream as table `tracker_sync`; the page fetches `GET /api/trackers/sync-now` again then
+(no timer). A pass the button started holds the app busy until it ends. Rows are written as `app:<id>-sync` with ids
 `<id>-<label>-<stamp>`, so re-runs dedupe and the owner's own edits are never overwritten. The pace check runs only when
 an adapter read today's activity (`todayAsOf`).
 

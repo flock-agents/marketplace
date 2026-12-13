@@ -39,7 +39,7 @@ describe("prep in core turns the old routines off", () => {
     k.kit.sqlite.run("INSERT INTO trip_offers (id, event_ids, first_date, last_date, title_line, state) VALUES ('o1', '[]', '2026-11-30', '2026-11-30', 'Want a trip dashboard?', 'due')");
     k.store.core(true);
     const lists = k.store.lists.length;
-    for (const id of ["due-reminders", "plan-prep", "trip-offer"]) await routines[id](k.ctx);
+    for (const id of ["due-reminders", "plan-prep", "trip-offer"] as const) await routines[id](k.ctx);
     await dueReminders(k.ctx, NOW);
     expect(k.wakes).toEqual([]);
     expect(k.said).toEqual([]);
