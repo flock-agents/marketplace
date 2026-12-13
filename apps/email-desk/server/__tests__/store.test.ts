@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { openStore } from "../store";
+import { _setStoreForTesting, getStore, openStore } from "../store";
 import { BUILTIN_DESK_DDL } from "./fixtures/builtin-desk-schema";
 
 const TABLES = [
@@ -81,5 +81,36 @@ describe("store", () => {
     const dir = tmp();
     openStore(dir).close();
     expect(Bun.file(join(dir, "email-desk.db")).size).toBeGreaterThan(0);
+  });
+});
+
+describe("getStore", () => {
+  test("with no dir named, the store already open is the one, whatever $APP_DATA_DIR says", () => {
+    const db = new Database(":memory:");
+    const before = process.env.APP_DATA_DIR;
+    process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "email-desk-env-"));
+    try {
+      _setStoreForTesting(db, "open-dir");
+      expect(getStore()).toBe(db);
+      expect(getStore("open-dir")).toBe(db);
+    } finally {
+      _setStoreForTesting(null);
+      if (before === undefined) delete process.env.APP_DATA_DIR; else process.env.APP_DATA_DIR = before;
+      db.close();
+    }
+  });
+
+  test("a dir named that is not the open one opens that dir's store", () => {
+    const db = new Database(":memory:");
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-named-"));
+    try {
+      _setStoreForTesting(db, "open-dir");
+      const other = getStore(dir);
+      expect(other).not.toBe(db);
+      other.close();
+    } finally {
+      _setStoreForTesting(null);
+      db.close();
+    }
   });
 });

@@ -369,7 +369,7 @@ describe("the first read reuses the routine's run", () => {
   });
 
   test("the window is the built-in desk's landing window", () => {
-    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10, lookback: { days: 180, maxThreads: 20 } });
+    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10, lookback: { days: 180, maxThreads: 40 } });
     expect(FIRST_READ_WINDOW.lookback).toBe(BOOKING_LOOKBACK);
   });
 });
@@ -483,7 +483,7 @@ describe("delete my mail data", () => {
   });
 
   test("the app's page says only new mail is read after a delete", async () => {
-    const html = await Bun.file(join(import.meta.dir, "..", "..", "src", "App.tsx")).text();
+    const html = await Bun.file(join(import.meta.dir, "..", "..", "src", "pages", "EmailDeskPage.tsx")).text();
     expect(html).toContain("Only new mail from now on is read.");
     expect(html).not.toContain("New mail is read again after this.");
   });
