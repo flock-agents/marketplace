@@ -77,13 +77,15 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   let said: boolean | undefined;
   const isOn = () => said === true;
   let settling: Promise<void> | null = null;
+  /** A start that failed is not asked again until the next initialize, so each order's sync does not ask once more. */
+  let startFailed = false;
   /** A left-out order clock whose start rule holds is started here, and the answer says whether it is on. */
   const settle = (): Promise<void> => {
-    if (said !== undefined || !wantedStarts({ db })[ORDER_CLOCK]) return Promise.resolve();
+    if (said !== undefined || startFailed || !wantedStarts({ db })[ORDER_CLOCK]) return Promise.resolve();
     return (settling ??= deps.start().then((r) => {
       const started = (r.data as { started?: unknown } | undefined)?.started;
       if (r.ok) said = typeof started === "number" && started > 0;
-      else log(`the order clock was not started: ${r.reason ?? "no answer"}`);
+      else { startFailed = true; log(`the order clock was not started: ${r.reason ?? "no answer"}`); }
     }).finally(() => { settling = null; }));
   };
   // One after another, so a cancel never overtakes the schedule before it; the app is held busy while any is waiting.
@@ -163,6 +165,7 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   /** The order clock switched on (its jobs all armed again) or off (its jobs cancelled). */
   async function switchTo(value: boolean | undefined): Promise<void> {
     said = value;
+    startFailed = false;
     await armAll({ tell: false });
   }
 

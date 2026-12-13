@@ -16,7 +16,7 @@ import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
 import { routines } from "./routines";
-import { starts } from "./routines/starts";
+import { kitStarts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
 import { sdkDecide, sdkModel } from "./model";
 import { appJobs, householdOf, shopPlatform } from "./platform";
@@ -39,7 +39,7 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // When each routine is ready to start (routines/starts.ts): the production kit from Flock takes `starts`. The options go through
 // a variable so only the excess-property check is skipped for `starts` (the dev kit's types lack it), never the type checks of
 // the other options. The variable can go once the dev kit is 0.29.
-const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts, jobs };
+const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
   wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data), start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });

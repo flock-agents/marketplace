@@ -131,6 +131,18 @@ describe("the plan job: planning picks up what a run left", () => {
     await planAndFollowUp(p.ctx, new Date());
     expect(Math.round((J.atOf(PLAN_JOB_KEY)! - Date.now()) / HOUR)).toBe(1);
   });
+  test("a run with nothing to plan ends a run of refusals: the next refusal waits 1 h again", async () => {
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    (p.ctx as any).agent.intent = async () => ({ ok: false, reason: "USAGE_PAUSED" });
+    await planAndFollowUp(p.ctx, new Date());
+    await planAndFollowUp(p.ctx, new Date());
+    S._db.exec("DELETE FROM events");
+    expect(await planAndFollowUp(p.ctx, new Date())).toMatchObject({ skipped: "nothing" });
+    S.upsertFlockEvent({ title: "Vet", localDate: soon(), refs: [] }, 1);
+    expect(await planAndFollowUp(p.ctx, new Date())).toMatchObject({ skipped: "usage" });
+    expect(Math.round((J.atOf(PLAN_JOB_KEY)! - Date.now()) / HOUR)).toBe(1);
+  });
   test("an event held back for its details: planning again when its wait ends; nothing left: the job goes", async () => {
     S.upsertEvents("acct", [{ eventKey: "g1", calendar: "primary", title: "Offsite", startAt: Date.now() + 5 * 24 * HOUR, endAt: null, allDay: false, localDate: soon(), attendeesText: null, location: null, rawTimeText: null }], 1);
     const p = platform();

@@ -262,6 +262,20 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     expect(jobs.get(soonKey(stopOf("6E 4").id))!.at).toBe("2026-12-10T03:30:00.000Z");
   });
 
+  it("a late flight woken for is not armed again before the agent records its check", async () => {
+    const { post, soon, jobs, keys, stopOf, ctx, wakes } = await setup("2026-12-10T09:30");
+    await soon.watchRan();
+    await post(flight("6E 4", "A4", "2026-12-10T12:00"));      // look at 09:00: passed, never looked up
+    await soon.rearm();
+    const key = soonKey(stopOf("6E 4").id);
+    const item = { kind: "job" as const, key, handler: SOON_JOB, dueAt: jobs.get(key)!.at!, payload: { stop_id: stopOf("6E 4").id } };
+    jobs.delete(key);                                           // Flock ran the one-off job
+    await soon.look(ctx, item);
+    expect(wakes).toHaveLength(1);
+    await soon.rearm();                                         // a change or the daily run, no check recorded yet
+    expect(keys()).toEqual([]);
+  });
+
   it("a flight moved after its job was armed is looked up once at its new look time, even one already passed", async () => {
     const { post, soon, jobs, stopOf } = await setup("2026-12-10T09:30");
     await post(flight("6E 4", "A4", "2026-12-10T15:00"));

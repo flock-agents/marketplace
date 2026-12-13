@@ -38,7 +38,8 @@ export async function planAndFollowUp(platform: PlatformContext, now: Date): Pro
     const refusedBefore = Number(getCursor(REFUSED_TRIES)) || 0;
     const refused = r.skipped === "usage" || r.skipped === "failed";
     if (refused) setCursor(REFUSED_TRIES, String(refusedBefore + 1));
-    else if (r.woke) setCursor(REFUSED_TRIES, "");
+    // Any other answer ends the run of refusals; a run skipped for one in progress leaves the count to that run.
+    else if (r.skipped !== "in-flight") setCursor(REFUSED_TRIES, "");
     const at = followUpAt(r, new Date(), refusedBefore);
     if (at === null) await appJobs(platform).cancel(PLAN_JOB_KEY);
     else if (at !== "keep") await scheduleOnce(platform, PLAN_JOB_KEY, JOB_HANDLERS.plan, at);

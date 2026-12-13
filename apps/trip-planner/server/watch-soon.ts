@@ -17,8 +17,8 @@ const FLIGHT_TABLES = new Set(["stops", "bookings"]);
 export type SoonJobs = Pick<NonNullable<PlatformContext["jobs"]>, "schedule" | "cancel" | "list">;
 /** Where the owner's switch is kept between runs (the SDK's routineStateStore). */
 export type SwitchStore = { get<T>(): T | null; set(value: unknown): void };
-/** The owner's trip-watch switch as last heard. */
-type Switch = { on: boolean };
+/** The owner's trip-watch switch as last heard, and the look time each flight was last looked up for (by stop id). */
+type Switch = { on: boolean; looked?: Record<string, string> };
 
 export interface SoonWatchOptions {
   kit: Kit;
@@ -36,8 +36,19 @@ export function soonWatch(o: SoonWatchOptions) {
   const now = o.now ?? zoneNow(o.kit);
   const clock = o.clock ?? Date.now;
   const zone = () => o.kit.settings.get<string>("timezone") ?? "Asia/Kolkata";
-  const isOn = () => o.store.get<Switch>()?.on ?? true;
-  const setOn = (on: boolean) => o.store.set({ on } satisfies Switch);
+  const state = (): Switch => o.store.get<Switch>() ?? { on: true };
+  const isOn = () => state().on;
+  const setOn = (on: boolean) => o.store.set({ ...state(), on } satisfies Switch);
+  /** A flight looked up for this look time is never armed for it again: a change or the daily run before the agent records
+   *  its check wakes nobody a second time. A flight moved to another time gets its new look. */
+  const lookedFor = (stopId: string) => state().looked?.[stopId];
+  const markLooked = (stopId: string, at: string) => o.store.set({ ...state(), looked: { ...state().looked, [stopId]: at } } satisfies Switch);
+  /** Only the flights still watched keep their mark. */
+  const keepLooked = (stopIds: Set<string>) => {
+    const looked = state().looked ?? {};
+    if (Object.keys(looked).every((id) => stopIds.has(id))) return;
+    o.store.set({ ...state(), looked: Object.fromEntries(Object.entries(looked).filter(([id]) => stopIds.has(id))) } satisfies Switch);
+  };
 
   /** The flights' look times (instants), or none while the watch is off or Flock's core prep watches the trip. */
   async function flights(): Promise<Map<string, { at: string; stop_id: string }>> {
@@ -56,10 +67,11 @@ export function soonWatch(o: SoonWatchOptions) {
   async function armOnce(): Promise<void> {
     const want = await flights();
     const due = new Set(want.size ? soonDue(o.kit, now(), clock()).map((d) => d.stop_id) : []);
+    if (want.size) keepLooked(new Set([...want.values()].map((w) => w.stop_id)));
     const listed = await o.jobs.list();
     const have = new Map(listed.ok ? listed.data.jobs.filter((j) => j.key.startsWith(KEY_PREFIX)).map((j) => [j.key, j.nextAt]) : []);
     for (const [key, w] of want) {
-      if (!shouldArm(w.at, have.get(key), due.has(w.stop_id))) continue;
+      if (!shouldArm(w.at, have.get(key), due.has(w.stop_id) && Date.parse(lookedFor(w.stop_id) ?? "") !== Date.parse(w.at))) continue;
       const r = await o.jobs.schedule(key, { handler: SOON_JOB, at: w.at, payload: { stop_id: w.stop_id } });
       if (!r.ok) console.warn("[trip-planner] could not arm the soon look", key, ":", r.reason);
     }
@@ -94,7 +106,7 @@ export function soonWatch(o: SoonWatchOptions) {
     const checks = soonDue(o.kit, now(), clock()).filter((d) => d.stop_id === stopId);
     if (!checks.length) return;
     const woken = await ctx.platform.routines!.wake(WATCH_ROUTINE, WATCH_MESSAGE, { api: o.api(), checks });
-    if (woken.ok) return;
+    if (woken.ok) { markLooked(String(stopId), item.dueAt); return; }
     // Flock refuses a routine the owner turned off or paused: the watch is off, so its looks go.
     if ("code" in woken && woken.code === ROUTINE_OFF_CODE) { setOn(false); await rearm(); return; }
     throw new Error(`could not wake the agent: ${woken.reason}`);
