@@ -37,7 +37,7 @@ describe("the routines start when the planner is ready", () => {
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
     // Flock 0.32.0-beta.1 is the release with platform.jobs (the order and shop-read jobs) and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.32.0-beta.1");
-    expect(manifest.version).toBe("5.5.1-beta.2");
+    expect(manifest.version).toBe("5.6.0-beta.1");
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
   });
@@ -147,10 +147,10 @@ describe("the agent's interface", () => {
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
     const { joiner: _joiner, ...ownerSetup } = manifest.agentInterface.setup;
-    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "answer_running_low", "set_reminder_time"] });
+    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
     // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
-    // offer follows; answer_running_low and set_reminder_time, because the 7 pm reminder runs before the setup is done (a
-    // connected app, no plan yet) and asks both: the reply "send it at 8" was refused (403 setup_tools).
+    // offer follows; set_reminder_time, because the 7 pm reminder runs before the setup is done (a connected app, no plan yet)
+    // and asks it: the reply "send it at 8" was refused (403 setup_tools).
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
     expect(setup.filter((q) => q.show).map((q) => q.id)).toEqual(["orderFindings"]);
@@ -168,7 +168,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.5.1-beta.2");
+    expect(manifest.version).toBe("5.6.0-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -446,7 +446,9 @@ describe("the agent's interface", () => {
   it("the guide covers what the agent is asked to do", () => {
     expect(guide.startsWith("# Meal Planner")).toBe(true);
     for (const n of Object.keys(ROUTES)) expect(guide, n).toContain(n);
-    for (const said of ["NEEDS_NAME", "get_reminder", "answer_running_low", "Order my", "sync_cart", "import_order_history", "fine for a week", "record_order", "STOCK_REPLIES", "taken_off", "`messages`", "Never send a block", "ONE call"]) expect(guide, said).toContain(said);
+    for (const said of ["NEEDS_NAME", "get_reminder", "Order my", "sync_cart", "import_order_history", "record_order", "`messages`", "Never send a block", "ONE call",
+      "Remove any, or say order", "`order_cart { app }` FIRST"]) expect(guide, said).toContain(said);
+    for (const gone of ["answer_running_low", "STOCK_REPLIES", "taken_off", "fine for a week", "`group`"]) expect(guide, gone).not.toContain(gone);
     for (const n of Object.keys(ROUTES)) expect(operations.map((o) => o.name), n).toContain(n);
     expect(guide).toContain("every food or plan message from the family goes to tell");
   });

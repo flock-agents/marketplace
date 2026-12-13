@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.6.0-beta.1
+
+A simpler cart.
+
+- The 3 pm reminder is only tonight's dinner. Nothing about shopping is said then.
+- At 7 pm you get one shopping message: "Tomorrow's cart on Zepto: milk, curd, onions, about ₹412. Remove any, or say order." Each item is said once, the evening before it is needed. When tomorrow's cart is empty, nothing is said.
+- No more questions about what is in stock. An item goes on tomorrow's cart by itself when it is due, once you have bought it three times (or told us how often you buy it), and only if it runs out within a month.
+- What a planned meal needs goes on tomorrow's cart, with what it is for ("for Thursday's breakfast"), even if you have never bought it.
+- Every cart line is for a day. Something you add is for tomorrow. A line you did not order by the end of its day is gone.
+- Taking something off the cart means you still have it: it is left alone for one more cycle.
+- Only paid orders count as bought, on the day they are delivered. An order found in your shop's order history counts as paid.
+- An order not paid in 24 hours is marked not paid. Nothing is said, and nothing goes back on your cart.
+- Zepto and Instamart carts are copied in the evening. Blinkit, BigBasket and Amazon carts are built only when you say order.
+- Saying order or yes starts the order straight away, before anything about payment.
+- On upgrade, old cart lines and the old stock questions are cleared, and every item is worked out again from paid orders. Nothing is said to you.
+
 ## 5.5.1-beta.2
 
 - The order clock now runs once a day, at 9:15. An order nobody paid for in 24 hours, or one stuck being placed for an hour, goes back to the cart on its own, within minutes; the daily run only checks nothing was missed.

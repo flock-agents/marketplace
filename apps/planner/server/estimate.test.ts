@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { cycleText, dailyDue, isDue, median, pantryStatus, pattern, pickAsks, quantityText, runOut, tagEvents, type DailyState, type Ev, type ItemState, type Pattern } from "./estimate";
+import { cycleText, dueOn, median, notRemindedWhy, pantryStatus, pattern, quantityText, remindable, runOut, tagEvents, type Ev, type ItemState, type Pattern } from "./estimate";
 
 let n = 0;
 const ev = (mmdd: string, e: Partial<Ev>): Ev => ({
@@ -8,16 +8,19 @@ const ev = (mmdd: string, e: Partial<Ev>): Ev => ({
 /** A purchase of `count` packs of `amount` g of Aashirvaad Select on Zepto. */
 const buy = (mmdd: string, amount: number, count = 1, e: Partial<Ev> = {}): Ev =>
   ev(mmdd, { amount: amount * count, product: "Aashirvaad Select", app: "zepto", ...e });
+// From before 5.6: the stock questions' rows, still in old homes' data.
 const ask = (mmdd: string) => ev(mmdd, { kind: "ask", unit: null });
 const answer = (mmdd: string, days: number | null) => ev(mmdd, { kind: "answer", unit: null, days });
 const unanswered = (mmdd: string) => ev(mmdd, { kind: "unanswered", unit: null });
+/** A line the app put on the cart, taken off: "we still have it". */
+const removed = (mmdd: string) => ev(mmdd, { kind: "removed", unit: null });
 /** Four 10 kg purchases 24 days apart: lasts-about 24. */
 const history = () => [buy("07-28", 10000), buy("08-21", 10000), buy("09-14", 10000), buy("10-08", 10000)];
 const tagOf = (tagged: ReturnType<typeof tagEvents>, date: string) => tagged.find((t) => t.date === `2026-${date}`)!;
 
 const item = (o: Partial<ItemState>): ItemState => ({
-  id: "i", name: "Atta", group: "monthly", subscription: null, dont_ask: false, snoozed_until: null, wait_factor: 1,
-  run_out: "2026-11-25", confident: true, last_bought: "2026-11-01", cycles: 2, ...o,
+  id: "i", name: "Atta", subscription: null, dont_ask: false, snoozed_until: null,
+  run_out: "2026-11-25", confident: true, lasts_days: 24, last_bought: "2026-11-01", stated: false, ...o,
 });
 
 describe("estimate", () => {
@@ -65,9 +68,9 @@ describe("estimate", () => {
     expect(pattern(t)).toMatchObject({ lasts_days: 24, last_bought: "2026-10-30", cycles: 4 });
   });
 
-  it("a buy after an ask is counted, not early", () => {
+  it("an old ask is read as nothing: a buy after it is judged on its own (early here)", () => {
     const t = tagEvents([...history(), ask("10-28"), buy("10-30", 10000)], "g");
-    expect(tagOf(t, "10-30")).toMatchObject({ tag: "counted", cycle_days: 22 });
+    expect(tagOf(t, "10-30")).toMatchObject({ tag: "early_buy", cycle_days: 22 });
     expect(tagOf(t, "10-28").tag).toBeNull();
   });
 
@@ -78,11 +81,27 @@ describe("estimate", () => {
     expect(pattern(t)).toMatchObject({ lasts_days: median([24, 28]), cycles: 2, last_bought: "2026-11-22" });
   });
 
-  it("'still have it' without a number and an unanswered ask are not counted and leave lasts-about as it was", () => {
+  it("an old 'still have it' without a number is not counted, an old unanswered ask is read as nothing; lasts-about is as it was", () => {
     const t = tagEvents([...history(), answer("11-03", null), unanswered("11-05")], "g");
     expect(tagOf(t, "11-03")).toMatchObject({ tag: "not_counted", cycle_days: null });
-    expect(tagOf(t, "11-05")).toMatchObject({ tag: "not_counted", cycle_days: null });
+    expect(tagOf(t, "11-05")).toMatchObject({ tag: null, cycle_days: null });
     expect(pattern(t)).toMatchObject({ lasts_days: 24, cycles: 3 });
+  });
+
+  it("a line taken off the cart is not counted, and moves the run-out to its day plus one cycle", () => {
+    // Bought 1 Nov, lasts 24 days: runs out 25 Nov. Taken off the cart for 26 Nov: we still have it, so 26 Nov + 24.
+    const t = tagEvents([...history(), buy("11-01", 10000), removed("11-26")], "g");
+    expect(tagOf(t, "11-26")).toMatchObject({ tag: "not_counted", cycle_days: null });
+    const p = pattern(t);
+    expect(p).toMatchObject({ lasts_days: 24, cycles: 4, last_bought: "2026-11-01", still_had: "2026-11-26" });
+    expect(runOut(p, 1)).toBe("2026-12-20");
+    // A purchase after it starts again from the purchase: the removal is before the anchor.
+    const after = pattern(tagEvents([...history(), removed("10-30"), buy("11-01", 10000)], "g"));
+    expect(after.still_had).toBeNull();
+    expect(runOut(after, 1)).toBe("2026-11-25");
+    // An item with no cycle yet is left alone for PREP_CART_DAYS (3).
+    const once = pattern(tagEvents([buy("11-01", 1000), removed("11-10")], "g"));
+    expect(runOut(once, 1)).toBe("2026-11-13");
   });
 
   // Amounts arrive in base units (Task 4 converts "1 kg" to 1000 g); the estimate only compares them.
@@ -129,11 +148,11 @@ describe("estimate", () => {
     expect(pattern(t).app).toBe("bigbasket");
   });
 
-  it("not confident with one purchase; confident after two, or after one answer with days", () => {
+  it("confident only after three paid purchases (two cycles): one or two are not enough", () => {
     expect(pattern(tagEvents([buy("10-01", 10000)], "g"))).toMatchObject({ confident: false, cycles: 0, lasts_days: null });
-    expect(pattern(tagEvents([buy("10-01", 10000), buy("10-25", 10000)], "g"))).toMatchObject({ confident: true, cycles: 1, lasts_days: 24 });
-    expect(pattern(tagEvents([buy("10-01", 10000), answer("10-20", 7)], "g"))).toMatchObject({ confident: true, cycles: 1, lasts_days: 26 });
-    expect(pattern(tagEvents([buy("10-01", 10000), answer("10-20", null)], "g")).confident).toBe(false);
+    expect(pattern(tagEvents([buy("10-01", 10000), buy("10-25", 10000)], "g"))).toMatchObject({ confident: false, cycles: 1, lasts_days: 24 });
+    expect(pattern(tagEvents([buy("10-01", 10000), buy("10-25", 10000), buy("11-18", 10000)], "g"))).toMatchObject({ confident: true, cycles: 2, lasts_days: 24 });
+    expect(pattern(tagEvents([buy("10-01", 10000), answer("10-20", 7)], "g"))).toMatchObject({ confident: false, cycles: 1, lasts_days: 26 });
   });
 
   it("void events are dropped", () => {
@@ -143,7 +162,7 @@ describe("estimate", () => {
   });
 
   it("run-out = anchor + lasts × (anchor amount ÷ usual) × wait factor", () => {
-    const p: Pattern = { usual_amount: 10000, lasts_days: 24, product: null, app: null, last_bought: "2026-11-01", anchor_amount: 10000, cycles: 4, confident: true };
+    const p: Pattern = { usual_amount: 10000, lasts_days: 24, product: null, app: null, last_bought: "2026-11-01", anchor_amount: 10000, cycles: 4, confident: true, still_had: null };
     expect(runOut(p, 1)).toBe("2026-11-25");
     expect(runOut(p, 1.25)).toBe("2026-12-01");
     expect(runOut({ ...p, anchor_amount: 5000 }, 1)).toBe("2026-11-13");   // half the usual lasts half as long
@@ -151,41 +170,51 @@ describe("estimate", () => {
   });
 
   it("a dish-specific item runs out when the plan uses it up, if that is sooner", () => {
-    const p: Pattern = { usual_amount: 400, lasts_days: 14, product: null, app: null, last_bought: "2026-11-20", anchor_amount: 400, cycles: 2, confident: true };
+    const p: Pattern = { usual_amount: 400, lasts_days: 14, product: null, app: null, last_bought: "2026-11-20", anchor_amount: 400, cycles: 2, confident: true, still_had: null };
     const plan = [{ date: "2026-11-23", amount: 200 }, { date: "2026-11-21", amount: 200 }, { date: "2026-11-19", amount: 200 }];   // 19 Nov is before the anchor
     expect(runOut(p, 1, plan)).toBe("2026-11-23");
     expect(runOut(p, 1, [{ date: "2026-11-21", amount: 200 }])).toBe("2026-12-04");   // the plan does not use it up: history decides
     expect(runOut({ ...p, lasts_days: null, confident: false, cycles: 0 }, 1, plan)).toBe("2026-11-23");   // no cycle yet: the plan alone
   });
 
-  it("isDue: monthly 3 days ahead, few-days 1 day ahead; never daily, subscribed, don't-ask or snoozed items", () => {
-    expect(isDue(item({}), "2026-11-22")).toBe(true);
-    expect(isDue(item({}), "2026-11-21")).toBe(false);
-    expect(isDue(item({ group: "few_days" }), "2026-11-24")).toBe(true);
-    expect(isDue(item({ group: "few_days" }), "2026-11-23")).toBe(false);
-    expect(isDue(item({ group: "daily" }), "2026-11-30")).toBe(false);
-    expect(isDue(item({ subscription: "milkbasket" }), "2026-11-30")).toBe(false);
-    expect(isDue(item({ dont_ask: true }), "2026-11-30")).toBe(false);
-    expect(isDue(item({ snoozed_until: "2026-11-30" }), "2026-11-30")).toBe(false);
-    expect(isDue(item({ snoozed_until: "2026-11-29" }), "2026-11-30")).toBe(true);
-    expect(isDue(item({ confident: false }), "2026-11-30")).toBe(false);
-    expect(isDue(item({ run_out: null }), "2026-11-30")).toBe(false);
+  it("dueOn: from one day before the run-out to three days after it, and not on the fourth", () => {
+    // Runs out 25 Nov.
+    expect(dueOn(item({}), "2026-11-23")).toBe(false);
+    expect(dueOn(item({}), "2026-11-24")).toBe(true);   // run-out - 1
+    expect(dueOn(item({}), "2026-11-25")).toBe(true);
+    expect(dueOn(item({}), "2026-11-28")).toBe(true);   // run-out + 3
+    expect(dueOn(item({}), "2026-11-29")).toBe(false);  // run-out + 4: it drops out until it is bought again
   });
 
-  it("pickAsks keeps the 5 that run out first", () => {
-    const due = ["11-20", "11-18", "11-22", "11-19", "11-21", "11-17", "11-16"].map((d, k) => item({ id: `i${k}`, run_out: `2026-${d}` }));
-    const picked = pickAsks([...due, item({ id: "daily", group: "daily", run_out: "2026-11-01" })], "2026-11-22");
-    expect(picked.map((i) => i.run_out)).toEqual(["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]);
-    // Same run-out: more cycles first.
-    const tie = pickAsks([item({ id: "a", cycles: 1 }), item({ id: "b", cycles: 4 })], "2026-11-25");
-    expect(tie.map((i) => i.id)).toEqual(["b", "a"]);
+  it("only an item with three paid purchases or a stated cycle, lasting a month or less, is put on by itself", () => {
+    expect(remindable(item({ confident: false }))).toBe(false);   // two purchases
+    expect(notRemindedWhy(item({ confident: false }))).toBe("Not reminded: fewer than 3 orders");
+    expect(remindable(item({ lasts_days: 30 }))).toBe(true);
+    expect(remindable(item({ lasts_days: 31 }))).toBe(false);
+    expect(notRemindedWhy(item({ lasts_days: 31 }))).toBe("Not reminded: lasts over a month");
+    expect(notRemindedWhy(item({}))).toBeNull();
+    expect(dueOn(item({ lasts_days: 31 }), "2026-11-25")).toBe(false);
+    expect(dueOn(item({ confident: false }), "2026-11-25")).toBe(false);
   });
 
-  it("pantryStatus: Subscription for an item delivered outside the apps, Snoozed while snoozed, Low when due or on a cart as low, else In stock", () => {
+  it("never a subscribed, don't-add or snoozed item; a snooze holds up to and including its day", () => {
+    expect(dueOn(item({ subscription: "milkbasket" }), "2026-11-25")).toBe(false);
+    expect(dueOn(item({ dont_ask: true }), "2026-11-25")).toBe(false);
+    expect(notRemindedWhy(item({ dont_ask: true }))).toBeNull();
+    expect(dueOn(item({ snoozed_until: "2026-11-25" }), "2026-11-25")).toBe(false);
+    expect(dueOn(item({ snoozed_until: "2026-11-24" }), "2026-11-25")).toBe(true);
+  });
+
+  it("a stated cycle for an item never bought is due at once; with no run-out otherwise it is not", () => {
+    expect(dueOn(item({ run_out: null, last_bought: null, stated: true, lasts_days: 1 }), "2026-11-25")).toBe(true);
+    expect(dueOn(item({ run_out: null, last_bought: null }), "2026-11-25")).toBe(false);
+  });
+
+  it("pantryStatus: Subscription for an item delivered outside the apps, Snoozed while snoozed, Due when due tomorrow or on a cart as due, else In stock", () => {
     expect(pantryStatus(item({ subscription: "the milkman", snoozed_until: "2026-11-30" }), "2026-11-24", true)).toBe("Subscription");
     expect(pantryStatus(item({ snoozed_until: "2026-11-30" }), "2026-11-24", true)).toBe("Snoozed");
-    expect(pantryStatus(item({}), "2026-11-24", false)).toBe("Low");
-    expect(pantryStatus(item({}), "2026-11-10", true)).toBe("Low");
+    expect(pantryStatus(item({}), "2026-11-24", false)).toBe("Due");
+    expect(pantryStatus(item({}), "2026-11-10", true)).toBe("Due");
     expect(pantryStatus(item({}), "2026-11-10", false)).toBe("In stock");
     expect(pantryStatus(item({ confident: false }), "2026-11-24", false)).toBe("In stock");
   });
@@ -210,30 +239,5 @@ describe("an item's cycle in words", () => {
     expect(c(null, "g", 1)).toBe("Every day");
     expect(c(500, "g", null)).toBeNull();
     expect(quantityText(1500, "ml")).toBe("1.5 l");
-  });
-});
-
-describe("a daily item on the cart by itself", () => {
-  const d = (o: Partial<DailyState>): DailyState => ({ group: "daily", lasts_days: 1, run_out: "2026-11-23", last_bought: "2026-11-22", subscription: null, dont_ask: false,
-    snoozed_until: null, stated: false, ...o });
-  const TODAY = "2026-11-23", TOMORROW = "2026-11-24";
-  it("goes on when it runs out by the day, and only a daily item with a cycle", () => {
-    expect(dailyDue(d({}), TOMORROW, TODAY)).toBe(true);
-    expect(dailyDue(d({ run_out: "2026-11-25" }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ group: "few_days" }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ lasts_days: null }), TOMORROW, TODAY)).toBe(false);
-  });
-  it("never a subscribed, left-alone or snoozed one; a snooze holds up to and including its day", () => {
-    expect(dailyDue(d({ subscription: "the milkman" }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ dont_ask: true }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ snoozed_until: TOMORROW }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ snoozed_until: TODAY }), TOMORROW, TODAY)).toBe(true);
-  });
-  it("one never bought goes on only by a stated cycle; a learned cycle stops two weeks after the last purchase, a stated one does not", () => {
-    expect(dailyDue(d({ last_bought: null, run_out: null }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ last_bought: null, run_out: null, stated: true }), TOMORROW, TODAY)).toBe(true);
-    expect(dailyDue(d({ last_bought: "2026-11-09", run_out: "2026-11-10" }), TOMORROW, TODAY)).toBe(true);
-    expect(dailyDue(d({ last_bought: "2026-11-08", run_out: "2026-11-09" }), TOMORROW, TODAY)).toBe(false);
-    expect(dailyDue(d({ last_bought: "2026-11-08", run_out: "2026-11-09", stated: true }), TOMORROW, TODAY)).toBe(true);
   });
 });

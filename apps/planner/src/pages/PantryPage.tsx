@@ -8,7 +8,7 @@ import { useLive, type PantryView } from "./shared";
 const TABLES = ["items", "item_events", "orders", "order_lines", "products"];
 
 /** The Pantry: every item the family buys, with its cycle ("500 ml every day", "30 pc about once a
- *  week"; the amount usually bought until a cycle is known) and whether it is in stock, low or snoozed, with the shopping app's
+ *  week"; the amount usually bought until a cycle is known) and whether it is in stock, due or snoozed, with the shopping app's
  *  picture of it (its first letter when there is none; no pictures at all until one item has one). An item delivered outside the
  *  apps shows "Subscription · the milkman" instead of a status. The only control is the status filter. An item opens its page in place. */
 export function PantryPage() {

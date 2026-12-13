@@ -26,7 +26,6 @@ export const ROUTES: Record<string, Route> = {
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
   merge_items: (p) => ({ method: "POST", path: "/api/items/merge", body: p }),
   set_subscription: (p) => ({ method: "POST", path: "/api/items/subscription", body: p }),
-  answer_running_low: (p) => ({ method: "POST", path: "/api/items/answers", body: p }),
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
     : { error: "which is required: afternoon or evening", code: "APP_REFUSED", status: 400 },
@@ -72,7 +71,6 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
   merge_items: { fields: ["items", "into"], need: ["items"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
-  answer_running_low: { fields: ["answers"], need: ["answers"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
   set_reminder_time: { fields: ["time"], need: ["time"] },
   get_cart: { fields: ["app"] },

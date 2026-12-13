@@ -128,11 +128,13 @@ name avoids 2.0's `ingredients`) · `library` (one per dish and slot, unique key
 `contains_read` tags, origin setup_named | family_added | planner_suggested, suggested, untried, offers, disliked, and the
 dish's video and ratings, kept the same on every row of a dish) · `rules` (hard or soft, what, who, slots, days, items, to,
 frequency, per_meal, fasting_food, the family's `quote`) · `regulars` (retired: its rows became item cycles, nothing reads
-it) · `items` (one per thing bought: group daily | few_days | monthly, unit, `subscription`, `dont_ask`, `snoozed_until`,
+it) · `items` (one per thing bought: unit, `subscription`, `dont_ask`, `snoozed_until`,
 the cycle the family stated (`stated_amount`, `stated_days`), the cached estimate: usual amount, lasts days, product, app,
-last bought, run-out, confident; and `image`, the shopping app's picture of it) · `item_events` (a purchase, an answer, an
-ask or an unanswered ask, each tagged counted | early_buy | your_answer | one_off | not_counted) · `orders` (a cart;
-`reminder_key`) and `order_lines` (source everyday | meal | low | added | returned) · `products` (one per item and app) ·
+last bought, run-out, confident; and `image`, the shopping app's picture of it) · `item_events` (a paid purchase, or a line
+the app put on the cart taken off, `removed`; before 5.6 also answers and asks, read as nothing now; each tagged counted |
+early_buy | your_answer | one_off | not_counted) · `orders` (a cart;
+`reminder_key`) and `order_lines` (source everyday | meal | low | added; every line has its
+`for_date`, its delivery day) · `products` (one per item and app) ·
 `saved_recipes`. Derived, not stored (`slotStore.ts`): a slot's history (its seed and past slot-days), staples (dishes in
 ≥60% of its last 14 history rows with dishes), looks like (≤6 seed and confirmed rows) and recent (any status). The
 setting `new_dishes_per_week` (0, 2, 4 or 7; 2 until set) caps a week's new dishes. The old plan's tables (`plan_meals`,
@@ -143,7 +145,7 @@ setting `new_dishes_per_week` (0, 2, 4 or 7; 2 until set) caps a week's new dish
 at once: slots, rules, library, seed slot-days, the cook; called again with more replies it applies only what they changed); the plan: `make_plan { week_start, household? }` (the slot model, spec §5); later changes (spec §6, `changes.ts`):
 `set_slot`, `set_slot_day`, `add_dish` (with the contains read before it answers), `set_rule`, `set_setting`, `record_made`,
 `record_feedback`; items: `set_regular` (the older way to state a cycle), `import_order_history` (about 8 orders and 80
-items a call, one app a call), `record_bought_outside`, `set_item`, `set_subscription`, `answer_running_low`,
+items a call, one app a call), `record_bought_outside`, `set_item`, `set_subscription`,
 `remember_product`; the reminder and carts: `get_reminder` (afternoon | evening, with an optional date), `get_cart`,
 `set_cart_line`, `order_cart`, `sync_cart`, `record_order`, `cancel_order`; `save_recipe`; dishes: `set_dish_video`,
 `rate_dishes`, `get_dish`. The old plan operations (`plan_week`, `plan_menu`, `set_meal`, `set_dish`, `set_slots`,
@@ -157,48 +159,50 @@ to send next week as saved (cycle.ts `savedMessage`) and, once, the intro, with 
 from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. `afternoon-reminder` (15:00) and `evening-reminder` (19:00) check as a dry run whether
 there is anything to say and wake the agent only then (the evening one also when an app is connected, for the day's read of
 its history); each records the time it really runs at, which the intro names. The woken agent reads the order history first,
-calls `get_reminder` (which puts the daily items due on the carts and chooses what to ask), copies the carts to the apps
-with the connectors (`sync_cart`), calls `get_reminder` again with the same date (nothing is counted twice), then sends the
-two messages the app wrote (`messages`: the plan, then the shopping with its numbered stock check), each on its own. An order's clocks are one-off Flock jobs
+calls `get_reminder` (at 19:00 it builds tomorrow's cart: what is due and what the meals ahead need; at 15:00 it is the
+plan only), copies the Zepto and Instamart carts to the apps with the connectors (`sync_cart`), calls `get_reminder` again
+with the same date (nothing is added twice), then sends the messages the app wrote (`messages`: the plan, then at 19:00
+"Tomorrow's cart on <App>: ... Remove any, or say order."), each on its own. An order's clocks are one-off Flock jobs
 (`orderJobs.ts`, armed when the order enters the state, cancelled when it moves on, following the orders table on the kit's
-change stream; `order-clock`, daily at 9:15, arms them all again): `unpaid:<order>` closes a placed order
-nobody paid within 24 hours as not paid and wakes the agent as `order-clock` with the one line to send (tried again after
-15 min, 1 h and 4 h, then given up; not when the owner has the routine off) (`unpaid_notice`, not repeated when the
-agent itself recorded the order unpaid or cancelled it), and `stuck:<order>` reopens a cart left `ordering` for an hour with
+change stream; `order-clock`, daily at 9:15, arms them all again): `unpaid:<order>` marks a placed order
+nobody paid within 24 hours not paid, and nothing else (no message, nothing back on a cart), and `stuck:<order>` reopens a cart left `ordering` for an hour with
 nothing recorded. The gate
 (`gate.ts`): nothing runs until one person is saved. On an upgrade, boot copies `household.profile` to
 `house.profile_to_structure`; until cleared, the weekly run asks only to structure it, then plan. 2.0's 18 tables stay, unread.
 
-**A cart's life.** One `open` cart per app collects lines: daily items as they come due (source `everyday`), a meal's items, an item that may be running low, what
-the family added and what came back from a closed order. The family's yes (a reply, or the Order button, which sends "Order my
+**A cart's life.** One `open` cart per app collects lines, each for a day (`for_date`): at 19:00 what is due tomorrow by
+its cycle (source `low`) and what the meals ahead need (`meal`, "for Thursday's breakfast"), and what the family added
+(`added`, for tomorrow unless said). A line not ordered by the end of its day is gone, without a word (`dropExpired`, when a
+cart is read or built). Taking off a line the app put there is "we still have it": a `removed` event moves the item's
+run-out on one cycle. The family's yes (a reply, or the Order button, which sends "Order my
 <App> cart"; with "Order without asking" on, the reminder's yes for the items it is sure about) moves it to `ordering`; the
-agent checks out and records it `placed` (its lines are then purchases and restart their items' cycles), then `paid` or
-`not_paid`. A cart not paid for 24 hours, or recorded unpaid, is `not_paid`: its purchases stop counting and its lines go
-back on the app's open cart as `returned`; a late payment undoes both. `cancelled` is a cart being ordered that went back, or
+agent checks out and records it `placed`, then `paid` (only then are its lines purchases, dated by their delivery day,
+restarting their items' cycles; a late payment too, and an app order found in the shop's order history counts as paid) or
+`not_paid`. A cart not paid for 24 hours, or recorded unpaid, is only marked `not_paid`. `cancelled` is a cart being ordered that went back, or
 a placed one let go. Lines added while a cart is `ordering` go to a new open cart of that app. The page sends the lines it
 showed (`seen`) with its picks and its order, so a line added after it loaded is neither zeroed nor lost. After the family
 edits a cart the app asks the agent, through the `sync-cart` intent, to copy it to the app (once per burst of edits,
-SYNC_DEBOUNCE_SEC after the last, one at a time, never for Amazon, whose cart is built when the family orders).
+SYNC_DEBOUNCE_SEC after the last, one at a time, only for Zepto and Instamart (`CART_COPY`); a Blinkit, BigBasket or Amazon cart is built when the family
+orders).
 
 **An item's estimate.** Events are tagged in date order. A purchase is `counted`, or `early_buy` when it came before the
-usual cycle with no ask in between (both enter the pattern). It is `one_off` when its amount is under half or over twice the
+usual cycle (both enter the pattern). It is `one_off` when its amount is under half or over twice the
 usual, or its gap from the last restock under half or over twice the usual cycle; a one-off under half the usual amount is a
-top-up and does not restart the item; two one-offs in a row in the same direction both count. An answer with days closes the
-cycle it is in (`your_answer`); an answer before any purchase, and an ask that went unanswered, are `not_counted`. An item
+top-up and does not restart the item; two one-offs in a row in the same direction both count. An answer with days (before 5.6) closes the
+cycle it is in (`your_answer`); a `removed` event is `not_counted`, and its day plus one cycle is a run-out floor. An item
 never bought with a size is estimated from gaps alone. The pattern is the median of the last 5 sized amounts and cycles; the
 run-out is the last restock plus the cycle (scaled when the last amount was not the usual) times the item's wait factor, or
-the day the plan's amounts use up what was bought, when sooner. An item is asked about when confident (one cycle seen), not
-daily, not a subscription or `dont_ask`, not snoozed, and its run-out less a lead (0, 1 or 3 days by group) has come; at most 5
-asks a reminder, soonest run-out first. Two unanswered asks snooze the item; repeated misses stretch its wait factor.
+the day the plan's amounts use up what was bought, when sooner. An item can be put on the cart by itself
+(`remindable`) with three paid purchases (two cycles) or a stated cycle, a cycle of 30 days or less, not a subscription or
+`dont_ask`; it is due for day D (`dueOn`) when not snoozed through D and run-out − 1 ≤ D ≤ run-out + 3. Nothing is asked.
 
 **One cycle per item, for the house.** An item's cycle is how much is bought and how often (`cycleText`: "500 ml every day",
 "30 pc about once a week"), the Pantry's line for it. It comes from the purchases of the whole house: more than one person's
 agent may give `import_order_history` the orders of that person's own account of an app; purchases dedupe by `order_ref`
 and all count for the one item, and `history_synced` is kept per app and per reader (`agent:<id>`), so a reminder's `since`
 is the woken agent's own reading. Until the purchases show a cycle, the one the family stated stands in (`set_item
-{ usual_amount, unit, every_days }`, or the older `set_regular`). A `daily` item with a cycle goes on the cart by itself for
-the day it is due (`dailyDue`: never a subscribed, `dont_ask` or snoozed one, nor one whose learned cycle stopped
-`dailyStaleDays` ago); `few_days` and `monthly` items are asked about. There is no list of everyday items: at boot
+{ usual_amount, unit, every_days }`, or the older `set_regular`). An item goes on tomorrow's cart by itself when it is
+due (`dueOn`); there are no groups. There is no list of everyday items: at boot
 `moveRegulars` turns an installed copy's `regulars` rows into item cycles, once.
 
 **A sparse meal and the catalog's data.** Each catalog item says how common it is (`tier`: everyday, regular, rare) and

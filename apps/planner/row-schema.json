@@ -955,6 +955,7 @@
             "type": "string",
             "enum": [
               "purchase",
+              "removed",
               "answer",
               "ask",
               "unanswered"
