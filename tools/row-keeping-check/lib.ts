@@ -129,6 +129,10 @@ export async function seedOldDatabase(root: string, oldAppDir: string, dataDir: 
 }
 
 const freePort = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }); const p = s.port; s.stop(true); return p; };
+/** A free port is only free when asked: another process (a parallel test run) can take it before the app binds it. Such a boot is
+ *  no answer about the app, so it is tried again, on a freshly seeded database (the first boot may have moved the rows already). */
+const PORT_TRIES = 5;
+const portTaken = (r: BootResult) => !!r.problem && r.problem.includes("EADDRINUSE");
 
 /** Boots the new version on `dataDir` in the kit's check mode, with the update trial's environment, and reads its health. */
 export async function bootInCheckMode(root: string, dataDir: string): Promise<BootResult> {
@@ -160,9 +164,14 @@ export async function checkApp(slug: string, appDir: string, flockDir: string, o
     const tags = opts.tags ?? releasedTagsWithSchema(slug);
     const failures: string[] = [];
     for (const tag of tags) {
-      const dataDir = join(root, "data", tag);
-      await seedOldDatabase(root, extractVersion(root, slug, tag), dataDir);
-      failures.push(...rowLosses(await bootInCheckMode(root, dataDir), tag, exceptions));
+      const oldApp = extractVersion(root, slug, tag);
+      let result: BootResult = {};
+      for (let i = 0; i < PORT_TRIES && (i === 0 || portTaken(result)); i++) {
+        const dataDir = join(root, "data", tag, String(i));
+        await seedOldDatabase(root, oldApp, dataDir);
+        result = await bootInCheckMode(root, dataDir);
+      }
+      failures.push(...rowLosses(result, tag, exceptions));
     }
     return { checked: tags, failures };
   } finally { if (!opts.workspace) rmSync(root, { recursive: true, force: true }); }
