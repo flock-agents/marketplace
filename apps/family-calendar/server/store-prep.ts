@@ -99,9 +99,14 @@ export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?
   // them once it is answered or overdue); a catch-up run waits only while the plan holds one of its events.
   if (open && (only || open.events.some((r) => asked.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting", waitUntil: open.createdAt + PLAN_WAIT_MS };
   // An event a plan offered lately (left out of plan_done, or its steps refused) waits before it is offered again.
-  const { ready, nextAt } = planNow(cal, asked);
-  let picks = ready.slice(0, PLAN_MAX_EVENTS);
-  if (!picks.length) return nextAt === null ? { woke: false, skipped: "nothing" } : { woke: false, skipped: "waiting", waitUntil: nextAt };
+  let picks = planNow(cal, asked).ready.slice(0, PLAN_MAX_EVENTS);
+  if (!picks.length) {
+    // All held: the follow-up goes at the first hold's end over every waiting event. One ready outside a just-saved run is
+    // already followed up (plan_done, a failed wake's retry or the daily run), so its job is left as it is.
+    const all = only ? planNow(cal, waiting) : { ready: [], nextAt: planNow(cal, asked).nextAt };
+    if (all.ready.length || all.nextAt === null) return { woke: false, skipped: "nothing" };
+    return { woke: false, skipped: "waiting", waitUntil: all.nextAt };
+  }
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal, stepRows(rows));
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};

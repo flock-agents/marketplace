@@ -279,6 +279,19 @@ describe("review round: plans never overwrite an open one", () => {
     expect(k.flock.scheduled.get("plan-prep-next")!.at).toBe(minutesOn(360 + 24 * 60).toISOString());
   });
 
+  it("a re-save of an event held after its offer leaves a sooner follow-up (for events ready to plan) as it is", async () => {
+    const k = await start();
+    const train = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(train), NOW);
+    const first = k.flock.wakes[0].data;
+    await k.op("plan_done", { planId: first.planId, events: [] }, { platform: k.platform });
+    k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-29", startTime: "10:00" });   // ready, never offered
+    await k.ctx.platform.jobs.schedule("plan-prep-next", { handler: "planPrepNext", at: minutesOn(2).toISOString() });
+    await storeChanged(k.ctx, k.saved(train), minutesOn(1));
+    expect(k.flock.wakes.filter((w) => w.routine === "plan-prep")).toHaveLength(1);
+    expect(k.flock.scheduled.get("plan-prep-next")!.at).toBe(minutesOn(2).toISOString());
+  });
+
   it("a failed plan wake is tried again an hour on, at most three times", async () => {
     const k = await start();
     k.flock.routines.wake = async () => ({ ok: false, reason: "busy" }) as any;
