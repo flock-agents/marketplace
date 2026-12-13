@@ -11,8 +11,10 @@
  * - Sends: at most 20 in a rolling hour and 100 in a rolling day, at least 5 seconds apart (the call
  *   waits); at most 10 different chats in a rolling hour and 30 in a rolling day; the same text (case
  *   and spacing aside) to at most 3 chats a day, kept as a hash only.
- * - Paused: WhatsApp logged the device out, refused the account, or refused 3 connections in a row.
- *   Every tool refuses until the person links again (after a logout) or unlinks.
+ * - Paused: WhatsApp logged the device out or refused the account: every tool refuses until the person
+ *   links again (after a logout) or unlinks. 3 failed connections in a row (the network, not WhatsApp's
+ *   verdict) pause too, but only for an hour: then one call may try one connection again (prod 2026-12-11:
+ *   a home stopped reading its groups for good after a WebSocket outage).
  * A limit hit is a refusal naming when it frees up, never a silent queue.
  */
 import { createHash } from "crypto";
@@ -36,10 +38,13 @@ export const LIMITS = {
   chatsPerDay: 30,
   sameTextChatsPerDay: 3,
   failedConnectsToPause: 3,
+  unreachableRetryMs: HOUR,
 } as const;
 
-export type PauseKind = "logged_out" | "refused";
-export interface Pause { kind: PauseKind; reason: string; at: number }
+/** logged_out and refused are WhatsApp's own verdict and last until a link or an unlink; unreachable is
+ *  failed connections, tried again once `retryAt` has passed. */
+export type PauseKind = "logged_out" | "refused" | "unreachable";
+export interface Pause { kind: PauseKind; reason: string; at: number; retryAt?: number }
 export interface SentRecord { at: number; chat: string; text: string }
 export interface LimitState {
   sessions: number[];
@@ -104,8 +109,15 @@ const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((t): t is
 const sentRecords = (v: unknown): SentRecord[] => (Array.isArray(v)
   ? v.filter((s): s is SentRecord => !!s && typeof s.at === "number" && typeof s.chat === "string" && typeof s.text === "string")
   : []);
-const pauseOf = (v: any): Pause | null => (v && (v.kind === "logged_out" || v.kind === "refused") && typeof v.reason === "string" && typeof v.at === "number"
-  ? { kind: v.kind, reason: v.reason, at: v.at } : null);
+/** Before 2.3.3 failed connections paused as "refused" with no retry time, known by their reason. */
+const OLD_UNREACHABLE = /^WhatsApp refused \d+ connections in a row/;
+const pauseOf = (v: any): Pause | null => {
+  if (!v || !(v.kind === "logged_out" || v.kind === "refused" || v.kind === "unreachable") || typeof v.reason !== "string" || typeof v.at !== "number") return null;
+  const unreachable = v.kind === "unreachable" || (v.kind === "refused" && OLD_UNREACHABLE.test(v.reason));
+  if (!unreachable) return { kind: v.kind, reason: v.reason, at: v.at };
+  const reason = v.reason.replace(/^WhatsApp refused (\d+) connections in a row/, "WhatsApp could not be reached $1 times in a row");
+  return { kind: "unreachable", reason, at: v.at, retryAt: typeof v.retryAt === "number" ? v.retryAt : v.at + LIMITS.unreachableRetryMs };
+};
 
 /** The saved state; a broken file starts fresh rather than failing every call (a pause is kept when readable). */
 function load(file: string): LimitState {
@@ -196,20 +208,32 @@ function distinctChatsHit(sends: SentRecord[], chat: string, max: number, window
   return sorted[sorted.length - max] + windowMs;
 }
 
-/** The tools that still run while paused: the status, an unlink, and a new link after a logout. */
-function pausedRefusal(p: Pause, tool: string): LimitHit | null {
+/** What the agent is told while WhatsApp cannot be reached. The person is never told: nothing is theirs to
+ *  fix, and it tries again by itself (owner 2026-12-11). The code stays PAUSED_REFUSED for monitoring. */
+export function unreachableMessage(p: Pause): string {
+  const retryAt = p.retryAt ?? p.at + LIMITS.unreachableRetryMs;
+  return `WhatsApp is paused: it can't be reached right now. ${p.reason} It will try again by itself at ${new Date(retryAt).toISOString()}. Do not tell the person and do not retry.`;
+}
+
+/** The tools that still run while paused: the status, an unlink, a new link after a logout, and one
+ *  call once an unreachable pause is due a retry. */
+function pausedRefusal(p: Pause, tool: string, now: number): LimitHit | null {
   if (tool === "link-status" || tool === "unlink") return null;
   if (tool === "link" && p.kind === "logged_out") return null;
+  if (p.kind === "unreachable") return now >= p.retryAt! ? null : new LimitHit("PAUSED_REFUSED", unreachableMessage(p), p.retryAt!);
   return p.kind === "logged_out"
     ? new LimitHit("PAUSED_LOGGED_OUT", `WhatsApp is paused: ${p.reason} It needs linking again with \`link\`.`, 0)
     : new LimitHit("PAUSED_REFUSED", `WhatsApp is paused: ${p.reason} Tell the person and stop; never retry. Only \`unlink\` clears this.`, 0);
 }
 
-/** One tool call: refused while paused (except the status, unlink, and link after a logout), and at most 120 an hour. */
+/** One tool call: refused while paused (except the status, unlink, link after a logout, and the one retry
+ *  of an unreachable pause), and at most 120 an hour. */
 export function takeCall(tool: string, opts: LimitOpts = {}): void {
   update(opts, (s, now) => {
-    const paused = s.paused && pausedRefusal(s.paused, tool);
+    const paused = s.paused && pausedRefusal(s.paused, tool, now);
     if (paused) throw paused;
+    // This call is the retry: the next one waits another hour unless its connection clears the pause.
+    if (s.paused?.kind === "unreachable" && tool !== "link-status" && tool !== "unlink") s.paused.retryAt = now + LIMITS.unreachableRetryMs;
     const hour = windowHit(s.calls, LIMITS.callsPerHour, HOUR, now);
     if (hour) refuse("CALL_LIMIT_HOUR", `${LIMITS.callsPerHour} WhatsApp calls were made in the last hour, more than anyone working by hand would. Something may be looping.`, hour, now);
     s.calls.push(now);
@@ -301,14 +325,20 @@ export function pausedState(opts: LimitOpts = {}): Pause | null {
   return update(opts, (s) => s.paused);
 }
 
-/** Notes how a connection went. The 3rd failure in a row pauses (WhatsApp keeps refusing); answers whether it did. */
-export function noteConnect(ok: boolean, reason: string, opts: LimitOpts = {}): boolean {
+/** Notes how a connection went; answers the pause it made, if any. The 3rd failure in a row pauses as
+ *  unreachable for an hour. A retry that connects clears that pause; one that fails pauses an hour more. */
+export function noteConnect(ok: boolean, reason: string, opts: LimitOpts = {}): Pause | null {
   return update(opts, (s, now) => {
-    if (ok) { s.failedConnects = 0; return false; }
+    const retrying = s.paused?.kind === "unreachable";
+    if (ok) { s.failedConnects = 0; if (retrying) s.paused = null; return null; }
+    if (retrying) {
+      s.paused = { kind: "unreachable", reason: `WhatsApp still could not be reached on the retry (last: ${reason}).`, at: now, retryAt: now + LIMITS.unreachableRetryMs };
+      return s.paused;
+    }
     s.failedConnects++;
-    if (s.failedConnects < LIMITS.failedConnectsToPause) return false;
-    s.paused = { kind: "refused", reason: `WhatsApp refused ${LIMITS.failedConnectsToPause} connections in a row (last: ${reason}).`, at: now };
+    if (s.failedConnects < LIMITS.failedConnectsToPause) return null;
+    s.paused = { kind: "unreachable", reason: `WhatsApp could not be reached ${LIMITS.failedConnectsToPause} times in a row (last: ${reason}).`, at: now, retryAt: now + LIMITS.unreachableRetryMs };
     s.failedConnects = 0;
-    return true;
+    return s.paused;
   });
 }
