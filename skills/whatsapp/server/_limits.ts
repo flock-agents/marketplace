@@ -13,7 +13,7 @@
  *   and spacing aside) to at most 3 chats a day, kept as a hash only.
  * - Paused: WhatsApp logged the device out or refused the account: every tool refuses until the person
  *   links again (after a logout) or unlinks. 3 failed connections in a row (the network, not WhatsApp's
- *   verdict) pause too, but only for 6 hours: then one call may try one connection again (prod 2026-12-11:
+ *   verdict) pause too, but only for an hour: then one call may try one connection again (prod 2026-12-11:
  *   a home stopped reading its groups for good after a WebSocket outage).
  * A limit hit is a refusal naming when it frees up, never a silent queue.
  */
@@ -38,7 +38,7 @@ export const LIMITS = {
   chatsPerDay: 30,
   sameTextChatsPerDay: 3,
   failedConnectsToPause: 3,
-  unreachableRetryMs: 6 * HOUR,
+  unreachableRetryMs: HOUR,
 } as const;
 
 /** logged_out and refused are WhatsApp's own verdict and last until a link or an unlink; unreachable is
@@ -232,7 +232,7 @@ export function takeCall(tool: string, opts: LimitOpts = {}): void {
   update(opts, (s, now) => {
     const paused = s.paused && pausedRefusal(s.paused, tool, now);
     if (paused) throw paused;
-    // This call is the retry: the next one waits another 6 hours unless its connection clears the pause.
+    // This call is the retry: the next one waits another hour unless its connection clears the pause.
     if (s.paused?.kind === "unreachable" && tool !== "link-status" && tool !== "unlink") s.paused.retryAt = now + LIMITS.unreachableRetryMs;
     const hour = windowHit(s.calls, LIMITS.callsPerHour, HOUR, now);
     if (hour) refuse("CALL_LIMIT_HOUR", `${LIMITS.callsPerHour} WhatsApp calls were made in the last hour, more than anyone working by hand would. Something may be looping.`, hour, now);
@@ -326,7 +326,7 @@ export function pausedState(opts: LimitOpts = {}): Pause | null {
 }
 
 /** Notes how a connection went; answers the pause it made, if any. The 3rd failure in a row pauses as
- *  unreachable for 6 hours. A retry that connects clears that pause; one that fails pauses 6 hours more. */
+ *  unreachable for an hour. A retry that connects clears that pause; one that fails pauses an hour more. */
 export function noteConnect(ok: boolean, reason: string, opts: LimitOpts = {}): Pause | null {
   return update(opts, (s, now) => {
     const retrying = s.paused?.kind === "unreachable";

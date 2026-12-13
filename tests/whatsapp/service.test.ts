@@ -254,8 +254,8 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
   });
 
   // Prod 2026-12-06: Flock's own egress proxy answered 407, Baileys said 500 WebSocket Error; 3 of those paused
-  // the home for a week. Now the pause ends 6 hours later with one try of one connection.
-  it("an egress outage pauses for 6 hours, then the next call tries once: connected, it reads and the pause is gone", async () => {
+  // the home for a week. Now the pause ends an hour later with one try of one connection.
+  it("an egress outage pauses for an hour, then the next call tries once: connected, it reads and the pause is gone", async () => {
     let up = false;
     const w = track(world((sock, n) => {
       if (!up) { sock.close(500, "WebSocket Error (WebSocket connection to 'wss://web.whatsapp.com/ws/chat' failed: Proxy connection failed)"); return; }
@@ -275,7 +275,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
     expect(await codeOf(w.wa.readChat({ chat: "Mom" }))).toBe("PAUSED_REFUSED");
     expect(w.sockets.length).toBe(made);
     expect((await w.wa.linkStatus() as any).paused.retriesAt).toBe(new Date(limits(w).paused.retryAt).toISOString());
-    // 6 hours on (the pause's retry time moved into the past) and the egress back.
+    // an hour on (the pause's retry time moved into the past) and the egress back.
     writeFileSync(join(w.dir, "limits.json"), JSON.stringify({ ...limits(w), paused: { ...limits(w).paused, retryAt: Date.now() - 1 } }));
     up = true;
     const out: any = await w.wa.listChats({});
@@ -284,7 +284,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
     expect(limits(w).failedConnects).toBe(0);
   });
 
-  it("a retry that still cannot connect pauses 6 hours more after one try", async () => {
+  it("a retry that still cannot connect pauses an hour more after one try", async () => {
     const w = track(world((sock) => sock.close(408, "timed out"), { linked: true }));
     for (let i = 0; i < 3; i++) await codeOf(w.wa.listChats({}));
     writeFileSync(join(w.dir, "limits.json"), JSON.stringify({ ...limits(w), paused: { ...limits(w).paused, retryAt: Date.now() - 1 } }));

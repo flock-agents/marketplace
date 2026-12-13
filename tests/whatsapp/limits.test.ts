@@ -232,13 +232,13 @@ describe("the pause", () => {
 });
 
 // Prod 2026-12-11: our own egress proxy answered 407 for a while; 3 failed connections paused WhatsApp
-// "refused" for a week. Failed connections now pause 6 hours, then one call tries one connection again.
+// "refused" for a week. Failed connections now pause an hour, then one call tries one connection again.
 describe("an unreachable pause (failed connections, not WhatsApp's verdict)", () => {
   const PROXY_407 = "500 WebSocket Error (WebSocket connection to 'wss://web.whatsapp.com/ws/chat' failed: Proxy connection failed)";
   const pauseUnreachable = () => { for (let i = 0; i < LIMITS.failedConnectsToPause; i++) noteConnect(false, PROXY_407, at(T0)); };
-  const RETRY = T0 + 6 * HOUR;
+  const RETRY = T0 + HOUR;
 
-  it("refuses every call until 6 hours after the pause, saying when it tries again and not to tell the person", () => {
+  it("refuses every call until an hour after the pause, saying when it tries again and not to tell the person", () => {
     pauseUnreachable();
     const hit = refusal(() => takeCall("read-chat", at(RETRY - MIN)));
     expect(hit?.code).toBe("PAUSED_REFUSED");
@@ -262,12 +262,12 @@ describe("an unreachable pause (failed connections, not WhatsApp's verdict)", ()
     expect(refusal(() => takeCall("read-chat", at(RETRY + 2 * SEC)))).toBeNull();
   });
 
-  it("a retry that fails pauses 6 hours more at once, never a loop", () => {
+  it("a retry that fails pauses an hour more at once, never a loop", () => {
     pauseUnreachable();
     takeCall("read-chat", at(RETRY));
-    expect(noteConnect(false, PROXY_407, at(RETRY + MIN))).toMatchObject({ kind: "unreachable", at: RETRY + MIN, retryAt: RETRY + MIN + 6 * HOUR });
-    expect(refusal(() => takeCall("read-chat", at(RETRY + 2 * HOUR)))?.message).toContain(new Date(RETRY + MIN + 6 * HOUR).toISOString());
-    expect(refusal(() => takeCall("read-chat", at(RETRY + MIN + 6 * HOUR)))).toBeNull();
+    expect(noteConnect(false, PROXY_407, at(RETRY + MIN))).toMatchObject({ kind: "unreachable", at: RETRY + MIN, retryAt: RETRY + MIN + HOUR });
+    expect(refusal(() => takeCall("read-chat", at(RETRY + 30 * MIN)))?.message).toContain(new Date(RETRY + MIN + HOUR).toISOString());
+    expect(refusal(() => takeCall("read-chat", at(RETRY + MIN + HOUR)))).toBeNull();
   });
 
   it("an account refusal is unchanged: never retried, whatever the time", () => {
@@ -282,13 +282,13 @@ describe("an unreachable pause (failed connections, not WhatsApp's verdict)", ()
     writeFileSync(join(dir, "limits.json"), JSON.stringify({ sessions: [], calls: [], sends: [], usage: { day: "", ms: 0 }, failedConnects: 0,
       paused: { kind: "refused", reason: `WhatsApp refused 3 connections in a row (last: ${PROXY_407}).`, at: dec6 } }));
     const dec13 = Date.UTC(2026, 11, 13, 9, 0);
-    expect(pausedState(at(dec13))).toMatchObject({ kind: "unreachable", retryAt: dec6 + 6 * HOUR });
+    expect(pausedState(at(dec13))).toMatchObject({ kind: "unreachable", retryAt: dec6 + HOUR });
     expect(pausedState(at(dec13))!.reason).toStartWith("WhatsApp could not be reached 3 times in a row");
     expect(refusal(() => takeCall("read-chat", at(dec13)))).toBeNull();
-    expect(state().paused).toMatchObject({ kind: "unreachable", retryAt: dec13 + 6 * HOUR });
+    expect(state().paused).toMatchObject({ kind: "unreachable", retryAt: dec13 + HOUR });
     // Read 1 hour after the pause instead, it waits for at + 6 h.
     writeFileSync(join(dir, "limits.json"), JSON.stringify({ paused: { kind: "refused", reason: "WhatsApp refused 3 connections in a row (last: 408 timed out).", at: dec6 } }));
-    expect(refusal(() => takeCall("read-chat", at(dec6 + HOUR)))?.freesAt).toBe(dec6 + 6 * HOUR);
+    expect(refusal(() => takeCall("read-chat", at(dec6 + 30 * MIN)))?.freesAt).toBe(dec6 + HOUR);
   });
 
   it("an old account refusal stays a refusal", () => {
