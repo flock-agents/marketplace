@@ -12,7 +12,8 @@
 // waiting for its start rule (starts.ts: the first order) is left out of initialize too, so a left-out order clock is not
 // known yet: while its rule does not hold it is off (no order has a clock anyway); once the rule holds the app starts it
 // itself (platform.routines.start), and the answer settles it: started now means it was waiting, so on; already decided
-// means the owner switched it (it is not listed as on), so off.
+// means the owner switched it (it is not listed as on), so off. What Flock last said is kept on disk (`store`), so a restart
+// with no initialize keeps it; with nothing kept and no initialize (an upgrade), a start that finds it already decided is on.
 // Nothing here places an order.
 import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import { eq } from "drizzle-orm";
@@ -45,11 +46,17 @@ export type OrderJobDeps = {
   /** Start the `order-clock` routine (platform.routines.start): safe to repeat, never turns on one the owner switched off;
    *  `data.started` counts the waiting rows it started. */
   start: () => Promise<Answer>;
+  /** Where what Flock last said of the order clock is kept between restarts (the SDK's routineStateStore). */
+  store?: ClockStore;
   now: () => Date;
   /** The SDK's busy hold: job changes still being sent keep the app awake. */
   holdBusy?: () => () => void;
   log?: (line: string) => void;
 };
+
+/** What Flock last said of the order clock: on or off; `leftOut`, initialize left it out (waiting for its start, or off). */
+type ClockState = { on?: boolean; leftOut?: boolean };
+export type ClockStore = { get<T>(): T | null; set(value: unknown): void };
 
 const unpaidAt = (o: OrderRow) => new Date(Date.parse(o.placed_at!) + UNPAID_AFTER_HOURS * 3_600_000);
 const stuckAt = (o: OrderRow) => new Date(Date.parse(o.ordering_at!) + ORDERING_STALE_MIN * 60_000);
@@ -73,18 +80,20 @@ export function wantedJob(o: OrderRow | null): { handler: string; at: Date } | n
 export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
   const log = deps.log ?? ((line: string) => console.warn(`[planner] ${line}`));
   const followed = new Map<string, string>();
-  /** Whether the order clock is on as Flock last said it; undefined while it has not (initialize left it out). */
-  let said: boolean | undefined;
-  const isOn = () => said === true;
+  /** The order clock as Flock last said it, kept so a restart with no initialize does not lose it. */
+  let clock: ClockState = deps.store?.get<ClockState>() ?? {};
+  const remember = (next: ClockState) => { clock = next; deps.store?.set(next); };
+  const isOn = () => clock.on === true;
   let settling: Promise<void> | null = null;
   /** A start that failed is not asked again until the next initialize, so each order's sync does not ask once more. */
   let startFailed = false;
   /** A left-out order clock whose start rule holds is started here, and the answer says whether it is on. */
   const settle = (): Promise<void> => {
-    if (said !== undefined || startFailed || !wantedStarts({ db })[ORDER_CLOCK]) return Promise.resolve();
+    if (clock.on !== undefined || startFailed || !wantedStarts({ db })[ORDER_CLOCK]) return Promise.resolve();
     return (settling ??= deps.start().then((r) => {
       const started = (r.data as { started?: unknown } | undefined)?.started;
-      if (r.ok) said = typeof started === "number" && started > 0;
+      // Already decided: off when initialize just left it out (it is not on), else on (nothing said yet, as on an upgrade).
+      if (r.ok) remember({ on: (typeof started === "number" && started > 0) || !clock.leftOut });
       else { startFailed = true; log(`the order clock was not started: ${r.reason ?? "no answer"}`); }
     }).finally(() => { settling = null; }));
   };
@@ -142,7 +151,7 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
     const placedDay = weekdayLong(todayStr(new Date(o.placed_at ?? o.updated_at)));
     const r = await deps.wake(UNPAID_PROMPT, { order_id: o.id, message: unpaidText(appLabel(db, o.app), placedDay) });
     const code = (r as { code?: string }).code;
-    if (!r.ok && code === ROUTINE_OFF_CODE) { log(`unpaid order ${o.id} not told: the order clock is off`); await switchTo(false); return; }
+    if (!r.ok && code === ROUTINE_OFF_CODE) { log(`unpaid order ${o.id} not told: the order clock is off`); await switchTo({ on: false }); return; }
     if (!r.ok && code === ROUTINE_NOT_STARTED_CODE) { log(`unpaid order ${o.id} not told yet: the order clock has not started`); await tellAgain(o, tries + 1); return; }
     if (!r.ok) {
       await tellAgain(o, tries + 1);
@@ -162,9 +171,9 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
     }
     await queue;
   }
-  /** The order clock switched on (its jobs all armed again) or off (its jobs cancelled). */
-  async function switchTo(value: boolean | undefined): Promise<void> {
-    said = value;
+  /** The order clock switched on (its jobs all armed again) or off (its jobs cancelled), or left out of initialize. */
+  async function switchTo(next: ClockState): Promise<void> {
+    remember(next);
     startFailed = false;
     await armAll({ tell: false });
   }
@@ -211,9 +220,9 @@ export function mountOrderJobs(db: Db, emit: Emit, deps: OrderJobDeps) {
      *  clock is on; left out, it is not known yet (settled by its start, above); no list leaves it as it was. Either way every
      *  order's clock is set again. */
     switched: (enabledRoutines?: string[]): Promise<void> =>
-      switchTo(Array.isArray(enabledRoutines) ? (enabledRoutines.includes(ORDER_CLOCK) ? true : undefined) : said),
+      switchTo(Array.isArray(enabledRoutines) ? (enabledRoutines.includes(ORDER_CLOCK) ? { on: true } : { leftOut: true }) : clock),
     /** A run of the order clock: it is on; every order's clock is set again and each unpaid line not yet said tried once more. */
-    async ran(): Promise<void> { said = true; await armAll({ tell: true }); },
+    async ran(): Promise<void> { remember({ on: true }); await armAll({ tell: true }); },
     /** Resolves once every job change asked for so far was sent (tests). */
     settled: () => queue,
   };

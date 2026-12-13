@@ -255,6 +255,30 @@ describe("review round: plans never overwrite an open one", () => {
     expect(plans[1].data.events.map((e: any) => e.id)).toEqual([flight]);
   });
 
+  it("an event plan_done leaves out is not offered again at once: it waits PLAN_WAIT_MS, then daily after three offers", async () => {
+    const k = await start();
+    const train = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    const flight = (k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-29", startTime: "10:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(train, flight), NOW);
+    const plan = () => k.flock.wakes.filter((w) => w.routine === "plan-prep");
+    const first = plan()[0].data;
+    const trainRef = first.events.find((e: any) => e.id === train).ref;
+    await k.op("plan_done", { planId: first.planId, events: [{ event: trainRef, type: "journey", steps: [] }] }, { platform: k.platform });
+    await afterPlanDone(k.ctx, minutesOn(1));
+    expect(k.flock.scheduled.get("plan-prep-next")).toEqual({ handler: "planPrepNext", at: minutesOn(180).toISOString() });
+    await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(5));
+    expect(plan()).toHaveLength(1);
+    // Its wait over, it is offered again; after its third offer it waits a day.
+    await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(180));
+    expect(plan()).toHaveLength(2);
+    expect(plan()[1].data.events.map((e: any) => e.id)).toEqual([flight]);
+    await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(360));
+    expect(plan()).toHaveLength(3);
+    await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(540));
+    expect(plan()).toHaveLength(3);
+    expect(k.flock.scheduled.get("plan-prep-next")!.at).toBe(minutesOn(360 + 24 * 60).toISOString());
+  });
+
   it("a failed plan wake is tried again an hour on, at most three times", async () => {
     const k = await start();
     k.flock.routines.wake = async () => ({ ok: false, reason: "busy" }) as any;

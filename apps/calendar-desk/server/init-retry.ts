@@ -71,12 +71,13 @@ export async function completeFirstRead(platform: PlatformContext, accountId: st
   return "failed";
 }
 
-/** The accounts whose retry job is still ahead: their first read waits for it (its backoff, or the next day's cap). */
+/** The accounts whose retry job is still ahead: their first read waits for it (its backoff, or the next day's cap). One already
+ *  due but still pending (behind Flock's wake spacing) counts too: it runs soon, and reading now would read the account twice. */
 export async function retriesAhead(platform: PlatformContext, now: Date): Promise<Set<string>> {
   const listed = await appJobs(platform).list();
   if (!listed.ok) return new Set();
   const prefix = initRetryJobKey("");
-  return new Set(listed.data.jobs.filter((j) => j.key.startsWith(prefix) && Date.parse(j.nextAt) > now.getTime()).map((j) => j.key.slice(prefix.length)));
+  return new Set(listed.data.jobs.filter((j) => j.key.startsWith(prefix) && (j.pending || Date.parse(j.nextAt) > now.getTime())).map((j) => j.key.slice(prefix.length)));
 }
 
 /** Reads an account's first read again, unless it has landed meanwhile. Plans when it lands. */

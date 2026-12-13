@@ -17,7 +17,7 @@ import { eventLine, getMeta, markTripOfferAsked, planPrep, PLAN_WAIT_MS, setMeta
 import type { EventRow } from "./samples";
 import { listRows, prepInCore, storeOf, type StoreRow } from "./store";
 import { ensureMigrated } from "./store-migrate";
-import { prepRows, storeEventsToPlan, storePlanPrep, storeTravel } from "./store-prep";
+import { planNow, prepRows, storeEventsToPlan, storePlanPrep, storeTravel } from "./store-prep";
 import type { RoutineId } from "./starts";
 import { noteRoutineRan, routineOn } from "./switches";
 import { jobsOf, NUDGE_ARM_RETRY_KEY, nudgeEventOf, nudgeKey, PLAN_NEXT_KEY, scheduleJob, TRIP_OFFERS_KEY, type JobsApi } from "./flock-jobs";
@@ -179,13 +179,16 @@ export async function armPlanNext(platform: unknown, at: Date, tries?: number): 
   if (jobs) await scheduleJob(jobs, PLAN_NEXT_KEY, { handler: PLAN_NEXT_HANDLER, at: at.toISOString(), ...(tries ? { payload: { tries } } : {}) });
 }
 
-/** After plan_done: what is still waiting to be planned (more than one wake holds) is planned now; nothing left, no follow-up. */
+/** After plan_done: what is still waiting to be planned and not offered lately (more than one wake holds) is planned now; one
+ *  the plan offered and plan_done left unplanned is planned when it may be offered again; nothing left, no follow-up. */
 export async function planNextAfterDone(ctx: Omit<RoutineCtx, "wakeAgent">, now: Date = new Date()): Promise<void> {
   const store = storeOf(ctx.platform), jobs = jobsOf(ctx.platform);
   if (!store || !jobs || !routineOn(ctx.kit.sqlite, "plan-prep")) return;
   const cal = calOf(ctx, now), rows = await prepRows(cal, store);
   if (!rows) return;
-  if (storeEventsToPlan(cal, rows).length) await armPlanNext(ctx.platform, now);
+  const { ready, nextAt } = planNow(cal, storeEventsToPlan(cal, rows));
+  if (ready.length) await armPlanNext(ctx.platform, now);
+  else if (nextAt !== null) await armPlanNext(ctx.platform, new Date(nextAt));
   else await jobs.cancel(PLAN_NEXT_KEY);
 }
 

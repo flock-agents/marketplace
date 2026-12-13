@@ -1,6 +1,7 @@
 // Shared setup for the server tests: the real kit on a real database (in memory unless a file is given), an HTTP caller that
 // is the owner, the agent's operations, and a raw read of any table.
 import { afterAll } from "bun:test";
+import { routineStateStore } from "@flock/app-sdk";
 import { mkdtempSync, rmSync } from "fs";
 import { join, relative } from "path";
 import { tmpdir } from "os";
@@ -126,7 +127,9 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The order-clock routine as Flock holds it: waiting for its start, on, or switched off; `starts` counts the app's
    *  platform.routines.start calls (a waiting one starts, any other is `already`). */
   const orderClock = { state: "waiting" as "waiting" | "on" | "off", starts: 0 };
-  const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {}, holdBusy: opts.holdBusy,
+  /** Where the order clock's last word is kept (the app's routineStateStore): a second mount over it is a restart. */
+  const clockStore = routineStateStore(dataDir, "order-clock-switch");
+  const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {}, holdBusy: opts.holdBusy, store: clockStore,
     wake: async (message, data) => { const r = opts.orderWake?.(data) ?? { ok: true }; if (r.ok) orderWakes.push({ message, data }); return r; },
     start: async () => {
       orderClock.starts++;
@@ -139,5 +142,5 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderWakes, orderClock };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderWakes, orderClock, clockStore };
 }

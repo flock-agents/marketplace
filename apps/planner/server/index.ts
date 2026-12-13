@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { migrateBeforeKit } from "./preKit";
-import { createFlockApp } from "@flock/app-sdk";
+import { createFlockApp, routineStateStore } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { agentOps } from "./agentOps";
 import * as schema from "./db/schema";
@@ -42,6 +42,7 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
+  store: routineStateStore(kit.ctx.dataDir, "order-clock-switch"),
   wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data), start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });
 orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 

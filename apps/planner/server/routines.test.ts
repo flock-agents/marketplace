@@ -14,7 +14,7 @@ import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./rout
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
 import { SEND_TO_LINE } from "./core/sendTo";
 import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
-import { orderJobHandlers, TELL_AGAIN_MIN, UNPAID_PROMPT } from "./orderJobs";
+import { mountOrderJobs, orderJobHandlers, TELL_AGAIN_MIN, UNPAID_PROMPT } from "./orderJobs";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import { PLAN_LATER, type Cycle, type TopUpResult } from "./core/cycle";
 import type { TreeNode } from "./core/types";
@@ -590,6 +590,28 @@ describe("an order's jobs, and the daily order clock", () => {
       await k.orderJobs.switched(listed ? ["order-clock", "weekly-plan"] : ["weekly-plan"]);
       expect(k.jobs.scheduled.get("unpaid:p1"), String(listed)).toEqual({ handler: "unpaid", at: "2026-11-21T10:00:00.000Z" });
     }
+  });
+
+  it("a restart with no initialize keeps the order clock on as Flock last said it: no start asked, the jobs still run", async () => {
+    const k = await placed();
+    k.orderClock.state = "on";
+    await k.orderJobs.switched(["order-clock", "weekly-plan"]);
+    const starts = k.orderClock.starts;
+    const again = mountOrderJobs(k.kit.db, k.kit.emitChange, { jobs: () => k.jobs, now: () => later(24 * 60), log: () => {}, store: k.clockStore,
+      wake: async () => ({ ok: true }), start: async () => { k.orderClock.starts++; return { ok: true, data: { started: 0, already: 1 } }; } });
+    await again.handlers.unpaid({ kind: "job", key: `unpaid:${k.id}` });
+    expect(k.orderClock.starts).toBe(starts);
+    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
+  });
+
+  it("with nothing said yet (an upgrade, no initialize), a start that finds the clock already decided counts as on", async () => {
+    const k = await placed();
+    k.clockStore.set(null);
+    k.orderClock.state = "on";
+    const again = mountOrderJobs(k.kit.db, k.kit.emitChange, { jobs: () => k.jobs, now: () => later(24 * 60), log: () => {}, store: k.clockStore,
+      wake: async () => ({ ok: true }), start: async () => ({ ok: true, data: { started: 0, already: 1 } }) });
+    await again.handlers.unpaid({ kind: "job", key: `unpaid:${k.id}` });
+    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
   });
 
   it("the owner's off (left out of initialize once started) still cancels", async () => {

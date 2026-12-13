@@ -4,7 +4,7 @@ import { ok, type PlatformContext, type RoutineContext } from "@flock/app-sdk";
 import { fakeJobs } from "./fake-jobs";
 process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "calendar-desk-init-retry-"));
 const S = await import("../store");
-const { retryFirstRead, initRetryJob, initRetryJobKey, completeFirstRead } = await import("../init-retry");
+const { retryFirstRead, initRetryJob, initRetryJobKey, completeFirstRead, retriesAhead } = await import("../init-retry");
 const { storeEnabledRoutines } = await import("../routine-state");
 
 const T0 = new Date(2026, 9, 5, 9, 0);
@@ -65,6 +65,14 @@ describe("first-read retry: a one-off job at the backoff time", () => {
     expect(S.listInit()[0]!.finishedAt).toBeNull();
     expect(retryAt()).toBe(new Date(2026, 9, 6, 0, 5).getTime());
     expect(S.getCursor("init_retry:acct") ?? "").toBe("");
+  });
+  test("a retry ahead, or due but still pending behind Flock's wake spacing, holds the account's read; a past one does not", async () => {
+    const p = busy();
+    await retry(p, at(0));
+    expect([...await retriesAhead(p.ctx, at(0))]).toEqual(["acct"]);
+    expect([...await retriesAhead(p.ctx, at(5))]).toEqual([]);
+    J.deliver(initRetryJobKey("acct"));
+    expect([...await retriesAhead(p.ctx, at(5))]).toEqual(["acct"]);
   });
   test("the retry job survives the end of the run that re-armed it", async () => {
     await retry(busy(), at(0));

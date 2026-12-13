@@ -43,6 +43,46 @@ export function storeEventsToPlan(cal: Cal, rows: StoreRow[]): { e: StoreRow; ch
     .map((e) => ({ e, change: marks.has(e.id) ? "moved" as const : "new" as const }));
 }
 
+/** An event offered this many times on the same date and time, and still not planned, is offered once a day after that. */
+export const PLAN_OFFERS_MAX = 3;
+const PLAN_OFFER_DAILY_MS = 24 * 3600_000;
+const OFFERS = "plan_offers";
+/** The last time each event waiting to be planned was in a plan, for the date and time (`basis`) it had then. */
+type Offer = { basis: string; at: number; tries: number };
+const offersOf = (cal: Cal) => getMeta<Record<string, Offer>>(cal.kit.sqlite, OFFERS) ?? {};
+
+/** When an event may be in a plan again: at once when never offered or moved since; else PLAN_WAIT_MS after its last offer
+ *  (so plan_done leaving it out does not offer it again straight away), a day after once it was offered PLAN_OFFERS_MAX times. */
+function offerAgainAt(offers: Record<string, Offer>, e: StoreRow): number {
+  const o = offers[e.id];
+  if (!o || o.basis !== basisOf(e)) return 0;
+  return o.at + (o.tries >= PLAN_OFFERS_MAX ? PLAN_OFFER_DAILY_MS : PLAN_WAIT_MS);
+}
+
+/** The events to plan now (of `waiting`), and when the next one held back may be offered (null when none is). */
+export function planNow<T extends { e: StoreRow }>(cal: Cal, waiting: T[]): { ready: T[]; nextAt: number | null } {
+  const offers = offersOf(cal), nowMs = cal.now().getTime();
+  const ready: T[] = [];
+  let nextAt: number | null = null;
+  for (const p of waiting) {
+    const at = offerAgainAt(offers, p.e);
+    if (at <= nowMs) ready.push(p);
+    else nextAt = Math.min(nextAt ?? at, at);
+  }
+  return { ready, nextAt };
+}
+
+/** The events just put in a plan are noted offered; the notes of events no longer waiting to be planned go. */
+function noteOffered(cal: Cal, offered: StoreRow[], waitingIds: Set<string>, nowMs: number): void {
+  const offers = offersOf(cal);
+  const next: Record<string, Offer> = Object.fromEntries(Object.entries(offers).filter(([id]) => waitingIds.has(id)));
+  for (const e of offered) {
+    const o = offers[e.id], basis = basisOf(e);
+    next[e.id] = { basis, at: nowMs, tries: o && o.basis === basis ? o.tries + 1 : 1 };
+  }
+  setMeta(cal.kit.sqlite, OFFERS, next);
+}
+
 /** One plan-prep run over the store (calendar.ts planPrep). A Flock that cannot keep steps (no adoptSteps): no wake, since no
  *  step the agent plans could be kept. `only`: just these events (the ones just saved). */
 export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?: ReadonlySet<string>): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" | "no-steps" | "unavailable"; waitUntil?: number }> {
@@ -50,13 +90,18 @@ export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?
   const { sqlite } = cal.kit;
   const rows = await prepRows(cal, store);
   if (!rows) return { woke: false, skipped: "unavailable" };
-  let picks = storeEventsToPlan(cal, rows).filter((p) => !only || only.has(p.e.id)).slice(0, PLAN_MAX_EVENTS);
-  if (!picks.length) return { woke: false, skipped: "nothing" };
+  const waiting = storeEventsToPlan(cal, rows);
+  const asked = waiting.filter((p) => !only || only.has(p.e.id));
+  if (!asked.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
   const open = openPlan(sqlite, nowMs);
   // An open plan waits for the agent's answer: a run for just-saved events (`only`) never replaces it (the follow-up job plans
   // them once it is answered or overdue); a catch-up run waits only while the plan holds one of its events.
-  if (open && (only || open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting", waitUntil: open.createdAt + PLAN_WAIT_MS };
+  if (open && (only || open.events.some((r) => asked.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting", waitUntil: open.createdAt + PLAN_WAIT_MS };
+  // An event a plan offered lately (left out of plan_done, or its steps refused) waits before it is offered again.
+  const { ready, nextAt } = planNow(cal, asked);
+  let picks = ready.slice(0, PLAN_MAX_EVENTS);
+  if (!picks.length) return nextAt === null ? { woke: false, skipped: "nothing" } : { woke: false, skipped: "waiting", waitUntil: nextAt };
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal, stepRows(rows));
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};
@@ -87,6 +132,7 @@ export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?
   const r = await wake(PLAN_MESSAGE, payload);
   if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
   setMeta(sqlite, "plan", { planId, createdAt: nowMs, events: picks.map(({ e }, i) => ({ ref: `e${i + 1}`, id: e.id, basis: basisOf(e) })) } satisfies PlanRecord);
+  noteOffered(cal, picks.map((p) => p.e), new Set(waiting.map((p) => p.e.id)), nowMs);
   return { woke: true, planId };
 }
 
