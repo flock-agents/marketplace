@@ -16,7 +16,7 @@ A simpler cart.
 - Zepto and Instamart carts are copied in the evening. Blinkit, BigBasket and Amazon carts are built only when you say order.
 - Saying order or yes starts the order straight away, before anything about payment.
 - On upgrade, old cart lines and the old stock questions are cleared, and every item is worked out again from paid orders. Nothing is said to you.
-- Once you have answered your first plan, the rest of your first week is planned with the daily plan, even if it was not planned before. If nothing is planned for next week on Sunday, you are told your plan is on its way instead of hearing nothing.
+- Once you have answered your first plan, the rest of your first week is planned with the daily plan, even if it was not planned before.
 
 ## 5.5.1-beta.2
 

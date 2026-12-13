@@ -8,8 +8,7 @@ import { addDays } from "../dates";
 import type { ModelRequest } from "../model";
 import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
-import { DELIVER_PROMPT, weeklyPlan } from "../routines/weekly-plan";
-import { PLAN_LATER } from "./cycle";
+import { weeklyPlan } from "../routines/weekly-plan";
 
 /** Fri 11 Dec 2026, 15:00 in India (the household's clock), whatever the server's zone. */
 const FRI_3PM = new Date("2026-12-11T09:30:00Z");
@@ -178,7 +177,7 @@ describe("the routines on the real cycle", () => {
     expect(wakes).toHaveLength(1);
   });
 
-  it("Sunday with the top-up waiting for the setup and nothing saved for next week: the family is told the plan is on its way", async () => {
+  it("Sunday with the top-up waiting for the setup and nothing saved for next week: nothing is sent", async () => {
     const model = fakeModel({});
     // A first plan from Sat 12 Dec nobody answered yet: the setup still owns its week, so nothing is filled.
     const k = await home(model, { firstPlan: { from: "2026-12-12", to: "2026-12-13" } }, days("2026-12-12", 2), SUN_11AM);
@@ -187,6 +186,6 @@ describe("the routines on the real cycle", () => {
     const wakes: { message: string; data: any }[] = [];
     await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
     expect(model.calls).toEqual([]);
-    expect(wakes).toEqual([{ message: DELIVER_PROMPT, data: { week_start: "2026-12-14", message: PLAN_LATER } }]);
+    expect(wakes).toEqual([]);
   });
 });
