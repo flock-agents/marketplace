@@ -2,7 +2,8 @@
 
 ## 5.5.1-beta.2
 
-- The order clock routine is gone. An order nobody paid for in 24 hours, or one stuck being placed for an hour, now goes back to the cart right on time, by itself, instead of a check every 15 minutes.
+- The order clock now runs once a day, at 9:15. An order nobody paid for in 24 hours, or one stuck being placed for an hour, goes back to the cart on its own, within minutes; the daily run only checks nothing was missed.
+- With the order clock turned off, your orders are left as they are, as before.
 - Reading a shop's past orders moves on as soon as a step is done, without checking every 20 seconds.
 - Needs Flock 0.32.0-beta.1 or later.
 

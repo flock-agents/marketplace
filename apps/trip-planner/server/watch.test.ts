@@ -10,6 +10,7 @@ import { mountRoutes } from "./routes";
 import { agentOps } from "./agentOps";
 import { dueChecks, instantOf, recordStatus, soonDue, watchRoutine } from "./watch";
 import { SOON_JOB, soonKey, soonWatch } from "./watch-soon";
+import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
 
 const boot = async () => {
   const hono = new Hono();
@@ -141,10 +142,12 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     };
   };
   const memory = () => { let v: unknown = null; return { get: <T>() => v as T | null, set: (x: unknown) => { v = x; } }; };
+  // The real clock at the trip's local `now` (the default zone, Asia/Kolkata).
   const setup = async (now = NOW, inCore?: () => Promise<boolean>) => {
     const t = await boot();
     const fake = fakeJobs();
-    const soon = soonWatch({ kit: t.kit, jobs: fake.api, store: memory(), api: () => "/a/t/api", now: () => now, inCore });
+    const soon = soonWatch({ kit: t.kit, jobs: fake.api, store: memory(), api: () => "/a/t/api", now: () => now, inCore,
+      clock: () => Date.parse(instantOf(now, "Asia/Kolkata")) });
     const wakes: [string, string, any][] = [];
     const ctx = { platform: { routines: { wake: async (id: string, m: string, d: unknown) => { wakes.push([id, m, d]); return { ok: true }; } } } } as any;
     const keys = () => [...fake.jobs.keys()].sort();
@@ -206,7 +209,7 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
   });
 
   it("the job looks its one flight up through the trip-watch routine", async () => {
-    const { post, soon, ctx, wakes, stopOf, jobs } = await setup("2026-12-10T09:00");
+    const { post, soon, ctx, wakes, stopOf, jobs } = await setup("2026-12-10T08:30");
     await post(flight("6E 4", "A4", "2026-12-10T12:00"));
     await post(flight("6E 5", "A5", "2026-12-10T12:30"));
     await soon.watchRan();
@@ -220,7 +223,7 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
   });
 
   it("the job does nothing for a flight looked up lately, gone, or while the watch is off", async () => {
-    const { kit, post, soon, ctx, wakes, stopOf } = await setup("2026-12-10T09:00");
+    const { kit, post, soon, ctx, wakes, stopOf } = await setup("2026-12-10T08:30");
     await post(flight("6E 4", "A4", "2026-12-10T12:00"));
     await soon.watchRan();
     const id4 = stopOf("6E 4").id;
@@ -234,6 +237,48 @@ describe("the soon look: one job per flight, 3 hours before it leaves", () => {
     recordStatus(kit, { stop_id: id4, status: "on_time" }, "a1", "2026-12-10T09:00");
     await soon.look(ctx, item);
     expect(wakes).toHaveLength(0);
+  });
+
+  it("a flight whose look time has passed is not armed again: a change or the daily run after its look wakes nobody", async () => {
+    const { post, soon, jobs, keys, stopOf, api } = await setup("2026-12-10T09:30");
+    await post(flight("6E 4", "A4", "2026-12-10T12:00"));      // look at 09:00: passed, though it leaves in 2.5h
+    await soon.watchRan();
+    expect(keys()).toEqual([]);
+    // Still armed for its time (due, not yet run): kept as it is, not moved.
+    const key = soonKey(stopOf("6E 4").id);
+    await api.schedule(key, { handler: SOON_JOB, at: "2026-12-10T03:30:00.000Z", payload: { stop_id: stopOf("6E 4").id } });
+    await soon.rearm();
+    expect(jobs.get(key)!.at).toBe("2026-12-10T03:30:00.000Z");
+  });
+
+  it("a flight moved after its job was armed is looked up once at its new look time, even one already passed", async () => {
+    const { post, soon, jobs, stopOf } = await setup("2026-12-10T09:30");
+    await post(flight("6E 4", "A4", "2026-12-10T15:00"));
+    await soon.watchRan();
+    const key = soonKey(stopOf("6E 4").id);
+    expect(jobs.get(key)!.at).toBe("2026-12-10T06:30:00.000Z");
+    await post(flight("6E 4", "A4", "2026-12-10T11:45"));     // look at 08:45: passed
+    await soon.rearm();
+    expect(jobs.get(key)!.at).toBe("2026-12-10T03:15:00.000Z");
+  });
+
+  it("Flock refusing the wake because trip-watch is off or paused turns the watch off and cancels the looks", async () => {
+    const { post, soon, keys, stopOf } = await setup("2026-12-10T08:30");
+    await post(flight("6E 4", "A4", "2026-12-10T12:00"));
+    await post(flight("6E 5", "A5", "2026-12-11T12:00"));
+    await soon.watchRan();
+    expect(keys()).toHaveLength(2);
+    const refused = { platform: { routines: { wake: async () => ({ ok: false, status: 404, code: ROUTINE_OFF_CODE, reason: "platform 404: off" }) } } } as any;
+    const id4 = stopOf("6E 4").id;
+    await soon.look(refused, { kind: "job", key: soonKey(id4), handler: SOON_JOB, dueAt: "", payload: { stop_id: id4 } });
+    expect(keys()).toEqual([]);
+    await soon.rearm();
+    expect(keys()).toEqual([]);
+    // Any other refusal is the run's failure (logged by the SDK), and the switch stays as it was.
+    await soon.watchRan();
+    const down = { platform: { routines: { wake: async () => ({ ok: false, status: 503, reason: "platform 503" }) } } } as any;
+    await expect(soon.look(down, { kind: "job", key: soonKey(id4), handler: SOON_JOB, dueAt: "", payload: { stop_id: id4 } })).rejects.toThrow("could not wake the agent");
+    expect(keys()).toHaveLength(2);
   });
 
   it("the manifest no longer declares trip-watch-soon: trip-watch is the only routine", () => {

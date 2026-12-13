@@ -44,8 +44,9 @@ const GMAIL = "gmail";
 /** A sequence row no process works, with no sign of life for this long, died with its process: the gate releases it (the
  *  next start's initialize resumes it). */
 export const STALL_MS = 20 * 60_000;
-/** A first read that did not land is read again after this long. */
-export const RETRY_AFTER_MS = 15 * 60_000;
+/** A first read that did not land is read again after these waits, growing with the failures in a row: 15 minutes, 1 hour,
+ *  4 hours, then 6 hours each time. A read that lands resets it. */
+export const RETRY_BACKOFF_MS = [15 * 60_000, 60 * 60_000, 4 * 60 * 60_000, 6 * 60 * 60_000] as const;
 /** A finished row stays on the setup panel this long. */
 export const DONE_VISIBLE_MS = 30_000;
 const BUSY_RETRY_MS = 15_000;
@@ -69,6 +70,27 @@ function writeStage(db: Database, accountId: string, stage: string, patch: Parti
      ON CONFLICT(account_id, stage) DO UPDATE SET started_at = excluded.started_at, finished_at = excluded.finished_at,
        outcome = excluded.outcome, last_progress_at = excluded.last_progress_at, updated_at = excluded.updated_at`,
     [accountId, stage, next.started_at, next.finished_at, next.outcome, next.last_progress_at, now],
+  );
+}
+
+const failsKey = (accountId: string) => `first-read-fails:${accountId}`;
+
+/** First reads in a row that did not land (app_meta), 0 once one lands. */
+export function failedFirstReads(db: Database, accountId: string): number {
+  const r = db.query("SELECT value FROM app_meta WHERE key = ?").get(failsKey(accountId)) as { value: string } | null;
+  return Number(r?.value) || 0;
+}
+
+/** The wait before the next first read, after `fails` in a row. */
+export const retryWaitMs = (fails: number): number => RETRY_BACKOFF_MS[Math.min(Math.max(fails, 1), RETRY_BACKOFF_MS.length) - 1]!;
+
+/** A sequence's end: its row, and the failures in a row its retry backs off on (reset by a read that landed). */
+function finishSequence(db: Database, accountId: string, landed: boolean, now: number): void {
+  writeStage(db, accountId, "sequence", { finished_at: now, outcome: landed ? "done" : "failed", last_progress_at: now }, now);
+  if (landed) db.run("DELETE FROM app_meta WHERE key = ?", [failsKey(accountId)]);
+  else db.run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [failsKey(accountId), String(failedFirstReads(db, accountId) + 1), now],
   );
 }
 
@@ -100,7 +122,7 @@ export function isInitialized(db: Database, accountId: string, now: number): boo
 // ---- owed work: one-off jobs ---------------------------------------------------------------------------------------------
 // Apps never poll: what an hourly tick used to find owed is a job Flock wakes the app for, armed when its reason arises and
 // cancelled when the reason goes away (armOwedWork: after every sequence and lookback, and for each mailbox at initialize):
-//   - `init-retry:<account>`, at a failed first read's end plus RETRY_AFTER_MS: the sequence runs again;
+//   - `init-retry:<account>`, at a failed first read's end plus its backoff (RETRY_BACKOFF_MS): the sequence runs again;
 //   - `booking-lookback:<account>`, for a set-up mailbox whose booking lookback is not done, when its backoff allows.
 // A sequence that died with its process is resumed by initialize, which Flock calls each time the app starts. A job that finds
 // its mailbox worked on does nothing: the work under way arms the next job when it ends. A removed Gmail account's jobs go
@@ -191,7 +213,7 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
     try {
       const db = getStore();
       const seq = row(db, accountId, "sequence");
-      if (seq && seq.finished_at !== null && seq.outcome === "failed") retryAt = seq.finished_at + RETRY_AFTER_MS;
+      if (seq && seq.finished_at !== null && seq.outcome === "failed") retryAt = seq.finished_at + retryWaitMs(failedFirstReads(db, accountId));
       if (isInitialized(db, accountId, now())) lookbackAt = bookingLookbackDueAt(accountId);
     } catch (e: any) {
       log(`[email-desk] owed work of ${accountId.slice(0, 8)} unreadable (${e?.message ?? e})`);
@@ -215,6 +237,8 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
   function runLookback(platform: PlatformContext, mailbox: Mailbox): Promise<void> {
     const { accountId } = mailbox;
     lookingBack.add(accountId);
+    // Work in progress from here ("Delete my mail data" waits for it): it writes the journal and the store.
+    const end = beginWork(`booking lookback of ${accountId}`);
     const run = queue.then(async () => {
       try {
         // Asked again when its turn comes: a run queued ahead of it may have done it meanwhile.
@@ -224,6 +248,7 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
         log(`[email-desk] booking lookback for ${accountId.slice(0, 8)} = ${r}`);
       } finally {
         lookingBack.delete(accountId);
+        end();
       }
       await armOwedWork(platform, accountId);
       await settleFollowUps(platform, mailbox);
@@ -281,13 +306,13 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
       await voiceStage(platform, accountId);
 
       // Persist before reporting: the gate asks `status`, which answers from these rows.
-      writeStage(db, accountId, "sequence", { finished_at: now(), outcome: read === "read" ? "done" : "failed", last_progress_at: now() }, now());
+      finishSequence(db, accountId, read === "read", now());
       if (read === "read") await report(platform, accountId, { status: "done", phase: "drafting", doneLabel: SETUP_DONE_LABEL });
       else await report(platform, accountId, { status: "owed", phase: "reading", activeLabel: STILL_LABEL });
     } catch (e: any) {
       // Left owed: its init-retry job reads again after the backoff.
       log(`[email-desk] initialize: ${accountId.slice(0, 8)} stopped (${e?.message ?? e})`);
-      writeStage(db, accountId, "sequence", { finished_at: now(), outcome: "failed", last_progress_at: now() }, now());
+      finishSequence(db, accountId, false, now());
       await report(platform, accountId, { status: "owed", phase: "reading", activeLabel: STILL_LABEL });
     } finally {
       release(accountId);
@@ -311,8 +336,9 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
     return (await mailboxesOf(platform)).find((m) => m.accountId === accountId) ?? null;
   }
 
-  /** Nothing works the mailbox now: the work under way arms the next job when it ends. Asked with nothing awaited before the
-   *  work is claimed, so a job delivered twice runs it once. */
+  /** Nothing works the mailbox now: the work under way arms the next job when it ends. Asked after the mailbox lookup, with
+   *  nothing awaited before the work is claimed (enqueue claims a sequence, runLookback a lookback, and initialize claims a
+   *  mailbox where it finds it owed), so a job delivered twice, or during initialize, runs the work once. */
   const idle = (accountId: string) => !busy(accountId) && !lookingBack.has(accountId);
 
   const jobs: JobHandlers = {
@@ -380,6 +406,8 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
           if (!lookingBack.has(m.accountId)) await armOwedWork(ctx.platform, m.accountId);
           continue;
         }
+        // Claimed here, with nothing awaited since `busy` was asked: a job for it delivered meanwhile finds it claimed.
+        claim(m.accountId);
         owed.push(m);
       }
       // The flag goes once every personal mailbox has its re-read; one busy, not yet read, or failing keeps it.
@@ -392,9 +420,8 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecyc
           log(`[email-desk] initialize: booking re-read check failed (${e?.message ?? e}); the flag stays`);
         }
       }
-      // Claim every owed mailbox up front, so the gate and the panel see all of them while one is worked.
+      // Every owed mailbox's row up front, so the gate and the panel see all of them while one is worked.
       for (const m of owed) {
-        claim(m.accountId);
         const t = now();
         writeStage(db, m.accountId, "sequence", { started_at: t, finished_at: null, outcome: null, last_progress_at: t }, t);
         await report(ctx.platform, m.accountId, { status: "in_progress", phase: "reading", activeLabel: READING_LABEL });

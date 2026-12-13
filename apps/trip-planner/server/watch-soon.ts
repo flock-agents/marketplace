@@ -4,7 +4,7 @@
 // The look runs only while the owner keeps trip-watch on, and wakes the agent through that routine (its prompt, its chat),
 // named by its manifest id.
 import type { Kit } from "@flock/app-kit";
-import type { JobWakeItem, PlatformContext, RoutineContext } from "@flock/app-sdk";
+import { ROUTINE_OFF_CODE, type JobWakeItem, type PlatformContext, type RoutineContext } from "@flock/app-sdk";
 import { bookings, stops } from "./db/schema";
 import { WATCH_MESSAGE, WATCH_ROUTINE, instantOf, soonDue, soonTimes, standsDown, zoneNow, type InCore } from "./watch";
 
@@ -39,19 +39,25 @@ export function soonWatch(o: SoonWatchOptions) {
   const isOn = () => o.store.get<Switch>()?.on ?? true;
   const setOn = (on: boolean) => o.store.set({ on } satisfies Switch);
 
-  /** The flights' look times, or none while the watch is off or Flock's core prep watches the trip. */
-  async function wanted(): Promise<Map<string, { at: string; stop_id: string }>> {
+  /** The flights' look times (instants), or none while the watch is off or Flock's core prep watches the trip. */
+  async function flights(): Promise<Map<string, { at: string; stop_id: string }>> {
     if (!isOn() || (await standsDown(o.inCore))) return new Map();
     const times = soonTimes(o.kit.db.select().from(stops).all(), o.kit.db.select().from(bookings).all(), now());
     return new Map(times.map((t) => [soonKey(t.stop_id), { at: instantOf(t.at, zone()), stop_id: t.stop_id }]));
   }
 
+  /** Whether the flight's job should be (re)armed: a look time still ahead that differs from the job's; one already passed only
+   *  when a job is still armed for another time (the flight moved: it is looked up once now). A look that already ran is never
+   *  armed again, so a change or the daily run between the look and departure wakes nobody. */
+  const shouldArm = (at: string, armed: string | undefined) =>
+    armed !== at && (Date.parse(at) > clock() || armed !== undefined);
+
   async function armOnce(): Promise<void> {
-    const want = await wanted();
+    const want = await flights();
     const listed = await o.jobs.list();
     const have = new Map(listed.ok ? listed.data.jobs.filter((j) => j.key.startsWith(KEY_PREFIX)).map((j) => [j.key, j.nextAt]) : []);
     for (const [key, w] of want) {
-      if (have.get(key) === w.at) continue;
+      if (!shouldArm(w.at, have.get(key))) continue;
       const r = await o.jobs.schedule(key, { handler: SOON_JOB, at: w.at, payload: { stop_id: w.stop_id } });
       if (!r.ok) console.warn("[trip-planner] could not arm the soon look", key, ":", r.reason);
     }
@@ -86,7 +92,10 @@ export function soonWatch(o: SoonWatchOptions) {
     const checks = soonDue(o.kit, now(), clock()).filter((d) => d.stop_id === stopId);
     if (!checks.length) return;
     const woken = await ctx.platform.routines!.wake(WATCH_ROUTINE, WATCH_MESSAGE, { api: o.api(), checks });
-    if (!woken.ok) throw new Error(`could not wake the agent: ${woken.reason}`);
+    if (woken.ok) return;
+    // Flock refuses a routine the owner turned off or paused: the watch is off, so its looks go.
+    if ("code" in woken && woken.code === ROUTINE_OFF_CODE) { setOn(false); await rearm(); return; }
+    throw new Error(`could not wake the agent: ${woken.reason}`);
   }
 
   return {

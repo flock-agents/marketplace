@@ -437,9 +437,14 @@ async function startLook(kit: K, deps: SearchDeps, run_id: string, want: Candida
     const r = await d.intent(LOOK_CLOSER_INTENT, { run_id, items, api: `/api/search/${run_id}/details` }) as any;
     ok = !(r && typeof r === "object" && r.ok === false);
   } catch { ok = false; }
-  if (!ok) patchRun(kit, run_id, { status: "ranking", deadline_at: before }, "app");
-  else await armDeadline(deps, run_id, deadline);
-  return ok;
+  if (ok) {
+    await armDeadline(deps, run_id, deadline);
+    return true;
+  }
+  // Back to ranking at once: the stuck-rank job counts from now, as the failed run's updated_at does.
+  patchRun(kit, run_id, { status: "ranking", deadline_at: before }, "app");
+  await armDeadline(deps, run_id, new Date(d.now().getTime() + RANKING_STUCK_MIN * 60_000).toISOString());
+  return false;
 }
 
 /**

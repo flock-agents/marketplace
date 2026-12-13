@@ -3,16 +3,17 @@
 // account "reading" and comes back within minutes, at no cost against the daily scrape cap. Any other failure is retried
 // more slowly and counts against the cap, so a broken session costs a few scrapes a day.
 import type { PlatformContext, RoutineContext, JobWakeItem } from "@flock/app-sdk";
-import { listInit, markInitStarted, markInitFinished, getCursor, setCursor } from "./store";
+import { listInit, markInitStarted, markInitFinished, forgetInit, getCursor, setCursor } from "./store";
 import { syncAccount, type SyncResult } from "./sync";
-import { runPlanning } from "./planner";
-import { readRoutineState, EVENT_PLANNING } from "./routine-state";
+import { planAndFollowUp } from "./plan-job";
 import { appJobs, scheduleOnce, JOB_HANDLERS } from "./flock-jobs";
 import { armReadJob } from "./reads";
 
 const MIN = 60_000;
 const BUSY_BACKOFF = { firstMs: 1 * MIN, capMs: 10 * MIN };
-const FAIL_BACKOFF = { firstMs: 5 * MIN, capMs: 60 * MIN };
+const FAIL_BACKOFF = { firstMs: 5 * MIN, capMs: 6 * 60 * MIN };
+/** Just after midnight: the daily scrape cap counts per local day. */
+const nextDayStart = (now: Date) => { const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(0, 5, 0, 0); return t.getTime(); };
 
 /** Where the account stands on its ladder (how many retries of which kind). */
 const ladderKey = (a: string) => `init_retry:${a}`;
@@ -34,30 +35,30 @@ async function scheduleRetry(platform: PlatformContext, a: string, busy: boolean
   await scheduleOnce(platform, initRetryJobKey(a), JOB_HANDLERS.initRetry, now.getTime() + Math.min(b.firstMs * 2 ** n, b.capMs), { accountId: a });
 }
 
-export function planningOn(enabled?: string[]): boolean {
-  return enabled ? enabled.includes(EVENT_PLANNING) : readRoutineState().planEnabled;
-}
-
-/** Plans right after a first read, through runPlanning's guards, with the time planning starts. Never throws. */
-export async function planAfterFirstRead(platform: PlatformContext, clock: () => Date, enabled?: string[]): Promise<void> {
-  if (!planningOn(enabled)) return;
-  try { await runPlanning(platform, clock()); } catch (err: any) { console.warn(`[calendar-desk] planning: ${err?.message ?? err}`); }
+/** Plans right after a first read (when planning is on), through runPlanning's guards, with the time planning starts. Never throws. */
+export async function planAfterFirstRead(platform: PlatformContext, clock: () => Date): Promise<void> {
+  await planAndFollowUp(platform, clock());
 }
 
 /** Records how a first read went. `defer` leaves planning to the caller (one plan after a loop over several accounts). */
-export async function completeFirstRead(platform: PlatformContext, accountId: string, r: SyncResult, clock: () => Date, enabled?: string[], opts: { defer?: boolean } = {}): Promise<"done" | "waiting" | "failed"> {
+export async function completeFirstRead(platform: PlatformContext, accountId: string, r: SyncResult, clock: () => Date, opts: { defer?: boolean } = {}): Promise<"done" | "waiting" | "failed"> {
   const rec = listInit().find((x) => x.accountId === accountId);
   // Another read of this account is already running (the in-flight guard): that read records the outcome.
   const done = !!(rec?.finishedAt && rec.outcome === "done");
   if (r.skipped === "busy") return done ? "done" : "waiting";
   // Already done (another path finished it meanwhile): a later miss never demotes it.
   if (done && !r.ok) return "done";
+  // Today's scrape cap is spent: nothing was tried, so no step on the ladder; read again early on the next day.
+  if (r.skipped === "cap") {
+    await scheduleOnce(platform, initRetryJobKey(accountId), JOB_HANDLERS.initRetry, nextDayStart(clock()), { accountId });
+    return rec?.outcome === "failed" ? "failed" : "waiting";
+  }
   if (r.ok) {
     markInitFinished(accountId, "done", "Calendar is set up");
     setCursor(ladderKey(accountId), "");
     await appJobs(platform).cancel(initRetryJobKey(accountId));
     await armReadJob(platform, clock());
-    if (!opts.defer) await planAfterFirstRead(platform, clock, enabled);
+    if (!opts.defer) await planAfterFirstRead(platform, clock);
     return "done";
   }
   if (r.busy) {
@@ -77,6 +78,13 @@ export async function retryFirstRead(platform: PlatformContext, accountId: strin
   if (!platform.configured || !rec || (rec.finishedAt && rec.outcome === "done")) return "skipped";
   const r = await (deps.sync ?? syncAccount)(accountId, { platform, now: clock }, "init");
   return completeFirstRead(platform, accountId, r, clock);
+}
+
+/** An account removed from Flock: its retry and its first-read record go. */
+export async function forgetFirstRead(platform: PlatformContext, accountId: string): Promise<void> {
+  await appJobs(platform).cancel(initRetryJobKey(accountId));
+  setCursor(ladderKey(accountId), "");
+  forgetInit(accountId);
 }
 
 /** The init-retry job's run. */

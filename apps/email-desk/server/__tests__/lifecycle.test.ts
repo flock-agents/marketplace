@@ -14,7 +14,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import {
-  createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_AFTER_MS, DONE_VISIBLE_MS,
+  createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_BACKOFF_MS, DONE_VISIBLE_MS, failedFirstReads,
   READING_LABEL, VOICE_LABEL, STILL_LABEL, SETUP_DONE_LABEL,
   INIT_RETRY_JOB, LOOKBACK_JOB, ACCOUNT_REMOVED_JOB, initRetryKey, lookbackJobKey,
 } from "../lifecycle";
@@ -291,8 +291,8 @@ describe("owed work as one-off jobs (no tick, no timer)", () => {
     let tries = 0;
     const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); return ++tries === 1 ? "failed" : "read"; } }, platform([A1]));
     await h.initialize!({ reason: "onboarding", platform: p });
-    expect(jobs.get(initRetryKey(A1))).toEqual({ handler: INIT_RETRY_JOB, at: iso(clock + RETRY_AFTER_MS), payload: { accountId: A1 } });
-    clock += RETRY_AFTER_MS;
+    expect(jobs.get(initRetryKey(A1))).toEqual({ handler: INIT_RETRY_JOB, at: iso(clock + RETRY_BACKOFF_MS[0]), payload: { accountId: A1 } });
+    clock += RETRY_BACKOFF_MS[0];
     await runJob(h, p, initRetryKey(A1));
     expect(events).toEqual([`read ${A1}`, `voice ${A1}`, `read ${A1}`, `voice ${A1}`]);
     expect(isInitialized(db, A1, clock)).toBe(true);
@@ -300,13 +300,55 @@ describe("owed work as one-off jobs (no tick, no timer)", () => {
     expect(jobCalls.at(-2)).toBe(`cancel ${initRetryKey(A1)}`);
   });
 
-  test("a retry that fails again arms its own next try; a throw in the sequence arms one too", async () => {
-    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); throw new Error("boom"); } }, platform([A1]));
+  test("a retry that fails again arms its own next try, backing off 15 min, 1 h, 4 h, then 6 h each time; a landed read resets it", async () => {
+    let fail = true;
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); if (fail) throw new Error("boom"); return "read"; } }, platform([A1]));
     await h.initialize!({ reason: "onboarding", platform: p });
-    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_AFTER_MS));
-    clock += RETRY_AFTER_MS;
+    for (const wait of [15, 60, 240, 360, 360].map((m) => m * 60_000)) {
+      expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + wait));
+      clock += wait;
+      await runJob(h, p, initRetryKey(A1));
+    }
+    expect(failedFirstReads(db, A1)).toBe(6);
+    // A start's initialize retries it too, and keeps the backoff where it was.
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + 6 * 60 * 60_000));
+    fail = false;
+    clock += 6 * 60 * 60_000;
     await runJob(h, p, initRetryKey(A1));
-    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_AFTER_MS));
+    expect(failedFirstReads(db, A1)).toBe(0);
+    expect(jobs.has(initRetryKey(A1))).toBe(false);
+    // A later failure starts the backoff over.
+    db.run("UPDATE lifecycle_state SET outcome = 'failed' WHERE account_id = ? AND stage = 'sequence'", [A1]);
+    fail = true;
+    await h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1));
+    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_BACKOFF_MS[0]));
+  });
+
+  // Review: initialize and an overdue retry job found the mailbox idle across an await and both read it.
+  test("an overdue retry job delivered while initialize runs reads the mailbox once", async () => {
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); return "read"; } }, platform([A1]));
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 2, 'failed', 2, 2)", [A1]);
+    await Promise.all([
+      h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1)),
+      h.initialize!({ reason: "onboarding", platform: p }),
+      h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1)),
+    ]);
+    expect(events).toEqual([`read ${A1}`, `voice ${A1}`]);
+  });
+
+  test("a running booking lookback is work in progress: the delete waits for it", async () => {
+    let release!: () => void;
+    let during = null as string | null;
+    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); during = busyReason(); return new Promise((r) => { release = () => r("read"); }); } }, platform([A1]));
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 2, 'done', 2, 2)", [A1]);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    const run = runJob(h, p, lookbackJobKey(A1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(during).toBe(`booking lookback of ${A1}`);
+    release();
+    await run;
+    expect(busyReason()).toBeNull();
   });
 
   test("the retry job does nothing for a mailbox already set up, no longer the person's, or being read now", async () => {

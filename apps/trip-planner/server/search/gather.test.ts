@@ -411,6 +411,25 @@ describe("the run-deadline job", () => {
     } finally { seams.rankRun = real; cut?.(); }
   });
 
+  it("a look-closer job that cannot be woken re-arms the stuck-rank job from then: the rank goes on, then the job goes", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    const ats: string[] = [];
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = { ...api, schedule: async (key: string, j: { handler: string; at?: string }) => { ats.push(j.at!); return api.schedule(key, j); } };
+    (deps as any).intent = async (name: string) => {
+      if (name !== "look-closer") return { ok: true };
+      setClock(new Date("2026-11-23T10:36:00Z"));
+      return { ok: false, reason: "no agent" };
+    };
+    brief(kit, { stay_sites: ["booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    setClock(new Date("2026-11-23T10:31:00Z"));
+    await addCandidates(kit, deps, { run_id, site: "booking.com", done: true, items: [stay("Tea Valley Resort", "booking.com", 19500, "https://b/tea")] }, "agent:a");
+    expect(ats).toEqual(["2026-11-23T10:30:01.000Z", "2026-11-23T10:46:01.000Z", "2026-11-23T10:51:01.000Z"]);
+    expect(run(run_id).status).toBe("done");
+    expect(jobs.size).toBe(0);
+  });
+
   it("at boot every run still out gets its job: gathering and looking at their deadline, ranking 15 minutes on", async () => {
     const { kit, deps } = await boot();
     const { jobs, api } = fakeJobs();

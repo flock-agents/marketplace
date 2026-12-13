@@ -45,18 +45,33 @@ describe("first-read retry: a one-off job at the backoff time", () => {
     await retry(busy(), at(1, 1));
     expect(retryAt()).toBe(at(3, 1).getTime());
   });
-  test("a failed read waits 5 minutes, then 10; the busy ladder tops out at 10 minutes, the failed one at 60", async () => {
+  test("a failed read waits 5 minutes, then 10; the failed ladder tops out at 6 hours, the busy one at 10 minutes", async () => {
     expect(await retry(fails(), at(0))).toBe("failed");
     expect(S.listInit()[0]).toMatchObject({ outcome: "failed" });
     expect(retryAt()).toBe(at(5).getTime());
     await retry(fails(), at(5));
     expect(retryAt()).toBe(at(15).getTime());
-    for (let i = 0; i < 6; i++) await retry(fails(), at(100));
-    expect(retryAt()! - at(100).getTime()).toBe(60 * MIN);
+    for (let day = 1; day <= 8; day++) await retry(fails(), at(day * 24 * 60));   // a day each: the daily cap never bites
+    expect(retryAt()! - at(8 * 24 * 60).getTime()).toBe(6 * 60 * MIN);
     S.markInitStarted("acct", "Reading your calendar");
-    const nextDay = at(24 * 60);   // today's scrape cap is spent by the failures above
-    for (let i = 0; i < 6; i++) await retry(busy(), nextDay);
-    expect(retryAt()! - nextDay.getTime()).toBe(10 * MIN);
+    for (let i = 0; i < 6; i++) await retry(busy(), at(9 * 24 * 60));
+    expect(retryAt()! - at(9 * 24 * 60).getTime()).toBe(10 * MIN);
+  });
+  test("a spent daily scrape cap is no failure: the retry waits for the next day without climbing the ladder", async () => {
+    S.setCursor("scrapes:acct:2026-10-05", "8");
+    const p = fails();
+    expect(await retry(p, at(0))).toBe("waiting");
+    expect(p.scrapes()).toBe(0);
+    expect(S.listInit()[0]!.finishedAt).toBeNull();
+    expect(retryAt()).toBe(new Date(2026, 9, 6, 0, 5).getTime());
+    expect(S.getCursor("init_retry:acct") ?? "").toBe("");
+  });
+  test("the retry job survives the end of the run that re-armed it", async () => {
+    await retry(busy(), at(0));
+    const item = J.deliver("init-retry:acct");
+    await initRetryJob({ platform: busy().ctx } as RoutineContext, item);
+    J.endRun(item);
+    expect(retryAt()).toBeGreaterThan(Date.parse(item.dueAt));
   });
   test("busy and failure keep their own ladders: a failure after busy refusals waits 5 minutes, a busy after failures waits 1", async () => {
     await retry(busy(), at(0)); await retry(busy(), at(1)); await retry(busy(), at(3));

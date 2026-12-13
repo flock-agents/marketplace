@@ -6,12 +6,15 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Hono } from "hono";
+import { ROUTINE_OFF_CODE } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { boot, fakeStore } from "./testkit";
 import { ensureInternalTables, INTERNAL_TABLES, PRIVATE_TABLES } from "./calendar";
-import { initialize, jobs, nudge, offerTripsSoon, storeChanged, tripOffers, type JobItem } from "./jobs";
-import { armAllNudges, DUE_PROMPT, nudgeKey, routines } from "./routines";
+import { afterPlanDone, initialize, jobs, nudge, nudgeArm, planPrepNext, storeChanged, tripOffers, type JobItem } from "./jobs";
+import { armAllNudges, DUE_PROMPT, routines } from "./routines";
+import { nudgeKey } from "./flock-jobs";
+import { getMeta } from "./calendar";
 import { starts } from "./starts";
 import { noteEnabledRoutines, routineOn } from "./switches";
 
@@ -63,7 +66,7 @@ describe("events.saved", () => {
     const id = (k.store.as("email:mail", dentist) as any).data.id;
     await initialize(k.kit, { enabledRoutines: ["due-reminders"], platform: k.platform }, NOW);
     expect(k.flock.subscribed).toEqual([["events.saved", "storeChanged"]]);
-    expect(Object.keys(jobs).sort()).toEqual(["nudge", "storeChanged", "tripOffers"]);
+    expect(Object.keys(jobs).sort()).toEqual(["nudge", "nudgeArm", "planPrepNext", "storeChanged", "tripOffers"]);
     expect(k.flock.scheduled.get(nudgeKey(id))).toEqual({ handler: "nudge", at: minutesOn(30).toISOString() });
   });
 
@@ -107,7 +110,7 @@ describe("events.saved", () => {
     const k = await start();
     const id = (k.store.as("email:mail", dentist) as any).data.id;
     await storeChanged(k.ctx, { kind: "event", payloads: [], overflow: true }, NOW);
-    expect([...k.flock.scheduled.keys()]).toEqual([nudgeKey(id)]);
+    expect([...k.flock.scheduled.keys()].filter((key) => key.startsWith("nudge"))).toEqual([nudgeKey(id)]);
   });
 
   it("plan-prep runs for the saved events only, woken as the plan-prep routine", async () => {
@@ -207,9 +210,116 @@ describe("trip offers", () => {
     k.flock.sayAnswers({ ok: true, delivered: true });
     await tripOffers(k.ctx, { kind: "job", key: "trip-offers" }, minutesOn(60));
     expect(k.flock.said).toEqual(["Your train to Chennai on 28 Nov is on the calendar. Want a trip dashboard for it?"]);
-    // Asked once: nothing more is due, so nothing is armed.
+    // Asked once: nothing more is due, so no offer is armed.
     k.flock.scheduled.clear();
-    await offerTripsSoon(k.ctx, NOW);
+    await afterPlanDone(k.ctx, NOW);
+    expect(k.flock.scheduled.has("trip-offers")).toBe(false);
+  });
+});
+
+const OFF = { ok: false, reason: "platform 400: the routine is not woken", code: ROUTINE_OFF_CODE };
+
+describe("review round: plans never overwrite an open one", () => {
+  it("a saved event while a plan is open waits; plan_done arms the follow-up, which plans it", async () => {
+    const k = await start();
+    const train = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(train), NOW);
+    expect(k.flock.scheduled.get("plan-prep-next")).toEqual({ handler: "planPrepNext", at: minutesOn(180).toISOString() });
+    const first = k.flock.wakes[0].data;
+    const flight = (k.store.as("email:mail", { ref: "F1", title: "Flight to Goa", date: "2026-11-29", startTime: "10:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(flight), minutesOn(10));
+    expect(k.flock.wakes.filter((w) => w.routine === "plan-prep")).toHaveLength(1);
+    expect(getMeta<{ planId: string }>(k.kit.sqlite, "plan")!.planId).toBe(first.planId);
+    await k.op("plan_done", { planId: first.planId, events: [{ event: "e1", type: "journey", steps: [] }] }, { platform: k.platform });
+    expect(k.flock.scheduled.get("plan-prep-next")!.handler).toBe("planPrepNext");
+    await planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next" }, minutesOn(20));
+    const plans = k.flock.wakes.filter((w) => w.routine === "plan-prep");
+    expect(plans).toHaveLength(2);
+    expect(plans[1].data.events.map((e: any) => e.id)).toEqual([flight]);
+  });
+
+  it("a failed plan wake is tried again an hour on, at most three times", async () => {
+    const k = await start();
+    k.flock.routines.wake = async () => ({ ok: false, reason: "busy" }) as any;
+    const id = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    expect(k.flock.scheduled.get("plan-prep-next")).toEqual({ handler: "planPrepNext", at: minutesOn(60).toISOString(), payload: { tries: 1 } });
+    k.flock.scheduled.clear();
+    await expect(planPrepNext(k.ctx, { kind: "job", key: "plan-prep-next", payload: { tries: 3 } }, NOW)).rejects.toThrow("busy");
     expect(k.flock.scheduled.size).toBe(0);
+  });
+});
+
+describe("review round: switched off", () => {
+  it("a reminder wake refused as off notes the routine off, cancels its jobs and is not tried again", async () => {
+    const k = await start();
+    const id = (k.store.as("email:mail", dentist) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    k.flock.routines.wake = async () => OFF as any;
+    await expect(nudge(k.ctx, { kind: "job", key: nudgeKey(id) }, minutesOn(31))).rejects.toThrow("not woken");
+    expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(false);
+    expect([...k.flock.scheduled.keys()].filter((key) => key.startsWith("nudge"))).toEqual([]);
+  });
+
+  it("a wake that fails with other words but no off code is not taken as off", async () => {
+    const k = await start();
+    const id = (k.store.as("email:mail", dentist) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    k.flock.routines.wake = async () => ({ ok: false, reason: "is turned off or paused" }) as any;
+    await expect(nudge(k.ctx, { kind: "job", key: nudgeKey(id) }, minutesOn(31))).rejects.toThrow();
+    expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(true);
+    expect(k.flock.scheduled.has("nudge-retry")).toBe(true);
+  });
+
+  it("a plan wake refused as off notes plan-prep off with no follow-up", async () => {
+    const k = await start();
+    k.flock.routines.wake = async () => OFF as any;
+    const id = (k.store.as("email:mail", { ref: "PNR1", title: "Train to Chennai", date: "2026-11-28", startTime: "06:00" }) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    expect(routineOn(k.kit.sqlite, "plan-prep")).toBe(false);
+    expect(k.flock.scheduled.has("plan-prep-next")).toBe(false);
+  });
+
+  it("initialize turning due-reminders off cancels its nudges", async () => {
+    const k = await start();
+    const id = (k.store.as("email:mail", dentist) as any).data.id;
+    await initialize(k.kit, { enabledRoutines: ["due-reminders", "plan-prep", "trip-offer"], platform: k.platform }, NOW);
+    expect(k.flock.scheduled.has(nudgeKey(id))).toBe(true);
+    await initialize(k.kit, { enabledRoutines: ["plan-prep", "trip-offer"], platform: k.platform }, NOW);
+    expect(k.flock.scheduled.has(nudgeKey(id))).toBe(false);
+  });
+
+  it("initialize leaves a routine it has no word on unknown, so app-kit's start just after counts (the debounce race)", async () => {
+    const k = await start();
+    await storeChanged(k.ctx, k.saved((k.store.as("agent:butler", dentist) as any).data.id), NOW);
+    k.kit.sqlite.run("DELETE FROM fc_meta WHERE key = 'routine_switches'");
+    noteEnabledRoutines(k.kit.sqlite, []);
+    expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(true);
+    noteEnabledRoutines(k.kit.sqlite, []);
+    expect(routineOn(k.kit.sqlite, "due-reminders")).toBe(false);
+  });
+});
+
+describe("review round: reminders that come late or fail to set up", () => {
+  it("a nudge Flock delivers 90 minutes late still sends, from the job's own time", async () => {
+    const k = await start();
+    const id = (k.store.as("email:mail", dentist) as any).data.id;
+    await storeChanged(k.ctx, k.saved(id), NOW);
+    await nudge(k.ctx, { kind: "job", key: nudgeKey(id), dueAt: minutesOn(30).toISOString() }, minutesOn(120));
+    expect(k.flock.wakes.filter((w) => w.routine === "due-reminders").map((w) => w.data.reminders)).toEqual([[{ who: "Aarav", text: "Dentist: today, 4 pm" }]]);
+  });
+
+  it("a daily arming the store did not answer goes again in 15 minutes, at most three times", async () => {
+    const k = await start();
+    k.store.as("email:mail", dentist);
+    k.store.down(true);
+    await initialize(k.kit, { enabledRoutines: ["due-reminders"], platform: k.platform }, NOW);
+    expect(k.flock.scheduled.get("nudge-arm-retry")).toEqual({ handler: "nudgeArm", at: minutesOn(15).toISOString(), payload: { tries: 1 } });
+    k.flock.scheduled.clear();
+    await nudgeArm(k.ctx, { kind: "job", key: "nudge-arm-retry", payload: { tries: 3 } }, NOW);
+    expect(k.flock.scheduled.size).toBe(0);
+    k.store.down(false);
+    await nudgeArm(k.ctx, { kind: "job", key: "nudge-arm-retry", payload: { tries: 1 } }, NOW);
+    expect([...k.flock.scheduled.keys()]).toHaveLength(1);
   });
 });

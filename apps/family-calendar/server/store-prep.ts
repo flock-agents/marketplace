@@ -54,7 +54,9 @@ export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?
   if (!picks.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
   const open = getMeta<PlanRecord>(sqlite, "plan");
-  if (open && nowMs - open.createdAt < PLAN_WAIT_MS && open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis))) return { woke: false, skipped: "waiting" };
+  // An open plan waits for the agent's answer: a run for just-saved events (`only`) never replaces it (the follow-up job plans
+  // them once it is answered); a catch-up run waits only while the plan holds one of its events.
+  if (open && nowMs - open.createdAt < PLAN_WAIT_MS && (only || open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis)))) return { woke: false, skipped: "waiting" };
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal, stepRows(rows));
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};

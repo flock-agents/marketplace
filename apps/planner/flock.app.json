@@ -521,6 +521,18 @@
       },
       "executionMode": "app-relay",
       "handler": "evening-reminder"
+    },
+    {
+      "id": "order-clock",
+      "startsWhen": "Starts with your first order",
+      "name": "Order clock",
+      "description": "Looks after your orders: one not paid within 24 hours is closed and its items go back on your cart (you are told once), and one stuck being placed for an hour goes back to your cart. Once a day at 9:15 it checks nothing was missed.",
+      "trigger": {
+        "type": "schedule",
+        "cron": "15 9 * * *"
+      },
+      "executionMode": "app-relay",
+      "handler": "order-clock"
     }
   ],
   "publishedSkills": [

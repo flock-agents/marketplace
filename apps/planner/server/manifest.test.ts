@@ -34,7 +34,7 @@ const GONE = ["set_meal", "set_dish", "set_family_dishes", "set_slots", "set_hou
 describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
     const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
-      "evening-reminder": "Starts once you connect a grocery app or plan your first week" };
+      "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
     // Flock 0.32.0-beta.1 is the release with platform.jobs (the order and shop-read jobs) and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.32.0-beta.1");
     expect(manifest.version).toBe("5.5.1-beta.2");

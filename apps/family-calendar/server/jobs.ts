@@ -4,7 +4,10 @@
 //   change it is told of) and open pages read the events again. Then, for each routine the owner has on, it re-arms the saved
 //   events' nudges, plans the ones that came in, and posts any trip offer waiting.
 // - `nudge` (one-off `nudge:<event id>` at the event's nudge time): sends what has come due, then arms the event's next one.
+//   A failed send goes again (`nudge-retry`); a failed daily arming too (`nudgeArm`, `nudge-arm-retry`).
+// - `planPrepNext` (one-off `plan-prep-next`): plans what is still waiting, once the open plan is answered or overdue.
 // - `tripOffers` (one-off `trip-offers`, right after plan_done): posts the trip offers due.
+// A routine switched off (initialize, or a wake Flock refuses as off) takes its jobs with it (flock-jobs.ts).
 // Every handler is safe to run twice: a reminder goes once (fc_meta reminders_until), an offer is asked once, a planned event
 // is not offered again.
 import type { Database } from "bun:sqlite";
@@ -12,20 +15,20 @@ import { addDays, isoDate } from "../src/pages/dates";
 import { STORE_EVENTS_CHANGE } from "./db/constants";
 import type { KitLike, TasksPlatform } from "./calendar";
 import {
-  armAllNudges, armNudgesFor, armTripOffers, dueReminders, jobsOf, NUDGE_HANDLER, nudgeEventOf, planPrepRoutine, routineWake,
-  runTripOffers, TRIP_OFFERS_HANDLER, type JobsApi,
+  armAllNudgesOrRetry, armNudgesFor, armTripOffers, dueReminders, NUDGE_ARM_HANDLER, NUDGE_HANDLER, PLAN_NEXT_HANDLER, planNextAfterDone,
+  planPrepRoutine, runTripOffers, TRIP_OFFERS_HANDLER,
 } from "./routines";
+import { cancelRoutineJobs, jobsOf, NUDGE_RETRY_KEY, nudgeEventOf, routineWake, scheduleJob, type JobsApi } from "./flock-jobs";
 import { listRows, noteStoreEvents, storeOf, toRow, type StoreApi, type StoreRow } from "./store";
 import { noteEnabledRoutines, routineOn } from "./switches";
 
 /** A job run's context as the kit hands it over, and the item it is for (the SDK's JobWakeItem, as far as the app reads it). */
 export type JobCtx = { kit: KitLike; platform?: TasksPlatform };
 export type JobItem =
-  | { kind: "job"; key: string; payload?: unknown }
+  | { kind: "job"; key: string; dueAt?: string; payload?: unknown }
   | { kind: "event"; payloads: Array<Record<string, unknown>>; overflow: boolean };
 
 export const STORE_CHANGED_HANDLER = "storeChanged";
-const NUDGE_RETRY_KEY = "nudge-retry";
 const NUDGE_RETRY_MS = 15 * 60_000;
 /** A failed send is tried again this many times, 15 minutes apart, while its reminders are still within the look-back. */
 const NUDGE_RETRIES = 3;
@@ -36,12 +39,13 @@ export async function registerJobs(platform: unknown): Promise<void> {
   if (r && !r.ok) console.warn(`[family-calendar] could not hear Flock's saved events: ${r.reason ?? "no answer"}`);
 }
 
-/** `initialize` (every boot when paired, and when an account is added): what is on, the subscription, and the day's nudges
- *  (so an update or a long stop never waits for the next daily run). */
+/** `initialize` (every boot when paired, when an account is added, and whenever the owner toggles or edits a routine): what is
+ *  on (a routine turned off takes its jobs with it), the subscription, and the day's nudges (so an update or a long stop never
+ *  waits for the next daily run). */
 export async function initialize(kit: KitLike, ctx: { enabledRoutines?: string[]; platform: unknown }, now: Date = new Date()): Promise<void> {
-  noteEnabledRoutines(kit.sqlite, ctx.enabledRoutines);
+  for (const id of noteEnabledRoutines(kit.sqlite, ctx.enabledRoutines)) await cancelRoutineJobs(ctx.platform, id);
   await registerJobs(ctx.platform);
-  if (routineOn(kit.sqlite, "due-reminders")) await attempt("arming the nudges", () => armAllNudges({ kit, platform: ctx.platform as TasksPlatform }, now));
+  if (routineOn(kit.sqlite, "due-reminders")) await armAllNudgesOrRetry({ kit, platform: ctx.platform as TasksPlatform }, now);
 }
 
 /** The ids events.saved names; null when Flock kept no ids (overflow: read in full). */
@@ -82,9 +86,9 @@ export async function storeChanged(ctx: JobCtx, item: JobItem, now: Date = new D
   // Pages read the events again; app-kit checks `starts` again (the first event starts the routines).
   ctx.kit.emitChange(STORE_EVENTS_CHANGE, ids?.[0] ?? "all", "update", "flock");
   if (jobs && routineOn(sqlite, "due-reminders"))
-    await attempt("arming the nudges", () => (saved ? armNudgesFor(jobs, saved, now) : armAllNudges(ctx, now)));
+    await attempt("arming the nudges", () => (saved ? armNudgesFor(jobs, saved, now) : armAllNudgesOrRetry(ctx, now)));
   if (routineOn(sqlite, "plan-prep"))
-    await attempt("plan-prep", () => planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx.platform, "plan-prep") }, now, ids ? { only: ids } : {}));
+    await attempt("plan-prep", () => planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx, "plan-prep") }, now, ids ? { only: ids } : {}));
   if (routineOn(sqlite, "trip-offer") && hasDueOffers(sqlite)) await attempt("trip-offer", () => runTripOffers(ctx, now));
 }
 
@@ -98,15 +102,30 @@ const triesOf = (payload: unknown): number => {
 export async function nudge(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
   if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "due-reminders")) return;
   const jobs = jobsOf(ctx.platform);
+  const dueAt = item.dueAt ? new Date(item.dueAt) : null;
   try {
-    await dueReminders({ ...ctx, wakeAgent: routineWake(ctx.platform, "due-reminders") }, now);
+    await dueReminders({ ...ctx, wakeAgent: routineWake(ctx, "due-reminders") }, now, dueAt && !Number.isNaN(dueAt.getTime()) ? { since: dueAt } : {});
   } catch (e) {
+    // Refused as off: the routine and its jobs are gone, so no retry.
     const tries = triesOf(item.payload) + 1;
-    if (jobs && tries <= NUDGE_RETRIES) await jobs.schedule(NUDGE_RETRY_KEY, { handler: NUDGE_HANDLER, at: new Date(now.getTime() + NUDGE_RETRY_MS).toISOString(), payload: { tries } });
+    if (jobs && tries <= NUDGE_RETRIES && routineOn(ctx.kit.sqlite, "due-reminders"))
+      await scheduleJob(jobs, NUDGE_RETRY_KEY, { handler: NUDGE_HANDLER, at: new Date(now.getTime() + NUDGE_RETRY_MS).toISOString(), payload: { tries } });
     throw e;
   } finally {
-    await armNext(ctx, jobs, nudgeEventOf(item.key), now);
+    if (routineOn(ctx.kit.sqlite, "due-reminders")) await armNext(ctx, jobs, nudgeEventOf(item.key), now);
   }
+}
+
+/** A daily arming that failed, again (`nudge-arm-retry`). */
+export async function nudgeArm(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
+  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "due-reminders")) return;
+  await armAllNudgesOrRetry(ctx, now, triesOf(item.payload));
+}
+
+/** Plans what is still waiting (`plan-prep-next`). */
+export async function planPrepNext(ctx: JobCtx, item: JobItem, now: Date = new Date()): Promise<void> {
+  if (item.kind !== "job" || !routineOn(ctx.kit.sqlite, "plan-prep")) return;
+  await planPrepRoutine({ ...ctx, wakeAgent: routineWake(ctx, "plan-prep") }, now, { tries: triesOf(item.payload) });
 }
 
 /** The event's next nudge (a weekly event's next week, or none). */
@@ -121,14 +140,17 @@ export async function tripOffers(ctx: JobCtx, item: JobItem, now: Date = new Dat
   await runTripOffers(ctx, now);
 }
 
-/** After plan_done: the offers it marked go out now, not at the next daily run. */
-export async function offerTripsSoon(ctx: JobCtx, now: Date = new Date()): Promise<void> {
-  if (routineOn(ctx.kit.sqlite, "trip-offer") && hasDueOffers(ctx.kit.sqlite)) await armTripOffers(ctx.platform, now);
+/** After plan_done: the offers it marked go out now, and what is still waiting to be planned is planned next. */
+export async function afterPlanDone(ctx: JobCtx, now: Date = new Date()): Promise<void> {
+  if (routineOn(ctx.kit.sqlite, "trip-offer") && hasDueOffers(ctx.kit.sqlite)) await attempt("trip-offer", () => armTripOffers(ctx.platform, now));
+  await attempt("plan-prep", () => planNextAfterDone(ctx, now));
 }
 
 /** The handlers mountKit's `jobs` takes, by the names the app registers with Flock. */
 export const jobs: Record<string, (ctx: any, item: any) => Promise<void>> = {
   [STORE_CHANGED_HANDLER]: (ctx, item) => storeChanged(ctx, item),
   [NUDGE_HANDLER]: (ctx, item) => nudge(ctx, item),
+  [NUDGE_ARM_HANDLER]: (ctx, item) => nudgeArm(ctx, item),
+  [PLAN_NEXT_HANDLER]: (ctx, item) => planPrepNext(ctx, item),
   [TRIP_OFFERS_HANDLER]: (ctx, item) => tripOffers(ctx, item),
 };

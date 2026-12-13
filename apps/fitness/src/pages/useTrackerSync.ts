@@ -3,7 +3,7 @@ import { kitFetch, subscribeEvents, useToast } from "../flock/ui";
 import type { SyncView } from "../../server/trackers/routes";
 import { SYNC_TABLE } from "../../server/trackers/sync-now";
 import type { TrackerResult, TrackerState } from "../../server/trackers/run";
-import { connectToast, failedTrackers, outcomeToast } from "./tracker-sync";
+import { connectToast, failedTrackers, followSync } from "./tracker-sync";
 
 const STATUS = "trackers/sync-now";
 const CONNECT = "trackers/connect";
@@ -17,37 +17,36 @@ export function useTrackerSync() {
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState<TrackerResult[]>([]);
   const [trackers, setTrackers] = useState<TrackerState[] | null>(null);
-  const following = useRef(false);   // a pass this page saw running: its end is told in a toast
+  const following = useRef(false);   // a pass this page started or found running: only its end is told in a toast
   const seq = useRef(0);             // only the latest fetch may land
 
-  const land = useCallback((s: SyncView) => {
-    setRunning(s.running);
+  const land = useCallback((s: SyncView, own: boolean) => {
     setTrackers(s.trackers);
-    if (s.running) { following.current = true; return; }
-    setFailed(failedTrackers(s));
-    if (!following.current) return;   // an old finished pass says nothing but keeps its failures beside the button
-    following.current = false;
-    const t = outcomeToast(s);
-    if (t) show.current(t);
+    const next = followSync(s, following.current, own);
+    following.current = next.following;
+    setRunning(next.running);
+    if (!s.running) setFailed(failedTrackers(s));
+    if (next.toast) show.current(next.toast);
   }, []);
 
-  const fetchStatus = useCallback(async (init?: RequestInit) => {
+  const fetchStatus = useCallback(async (own: boolean, init?: RequestInit) => {
     const mine = ++seq.current;
     const s = await kitFetch<SyncView>(STATUS, init);
-    if (mine === seq.current) land(s);
+    if (mine === seq.current) land(s, own);
   }, [land]);
 
-  // The server announces each step of a pass (start, each tracker, finish): the status is fetched again then, and on reconnect.
+  // The server announces each step of a pass (start, each tracker, finish): the status is fetched again then, and on
+  // reconnect. A pass the page did not start (the hourly routine) only refreshes the failures beside the button.
   useEffect(() => {
-    const refresh = () => { fetchStatus().catch(() => setRunning(false)); };
-    fetchStatus().catch(() => {});
+    const refresh = () => { fetchStatus(false).catch(() => setRunning(false)); };
+    fetchStatus(true).catch(() => {});
     return subscribeEvents((e) => { if (e.table === SYNC_TABLE) refresh(); }, refresh);
   }, [fetchStatus]);
 
   const start = useCallback(async () => {
     setRunning(true);
     following.current = true;   // a pass that ends before its answer lands is still told
-    try { await fetchStatus({ method: "POST" }); }
+    try { await fetchStatus(true, { method: "POST" }); }
     catch { following.current = false; setRunning(false); show.current({ message: "Couldn't start the sync", tone: "danger" }); }
   }, [fetchStatus]);
 

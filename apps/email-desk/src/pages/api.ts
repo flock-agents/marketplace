@@ -60,7 +60,8 @@ export async function deleteMailData(): Promise<void> {
 }
 
 /** Calls `onChange` each time a mailbox's voice state changes (a crawl began or ended), and when the stream reopens after a
- *  drop or the page coming back into view (what changed meanwhile). Returns the unfollow. */
+ *  drop or the page coming back into view (what changed meanwhile). The page's own first load is not repeated. Returns the
+ *  unfollow. */
 export function followVoiceChanges(onChange: () => void): () => void {
-  return connectEvents(() => onChange(), { url: "api/voice/events", pauseWhenHidden: true, refetchOnFirstReady: true, onReconnect: onChange });
+  return connectEvents(() => onChange(), { url: "api/voice/events", pauseWhenHidden: true, onReconnect: onChange });
 }

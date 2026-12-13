@@ -3,7 +3,7 @@
 ## 3.3.1-beta.1
 
 - The settings page shows your voice as soon as it is learned, without checking again every few seconds.
-- A first read of your mail that did not finish is tried again on its own 15 minutes later, and the search for older booking mail runs when it is due, without waiting for an hourly check.
+- A first read of your mail that did not finish is tried again on its own: after 15 minutes, then 1 hour, 4 hours, and every 6 hours after that. The search for older booking mail runs when it is due, without waiting for an hourly check.
 - A follow-up reminder comes off Home as soon as the reply is read in, not up to an hour later.
 - Removing a Gmail account also drops the retries waiting for it.
 - Needs Flock 0.32.0-beta.1 or later.

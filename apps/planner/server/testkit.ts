@@ -31,11 +31,15 @@ export type TestMeal = { date: string; slot: string; ordered_in?: boolean; note?
 /** A stand-in for Flock's platform.jobs: what is scheduled now (`scheduled`, key to { handler, at }), every schedule and
  *  cancel in order (`calls`), and the subscriptions (`subscribed`, event to handler). */
 export function fakeJobs() {
-  const scheduled = new Map<string, { handler: string; at: string }>(), subscribed = new Map<string, string>();
+  const scheduled = new Map<string, { handler: string; at: string; payload?: Record<string, unknown> }>(), subscribed = new Map<string, string>();
   const calls: string[] = [];
   return { scheduled, calls, subscribed,
-    schedule: async (key: string, job: { handler: string; at: string }) => { calls.push(`schedule ${key} ${job.at}`); scheduled.set(key, { handler: job.handler, at: job.at }); return { ok: true, data: { nextAt: job.at } }; },
-    cancel: async (key: string) => { calls.push(`cancel ${key}`); scheduled.delete(key); return { ok: true }; },
+    schedule: async (key: string, job: { handler: string; at: string; payload?: Record<string, unknown> }): Promise<{ ok: boolean; data?: unknown; reason?: string }> => {
+      calls.push(`schedule ${key} ${job.at}`);
+      scheduled.set(key, { handler: job.handler, at: job.at, ...(job.payload ? { payload: job.payload } : {}) });
+      return { ok: true, data: { nextAt: job.at } };
+    },
+    cancel: async (key: string): Promise<{ ok: boolean; reason?: string }> => { calls.push(`cancel ${key}`); scheduled.delete(key); return { ok: true }; },
     on: async (event: string, handler: string) => { subscribed.set(event, handler); return { ok: true }; } };
 }
 export type FakeJobs = ReturnType<typeof fakeJobs>;
@@ -61,7 +65,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The planner's log (silent unless given). */ log?: (line: string) => void;
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
-  /** The SDK's busy hold, for the shop reads. */ holdBusy?: () => () => void;
+  /** The SDK's busy hold, for the shop reads and the order jobs. */ holdBusy?: () => () => void;
+  /** Flock's answer to the order jobs' wake of the order-clock routine. */ orderWake?: (data: any) => { ok: boolean; reason?: string };
   /** Flock's platform.jobs for the order jobs (orderJobs.ts): a fresh fakeJobs() unless given; `k.jobs`. */ jobs?: FakeJobs;
  } = {}) {
   const now = opts.now ?? (() => new Date());
@@ -116,10 +121,14 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   const jobs = opts.jobs ?? fakeJobs();
-  const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {} });
-  mountCartRoutes(hono, kit.db, orderJobs.emit, deps);
+  /** The order jobs' wakes of the order-clock routine, in order; each answered by `orderWake` (every one goes unless given). */
+  const orderWakes: { message: string; data: any }[] = [];
+  const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {}, holdBusy: opts.holdBusy,
+    wake: async (message, data) => { const r = opts.orderWake?.(data) ?? { ok: true }; if (r.ok) orderWakes.push({ message, data }); return r; } });
+  orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
+  mountCartRoutes(hono, kit.db, kit.emitChange, deps);
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
-  mountReminderRoutes(hono, kit.db, orderJobs.emit, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderWakes };
 }

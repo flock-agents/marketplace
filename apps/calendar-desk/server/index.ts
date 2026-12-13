@@ -6,7 +6,7 @@ import { calendarDeskHooks } from "./lifecycle";
 import { ops } from "./ops";
 import { widgetRoutes } from "./widget";
 import { calendarDeskJobs } from "./jobs";
-import { moveToStore } from "./central";
+import { moveAndFollowUp } from "./move-job";
 import { healthRoutes } from "./health";
 import { useBusyHold, holdBusy } from "./busy-hold";
 
@@ -16,9 +16,7 @@ useBusyHold(flock.holdBusy);
 flock.hono.route("/", widgetRoutes as never);
 flock.hono.route("/", healthRoutes(flock.env.appId) as never);
 flock.listen();
-// Once at start (3.0): move this app's own rows and steps into Flock's event store. Cheap once done; the daily run tries
-// again until it is.
+// Once at start (3.0): move this app's own rows and steps into Flock's event store. Cheap once done; an unfinished move
+// is tried again by its job.
 const release = holdBusy();
-moveToStore(flock.platform, new Date())
-  .catch((err: any) => console.warn(`[calendar-desk] event store move: ${err?.message ?? err}`))
-  .finally(release);
+moveAndFollowUp(flock.platform, new Date()).finally(release);

@@ -2,7 +2,7 @@
 
 ## 1.1.2-beta.1
 
-- The Sync button follows a sync as it happens: the app tells the page when a sync starts, as each tracker finishes and when it ends, instead of the page asking every 5 seconds. A sync started by the hourly routine shows on the button too.
+- The Sync button follows a sync as it happens: the app tells the page when a sync starts, as each tracker finishes and when it ends, instead of the page asking every 5 seconds. A sync the page did not start, such as the hourly one, shows nothing on the button.
 - A sync started from the button keeps running to the end even if Flock would otherwise rest the app.
 - Needs Flock 0.32.0-beta.1 or later.
 

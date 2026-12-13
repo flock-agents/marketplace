@@ -22,18 +22,14 @@ import { refuse, writeRoutes, name as nameOf, type Db, type Emit } from "./famil
 import { onImport } from "./ordersRead";
 import { pageOrderItems } from "./items";
 import type { ModelCall } from "./model";
+import type { Answer, AppJobs } from "./platform";
 
-type Answer = { ok: boolean; data?: unknown; reason?: string };
 /** What the loop needs of Flock: a connector call on an account, a fresh wake of the planner's routine agent, and its jobs
  *  (platform.jobs): a step's time limit, and hearing when a fresh job ends. */
 export type ShopPlatform = {
   exec(skill: string, tool: string, args: Record<string, unknown>, opts?: { account?: string }): Promise<Answer>;
   wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }): Promise<Answer>;
-  jobs: {
-    schedule(key: string, job: { handler: string; at: string }): Promise<Answer>;
-    cancel(key: string): Promise<Answer>;
-    on(event: string, handler: string): Promise<Answer>;
-  };
+  jobs: AppJobs;
 };
 /** The job handler of a step's time limit (key `shop-step:<read>`), and of Flock's agent-job.ended. */
 export const STEP_JOB = "shop-step";
@@ -241,8 +237,9 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
   /** What a waiting browser step is answered by: a page (orders_page) or an import covering a batch's ids. */
   const pageWaiters = new Map<string, (p: { orders: Listed[]; next: string | null; done: boolean }) => void>();
   const batchWaiters = new Set<{ app: string; account: string; agent: string; want: Set<string>; done: () => void }>();
-  /** A waiting step's end (its job ended, or its time limit), by read; the read a fresh job's session is for. */
-  const stepEnds = new Map<string, () => void>();
+  /** A waiting step (its number, carried by its limit job, and its end), by read; the read a fresh job's session is for. */
+  const stepEnds = new Map<string, { n: number; end: () => void }>();
+  let steps = 0;
   const sessions = new Map<string, string>();
   onImport((n) => {
     for (const w of [...batchWaiters]) {
@@ -266,13 +263,15 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     return { status: res.status, body: b };
   };
   /** One step of a read: its time limit set (else the read stops), its fresh job woken, then the job's answer, else `none`
-   *  once its job ended with no answer (agent-job.ended) or the limit came (the `shop-step` job). */
+   *  once its job ended with no answer (agent-job.ended) or the limit came (the `shop-step` job carrying this step's number:
+   *  a late or repeated limit of an earlier step ends nothing). */
   async function step<T>(platform: ShopPlatform, readId: string, wakeJob: () => Promise<Answer>, answer: Promise<T>, none: T): Promise<T> {
     const key = `${STEP_JOB}:${readId}`;
-    const limit = await platform.jobs.schedule(key, { handler: STEP_JOB, at: new Date(deps.now().getTime() + STEP_MS).toISOString() });
+    const n = ++steps;
+    const limit = await platform.jobs.schedule(key, { handler: STEP_JOB, at: new Date(deps.now().getTime() + STEP_MS).toISOString(), payload: { step: n } });
     if (!limit.ok) throw new Error(`the step's time limit was not set: ${limit.reason ?? "no answer"}`);
     let sessionId: string | null = null;
-    const over = new Promise<T>((r) => stepEnds.set(readId, () => r(Promise.race([answer, Promise.resolve(none)]))));
+    const over = new Promise<T>((r) => stepEnds.set(readId, { n, end: () => r(Promise.race([answer, Promise.resolve(none)])) }));
     try {
       const woke = await wakeJob();
       if (!woke.ok) return none;
@@ -485,16 +484,20 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
   // read_status: what is being read, and how the last reads ended.
   write("/api/shop-reads/status", () => ({ body: { reads: db.select().from(shop_reads).all().map(view) } }));
 
-  /** A step waiting on this read ends now, with what its job answered (or none). */
-  const endStep = (readId: string | undefined) => { if (readId) stepEnds.get(readId)?.(); };
+  /** A step waiting on this read ends now, with what its job answered (or none); with `n`, only when it is that step. */
+  const endStep = (readId: string | undefined, n?: number) => {
+    const waiting = readId ? stepEnds.get(readId) : undefined;
+    if (waiting && (n === undefined || waiting.n === n)) waiting.end();
+  };
 
   return {
     /** Flock's agent-job.ended: each waiting step whose fresh job ended (or failed) stops waiting. Safe to hear twice. */
     jobEnded(payloads: unknown[]): void {
       for (const p of payloads) if (isObject(p) && typeof p.sessionId === "string") endStep(sessions.get(p.sessionId));
     },
-    /** A step's time limit (the `shop-step:<read>` job) came: that read's waiting step has failed. Safe to run twice. */
-    stepLimit(readId: string): void { endStep(readId); },
+    /** A step's time limit (the `shop-step:<read>` job, carrying its step's number) came: that step, if it is still the one
+     *  waiting, has failed. Safe to run twice. */
+    stepLimit(readId: string, step: unknown): void { if (typeof step === "number") endStep(readId, step); },
     /** Resolves once every running read has ended (tests). */
     idle: async () => { while (running.size) await Promise.all([...running.values()]); },
     /** Start a read of every saved shop not read in `staleMs` (the reminder's refresh); answers how many started. */
@@ -514,8 +517,9 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
 /** The job handlers of the shop reads, for createFlockApp/mountKit `jobs`: the step limit and agent-job.ended. */
 export function shopReadJobs(reads: () => Pick<ReturnType<typeof mountShopReads>, "jobEnded" | "stepLimit">) {
   return {
-    [STEP_JOB]: (_ctx: unknown, item: { kind: string; key?: string }) => {
-      if (item.kind === "job" && item.key?.startsWith(`${STEP_JOB}:`)) reads().stepLimit(item.key.slice(STEP_JOB.length + 1));
+    [STEP_JOB]: (_ctx: unknown, item: { kind: string; key?: string; payload?: unknown }) => {
+      if (item.kind !== "job" || !item.key?.startsWith(`${STEP_JOB}:`)) return;
+      reads().stepLimit(item.key.slice(STEP_JOB.length + 1), (item.payload as { step?: unknown } | undefined)?.step);
     },
     [JOB_ENDED]: (_ctx: unknown, item: { kind: string; payloads?: unknown[] }) => {
       if (item.kind === "event") reads().jobEnded(item.payloads ?? []);

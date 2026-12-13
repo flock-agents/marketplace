@@ -45,8 +45,12 @@ mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.pl
 flock.listen();
 // Family Calendar 4.0 on a Flock with the event store: the app's events move there on the first start (store-migrate.ts);
 // a start cut short goes again on the next routine run. An older Flock keeps them here and syncs the to-dos, as 3.6 did.
+// The work each one-shot start below begins is held busy, so a Flock that sleeps the app never freezes it half done.
+const held = (work: () => Promise<unknown>) => { const release = flock.holdBusy(); void work().finally(release); };
 setTimeout(() => {
-  if (storeOf(flock.platform)) void ensureMigrated({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId });
+  if (storeOf(flock.platform)) held(() => ensureMigrated({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }));
 }, 3_000);
 // To-dos written while Flock was away (or carried over by the update) go once the app is up; the daily plan-prep run retries.
-setTimeout(() => { if (!storeOf(flock.platform)) void syncTodos({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)); }, 5_000);
+setTimeout(() => {
+  if (!storeOf(flock.platform)) held(() => syncTodos({ kit, now, platform: () => flock.platform as any, appId: flock.env.appId }).catch((e) => console.warn(`[family-calendar] to-do sync: ${(e as Error).message}`)));
+}, 5_000);

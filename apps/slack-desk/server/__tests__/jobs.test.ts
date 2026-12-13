@@ -9,9 +9,12 @@ import { ok, type JobWakeItem, type PlatformContext } from "@flock/app-sdk";
 
 process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "slack-desk-jobs-"));
 
-const { _db, getInit, listInit, harvestRanToday, markHarvestRan, markInitStarted, markInitFinished, markPartialSpend, setWorkspace } =
+const {
+  _db, getInit, listInit, knownAccounts, harvestRanToday, markHarvestRan, markInitStarted, markInitFinished, markPartialSpend,
+  setWorkspace, getMeta, setMeta,
+} =
   await import("../store");
-const { slackDeskHooks, slackDeskJobs, HARVEST_RESUME, RESUME_AFTER_MS, ROUTINE_ID } = await import("../lifecycle");
+const { slackDeskHooks, slackDeskJobs, HARVEST_RESUME, RESUME_AFTER_MS, RETRY_CAP_MS, ROUTINE_ID } = await import("../lifecycle");
 const { harvestDayKey, READS_PER_PASS } = await import("../harvest");
 
 const ACCT = "jobs-acct";
@@ -21,7 +24,7 @@ const ago = (s: number): string => `${NOW - s}.000100`;
 type Scheduled = { key: string; handler: string; at?: string; payload?: unknown };
 
 /** A platform with fake `jobs` and `routines` that record what the app asked Flock for. */
-function platform(history: unknown[] = [], opts: { refuse?: boolean } = {}) {
+function platform(history: unknown[] = [], opts: { refuse?: boolean; gate?: Promise<void> } = {}) {
   const scheduled: Scheduled[] = [];
   const cancelled: string[] = [];
   const subscribed: Array<{ event: string; handler: string }> = [];
@@ -34,6 +37,7 @@ function platform(history: unknown[] = [], opts: { refuse?: boolean } = {}) {
     tasks: { publish: async () => ok(undefined as void), withdraw: async () => ok(undefined as void) },
     connectors: {
       exec: async (req: any) => {
+        await opts.gate;
         if (opts.refuse) return { ok: false, reason: "guard_busy" };
         if (req.functionName === "checkTokenHealth") return ok({ healthy: true, userId: "U-ME", user: "me", url: "https://acme.slack.com/" });
         if (req.functionName === "getUserInfo") return ok({ user: { id: req.params.user, real_name: "Someone" } });
@@ -72,6 +76,13 @@ const runResume = (p: ReturnType<typeof platform>, payload: unknown) =>
 
 const today = (hour = 5) => harvestDayKey(new Date(), hour);
 
+/** Move every failed first read's next try into the past, as if its back-off had run out. */
+function makeRetryDue(): void {
+  const all = getMeta<Record<string, { tries: number; at: number }>>("firstReadRetry") ?? {};
+  for (const r of Object.values(all)) r.at = Date.now() - 1;
+  setMeta("firstReadRetry", all);
+}
+
 function seedDone(accountId = ACCT): void {
   markInitStarted(accountId, "Connecting to Slack");
   markInitFinished(accountId, "done", "Slack is set up");
@@ -105,6 +116,16 @@ describe("the daily routine", () => {
     const q = platform();
     await tickWith(q, { channels: ["C1"] });
     expect(q.dailyTimes).toEqual([[ROUTINE_ID, "05:17"]]);
+  });
+
+  test("an unchanged harvest hour leaves the routine's time alone", async () => {
+    seedDone();
+    const first = platform();
+    await tickWith(first, { channels: ["C1"] });
+    expect(first.dailyTimes).toEqual([]);
+    const again = platform();
+    await tickWith(again, { channels: ["C1"], harvestHour: 5 });
+    expect(again.dailyTimes).toEqual([]);
   });
 
   test("a quiet day that read nothing new is not resumed: no asking Slack every hour", async () => {
@@ -209,13 +230,47 @@ describe("work the hourly tick used to pick up, now on harvest-resume", () => {
     expect(getInit(ACCT)!.outcome).toBe("failed");
     expect(p.scheduled.map((s) => s.key)).toEqual([HARVEST_RESUME]);
 
+    makeRetryDue();
     const q = platform([{ ts: ago(600), user: "U8", text: "sounds good" }]);
     await runResume(q, p.scheduled[0]!.payload);
     expect(getInit(ACCT)!.outcome).toBe("done");
   });
 
+  test("failed first reads back off 1 h, 2 h, 4 h ... capped at 24 h, and a success resets it", async () => {
+    const p = platform([], { refuse: true });
+    const before = Date.now();
+    await slackDeskHooks.initialize!({ reason: "account-added", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: p.ctx } as any);
+    const gaps = [Date.parse(p.scheduled[0]!.at!) - before];
+    for (let i = 0; i < 6; i++) {
+      makeRetryDue();
+      const q = platform([], { refuse: true });
+      const t = Date.now();
+      await runResume(q, { day: today() });
+      gaps.push(Date.parse(q.scheduled[0]!.at!) - t);
+    }
+    const hours = gaps.map((g) => Math.round(g / RESUME_AFTER_MS));
+    expect(hours).toEqual([1, 2, 4, 8, 16, 24, 24]);
+    expect(RETRY_CAP_MS).toBe(24 * RESUME_AFTER_MS);
+
+    makeRetryDue();
+    const ok1 = platform([{ ts: ago(600), user: "U8", text: "sounds good" }]);
+    await runResume(ok1, { day: today() });
+    expect(getInit(ACCT)!.outcome).toBe("done");
+    expect(getMeta<Record<string, unknown>>("firstReadRetry")).toEqual({});
+  });
+
+  test("a failed first read is not tried before its back-off is up", async () => {
+    const p = platform([], { refuse: true });
+    await slackDeskHooks.initialize!({ reason: "account-added", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: p.ctx } as any);
+    const early = platform([{ ts: ago(600), user: "U8", text: "sounds good" }]);
+    await runResume(early, { day: today() });
+    expect(early.calls).toEqual([]);
+    expect(getInit(ACCT)!.outcome).toBe("failed");
+  });
+
   test("a day missed while the Flock was off is read straight after boot", async () => {
     seedDone();
+    setMeta("routineConfig", { channels: ["C1"] });
     const p = platform();
     const before = Date.now();
     await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: p.ctx } as any);
@@ -228,6 +283,7 @@ describe("work the hourly tick used to pick up, now on harvest-resume", () => {
 
   test("…but not when the owner has the routine off, nor when the day already ran", async () => {
     seedDone();
+    setMeta("routineConfig", { channels: ["C1"] });
     const off = platform();
     await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [], platform: off.ctx } as any);
     expect(off.scheduled).toEqual([]);
@@ -237,6 +293,83 @@ describe("work the hourly tick used to pick up, now on harvest-resume", () => {
     await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: on.ctx } as any);
     expect(on.scheduled).toEqual([]);
     expect(on.cancelled).toEqual([HARVEST_RESUME]);
+  });
+});
+
+describe("routine settings from initialize", () => {
+  const settings = (values: Record<string, unknown>, enabled = true) =>
+    [{ id: "r1", appRoutineId: ROUTINE_ID, enabled, cron: "17 5 * * *", values }];
+
+  test("are stored at once: a new harvest hour moves the time, and the boot catch-up may read the day", async () => {
+    seedDone();
+    const p = platform();
+    await slackDeskHooks.initialize!({
+      reason: "onboarding", accountIds: [ACCT], routineSettings: settings({ channels: ["C1"], harvestHour: 7 }), platform: p.ctx,
+    } as any);
+    expect(getMeta("routineConfig")).toEqual({ channels: ["C1"], harvestHour: 7 });
+    expect(p.dailyTimes).toEqual([[ROUTINE_ID, "07:17"]]);
+    expect(p.scheduled.map((s) => s.payload)).toEqual([{ day: today(7) }]);
+
+    const same = platform();
+    await slackDeskHooks.initialize!({
+      reason: "onboarding", accountIds: [ACCT], routineSettings: settings({ channels: ["C1"], harvestHour: 7 }), platform: same.ctx,
+    } as any);
+    expect(same.dailyTimes).toEqual([]);
+  });
+
+  test("a routine switched off there stops the daily work", async () => {
+    seedDone();
+    const p = platform();
+    await slackDeskHooks.initialize!({
+      reason: "onboarding", accountIds: [ACCT], routineSettings: settings({ channels: ["C1"] }, false), platform: p.ctx,
+    } as any);
+    expect(getMeta("routineOn")).toBe(false);
+    expect(p.scheduled).toEqual([]);
+  });
+});
+
+describe("the first boot after the upgrade (no routine settings stored yet)", () => {
+  test("neither the boot catch-up nor the job runs a day's pass on default settings", async () => {
+    seedDone();
+    const boot = platform();
+    await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: boot.ctx } as any);
+    expect(boot.scheduled).toEqual([]);
+    expect(boot.cancelled).toEqual([HARVEST_RESUME]);
+
+    const job = platform([{ ts: ago(600), user: "U8", text: "hello" }]);
+    await runResume(job, { day: today() });
+    expect(job.calls).toEqual([]);
+  });
+});
+
+describe("what a resume leaves alone", () => {
+  test("a day whose reads are spent is not re-armed; a refusal with reads left still is", async () => {
+    seedDone();
+    setMeta("routineConfig", { channels: ["C1"] });
+    markPartialSpend(ACCT, today(), READS_PER_PASS, "reads-exhausted");
+    const spent = platform();
+    await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: spent.ctx } as any);
+    expect(spent.scheduled).toEqual([]);
+    expect(spent.cancelled).toEqual([HARVEST_RESUME]);
+
+    _db.exec("DELETE FROM harvest_days");
+    markPartialSpend(ACCT, today(), 3, "reads-exhausted");
+    const busy = platform();
+    const before = Date.now();
+    await slackDeskHooks.initialize!({ reason: "onboarding", accountIds: [ACCT], enabledRoutines: [ROUTINE_ID], platform: busy.ctx } as any);
+    expect(busy.scheduled.length).toBe(1);
+    expect(Date.parse(busy.scheduled[0]!.at!)).toBeGreaterThanOrEqual(before + RESUME_AFTER_MS);
+  });
+
+  test("a quiet day is not re-read when the job runs for another workspace", async () => {
+    setMeta("routineConfig", { channels: ["C1"] });
+    seedDone("quiet-acct");
+    markPartialSpend("quiet-acct", today(), 2, null);
+    seedDone();
+    markPartialSpend(ACCT, today(), 2, "block-budget");
+    const p = platform([]);
+    await runResume(p, { day: today() });
+    expect(p.calls.filter((c) => c === "conversations_history")).toEqual(["conversations_history"]);
   });
 });
 
@@ -260,5 +393,23 @@ describe("account.removed", () => {
     });
     expect(listInit().map((r) => r.accountId)).toEqual(["other-acct"]);
     expect(p.cancelled).toEqual([HARVEST_RESUME]);
+  });
+
+  test("removed while its pass runs: forgotten when the pass ends, so nothing is written back", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const p = platform([], { refuse: true, gate });
+    const init = slackDeskHooks.initialize!({ reason: "account-added", accountIds: [ACCT], platform: p.ctx } as any);
+    await new Promise((r) => setImmediate(r));
+    await slackDeskJobs.accountRemoved!({ platform: p.ctx } as any, {
+      kind: "event", event: "account.removed", handler: "accountRemoved", overflow: false,
+      payloads: [{ skillId: "slack", accountId: ACCT }],
+    });
+    expect(getInit(ACCT)).not.toBeNull();
+    release();
+    await init;
+    expect(getInit(ACCT)).toBeNull();
+    expect(knownAccounts()).toEqual([]);
+    expect(getMeta<Record<string, unknown>>("firstReadRetry")).toEqual({});
   });
 });

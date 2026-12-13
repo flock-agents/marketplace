@@ -107,3 +107,35 @@ describe("the read job", () => {
     expect(J.atOf("read")).toBe(at(10, 30).getTime());
   });
 });
+
+describe("a missed scheduled read and a refused schedule", () => {
+  test("a start at 06:30 still gets the 06:00 read now; a run whose scheduled read failed asks again no sooner than 30 minutes on", async () => {
+    done();
+    S.setCursor("last_sync:acct", String(at(13, 0, 4).getTime()));
+    expect(nextReadAt(at(6, 30))).toBe(at(6, 30).getTime());
+    setSystemTime(at(6, 0));
+    const p = platform(() => ({ ok: false, reason: "timeout" }));
+    await readJob({ platform: p.ctx } as RoutineContext);
+    expect(p.scrapes()).toBe(1);
+    expect(J.atOf("read")).toBe(at(6, 30).getTime());
+  });
+  test("the read job survives the end of the run that re-armed it", async () => {
+    done();
+    setSystemTime(at(13, 0));
+    await J.api.schedule("read", { handler: "read", at: at(13, 0).toISOString() });
+    const item = J.deliver("read");
+    await readJob({ platform: platform().ctx } as RoutineContext);
+    J.endRun(item);
+    expect(J.atOf("read")).toBe(at(15, 1).getTime());
+  });
+  test("a refused schedule is asked for again 15 minutes on", async () => {
+    setSystemTime(at(9, 0));
+    const p = platform();
+    const real = J.api.schedule;
+    let first = true;
+    J.api.schedule = async (key: string, job: any) => { if (first) { first = false; return { ok: false, reason: "too many jobs" } as any; } return real(key, job); };
+    const { armReadJob } = await import("../reads");
+    await armReadJob(p.ctx, at(9, 0));
+    expect(J.atOf("read")).toBe(at(9, 15).getTime());
+  });
+});

@@ -16,6 +16,9 @@ import { EDITABLE_DIMENSIONS, editVoiceRow, forgetVoiceRow, restoreVoiceRow, voi
 import { beginVoiceCrawl, voiceLearningUntil, voiceStateFor, type VoiceState } from "../voice/crawl";
 import { onVoiceChange } from "../voice/changes";
 
+/** The stream's keep-alive, as the kit's data stream sends it: an idle stream is not dropped (and the page not reloaded). */
+export const PING_MS = 8_000;
+
 /** The table name the page's change events carry (the kit's change event shape, which the page's connectEvents reads). */
 export const VOICE_CHANGES = "voice";
 
@@ -64,7 +67,8 @@ export function voiceView(accountId: string, email: string | null): VoiceAccount
   };
 }
 
-export function voiceRoutes(platform: PlatformContext): Hono {
+/** `holdBusy`: holds the app busy until the returned release (a relearn's crawl runs on after the response). */
+export function voiceRoutes(platform: PlatformContext, holdBusy: () => () => void = () => () => {}): Hono {
   const app = new Hono();
 
   app.get("/api/voice", async (c) => {
@@ -74,7 +78,7 @@ export function voiceRoutes(platform: PlatformContext): Hono {
   });
 
   // The page's push: `ready` once open, then a `change` each time a mailbox's voice state changes (a crawl began or ended).
-  // No keep-alive of its own: a dropped stream is reopened by the page, whose reconnect reads the voice again.
+  // A ping every PING_MS keeps it open for as long as the page holds it (a keep-alive inside the request, not a check).
   app.get("/api/voice/events", (c) => {
     if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
     return streamSSE(c, async (stream) => {
@@ -83,9 +87,14 @@ export function voiceRoutes(platform: PlatformContext): Hono {
         const change = { table: VOICE_CHANGES, op: "update", id: accountId, by: "app", at: new Date().toISOString() };
         void stream.writeSSE({ event: "change", data: JSON.stringify(change) }).catch(() => undefined);
       });
+      let open = true;
+      void closed.then(() => { open = false; });
       try {
         await stream.writeSSE({ event: "ready", data: "{}" });
-        await closed;
+        while (open) {
+          await Promise.race([closed, stream.sleep(PING_MS)]);
+          if (open) await stream.writeSSE({ event: "ping", data: "" });
+        }
       } finally {
         stop();
       }
@@ -103,7 +112,11 @@ export function voiceRoutes(platform: PlatformContext): Hono {
     if (!mailbox) return c.json({ error: "That mailbox is not one of yours." }, 400);
 
     if (action === "relearn") {
+      // The crawl runs on after the answer: the app stays busy (never frozen by a sleeping Flock) until it ends.
+      const release = holdBusy();
       const begun = await beginVoiceCrawl(platform, accountId, { force: true, interactive: true });
+      if (begun.started) void begun.done.finally(release);
+      else release();
       if (!begun.started) {
         const why = begun.reason === "running" ? "Your voice is already being learned for this mailbox."
           : begun.reason === "busy" ? "Your mailbox is busy right now. Try again in a few minutes."

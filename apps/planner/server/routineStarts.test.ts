@@ -1,4 +1,4 @@
-// When each routine is ready to start (routines/starts.ts), for three households, and the weekly plan's own guard.
+// When each routine is ready to start (routines/starts.ts), for four households, and the weekly plan's own guard.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { wantedStarts } from "./routines/starts";
@@ -9,21 +9,37 @@ import { emptyHousehold, emptySetup } from "./core/householdStore";
 const PLAN = { from: "2026-11-23", to: "2026-11-29" };
 const planned = (k: Awaited<ReturnType<typeof boot>>) =>
   k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), firstPlan: PLAN } }, "t");
+const order = (k: Awaited<ReturnType<typeof boot>>) =>
+  k.kit.sqlite.run("INSERT INTO orders (id, app, status, created_at, updated_at) VALUES ('o1', 'blinkit', 'paid', '2026-11-24', '2026-11-24')");
 
 describe("wantedStarts", () => {
   it("an empty household starts nothing", async () => {
     const k = await boot();
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": false });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": false, "order-clock": false });
   });
   it("a connected grocery app alone starts only the evening reminder", async () => {
     const k = await boot();
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": true });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": true, "order-clock": false });
   });
   it("a first plan alone starts the plan and both reminders", async () => {
     const k = await boot();
     planned(k);
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "afternoon-reminder": true, "evening-reminder": true });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "afternoon-reminder": true, "evening-reminder": true, "order-clock": false });
+  });
+  it("a plan and an order start all four", async () => {
+    const k = await boot();
+    planned(k);
+    order(k);
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "afternoon-reminder": true, "evening-reminder": true, "order-clock": true });
+  });
+  // M1 (final review): "Starts with your first order": an open cart is no order yet.
+  it("an open cart does not start the order clock; the first order does", async () => {
+    const k = await boot();
+    k.kit.sqlite.run("INSERT INTO orders (id, app, status, created_at, updated_at) VALUES ('c1', 'zepto', 'open', '2026-11-24', '2026-11-24')");
+    expect(wantedStarts({ db: k.kit.db })["order-clock"]).toBe(false);
+    k.kit.sqlite.run("UPDATE orders SET status = 'ordering' WHERE id = 'c1'");
+    expect(wantedStarts({ db: k.kit.db })["order-clock"]).toBe(true);
   });
 });
 

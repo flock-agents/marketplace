@@ -112,10 +112,13 @@ The app never runs a timer. It registers its work with Flock (`platform.jobs`, `
 
 1. **`read`**: one one-off job at the next Google read due: the scheduled reads at 06:00 and 13:00, or a light re-read in waking hours (07:00 to 20:59) once the last read is over 2 hours old. Each run re-arms it, never sooner than 30 minutes on. It also withdraws an older build's fact rows.
 2. **`prep:<hash>`**: a one-off per meeting, at its start minus the prep window.
-3. **`init-retry:<account>`**: a first read that did not land, at its backoff time (busy 1 to 10 minutes, failed 5 to 60).
-4. **`events.saved`** (handler `eventsSaved`): prep jobs follow the calendar, and planning runs when it is on.
+3. **`init-retry:<account>`**: a first read that did not land, at its backoff time (busy 1 to 10 minutes, failed 5 minutes to 6 hours; a spent daily cap waits for the next day).
+4. **`plan`**: planning again for what a run left over: at an open plan's give-up time, when a details wait ends, an hour after a refused wake, and at once when a report lands.
+5. **`move`**: the 3.0 move into Flock's event store, while unfinished, on a doubling wait (10 minutes to 6 hours).
+6. **`events.saved`** (handler `eventsSaved`): prep jobs follow the calendar, and planning runs when it is on.
+7. **`account.removed`** (handler `accountRemoved`, google-calendar only): the account's retry, first-read record and prep jobs go.
 
-`initialize` registers them when paired. The routines' daily runs (the lifecycle `tick`) arm the read and the day's prep jobs again, in case anything was missed. Whether the owner has a routine on comes from `initialize`'s list of routines that are on (the whole answer) and from each daily run that names one; a routine not heard of for 40 hours reads as off.
+`initialize` registers them when paired. The routines' daily runs (the lifecycle `tick`) arm the read and the day's prep jobs again, in case anything was missed. Whether the owner has a routine on comes from `initialize`'s list of routines that are on (Flock runs it again whenever a routine is switched or edited) and from each daily run that names one.
 
 ## The scrape budget
 
@@ -150,6 +153,8 @@ server/
   reads.ts           The read job: scheduled and light Google reads, re-armed for the next one
   jobs.ts            Job and event handlers, and their registration (events.saved)
   flock-jobs.ts      platform.jobs helpers and handler names
+  plan-job.ts        Planning again for what a run left over
+  move-job.ts        The 3.0 move into the event store, retried until done
   routine-state.ts   Whether the owner has each routine on, and meeting prep's settings
   init-retry.ts      A first read that did not land: retried by a one-off job on a backoff
   busy-hold.ts       Holds the app busy for work that outlives its request

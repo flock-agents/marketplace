@@ -8,7 +8,7 @@ import guide from "./agent-guide.md" with { type: "text" };
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
 import { GET_EVENTS_FIELDS, getEvents, getStoreEvents } from "./getEvents";
 import { storeOf } from "./store";
-import { offerTripsSoon } from "./jobs";
+import { afterPlanDone } from "./jobs";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
 import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus, type Who } from "./setup";
@@ -116,8 +116,8 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
       if (bad) return bad;
       const c = withFlock(ctx);
       const r = await planDone(c, payload ?? {}, by(ctx));
-      // The trip offers the plan marked go out now (jobs.ts), not at the next daily run.
-      await offerTripsSoon({ kit: c.kit, platform: c.platform() ?? undefined });
+      // The trip offers the plan marked go out now, and anything still waiting is planned next (jobs.ts).
+      await afterPlanDone({ kit: c.kit, platform: c.platform() ?? undefined }, c.now());
       return r;
     },
     brief: async (payload, ctx) => checkFields("brief", payload ?? {}) ?? brief(withFlock(ctx), payload ?? {}),

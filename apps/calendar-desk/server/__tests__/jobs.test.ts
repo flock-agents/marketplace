@@ -34,12 +34,12 @@ describe("the owner's switches", () => {
     storeEnabledRoutines(undefined);
     expect(readRoutineState()).toMatchObject({ prepEnabled: false, planEnabled: true });
   });
-  test("a daily run naming a routine turns it on; one not heard of for a day and a half reads as off", () => {
-    const t = Date.now();
-    storeEnabledRoutines([], t);
-    storeRoutineState([{ id: "u", appRoutineId: "meeting-prep", trigger: {} }], t);
-    expect(readRoutineState(t + 30 * HOUR).prepEnabled).toBe(true);
-    expect(readRoutineState(t + 41 * HOUR).prepEnabled).toBe(false);
+  test("a daily run naming a routine turns it on until initialize says otherwise", () => {
+    storeEnabledRoutines([]);
+    storeRoutineState([{ id: "u", appRoutineId: "meeting-prep", trigger: {} }]);
+    expect(readRoutineState().prepEnabled).toBe(true);
+    storeEnabledRoutines(["event-planning"]);
+    expect(readRoutineState().prepEnabled).toBe(false);
   });
 });
 
@@ -58,7 +58,7 @@ describe("events.saved", () => {
     expect(on.intents).toHaveLength(1);   // runPlanning's guard: a young open plan blocks a second wake
   });
   test("every handler the app registers has a job handler", () => {
-    expect(Object.keys(calendarDeskJobs).sort()).toEqual(["eventsSaved", "initRetry", "prep", "read"]);
+    expect(Object.keys(calendarDeskJobs).sort()).toEqual(["accountRemoved", "eventsSaved", "initRetry", "move", "plan", "prep", "read"]);
   });
 });
 
@@ -69,5 +69,110 @@ describe("no clock of the app's own", () => {
       const src = readFileSync(join(dir, f), "utf8");
       expect(src).not.toMatch(/setInterval|startMinuteLoop/);
     }
+  });
+});
+
+const { planAndFollowUp, PLAN_JOB_KEY } = await import("../plan-job");
+const { accountRemovedJob } = await import("../jobs");
+const { moveAndFollowUp, MOVE_JOB_KEY } = await import("../move-job");
+const { ops } = await import("../ops");
+const P = await import("../planning-store");
+const soon = () => ymd(new Date(Date.now() + 5 * 24 * HOUR));
+
+describe("the plan job: planning picks up what a run left", () => {
+  beforeEach(() => storeEnabledRoutines(["event-planning"]));
+  test("after a wake, at the open plan's give-up time; a skip while it is open, the same", async () => {
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    const now = new Date();
+    expect(await planAndFollowUp(p.ctx, now)).toMatchObject({ woke: true });
+    const due = P.openPlan()!.createdAt + P.PLAN_GIVE_UP_MS + 1;
+    expect(J.atOf(PLAN_JOB_KEY)).toBe(due);
+    J.jobs.clear();
+    expect(await planAndFollowUp(p.ctx, now)).toMatchObject({ skipped: "in-flight" });
+    expect(J.atOf(PLAN_JOB_KEY)).toBe(due);
+  });
+  test("a report that lands plans again at once", async () => {
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    await planAndFollowUp(p.ctx, new Date());
+    J.jobs.clear();
+    const before = Date.now();
+    const r: any = await ops.plan_events_done!({ planId: P.openPlan()!.planId, events: [{ event: "e1", type: "appointment", steps: [] }] }, { platform: p.ctx, agentId: "pa" } as any);
+    expect(r.done).toBe(true);
+    expect(J.atOf(PLAN_JOB_KEY)).toBeGreaterThanOrEqual(before);
+    expect(J.atOf(PLAN_JOB_KEY)).toBeLessThanOrEqual(Date.now());
+  });
+  test("a refused wake (usage paused) is tried again an hour on", async () => {
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    (p.ctx as any).agent.intent = async () => ({ ok: false, reason: "USAGE_PAUSED" });
+    const now = new Date();
+    expect(await planAndFollowUp(p.ctx, now)).toMatchObject({ skipped: "usage" });
+    expect(J.atOf(PLAN_JOB_KEY)! - Date.now()).toBeGreaterThan(HOUR - 5_000);
+  });
+  test("an event held back for its details: planning again when its wait ends; nothing left: the job goes", async () => {
+    S.upsertEvents("acct", [{ eventKey: "g1", calendar: "primary", title: "Offsite", startAt: Date.now() + 5 * 24 * HOUR, endAt: null, allDay: false, localDate: soon(), attendeesText: null, location: null, rawTimeText: null }], 1);
+    const p = platform();
+    const now = new Date();
+    expect(await planAndFollowUp(p.ctx, now)).toMatchObject({ skipped: "nothing" });
+    const since = Number(S.getCursor("details_wait:acct:g1"));
+    expect(J.atOf(PLAN_JOB_KEY)).toBe(since + P.DETAILS_PENDING_WAIT_MS + 1);
+    S._db.exec("DELETE FROM events"); S._db.exec("DELETE FROM cursors WHERE key LIKE 'details_wait:%'");
+    await planAndFollowUp(p.ctx, now);
+    expect(J.jobs.has(PLAN_JOB_KEY)).toBe(false);
+  });
+  test("planning off: no run, no job", async () => {
+    storeEnabledRoutines([]);
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const p = platform();
+    expect(await planAndFollowUp(p.ctx, new Date())).toBeNull();
+    expect(p.intents).toEqual([]);
+    expect(J.jobs.has(PLAN_JOB_KEY)).toBe(false);
+  });
+});
+
+describe("account.removed", () => {
+  test("a calendar account's retry, first-read record and prep jobs go; another skill's account is left alone", async () => {
+    storeEnabledRoutines(["meeting-prep"]);
+    S._db.exec("DELETE FROM init_state");
+    S.markInitStarted("acct"); S.markInitStarted("acct2");
+    const start = Date.now() + 3 * HOUR;
+    S.upsertEvents("acct", [{ eventKey: "m1", calendar: "primary", title: "Sync", startAt: start, endAt: start + HOUR, allDay: false, localDate: ymd(new Date(start)), attendeesText: null, location: null, rawTimeText: null }], 1);
+    const p = platform();
+    const { armPrepJobs, prepJobKey } = await import("../scheduler");
+    await armPrepJobs(p.ctx, new Date());
+    await J.api.schedule("init-retry:acct", { handler: "initRetry", at: new Date().toISOString() });
+    const removed = (skillId: string) => accountRemovedJob({ platform: p.ctx } as RoutineContext, { kind: "event", event: "account.removed", handler: "accountRemoved", payloads: [{ skillId, accountId: "acct" }], overflow: false });
+    await removed("gmail");
+    expect(S.listInit().map((r) => r.accountId).sort()).toEqual(["acct", "acct2"]);
+    await removed("google-calendar");
+    expect(S.listInit().map((r) => r.accountId)).toEqual(["acct2"]);
+    expect(J.jobs.has("init-retry:acct")).toBe(false);
+    expect(J.jobs.has(prepJobKey("acct", "m1"))).toBe(false);
+    S._db.exec("DELETE FROM init_state");
+  });
+});
+
+describe("the move into Flock's event store", () => {
+  function storePlatform(put: () => unknown) {
+    const p = platform();
+    (p.ctx as any).events = { put: async () => put(), cancel: async () => ok({ id: null, result: "not_found" }), prepInCore: async () => false, adoptSteps: async () => ok({ adopted: 0 }) };
+    return p;
+  }
+  test("an unfinished move arms the move job on a doubling wait; a finished one arms nothing more", async () => {
+    S._db.exec("DELETE FROM store_pushed");
+    S.upsertFlockEvent({ title: "Dentist", localDate: soon(), refs: [] }, 1);
+    const t0 = new Date();
+    await moveAndFollowUp(storePlatform(() => ({ ok: false, code: "unavailable" })).ctx, t0);
+    expect(J.atOf(MOVE_JOB_KEY)).toBe(t0.getTime() + 10 * 60_000);
+    const t1 = new Date(t0.getTime() + 11 * 60_000);
+    await moveAndFollowUp(storePlatform(() => ({ ok: false, code: "unavailable" })).ctx, t1);
+    expect(J.atOf(MOVE_JOB_KEY)).toBe(t1.getTime() + 20 * 60_000);
+    J.jobs.clear();
+    const t2 = new Date(t1.getTime() + 21 * 60_000);
+    await moveAndFollowUp(storePlatform(() => ok({ id: "evx_1", created: true, merged: false })).ctx, t2);
+    expect(S.getCursor("store_moved")).toBe("done");
+    expect(J.jobs.has(MOVE_JOB_KEY)).toBe(false);
   });
 });

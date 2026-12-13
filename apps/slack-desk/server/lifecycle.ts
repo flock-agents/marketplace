@@ -8,9 +8,11 @@ import type { AppLifecycleHooks, JobHandlers, ProgressItem } from "@flock/app-sd
 import type { PlatformContext } from "@flock/app-sdk";
 import {
   getInit, listInit, markInitFinished, markInitStarted, harvestRanToday, clearHarvestDay,
-  knownAccounts, forgetAccount, getWorkspace, harvestDayState, getMeta, setMeta, type InitRecord,
+  knownAccounts, forgetAccount, getWorkspace, harvestDayState, getMeta, setMeta, callsSpentToday, type InitRecord,
 } from "./store";
-import { harvestDayKey, harvestOnce, readConfig, FIRST_RUN_MAX_BLOCKS, type HarvestConfig } from "./harvest";
+import {
+  harvestDayKey, harvestOnce, readConfig, FIRST_RUN_MAX_BLOCKS, DEFAULT_HARVEST_HOUR, READS_PER_PASS, type HarvestConfig,
+} from "./harvest";
 
 /**
  * How far back the FIRST harvest reads — NARROW, then widening only if it finds nothing.
@@ -32,6 +34,8 @@ export const ROUTINE_ID = "memory-extraction";
 export const HARVEST_RESUME = "harvest-resume";
 /** How long a stopped pass waits before it resumes: the pace the hourly routine used to resume it at. */
 export const RESUME_AFTER_MS = 3_600_000;
+/** The longest a failed first read waits between tries (they back off 1 h, 2 h, 4 h ... up to this). */
+export const RETRY_CAP_MS = 24 * 3_600_000;
 /** The routine's minute: off the hour, as it always was. */
 const HARVEST_MINUTE = 17;
 
@@ -49,9 +53,36 @@ function routineOn(): boolean {
 }
 
 /**
+ * May a job run a day's pass? Only with the routine on and its settings known: until the routine's own run has handed
+ * them over (the first boot after an upgrade), a pass would read the wrong channels on default settings.
+ */
+function dailyAllowed(): boolean {
+  return routineOn() && getMeta("routineConfig") !== null;
+}
+
+type Retry = { tries: number; at: number };
+
+/** Failed first reads: how many tries so far and when the next one is due, per account. */
+function failedReads(): Record<string, Retry> {
+  return getMeta<Record<string, Retry>>("firstReadRetry") ?? {};
+}
+
+/** Count a failed first read (backing off) or clear the count (it read, or the account is gone). */
+function recordFirstRead(accountId: string, failed: boolean): void {
+  const all = failedReads();
+  if (failed) {
+    const tries = (all[accountId]?.tries ?? 0) + 1;
+    all[accountId] = { tries, at: Date.now() + Math.min(RESUME_AFTER_MS * 2 ** (tries - 1), RETRY_CAP_MS) };
+  } else {
+    delete all[accountId];
+  }
+  setMeta("firstReadRetry", all);
+}
+
+/**
  * Accounts initialize still owes work to: never started, stopped on its read budget (`owed`), or
  * started and failed. A failed or owed record stays pending precisely so the next initialize (or
- * the resume job) picks it up — a transient refusal (a busy
+ * the resume job) picks it up: a transient refusal (a busy
  * account guard, an expired token, Slack itself being slow) must not permanently convince the
  * app that this workspace was set up.
  */
@@ -65,6 +96,8 @@ const OWED_NOTE = "Reading more of your Slack in the next pass";
 
 /** Accounts a pass is running for in this process, so a tick, a job and an initialize never double one. */
 const inFlight = new Set<string>();
+/** Accounts removed from Flock while a pass ran for them: forgotten when it ends, so it cannot write them back. */
+const removedInFlight = new Set<string>();
 
 /** Run `work` for an account unless a pass is already running for it. */
 async function exclusive(accountId: string, work: () => Promise<void>): Promise<void> {
@@ -74,7 +107,14 @@ async function exclusive(accountId: string, work: () => Promise<void>): Promise<
     await work();
   } finally {
     inFlight.delete(accountId);
+    if (removedInFlight.delete(accountId)) forget(accountId);
   }
+}
+
+/** Drop everything held for an account, its first-read retries included. */
+function forget(accountId: string): void {
+  forgetAccount(accountId);
+  recordFirstRead(accountId, false);
 }
 
 /**
@@ -104,7 +144,7 @@ function forgetDeparted(reason: string, accountIds: string[] | undefined): void 
   for (const accountId of knownAccounts()) {
     if (live.has(accountId) || inFlight.has(accountId)) continue;
     console.log(`[slack-desk] forgetting ${accountId}: no longer among the platform's accounts`);
-    forgetAccount(accountId);
+    forget(accountId);
   }
 }
 
@@ -154,18 +194,21 @@ async function readFirst(accountId: string, platform: PlatformContext): Promise<
 
     // REFUSED FIRST: every call refused and nothing read is a real failure, even when the refusal
     // (a busy lease) also ended the pass's reads. Only then is a stopped-on-budget pass what it
-    // is — UNFINISHED, not failed: `owed`, shown as running, resumed by the resume job.
-    if (out.errors > 0 && out.fetched === 0) {
-      console.warn(`[slack-desk] initialize read nothing for ${accountId} (${out.errors} refused call(s)) — will retry`);
+    // is UNFINISHED, not failed: `owed`, shown as running, resumed by the resume job.
+    const failed = out.errors > 0 && out.fetched === 0;
+    recordFirstRead(accountId, failed);
+    if (failed) {
+      console.warn(`[slack-desk] initialize read nothing for ${accountId} (${out.errors} refused call(s)); will retry`);
       markInitFinished(accountId, "failed", "Could not read Slack yet");
     } else if (out.stopReason === "reads-exhausted") {
-      console.log(`[slack-desk] first pass for ${accountId} stopped on its read budget — the resume job picks it up`);
+      console.log(`[slack-desk] first pass for ${accountId} stopped on its read budget; the resume job picks it up`);
       markInitFinished(accountId, "owed", OWED_NOTE);
     } else {
       markInitFinished(accountId, "done", "Slack is set up");
     }
   } catch (e: any) {
     console.error(`[slack-desk] initialize failed for ${accountId}: ${e?.message ?? e}`);
+    recordFirstRead(accountId, true);
     markInitFinished(accountId, "failed", "Could not finish reading Slack");
   }
 }
@@ -182,48 +225,56 @@ function dailyPass(accountId: string, cfg: HarvestConfig, platform: PlatformCont
 }
 
 /**
- * Every workspace's owed work: a first read still owed, else (when `daily`) the day's pass. The day guard inside
- * harvestOnce makes a pass for a day already claimed a no-op, so this is safe to run from any caller, any number of times.
+ * Does this workspace owe work for `day`? A first read not yet done always does. A day's pass does when it stopped short
+ * (on its block budget, failed batches, or a read refusal with reads still left today), and, with `neverRanToo`, when
+ * no pass ran that day at all (the routine's own run, or a day missed while the Flock was off). A quiet day that read
+ * nothing new is NOT owed (re-reading it would be asking Slack "anything new yet?"), nor is a day whose reads are spent.
  */
-async function runOwed(platform: PlatformContext, cfg: HarvestConfig, daily: boolean): Promise<void> {
+function owes(rec: InitRecord, day: string, daily: boolean, neverRanToo: boolean): boolean {
+  if (!rec.finishedAt) return false;                   // still initializing: leave it alone
+  if (rec.outcome !== "done") return true;
+  if (!daily) return false;
+  const state = harvestDayState(rec.accountId, day);
+  if (!state) return neverRanToo;
+  if (state.claimed || state.stopReason === null) return false;
+  return !(state.stopReason === "reads-exhausted" && callsSpentToday(rec.accountId, day) >= READS_PER_PASS);
+}
+
+/** When owed work should run: a failed first read at its backed-off time, a missed day now, anything else in an hour. */
+function runAt(rec: InitRecord, day: string, nowMs: number): number {
+  if (rec.outcome === "failed") return failedReads()[rec.accountId]?.at ?? nowMs + RESUME_AFTER_MS;
+  if (rec.outcome === "done" && !harvestDayState(rec.accountId, day)) return nowMs;
+  return nowMs + RESUME_AFTER_MS;
+}
+
+/**
+ * Every workspace's owed work that is due now: a first read (a failed one once its back-off is up), else the day's
+ * pass. Workspaces that owe nothing are left alone.
+ */
+async function runOwed(platform: PlatformContext, cfg: HarvestConfig, daily: boolean, now: Date): Promise<void> {
+  const day = harvestDayKey(now, cfg.harvestHour);
   for (const rec of listInit()) {
-    if (!rec.finishedAt) continue;                     // still initializing: leave it alone
-    if (rec.outcome !== "done") await firstPass(rec.accountId, platform);
-    else if (daily) await dailyPass(rec.accountId, cfg, platform);
+    if (!owes(rec, day, daily, true)) continue;
+    if (rec.outcome === "done") await dailyPass(rec.accountId, cfg, platform);
+    else if (rec.outcome !== "failed" || runAt(rec, day, now.getTime()) <= now.getTime()) await firstPass(rec.accountId, platform);
   }
 }
 
 /**
- * How soon this workspace's owed work for `day` should resume, or null when nothing is owed. A first read not yet done
- * and a day's pass that stopped short (on its read or block budget, or failed batches) resume after RESUME_AFTER_MS.
- * On a `catchUp` (boot), a day whose pass never ran at all (the Flock was off at the harvest hour and past Flock's own
- * catch-up) runs now. A quiet day that read nothing new is NOT owed: resuming it would be asking Slack "anything new
- * yet?" every hour.
- */
-function resumeDelay(rec: InitRecord, day: string, daily: boolean, catchUp: boolean): number | null {
-  if (!rec.finishedAt) return null;
-  if (rec.outcome !== "done") return RESUME_AFTER_MS;
-  if (!daily) return null;
-  const state = harvestDayState(rec.accountId, day);
-  if (!state) return catchUp ? 0 : null;
-  return !state.claimed && state.stopReason !== null ? RESUME_AFTER_MS : null;
-}
-
-/**
- * Arm `harvest-resume` for the soonest owed work, cancel it once nothing is owed. The payload's day bounds the job: it
- * finishes the day it was armed for and never starts a new one (that is the routine's own run, and the owner may have
- * switched it off since).
+ * Arm `harvest-resume` for the soonest owed work, cancel it once nothing is owed. On a `catchUp` (boot) a day that
+ * never ran counts too. The payload's day bounds the job: it finishes the day it was armed for and never starts a new
+ * one (that is the routine's own run, and the owner may have switched it off since).
  */
 async function armResume(platform: PlatformContext, cfg: HarvestConfig, now: Date, catchUp: boolean): Promise<void> {
   const day = harvestDayKey(now, cfg.harvestHour);
-  const daily = routineOn();
-  const delays = listInit()
-    .map((rec) => resumeDelay(rec, day, daily, catchUp))
-    .filter((d): d is number => d !== null);
-  const r = delays.length > 0
+  const daily = dailyAllowed();
+  const times = listInit()
+    .filter((rec) => owes(rec, day, daily, catchUp))
+    .map((rec) => runAt(rec, day, now.getTime()));
+  const r = times.length > 0
     ? await platform.jobs?.schedule(HARVEST_RESUME, {
       handler: "harvestResume",
-      at: new Date(now.getTime() + Math.min(...delays)).toISOString(),
+      at: new Date(Math.min(...times)).toISOString(),
       payload: { day },
     })
     : await platform.jobs?.cancel(HARVEST_RESUME);
@@ -235,10 +286,27 @@ function dailyTime(hour: number): string {
   return `${String(hour).padStart(2, "0")}:${String(HARVEST_MINUTE).padStart(2, "0")}`;
 }
 
-/** Keep the routine's daily time on the owner's harvest hour (a no-op when it already is). */
-async function keepDailyTime(platform: PlatformContext, hour: number): Promise<void> {
+/**
+ * Move the routine's daily time when the owner changed the harvest hour (from the one last stored, or the default the
+ * manifest's cron carries). Only then: a time the owner set on the routine itself is never overridden.
+ */
+async function keepDailyTime(platform: PlatformContext, previousHour: number, hour: number): Promise<void> {
+  if (previousHour === hour) return;
   const r = await platform.routines?.setDailyTime?.(ROUTINE_ID, dailyTime(hour));
   if (r && !r.ok) console.warn(`[slack-desk] could not move ${ROUTINE_ID} to ${dailyTime(hour)}: ${r.reason}`);
+}
+
+/**
+ * Keep the routine's settings and switch as Flock handed them over (a routine run, or initialize, which Flock re-runs
+ * when the owner edits or switches the routine), and move its daily time when the harvest hour changed.
+ */
+async function rememberRoutine(platform: PlatformContext, values: Record<string, unknown>, on: boolean): Promise<HarvestConfig> {
+  const previousHour = getMeta("routineConfig") === null ? DEFAULT_HARVEST_HOUR : storedConfig().harvestHour;
+  setMeta("routineConfig", values);
+  setMeta("routineOn", on);
+  const cfg = readConfig(values);
+  await keepDailyTime(platform, previousHour, cfg.harvestHour);
+  return cfg;
 }
 
 export const slackDeskHooks: AppLifecycleHooks = {
@@ -252,6 +320,8 @@ export const slackDeskHooks: AppLifecycleHooks = {
     const named = ctx.accountIds ?? [];
     forgetDeparted(ctx.reason, ctx.accountIds);
     if (ctx.enabledRoutines) setMeta("routineOn", ctx.enabledRoutines.includes(ROUTINE_ID));
+    const setting = ctx.routineSettings?.find((r) => r.appRoutineId === ROUTINE_ID);
+    if (setting) await rememberRoutine(ctx.platform, setting.values, setting.enabled);
     const sub = await ctx.platform.jobs?.on("account.removed", "accountRemoved");
     if (sub && !sub.ok) console.warn(`[slack-desk] could not listen for removed accounts: ${sub.reason}`);
     for (const accountId of named) {
@@ -280,14 +350,12 @@ export const slackDeskHooks: AppLifecycleHooks = {
     const routine = ctx.readRoutines.find((r) => r.appRoutineId === ROUTINE_ID);
     if (!routine) return;
     const filter = (routine.trigger as { filter?: Record<string, unknown> } | undefined)?.filter ?? {};
-    setMeta("routineConfig", filter);
-    setMeta("routineOn", true);
-    const cfg = readConfig(filter);
-    await keepDailyTime(ctx.platform, cfg.harvestHour);
+    const cfg = await rememberRoutine(ctx.platform, filter, true);
     // A routine names its workspace through the app's own init records: this app is
     // account-partitioned and a scheduled routine carries no accountId.
-    await runOwed(ctx.platform, cfg, true);
-    await armResume(ctx.platform, cfg, new Date(), false);
+    const now = new Date();
+    await runOwed(ctx.platform, cfg, true, now);
+    await armResume(ctx.platform, cfg, now, false);
   },
 
   /** From our own record. Never started ⇒ nothing to wait on ⇒ released (fail open). */
@@ -335,8 +403,8 @@ export const slackDeskJobs: JobHandlers = {
     const cfg = storedConfig();
     const now = new Date();
     const armedFor = (item.payload as { day?: unknown } | undefined)?.day;
-    const daily = routineOn() && armedFor === harvestDayKey(now, cfg.harvestHour);
-    await runOwed(ctx.platform, cfg, daily);
+    const daily = dailyAllowed() && armedFor === harvestDayKey(now, cfg.harvestHour);
+    await runOwed(ctx.platform, cfg, daily, now);
     await armResume(ctx.platform, cfg, now, false);
   },
 
@@ -345,7 +413,8 @@ export const slackDeskJobs: JobHandlers = {
     for (const p of item.payloads) {
       if (p.skillId !== "slack" || typeof p.accountId !== "string") continue;
       console.log(`[slack-desk] forgetting ${p.accountId}: removed from Flock`);
-      forgetAccount(p.accountId);
+      if (inFlight.has(p.accountId)) removedInFlight.add(p.accountId);
+      else forget(p.accountId);
     }
     await armResume(ctx.platform, storedConfig(), new Date(), false);
   },

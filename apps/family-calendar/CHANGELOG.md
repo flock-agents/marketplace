@@ -4,12 +4,12 @@
 
 Reminders, plans and trip offers happen when things change, not on a clock. Needs Flock 0.32.0-beta.1 or later.
 
-- **A reminder goes at its time.** Each event's nudge is set with Flock for the moment it is due, and set again when the event changes or is deleted. The Reminders routine now runs once a day to line up the next day's nudges.
-- **New events are planned as they arrive.** When mail, a school portal or the Butler adds or moves an event, plan-prep looks at it then. Plan-prep and the trip offer run once a day to catch up on anything missed.
+- **A reminder goes at its time.** Each event's reminder is set with Flock for the moment it is due, and set again when the event moves or is deleted. A reminder Flock sends a little late still goes. Once a day the calendar gets the next day's reminders ready.
+- **New events are planned as they arrive.** When mail, a school portal or the Butler adds or moves an event, the calendar works out what the family must do before it then, or right after the plan it is already waiting on. Once a day it catches up on anything missed.
 - **A trip offer goes right after the plan.** The offer line is posted as soon as the plan marks it, not at the next hour.
 - **Open pages update on their own.** The Week and Events pages show an event another source saved straight away, with no reloading every minute.
-- **The routines start with the first event, wherever it comes from.** The calendar no longer reads the store every 15 minutes until then; Flock tells it when an event is saved.
-- **Switched off stays off.** When the owner turns a routine off, its nudges, plans and offers stop too.
+- **The routines start with the first event, wherever it comes from.** Flock tells the calendar when an event is saved, so it no longer checks every 15 minutes.
+- **Off means off.** When the owner turns a routine off or pauses it, the calendar drops the reminders, plans or offers it had lined up for it.
 
 ## 4.3.0
 

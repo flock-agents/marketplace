@@ -2,12 +2,13 @@
 // those, at 08:00), armed by the daily sort and whenever events are saved. The job's run preps what is due then.
 import { createHash } from "node:crypto";
 import type { PlatformContext, RoutineContext } from "@flock/app-sdk";
-import { listEvents, getEventNote, getPrep, recordPrep, isSkippedSeries } from "./store";
+import { listEvents, listInit, getEventNote, getPrep, recordPrep, isSkippedSeries } from "./store";
 import { syncAccount, shouldScrape } from "./sync";
 import { ymd } from "./events";
 import { prepInCore } from "./central";
 import { readRoutineState, type PrepConfig } from "./routine-state";
 import { appJobs, scheduleOnce, JOB_HANDLERS } from "./flock-jobs";
+import { armReadJob } from "./reads";
 
 const MIN = 60_000;
 const ALL_DAY_PREP_HOUR = 8;
@@ -22,12 +23,14 @@ export const prepJobKey = (accountId: string, eventKey: string) =>
 const atHour = (localDate: string, hour: number) => { const [y, m, d] = localDate.split("-").map(Number); return new Date(y!, m! - 1, d!, hour).getTime(); };
 
 /** When each of today's and tomorrow's Google meetings is prepped, by job key: start minus the window, on the meeting's
- *  own day. A meeting already prepped, already started, or of a series the agent skipped needs no job. */
+ *  own day. A meeting already prepped, already started, of a series the agent skipped, or of an account no longer in
+ *  Flock needs no job. */
 export function prepTimes(cfg: PrepConfig, now: Date): Map<string, number> {
   const tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
+  const accounts = new Set(listInit().map((r) => r.accountId));
   const out = new Map<string, number>();
   for (const e of listEvents({ fromDate: ymd(now), toDate: ymd(tomorrow), source: "google" })) {
-    if (getPrep(e.accountId, e.eventKey)) continue;
+    if (!accounts.has(e.accountId) || getPrep(e.accountId, e.eventKey)) continue;
     const at = e.allDay ? (cfg.skipAllDay ? null : atHour(e.localDate, ALL_DAY_PREP_HOUR))
       : e.startAt != null && e.startAt > now.getTime() ? e.startAt - cfg.windowMinutes * MIN : null;
     if (at == null || ymd(new Date(at)) !== e.localDate || isSkippedSeries(e)) continue;
@@ -58,10 +61,12 @@ export async function prepJob(ctx: RoutineContext): Promise<void> {
   const out = await runPrepWindow(ctx.platform, st.prepCfg, now, { facts: factsAroundDate(ctx.platform) });
   const retryAt = now.getTime() + PREP_RETRY_MS;
   for (const e of out.failed) if (e.startAt != null && e.startAt > retryAt) await scheduleOnce(ctx.platform, prepJobKey(e.accountId, e.eventKey), JOB_HANDLERS.prep, retryAt);
+  // The refresh counts as the last read: the light read moves on instead of waking the app for nothing.
+  if (out.refreshed > 0) await armReadJob(ctx.platform, new Date());
 }
 
 export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, now: Date, deps: { sync?: typeof syncAccount; facts?: (around: string) => Promise<unknown[]> } = {}) {
-  const out = { prepped: 0, failed: [] as Array<{ accountId: string; eventKey: string; startAt: number | null }> };
+  const out = { prepped: 0, refreshed: 0, failed: [] as Array<{ accountId: string; eventKey: string; startAt: number | null }> };
   if (!platform.configured) return out;
   // 3.0: once Flock runs prep itself (meeting-prep is a core check), this routine stands down.
   if (await prepInCore(platform, now.getTime())) return out;
@@ -82,6 +87,7 @@ export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, 
     if (!shouldScrape(acct, now, "pre-prep")) continue;
     const forceDetailIds = pick.filter((e) => e.accountId === acct && e.googleEventId).map((e) => e.googleEventId!);
     await (deps.sync ?? syncAccount)(acct, { platform, now: () => now }, "pre-prep", { forceDetailIds });
+    out.refreshed++;
   }
   for (const e0 of pick) {
     const e = listEvents({ fromDate: today, toDate: today, accountId: e0.accountId, source: "google" }).find((x) => x.eventKey === e0.eventKey);

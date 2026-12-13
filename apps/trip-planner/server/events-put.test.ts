@@ -288,7 +288,8 @@ describe("prep in core: the watch routines stand down", () => {
       list: async () => ({ ok: true as const, data: { jobs: [...jobs].map(([key, j]) => ({ key, handler: SOON_JOB, nextAt: j.at!, pending: false })), subscriptions: [] } }),
     };
     let v: unknown = null;
-    const soon = soonWatch({ kit: t.kit, jobs: fake, store: { get: <T>() => v as T | null, set: (x) => { v = x; } }, api: () => "/api", now, inCore: () => prepInCore(t.store.events) });
+    const soon = soonWatch({ kit: t.kit, jobs: fake, store: { get: <T>() => v as T | null, set: (x) => { v = x; } }, api: () => "/api", now, inCore: () => prepInCore(t.store.events),
+      clock: () => Date.parse("2026-05-30T00:29:00Z") });
     const ctx = { platform: { routines: { wake: async (_id: string, _m: string, p: unknown) => { woke.push(p); return { ok: true }; } } } } as any;
     await soon.watchRan();
     const [key] = [...jobs.keys()];

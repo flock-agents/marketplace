@@ -72,7 +72,7 @@
     {
       "id": "due-reminders",
       "name": "Reminders",
-      "description": "When an event's nudge comes due (30 minutes before a timed one-off, monthly or yearly event unless it says otherwise; a weekly or daily routine has none) or a due date is a week away: asks the agent to tell the person it is for. Once a day it lines up the next day's nudges. Nothing due, nothing sent.",
+      "description": "Reminds each person of their events before they start (30 minutes before a timed one-off, monthly or yearly event unless it says otherwise; weekly and daily routines get none) and of a due date a week ahead. Once a day it gets the next day's reminders ready. Nothing due, nothing sent.",
       "trigger": {
         "type": "schedule",
         "cron": "5 0 * * *"
@@ -84,7 +84,7 @@
     {
       "id": "plan-prep",
       "name": "Plan what to do before events",
-      "description": "When events come in from a school portal, an email or a group, new or moved, asks the agent what the family must do before each (buy, pay, sign, send, book, collect). Usually nothing; what is needed lands on the family's to-do list. Once a day it catches up on any it missed. Nothing new, no wake.",
+      "description": "When events come in from a school portal, an email or a group, new or moved, works out what the family must do before each (buy, pay, sign, send, book, collect). Usually nothing; what is needed lands on the family's to-do list. Once a day it catches up on any it missed. Nothing new, nothing done.",
       "trigger": {
         "type": "schedule",
         "cron": "20 6 * * *"
@@ -97,7 +97,7 @@
     {
       "id": "trip-offer",
       "name": "Offer a trip dashboard",
-      "description": "Right after plan-prep, when a flight, a train or a stay is on the calendar that no trip dashboard covers: posts the family one plain line offering a trip dashboard for it, once, in its own chat (no agent woken). Travel within 3 days is one offer; an offer answered or not is never asked again. A line not taken (limits) waits an hour. Once a day it catches up on any offer left waiting.",
+      "description": "Right after the plans, when a flight, a train or a stay is on the calendar that no trip dashboard covers: posts the family one plain line offering a trip dashboard for it, once, in its own chat. Travel within 3 days is one offer; an offer answered or not is never asked again. When the chat is busy, the line waits an hour. Once a day it catches up on any offer left waiting.",
       "trigger": {
         "type": "schedule",
         "cron": "35 9 * * *"

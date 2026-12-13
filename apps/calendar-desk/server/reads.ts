@@ -16,6 +16,9 @@ const LIGHT_UNTIL_HOUR = 21;
  *  half-hourly check of old). */
 const AFTER_RUN_GAP_MS = 30 * MIN;
 export const READ_JOB_KEY = "read";
+/** A refused schedule is asked for again this soon, once. */
+const REFUSED_RETRY_MS = 15 * MIN;
+const SCHEDULED_GUARD_MS = 50 * MIN;
 
 /** Only a landed first read gets the scheduled and light reads; a busy or failed one belongs to its retry. */
 const readyAccounts = () => listInit().filter((r) => r.finishedAt && r.outcome === "done").map((r) => r.accountId);
@@ -24,7 +27,7 @@ const readyAccounts = () => listInit().filter((r) => r.finishedAt && r.outcome =
 export async function runReads(platform: PlatformContext, now: Date): Promise<void> {
   const hour = now.getHours();
   for (const accountId of readyAccounts()) {
-    if (SCHEDULED_SCRAPE_HOURS.includes(hour) && (lastSyncAt(accountId) ?? 0) < now.getTime() - 50 * MIN) {
+    if (scheduledReadOwed(accountId, now)) {
       await syncAccount(accountId, { platform, now: () => now }, "scheduled");
     }
     if (hour >= LIGHT_FROM_HOUR && hour < LIGHT_UNTIL_HOUR) await syncAccount(accountId, { platform, now: () => now }, "light");
@@ -32,6 +35,10 @@ export async function runReads(platform: PlatformContext, now: Date): Promise<vo
   // Fact rows an older build made leave once their fact leaves the snapshot (a group took the event); none is made.
   try { await withdrawFactEvents(platform); } catch (err: any) { console.warn(`[calendar-desk] fact events: ${err?.message ?? err}`); }
 }
+
+/** In a scheduled hour, an account not read in the last 50 minutes is owed that hour's read (a start at 06:30 still gets it). */
+const scheduledReadOwed = (accountId: string, now: Date) =>
+  SCHEDULED_SCRAPE_HOURS.includes(now.getHours()) && (lastSyncAt(accountId) ?? 0) < now.getTime() - SCHEDULED_GUARD_MS;
 
 function nextScheduledSlot(now: Date): number {
   for (let day = 0; day < 2; day++) {
@@ -51,13 +58,16 @@ function nextLightRead(accountId: string, now: Date, gapMs: number): number {
   return t.getTime();
 }
 
-/** When the next read is due: the next scheduled hour, or an account's next light read if sooner. */
+/** When the next read is due: this hour's scheduled read still owed, the next scheduled hour, or an account's next light
+ *  read, whichever is first; never sooner than `gapMs` from now for a read owed now. */
 export function nextReadAt(now: Date, gapMs = 0): number {
-  return Math.min(nextScheduledSlot(now), ...readyAccounts().map((a) => nextLightRead(a, now, gapMs)));
+  const owedNow = readyAccounts().some((a) => scheduledReadOwed(a, now)) ? [now.getTime() + gapMs] : [];
+  return Math.min(nextScheduledSlot(now), ...owedNow, ...readyAccounts().map((a) => nextLightRead(a, now, gapMs)));
 }
 
 export async function armReadJob(platform: PlatformContext, now: Date, gapMs = 0): Promise<void> {
-  await scheduleOnce(platform, READ_JOB_KEY, JOB_HANDLERS.read, nextReadAt(now, gapMs));
+  if (await scheduleOnce(platform, READ_JOB_KEY, JOB_HANDLERS.read, nextReadAt(now, gapMs))) return;
+  await scheduleOnce(platform, READ_JOB_KEY, JOB_HANDLERS.read, now.getTime() + REFUSED_RETRY_MS);
 }
 
 /** The read job's run: the reads due now, then the job again for the next one. */

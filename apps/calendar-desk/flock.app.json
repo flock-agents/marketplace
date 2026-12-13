@@ -154,7 +154,7 @@
     {
       "id": "meeting-prep",
       "name": "Prepare me before meetings",
-      "description": "Shortly before a meeting, your assistant sends a short prep note: who is coming, what you said you wanted to raise, and what Flock knows about them.",
+      "description": "Shortly before each meeting, your assistant sends a short prep note: who is coming, what you said you wanted to raise, and what Flock knows about them. Its morning time is when it sets up the day; each note still comes just before its meeting.",
       "trigger": {
         "type": "schedule",
         "cron": "5 6 * * *"

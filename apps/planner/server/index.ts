@@ -19,13 +19,15 @@ import { routines } from "./routines";
 import { starts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
 import { sdkDecide, sdkModel } from "./model";
-import { householdOf, shopPlatform } from "./platform";
+import { appJobs, householdOf, shopPlatform } from "./platform";
 import { mountShopReads, shopReadJobs } from "./shopReads";
-import { mountOrderJobs, orderJobHandlers } from "./orderJobs";
+import { mountOrderJobs, orderJobHandlers, ORDER_CLOCK } from "./orderJobs";
 import { mountPlanner } from "./core/app";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
-const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
+// initialize (each boot when paired, and when the owner switches a routine): whether the order clock is on, and every
+// order's clock set again (orderJobs.ts).
+const flock = createFlockApp({ ops: agentOps(() => flock.hono), lifecycle: { initialize: (ctx) => orderJobs.switched(ctx.enabledRoutines) } });
 // A saved home's older fields moved before the kit checks its tables (preKit.ts), so an upgrade from any version runs.
 const appDb = flock.env.dataDir ? join(flock.env.dataDir, "app.db") : null;
 if (appDb && existsSync(appDb)) {
@@ -39,7 +41,9 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // the other options. The variable can go once the dev kit is 0.29.
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts, jobs };
 const kit = await mountKit(flock, kitOpts);
-const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => flock.platform.jobs, now: () => new Date() });
+const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
+  wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data) });
+orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
@@ -48,6 +52,7 @@ const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, mod
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;
+routineEnv.orderJobs = orderJobs;
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });
 mountMealRoutes(flock.hono, kit.db, planner.week);
@@ -63,15 +68,12 @@ const schedule = (key: string, run: (() => void) | null, ms: number) => {
   timers.delete(key);
   if (run) timers.set(key, setTimeout(() => { timers.delete(key); run(); }, ms));
 };
-mountCartRoutes(flock.hono, kit.db, orderJobs.emit, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
+mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
 // The reminder the agent sends at 15:00 and 19:00 (get_reminder); a cart it orders drops the copy to its app still waiting.
 // The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
 const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
   now: () => new Date(), hono: () => flock.hono, holdBusy: () => flock.holdBusy() });
-mountReminderRoutes(flock.hono, kit.db, orderJobs.emit, { week: planner.week, schedule, ordersFirst: true, reads });
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
-
-// Every order's clock armed again at boot: one that changed while the app was away, or one placed before the jobs.
-if (flock.platform.configured) void orderJobs.armAll();
 
 flock.listen();

@@ -13,8 +13,27 @@ export async function householdOf(platform: unknown): Promise<unknown> {
   } catch { return null; }
 }
 
-type Answer = { ok: boolean; data?: unknown; reason?: string };
+export type Answer = { ok: boolean; data?: unknown; reason?: string };
 const failed = (e: unknown): Answer => ({ ok: false, reason: e instanceof Error ? e.message : String(e) });
+
+/** A job as the app schedules it (platform.jobs.schedule): its handler, when, and what it carries. */
+export type JobSpec = { handler: string; at: string; payload?: Record<string, unknown> };
+/** The app's jobs (Flock's platform.jobs) as the planner uses them: never throws, a Flock without them answers why. */
+export type AppJobs = { schedule(key: string, job: JobSpec): Promise<Answer>; cancel(key: string): Promise<Answer>; on(event: string, handler: string): Promise<Answer> };
+
+/** The one wrapper over platform.jobs, for the shop reads and the order jobs. */
+export function appJobs(platform: unknown): AppJobs {
+  const jobs = (platform as { jobs?: AppJobs } | null | undefined)?.jobs;
+  const call = async (run: (j: AppJobs) => Promise<Answer>): Promise<Answer> => {
+    if (!jobs) return { ok: false, reason: "this Flock gives the planner no jobs" };
+    try { return await run(jobs); } catch (e) { return failed(e); }
+  };
+  return {
+    schedule: (key, job) => call((j) => j.schedule(key, job)),
+    cancel: (key) => call((j) => j.cancel(key)),
+    on: (event, handler) => call((j) => j.on(event, handler)),
+  };
+}
 
 /** The connector calls, fresh wakes and jobs a shop read makes (shopReads.ts), from Flock's platform. A fresh wake
  *  (`{ fresh: true }`, the routine wake's 4th argument) and platform.jobs need a Flock whose SDK takes them: the manifest's
@@ -23,14 +42,7 @@ export function shopPlatform(platform: unknown) {
   const p = platform as {
     connectors?: { exec?: (req: { skillId: string; functionName: string; params?: Record<string, unknown>; accountHint?: string }) => Promise<Answer> };
     routines?: { wake?: (routineId: string, message: string, data?: unknown, opts?: { fresh?: boolean }) => Promise<Answer> };
-    jobs?: { schedule(key: string, job: { handler: string; at: string }): Promise<Answer>; cancel(key: string): Promise<Answer>; on(event: string, handler: string): Promise<Answer> };
   } | null | undefined;
-  const noJobs: Answer = { ok: false, reason: "this Flock gives the planner no jobs" };
-  /** One platform.jobs call: its answer, else why it did not go; never throws. */
-  const jobsCall = async (run: (jobs: NonNullable<NonNullable<typeof p>["jobs"]>) => Promise<Answer>): Promise<Answer> => {
-    if (!p?.jobs) return noJobs;
-    try { return await run(p.jobs); } catch (e) { return failed(e); }
-  };
   return {
     async exec(skill: string, tool: string, args: Record<string, unknown>, opts?: { account?: string }) {
       const exec = p?.connectors?.exec;
@@ -44,10 +56,6 @@ export function shopPlatform(platform: unknown) {
       try { return await wake.call(p!.routines, routine, message, data, opts); }
       catch (e) { return failed(e); }
     },
-    jobs: {
-      schedule: (key: string, job: { handler: string; at: string }) => jobsCall((j) => j.schedule(key, job)),
-      cancel: (key: string) => jobsCall((j) => j.cancel(key)),
-      on: (event: string, handler: string) => jobsCall((j) => j.on(event, handler)),
-    },
+    jobs: appJobs(platform),
   };
 }

@@ -39,6 +39,7 @@ beforeEach(() => {
   for (const t of ["events", "event_notes", "preps", "cursors", "skipped_series", "init_state", "planned", "plans", "plan_steps"]) S._db.exec(`DELETE FROM ${t}`);
   setSystemTime(NOW);
   storeEnabledRoutines(["meeting-prep"]);
+  S.markInitStarted("acct"); S.markInitFinished("acct", "done");
   S.setCursor("last_sync:acct", String(NOW.getTime()));   // fresh: no pre-prep read
 });
 afterEach(() => setSystemTime());
@@ -126,5 +127,31 @@ describe("a prep job's run", () => {
     J.jobs.clear();
     await run(p.ctx);
     expect(J.jobs.has(keyOf("a"))).toBe(false);
+  });
+});
+
+describe("initialize with the owner's new settings", () => {
+  test("a new prep window re-times the prep jobs; switching meeting prep off cancels them", async () => {
+    meeting("a", at(15, 0));
+    const setting = (enabled: boolean, windowMinutes: number) => [{ id: "u", appRoutineId: "meeting-prep", enabled, values: { windowMinutes, skipAllDay: true } }];
+    const init = (enabled: boolean, windowMinutes: number) => calendarDeskHooks.initialize({ reason: "onboarding", platform: platform().ctx, now: () => NOW,
+      enabledRoutines: enabled ? ["meeting-prep"] : [], routineSettings: setting(enabled, windowMinutes) } as any);
+    await init(true, 30);
+    expect(J.atOf(keyOf("a"))).toBe(at(14, 30));
+    await init(true, 10);
+    expect(J.atOf(keyOf("a"))).toBe(at(14, 50));
+    await init(false, 10);
+    expect(J.jobs.has(keyOf("a"))).toBe(false);
+  });
+});
+
+describe("a prep refresh moves the next light read on", () => {
+  test("the pre-prep read counts as the last read, so the read job is re-armed after it", async () => {
+    meeting("a", at(15, 0), { googleEventId: "ga" });
+    S.setCursor("last_sync:acct", String(at(10, 0)));
+    const p = platform();
+    setSystemTime(new Date(at(14, 30)));
+    await run(p.ctx);
+    expect(J.atOf("read")).toBe(at(16, 31));
   });
 });

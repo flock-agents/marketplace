@@ -2,10 +2,11 @@
 
 ## 3.1.1-beta.1
 
-- No clock of its own any more: Flock wakes the app for its work. Each meeting's prep is set for its start minus your prep window, and moves or goes when the meeting does. Calendar reads keep the same rhythm (06:00, 13:00, and a fresh look every 2 hours or so in the day).
-- Prepare me before meetings now runs once a morning (06:05) to set up the day; prep itself still comes shortly before each meeting.
+- Uses less of your computer when nothing is happening. Each meeting's prep note is set for just before it, and moves or goes when the meeting does. Your calendar is still read at 06:00, 13:00 and every 2 hours or so during the day.
+- Prepare me before meetings shows a morning time (06:05): that is when it sets up the day. Each prep note still comes shortly before its meeting.
 - Plan upcoming events now runs as soon as events are new or moved, and once each morning (06:10), instead of every hour.
-- A first calendar read that did not land is tried again on the same backoff as before, by a job Flock wakes the app for.
+- If your calendar could not be read the first time, it is tried again on its own, a little later each time. When the day's reading limit is used up, it tries again the next morning.
+- Removing a calendar account stops everything the app had set up for it.
 - Needs Flock 0.32.0-beta.1 or later.
 
 ## 3.1.0-beta.7

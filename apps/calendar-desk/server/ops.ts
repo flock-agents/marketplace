@@ -5,6 +5,7 @@ import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
 import { handlePlanReport } from "./plan-report";
 import { holdBusy } from "./busy-hold";
+import { planSoon } from "./plan-job";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const err = (code: string, message: string, status = 400): OpError => ({ error: message, code, status });
@@ -125,7 +126,11 @@ export const ops: Record<string, OpHandler> = {
     if (!key || !cancelOwnEvent(key, status)) return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
     return { ok: true, eventKey: key, status };
   },
-  async plan_events_done(p, ctx) { return handlePlanReport(p, ctx.platform, new Date()); },
+  async plan_events_done(p, ctx) {
+    const r = await handlePlanReport(p, ctx.platform, new Date());
+    if ("done" in r && r.done) await planSoon(ctx.platform);
+    return r;
+  },
   async meeting_prep_done(p) {
     if (typeof p.eventKey !== "string" || !p.eventKey) return err("BAD_EVENT", "eventKey is required");
     if (!PREP_VERDICTS.includes(p.verdict as PrepVerdict)) return err("BAD_VERDICT", `verdict must be one of ${PREP_VERDICTS.join(", ")}`);

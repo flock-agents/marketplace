@@ -65,7 +65,9 @@ async function start(shop: ShopPlatform & { jobs: ReturnType<typeof fakeJobs> })
   const stepKeys = () => [...shop.jobs.scheduled].filter(([, j]) => j.handler === STEP_JOB).map(([key]) => key);
   return { k,
     limits: () => stepKeys().length,
-    limit: () => { for (const key of stepKeys()) handlers[STEP_JOB]({}, { kind: "job", key }); },
+    limit: () => { for (const key of stepKeys()) handlers[STEP_JOB]({}, { kind: "job", key, payload: shop.jobs.scheduled.get(key)!.payload }); },
+    /** A step limit delivered as given (a late or repeated one). */
+    deliver: (key: string, payload: unknown) => handlers[STEP_JOB]({}, { kind: "job", key, payload }),
     ended: (...sessions: string[]) => handlers[JOB_ENDED]({}, { kind: "event", payloads: sessions.map((sessionId) => ({ sessionId, state: "ended" })) }) };
 }
 const connected = (how: unknown, account?: { id: string; name: string }) =>
@@ -254,7 +256,7 @@ describe("a browser shop (or a connection with no recipe): fresh jobs", () => {
     await until(() => wakes.length === 1 && limits() === 1);
     // The limit is a one-off job on the read, 25 minutes on, set before the job was woken.
     const read = wakes[0].data.read;
-    expect(jobs.scheduled.get(`${STEP_JOB}:${read}`)).toEqual({ handler: STEP_JOB, at: new Date(NOW.getTime() + STEP_MS).toISOString() });
+    expect(jobs.scheduled.get(`${STEP_JOB}:${read}`)).toEqual({ handler: STEP_JOB, at: new Date(NOW.getTime() + STEP_MS).toISOString(), payload: { step: expect.any(Number) } });
     expect(jobs.calls[0]).toStartWith(`schedule ${STEP_JOB}:${read}`);
     limit();
     await until(() => wakes.length === 2 && limits() === 1);
@@ -264,6 +266,25 @@ describe("a browser shop (or a connection with no recipe): fresh jobs", () => {
     expect(limits()).toBe(0);
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped" });
     expect(await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [], next: null, done: true })).toMatchObject({ code: "APP_REFUSED" });
+  });
+
+  it("a late or repeated limit of an earlier step ends nothing; only the waiting step's own limit does", async () => {
+    const { shop, wakes, jobs } = connector([]);
+    const { k, limit, deliver } = await start(shop);
+    await k.op("shop_connected", connected(how));
+    await until(() => wakes.length === 1);
+    const key = `${STEP_JOB}:${wakes[0].data.read}`, first = jobs.scheduled.get(key)!.payload;
+    limit();
+    await until(() => wakes.length === 2);
+    // Step 1's limit again (Flock delivers twice, or a stale one): step 2 keeps waiting.
+    deliver(key, first);
+    deliver(key, undefined);
+    await tick(); await tick();
+    expect(wakes).toHaveLength(2);
+    expect(k.rows("shop_reads")[0].state).toBe("reading");
+    limit();
+    await k.reads.idle();
+    expect(k.rows("shop_reads")[0].state).toBe("stopped");
   });
 
   it("a page's ids are cleaned before any job's text; a link off the site is dropped", async () => {
@@ -352,7 +373,7 @@ describe("a fresh job that ended with no answer", () => {
     const { shop, wakes } = connector([]);
     let held = 0;
     const k = await boot({ now: () => NOW, model, shop, holdBusy: () => { held++; return () => { held--; }; } });
-    const limit = () => shopReadJobs(() => k.reads)[STEP_JOB]({}, { kind: "job", key: `${STEP_JOB}:${wakes[0].data.read}` });
+    const limit = () => { const key = `${STEP_JOB}:${wakes[0].data.read}`; shopReadJobs(() => k.reads)[STEP_JOB]({}, { kind: "job", key, payload: shop.jobs.scheduled.get(key)?.payload }); };
     await k.op("shop_connected", connected(how));
     await until(() => held === 1 && wakes.length === 1);
     limit();

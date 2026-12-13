@@ -105,7 +105,7 @@
           "type": "number",
           "label": "Most conversations to extract in one pass",
           "default": 40,
-          "_comment": "A ceiling on one pass's spend. A pass that hits it defers the rest, records why it stopped, and leaves the day claimable so the harvest-resume job picks it up an hour later — ranked so what concerns the owner goes first and a deferred conversation ages into priority."
+          "_comment": "A ceiling on one pass's spend. A pass that hits it defers the rest, records why it stopped, and leaves the day claimable so the harvest-resume job picks it up an hour later, ranked so what concerns the owner goes first and a deferred conversation ages into priority."
         }
       ]
     },
