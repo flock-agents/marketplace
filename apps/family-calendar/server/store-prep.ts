@@ -44,13 +44,13 @@ export function storeEventsToPlan(cal: Cal, rows: StoreRow[]): { e: StoreRow; ch
 }
 
 /** One plan-prep run over the store (calendar.ts planPrep). A Flock that cannot keep steps (no adoptSteps): no wake, since no
- *  step the agent plans could be kept. */
-export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" | "no-steps" | "unavailable" }> {
+ *  step the agent plans could be kept. `only`: just these events (the ones just saved). */
+export async function storePlanPrep(cal: Cal, store: StoreApi, wake: Wake, only?: ReadonlySet<string>): Promise<{ woke: boolean; planId?: string; skipped?: "nothing" | "waiting" | "no-steps" | "unavailable" }> {
   if (typeof store.adoptSteps !== "function") return { woke: false, skipped: "no-steps" };
   const { sqlite } = cal.kit;
   const rows = await prepRows(cal, store);
   if (!rows) return { woke: false, skipped: "unavailable" };
-  let picks = storeEventsToPlan(cal, rows).slice(0, PLAN_MAX_EVENTS);
+  let picks = storeEventsToPlan(cal, rows).filter((p) => !only || only.has(p.e.id)).slice(0, PLAN_MAX_EVENTS);
   if (!picks.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
   const open = getMeta<PlanRecord>(sqlite, "plan");

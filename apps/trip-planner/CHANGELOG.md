@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1-beta.4
+
+- Each booked flight is looked up once, about 3 hours before it leaves, instead of an hourly check. It still runs only while "Watch flights and trains" is on, and the separate "Check flights before they leave" task is gone.
+- A search for stays or travel finishes at its deadline when a booking site never answers, without the app checking every few minutes.
+- The Stays page lets go of "Reading the listings…" at the deadline without a timer of its own.
+- Needs Flock 0.32.0-beta.1 or later.
+
 ## 0.12.1-beta.3
 
 - Back to the 0.12.1-beta.1 content. The earlier step back to older content was a mistake and is undone; only the version moves on.

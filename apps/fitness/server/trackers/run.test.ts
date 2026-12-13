@@ -35,6 +35,12 @@ describe("runTrackers", () => {
     ]);
     expect(report.todayAsOf).toBe("2026-10-21T07:00:00.000Z");
   });
+  it("tells each tracker's result as it finishes, before the next one starts", async () => {
+    const heard: string[] = [];
+    const t = (id: string) => tracker(id, async () => { heard.push(`run ${id}`); return ok(`Synced ${id}`); });
+    await runTrackers([t("a"), t("b")], async () => [state("a"), state("b")], context, 7, (r) => heard.push(`done ${r.id}: ${r.message}`));
+    expect(heard).toEqual(["run a", "done a: Synced a", "run b", "done b: Synced b"]);
+  });
   it("is failed only when every tracker that ran failed; a failing listing reads as none connected", async () => {
     const bad = await runTrackers([tracker("a", async () => { throw new Error("x"); })], async () => [state("a")], context, 7);
     expect(bad.ok).toBe(false);

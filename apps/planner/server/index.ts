@@ -20,7 +20,8 @@ import { starts } from "./routines/starts";
 import { routineEnv } from "./routines/ctx";
 import { sdkDecide, sdkModel } from "./model";
 import { householdOf, shopPlatform } from "./platform";
-import { mountShopReads } from "./shopReads";
+import { mountShopReads, shopReadJobs } from "./shopReads";
+import { mountOrderJobs, orderJobHandlers } from "./orderJobs";
 import { mountPlanner } from "./core/app";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
@@ -30,11 +31,15 @@ const appDb = flock.env.dataDir ? join(flock.env.dataDir, "app.db") : null;
 if (appDb && existsSync(appDb)) {
   try { const pre = new Database(appDb); migrateBeforeKit(pre); pre.close(); } catch (e) { console.warn("[planner] the older fields were not moved", e); }
 }
+// The app's own jobs (platform.jobs): an order's unpaid and stuck clocks (orderJobs.ts), a shop read's step limit and the end of
+// its fresh jobs (shopReads.ts). Both are mounted below, after the kit; a job only runs once the app is up.
+const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs) };
 // When each routine is ready to start (routines/starts.ts): the production kit from Flock takes `starts`. The options go through
 // a variable so only the excess-property check is skipped for `starts` (the dev kit's types lack it), never the type checks of
 // the other options. The variable can go once the dev kit is 0.29.
-const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts };
+const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts, jobs };
 const kit = await mountKit(flock, kitOpts);
+const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => flock.platform.jobs, now: () => new Date() });
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
@@ -58,12 +63,15 @@ const schedule = (key: string, run: (() => void) | null, ms: number) => {
   timers.delete(key);
   if (run) timers.set(key, setTimeout(() => { timers.delete(key); run(); }, ms));
 };
-mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
+mountCartRoutes(flock.hono, kit.db, orderJobs.emit, { askAgent: (name, p) => flock.platform.agent.intent(name, p), schedule });
 // The reminder the agent sends at 15:00 and 19:00 (get_reminder); a cart it orders drops the copy to its app still waiting.
 // The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
 const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
-  now: () => new Date(), hono: () => flock.hono });
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads });
+  now: () => new Date(), hono: () => flock.hono, holdBusy: () => flock.holdBusy() });
+mountReminderRoutes(flock.hono, kit.db, orderJobs.emit, { week: planner.week, schedule, ordersFirst: true, reads });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
+
+// Every order's clock armed again at boot: one that changed while the app was away, or one placed before the jobs.
+if (flock.platform.configured) void orderJobs.armAll();
 
 flock.listen();

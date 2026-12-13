@@ -1,6 +1,6 @@
 {
   "name": "Slack Desk",
-  "version": "1.5.0-beta.4",
+  "version": "1.5.1-beta.1",
   "usage": "app",
   "slug": "slack-desk",
   "type": "fullstack",
@@ -54,9 +54,9 @@
       "description": "Once a day, reads the channels you chose and remembers what matters — plus anything that reads like a task you have not done. No AI cost beyond the daily extraction; nothing is ever posted.",
       "trigger": {
         "type": "schedule",
-        "cron": "17 * * * *"
+        "cron": "17 5 * * *"
       },
-      "_cronComment": "HOURLY TRIGGER, DAILY WORK. The hourly tick is how a day gets finished, not how often Slack is read: a new day's harvest starts at the first tick on or after harvestHour (local), and a pass that stops on its read or block budget leaves the day unclaimed so the next hourly tick resumes it. Once the day is claimed every later tick that day is a no-op. workSchedule tells the platform to label the card by the daily work, not by this cron. :17 to sit off the hour.",
+      "_cronComment": "DAILY, at the default harvestHour (05:17 local). When the owner's harvestHour differs, the app moves this time with platform.routines.setDailyTime at its next run. A pass that stops on its read or block budget leaves the day unclaimed and arms the one-off job harvest-resume an hour later; a day missed while the Flock was off is read at the next boot. :17 to sit off the hour.",
       "workSchedule": {
         "every": "day",
         "hourKey": "harvestHour"
@@ -90,7 +90,7 @@
           "type": "number",
           "label": "Hour to read Slack each day (0–23)",
           "default": 5,
-          "help": "Local time. A new day is read from this hour on; a day that did not finish keeps catching up every hour."
+          "help": "Local time. Slack is read at this hour each day; a day that did not finish carries on an hour later."
         },
         {
           "key": "enforceTriage",
@@ -105,7 +105,7 @@
           "type": "number",
           "label": "Most conversations to extract in one pass",
           "default": 40,
-          "_comment": "A ceiling on a day's spend. A pass that hits it defers the rest, records why it stopped, and leaves the day claimable so the next hourly tick resumes it — ranked so what concerns the owner goes first and a deferred conversation ages into priority."
+          "_comment": "A ceiling on one pass's spend. A pass that hits it defers the rest, records why it stopped, and leaves the day claimable so the harvest-resume job picks it up an hour later — ranked so what concerns the owner goes first and a deferred conversation ages into priority."
         }
       ]
     },
@@ -123,7 +123,7 @@
     }
   ],
   "buildCommand": "bun run app:build",
-  "minFlockVersion": "0.30.0-beta.2",
+  "minFlockVersion": "0.32.0-beta.1",
   "assemble": true,
   "deployDir": ".flock-out"
 }

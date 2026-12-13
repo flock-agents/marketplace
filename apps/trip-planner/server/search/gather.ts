@@ -36,9 +36,28 @@ export const RUN_SEARCH_INTENT = "run-search";
 export const SEARCH_SITE = "search";
 const isSearchSite = (s: string) => s.trim().toLowerCase() === SEARCH_SITE;
 export const LOOK_DEADLINE_MIN = 20;
-/** A run still `ranking` this long after it was claimed was cut off (a crash or restart mid-rank): the sweep fails it. */
+/** A run still `ranking` this long after it was claimed was cut off (a crash or restart mid-rank): its deadline job fails it. */
 export const RANKING_STUCK_MIN = 15;
 const LOOK_URLS = 3;
+/** The run's one-off job (platform.jobs), `run-deadline:<run id>`: Flock wakes the app when the run's deadline passes (or a
+ *  claimed rank should have ended) and the handler finishes it if nothing else did. A second past, so the deadline has passed. */
+export const RUN_DEADLINE_JOB = "run-deadline";
+export const deadlineKey = (run_id: string) => `${RUN_DEADLINE_JOB}:${run_id}`;
+const PAST_MS = 1000;
+
+/** Arms (or moves) the run's deadline job to just after `at`. A refusal is logged: the run still finishes on its last batch. */
+async function armDeadline(deps: SearchDeps, run_id: string, at: string): Promise<void> {
+  if (!deps.jobs) return;
+  const due = new Date(Date.parse(at) + PAST_MS).toISOString();
+  const r = await deps.jobs.schedule(deadlineKey(run_id), { handler: RUN_DEADLINE_JOB, at: due }).catch((e: Error) => ({ ok: false as const, reason: e.message }));
+  if (!r.ok) console.warn("[search] could not arm the deadline of run", run_id, ":", r.reason);
+}
+
+/** The run has ended (done or failed): its deadline job goes. */
+async function dropDeadline(deps: SearchDeps, run_id: string): Promise<void> {
+  if (!deps.jobs) return;
+  await deps.jobs.cancel(deadlineKey(run_id)).catch((e: Error) => console.warn("[search] could not cancel the deadline of run", run_id, ":", e.message));
+}
 
 /** The deps with their fallbacks: nobody to wake, the wall clock. */
 const use = (deps: SearchDeps) => ({
@@ -182,13 +201,14 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
 
   const deadline = new Date(d.now().getTime() + RUN_DEADLINE_MIN * 60_000).toISOString();
   const sites = sitesFor(kind, b);
-  // The search waits on the list like a site, so the run (and the 5-minute sweep) never ranks before its options land:
+  // The search waits on the list like a site, so the run (and its deadline job) never ranks before its options land:
   // without it a run with no site jobs would finish the moment it opened.
   const search = searchesFor(kind, b);
   const waitFor = search.length ? [...sites, SEARCH_SITE] : sites;
   // A new run each time; earlier runs and the rejections (kept by kind + key, not by run) stay as they are.
   const run = kit.db.insert(search_runs).values({ kind, ...(rowFor ?? {}), status: "gathering", pending_sites: JSON.stringify(waitFor), missed_sites: "[]", deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
   kit.emitChange("search_runs", run.id, "insert", by);
+  await armDeadline(deps, run.id, deadline);
 
   const { id: _id, ...brief } = b;
   const woke = await Promise.all(sites.map(async (s) => {
@@ -418,6 +438,7 @@ async function startLook(kit: K, deps: SearchDeps, run_id: string, want: Candida
     ok = !(r && typeof r === "object" && r.ok === false);
   } catch { ok = false; }
   if (!ok) patchRun(kit, run_id, { status: "ranking", deadline_at: before }, "app");
+  else await armDeadline(deps, run_id, deadline);
   return ok;
 }
 
@@ -519,6 +540,8 @@ async function advance(kit: K, deps: SearchDeps, run_id: string, from: "gatherin
     .where(and(eq(search_runs.id, run_id), eq(search_runs.status, from))).returning().get();
   if (!claimed) return readRun(kit, run_id);
   kit.emitChange("search_runs", run_id, "update", "app");
+  // A rank cut off by a restart never ends on its own: the deadline job comes back to fail it.
+  await armDeadline(deps, run_id, new Date(now.getTime() + RANKING_STUCK_MIN * 60_000).toISOString());
   let r: "looking" | void;
   try {
     r = await seams.rankRun(kit, deps, readRun(kit, run_id)!, phase);
@@ -526,18 +549,21 @@ async function advance(kit: K, deps: SearchDeps, run_id: string, from: "gatherin
     // A failed run says nothing to the person (no line is sent) and keeps no line: said stays null.
     console.error("[search] ranking run", run_id, "failed:", e);
     patchRun(kit, run_id, { status: "failed", said: null }, "app");
+    await dropDeadline(deps, run_id);
     return readRun(kit, run_id);
   }
   if (r === "looking") return readRun(kit, run_id);
   patchRun(kit, run_id, { status: "done" }, "app");
+  await dropDeadline(deps, run_id);
   const done = readRun(kit, run_id)!;
   await seams.sayRunDone(kit, deps, done);
   return done;
 }
 
 /**
- * The 5-minute sweep: finishes every run still gathering or looking closer whose sites are done or whose deadline passed,
- * and fails a run left `ranking` for over 15 minutes (cut off mid-rank), so the page offers Search again.
+ * The run-deadline job's handler: finishes every run still gathering or looking closer whose sites are done or whose
+ * deadline passed, and fails a run left `ranking` for over 15 minutes (cut off mid-rank), so the page offers Search again.
+ * Safe to run twice: a run already moved on is left as it is.
  */
 export async function finishDueRuns(kit: K, deps: SearchDeps): Promise<void> {
   const now = use(deps).now();
@@ -547,9 +573,20 @@ export async function finishDueRuns(kit: K, deps: SearchDeps): Promise<void> {
   for (const r of stuck) {
     console.error("[search] ranking run", r.id, "stuck for over", RANKING_STUCK_MIN, "minutes: failed");
     kit.emitChange("search_runs", r.id, "update", "app");
+    await dropDeadline(deps, r.id);
   }
   const open = kit.db.select({ id: search_runs.id }).from(search_runs).where(inArray(search_runs.status, ["gathering", "looking"])).all() as { id: string }[];
   for (const r of open) await finishIfDone(kit, deps, r.id, now);
+}
+
+/** At boot: every run still out gets its deadline job (a run opened before deadline jobs, or whose job was lost). Same key, so
+ *  an armed one is only replaced. */
+export async function armOpenRuns(kit: K, deps: SearchDeps): Promise<void> {
+  const open = kit.db.select().from(search_runs).where(inArray(search_runs.status, ["gathering", "looking", "ranking"])).all() as Record<string, any>[];
+  for (const r of open) {
+    const stuckAt = new Date(Date.parse(r.updated_at) + RANKING_STUCK_MIN * 60_000).toISOString();
+    await armDeadline(deps, r.id, r.status === "ranking" || !r.deadline_at ? stuckAt : r.deadline_at);
+  }
 }
 
 const numOr = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : undefined);

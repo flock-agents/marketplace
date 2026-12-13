@@ -17,7 +17,8 @@ import { activities } from "./search/schema";
 import { event_puts } from "./db/schema";
 import { activityRef, bookingRef, pushAfterChange, pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
 import { putTripEvents, prepInCore, type TripEvents } from "./events-put";
-import { watchRoutine, soonRoutine } from "./watch";
+import { watchRoutine } from "./watch";
+import { SOON_JOB, soonWatch } from "./watch-soon";
 import type { RouteRow } from "./route/types";
 
 const APP = "trip1";
@@ -278,13 +279,28 @@ describe("prep in core: the watch routines stand down", () => {
     expect(woke.length).toBe(2);
   });
 
-  it("trip-watch-soon stands down when core prep is on", async () => {
-    const { t, woke, ctx, now } = await due();
-    await soonRoutine(t.kit, () => "/api", now, Date.now, () => prepInCore(t.store.events))(ctx);
+  it("the soon looks stand down when core prep is on: none armed, and an armed one does nothing", async () => {
+    const { t, woke, now } = await due();
+    const jobs = new Map<string, { at?: string }>();
+    const fake = {
+      schedule: async (key: string, j: { handler: string; at?: string }) => { jobs.set(key, j); return { ok: true as const, data: { nextAt: j.at! } }; },
+      cancel: async (key: string) => ({ ok: true as const, data: { cancelled: jobs.delete(key) } }),
+      list: async () => ({ ok: true as const, data: { jobs: [...jobs].map(([key, j]) => ({ key, handler: SOON_JOB, nextAt: j.at!, pending: false })), subscriptions: [] } }),
+    };
+    let v: unknown = null;
+    const soon = soonWatch({ kit: t.kit, jobs: fake, store: { get: <T>() => v as T | null, set: (x) => { v = x; } }, api: () => "/api", now, inCore: () => prepInCore(t.store.events) });
+    const ctx = { platform: { routines: { wake: async (_id: string, _m: string, p: unknown) => { woke.push(p); return { ok: true }; } } } } as any;
+    await soon.watchRan();
+    const [key] = [...jobs.keys()];
+    expect(key).toBeDefined();
+    const item = { kind: "job" as const, key, handler: SOON_JOB, dueAt: "", payload: { stop_id: key.slice("soon:".length) } };
+    await soon.look(ctx, item);
     expect(woke.length).toBe(1);
     t.store.setInCore(true);
-    await soonRoutine(t.kit, () => "/api", now, Date.now, () => prepInCore(t.store.events))(ctx);
+    await soon.look(ctx, item);
     expect(woke.length).toBe(1);
+    await soon.rearm();
+    expect(jobs.size).toBe(0);
   });
 });
 

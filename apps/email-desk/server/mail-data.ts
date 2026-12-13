@@ -5,7 +5,7 @@
 //     zeroed) and the file vacuumed after, so the mail does not linger in free pages. The file, its schema and the process
 //     stay.
 //   - It never causes a re-read: each mailbox's lifecycle `sequence` row is written back as done (a mailbox with no row
-//     would be read from scratch by the tick), and `mail_deleted_at` in app_meta is the watermark gather and the follow-up
+//     would be read from scratch by initialize), and `mail_deleted_at` in app_meta is the watermark gather and the follow-up
 //     pass honour: mail from before the delete is never journaled again, so it is never extracted again and never re-mints
 //     the TODOs the person already ticked. Cost (R29): mail between the last read and the delete is never read.
 //   - It refuses while a first read or a routine run is in progress for any mailbox (busyReason): those would write into
@@ -17,9 +17,6 @@ import { getStore } from "./store";
 import { workInProgress } from "./activity";
 
 export const MAIL_DELETED_AT_KEY = "mail_deleted_at";
-/** lifecycle.ts STALL_MS (not imported: lifecycle reaches gather, which reads this module). lifecycle.test holds them equal. */
-export const SEQUENCE_STALL_MS = 20 * 60_000;
-
 /** When the person last deleted their mail data (epoch ms), or null. Gather and follow-up read nothing from before it. */
 export function mailDeletedAt(db: Database = getStore()): number | null {
   const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(MAIL_DELETED_AT_KEY) as { value: string } | null;
@@ -35,15 +32,11 @@ export function recordMailDeleted(at: number, db: Database = getStore()): void {
   );
 }
 
-/** Why the delete must wait, or null: a routine run in this process, or a first read whose row shows life within SEQUENCE_STALL_MS
- *  (a row left by a dead process does not block). */
-export function busyReason(db: Database = getStore(), now = Date.now()): string | null {
+/** Why the delete must wait, or null: a routine run or a first read (claimed, waiting or running) in this process. A row left
+ *  by a dead process does not block. */
+export function busyReason(): string | null {
   const work = workInProgress();
-  if (work.length > 0) return work.join(", ");
-  const live = db.query(
-    "SELECT account_id FROM lifecycle_state WHERE stage = 'sequence' AND finished_at IS NULL AND COALESCE(last_progress_at, started_at, 0) > ? LIMIT 1",
-  ).get(now - SEQUENCE_STALL_MS) as { account_id: string } | null;
-  return live ? `first read of ${live.account_id}` : null;
+  return work.length > 0 ? work.join(", ") : null;
 }
 
 export interface DeletedMailData {

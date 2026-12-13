@@ -1,6 +1,7 @@
 import { driveLegs } from "../route/routes";
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
+import type { PlatformContext } from "@flock/app-sdk";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
 import { startSearch, addCandidates, addDetails, finishIfDone, runView } from "./gather";
 import { shortlistView, setCandidateState, agentOptions } from "./shortlist";
@@ -26,6 +27,8 @@ export interface SearchDeps {
   placesInCode?: boolean;
   /** Turns a place into coordinates (lane A's createGeocoder); null when it can't. */
   geocode?: ActivityDeps["geocode"];
+  /** The app's one-off jobs (platform.jobs): each search run's deadline job. */
+  jobs?: Pick<NonNullable<PlatformContext["jobs"]>, "schedule" | "cancel">;
 }
 
 /** Who wrote: the agent, the signed-in person, or the app, as the kit stamps it. */

@@ -1,10 +1,10 @@
-// Lifecycle (Task 2.10): the first read, its progress rows, the tick's owed work and "Delete my mail data". Expectations from
+// Lifecycle (Task 2.10): the first read, its progress rows, its owed work as one-off jobs and "Delete my mail data". Expectations from
 // the brief, spec §3 (an owner losing mail history or re-harvesting from scratch is an anti-goal) and §5.4, and the built-in
 // desk's wording (mailbox-progress.ts), written before the code:
 //   - initialize reads then learns the voice, one mailbox after the other, reporting the built-in desk's own lines;
 //   - a db that already holds a mailbox's history (a last harvest, extracted rows, or a cursor) is not read from scratch;
-//   - a first read that did not land stays owed ("Still finishing your email"), and the tick reads it again after the backoff;
-//   - the tick does owed work only;
+//   - a first read that did not land stays owed ("Still finishing your email"), and its job reads it again after the backoff;
+//   - owed work is a job armed when it arises and cancelled when it goes away: apps never poll;
 //   - deleting needs the confirm flag and the person, empties the app's own data, and never touches memory or TODOs.
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -16,13 +16,14 @@ import { openStore, _setStoreForTesting } from "../store";
 import {
   createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_AFTER_MS, DONE_VISIBLE_MS,
   READING_LABEL, VOICE_LABEL, STILL_LABEL, SETUP_DONE_LABEL,
+  INIT_RETRY_JOB, LOOKBACK_JOB, ACCOUNT_REMOVED_JOB, initRetryKey, lookbackJobKey,
 } from "../lifecycle";
 import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, recordLookbackTry, _setLogForTesting } from "../routines/memory-extraction";
 import { BOOKING_LOOKBACK } from "../routines/gather";
 import { bookingRereadKey, BOOKING_REREAD_FLAG } from "../routines/booking-reread";
 import { existsSync, writeFileSync } from "fs";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
-import { MAIL_DELETED_AT_KEY, SEQUENCE_STALL_MS, mailDeletedAt } from "../mail-data";
+import { MAIL_DELETED_AT_KEY, busyReason, mailDeletedAt } from "../mail-data";
 import { beginWork, workInProgress, trackedRoutine, _resetWorkForTesting } from "../activity";
 import { recordHarvestRun } from "../platform-ops";
 import { memoryCadence, _resetTickCadenceForTesting } from "../routines/harvest-schedule";
@@ -40,18 +41,48 @@ let events: string[];
 let reports: Array<{ accountId: string; report: any }>;
 let mid: Record<string, unknown>;
 let lookbacks: string[];
+/** Flock's jobs as the fake platform holds them: key -> the job, and what was asked of it in order. */
+let jobs: Map<string, { handler: string; at?: string; payload?: any }>;
+let jobCalls: string[];
+let subscriptions: Map<string, string>;
+
+function fakeJobs() {
+  return {
+    schedule: async (key: string, job: { handler: string; at?: string; payload?: unknown }) => {
+      jobs.set(key, job); jobCalls.push(`schedule ${key}`);
+      return { ok: true, data: { nextAt: job.at } };
+    },
+    cancel: async (key: string) => { jobCalls.push(`cancel ${key}`); return { ok: true, data: { cancelled: jobs.delete(key) } }; },
+    on: async (event: string, handler: string) => { subscriptions.set(event, handler); return { ok: true, data: undefined }; },
+    off: async (event: string) => { subscriptions.delete(event); return { ok: true, data: undefined }; },
+    list: async () => ({ ok: true, data: { jobs: [], subscriptions: [] } }),
+  };
+}
 
 function platform(accounts: string[] = [A1, A2]): any {
   return {
     appId: "email-desk", pairedAgent: { id: "pa-1", name: "Butler" }, dataDir: "test", configured: true,
     connectors: { accounts: async () => ({ ok: true, data: { accounts: accounts.map((id) => ({ accountId: id, email: EMAILS[id] ?? null, label: null })) } }) },
     progress: { report: async (accountId: string, report: any) => { reports.push({ accountId, report }); return { ok: true, data: undefined }; } },
+    jobs: fakeJobs(),
   };
 }
 
+/** Delivers the job `key` as Flock does when it comes due: once (a one-off is gone after), to its named handler. */
+async function runJob(h: ReturnType<typeof hooks>["h"], p: any, key: string): Promise<void> {
+  const job = jobs.get(key);
+  if (!job) throw new Error(`no job ${key}`);
+  jobs.delete(key);
+  await h.jobs[job.handler]!({ platform: p } as any, { kind: "job", key, handler: job.handler, dueAt: job.at ?? "", payload: job.payload });
+}
+
+/** A job item for `accountId` delivered without its key having been armed here (a repeat delivery, or one armed earlier). */
+const jobItem = (handler: string, accountId: string) => ({ kind: "job" as const, key: `${handler}:${accountId}`, handler, dueAt: "", payload: { accountId } });
+const iso = (ms: number) => new Date(ms).toISOString();
+
 function hooks(over: Parameters<typeof createEmailDeskHooks>[0] = {}, p = platform()) {
   const h = createEmailDeskHooks({
-    platform: () => p, now: () => clock, sleep: async () => {}, log: () => {}, heartbeatMs: 0,
+    platform: () => p, now: () => clock, sleep: async () => {}, log: () => {},
     firstRead: async (_p, a) => { events.push(`read ${a}`); return "read"; },
     voice: async (_p, a) => { events.push(`voice ${a}`); return { started: true }; },
     settle: async () => 0,
@@ -74,6 +105,9 @@ beforeEach(() => {
   reports = [];
   mid = {};
   lookbacks = [];
+  jobs = new Map();
+  jobCalls = [];
+  subscriptions = new Map();
 });
 afterEach(() => {
   _setStoreForTesting(null);
@@ -220,8 +254,9 @@ describe("a mailbox waiting behind a long sequence", () => {
     expect(events).toEqual([`read ${A1}`]);
     clock += STALL_MS + 60_000; // the first sequence outlives the stall bound
     expect(h.status!(A2)).toBe(false);
-    await h.tick!({ readRoutines: [], platform: p });
-    await h.tick!({ readRoutines: [], platform: p });
+    // A retry or lookback job delivered for it meanwhile, and another initialize, queue nothing.
+    await h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A2));
+    await h.jobs[LOOKBACK_JOB]!({ platform: p } as any, jobItem(LOOKBACK_JOB, A2));
     await h.initialize!({ reason: "onboarding", platform: p });
     expect(events).toEqual([`read ${A1}`]);
     expect(h.status!(A2)).toBe(false);
@@ -251,51 +286,97 @@ describe("status", () => {
   });
 });
 
-describe("tick", () => {
-  test("tick runs owed work only", async () => {
-    const settled: string[] = [];
-    const { h, p } = hooks({ settle: async (_p, a, owner) => { settled.push(`${a}:${owner}`); return 0; } }, platform([A1, A2, "acct-3", "acct-4"]));
-    // A1: finished long ago. A2: failed but inside its backoff. acct-3: failed past its backoff. acct-4: no row, no history.
-    const sequence = (a: string, over: { finished?: number; outcome?: string; last?: number }) =>
-      db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, ?, ?, ?)",
-        [a, clock - 1e7, over.finished ?? null, over.outcome ?? null, over.last ?? null, clock]);
-    sequence(A1, { finished: clock - 1e7, outcome: "done", last: clock - 1e7 });
-    sequence(A2, { finished: clock - 60_000, outcome: "failed", last: clock - 60_000 });
-    sequence("acct-3", { finished: clock - RETRY_AFTER_MS, outcome: "failed", last: clock - RETRY_AFTER_MS });
-    await h.tick!({ readRoutines: [], platform: p });
-    expect(events.sort()).toEqual(["read acct-3", "read acct-4", "voice acct-3", "voice acct-4"]);
-    // Nothing owed on the next tick.
-    events.length = 0;
-    await h.tick!({ readRoutines: [], platform: p });
-    expect(events).toEqual([]);
-    expect(settled).toEqual([]);
+describe("owed work as one-off jobs (no tick, no timer)", () => {
+  test("a first read that did not land arms its retry at the backoff; the job reads again, and once read the retry is cancelled", async () => {
+    let tries = 0;
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); return ++tries === 1 ? "failed" : "read"; } }, platform([A1]));
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.get(initRetryKey(A1))).toEqual({ handler: INIT_RETRY_JOB, at: iso(clock + RETRY_AFTER_MS), payload: { accountId: A1 } });
+    clock += RETRY_AFTER_MS;
+    await runJob(h, p, initRetryKey(A1));
+    expect(events).toEqual([`read ${A1}`, `voice ${A1}`, `read ${A1}`, `voice ${A1}`]);
+    expect(isInitialized(db, A1, clock)).toBe(true);
+    expect(jobs.has(initRetryKey(A1))).toBe(false);
+    expect(jobCalls.at(-2)).toBe(`cancel ${initRetryKey(A1)}`);
   });
 
-  test("a sequence whose process died is resumed, a live one is not", async () => {
+  test("a retry that fails again arms its own next try; a throw in the sequence arms one too", async () => {
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); throw new Error("boom"); } }, platform([A1]));
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_AFTER_MS));
+    clock += RETRY_AFTER_MS;
+    await runJob(h, p, initRetryKey(A1));
+    expect(jobs.get(initRetryKey(A1))?.at).toBe(iso(clock + RETRY_AFTER_MS));
+  });
+
+  test("the retry job does nothing for a mailbox already set up, no longer the person's, or being read now", async () => {
     const { h, p } = hooks({}, platform([A1]));
-    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, ?)", [A1, clock - STALL_MS - 1, clock - STALL_MS - 1, clock]);
-    await h.tick!({ readRoutines: [], platform: p });
-    expect(events).toEqual([`read ${A1}`, `voice ${A1}`]);
-    // Fresh progress: left alone.
+    // Set up meanwhile (a start's initialize read it).
+    await h.initialize!({ reason: "onboarding", platform: p });
     events.length = 0;
-    db.run("UPDATE lifecycle_state SET finished_at = NULL, outcome = NULL, last_progress_at = ? WHERE stage = 'sequence'", [clock - 1000]);
-    await h.tick!({ readRoutines: [], platform: p });
+    await h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1));
+    // Removed from Gmail.
+    await h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A2));
     expect(events).toEqual([]);
+    // Delivered twice: safe, one read.
+    db.run("UPDATE lifecycle_state SET outcome = 'failed' WHERE account_id = ? AND stage = 'sequence'", [A1]);
+    await Promise.all([
+      h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1)),
+      h.jobs[INIT_RETRY_JOB]!({ platform: p } as any, jobItem(INIT_RETRY_JOB, A1)),
+    ]);
+    expect(events).toEqual([`read ${A1}`, `voice ${A1}`]);
   });
 
-  test("a follow-up TODO's thread is checked for a reply, only for a mailbox that has one", async () => {
+  test("a sequence whose process died is resumed by the next start's initialize; a mailbox with no row and no history is read", async () => {
+    const { h, p } = hooks({}, platform([A1, A2]));
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, ?)", [A1, clock - STALL_MS - 1, clock - STALL_MS - 1, clock]);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(events).toEqual([`read ${A1}`, `voice ${A1}`, `read ${A2}`, `voice ${A2}`]);
+    // Set up: nothing owed, no job left.
+    expect([...jobs.keys()]).toEqual([lookbackJobKey(A1), lookbackJobKey(A2)]);
+  });
+
+  test("no heartbeat: no timer runs during a sequence, and each step stamps the sequence's sign of life", async () => {
+    const seen: Record<string, number | null> = {};
+    const lastOf = () => (db.query("SELECT last_progress_at FROM lifecycle_state WHERE account_id = ? AND stage = 'sequence'").get(A1) as { last_progress_at: number | null }).last_progress_at;
+    const start = clock;
+    const intervals: unknown[] = [];
+    const real = globalThis.setInterval;
+    globalThis.setInterval = ((...a: unknown[]) => { intervals.push(a); return (real as (...x: unknown[]) => unknown)(...a); }) as unknown as typeof real;
+    try {
+      const { h, p } = hooks({
+        // A long first read: past the stall bound, still alive (claimed), the gate holds and the delete waits.
+        firstRead: async () => { clock += STALL_MS + 60_000; seen.read = lastOf(); seen.gate = h.status!(A1) ? 1 : 0; seen.busy = busyReason() ? 1 : 0; return "read"; },
+        voice: async () => { seen.voice = lastOf(); clock += 5 * 60_000; return { started: true }; },
+      }, platform([A1]));
+      await h.initialize!({ reason: "onboarding", platform: p });
+      expect(intervals).toEqual([]);
+      expect(seen).toEqual({ read: start, gate: 0, busy: 1, voice: start + STALL_MS + 60_000 });
+      expect(lastOf()).toBe(clock);
+      expect(busyReason()).toBeNull();
+    } finally {
+      globalThis.setInterval = real;
+    }
+  });
+
+  test("a read's end takes down a replied follow-up TODO, only for a mailbox that has one", async () => {
     const settled: string[] = [];
     const { h, p } = hooks({ settle: async (_p, a, owner) => { settled.push(`${a}:${owner}`); return 0; } }, platform([A1, A2]));
-    await h.initialize!({ reason: "onboarding", platform: p });
     putFollowUp({ accountId: A2, threadId: "t1", ownerMsgKey: "k", status: "offered", checkedAt: clock - 1000 });
-    await h.tick!({ readRoutines: [], platform: p });
+    await h.initialize!({ reason: "onboarding", platform: p });
     expect(settled).toEqual([`${A2}:${EMAILS[A2]}`]);
   });
 
-  test("one mailbox failing in the tick does not stop the next", async () => {
-    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); if (a === A1) throw new Error("boom"); return "read"; } }, platform([A1, A2]));
-    await h.tick!({ readRoutines: [], platform: p });
-    expect(events).toContain(`read ${A2}`);
+  test("initialize follows account.removed; a removed Gmail account's jobs are cancelled, other accounts' kept", async () => {
+    const { h, p } = hooks({ firstRead: async () => "failed" }, platform([A1, A2]));
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(subscriptions.get("account.removed")).toBe(ACCOUNT_REMOVED_JOB);
+    expect([...jobs.keys()].sort()).toEqual([initRetryKey(A1), initRetryKey(A2)]);
+    const removed = { kind: "event" as const, event: "account.removed" as const, handler: ACCOUNT_REMOVED_JOB, overflow: false,
+      payloads: [{ skillId: "gmail", accountId: A1 }, { skillId: "slack", accountId: A2 }] };
+    await h.jobs[ACCOUNT_REMOVED_JOB]!({ platform: p } as any, removed);
+    expect([...jobs.keys()]).toEqual([initRetryKey(A2)]);
+    expect(jobCalls).toContain(`cancel ${lookbackJobKey(A1)}`);
   });
 });
 
@@ -356,7 +437,7 @@ describe("the first read reuses the routine's run", () => {
     expect(await runFirstRead(a.c, A1, null, { gather: async () => { throw new Error("list failed"); } })).toBe("failed");
   });
 
-  test("a first read whose mailbox was not read through (stopped) is failed, so the tick reads again", async () => {
+  test("a first read whose mailbox was not read through (stopped) is failed, so its retry job reads again", async () => {
     const { c } = ctx();
     expect(await runFirstRead(c, A1, null, { gather: gather([], { stopped: "session_not_ready", note: "mailbox not read (session_not_ready)" }) })).toBe("failed");
   });
@@ -429,11 +510,11 @@ describe("delete my mail data", () => {
     expect((await post(PERSON, { confirm: true })).status).toBe(200);
   });
 
-  test("delete then tick: no first read again, and the gate stays open", async () => {
+  test("delete then a start: no first read again, and the gate stays open", async () => {
     seedMail();
     expect((await post(PERSON, { confirm: true })).status).toBe(200);
     const { h, p } = hooks({}, platform([A1]));
-    await h.tick!({ readRoutines: [], platform: p });
+    await h.initialize!({ reason: "onboarding", platform: p });
     expect(events).toEqual([]);
     expect(h.status!(A1)).toBe(true);
     expect(isInitialized(db, A1, clock)).toBe(true);
@@ -459,12 +540,17 @@ describe("delete my mail data", () => {
 
   test("refused while a first read runs or a routine runs, and nothing is deleted", async () => {
     seedMail();
-    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, ?)", [A2, Date.now(), Date.now(), Date.now()]);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const { h, p } = hooks({ firstRead: async () => { await held; return "read"; } }, platform([A2]));
+    const first = h.initialize!({ reason: "onboarding", platform: p });
+    await new Promise((r) => setTimeout(r, 10));
     const live = await post(PERSON, { confirm: true });
     expect(live.status).toBe(409);
     expect(((await live.json()) as any).error).toBe(BUSY_REFUSAL);
     expect(count("ingest_events")).toBe(1);
-    db.run("DELETE FROM lifecycle_state WHERE account_id = ?", [A2]);
+    release();
+    await first;
 
     const end = beginWork("memory-extraction");
     expect((await post(PERSON, { confirm: true })).status).toBe(409);
@@ -476,10 +562,6 @@ describe("delete my mail data", () => {
   test("a sequence row left by a dead process does not block the delete", async () => {
     db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 1, 1)", [A2]);
     expect((await post(PERSON, { confirm: true })).status).toBe(200);
-  });
-
-  test("the delete's stall bound is the lifecycle's", () => {
-    expect(SEQUENCE_STALL_MS).toBe(STALL_MS);
   });
 
   test("the app's page says only new mail is read after a delete", async () => {
@@ -515,107 +597,91 @@ describe("tick: the platform's harvest cadence (R25)", () => {
 });
 
 // A mailbox whose first read finished before the booking lookback existed (the owner's live Gmail, 2026-11-29) gets it once,
-// on a tick, without reconnecting: done is app_meta `booking-lookback:<account>`, which the lookback run writes.
-describe("tick: the booking lookback for a mailbox read before it", () => {
-  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+// on its own job, without reconnecting: done is app_meta `booking-lookback:<account>`, which the lookback run writes.
+describe("the booking lookback job, for a mailbox read before it", () => {
   const markDone = (a: string) => db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, '1', 1)", [bookingLookbackKey(a)]);
   const done = (a: string) =>
     db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, 'done', ?, ?)",
       [a, clock - 1e7, clock - 1e7, clock - 1e7, clock]);
 
-  test("an initialized mailbox gets it once on the next tick, then never again", async () => {
+  // Live 2026-11-29: the lookback waited for the next hourly tick. Flock asks the app to initialize its accounts every time it
+  // starts (an update included): the job is armed there, due now.
+  test("a start arms it due now for an initialized mailbox; the job runs it once, then it is cancelled for good", async () => {
     const { h, p } = hooks({ lookback: async (_p, a) => { lookbacks.push(a); markDone(a); return "read"; } }, platform([A1]));
     done(A1);
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1]);
-    // No first read again.
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.get(lookbackJobKey(A1))).toEqual({ handler: LOOKBACK_JOB, at: iso(clock), payload: { accountId: A1 } });
+    // No first read again, and setup still says done.
     expect(events).toEqual([]);
-    clock += RETRY_AFTER_MS * 10;
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    expect(reports.at(-1)).toMatchObject({ accountId: A1, report: { status: "done" } });
+    await runJob(h, p, lookbackJobKey(A1));
+    expect(lookbacks).toEqual([A1]);
+    expect(jobCalls.at(-1)).toBe(`cancel ${lookbackJobKey(A1)}`);
+    // The next start: nothing armed.
+    jobCalls.length = 0;
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.has(lookbackJobKey(A1))).toBe(false);
+    expect(jobCalls.filter((c) => c.startsWith("schedule"))).toEqual([]);
+    // Delivered again anyway: not owed, nothing read.
+    await h.jobs[LOOKBACK_JOB]!({ platform: p } as any, jobItem(LOOKBACK_JOB, A1));
     expect(lookbacks).toEqual([A1]);
   });
 
   test("a mailbox known only from its history (a moved db) gets it too", async () => {
     const { h, p } = hooks({}, platform([A1]));
     seedCursor(A1);
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await runJob(h, p, lookbackJobKey(A1));
     expect(lookbacks).toEqual([A1]);
   });
 
   // Review I2/N1: a search error is tried again after a growing backoff kept in the db, so a restart does not retry early, and
   // after the cap it stops.
-  test("a search error is tried again after the backoff, also across a restart, and stops after the cap", async () => {
+  test("a search error arms the next try at the backoff, also across a restart, and stops after the cap", async () => {
     const errorTry = async (_p: unknown, a: string) => { lookbacks.push(a); recordLookbackTry(a, "error", clock); return "failed" as const; };
     let { h, p } = hooks({ lookback: errorTry }, platform([A1]));
     done(A1);
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await runJob(h, p, lookbackJobKey(A1));
     expect(lookbacks).toEqual([A1]);
-    // A restart (new hooks, same db) inside the backoff: no try.
+    expect(jobs.get(lookbackJobKey(A1))?.at).toBe(iso(clock + 15 * 60_000));
+    // A restart (new hooks, same db) inside the backoff: armed at the backoff's end, not now; delivered early, no try.
     ({ h, p } = hooks({ lookback: errorTry }, platform([A1])));
-    clock += 15 * 60_000 - 1;
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.get(lookbackJobKey(A1))?.at).toBe(iso(clock + 15 * 60_000));
+    await h.jobs[LOOKBACK_JOB]!({ platform: p } as any, jobItem(LOOKBACK_JOB, A1));
     expect(lookbacks).toHaveLength(1);
-    clock += 1;
-    for (const wait of [60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000, 0]) {
-      await h.tick!({ readRoutines: [], platform: p });
-      await settle();
+    for (const wait of [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000]) {
+      expect(jobs.get(lookbackJobKey(A1))?.at).toBe(iso(clock + wait));
       clock += wait;
+      await runJob(h, p, lookbackJobKey(A1));
     }
     expect(lookbacks).toHaveLength(5);
-    // Given up after five errors: never again.
-    clock += 30 * 24 * 60 * 60_000;
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toHaveLength(5);
+    // Given up after five errors: its job is cancelled, never armed again.
+    expect(jobs.has(lookbackJobKey(A1))).toBe(false);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(jobs.has(lookbackJobKey(A1))).toBe(false);
   });
 
-  test("the tick does not wait for the lookback", async () => {
+  test("the job holds the run until the lookback ends; a second delivery while it runs starts none", async () => {
     let release!: () => void;
-    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => r("read"); }); } }, platform([A1]));
-    done(A1);
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1]);
-    // A second tick while it runs starts no second one.
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1]);
-    release();
-  });
-
-  // Live 2026-11-29: Flock's boot tick ran before the updated app registered, and Run now never ticks, so the lookback waited
-  // for the next hourly tick. Flock asks the app to initialize its accounts every time it starts (an update included).
-  test("initialize of an already-read mailbox starts its owed lookback, without waiting for it; once done, not again", async () => {
-    let release!: () => void;
+    let ended = false;
     const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => { markDone(a); r("read"); }; }); } }, platform([A1]));
     done(A1);
     await h.initialize!({ reason: "onboarding", platform: p });
-    await settle();
+    const run = runJob(h, p, lookbackJobKey(A1)).then(() => { ended = true; });
+    await new Promise((r) => setTimeout(r, 10));
     expect(lookbacks).toEqual([A1]);
-    // No first read again, and setup still says done.
-    expect(events).toEqual([]);
-    expect(reports.at(-1)).toMatchObject({ accountId: A1, report: { status: "done" } });
-    // A tick while it runs starts no second one.
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    expect(ended).toBe(false);
+    await h.jobs[LOOKBACK_JOB]!({ platform: p } as any, jobItem(LOOKBACK_JOB, A1));
     expect(lookbacks).toEqual([A1]);
     release();
-    await settle();
-    await h.initialize!({ reason: "onboarding", platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1]);
+    await run;
+    expect(ended).toBe(true);
   });
 
-  // Review R4-1: initialize finds the already-read mailbox owed, and a tick during the new mailbox's first read finds it owed
-  // too: one booking search, not two.
-  test("one initialize (a new mailbox and an already-read one) plus a tick during the first read: one booking search", async () => {
+  // Review R4-1: one booking search per mailbox, even with the lookback job delivered during a new mailbox's first read.
+  test("one initialize (a new mailbox and an already-read one), with lookback jobs delivered during the first read: one search each", async () => {
     const searches: string[] = [];
     let p: any;
     const box = hooks({
@@ -624,8 +690,7 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
         // The first read looks back itself.
         searches.push(a);
         markDone(a);
-        await box.h.tick!({ readRoutines: [], platform: p });
-        await settle();
+        await box.h.jobs[LOOKBACK_JOB]!({ platform: p } as any, jobItem(LOOKBACK_JOB, a));
         return "read";
       },
       lookback: async (_p, a) => { lookbacks.push(a); searches.push(a); markDone(a); return "read"; },
@@ -633,20 +698,20 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     p = box.p;
     done(A1);
     await box.h.initialize!({ reason: "onboarding", platform: p });
-    await settle();
-    await settle();
+    await runJob(box.h, p, lookbackJobKey(A1));
     expect(events).toContain(`read ${A2}`);
     expect(lookbacks).toEqual([A1]);
     expect(searches.filter((a) => a === A1)).toHaveLength(1);
     expect(searches.filter((a) => a === A2)).toHaveLength(1);
+    expect(jobs.size).toBe(0);
   });
 
-  test("a mailbox not yet initialized gets the first read (which looks back itself), not a separate lookback", async () => {
+  test("a mailbox not yet initialized gets the first read (which looks back itself), no lookback job", async () => {
     const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); markDone(a); return "read"; } }, platform([A1]));
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
     expect(events).toContain(`read ${A1}`);
     expect(lookbacks).toEqual([]);
+    expect(jobs.has(lookbackJobKey(A1))).toBe(false);
   });
 });
 

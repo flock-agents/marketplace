@@ -1,6 +1,6 @@
 // The person's voice editor (Task 2.9, ruling R6): `GET /api/voice` reads the person's voice for each of their mailboxes,
 // `PUT /api/voice` edits, forgets or restores one row (written as 'owner-edit', which no re-learn overwrites), or learns a
-// mailbox again. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
+// mailbox again; `GET /api/voice/events` tells the open page when a mailbox's voice state changes. The page that uses them is the app's own page (src/pages/EmailDeskPage.tsx, served by Flock from dist/).
 // Ported from Flock's Voice tab (wiki/voice-page.ts, routes/wiki.ts) and its re-crawl route (email-desk/routes/voice-crawl.ts).
 //
 // WHO REACHES IT. Flock's proxy is the only way in (the app listens on loopback): its gate (app-gate.ts) opens an app paired
@@ -10,9 +10,14 @@
 // role at all) is refused. The proxy strips any incoming x-flock-* header, so none of these can be forged through it.
 // Agents read the voice through reply_context, never here.
 import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
 import type { PlatformContext } from "@flock/app-sdk";
 import { EDITABLE_DIMENSIONS, editVoiceRow, forgetVoiceRow, restoreVoiceRow, voiceAccounts, voicePageFor, type VoicePageAccount } from "../voice/store";
 import { beginVoiceCrawl, voiceLearningUntil, voiceStateFor, type VoiceState } from "../voice/crawl";
+import { onVoiceChange } from "../voice/changes";
+
+/** The table name the page's change events carry (the kit's change event shape, which the page's connectEvents reads). */
+export const VOICE_CHANGES = "voice";
 
 export interface VoiceAccountView extends VoicePageAccount {
   accountId: string;
@@ -66,6 +71,25 @@ export function voiceRoutes(platform: PlatformContext): Hono {
     if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
     const accounts = (await mailboxes(platform)).map((m) => voiceView(m.accountId, m.email));
     return c.json({ accounts });
+  });
+
+  // The page's push: `ready` once open, then a `change` each time a mailbox's voice state changes (a crawl began or ended).
+  // No keep-alive of its own: a dropped stream is reopened by the page, whose reconnect reads the voice again.
+  app.get("/api/voice/events", (c) => {
+    if (!person(c)) return c.json({ error: NOT_YOURS }, 403);
+    return streamSSE(c, async (stream) => {
+      const closed = new Promise<void>((resolve) => { stream.onAbort(resolve); if (stream.aborted) resolve(); });
+      const stop = onVoiceChange((accountId) => {
+        const change = { table: VOICE_CHANGES, op: "update", id: accountId, by: "app", at: new Date().toISOString() };
+        void stream.writeSSE({ event: "change", data: JSON.stringify(change) }).catch(() => undefined);
+      });
+      try {
+        await stream.writeSSE({ event: "ready", data: "{}" });
+        await closed;
+      } finally {
+        stop();
+      }
+    });
   });
 
   app.put("/api/voice", async (c) => {

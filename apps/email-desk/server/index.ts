@@ -11,9 +11,12 @@ import { createEmailDeskHooks } from "./lifecycle";
 
 // The platform context is the app's own, read by the hooks that are not handed one (progress rows).
 let platformRef: PlatformContext | null = null;
+const lifecycle = createEmailDeskHooks({ platform: () => platformRef as PlatformContext });
 const flock = createFlockApp({
-  // First read, progress and owed work (lifecycle.ts).
-  lifecycle: createEmailDeskHooks({ platform: () => platformRef as PlatformContext }),
+  // First read and progress (lifecycle.ts).
+  lifecycle,
+  // Owed work as one-off jobs Flock wakes the app for: a first read's retry, the booking lookback (lifecycle.ts).
+  jobs: lifecycle.jobs,
   // One run per account of the paired agent's Gmail (flock.app.json routines, event trigger per account).
   routines: routineHandlers,
   // reply_context, the draft ops, send_draft and the platform read ops (registry.ts).

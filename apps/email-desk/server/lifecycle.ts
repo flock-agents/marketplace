@@ -1,4 +1,4 @@
-// Email Desk's lifecycle hooks: the first read of a person's mailbox, its progress rows, and the owed work of a tick.
+// Email Desk's lifecycle hooks: the first read of a person's mailbox, its progress rows, and its owed work as one-off jobs.
 //
 // Ported from Flock's built-in desk (email-desk/lifecycle.ts, initialize.ts, lifecycle-state.ts, first-sweep.ts,
 // mailbox-progress.ts). What was the platform's stays Flock's (the wizard hold, the routine registry, the sweeps, post-init
@@ -9,8 +9,8 @@
 //   1. READ: the memory-extraction run for the mailbox (routines/memory-extraction.ts runFirstRead, not a copy of it), over the
 //      first read's window, no wake. A mailbox another reader holds is retried a few times; a read that fails stays owed.
 //   2. VOICE: learn the person's writing voice from their sent mail (voice/crawl.ts), waiting for it to end.
-//   3. DONE: the person's setup row says so. A first read that did not land says "Still finishing your email" and the tick
-//      reads again once its backoff has passed.
+//   3. DONE: the person's setup row says so. A first read that did not land says "Still finishing your email" and its
+//      init-retry job reads again once its backoff has passed.
 //
 // ALREADY INITIALIZED, exactly what the db says (a moved owner db must not be read from scratch). With a `sequence` row in
 // lifecycle_state, the row governs: finished with outcome 'done' is initialized; anything else is not. With no row, the db's
@@ -19,12 +19,12 @@
 //   - an ingest_comprehension row in state 'extracted' for the memory consumer on this account (journal rows already read);
 //   - an ingest_cursors(gmail, <account>) cursor (the journal has been read for this mailbox before).
 // An initialized mailbox is not read again from scratch: the routine continues from the cursor and the ledger.
-import type { AppLifecycleHooks, InitializeContext, PlatformContext, ProgressItem, TickContext } from "@flock/app-sdk";
+import type { AppLifecycleHooks, InitializeContext, JobHandlers, JobWakeItem, PlatformContext, ProgressItem, TickContext } from "@flock/app-sdk";
 import type { Database } from "bun:sqlite";
 import { getStore } from "./store";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "./journal";
 import { lastHarvestKey } from "./platform-ops";
-import { bookingLookbackOwed, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
+import { bookingLookbackDueAt, bookingLookbackOwed, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
 import { bookingRereadDone, clearRereadFlag, prepareBookingReread, rereadFlagSet } from "./routines/booking-reread";
 import { isPersonalMailbox } from "./lib/personal-mail-rules";
 import { runVoiceCrawl, whenVoiceSettles } from "./voice/crawl";
@@ -33,6 +33,7 @@ import { noteTickCadence } from "./routines/harvest-schedule";
 import { settleRepliedFollowUps } from "./routines/follow-up";
 import { listFollowUps } from "./routines/follow-up-store";
 import { describeMailboxProgress, type MailboxInitStatus } from "./lib/mailbox-progress";
+import { beginWork } from "./activity";
 
 export const SETUP_DONE_LABEL = "Setup complete. Your assistant will prepare replies as mail arrives.";
 export const READING_LABEL = "Reading your email and learning about you…";
@@ -40,7 +41,8 @@ export const VOICE_LABEL = "Learning your email communication style…";
 export const STILL_LABEL = "Still finishing your email…";
 
 const GMAIL = "gmail";
-/** A sequence with no sign of life for this long died with its process: the gate releases, the tick resumes it. */
+/** A sequence row no process works, with no sign of life for this long, died with its process: the gate releases it (the
+ *  next start's initialize resumes it). */
 export const STALL_MS = 20 * 60_000;
 /** A first read that did not land is read again after this long. */
 export const RETRY_AFTER_MS = 15 * 60_000;
@@ -48,7 +50,6 @@ export const RETRY_AFTER_MS = 15 * 60_000;
 export const DONE_VISIBLE_MS = 30_000;
 const BUSY_RETRY_MS = 15_000;
 const BUSY_ATTEMPTS = 8;
-const HEARTBEAT_MS = 60_000;
 
 // ---- the sequence rows (lifecycle_state) ---------------------------------------------------------------------------------
 
@@ -71,6 +72,12 @@ function writeStage(db: Database, accountId: string, stage: string, patch: Parti
   );
 }
 
+/** One step of a sequence: its stage row, and the sequence's sign of life, stamped at each real step (never on a timer). */
+function step(db: Database, accountId: string, stage: string, patch: Partial<StageRow>, now: number): void {
+  writeStage(db, accountId, stage, { ...patch, last_progress_at: now }, now);
+  writeStage(db, accountId, "sequence", { last_progress_at: now }, now);
+}
+
 /** What the db's history says about a mailbox with no sequence row (see the header). Returns what it found, or null. */
 export function historyOf(db: Database, accountId: string): "last_harvest" | "extracted" | "cursor" | null {
   if (db.query("SELECT 1 FROM app_meta WHERE key = ?").get(lastHarvestKey(accountId))) return "last_harvest";
@@ -90,6 +97,21 @@ export function isInitialized(db: Database, accountId: string, now: number): boo
   return true;
 }
 
+// ---- owed work: one-off jobs ---------------------------------------------------------------------------------------------
+// Apps never poll: what an hourly tick used to find owed is a job Flock wakes the app for, armed when its reason arises and
+// cancelled when the reason goes away (armOwedWork: after every sequence and lookback, and for each mailbox at initialize):
+//   - `init-retry:<account>`, at a failed first read's end plus RETRY_AFTER_MS: the sequence runs again;
+//   - `booking-lookback:<account>`, for a set-up mailbox whose booking lookback is not done, when its backoff allows.
+// A sequence that died with its process is resumed by initialize, which Flock calls each time the app starts. A job that finds
+// its mailbox worked on does nothing: the work under way arms the next job when it ends. A removed Gmail account's jobs go
+// with it (`account.removed`).
+
+export const INIT_RETRY_JOB = "init-retry";
+export const LOOKBACK_JOB = "booking-lookback";
+export const ACCOUNT_REMOVED_JOB = "account-removed";
+export const initRetryKey = (accountId: string) => `${INIT_RETRY_JOB}:${accountId}`;
+export const lookbackJobKey = (accountId: string) => `${LOOKBACK_JOB}:${accountId}`;
+
 // ---- the hooks -----------------------------------------------------------------------------------------------------------
 
 export interface LifecycleDeps {
@@ -103,9 +125,10 @@ export interface LifecycleDeps {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
-  /** Heartbeat interval while a sequence runs (tests: 0 turns it off). */
-  heartbeatMs?: number;
 }
+
+/** The lifecycle hooks, and the handlers of the jobs they arm (createFlockApp `jobs`). */
+export type EmailDeskLifecycle = AppLifecycleHooks & { jobs: JobHandlers };
 
 type Mailbox = { accountId: string; email: string | null };
 
@@ -117,42 +140,96 @@ async function mailboxesOf(platform: PlatformContext): Promise<Mailbox[]> {
   return [];
 }
 
-export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHooks {
+/** The mailbox a job item names (its payload's accountId), or "". */
+const accountOf = (item: JobWakeItem): string =>
+  item.kind === "job" ? String((item.payload as { accountId?: unknown } | undefined)?.accountId ?? "") : "";
+
+export function createEmailDeskHooks(deps: LifecycleDeps = {}): EmailDeskLifecycle {
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const log = deps.log ?? ((l: string) => console.log(l));
-  const heartbeatMs = deps.heartbeatMs ?? HEARTBEAT_MS;
   const firstRead = deps.firstRead ?? ((platform, accountId, email) => runFirstRead(routineCtxFor(platform, accountId), accountId, email));
   const lookback = deps.lookback ?? ((platform, accountId, email) => runBookingLookback(routineCtxFor(platform, accountId), accountId, email));
   const voice = deps.voice ?? ((platform, accountId) => runVoiceCrawl(platform, accountId, { interactive: true }));
   const settle = deps.settle ?? ((platform, accountId, owner) => settleRepliedFollowUps(routineCtxFor(platform, accountId), accountId, owner));
 
-  /** Mailboxes this process is working now: a sequence row without one of these died with an earlier process. */
-  const running = new Set<string>();
-  /** Mailboxes claimed and waiting their turn behind another mailbox's sequence (or running). They are alive: neither the gate
-   *  nor the tick may take them for dead, and neither initialize nor the tick may queue them twice. */
-  const queued = new Set<string>();
-  const busy = (accountId: string) => running.has(accountId) || queued.has(accountId);
+  /** Mailboxes this process has claimed for a sequence, waiting their turn or running, each with the end of its work in
+   *  progress (activity.ts: "Delete my mail data" waits for it). A sequence row without a claim died with an earlier process.
+   *  A claimed mailbox is alive however long a step takes: neither the gate nor a job may take it for dead, nor queue it twice. */
+  const claims = new Map<string, () => void>();
+  const busy = (accountId: string) => claims.has(accountId);
   /** One sequence at a time, across calls. */
   let queue: Promise<void> = Promise.resolve();
   /** Mailboxes whose booking lookback is queued or running (its tries and backoff are in the db: bookingLookbackOwed). */
   const lookingBack = new Set<string>();
 
-  /** Queues the mailbox's booking lookback behind any sequence, without waiting for it: a tick must not hold on a read. */
-  function startLookback(platform: PlatformContext, mailbox: Mailbox): void {
+  function claim(accountId: string): void {
+    if (!claims.has(accountId)) claims.set(accountId, beginWork(`first read of ${accountId}`));
+  }
+
+  function release(accountId: string): void {
+    claims.get(accountId)?.();
+    claims.delete(accountId);
+  }
+
+  /** Schedules the job `key` at `at` (a past time is now), or cancels it when `at` is null. Logged, never thrown. */
+  async function arm(platform: PlatformContext, key: string, handler: string, at: number | null, accountId: string): Promise<void> {
+    try {
+      const r = at === null
+        ? await platform.jobs?.cancel(key)
+        : await platform.jobs?.schedule(key, { handler, at: new Date(Math.max(at, now())).toISOString(), payload: { accountId } });
+      if (r && !r.ok) log(`[email-desk] job ${key}: ${at === null ? "cancel" : "schedule"} refused (${r.reason})`);
+    } catch (e: any) {
+      log(`[email-desk] job ${key}: ${at === null ? "cancel" : "schedule"} threw (${e?.message ?? e})`);
+    }
+  }
+
+  /** The mailbox's owed work as jobs (see "owed work" above), from what its rows say now. */
+  async function armOwedWork(platform: PlatformContext, accountId: string): Promise<void> {
+    let retryAt: number | null = null;
+    let lookbackAt: number | null = null;
+    try {
+      const db = getStore();
+      const seq = row(db, accountId, "sequence");
+      if (seq && seq.finished_at !== null && seq.outcome === "failed") retryAt = seq.finished_at + RETRY_AFTER_MS;
+      if (isInitialized(db, accountId, now())) lookbackAt = bookingLookbackDueAt(accountId);
+    } catch (e: any) {
+      log(`[email-desk] owed work of ${accountId.slice(0, 8)} unreadable (${e?.message ?? e})`);
+      return;
+    }
+    await arm(platform, initRetryKey(accountId), INIT_RETRY_JOB, retryAt, accountId);
+    await arm(platform, lookbackJobKey(accountId), LOOKBACK_JOB, lookbackAt, accountId);
+  }
+
+  /** A read journaled new mail: a follow-up TODO whose thread got a reply comes down now (journal only). Never throws. */
+  async function settleFollowUps(platform: PlatformContext, mailbox: Mailbox): Promise<void> {
+    if (!mailbox.email) return;
+    try {
+      if (listFollowUps(mailbox.accountId, ["offered"]).length > 0) await settle(platform, mailbox.accountId, mailbox.email);
+    } catch (e: any) {
+      log(`[email-desk] follow-up settle for ${mailbox.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
+    }
+  }
+
+  /** The mailbox's booking lookback, queued behind any sequence; resolves once it ran and its job is armed again. */
+  function runLookback(platform: PlatformContext, mailbox: Mailbox): Promise<void> {
     const { accountId } = mailbox;
-    // Initialize and a tick can both find it owed (a tick during initialize's first reads): one run only.
-    if (lookingBack.has(accountId)) return;
     lookingBack.add(accountId);
-    const run = queue
-      .then(async () => {
+    const run = queue.then(async () => {
+      try {
         // Asked again when its turn comes: a run queued ahead of it may have done it meanwhile.
-        if (!bookingLookbackOwed(accountId, now())) return "not owed any more";
-        return lookback(platform, accountId, mailbox.email).catch(() => "failed" as const);
-      })
-      .then((r) => log(`[email-desk] tick: booking lookback for ${accountId.slice(0, 8)} = ${r}`))
-      .finally(() => { lookingBack.delete(accountId); });
+        const r = bookingLookbackOwed(accountId, now())
+          ? await lookback(platform, accountId, mailbox.email).catch(() => "failed" as const)
+          : "not owed now";
+        log(`[email-desk] booking lookback for ${accountId.slice(0, 8)} = ${r}`);
+      } finally {
+        lookingBack.delete(accountId);
+      }
+      await armOwedWork(platform, accountId);
+      await settleFollowUps(platform, mailbox);
+    });
     queue = run.catch(() => undefined);
+    return run;
   }
 
   const report = (platform: PlatformContext, accountId: string, r: Parameters<PlatformContext["progress"]["report"]>[1]) =>
@@ -181,27 +258,26 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
     }
   }
 
-  /** The sequence for one mailbox: read, voice, done. Writes its rows as it goes; never throws. */
+  /** The sequence for one mailbox: read, voice, done. Writes its rows at each step (the sequence's sign of life), then arms
+   *  its owed work; never throws. */
   async function sequence(platform: PlatformContext, mailbox: Mailbox): Promise<void> {
     const db = getStore();
     const { accountId } = mailbox;
-    running.add(accountId);
     const t0 = now();
     const prior = row(db, accountId, "sequence");
     writeStage(db, accountId, "sequence", { started_at: prior?.started_at ?? t0, finished_at: null, outcome: null, last_progress_at: t0 }, t0);
     writeStage(db, accountId, "extract", { started_at: t0, finished_at: null, outcome: null, last_progress_at: t0 }, t0);
     writeStage(db, accountId, "voice", { started_at: null, finished_at: null, outcome: null, last_progress_at: null }, t0);
-    const beat = heartbeatMs > 0 ? setInterval(() => writeStage(db, accountId, "sequence", { last_progress_at: now() }, now()), heartbeatMs) : null;
     try {
       await report(platform, accountId, { status: "in_progress", phase: "reading", activeLabel: READING_LABEL });
       const read = await withBusyRetries(() => firstRead(platform, accountId, mailbox.email).catch(() => "failed" as const), (v) => v === "busy");
       log(`[email-desk] initialize: first read for ${accountId.slice(0, 8)} = ${read}`);
-      writeStage(db, accountId, "extract", { finished_at: now(), outcome: read === "read" ? "done" : "failed", last_progress_at: now() }, now());
+      step(db, accountId, "extract", { finished_at: now(), outcome: read === "read" ? "done" : "failed" }, now());
 
       await report(platform, accountId, { status: "in_progress", phase: "voice", activeLabel: VOICE_LABEL });
-      writeStage(db, accountId, "voice", { started_at: now(), last_progress_at: now() }, now());
       // The crawl records its own end on the voice row (voice/crawl.ts recordFinish: done, empty, capped, failed). Nothing is
       // stamped here: a crawl that did not start leaves the row unfinished, so the routine's catch-up tries it again soon.
+      step(db, accountId, "voice", { started_at: now() }, now());
       await voiceStage(platform, accountId);
 
       // Persist before reporting: the gate asks `status`, which answers from these rows.
@@ -209,34 +285,79 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
       if (read === "read") await report(platform, accountId, { status: "done", phase: "drafting", doneLabel: SETUP_DONE_LABEL });
       else await report(platform, accountId, { status: "owed", phase: "reading", activeLabel: STILL_LABEL });
     } catch (e: any) {
-      // Leave it owed: the tick reads again after the backoff.
+      // Left owed: its init-retry job reads again after the backoff.
       log(`[email-desk] initialize: ${accountId.slice(0, 8)} stopped (${e?.message ?? e})`);
       writeStage(db, accountId, "sequence", { finished_at: now(), outcome: "failed", last_progress_at: now() }, now());
       await report(platform, accountId, { status: "owed", phase: "reading", activeLabel: STILL_LABEL });
     } finally {
-      if (beat) clearInterval(beat);
-      running.delete(accountId);
-      queued.delete(accountId);
+      release(accountId);
     }
+    await armOwedWork(platform, accountId);
+    await settleFollowUps(platform, mailbox);
   }
 
-  /** Queue a mailbox's sequence behind any running; resolves when it has run. */
+  /** Queue a mailbox's sequence behind any running (claimed from here); resolves when it has run. */
   function enqueue(platform: PlatformContext, mailbox: Mailbox): Promise<void> {
-    queued.add(mailbox.accountId);
+    claim(mailbox.accountId);
     const run = queue.then(() => sequence(platform, mailbox));
     queue = run.catch(() => undefined);
     return run;
   }
 
+  /** The mailbox a job is for, while it is still one of the person's. */
+  async function jobMailbox(platform: PlatformContext, item: JobWakeItem): Promise<Mailbox | null> {
+    const accountId = accountOf(item);
+    if (!accountId) return null;
+    return (await mailboxesOf(platform)).find((m) => m.accountId === accountId) ?? null;
+  }
+
+  /** Nothing works the mailbox now: the work under way arms the next job when it ends. Asked with nothing awaited before the
+   *  work is claimed, so a job delivered twice runs it once. */
+  const idle = (accountId: string) => !busy(accountId) && !lookingBack.has(accountId);
+
+  const jobs: JobHandlers = {
+    // A first read that did not land, read again once its backoff passed.
+    [INIT_RETRY_JOB]: async (ctx, item) => {
+      const mailbox = await jobMailbox(ctx.platform, item);
+      if (!mailbox || !idle(mailbox.accountId) || isInitialized(getStore(), mailbox.accountId, now())) return;
+      await enqueue(ctx.platform, mailbox);
+    },
+    // The booking lookback of a mailbox read before it existed (or whose search failed), once its backoff passed.
+    [LOOKBACK_JOB]: async (ctx, item) => {
+      const mailbox = await jobMailbox(ctx.platform, item);
+      if (!mailbox || !idle(mailbox.accountId) || !isInitialized(getStore(), mailbox.accountId, now())) return;
+      await runLookback(ctx.platform, mailbox);
+    },
+    // A Gmail account the person removed: its jobs go with it. Past Flock's overflow the ids are lost; a job left behind finds
+    // no mailbox and does nothing.
+    [ACCOUNT_REMOVED_JOB]: async (ctx, item) => {
+      if (item.kind !== "event") return;
+      if (item.overflow) log("[email-desk] account.removed overflowed: jobs of removed mailboxes end on their own");
+      for (const p of item.payloads) {
+        const accountId = typeof p.accountId === "string" ? p.accountId : "";
+        if (p.skillId !== GMAIL || !accountId) continue;
+        await arm(ctx.platform, initRetryKey(accountId), INIT_RETRY_JOB, null, accountId);
+        await arm(ctx.platform, lookbackJobKey(accountId), LOOKBACK_JOB, null, accountId);
+      }
+    },
+  };
+
   return {
+    jobs,
+
     async initialize(ctx: InitializeContext) {
       const db = getStore();
+      try {
+        const r = await ctx.platform.jobs?.on("account.removed", ACCOUNT_REMOVED_JOB);
+        if (r && !r.ok) log(`[email-desk] initialize: account.removed not followed (${r.reason})`);
+      } catch (e: any) {
+        log(`[email-desk] initialize: account.removed not followed (${e?.message ?? e})`);
+      }
       const all = await mailboxesOf(ctx.platform);
       const wanted = ctx.accountIds?.length
         ? ctx.accountIds.map((id) => all.find((m) => m.accountId === id) ?? { accountId: id, email: null })
         : all;
       const owed: Mailbox[] = [];
-      const lookbackOwed: Mailbox[] = [];
       // The one-off booking re-read the controller asked for with the flag file (routines/booking-reread.ts).
       const reread = rereadFlagSet(ctx.platform.dataDir);
       for (const m of wanted) {
@@ -254,7 +375,9 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
               log(`[email-desk] initialize: booking re-read for ${m.accountId.slice(0, 8)} not prepared (${e?.message ?? e}); the flag stays for the next start`);
             }
           }
-          if (!lookingBack.has(m.accountId) && bookingLookbackOwed(m.accountId, now())) lookbackOwed.push(m);
+          // LIVE 2026-11-29 (35871): a mailbox read before the booking lookback existed gets it at the app's start (Flock
+          // initializes each time the app starts, an update included): its job is armed here, due now when owed now.
+          if (!lookingBack.has(m.accountId)) await armOwedWork(ctx.platform, m.accountId);
           continue;
         }
         owed.push(m);
@@ -271,29 +394,25 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
       }
       // Claim every owed mailbox up front, so the gate and the panel see all of them while one is worked.
       for (const m of owed) {
-        queued.add(m.accountId);
+        claim(m.accountId);
         const t = now();
         writeStage(db, m.accountId, "sequence", { started_at: t, finished_at: null, outcome: null, last_progress_at: t }, t);
         await report(ctx.platform, m.accountId, { status: "in_progress", phase: "reading", activeLabel: READING_LABEL });
       }
       await Promise.all(owed.map((m) => enqueue(ctx.platform, m)));
-      // LIVE 2026-11-29 (35871): Flock asks every app to initialize its bound accounts each time the app starts, an update
-      // included, but ticks only hourly, and its boot tick ran before the updated app had registered. So a mailbox read
-      // before the booking lookback existed starts the lookback here too (queued, not awaited), not up to an hour later.
-      for (const m of lookbackOwed) startLookback(ctx.platform, m);
     },
 
     // Initialized when its sequence ended, or when nothing is working it. A mailbox with NO row is initialized only when the
     // db holds its history (historyOf): otherwise a routine let through before initialize claims it would stamp last_harvest
-    // and the first read would be skipped (the tick enqueues such a mailbox). FAILS OPEN for a sequence that has shown no
-    // sign of life for STALL_MS (its process died), and on an error.
+    // and the first read would be skipped (initialize claims such a mailbox). FAILS OPEN for a sequence no process works that
+    // has shown no sign of life for STALL_MS (its process died), and on an error.
     status(accountId: string) {
       try {
         const db = getStore();
         const seq = row(db, accountId, "sequence");
         if (!seq) return historyOf(db, accountId) !== null;
         if (seq.finished_at !== null) return true;
-        if (busy(accountId)) return false; // waiting its turn or working: alive, however long the mailbox ahead takes
+        if (busy(accountId)) return false; // waiting its turn or working: alive, however long a step or the mailbox ahead takes
         const last = seq.last_progress_at ?? seq.started_at;
         if (last === null) return true;
         return now() - last >= STALL_MS;
@@ -334,49 +453,10 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
       return items;
     },
 
-    // Owed work, once per platform tick:
-    //   - a mailbox with no first read and no history (its initialize call was lost), a sequence its process died in, and a first
-    //     read that did not land (after RETRY_AFTER_MS) are run again;
-    //   - a mailbox read before the booking lookback existed gets it once (queued, not awaited);
-    //   - a follow-up TODO whose thread has a reply since comes down (journal only), so a stale "follow up?" card never outlives
-    //     the reply by more than a tick.
-    // Not here, because they need Flock's board rows: closing reply cards whose draft was sent or discarded outside Flock
-    // (owed-mail-checks), and the daily harvest and follow-up passes, which Flock hands to the routines when due.
+    // A tick reaches the app when a Gmail read found new mail or a routine is due: it only keeps the platform's harvest
+    // cadence (window, interval, shoulder runs), which Build memory's runs are owed on (R25). Owed work is the jobs' (above).
     async tick(ctx: TickContext) {
-      // The platform's harvest cadence (window, interval, shoulder runs): Build memory's runs are owed on it (R25).
       noteTickCadence(ctx.harvest);
-      const db = getStore();
-      const platform = ctx.platform;
-      const mailboxes = await mailboxesOf(platform);
-      for (const m of mailboxes) {
-        if (busy(m.accountId)) continue;
-        try {
-          const seq = row(db, m.accountId, "sequence");
-          const t = now();
-          const owes = !seq ? !isInitialized(db, m.accountId, t)
-            : seq.finished_at === null ? t - (seq.last_progress_at ?? seq.started_at ?? 0) >= STALL_MS
-            : seq.outcome === "failed" && t - (seq.finished_at ?? 0) >= RETRY_AFTER_MS;
-          if (owes) await enqueue(platform, m);
-        } catch (e: any) {
-          log(`[email-desk] tick: first read check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
-        }
-      }
-      // A mailbox whose first read finished before the booking lookback existed (or whose lookback's search failed) gets it:
-      // its state, tries and backoff are app_meta's (memory-extraction.ts bookingLookbackOwed). Not awaited.
-      for (const m of mailboxes) {
-        if (busy(m.accountId) || lookingBack.has(m.accountId)) continue;
-        try {
-          const t = now();
-          if (isInitialized(db, m.accountId, t) && bookingLookbackOwed(m.accountId, t)) startLookback(platform, m);
-        } catch (e: any) {
-          log(`[email-desk] tick: booking lookback check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
-        }
-      }
-      for (const m of mailboxes) {
-        if (!m.email || listFollowUps(m.accountId, ["offered"]).length === 0) continue;
-        try { await settle(platform, m.accountId, m.email); }
-        catch (e: any) { log(`[email-desk] tick: follow-up settle for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`); }
-      }
     },
   };
 }

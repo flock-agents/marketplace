@@ -36,7 +36,7 @@ Two routines, declared in `flock.app.json`:
 
 ### **Prepare me before meetings**
 
-A recurring check every 30 minutes, in `app-relay` mode. The app's own minute loop evaluates the prep window every minute and fires when a meeting is within the window; this routine's enabled flag and config control the behavior.
+`meeting-prep`, daily at 06:05 in `app-relay` mode. Each meeting gets a one-off Flock job (`prep:<hash>`) at its start minus the window (an all-day event, when not skipped, at 08:00); the daily run and every `events.saved` arm, move or cancel them. A job's run preps what is due then (one refresh first, never twice). This routine's on/off and config are what the jobs read.
 
 Its config:
 - `windowMinutes`: minutes before a meeting to send prep
@@ -46,7 +46,7 @@ Guests never decide prep: a solo entry can be an interview or a task the agent c
 
 ### **Plan upcoming events**
 
-`event-planning`, hourly at :30 in `app-relay` mode (or **Run now**). Flock runs it for the paired agent (the Personal Assistant); the planning rules ship with this app. After the tick's calendar read:
+`event-planning`, when events are saved (`events.saved`) and daily at 06:10 in `app-relay` mode (or **Run now**). Flock runs it for the paired agent (the Personal Assistant); the planning rules ship with this app:
 
 1. **Pick events**, today through 90 days, Google events and dated facts: new (no planned mark) or changed (date or start differs from the mark). An event whose details were never read waits up to 2 hours unless it is due by tomorrow. At most 20 per run (`PLAN_EVENTS_MAX`), nearest first. Nothing to plan, no wake.
 2. **One plan at a time.** A plan waiting for its report blocks the next run; with no report after 2 hours it is given up and each of its events counts a failed try; after 2 failed tries (`SILENT_END_MAX`) an event is marked planned with no steps.
@@ -57,7 +57,7 @@ Guests never decide prep: a solo entry can be an interview or a task the agent c
 
 **A moved event** is offered again as changed; the agent re-dates its steps under the same keys and the app re-publishes them (new `maxDue` too). A step the owner closed is never re-published.
 
-**Deletion withdraws.** When Google confirms an event deleted (a `getEvent` check), the app withdraws every step it published for it with `tasks.withdraw(ref, { reason })`. An agent working on one is told in its chat and decides what to do; a failed withdrawal is retried on the next tick. The owner's TODOs linked to the event keep their pointer and read as unlinked.
+**Deletion withdraws.** When Google confirms an event deleted (a `getEvent` check), the app withdraws every step it published for it with `tasks.withdraw(ref, { reason })`. An agent working on one is told in its chat and decides what to do; a failed withdrawal is retried on the next read. The owner's TODOs linked to the event keep their pointer and read as unlinked.
 
 ## Operations the agent can call
 
@@ -106,17 +106,20 @@ Agent calls: plan_events_done({ planId: "p7", events: [{ event: "e1", steps: [
 Returns: { accepted: ["e1/pack"], refused: [], done: true }
 ```
 
-## The two clocks
+## No clock of its own
 
-The app has two time sources:
+The app never runs a timer. It registers its work with Flock (`platform.jobs`, `server/jobs.ts`) and Flock wakes it:
 
-1. **The platform's hourly app-relay tick** (`POST /lifecycle/tick` every hour): syncs Google Calendar, withdraws the steps of events Google confirmed deleted, and runs Plan upcoming events when that routine is on. The tick is coarse because it is free — app-relay mode means the platform calls the app, not the agent, so it costs nothing beyond the calendar read, unless Plan upcoming events has events to plan and wakes the agent.
+1. **`read`**: one one-off job at the next Google read due: the scheduled reads at 06:00 and 13:00, or a light re-read in waking hours (07:00 to 20:59) once the last read is over 2 hours old. Each run re-arms it, never sooner than 30 minutes on. It also withdraws an older build's fact rows.
+2. **`prep:<hash>`**: a one-off per meeting, at its start minus the prep window.
+3. **`init-retry:<account>`**: a first read that did not land, at its backoff time (busy 1 to 10 minutes, failed 5 to 60).
+4. **`events.saved`** (handler `eventsSaved`): prep jobs follow the calendar, and planning runs when it is on.
 
-2. **The app's own minute loop** (every minute, in-process): evaluates the meeting-prep window. This loop is local and fast because it runs only the decision logic on the app's store, not against the platform or Google Calendar.
+`initialize` registers them when paired. The routines' daily runs (the lifecycle `tick`) arm the read and the day's prep jobs again, in case anything was missed. Whether the owner has a routine on comes from `initialize`'s list of routines that are on (the whole answer) and from each daily run that names one; a routine not heard of for 40 hours reads as off.
 
 ## The scrape budget
 
-One browser-scrape `listEvents` call per sync via `connectors.exec` on the `google-calendar` skill. Cap: `DAILY_SCRAPE_CAP = 8` per account per day. Pre-prep refresh only when the last scrape is older than 2 hours (`FRESH_MS`). Scheduled scrapes on ticks at local hours 6 and 13 with a 50-minute guard. Window: today + 7 days (`KEEP_DAYS_AHEAD`).
+One browser-scrape `listEvents` call per sync via `connectors.exec` on the `google-calendar` skill. Cap: `DAILY_SCRAPE_CAP = 8` per account per day. Pre-prep refresh only when the last scrape is older than 2 hours (`FRESH_MS`). Scheduled scrapes at local hours 6 and 13 with a 50-minute guard. Window: today + 7 days (`KEEP_DAYS_AHEAD`).
 
 ## What it never does
 
@@ -135,7 +138,7 @@ the app's initialization state, so a platform restart never re-runs a finished s
 
 ```
 server/
-  index.ts           createFlockApp — wires lifecycle + scheduler, listens on loopback only
+  index.ts           createFlockApp: wires lifecycle, ops and job handlers, listens on loopback only
   lifecycle.ts       initialize / tick / progress
   sync.ts            Google Calendar scrape: rate limits and window calculation; deleted events → withdrawals
   events.ts          Scrape normalization: eventKey = Google event id (derived key only without one)
@@ -143,7 +146,13 @@ server/
   plan-report.ts     plan_events_done: check, publish steps (showFrom, maxDue), answer
   planning-store.ts  planned marks, plans in flight, published step keys
   step-upkeep.ts     withdraw a deleted event's steps; retry failed withdrawals
-  scheduler.ts       The minute loop: meeting prep; reads routine state from the hourly tick
+  scheduler.ts       Meeting prep: arms a prep job per meeting; a job's run preps what is due
+  reads.ts           The read job: scheduled and light Google reads, re-armed for the next one
+  jobs.ts            Job and event handlers, and their registration (events.saved)
+  flock-jobs.ts      platform.jobs helpers and handler names
+  routine-state.ts   Whether the owner has each routine on, and meeting prep's settings
+  init-retry.ts      A first read that did not land: retried by a one-off job on a backoff
+  busy-hold.ts       Holds the app busy for work that outlives its request
   store.ts           calendar-desk.db — events, event_notes, preps, cursors, init_state
   widget.ts          The schedule widget: events, today through the next 7 days
   ops.ts             Agent operations: refresh the calendar, list upcoming events, set event notes, plan_events_done

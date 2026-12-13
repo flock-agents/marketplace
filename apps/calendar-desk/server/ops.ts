@@ -4,6 +4,7 @@ import { ymd } from "./events";
 import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
 import { handlePlanReport } from "./plan-report";
+import { holdBusy } from "./busy-hold";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const err = (code: string, message: string, status = 400): OpError => ({ error: message, code, status });
@@ -53,6 +54,9 @@ export const ops: Record<string, OpHandler> = {
         job.catch(() => {}); // a late failure after the op answered is not an unhandled rejection
         return { rec, first, job };
       });
+      // The reads may finish after the op answers: the app stays busy until they do.
+      const release = holdBusy();
+      void Promise.allSettled(jobs.map((j) => j.job)).finally(release);
       const accounts: Row[] = await Promise.all(jobs.map(async ({ rec, first, job }): Promise<Row> => {
         try {
           const r = await within(job, deadline - Date.now());

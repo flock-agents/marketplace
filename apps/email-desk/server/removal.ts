@@ -38,7 +38,7 @@ export function removalRoutes(platform: () => PlatformContext | null): Hono {
     const accounts = await knownAccounts(p);
     // Checked and deleted with nothing awaited in between: no run can start inside the delete.
     const db = getStore();
-    if (busyReason(db)) return c.json({ error: BUSY_REFUSAL }, 409);
+    if (busyReason()) return c.json({ error: BUSY_REFUSAL }, 409);
     const out = deleteMailData(db, { accounts });
     let withdrawn = 0;
     for (const ref of out.withdraw) {
