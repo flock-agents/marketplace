@@ -71,6 +71,13 @@ export function eventsToPlan(now: Date): PlanPick[] {
   return out.slice(0, PLAN_EVENTS_MAX);
 }
 
+/** When the first event held back for its details stops waiting (it is offered then, details or not); null when none waits. */
+export function nextDetailsWaitEnd(now: Date): number | null {
+  const rows = db.query("SELECT value FROM cursors WHERE key LIKE 'details_wait:%'").all() as { value: string }[];
+  const ends = rows.map((r) => Number(r.value) + DETAILS_PENDING_WAIT_MS + 1).filter((t) => Number.isFinite(t) && t > now.getTime());
+  return ends.length ? Math.min(...ends) : null;
+}
+
 // ── plans ─────────────────────────────────────────────────────────────────────────────────
 
 function rowToPlan(r: any): PlanRecord {

@@ -501,7 +501,17 @@ export const MAX_OPEN_STEPS = 3;
 export const PLAN_MAX_EVENTS = 15, PLAN_MAX_CHARS = 18_000;
 const KEY = /^[a-z0-9-]{1,40}$/;
 
-export type PlanRecord = { planId: string; createdAt: number; events: { ref: string; id: string; basis: string }[] };
+/** The plan the agent was last woken with; `answeredAt` once plan_done reported on it (an answered plan holds nothing back). */
+export type PlanRecord = { planId: string; createdAt: number; answeredAt?: number; events: { ref: string; id: string; basis: string }[] };
+/** The plan still waiting for the agent's answer at `nowMs` (younger than PLAN_WAIT_MS, not answered), or null. */
+export function openPlan(sqlite: Database, nowMs: number): PlanRecord | null {
+  const plan = getMeta<PlanRecord>(sqlite, "plan");
+  return plan && !plan.answeredAt && nowMs - plan.createdAt < PLAN_WAIT_MS ? plan : null;
+}
+/** plan_done reported on the plan: it no longer holds back the next one. */
+export function markPlanAnswered(sqlite: Database, plan: PlanRecord, nowMs: number): void {
+  setMeta(sqlite, "plan", { ...plan, answeredAt: nowMs } satisfies PlanRecord);
+}
 
 /** The events plan-prep offers: imported, active, from today to 90 days ahead, never planned or no longer on the date and time
  *  they were planned for. Typed-in and repeating events never are. */
@@ -558,8 +568,8 @@ export async function planPrep(cal: Cal, wake: Wake): Promise<{ woke: boolean; p
   let picks = eventsToPlan(cal).slice(0, PLAN_MAX_EVENTS);
   if (!picks.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
-  const open = getMeta<PlanRecord>(sqlite, "plan");
-  if (open && nowMs - open.createdAt < PLAN_WAIT_MS && open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis))) return { woke: false, skipped: "waiting" };
+  const open = openPlan(sqlite, nowMs);
+  if (open && open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis))) return { woke: false, skipped: "waiting" };
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal);
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};
@@ -651,6 +661,7 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
     });
   }
   setMeta(sqlite, "types", types);
+  markPlanAnswered(sqlite, plan, nowMs);
   markTripOffers(cal);
   const { covered } = await syncTodos(cal);
   return { accepted: accepted.map((a) => (covered.has(a.ref) ? `${a.item} covered by a TODO` : a.item)), refused };

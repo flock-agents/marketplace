@@ -53,8 +53,9 @@ describe("Calendar Desk manifest planning", () => {
     expect(d).toMatch(/event:'e1', ?type,/);
     expect(d).toMatch(/steps:\[\{key, ?kind, ?title/);
   });
-  test("declares the hourly Plan upcoming events routine and the plan_events_done operation", () => {
-    expect(manifest.routines.find((r: any) => r.id === "event-planning")).toMatchObject({ name: "Plan upcoming events", trigger: { type: "schedule", cron: "30 * * * *" }, executionMode: "app-relay" });
+  test("declares the daily Plan upcoming events and meeting prep routines (no is-it-due-yet cron) and the plan_events_done operation", () => {
+    expect(manifest.routines.find((r: any) => r.id === "event-planning")).toMatchObject({ name: "Plan upcoming events", trigger: { type: "schedule", cron: "10 6 * * *" }, executionMode: "app-relay" });
+    expect(manifest.routines.find((r: any) => r.id === "meeting-prep")).toMatchObject({ name: "Prepare me before meetings", trigger: { type: "schedule", cron: "5 6 * * *" }, executionMode: "app-relay" });
     expect(manifest.agentInterface.operations.find((o: any) => o.name === "plan_events_done")).toMatchObject({ invoke: "ops/plan_events_done" });
   });
 });
@@ -73,13 +74,13 @@ describe("Calendar Desk copies", () => {
 });
 
 describe("Private Calendar 3.0 (event store, step 3)", () => {
-  test("is a kit app (one shared build per version) and needs the Flock that moves a prebuilt copy onto it, in flock.app.json and flock.marketplace.json", () => {
+  test("is a kit app (one shared build per version) and needs the Flock with app jobs, in flock.app.json and flock.marketplace.json", () => {
     const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../flock.marketplace.json"), "utf-8"));
     expect(manifest.assemble).toBe(true);
     expect(manifest.version).toBe(marketplace.version);
     expect(manifest.processConfig).toEqual({ command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" });
-    expect(manifest.minFlockVersion).toBe("0.30.0-beta.2");
-    expect(marketplace.minFlockVersion).toBe("0.30.0-beta.2");
+    expect(manifest.minFlockVersion).toBe("0.32.0-beta.1");
+    expect(marketplace.minFlockVersion).toBe("0.32.0-beta.1");
   });
   test("is the Private Calendar, keeps the calendar-desk slug so existing copies upgrade, and declares the event store", () => {
     expect(manifest.name).toBe("Private Calendar");

@@ -1,34 +1,72 @@
-import type { PlatformContext } from "@flock/app-sdk";
-import { listEvents, getEventNote, getPrep, recordPrep, getCursor, setCursor, isSkippedSeries } from "./store";
+// Meeting prep: a one-off job per meeting at its start minus the prep window (an all-day event, when the owner wants
+// those, at 08:00), armed by the daily sort and whenever events are saved. The job's run preps what is due then.
+import { createHash } from "node:crypto";
+import type { PlatformContext, RoutineContext } from "@flock/app-sdk";
+import { listEvents, listInit, getEventNote, getPrep, recordPrep, isSkippedSeries } from "./store";
 import { syncAccount, shouldScrape } from "./sync";
 import { ymd } from "./events";
 import { prepInCore } from "./central";
+import { readRoutineState, type PrepConfig } from "./routine-state";
+import { appJobs, scheduleOnce, JOB_HANDLERS } from "./flock-jobs";
+import { armReadJob } from "./reads";
 
-export interface PrepConfig { windowMinutes: number; skipAllDay: boolean }
-export function readPrepConfig(filter: Record<string, unknown> | undefined): PrepConfig {
-  const raw = filter ?? {};
-  return { windowMinutes: typeof raw.windowMinutes === "number" && raw.windowMinutes > 0 ? raw.windowMinutes : 30, skipAllDay: raw.skipAllDay !== false };
+const MIN = 60_000;
+const ALL_DAY_PREP_HOUR = 8;
+/** A prep Flock refused is asked again this much later, while the meeting is still ahead. */
+const PREP_RETRY_MS = 5 * MIN;
+const PREP_PREFIX = "prep:";
+
+/** A short, safe job key per meeting (Google keys can be long). */
+export const prepJobKey = (accountId: string, eventKey: string) =>
+  PREP_PREFIX + createHash("sha1").update(`${accountId}\0${eventKey}`).digest("hex").slice(0, 20);
+
+const atHour = (localDate: string, hour: number) => { const [y, m, d] = localDate.split("-").map(Number); return new Date(y!, m! - 1, d!, hour).getTime(); };
+
+/** When each of today's and tomorrow's Google meetings is prepped, by job key: start minus the window, on the meeting's
+ *  own day. A meeting already prepped, already started, of a series the agent skipped, or of an account no longer in
+ *  Flock needs no job. */
+export function prepTimes(cfg: PrepConfig, now: Date): Map<string, number> {
+  const tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
+  const accounts = new Set(listInit().map((r) => r.accountId));
+  const out = new Map<string, number>();
+  for (const e of listEvents({ fromDate: ymd(now), toDate: ymd(tomorrow), source: "google" })) {
+    if (!accounts.has(e.accountId) || getPrep(e.accountId, e.eventKey)) continue;
+    const at = e.allDay ? (cfg.skipAllDay ? null : atHour(e.localDate, ALL_DAY_PREP_HOUR))
+      : e.startAt != null && e.startAt > now.getTime() ? e.startAt - cfg.windowMinutes * MIN : null;
+    if (at == null || ymd(new Date(at)) !== e.localDate || isSkippedSeries(e)) continue;
+    out.set(prepJobKey(e.accountId, e.eventKey), at);
+  }
+  return out;
 }
-export interface RoutineState { prepEnabled: boolean; prepCfg: PrepConfig; planEnabled: boolean }
-/** The routine's manifest id ("meeting-prep"). On the wire `id` is the instance UUID
- *  and `appRoutineId` the manifest id; `id` is only a fallback for a platform that predates it. */
-export const routineKey = (r: { id: string; appRoutineId?: string | null }) => r.appRoutineId ?? r.id;
-/** The tick hands us our routines (enabled ones only — the platform ticks only due, enabled routines);
- *  the minute loop reads this snapshot. A routine the tick stops naming is treated as off after 2h. */
-export function storeRoutineState(readRoutines: ReadonlyArray<{ id: string; appRoutineId?: string | null; trigger: unknown }>): void {
-  const prev = JSON.parse(getCursor("routines") ?? "{}");
-  const now = Date.now();
-  for (const r of readRoutines) prev[routineKey(r)] = { seenAt: now, filter: (r.trigger as any)?.filter ?? {} };
-  setCursor("routines", JSON.stringify(prev));
+
+/** The prep jobs match the calendar: one per meeting still to prep, at its time; none for one gone, moved off the day or
+ *  prepped, and none at all while the owner has meeting prep off or Flock preps itself. */
+export async function armPrepJobs(platform: PlatformContext, now: Date): Promise<void> {
+  const jobs = appJobs(platform);
+  const listed = await jobs.list();
+  if (!listed.ok) { console.warn(`[calendar-desk] prep jobs: ${listed.reason}`); return; }
+  const st = readRoutineState();
+  const want = st.prepEnabled && !(await prepInCore(platform, now.getTime())) ? prepTimes(st.prepCfg, now) : new Map<string, number>();
+  const have = new Map(listed.data.jobs.filter((j) => j.key.startsWith(PREP_PREFIX)).map((j) => [j.key, j.nextAt]));
+  for (const key of have.keys()) if (!want.has(key)) await jobs.cancel(key);
+  for (const [key, at] of want) if (have.get(key) !== new Date(at).toISOString()) await scheduleOnce(platform, key, JOB_HANDLERS.prep, at);
 }
-export function readRoutineState(): RoutineState {
-  const s = JSON.parse(getCursor("routines") ?? "{}");
-  const live = (id: string) => !!(s[id] && Date.now() - s[id].seenAt < 2 * 3600_000);
-  return { prepEnabled: live("meeting-prep"), prepCfg: readPrepConfig(s["meeting-prep"]?.filter), planEnabled: live("event-planning") };
+
+/** A prep job's run: preps every meeting due now (several jobs can come in one run). A meeting whose prep Flock refused
+ *  is tried again shortly while it is still ahead. */
+export async function prepJob(ctx: RoutineContext): Promise<void> {
+  const st = readRoutineState();
+  if (!st.prepEnabled) return;
+  const now = new Date();
+  const out = await runPrepWindow(ctx.platform, st.prepCfg, now, { facts: factsAroundDate(ctx.platform) });
+  const retryAt = now.getTime() + PREP_RETRY_MS;
+  for (const e of out.failed) if (e.startAt != null && e.startAt > retryAt) await scheduleOnce(ctx.platform, prepJobKey(e.accountId, e.eventKey), JOB_HANDLERS.prep, retryAt);
+  // The refresh counts as the last read: the light read moves on instead of waking the app for nothing.
+  if (out.refreshed > 0) await armReadJob(ctx.platform, new Date());
 }
 
 export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, now: Date, deps: { sync?: typeof syncAccount; facts?: (around: string) => Promise<unknown[]> } = {}) {
-  const out = { prepped: 0 };
+  const out = { prepped: 0, refreshed: 0, failed: [] as Array<{ accountId: string; eventKey: string; startAt: number | null }> };
   if (!platform.configured) return out;
   // 3.0: once Flock runs prep itself (meeting-prep is a core check), this routine stands down.
   if (await prepInCore(platform, now.getTime())) return out;
@@ -49,6 +87,7 @@ export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, 
     if (!shouldScrape(acct, now, "pre-prep")) continue;
     const forceDetailIds = pick.filter((e) => e.accountId === acct && e.googleEventId).map((e) => e.googleEventId!);
     await (deps.sync ?? syncAccount)(acct, { platform, now: () => now }, "pre-prep", { forceDetailIds });
+    out.refreshed++;
   }
   for (const e0 of pick) {
     const e = listEvents({ fromDate: today, toDate: today, accountId: e0.accountId, source: "google" }).find((x) => x.eventKey === e0.eventKey);
@@ -62,25 +101,9 @@ export async function runPrepWindow(platform: PlatformContext, cfg: PrepConfig, 
       description: e.description ?? "", meetLink: e.meetLink ?? "", location: e.location ?? "", note, factsAround, budget: { toolCalls: 3, words: 300 },
     });
     if (res.ok) { recordPrep(e.accountId, e.eventKey, res.data.sessionId); out.prepped++; }
-    else console.warn(`[calendar-desk] meeting_prep ${e.eventKey} failed: ${res.reason}`);
+    else { out.failed.push({ accountId: e.accountId, eventKey: e.eventKey, startAt: e.startAt }); console.warn(`[calendar-desk] meeting_prep ${e.eventKey} failed: ${res.reason}`); }
   }
   return out;
-}
-
-/** The app's own clock: cheap, local-store work every minute. The platform tick does the rest.
- *  `extra` runs first each minute (index.ts: retrying first reads that have not landed). */
-export function startMinuteLoop(platform: PlatformContext, extra?: () => Promise<unknown>): () => void {
-  let busy = false;
-  const timer = setInterval(async () => {
-    if (busy) return; busy = true;
-    try {
-      if (extra) await extra();
-      const st = readRoutineState(); const now = new Date();
-      if (st.prepEnabled) await runPrepWindow(platform, st.prepCfg, now, { facts: factsAroundDate(platform) });
-    } catch (e: any) { console.error(`[calendar-desk] minute loop: ${e?.message ?? e}`); }
-    finally { busy = false; }
-  }, 60_000);
-  return () => clearInterval(timer);
 }
 
 /** Facts whose `when.date` is within ±1 day of the meeting — read through the same reader, window-filtered here.

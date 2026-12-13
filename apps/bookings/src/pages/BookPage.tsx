@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Callout, Card, Empty, Field, Form, Page, Skeleton, SlotPicker, clockLabel, kitFetch, subscribeEvents, useTable, useToast, useToday, label } from "../flock/ui";
+import { Button, Callout, Card, Empty, Field, Form, Page, Skeleton, SlotPicker, clockLabel, kitFetch, subscribeEvents, useNow, useTable, useToast, useToday, label } from "../flock/ui";
 import { addDays, dayLabel, failure, minutesOf, pad, type Service } from "./shared";
 
 interface Slots { date: string; closed: boolean; open: string | null; close: string | null; slotMinutes: number; length: number; taken: string[] }
@@ -38,8 +38,7 @@ export function BookPage({ date: start, onBooked }: { date?: string; onBooked: (
   }, [load]);
 
   // Today's times that have already passed are not free, whatever the schedule says.
-  const [tick, setTick] = useState(() => new Date());   // the clock moves while the page stays open: times pass without a reload
-  useEffect(() => { const t = setInterval(() => setTick(new Date()), 60_000); return () => clearInterval(t); }, []);
+  const tick = new Date(useNow());   // the clock moves while the page stays open: times pass without a reload
   const nowMin = tick.getHours() * 60 + tick.getMinutes();
   const gone = slots && date === today && slots.open && slots.close
     ? Array.from({ length: Math.ceil((minutesOf(slots.close) - minutesOf(slots.open)) / slots.slotMinutes) }, (_, i) => minutesOf(slots.open!) + i * slots.slotMinutes).filter((m) => m <= nowMin).map((m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`)

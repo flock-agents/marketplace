@@ -1,6 +1,6 @@
-// What this process is working on right now: the routine runs (registry.ts wraps each handler). "Delete my mail data"
-// refuses while any is in progress (ruling R29), so a run never writes into a store being emptied. A first read in progress
-// is told by its lifecycle_state row instead (mail-data.ts), which a claim writes before the run starts.
+// What this process is working on right now: the routine runs (registry.ts wraps each handler) and the first reads, from
+// their claim to their end (lifecycle.ts). "Delete my mail data" refuses while any is in progress (ruling R29), so a run
+// never writes into a store being emptied.
 import type { RoutineHandler } from "@flock/app-sdk";
 
 const active = new Map<string, number>();

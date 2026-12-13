@@ -26,3 +26,7 @@ export function wantedStarts({ db }: { db: Db }): Record<StartId, boolean> {
 /** The rules mountKit's `starts` takes: one per routine id, each `(k: { db, sqlite }) => boolean`. */
 export const starts: Record<StartId, (k: { db: Db; sqlite?: unknown }) => boolean> =
   Object.fromEntries(START_IDS.map((id) => [id, (k: { db: Db }) => wantedStarts(k)[id]])) as Record<StartId, (k: { db: Db }) => boolean>;
+
+/** The rules mountKit starts: all but the order clock, which orderJobs.ts starts itself, since its start's answer is how the app
+ *  learns the clock is on. Two starters would race, and the second one's "already" would read as switched off. */
+export const kitStarts: Record<string, (typeof starts)[StartId]> = Object.fromEntries(Object.entries(starts).filter(([id]) => id !== "order-clock"));

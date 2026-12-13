@@ -255,7 +255,7 @@ describe("the old prep routines stand down once prep runs in core", () => {
     seedMeeting();
     const f = platform({ prepInCore: async () => true });
     const intents = withIntents(f);
-    expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toEqual({ prepped: 0 });
+    expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toMatchObject({ prepped: 0 });
     expect(await runPlanning(f.ctx, NOW)).toEqual({ woke: false, skipped: "core" });
     expect(intents).toEqual([]);
   });
@@ -266,7 +266,7 @@ describe("the old prep routines stand down once prep runs in core", () => {
       C._resetForTesting();
       const f = platform(opts);
       const intents = withIntents(f);
-      expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toEqual({ prepped: 1 });
+      expect(await runPrepWindow(f.ctx, { windowMinutes: 30, skipAllDay: true }, NOW)).toMatchObject({ prepped: 1 });
       expect(await runPlanning(f.ctx, NOW)).toMatchObject({ woke: true });
       expect(intents).toEqual(["meeting_prep", "plan_events"]);
     }

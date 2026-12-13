@@ -4,7 +4,8 @@ import { mkdtempSync } from "fs"; import { tmpdir } from "os"; import { join } f
 import { ok, type PlatformContext } from "@flock/app-sdk";
 process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "calendar-desk-sched-"));
 const S = await import("../store");
-const { runPrepWindow, readPrepConfig, factsAroundDate } = await import("../scheduler");
+const { runPrepWindow, factsAroundDate } = await import("../scheduler");
+const { readPrepConfig } = await import("../routine-state");
 
 function platform() {
   const published: any[] = [], intents: any[] = [];

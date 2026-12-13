@@ -4,9 +4,9 @@
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { boot } from "./testkit";
+import { boot, fakeJobs } from "./testkit";
 import { KNOWN_APPS } from "./db/constants";
-import { uuidv7Day, safeId, type ShopPlatform } from "./shopReads";
+import { uuidv7Day, safeId, shopReadJobs, JOB_ENDED, STEP_JOB, STEP_MS, type ShopPlatform } from "./shopReads";
 import type { ModelCall } from "./model";
 
 const NOW = new Date(2026, 11, 11, 10);
@@ -30,10 +30,11 @@ const model: ModelCall = async (req) => {
 
 type Call = { skill: string; tool: string; args: Record<string, unknown>; account?: string };
 /** A connector whose pages are `pages` (each a list of order ids, newest first); `failDetail` refuses those ids. */
-function connector(pages: string[][], opts: { failDetail?: Set<string>; code?: boolean; text?: boolean; shape?: (page: number) => unknown;
-  /** A Flock that tells a fresh job's state (routines.job): the state of each job's session; none unless given. */ job?: (sessionId: string) => string } = {}) {
+function connector(pages: string[][], opts: { failDetail?: Set<string>; code?: boolean; text?: boolean; shape?: (page: number) => unknown } = {}) {
   const calls: Call[] = [], wakes: { routine: string; message: string; data: any; fresh?: boolean }[] = [];
+  const jobs = fakeJobs();
   const shop: ShopPlatform = {
+    jobs,
     async exec(skill, tool, args, o) {
       calls.push({ skill, tool, args, account: o?.account });
       if (tool === "list_orders") {
@@ -49,27 +50,25 @@ function connector(pages: string[][], opts: { failDetail?: Set<string>; code?: b
       return { ok: false, reason: "unknown tool" };
     },
     async wake(routine, message, data, o) { wakes.push({ routine, message, data, fresh: o?.fresh }); return { ok: true, data: { sessionId: `s${wakes.length}` } }; },
-    ...(opts.job ? { job: async (sessionId: string) => ({ state: opts.job!(sessionId) as any }) } : {}),
   };
-  return { shop, calls, wakes };
+  return { shop, calls, wakes, jobs };
 }
 
-/** A clock for the 25-minute step limit: every wait is held until the test fires it. */
-function clock() {
-  const waiting: (() => void)[] = [];
-  return { timeout: (_ms: number) => new Promise<void>((r) => waiting.push(r)), fire: () => { for (const r of waiting.splice(0)) r(); }, count: () => waiting.length };
-}
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await tick(); expect(ok()).toBe(true); };
 
-/** The job-state poll's wait: a few ms here, each interval asked for recorded. */
-function poller() {
-  const asked: number[] = [];
-  return { poll: (ms: number) => { asked.push(ms); return new Promise<void>((r) => setTimeout(r, 2)); }, asked };
-}
-async function start(shop: ShopPlatform, c = clock(), p = poller()) {
-  const k = await boot({ now: () => NOW, model, shop, shopTimeout: c.timeout, shopPoll: p.poll });
-  return { k, c, p };
+/** The app on the shop, and Flock's side of a step as the app's job handlers hear it: `limit()` runs each step's time limit
+ *  job now (`limits()`: how many are set), `ended(...sessions)` is agent-job.ended for those fresh jobs. */
+async function start(shop: ShopPlatform & { jobs: ReturnType<typeof fakeJobs> }) {
+  const k = await boot({ now: () => NOW, model, shop });
+  const handlers = shopReadJobs(() => k.reads);
+  const stepKeys = () => [...shop.jobs.scheduled].filter(([, j]) => j.handler === STEP_JOB).map(([key]) => key);
+  return { k,
+    limits: () => stepKeys().length,
+    limit: () => { for (const key of stepKeys()) handlers[STEP_JOB]({}, { kind: "job", key, payload: shop.jobs.scheduled.get(key)!.payload }); },
+    /** A step limit delivered as given (a late or repeated one). */
+    deliver: (key: string, payload: unknown) => handlers[STEP_JOB]({}, { kind: "job", key, payload }),
+    ended: (...sessions: string[]) => handlers[JOB_ENDED]({}, { kind: "event", payloads: sessions.map((sessionId) => ({ sessionId, state: "ended" })) }) };
 }
 const connected = (how: unknown, account?: { id: string; name: string }) =>
   ({ app: "examplemart", name: "Example Mart", ...(account ? { account } : {}), skill: "mcp-examplemart-0001", routine: "r-orders", how });
@@ -251,17 +250,41 @@ describe("a browser shop (or a connection with no recipe): fresh jobs", () => {
   });
 
   it("a page with no answer in 25 minutes is tried once more, then the read stops", async () => {
-    const { shop, wakes } = connector([]);
-    const { k, c } = await start(shop);
+    const { shop, wakes, jobs } = connector([]);
+    const { k, limits, limit } = await start(shop);
     await k.op("shop_connected", connected(how));
-    await until(() => wakes.length === 1 && c.count() === 1);
-    c.fire();
-    await until(() => wakes.length === 2 && c.count() === 1);
+    await until(() => wakes.length === 1 && limits() === 1);
+    // The limit is a one-off job on the read, 25 minutes on, set before the job was woken.
+    const read = wakes[0].data.read;
+    expect(jobs.scheduled.get(`${STEP_JOB}:${read}`)).toEqual({ handler: STEP_JOB, at: new Date(NOW.getTime() + STEP_MS).toISOString(), payload: { step: expect.any(Number) } });
+    expect(jobs.calls[0]).toStartWith(`schedule ${STEP_JOB}:${read}`);
+    limit();
+    await until(() => wakes.length === 2 && limits() === 1);
     expect(wakes[1].data.page).toBe(1);
-    c.fire();
+    limit();
     await k.reads.idle();
+    expect(limits()).toBe(0);
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped" });
     expect(await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [], next: null, done: true })).toMatchObject({ code: "APP_REFUSED" });
+  });
+
+  it("a late or repeated limit of an earlier step ends nothing; only the waiting step's own limit does", async () => {
+    const { shop, wakes, jobs } = connector([]);
+    const { k, limit, deliver } = await start(shop);
+    await k.op("shop_connected", connected(how));
+    await until(() => wakes.length === 1);
+    const key = `${STEP_JOB}:${wakes[0].data.read}`, first = jobs.scheduled.get(key)!.payload;
+    limit();
+    await until(() => wakes.length === 2);
+    // Step 1's limit again (Flock delivers twice, or a stale one): step 2 keeps waiting.
+    deliver(key, first);
+    deliver(key, undefined);
+    await tick(); await tick();
+    expect(wakes).toHaveLength(2);
+    expect(k.rows("shop_reads")[0].state).toBe("reading");
+    limit();
+    await k.reads.idle();
+    expect(k.rows("shop_reads")[0].state).toBe("stopped");
   });
 
   it("a page's ids are cleaned before any job's text; a link off the site is dropped", async () => {
@@ -276,85 +299,88 @@ describe("a browser shop (or a connection with no recipe): fresh jobs", () => {
   });
 });
 
-// Live 2026-12-12: a browser batch job was cut off after 5 tool calls and the planner waited 25 minutes for it. While it
-// waits, the planner asks Flock every 20 s how the job is going (routines.job); a job that ended with no answer is no answer.
+// Live 2026-12-12: a browser batch job was cut off after 5 tool calls and the planner waited 25 minutes for it. While a read
+// is out the planner hears Flock's agent-job.ended for its fresh jobs: a job that ended with no answer is no answer.
 describe("a fresh job that ended with no answer", () => {
   const how = { kind: "browser", site: "examplegreens.in" };
   const order = (id: string, date: string) => ({ id, date, link: `https://examplegreens.in/orders/${id}` });
 
-  it("a page job that ended is tried again at once, never waiting out the 25 minutes; asked every 20 s", async () => {
-    const ended = new Set<string>();
-    const { shop, wakes } = connector([], { job: (s) => (ended.has(s) ? "ended" : "running") });
-    const { k, c, p } = await start(shop);
+  it("a page job that ended is tried again at once, never waiting out the 25 minutes; nothing asks Flock how a job is going", async () => {
+    const { shop, wakes, jobs } = connector([]);
+    const { k, limits, ended } = await start(shop);
     await k.op("shop_connected", connected(how));
     await until(() => wakes.length === 1);
-    ended.add("s1");
+    expect([...jobs.subscribed]).toEqual([["agent-job.ended", JOB_ENDED]]);
+    ended("s1");
     await until(() => wakes.length === 2);
     expect(wakes[1].data.page).toBe(1);
-    ended.add("s2");
+    ended("s2");
     await k.reads.idle();
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped", stopped_reason: expect.stringContaining("page 1") });
-    expect(p.asked.length).toBeGreaterThan(0);
-    expect(new Set(p.asked)).toEqual(new Set([20_000]));
-    // The step clock was never fired: the job's end, not the 25 minutes, ended each wait.
-    expect(c.count()).toBe(2);
+    // The step limit never ran: the job's end ended each wait, and each step's limit was cancelled.
+    expect(limits()).toBe(0);
+    expect(jobs.calls.filter((c) => c.startsWith("cancel"))).toHaveLength(2);
+    expect("job" in shop).toBe(false);
   });
 
-  it("a batch job that failed is tried again at once, then one order a job", async () => {
-    const failed = new Set<string>();
-    const { shop, wakes } = connector([], { job: (s) => (failed.has(s) ? "failed" : "running") });
-    const { k } = await start(shop);
+  it("a batch job that ended is tried again at once, then one order a job", async () => {
+    const { shop, wakes } = connector([]);
+    const { k, ended } = await start(shop);
     await k.op("shop_connected", connected(how));
     await until(() => wakes.length === 1);
     await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [order("G2", daysBack(2)), order("G1", daysBack(3))], next: null, done: true });
     await until(() => wakes.length === 2);
-    failed.add("s2");
+    ended("s2");
     await until(() => wakes.length === 3);
     expect(wakes[2].message).toContain("G1"); expect(wakes[2].message).toContain("G2");
-    failed.add("s3");
+    ended("s3");
     await until(() => wakes.length === 4);
     // One order a job: the oldest alone.
     expect(wakes[3].message).toContain("G1"); expect(wakes[3].message).not.toContain("G2");
     await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(3), order_ref: "G1", items: [{ item: "spinach", group: "few_days" }] }] });
     await until(() => wakes.length === 5);
     expect(wakes[4].message).toContain("G2");
-    failed.add("s5");
+    ended("s5");
     await k.reads.idle();
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped", imported: 1, stopped_reason: expect.stringContaining("G2") });
   });
 
-  it("an answer that came before the job ended is taken", async () => {
-    const answered = new Set<string>();
-    const { shop, wakes } = connector([], { job: (s) => (answered.has(s) ? "ended" : "running") });
-    const { k } = await start(shop);
+  it("an answer that came before the job ended is taken; an end heard twice, or of another job, changes nothing", async () => {
+    const { shop, wakes } = connector([]);
+    const { k, ended } = await start(shop);
     await k.op("shop_connected", connected(how));
     await until(() => wakes.length === 1);
     await k.op("orders_page", { read: wakes[0].data.read, page: 1, orders: [order("G1", daysBack(3))], next: null, done: true });
-    answered.add("s1");
+    ended("s1");
     await until(() => wakes.length === 2);
     expect(wakes[1].message).toContain("import_order_history");
-  });
-
-  it("unknown (an older Flock, or a job it forgot) keeps the plain 25-minute wait", async () => {
-    const { shop, wakes } = connector([], { job: () => "unknown" });
-    const { k, c, p } = await start(shop);
-    await k.op("shop_connected", connected(how));
-    await until(() => wakes.length === 1 && p.asked.length >= 1);
+    ended("s1", "s-other");
     await tick(); await tick();
-    expect(wakes).toHaveLength(1);
-    // Asked once: unknown is not asked again.
-    expect(p.asked).toHaveLength(1);
-    c.fire();
-    await until(() => wakes.length === 2);
+    expect(wakes).toHaveLength(2);
   });
 
-  it("a Flock with no job call: nothing is polled", async () => {
+  it("a step whose limit cannot be set wakes no job, and the read stops saying so", async () => {
+    const { shop, wakes, jobs } = connector([]);
+    jobs.schedule = async () => ({ ok: false, reason: "too many jobs" }) as any;
+    const { k } = await start(shop);
+    await k.op("shop_connected", connected(how));
+    await k.reads.idle();
+    expect(wakes).toEqual([]);
+    expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "stopped", stopped_reason: expect.stringContaining("time limit") });
+  });
+
+  it("a read is held busy while it runs", async () => {
     const { shop, wakes } = connector([]);
-    const { k, p } = await start(shop);
+    let held = 0;
+    const k = await boot({ now: () => NOW, model, shop, holdBusy: () => { held++; return () => { held--; }; } });
+    const limit = () => { const key = `${STEP_JOB}:${wakes[0].data.read}`; shopReadJobs(() => k.reads)[STEP_JOB]({}, { kind: "job", key, payload: shop.jobs.scheduled.get(key)?.payload }); };
     await k.op("shop_connected", connected(how));
-    await until(() => wakes.length === 1);
-    await tick(); await tick();
-    expect(p.asked).toEqual([]);
+    await until(() => held === 1 && wakes.length === 1);
+    limit();
+    await until(() => wakes.length === 2);
+    expect(held).toBe(1);
+    limit();
+    await until(() => held === 0);
   });
 });
 
@@ -370,7 +396,7 @@ describe("an order import carries no images or product ids", () => {
         { item: "banana", group: "few_days", amount: 6, unit: "pc", count: 1, product: "Fresh Banana", product_id: "pid-1", image: "https://x.example/b.png" }] })) } };
     };
     const { shop } = connector([[v7(daysBack(2), 1)], []]);
-    const k = await boot({ now: () => NOW, model: greedy, shop, shopTimeout: clock().timeout });
+    const k = await boot({ now: () => NOW, model: greedy, shop });
     await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
     await k.reads.idle();
     const req = asked.find((r) => r.purpose === "orders: items");
@@ -408,7 +434,7 @@ describe("an order import keeps only what a household buys again", () => {
       return { ok: true, model: "fake", json: { orders: [] } };
     };
     const { shop } = connector([[v7(daysBack(2), 1)], []]);
-    const k = await boot({ now: () => NOW, model: m, shop, shopTimeout: clock().timeout });
+    const k = await boot({ now: () => NOW, model: m, shop });
     await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
     await k.reads.idle();
     expect(asked[0].system).toContain(RULE);
@@ -432,7 +458,7 @@ describe("an order import keeps only what a household buys again", () => {
       return { ok: true, model: "fake", json: { orders: sent.orders.map((o) => ({ order: o.order, lines: [] })) } };
     };
     const { shop } = connector([[v7(daysBack(2), 1)], []]);
-    const k = await boot({ now: () => NOW, model: m, shop, shopTimeout: clock().timeout });
+    const k = await boot({ now: () => NOW, model: m, shop });
     await k.op("shop_connected", connected({ kind: "connector", recipe: RECIPE }));
     await k.reads.idle();
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 1, imported: 1 });
@@ -462,13 +488,12 @@ describe("an empty list ends the page job", () => {
 describe("a restart mid-read", () => {
   it("a read left reading is marked stopped on boot, so the reminder is never held for ever", async () => {
     const { shop, wakes } = connector([]);
-    const c = clock();
     const dataDir = (await import("./testkit")).tempDir();
-    const k1 = await boot({ now: () => NOW, model, shop, shopTimeout: c.timeout, dataDir, dbFile: join(dataDir, "app.db") });
+    const k1 = await boot({ now: () => NOW, model, shop, dataDir, dbFile: join(dataDir, "app.db") });
     await k1.op("shop_connected", connected({ kind: "browser", site: "examplegreens.in" }));
     await until(() => wakes.length === 1);
     expect(k1.rows("shop_reads")[0].state).toBe("reading");
-    const k2 = await boot({ now: () => NOW, model, shop, shopTimeout: c.timeout, dataDir, dbFile: join(dataDir, "app.db") });
+    const k2 = await boot({ now: () => NOW, model, shop, dataDir, dbFile: join(dataDir, "app.db") });
     expect(k2.rows("shop_reads")[0]).toMatchObject({ state: "stopped", stopped_reason: expect.stringContaining("restart") });
   });
 });
@@ -483,17 +508,19 @@ describe("the granted skill only reads", () => {
   });
 });
 
-describe("shopPlatform's job call (platform.ts)", () => {
-  it("passes Flock's state on; an older Flock (no call, a 404, a throw, an odd state) is unknown", async () => {
+describe("shopPlatform's jobs (platform.ts)", () => {
+  it("passes Flock's platform.jobs on; a Flock with none, or a throw, answers why, never throws", async () => {
     const { shopPlatform } = await import("./platform");
-    const asked: string[] = [];
-    const flock = (job?: (id: string) => Promise<unknown>) => shopPlatform({ routines: { wake: async () => ({ ok: true }), ...(job ? { job } : {}) } });
-    expect(await flock(async (id) => { asked.push(id); return { ok: true, data: { state: "failed" } }; }).job("s9")).toEqual({ state: "failed" });
-    expect(asked).toEqual(["s9"]);
-    expect(await flock().job("s9")).toEqual({ state: "unknown" });
-    expect(await flock(async () => ({ ok: false, status: 404, reason: "platform 404" })).job("s9")).toEqual({ state: "unknown" });
-    expect(await flock(async () => { throw new Error("down"); }).job("s9")).toEqual({ state: "unknown" });
-    expect(await flock(async () => ({ ok: true, data: { state: "exploded" } })).job("s9")).toEqual({ state: "unknown" });
+    const asked: unknown[] = [];
+    const jobs = { schedule: async (key: string, job: unknown) => { asked.push([key, job]); return { ok: true }; }, cancel: async (key: string) => { asked.push(key); return { ok: true }; },
+      on: async (event: string, handler: string) => { asked.push([event, handler]); return { ok: true }; } };
+    const p = shopPlatform({ jobs });
+    expect(await p.jobs.schedule("shop-step:r1", { handler: "shop-step", at: "2026-12-11T10:25:00.000Z" })).toEqual({ ok: true });
+    expect(await p.jobs.cancel("shop-step:r1")).toEqual({ ok: true });
+    expect(await p.jobs.on("agent-job.ended", "shop-job-ended")).toEqual({ ok: true });
+    expect(asked).toEqual([["shop-step:r1", { handler: "shop-step", at: "2026-12-11T10:25:00.000Z" }], "shop-step:r1", ["agent-job.ended", "shop-job-ended"]]);
+    expect(await shopPlatform({}).jobs.cancel("k")).toMatchObject({ ok: false });
+    expect(await shopPlatform({ jobs: { ...jobs, cancel: async () => { throw new Error("down"); } } }).jobs.cancel("k")).toEqual({ ok: false, reason: "down" });
   });
 });
 

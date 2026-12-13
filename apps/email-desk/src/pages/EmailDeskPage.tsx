@@ -5,7 +5,7 @@ import {
   ToastProvider, Value, useToast,
 } from "../flock/ui";
 import { flockTheme, framedByFlock, onFlockTheme } from "../flock/ui/data/flock-host";
-import { changeVoice, deleteMailData, loadVoice, type VoiceAccount, type VoiceChange, type VoiceRow } from "./api";
+import { changeVoice, deleteMailData, followVoiceChanges, loadVoice, type VoiceAccount, type VoiceChange, type VoiceRow } from "./api";
 
 // Email Desk's own page is its settings: the person's mailboxes, their voice, and "Delete my mail data". Only the person
 // reaches the data behind it (server/routes/voice.ts person()); anyone else sees the load refused.
@@ -58,13 +58,8 @@ function EmailDesk() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  // While a mailbox is learning, look again now and then, so the page shows the voice once it is in.
-  const learning = accounts?.some((a) => a.state === "learning") ?? false;
-  useEffect(() => {
-    if (!learning) return;
-    const t = setInterval(() => { void load(); }, 15_000);
-    return () => clearInterval(t);
-  }, [learning, load]);
+  // The server says when a mailbox starts or stops learning its voice: read again then, so the voice shows once it is in.
+  useEffect(() => followVoiceChanges(() => { void load(); }), [load]);
 
   const send = useCallback(async (change: VoiceChange): Promise<boolean> => {
     try {

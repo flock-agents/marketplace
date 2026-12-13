@@ -1,5 +1,5 @@
 {
   "name": "planner",
-  "version": "5.5.1-beta.1",
-  "minFlockVersion": "0.30.1"
+  "version": "5.5.1-beta.2",
+  "minFlockVersion": "0.32.0-beta.1"
 }

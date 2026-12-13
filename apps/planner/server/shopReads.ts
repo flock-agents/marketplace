@@ -11,8 +11,9 @@
 // Caps: 10 pages; a page that is empty, repeats ids already seen, or reaches back before the read point ends the list.
 // Orders are read in batches of 3, oldest first; a failed batch is tried once more, then one order a step; an order that
 // still fails stops the read (what was imported stays, and the next read resumes from the read point). A step with no
-// answer in 25 minutes has failed; so has a job that Flock says ended or failed with no answer (asked every 20 s while
-// waiting, routines.job), so the retry runs at once. A Flock that does not know the job ("unknown") leaves the 25 minutes.
+// answer in 25 minutes has failed (its limit is a one-off Flock job, `shop-step:<read>`, set before the job is woken); so has
+// a job that Flock says ended with no answer (its agent-job.ended event, heard while a read is out), so the retry runs at
+// once. A read is held busy while it runs, so a sleeping Flock never cuts it short.
 import type { Hono } from "hono";
 import { and, eq } from "drizzle-orm";
 import { shop_reads } from "./db/schema";
@@ -21,15 +22,18 @@ import { refuse, writeRoutes, name as nameOf, type Db, type Emit } from "./famil
 import { onImport } from "./ordersRead";
 import { pageOrderItems } from "./items";
 import type { ModelCall } from "./model";
+import type { Answer, AppJobs } from "./platform";
 
-/** What the loop needs of Flock: a connector call on an account, and a fresh wake of the planner's routine agent. */
+/** What the loop needs of Flock: a connector call on an account, a fresh wake of the planner's routine agent, and its jobs
+ *  (platform.jobs): a step's time limit, and hearing when a fresh job ends. */
 export type ShopPlatform = {
-  exec(skill: string, tool: string, args: Record<string, unknown>, opts?: { account?: string }): Promise<{ ok: boolean; data?: unknown; reason?: string }>;
-  wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }): Promise<{ ok: boolean; data?: unknown; reason?: string }>;
-  /** How the fresh job in `sessionId` (the wake's answer) is going; "unknown" when Flock cannot say. Absent on an older stub. */
-  job?(sessionId: string): Promise<{ state: JobState }>;
+  exec(skill: string, tool: string, args: Record<string, unknown>, opts?: { account?: string }): Promise<Answer>;
+  wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }): Promise<Answer>;
+  jobs: AppJobs;
 };
-export type JobState = "queued" | "running" | "ended" | "failed" | "unknown";
+/** The job handler of a step's time limit (key `shop-step:<read>`), and of Flock's agent-job.ended. */
+export const STEP_JOB = "shop-step";
+export const JOB_ENDED = "shop-job-ended";
 
 export type Recipe = { listTool: string; pageArg?: string; fixedArgs?: Record<string, unknown>; ordersAt: string; idField: string; /** The field whose value is the order's ref as the shop shows it; idField when absent. */ refField?: string;
   dateFrom: { field: string; as: "iso" | "uuidv7" }; skipStatus?: { field: string; values: string[] }; detailTool?: string; detailIdArg?: string; itemsIncluded?: boolean };
@@ -38,8 +42,6 @@ export type How = { kind: "connector"; recipe?: Recipe } | { kind: "browser"; si
 export const MAX_PAGES = 10;
 export const BATCH = 3;
 export const STEP_MS = 25 * 60_000;
-/** How often a waiting step asks Flock whether its fresh job is still going. */
-export const POLL_MS = 20_000;
 export const SINCE_DAYS = 90;
 export const ID_MAX = 40;
 /** The most orders with no link of their own a page job opens from the list and reads (it must stay in its step limit). */
@@ -226,17 +228,19 @@ function cutDetail(v: unknown): unknown {
 // --- the loop ---------------------------------------------------------------------------------------------------------
 
 export type ShopReadDeps = { platform: () => ShopPlatform | null; model: ModelCall; now: () => Date; hono: () => Hono<any>;
-  /** Resolves once `ms` have passed (the step limit); the tests hold it. */ timeout?: (ms: number) => Promise<void>;
-  /** Resolves once `ms` have passed (between asks of a job's state); the tests shorten it. */ poll?: (ms: number) => Promise<void> };
+  /** Hold the app busy until the returned release is called (the SDK's holdBusy): a read outlives the request that started it. */
+  holdBusy?: () => () => void };
 
 export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopReadDeps) {
   const write = writeRoutes(hono);
-  const timeout = deps.timeout ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as any).unref?.(); }));
-  const poll = deps.poll ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as any).unref?.(); }));
   const running = new Map<string, Promise<void>>();
   /** What a waiting browser step is answered by: a page (orders_page) or an import covering a batch's ids. */
   const pageWaiters = new Map<string, (p: { orders: Listed[]; next: string | null; done: boolean }) => void>();
   const batchWaiters = new Set<{ app: string; account: string; agent: string; want: Set<string>; done: () => void }>();
+  /** A waiting step (its number, carried by its limit job, and its end), by read; the read a fresh job's session is for. */
+  const stepEnds = new Map<string, { n: number; end: () => void }>();
+  let steps = 0;
+  const sessions = new Map<string, string>();
   onImport((n) => {
     for (const w of [...batchWaiters]) {
       if (w.app !== n.app || w.account !== (n.account ?? "") || `agent:${w.agent}` !== n.by) continue;
@@ -258,25 +262,27 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     let b: any = null; try { b = await res.json(); } catch { /* none */ }
     return { status: res.status, body: b };
   };
-  /** A fresh job's answer, else null: when STEP_MS pass, or when Flock says the job ended or failed with no answer. Flock is
-   *  asked every POLL_MS; a Flock that does not know the job (unknown, or no job call) leaves only the step limit. */
-  async function awaitJob<T>(platform: ShopPlatform, woke: { data?: unknown }, answer: Promise<T>, none: T): Promise<T> {
-    const sessionId = isObject(woke.data) && typeof woke.data.sessionId === "string" ? woke.data.sessionId : null;
-    let waiting = true;
-    const never = new Promise<T>(() => {});
-    const ended = async (): Promise<T> => {
-      if (!sessionId || typeof platform.job !== "function") return never;
-      while (waiting) {
-        await poll(POLL_MS);
-        if (!waiting) break;
-        const state = await platform.job(sessionId).then((r) => r?.state, () => "unknown" as const);
-        if (state === "ended" || state === "failed") return Promise.race([answer, Promise.resolve(none)]);
-        if (state !== "queued" && state !== "running") return never;
-      }
-      return never;
-    };
-    try { return await Promise.race([answer, timeout(STEP_MS).then(() => none), ended()]); }
-    finally { waiting = false; }
+  /** One step of a read: its time limit set (else the read stops), its fresh job woken, then the job's answer, else `none`
+   *  once its job ended with no answer (agent-job.ended) or the limit came (the `shop-step` job carrying this step's number:
+   *  a late or repeated limit of an earlier step ends nothing). */
+  async function step<T>(platform: ShopPlatform, readId: string, wakeJob: () => Promise<Answer>, answer: Promise<T>, none: T): Promise<T> {
+    const key = `${STEP_JOB}:${readId}`;
+    const n = ++steps;
+    const limit = await platform.jobs.schedule(key, { handler: STEP_JOB, at: new Date(deps.now().getTime() + STEP_MS).toISOString(), payload: { step: n } });
+    if (!limit.ok) throw new Error(`the step's time limit was not set: ${limit.reason ?? "no answer"}`);
+    let sessionId: string | null = null;
+    const over = new Promise<T>((r) => stepEnds.set(readId, { n, end: () => r(Promise.race([answer, Promise.resolve(none)])) }));
+    try {
+      const woke = await wakeJob();
+      if (!woke.ok) return none;
+      sessionId = isObject(woke.data) && typeof woke.data.sessionId === "string" ? woke.data.sessionId : null;
+      if (sessionId) sessions.set(sessionId, readId);
+      return await Promise.race([answer, over]);
+    } finally {
+      stepEnds.delete(readId);
+      if (sessionId) sessions.delete(sessionId);
+      await platform.jobs.cancel(key).catch(() => null);
+    }
   }
   const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -293,6 +299,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
       const ru = await call("/api/order-history/read-until", { app: row.app, ...acct }, row.agent);
       const since = typeof ru.body?.read_until === "string" ? ru.body.read_until : day(new Date(deps.now().getTime() - SINCE_DAYS * 86_400_000));
       const recipe = how.kind === "connector" ? how.recipe : undefined;
+      // Fresh jobs read it: hear when one ends (only the jobs this app started). Not heard, a step waits out its limit.
+      if (!recipe) await platform.jobs.on("agent-job.ended", JOB_ENDED).catch(() => null);
       const seen = new Set<string>();
       /** Take a page's orders: what was taken, and whether the list goes on. An order seen before ends a recipe's list; a page
        *  job's page (which may go on from the middle of a list) ends it only when it brings no order not seen before. */
@@ -343,9 +351,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
           for (let attempt = 0; attempt < 2 && !answer; attempt++) {
             const key = `${row.id}:${page}`;
             const got = new Promise<PageAnswer>((r) => pageWaiters.set(key, r));
-            const w = await platform.wake(row.routine ?? "", pageJobText(job, page, next, since), { queueKey, read: row.id, page }, { fresh: true });
-            answer = w.ok ? await awaitJob<PageAnswer | null>(platform, w, got, null) : null;
-            pageWaiters.delete(key);
+            try { answer = await step<PageAnswer | null>(platform, row.id, () => platform.wake(row.routine ?? "", pageJobText(job, page, next, since), { queueKey, read: row.id, page }, { fresh: true }), got, null); }
+            finally { pageWaiters.delete(key); }
           }
           pages = page;
           if (!answer) { stopped = `page ${page} of the orders got no answer`; break; }
@@ -387,10 +394,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         const finished = new Promise<boolean>((r) => { done = () => r(true); });
         const w = { app: row.app, account: row.account, agent: row.agent ?? "", want: new Set(batch.map((o) => o.id)), done };
         batchWaiters.add(w);
-        const r = await platform.wake(row.routine ?? "", batchJobText(job, batch), { queueKey, read: row.id }, { fresh: true });
-        const ok = r.ok ? await awaitJob(platform, r, finished, false) : false;
-        batchWaiters.delete(w);
-        return ok;
+        try { return await step(platform, row.id, () => platform.wake(row.routine ?? "", batchJobText(job, batch), { queueKey, read: row.id }, { fresh: true }), finished, false); }
+        finally { batchWaiters.delete(w); }
       };
       for (let i = 0; i < ordered.length && !stopped; i += BATCH) {
         const batch = ordered.slice(i, i + BATCH);
@@ -414,7 +419,8 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
     const now = deps.now().toISOString();
     set(row.id, { state: "reading", started_at: now, finished_at: null, stopped_reason: null, pages: 0, listed: 0, imported: 0 });
     const fresh = db.select().from(shop_reads).where(eq(shop_reads.id, row.id)).get()!;
-    const p = run(fresh).catch(() => {}).finally(() => running.delete(row.id));
+    const release = deps.holdBusy?.() ?? (() => {});
+    const p = run(fresh).catch(() => {}).finally(() => { running.delete(row.id); release(); });
     running.set(row.id, p);
     return { started: true, state: "reading" };
   }
@@ -478,7 +484,20 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
   // read_status: what is being read, and how the last reads ended.
   write("/api/shop-reads/status", () => ({ body: { reads: db.select().from(shop_reads).all().map(view) } }));
 
+  /** A step waiting on this read ends now, with what its job answered (or none); with `n`, only when it is that step. */
+  const endStep = (readId: string | undefined, n?: number) => {
+    const waiting = readId ? stepEnds.get(readId) : undefined;
+    if (waiting && (n === undefined || waiting.n === n)) waiting.end();
+  };
+
   return {
+    /** Flock's agent-job.ended: each waiting step whose fresh job ended (or failed) stops waiting. Safe to hear twice. */
+    jobEnded(payloads: unknown[]): void {
+      for (const p of payloads) if (isObject(p) && typeof p.sessionId === "string") endStep(sessions.get(p.sessionId));
+    },
+    /** A step's time limit (the `shop-step:<read>` job, carrying its step's number) came: that step, if it is still the one
+     *  waiting, has failed. Safe to run twice. */
+    stepLimit(readId: string, step: unknown): void { if (typeof step === "number") endStep(readId, step); },
     /** Resolves once every running read has ended (tests). */
     idle: async () => { while (running.size) await Promise.all([...running.values()]); },
     /** Start a read of every saved shop not read in `staleMs` (the reminder's refresh); answers how many started. */
@@ -491,6 +510,19 @@ export function mountShopReads(hono: Hono<any>, db: Db, emit: Emit, deps: ShopRe
         if (startRead(r).started) n++;
       }
       return n;
+    },
+  };
+}
+
+/** The job handlers of the shop reads, for createFlockApp/mountKit `jobs`: the step limit and agent-job.ended. */
+export function shopReadJobs(reads: () => Pick<ReturnType<typeof mountShopReads>, "jobEnded" | "stepLimit">) {
+  return {
+    [STEP_JOB]: (_ctx: unknown, item: { kind: string; key?: string; payload?: unknown }) => {
+      if (item.kind !== "job" || !item.key?.startsWith(`${STEP_JOB}:`)) return;
+      reads().stepLimit(item.key.slice(STEP_JOB.length + 1), (item.payload as { step?: unknown } | undefined)?.step);
+    },
+    [JOB_ENDED]: (_ctx: unknown, item: { kind: string; payloads?: unknown[] }) => {
+      if (item.kind === "event") reads().jobEnded(item.payloads ?? []);
     },
   };
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.5.1-beta.2
+
+- The order clock now runs once a day, at 9:15. An order nobody paid for in 24 hours, or one stuck being placed for an hour, goes back to the cart on its own, within minutes; the daily run only checks nothing was missed.
+- With the order clock turned off, your orders are left as they are, as before.
+- Reading a shop's past orders moves on as soon as a step is done, without checking every 20 seconds.
+- Needs Flock 0.32.0-beta.1 or later.
+
 ## 5.5.1-beta.1
 
 - The kit fields list `shop_reads` among the tables, and `catalog.json` / `row-schema.json` are regenerated: 5.5.0 added the table without them, so the checked-in files were stale. Nothing else changed.
