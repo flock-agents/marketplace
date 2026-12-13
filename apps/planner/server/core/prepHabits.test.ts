@@ -121,12 +121,14 @@ describe("the interview asks only about batter and sprouts, in the cook's time's
   });
 });
 
-describe("reminders: home prep at its lead, bought prep on the cart only when low", () => {
+describe("reminders: home prep at its lead, bought prep on tomorrow's cart for its meal", () => {
   const start = async () => {
     const k = await boot({ now: () => new Date(2026, 10, 23, 19) });
     k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
     const save = (date: string, slot: string, dishes: string[]) => k.planner.week.plans.save([{ date, meal: slot, status: "cook", dishes, plates: [{ who: "household", dishes }] }], "app");
-    return Object.assign(k, { save, evening: async (): Promise<any> => k.op("get_reminder", { which: "evening" }) });
+    /** The cart lines the reminders put on for a meal: [item, for_date, for_note]. */
+    const mealLines = () => k.rows("order_lines").filter((l) => l.source === "meal").map((l) => [l.item, l.for_date, l.for_note]);
+    return Object.assign(k, { save, mealLines, evening: async (): Promise<any> => k.op("get_reminder", { which: "evening" }) });
   };
 
   it("sprouts made at home: said two evenings ahead, not the evening before; bought ready, never said", async () => {
@@ -148,35 +150,44 @@ describe("reminders: home prep at its lead, bought prep on the cart only when lo
     expect(prepTonightLine("Chicken curry", "marinate", "Dinner", "2026-11-24", "2026-11-23")).toBe("Tonight: marinate the chicken for tomorrow's dinner (Chicken curry).");
   });
 
-  it("dosa batter bought: on the cart's ask by the meal it is for, within three days, unless its stock lasts past that meal", async () => {
+  it("dosa batter bought: on tomorrow's cart, noted for the meal it is for, no stock question", async () => {
     const k = await start();
     setPrepHabit(k.kit.db as never, { kind: "batter", value: "buy", from: "interview", at: "2026-11-20T10:00:00Z" }, "test");
     k.save("2026-11-24", "Breakfast", ["Masala dosa", "Coconut chutney"]);
     const r = await k.evening();
     expect(r.prep).toEqual([]);
-    expect(r.asks).toEqual([{ n: 1, item: "Idli dosa batter", days_ago: 0, for: "tomorrow's breakfast" }]);
-    expect(r.messages.join("\n\n")).toContain("Idli dosa batter is needed for tomorrow's breakfast. Is it in stock or should I add it to the cart?");
-    expect(r.messages.join("\n\n")).not.toContain("Tonight: set");
+    expect(k.mealLines()).toEqual([["Idli dosa batter", "2026-11-24", "for tomorrow's breakfast"]]);
+    const said = r.messages.join("\n\n");
+    expect(said).toContain("Tomorrow's cart on");
+    expect(said).toContain("Remove any, or say order.");
+    expect(said).not.toContain("Is it in stock");
+    expect(said).not.toContain("Tonight: set");
   });
 
-  it("not asked when its stock lasts past the meal, or when the meal is beyond three days", async () => {
+  it("put on for a meal within three days, not beyond; not while its stock lasts past the meal", async () => {
     const k = await start();
     setPrepHabit(k.kit.db as never, { kind: "batter", value: "buy", from: "interview", at: "2026-11-20T10:00:00Z" }, "test");
     k.save("2026-11-28", "Breakfast", ["Masala dosa"]);
-    expect((await k.evening()).asks).toEqual([]);
+    await k.evening();
+    expect(k.mealLines()).toEqual([]);
     k.save("2026-11-25", "Breakfast", ["Idli"]);
-    expect((await k.evening()).asks.map((a: any) => a.for)).toEqual(["Wednesday's breakfast"]);
+    await k.evening();
+    expect(k.mealLines()).toEqual([["Idli dosa batter", "2026-11-24", "for Wednesday's breakfast"]]);
+    // Its stock lasts past Wednesday: taken off, not put on again.
+    k.kit.sqlite.run("DELETE FROM order_lines");
     k.kit.sqlite.run("UPDATE items SET confident = 1, run_out = '2026-11-27' WHERE item = 'idli dosa batter'");
-    expect((await k.evening()).asks).toEqual([]);
+    await k.evening();
+    expect(k.mealLines()).toEqual([]);
     k.kit.sqlite.run("UPDATE items SET run_out = '2026-11-24' WHERE item = 'idli dosa batter'");
-    expect((await k.evening()).asks.map((a: any) => a.item)).toEqual(["Idli dosa batter"]);
+    await k.evening();
+    expect(k.mealLines().map((l) => l[0])).toEqual(["Idli dosa batter"]);
   });
 
-  it("curd is bought by default: a raita meal asks for curd when it may be low; set at home, it is a Tonight line", async () => {
+  it("curd is bought by default: a raita meal puts curd on tomorrow's cart; set at home, it is a Tonight line", async () => {
     const k = await start();
     k.save("2026-11-24", "Lunch", ["Steamed rice", "Cucumber raita"]);
     const r = await k.evening();
-    expect(r.asks.map((a: any) => a.item)).toEqual(["Curd"]);
+    expect(k.mealLines()).toEqual([["Curd", "2026-11-24", "for tomorrow's lunch"]]);
     expect(r.prep).toEqual([]);
     setPrepHabit(k.kit.db as never, { kind: "set_curd", value: "home", from: "chat", at: "2026-11-23T10:00:00Z" }, "test");
     expect((await k.evening()).prep).toEqual(["Tonight: set the curd for tomorrow's lunch (Cucumber raita)."]);
@@ -239,8 +250,8 @@ describe("the dish book: the plan step's tag kept the first time, the catalog ov
     expect(prepHabits(k.kit.db as never)).toMatchObject([{ kind: "soak", item: "chole", value: "buy" }]);
     const r = await k.op("get_reminder", { which: "evening" });
     expect(r.prep).toEqual(["Bhatura dough: make it tomorrow morning, or tonight."]);
-    // A soak bought ready is nothing to buy ahead: no cart ask for it.
-    expect(r.asks).toEqual([]);
+    // A soak bought ready is nothing to buy ahead: nothing goes on the cart for it.
+    expect(k.rows("order_lines").filter((l) => l.source === "meal")).toEqual([]);
     // The dish book is untouched: what the dish needs is the catalog's, how they make it is their habit.
     expect(bookPrep(k.kit.db as never, "Chole bhature")).toBeNull();
     expect(resolvePrep(k.kit.db as never, "Chole bhature")).toEqual(["soak_overnight", "dough"]);
