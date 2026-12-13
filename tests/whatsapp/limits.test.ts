@@ -213,20 +213,88 @@ describe("the pause", () => {
   });
 
   it("3 failed connections in a row pause; a good one in between resets the count", () => {
-    expect(noteConnect(false, "408 timed out", at(T0))).toBe(false);
-    expect(noteConnect(false, "408 timed out", at(T0))).toBe(false);
-    expect(noteConnect(true, "", at(T0))).toBe(false);
-    expect(noteConnect(false, "408 timed out", at(T0))).toBe(false);
-    expect(noteConnect(false, "408 timed out", at(T0))).toBe(false);
-    expect(noteConnect(false, "408 timed out", at(T0))).toBe(true);
-    expect(pausedState(at(T0))).toMatchObject({ kind: "refused" });
+    expect(noteConnect(false, "408 timed out", at(T0))).toBeNull();
+    expect(noteConnect(false, "408 timed out", at(T0))).toBeNull();
+    expect(noteConnect(true, "", at(T0))).toBeNull();
+    expect(noteConnect(false, "408 timed out", at(T0))).toBeNull();
+    expect(noteConnect(false, "408 timed out", at(T0))).toBeNull();
+    expect(noteConnect(false, "408 timed out", at(T0))).toMatchObject({ kind: "unreachable", retryAt: T0 + LIMITS.unreachableRetryMs });
+    expect(pausedState(at(T0))).toMatchObject({ kind: "unreachable" });
     expect(pausedState(at(T0))!.reason).toContain("408 timed out");
+    expect(pausedState(at(T0))!.reason).not.toContain("refused");
   });
 
   it("holds across restarts and days (kept in the data folder)", () => {
     pause("refused", "flagged", at(T0));
     expect(state().paused).toMatchObject({ kind: "refused", reason: "flagged" });
     expect(pausedState(at(T0 + 3 * 24 * HOUR))).toMatchObject({ kind: "refused" });
+  });
+});
+
+// Prod 2026-12-11: our own egress proxy answered 407 for a while; 3 failed connections paused WhatsApp
+// "refused" for a week. Failed connections now pause 6 hours, then one call tries one connection again.
+describe("an unreachable pause (failed connections, not WhatsApp's verdict)", () => {
+  const PROXY_407 = "500 WebSocket Error (WebSocket connection to 'wss://web.whatsapp.com/ws/chat' failed: Proxy connection failed)";
+  const pauseUnreachable = () => { for (let i = 0; i < LIMITS.failedConnectsToPause; i++) noteConnect(false, PROXY_407, at(T0)); };
+  const RETRY = T0 + 6 * HOUR;
+
+  it("refuses every call until 6 hours after the pause, saying when it tries again and not to tell the person", () => {
+    pauseUnreachable();
+    const hit = refusal(() => takeCall("read-chat", at(RETRY - MIN)));
+    expect(hit?.code).toBe("PAUSED_REFUSED");
+    expect(hit?.freesAt).toBe(RETRY);
+    expect(hit?.message).toContain("can't be reached right now");
+    expect(hit?.message).toContain(`It will try again by itself at ${new Date(RETRY).toISOString()}.`);
+    expect(hit?.message).toContain("Do not tell the person and do not retry.");
+    expect(hit?.message).not.toMatch(/WhatsApp refused/);
+    expect(refusal(() => takeCall("link", at(RETRY - MIN)))?.code).toBe("PAUSED_REFUSED");
+    for (const tool of ["link-status", "unlink"]) expect(refusal(() => takeCall(tool, at(RETRY - MIN)))).toBeNull();
+  });
+
+  it("once due, lets exactly one call through; a connection that works clears the pause and the count", () => {
+    pauseUnreachable();
+    expect(refusal(() => takeCall("link-status", at(RETRY)))).toBeNull();
+    expect(refusal(() => takeCall("read-chat", at(RETRY)))).toBeNull();
+    expect(refusal(() => takeCall("read-chat", at(RETRY + SEC)))?.code).toBe("PAUSED_REFUSED");
+    expect(noteConnect(true, "", at(RETRY + SEC))).toBeNull();
+    expect(pausedState(at(RETRY + SEC))).toBeNull();
+    expect(state().failedConnects).toBe(0);
+    expect(refusal(() => takeCall("read-chat", at(RETRY + 2 * SEC)))).toBeNull();
+  });
+
+  it("a retry that fails pauses 6 hours more at once, never a loop", () => {
+    pauseUnreachable();
+    takeCall("read-chat", at(RETRY));
+    expect(noteConnect(false, PROXY_407, at(RETRY + MIN))).toMatchObject({ kind: "unreachable", at: RETRY + MIN, retryAt: RETRY + MIN + 6 * HOUR });
+    expect(refusal(() => takeCall("read-chat", at(RETRY + 2 * HOUR)))?.message).toContain(new Date(RETRY + MIN + 6 * HOUR).toISOString());
+    expect(refusal(() => takeCall("read-chat", at(RETRY + MIN + 6 * HOUR)))).toBeNull();
+  });
+
+  it("an account refusal is unchanged: never retried, whatever the time", () => {
+    pause("refused", "WhatsApp refused this account (forbidden).", at(T0));
+    expect(refusal(() => takeCall("read-chat", at(T0 + 30 * 24 * HOUR)))?.message).toMatch(/never retry/);
+    expect(noteConnect(true, "", at(T0))).toBeNull();
+    expect(pausedState(at(T0))).toMatchObject({ kind: "refused" });
+  });
+
+  it("an old failed-connections pause (\"refused\", no retry time) is retryable at once after the upgrade", () => {
+    const dec6 = Date.UTC(2026, 11, 6, 15, 30);
+    writeFileSync(join(dir, "limits.json"), JSON.stringify({ sessions: [], calls: [], sends: [], usage: { day: "", ms: 0 }, failedConnects: 0,
+      paused: { kind: "refused", reason: `WhatsApp refused 3 connections in a row (last: ${PROXY_407}).`, at: dec6 } }));
+    const dec13 = Date.UTC(2026, 11, 13, 9, 0);
+    expect(pausedState(at(dec13))).toMatchObject({ kind: "unreachable", retryAt: dec6 + 6 * HOUR });
+    expect(pausedState(at(dec13))!.reason).toStartWith("WhatsApp could not be reached 3 times in a row");
+    expect(refusal(() => takeCall("read-chat", at(dec13)))).toBeNull();
+    expect(state().paused).toMatchObject({ kind: "unreachable", retryAt: dec13 + 6 * HOUR });
+    // Read 1 hour after the pause instead, it waits for at + 6 h.
+    writeFileSync(join(dir, "limits.json"), JSON.stringify({ paused: { kind: "refused", reason: "WhatsApp refused 3 connections in a row (last: 408 timed out).", at: dec6 } }));
+    expect(refusal(() => takeCall("read-chat", at(dec6 + HOUR)))?.freesAt).toBe(dec6 + 6 * HOUR);
+  });
+
+  it("an old account refusal stays a refusal", () => {
+    writeFileSync(join(dir, "limits.json"), JSON.stringify({ paused: { kind: "refused", reason: "WhatsApp refused this account (forbidden).", at: T0 } }));
+    expect(refusal(() => takeCall("read-chat", at(T0 + 30 * 24 * HOUR)))?.code).toBe("PAUSED_REFUSED");
+    expect(pausedState(at(T0))).toEqual({ kind: "refused", reason: "WhatsApp refused this account (forbidden).", at: T0 });
   });
 });
 
