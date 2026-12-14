@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Calendar, Card, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label } from "../flock/ui";
+import { Button, Calendar, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label, Row } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { KIND_LOOK, PLAN_FIELDS, normaliseTime, today, type PlanItem, type Selected } from "./shared";
 
@@ -11,12 +11,10 @@ export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect:
     <Page title={label("title.plan", "Plan")} subtitle={`${list.rows.length} ${list.rows.length === 1 ? "thing" : "things"}, day by day`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New plan item" onClose={() => setAdding(false)}>
-          <Card title="New plan item">
-            <Form
-              fields={PLAN_FIELDS}
-              initial={{ kind: "do" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
-            />
-          </Card>
+          <Form
+            fields={PLAN_FIELDS}
+            initial={{ kind: "do" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
+          />
         </InlinePanel>
       ) : null}
       {list.error ? <ErrorCard title="Couldn't load the plan" message={list.error} onRetry={list.refetch} />
@@ -43,15 +41,15 @@ export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect:
             date={(r) => r.day} time={(r) => r.time ?? ""} tone={(r) => KIND_LOOK[r.kind]?.tone ?? "neutral"}
             onSelect={(r) => onSelect(selected?.id === r.id ? null : { table: "plan", id: r.id, label: r.title })}
             title={(r) => (
-              <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", minWidth: 0, width: "100%" }}>
+              <Row gap="sm">
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: "1 1 190px" }}>
-                  <b style={{ fontWeight: 550, display: "flex", alignItems: "center", gap: 7 }}>
+                  <Row gap="sm" wrap={false}>
                     <span style={{ color: "var(--ink-3)", display: "inline-flex", flex: "none" }}><Icon name={KIND_LOOK[r.kind]?.icon ?? "sun"} size={14} /></span>
-                    {r.title}
-                  </b>
+                    <b style={{ fontWeight: 550 }}>{r.title}</b>
+                  </Row>
                   {r.detail ? <small style={{ color: "var(--ink-3)", fontSize: 12.5 }}>{r.detail}</small> : null}
                 </span>
-              </span>
+              </Row>
             )}
           />
         )}

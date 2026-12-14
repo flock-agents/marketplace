@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.4.0-beta.3
+
+- The family list follows the kit's layout rules: it is a plain section (no box around its own panels), and the New member form sits in its panel without a second card.
+
 ## 4.4.0-beta.2
 
 - Flock no longer holds a data change for approval: the 2.x and 1.x data is carried over at every writable start. Needs Flock 0.32.0-beta.5 or later (the kit without approvals).

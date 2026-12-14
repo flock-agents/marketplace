@@ -20,10 +20,10 @@ export function FamilyList({ family, selected, onSelect }: Props) {
     toast.show({ message: `Removed ${m.name}`, tone: "success", action: changeId ? { label: "Undo", onClick: () => undo(changeId!, () => toast.show({ message: "Couldn't undo", tone: "danger" })) } : undefined });
   };
   return (
-    <Section title="Family" emphasis="subtle" actions={<Button size="sm" variant="soft" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
+    <Section title="Family" actions={<Button size="sm" variant="soft" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New member" onClose={() => setAdding(false)}>
-          <Card title="New member"><Form fields={[...memberFields]} initial={{ colour: "accent" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} /></Card>
+          <Form fields={[...memberFields]} initial={{ colour: "accent" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       <RowList
