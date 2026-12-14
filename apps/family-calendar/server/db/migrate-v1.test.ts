@@ -5,7 +5,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
-import { mountKit, NO_APPROVALS } from "@flock/app-kit";
+import { mountKit } from "@flock/app-kit";
 import * as schema from "./schema";
 import { seed } from "./seed";
 import { localParts, toneOf, v1Import, prepareV1Data, v1Names, v1ImportId, V1_IMPORT_ID, type V1Rows } from "./migrate-v1";
@@ -147,7 +147,7 @@ const env = (dataDir: string) => ({ appId: "family-calendar", dataDir, apiUrl: n
 /** One start of the app, as server/index.ts does it. */
 const boot = (dir: string, schemaMode: "apply" | "check" = "apply") => {
   const v1 = prepareV1Data(dir, { writeImport: schemaMode === "apply", now: NOW });
-  return mountKit({ hono: new Hono(), env: env(dir) }, { schema, seed, keepTables: v1.keep, approvals: NO_APPROVALS, schemaMode, appName: "Family Calendar" });
+  return mountKit({ hono: new Hono(), env: env(dir) }, { schema, seed, keepTables: v1.keep, schemaMode, appName: "Family Calendar" });
 };
 
 describe("the first start after the update", () => {
@@ -226,7 +226,8 @@ describe("the first start after the update", () => {
     const dir = v1DataDir();
     const kit = await boot(dir, "check");
     expect(kit.status.state).toBe("drift");
-    if (kit.status.state === "drift") expect(kit.status.changes).toEqual([]);
+    // A drop would come back as drift with no statements (the kit names drops only in its message): new tables only means statements.
+    if (kit.status.state === "drift") expect(kit.status.statements.length).toBeGreaterThan(0);
     expect(existsSync(join(dir, ".flock", "import.json"))).toBe(false);
     kit.sqlite.close();
   });

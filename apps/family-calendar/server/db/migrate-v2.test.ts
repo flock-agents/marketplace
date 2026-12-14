@@ -55,7 +55,7 @@ async function start3(dataDir: string) {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } },
     { schema, appName: "T", keepTables: [...INTERNAL_TABLES, ...prepared.keep], privateTables: PRIVATE_TABLES });
-  expect(kit.status.state).not.toBe("blocked");
+  expect(kit.status.state).toBe("ok");
   ensureInternalTables(kit.sqlite);
   const finished = finishV2Data(kit, NOW);
   return { prepared, finished, kit, hono };

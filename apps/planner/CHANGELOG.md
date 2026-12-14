@@ -20,6 +20,10 @@ A simpler cart.
 - On upgrade, old cart lines and the old stock questions are cleared, and every item is worked out again from paid orders. Nothing is said to you.
 - Once you have answered your first plan, the rest of your first week is planned with the daily plan, even if it was not planned before.
 
+## 5.5.1-beta.4
+
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+
 ## 5.5.1-beta.3
 
 - The Meal Planner now comes ready-made: how it works stays just as we built it, and any changes made to it go back on its next update. Your meals, lists, settings and reminders stay just as they are.

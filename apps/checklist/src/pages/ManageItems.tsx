@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Confirm, Form, Table, kitFetch, useToast } from "../flock/ui";
+import { Button, Card, Confirm, Form, Table, kitFetch, useToast, Row } from "../flock/ui";
 import { FIELDS, type Task } from "./shared";
 
 interface Props {
@@ -41,10 +41,10 @@ export function ManageItems({ rows, update, remove }: Props) {
           { key: "who", label: "Who", kind: "person" },
           { key: "due", label: "Due", kind: "date" },
           { key: "id", label: "", align: "end", render: (r: Task) => (
-            <span style={{ display: "inline-flex", gap: 4 }}>
+            <Row gap="xs" wrap={false}>
               <Button size="sm" variant="ghost" icon="pencil" onClick={() => setEditing(r)}>Edit</Button>
               <Button size="sm" variant="ghost" icon="trash" onClick={() => setAsking(r)}>Delete</Button>
-            </span>
+            </Row>
           ) },
         ]}
       />

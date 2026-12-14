@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Card, Empty, FilterPill, Form, InlinePanel, Page, Search, StatStrip, Table, useTable, label } from "../flock/ui";
+import { Button, Callout, Empty, FilterPill, Form, InlinePanel, Page, Row, Search, StatStrip, Table, useTable, label } from "../flock/ui";
 import { DealPanel } from "./DealPanel";
 import { anyValue, cap, dueLast, fields, many, one, stageLabel, stageLabels, STAGES, STAGE_TONES, valueByStage, type Deal, type Selected } from "./shared";
 
@@ -16,16 +16,14 @@ export function TablePage({ selected, onSelect }: { selected: Selected; onSelect
     <Page title={allTitle} subtitle={`${all.rows.length}${all.hasMore ? "+" : ""} ${all.rows.length === 1 && !all.hasMore ? one() : many()}`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label={`New ${one()}`} onClose={() => setAdding(false)}>
-          <Card title={`New ${one()}`}>
-            <Form fields={[...fields()]} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
-          </Card>
+          <Form fields={[...fields()]} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       {all.error ? <Callout tone="danger" title="Couldn't load the totals">{all.error}</Callout> : anyValue(all.rows) ? <StatStrip stats={valueByStage(all.rows)} /> : null}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <Row>
         <Search value={q} onChange={setQ} placeholder={`Search ${many()}`} />
         <FilterPill label="Stage" options={STAGES.map(stageLabel)} value={stage ? stageLabel(stage) : null} onChange={(v) => setStage(v === null ? null : STAGES.find((s) => stageLabel(s) === v) ?? v)} />
-      </div>
+      </Row>
       <Table
         // The picked row opens in place, under the row itself.
         expanded={selected?.table === "deals" ? {
