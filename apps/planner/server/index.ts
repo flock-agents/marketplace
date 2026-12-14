@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { migrateBeforeKit } from "./preKit";
+import { runUpgrades } from "./upgrades";
 import { createFlockApp, routineStateStore } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { agentOps } from "./agentOps";
@@ -41,9 +42,11 @@ const jobs = { ...shopReadJobs(() => reads), ...orderJobHandlers(() => orderJobs
 // the other options. The variable can go once the dev kit is 0.29.
 const kitOpts = { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines, starts: kitStarts, jobs };
 const kit = await mountKit(flock, kitOpts);
+// The data upgrades after the kit (upgrades.ts): each once, silent.
+try { runUpgrades(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] a data upgrade did not run", e); }
 const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => appJobs(flock.platform), now: () => new Date(), holdBusy: () => flock.holdBusy(),
   store: routineStateStore(kit.ctx.dataDir, "order-clock-switch"),
-  wake: (message, data) => flock.platform.routines.wake(ORDER_CLOCK, message, data), start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });
+  start: async () => (await flock.platform.routines.start?.(ORDER_CLOCK)) ?? { ok: false, reason: "this Flock starts no routines" } });
 orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).

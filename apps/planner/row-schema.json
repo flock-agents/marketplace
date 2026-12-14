@@ -955,6 +955,7 @@
             "type": "string",
             "enum": [
               "purchase",
+              "removed",
               "answer",
               "ask",
               "unanswered"
@@ -1349,6 +1350,12 @@
             ]
           },
           "for_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "meal_date": {
             "type": [
               "string",
               "null"

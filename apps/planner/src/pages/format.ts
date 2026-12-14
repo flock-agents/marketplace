@@ -57,7 +57,7 @@ const rupees = (n: number): string => `₹${new Intl.NumberFormat("en-IN").forma
 const appName = (c: { app: string; app_name?: string }): string => c.app_name ?? APP_NAMES[c.app as GroceryApp] ?? c.app;
 
 type CartLine = { id: string; item: string; name_on_app: string | null; pack: string | null; for_note: string | null; image: string | null;
-  price: number | null; qty: number | null; source: string | null };
+  price: number | null; qty: number | null; source: string | null; for_date?: string | null };
 type CartLike = { app: string; app_name?: string; status: string; lines: CartLine[]; total: number | null; delivery_gap: number | null;
   sync_state: string | null; synced_at: string | null; sync_asked_at: string | null; building_at_order: boolean; connected?: boolean };
 /** One thing in the ItemPicker, as the library takes it. */
@@ -65,10 +65,11 @@ export type PickItem = { id: string; name: string; meta?: string; image?: string
 /** One line's qty as the cart's picks route takes it. */
 export type Pick = { line_id: string; qty: number };
 
-/** A cart's lines as the ItemPicker shows them, each at the cart's qty: a running-low line is there at 0, with Add. */
+/** A cart's lines as the ItemPicker shows them, each at the cart's qty, with the day it is for ("for Tue 16 Dec") and why
+ *  ("for Thursday's breakfast"; "due" for one due by its cycle). */
 export function pickerItems(lines: CartLine[]): PickItem[] {
   return lines.map((l) => {
-    const meta = [l.pack, l.for_note ?? (l.source === "low" ? "might be running low" : null)].filter(Boolean).join(" · ");
+    const meta = [l.pack, l.for_note ?? (l.source === "low" ? "due" : null), l.for_date ? `for ${dayLabel(l.for_date)}` : null].filter(Boolean).join(" · ");
     return { id: l.id, name: l.name_on_app ?? l.item, meta: meta || undefined, image: l.image ?? undefined, price: l.price ?? undefined, qty: l.qty ?? 0 };
   });
 }
@@ -187,28 +188,27 @@ export function agentName(display: Record<string, unknown> | null | undefined): 
 
 // ── Pantry and the item page ──
 
-export type PantryCounts = { all: number; in_stock: number; low: number; snoozed: number; subscription?: number };
-export const PANTRY_FILTER: Record<string, string | null> = { all: null, in_stock: "In stock", low: "Low", snoozed: "Snoozed" };
+export type PantryCounts = { all: number; in_stock: number; due: number; snoozed: number; subscription?: number };
+export const PANTRY_FILTER: Record<string, string | null> = { all: null, in_stock: "In stock", due: "Due", snoozed: "Snoozed" };
 
-/** The Pantry's one control: All · In stock · Low · Snoozed, with their counts. */
+/** The Pantry's one control: All · In stock · Due · Snoozed, with their counts. */
 export function pantryTabs(counts: PantryCounts): { id: string; label: string; count: number }[] {
   return [{ id: "all", label: "All", count: counts.all }, { id: "in_stock", label: "In stock", count: counts.in_stock },
-    { id: "low", label: "Low", count: counts.low }, { id: "snoozed", label: "Snoozed", count: counts.snoozed }];
+    { id: "due", label: "Due", count: counts.due }, { id: "snoozed", label: "Snoozed", count: counts.snoozed }];
 }
 
-const STATUS_TONES = { "In stock": "success", Low: "warning", Snoozed: "info", Subscription: "muted" } as const;
+const STATUS_TONES = { "In stock": "success", Due: "warning", Snoozed: "info", Subscription: "muted" } as const;
 /** A status's pill tone. */
 export const statusTone = (status: string): "success" | "warning" | "info" | "muted" | "neutral" => STATUS_TONES[status as keyof typeof STATUS_TONES] ?? "neutral";
 /** The pills of the Pantry's statuses and of an event's tag (the server sends the tag as words). */
 export const TAG_TONES: Record<string, "success" | "warning" | "info" | "neutral" | "muted" | "accent"> = {
   ...STATUS_TONES, counted: "neutral", "early buy": "accent", "your answer": "info", "one-off, not counted": "muted", "not counted": "muted" };
 
-const GROUP_TEXT: Record<string, string> = { daily: "Daily", few_days: "Every few days", monthly: "Monthly" };
-type ItemLike = { name: string; group: string | null; status: string; run_out: string | null; snoozed_until: string | null; subscription?: string | null; product: string | null;
+type ItemLike = { name: string; status: string; not_reminded?: string | null; run_out: string | null; snoozed_until: string | null; subscription?: string | null; product: string | null;
   usual: string | null; price: number | null; lasts_days: number | null; uses: string | null; follows_plan: boolean; cycle?: string | null; cycle_stated?: boolean };
 
-/** Under the item's name: its cycle, "Monthly · 10 kg about once a month"; with no cycle yet, the usual amount ("Monthly · 10 kg"). */
-export const itemSubtitle = (i: ItemLike): string => [i.group ? GROUP_TEXT[i.group] ?? i.group : null, i.cycle ?? i.usual].filter(Boolean).join(" · ");
+/** Under the item's name: its cycle, "10 kg about once a month"; with no cycle yet, the usual amount ("10 kg"). */
+export const itemSubtitle = (i: ItemLike): string => [i.cycle ?? i.usual].filter(Boolean).join(" · ");
 
 /** Where the item's pattern is from: the purchases counted, the family's own words, or nothing yet. */
 export function patternSource(i: ItemLike, counted: number): string {
@@ -220,12 +220,13 @@ export function patternSource(i: ItemLike, counted: number): string {
 export const subscriptionTag = (source: string | null | undefined): string =>
   source && source !== SUBSCRIPTION_UNNAMED ? `Subscription · ${source}` : "Subscription";
 
-/** Why the item is on a subscription, low or snoozed, or null when it is in stock. */
+/** Why the item is on a subscription, due or snoozed, or why it is never put on the cart by its cycle; null otherwise. */
 export function itemCallout(i: ItemLike): { tone: "warning" | "info"; icon: string; title: string; body: string } | null {
-  if (i.subscription) return { tone: "info", icon: "repeat", title: subscriptionTag(i.subscription), body: "Delivered outside the apps: never put in a cart or asked about." };
-  if (i.status === "Low") return { tone: "warning", icon: "triangle-alert", title: i.run_out ? `Low · about to run out around ${dayLabel(i.run_out)}` : "Low",
-    body: "Snooze it if you still have enough." };
-  if (i.status === "Snoozed" && i.snoozed_until) return { tone: "info", icon: "bell-off", title: `Snoozed until ${dayLabel(i.snoozed_until)}`, body: "Not asked about until then." };
+  if (i.subscription) return { tone: "info", icon: "repeat", title: subscriptionTag(i.subscription), body: "Delivered outside the apps: never put in a cart." };
+  if (i.status === "Due") return { tone: "warning", icon: "triangle-alert", title: i.run_out ? `Due · about to run out around ${dayLabel(i.run_out)}` : "Due",
+    body: "It goes on tomorrow's cart. Take it off the cart if you still have it." };
+  if (i.status === "Snoozed" && i.snoozed_until) return { tone: "info", icon: "bell-off", title: `Snoozed until ${dayLabel(i.snoozed_until)}`, body: "Not put on the cart until then." };
+  if (i.not_reminded) return { tone: "info", icon: "info", title: i.not_reminded, body: "Add it to the cart yourself when you need it." };
   return null;
 }
 

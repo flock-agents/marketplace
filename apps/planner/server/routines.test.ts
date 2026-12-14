@@ -13,8 +13,7 @@ import { routineEnv } from "./routines/ctx";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
 import { SEND_TO_LINE } from "./core/sendTo";
-import { ROUTINE_NOT_STARTED_CODE, ROUTINE_OFF_CODE } from "@flock/app-sdk";
-import { mountOrderJobs, orderJobHandlers, TELL_AGAIN_MIN, UNPAID_PROMPT } from "./orderJobs";
+import { mountOrderJobs, orderJobHandlers } from "./orderJobs";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import { PLAN_LATER, type Cycle, type TopUpResult } from "./core/cycle";
 import type { TreeNode } from "./core/types";
@@ -56,8 +55,8 @@ function standInCycle(o: { fill?: TopUpResult | Error; saved?: string | null } =
 }
 
 /** An app and a routine context on it that records the wakes. `family: false` leaves the household unsaved (not known yet). */
-async function app(opts: { family?: boolean; now?: () => Date; orderWake?: (data: any) => { ok: boolean; reason?: string }; holdBusy?: () => () => void } = {}) {
-  const k = await boot({ now: opts.now, orderWake: opts.orderWake, holdBusy: opts.holdBusy });
+async function app(opts: { family?: boolean; now?: () => Date; holdBusy?: () => () => void } = {}) {
+  const k = await boot({ now: opts.now, holdBusy: opts.holdBusy });
   /** Save the household model: from then on the family is known. */
   const knownFamily = (tree: TreeNode[] = [person("Asha")], quotes: string[] = []) => {
     const h = emptyHousehold();
@@ -140,6 +139,7 @@ describe("weekly plan", () => {
     routineEnv.cycle = standInCycle({ saved: null });
     await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
     expect(k.wakes[1]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: stopSaid("not_declared") } });
+    // The top-up waited for the setup and nothing is saved: nothing is sent (the daily top-up plans once it is answered).
     routineEnv.cycle = standInCycle({ fill: { ok: true, filled: [], skipped: "setup" }, saved: null });
     await weeklyPlan(k.ctx(), SUN_MORNING);
     expect(k.wakes).toHaveLength(2);
@@ -228,7 +228,7 @@ describe("the reminders", () => {
     const k = await app({ now: () => new Date(t) });
     // The main app is always among the connected ones: a family with none connected has not set its shopping apps.
     if (o.connected !== false) await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-    if (o.curd) await k.op("set_item", { item: "curd", group: "daily", usual_amount: 400, unit: "g", every_days: 1 });
+    if (o.curd) await k.op("set_item", { item: "curd", usual_amount: 400, unit: "g", every_days: 1 });
     if (o.dinner) k.plan([{ date: MON, slot: "Dinner", dishes: [{ name: "methi thepla", ingredients: [{ item: "methi", amount: 1, unit: "pc" }] }] }]);
     return Object.assign(k, { clock: (d: Date) => { t = d.getTime(); } });
   };
@@ -307,15 +307,16 @@ describe("the reminders", () => {
       await run(k, "afternoon", MON_3PM);
       expect(k.wakes).toEqual([]);
     });
-    it("no plan, 19:00, low items: one wake, the shopping message only (no plan message)", async () => {
+    it("no plan, 19:00, something due: one wake, the shopping message only (no plan message)", async () => {
       const k = await noPlan();
       await run(k, "evening", MON_7PM);
       expect(k.wakes).toHaveLength(1);
       const r = await k.op("get_reminder", { which: "evening", date: TUE });
       expect(r.messages).toHaveLength(1);
-      expect(r.messages[0]).toContain("Your shopping cart has curd");
+      // The once-only lines (the reminder time) follow it in the same message.
+      expect(r.messages[0].startsWith("Tomorrow's cart on Zepto: curd. Remove any, or say order.")).toBe(true);
     });
-    it("no plan, 19:00, nothing low and no cart: the reminder is empty, so the agent sends nothing", async () => {
+    it("no plan, 19:00, nothing due and no cart: the reminder is empty, so the agent sends nothing", async () => {
       const none = await app({ now: () => MON_7PM });
       none.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
       await none.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
@@ -380,22 +381,24 @@ describe("the reminders", () => {
     expect(message).toContain("Never read the shops' orders yourself");
     for (const s of ["import_order_history", "about 8 orders a call", "read_orders_first"]) expect(message, s).not.toContain(s);
     for (const s of ["get_reminder", "`date`", "`since`", "`empty`", "`messages`", "word for word",
-      "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "answer_running_low", "set_cart_line",
+      "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "set_cart_line",
       "order_cart"]) expect(message, s).toContain(s);
+    expect(message).not.toContain("answer_running_low");
     // The steps in their order: history, the reminder, copy its carts to the apps, the reminder again, send, check out, replies.
     // The carts are copied before anything is sent, so the delivery gap the sent text quotes is the app's cart as it now is.
     for (const p of [message, REMINDER_PROMPT("afternoon")]) {
       const at = (s: string, from = 0) => p.indexOf(s, from);
       const first = at("get_reminder"), again = at("get_reminder", first + 1);
-      const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("word for word"), at("`ordered`"), at("answer_running_low")];
+      const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("word for word"), at("`ordered`"), at("The family's replies")];
       expect(steps.every((i) => i >= 0)).toBe(true);
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       expect(p).toContain("again with the same date");
       expect(p).toContain("Send each of that answer's `messages` as its own message, in order, word for word, nothing added");
       for (const old of ["`text`", "`app_text`", "`block` in"]) expect(p).not.toContain(old);
-      // The family's reply to the numbered stock check: by the items' order, all in one call, each option's answer.
-      for (const s of ["\"1 3 2 5 4\"", "\"ketchup low, rest fine for a week\"", "voice note", "by `n`", "ONE answer_running_low call", "1 is answer \"low\"",
-        "2 is \"in_stock\" with days 3", "3 is days 7", "4 is days 14", "5 is \"in_stock\" without days", "\"change Tuesday dinner\""]) expect(p, s).toContain(s);
+      // The family's replies to tomorrow's cart: remove is qty 0, add is set_cart_line, and a yes orders first, before payment.
+      for (const s of ["\"remove the curd\"", "set_cart_line { item, qty: 0 }", "order_cart { app } for every app in `tomorrow`, called FIRST",
+        "the payment question included", "only a Zepto or Instamart cart", "\"change Tuesday dinner\""]) expect(p, s).toContain(s);
+      for (const s of ["\"1 3 2 5 4\"", "by `n`", "in_stock"]) expect(p, s).not.toContain(s);
       expect(p).not.toContain("\u2014");
       expect(p).not.toMatch(/about 20 orders/);
     }
@@ -431,12 +434,10 @@ describe("the reminders", () => {
 describe("an order's jobs, and the daily order clock", () => {
   const T0 = new Date(2026, 10, 23, 18, 5);   // Mon 23 Nov, 18:05
   const later = (min: number) => new Date(T0.getTime() + min * 60_000);
-  /** Rice on the Zepto cart, ordered at T0. `run(handler, at, payload?)` runs the order's job as Flock would, at the app's
-   *  clock; `answer` is Flock's answer to the order-clock wake (every one goes unless set). */
+  /** Rice on the Zepto cart, ordered at T0. `run(handler, at)` runs the order's job as Flock would, at the app's clock. */
   const ordering = async (opts: { holdBusy?: () => () => void } = {}) => {
     let t = T0.getTime();
-    let answer: (data: any) => { ok: boolean; reason?: string } = () => ({ ok: true });
-    const k = await app({ now: () => new Date(t), orderWake: (d) => answer(d), holdBusy: opts.holdBusy });
+    const k = await app({ now: () => new Date(t), holdBusy: opts.holdBusy });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
     await k.op("set_cart_line", { item: "rice", qty: 1 });
     const id = (await k.op("order_cart", { app: "zepto" })).order_id as string;
@@ -444,13 +445,13 @@ describe("an order's jobs, and the daily order clock", () => {
     await k.orderJobs.settled();
     const order = () => k.rows("orders").find((o) => o.id === id);
     const handlers = orderJobHandlers(() => k.orderJobs);
-    const run = async (handler: "unpaid" | "stuck", at: Date, payload?: unknown) => {
+    const run = async (handler: "unpaid" | "stuck", at: Date) => {
       t = at.getTime();
       // Flock hands a one-off job over once: it is no longer scheduled while it runs.
       k.jobs.scheduled.delete(`${handler}:${id}`);
-      try { await handlers[handler]({}, { kind: "job", key: `${handler}:${id}`, ...(payload ? { payload } : {}) }); } finally { await k.orderJobs.settled(); }
+      try { await handlers[handler]({}, { kind: "job", key: `${handler}:${id}` }); } finally { await k.orderJobs.settled(); }
     };
-    return Object.assign(k, { id, order, run, clock: (d: Date) => { t = d.getTime(); }, answer: (f: typeof answer) => { answer = f; } });
+    return Object.assign(k, { id, order, run, clock: (d: Date) => { t = d.getTime(); } });
   };
   const placed = async (opts: { holdBusy?: () => () => void } = {}) => {
     const k = await ordering(opts);
@@ -459,7 +460,6 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(k.order().status).toBe("placed");
     return k;
   };
-  const OFF = { ok: false, code: ROUTINE_OFF_CODE, reason: "platform 400: the routine is not woken" };
   const busy = () => { const b = { held: 0, max: 0, hold: () => { b.held++; b.max = Math.max(b.max, b.held); return () => { b.held--; }; } }; return b; };
 
   it("her yes arms stuck:<order> an hour on; placing it cancels that and arms unpaid:<order> 24 hours on", async () => {
@@ -501,73 +501,33 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(b.held).toBe(0);
   });
 
-  it("unpaid:<order> closes an order unpaid for 24 hours once and tells the family in one line, as the order clock; the job is then gone", async () => {
+  it("unpaid:<order> marks an order unpaid for 24 hours not paid and puts its lines back on the cart: no wake; the job is then gone", async () => {
     const k = await placed();
+    const mine = k.rows("order_lines").map((l) => [l.item, l.qty]);
     await k.run("unpaid", later(24 * 60));
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
-    // Its purchase stops counting and its line is back on Zepto's open cart.
-    expect(k.rows("item_events").map((e) => e.void)).toEqual([1]);
+    expect(k.order().status).toBe("not_paid");
+    // Nothing was bought, its lines are back on the open cart (owner, 14 Dec evening), and the family is told nothing.
+    expect(k.rows("item_events").filter((e) => e.kind !== "out")).toEqual([]);
     const open = k.rows("orders").filter((o) => o.status === "open");
     expect(open).toHaveLength(1);
-    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id).map((l) => [l.item, l.qty, l.source, l.rolled_from])).toEqual([["rice", 1, "returned", k.id]]);
-    // The agent is woken as the order-clock routine (testkit records those wakes), never through the job's own run.
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id).map((l) => [l.item, l.qty])).toEqual(mine);
     expect(k.wakes).toEqual([]);
-    expect(k.orderWakes).toHaveLength(1);
-    expect(k.orderWakes[0]).toEqual({ message: UNPAID_PROMPT, data: { order_id: k.id, message: "Monday's Zepto order wasn't paid, so its items are back in your cart." } });
-    for (const s of ["`message`", "word for word", "Cancel nothing", "do not call record_order or cancel_order", "paid: true"]) expect(UNPAID_PROMPT).toContain(s);
-    expect(flockRefusal(k.orderWakes[0].message, k.orderWakes[0].data)).toBeNull();
     expect(k.jobs.scheduled.has(`unpaid:${k.id}`)).toBe(false);
-
-    // Run again (Flock may deliver a job twice): nothing more to close or say.
+    // Run again (Flock may deliver a job twice): nothing more.
     await k.run("unpaid", later(48 * 60));
-    expect(k.orderWakes).toHaveLength(1);
+    expect(k.order().status).toBe("not_paid");
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id)).toHaveLength(mine.length);
+    // Paid late: the purchase is recorded then, and its lines come off the cart again.
+    await k.op("record_order", { order_id: k.id, paid: true });
+    expect(k.rows("item_events").filter((e) => e.kind !== "out").map((e) => e.kind)).toEqual(["purchase"]);
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id)).toEqual([]);
   });
 
   it("a run before its time closes nothing and arms the job again for its time", async () => {
     const k = await placed();
     await k.run("unpaid", later(24 * 60 - 5));
     expect(k.order().status).toBe("placed");
-    expect(k.orderWakes).toEqual([]);
     expect(k.jobs.scheduled.get(`unpaid:${k.id}`)).toEqual({ handler: "unpaid", at: later(24 * 60).toISOString() });
-  });
-
-  it("a failed wake is tried again after 15 minutes, 1 hour and 4 hours, the count in the payload, then given up", async () => {
-    const k = await placed();
-    k.answer(() => ({ ok: false, reason: "platform 503: agent busy" }));
-    let at = later(24 * 60);
-    await expect(k.run("unpaid", at)).rejects.toThrow("the agent was not woken: platform 503: agent busy");
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "pending" });
-    const lines = JSON.stringify(k.rows("order_lines"));
-    expect(TELL_AGAIN_MIN).toEqual([15, 60, 240]);
-    for (const [n, wait] of TELL_AGAIN_MIN.entries()) {
-      const next = new Date(at.getTime() + wait * 60_000);
-      expect(k.jobs.scheduled.get(`unpaid:${k.id}`)).toEqual({ handler: "unpaid", at: next.toISOString(), payload: { tries: n + 1 } });
-      expect(k.jobs.calls.at(-1)).toBe(`schedule unpaid:${k.id} ${next.toISOString()}`);
-      at = next;
-      await expect(k.run("unpaid", at, k.jobs.scheduled.get(`unpaid:${k.id}`)!.payload)).rejects.toThrow("agent busy");
-    }
-    // Four wakes that did not go: given up, nothing armed again.
-    expect(k.jobs.scheduled.has(`unpaid:${k.id}`)).toBe(false);
-    expect(JSON.stringify(k.rows("order_lines"))).toBe(lines);
-    // The next daily order clock tries it once more, from the start.
-    k.answer(() => ({ ok: true }));
-    await routines["order-clock"](k.ctx());
-    expect(k.jobs.scheduled.get(`unpaid:${k.id}`)).toMatchObject({ handler: "unpaid", payload: { tries: 0 } });
-    await k.run("unpaid", later(4 * 24 * 60), { tries: 0 });
-    expect(k.order().unpaid_notice).toBe("sent");
-    expect(k.orderWakes).toHaveLength(1);
-  });
-
-  it("a wake refused as not started yet (ROUTINE_NOT_STARTED_CODE) cancels nothing and is tried again later", async () => {
-    const k = await placed();
-    k.answer(() => ({ ok: false, code: ROUTINE_NOT_STARTED_CODE, reason: "platform 400: not started" }));
-    await k.run("unpaid", later(24 * 60));
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "pending" });
-    expect(k.jobs.scheduled.get(`unpaid:${k.id}`)).toEqual({ handler: "unpaid", at: later(24 * 60 + TELL_AGAIN_MIN[0]).toISOString(), payload: { tries: 1 } });
-    await k.op("set_cart_line", { item: "dal", qty: 1 });
-    await k.op("order_cart", { app: "zepto" });
-    await k.orderJobs.settled();
-    expect([...k.jobs.scheduled.values()].map((j) => j.handler).sort()).toEqual(["stuck", "unpaid"]);
   });
 
   it("a first order arms its job: the waiting order clock is started by the app and counts as on", async () => {
@@ -598,10 +558,10 @@ describe("an order's jobs, and the daily order clock", () => {
     await k.orderJobs.switched(["order-clock", "weekly-plan"]);
     const starts = k.orderClock.starts;
     const again = mountOrderJobs(k.kit.db, k.kit.emitChange, { jobs: () => k.jobs, now: () => later(24 * 60), log: () => {}, store: k.clockStore,
-      wake: async () => ({ ok: true }), start: async () => { k.orderClock.starts++; return { ok: true, data: { started: 0, already: 1 } }; } });
+      start: async () => { k.orderClock.starts++; return { ok: true, data: { started: 0, already: 1 } }; } });
     await again.handlers.unpaid({ kind: "job", key: `unpaid:${k.id}` });
     expect(k.orderClock.starts).toBe(starts);
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
+    expect(k.order().status).toBe("not_paid");
   });
 
   it("with nothing said yet (an upgrade, no initialize), a start that finds the clock already decided counts as on", async () => {
@@ -609,9 +569,9 @@ describe("an order's jobs, and the daily order clock", () => {
     k.clockStore.set(null);
     k.orderClock.state = "on";
     const again = mountOrderJobs(k.kit.db, k.kit.emitChange, { jobs: () => k.jobs, now: () => later(24 * 60), log: () => {}, store: k.clockStore,
-      wake: async () => ({ ok: true }), start: async () => ({ ok: true, data: { started: 0, already: 1 } }) });
+      start: async () => ({ ok: true, data: { started: 0, already: 1 } }) });
     await again.handlers.unpaid({ kind: "job", key: `unpaid:${k.id}` });
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
+    expect(k.order().status).toBe("not_paid");
   });
 
   it("the owner's off (left out of initialize once started) still cancels", async () => {
@@ -623,20 +583,6 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(k.order().status).toBe("placed");
   });
 
-  it("a wake refused as off (ROUTINE_OFF_CODE) is not tried again, and the order clock counts as off", async () => {
-    const k = await placed();
-    k.answer(() => OFF);
-    await k.run("unpaid", later(24 * 60));
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "pending" });
-    expect(k.jobs.scheduled.size).toBe(0);
-    expect(k.orderWakes).toEqual([]);
-    // Off: a new order arms nothing.
-    await k.op("set_cart_line", { item: "dal", qty: 1 });
-    await k.op("order_cart", { app: "zepto" });
-    await k.orderJobs.settled();
-    expect(k.jobs.scheduled.size).toBe(0);
-  });
-
   it("the owner turns the order clock off: its jobs are cancelled and do nothing; on again (initialize or a run) they are armed again", async () => {
     const k = await placed();
     await k.orderJobs.switched(["weekly-plan", "evening-reminder"]);
@@ -644,7 +590,6 @@ describe("an order's jobs, and the daily order clock", () => {
     // A job delivered anyway (sent before the cancel) rolls nothing back.
     await k.run("unpaid", later(24 * 60));
     expect(k.order().status).toBe("placed");
-    expect(k.orderWakes).toEqual([]);
     // No list from Flock leaves the switch as it was.
     await k.orderJobs.switched(undefined);
     expect(k.jobs.scheduled.size).toBe(0);
@@ -655,17 +600,17 @@ describe("an order's jobs, and the daily order clock", () => {
     await routines["order-clock"](k.ctx());
     expect(k.jobs.scheduled.get(`unpaid:${k.id}`)?.handler).toBe("unpaid");
     await k.run("unpaid", later(24 * 60));
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
+    expect(k.order().status).toBe("not_paid");
   });
 
-  it("an order the agent recorded not paid, or cancelled once placed, has its job cancelled and is not told again", async () => {
+  it("an order the agent recorded not paid, or cancelled once placed, has its job cancelled", async () => {
     const k = await placed();
     await k.op("record_order", { order_id: k.id, paid: false });
     await k.orderJobs.settled();
-    expect(k.order()).toMatchObject({ status: "not_paid", unpaid_notice: "sent" });
+    expect(k.order().status).toBe("not_paid");
     expect(k.jobs.scheduled.size).toBe(0);
     await k.run("unpaid", later(48 * 60));
-    expect(k.orderWakes).toEqual([]);
+    expect(k.order().status).toBe("not_paid");
 
     const c = await placed();
     await c.op("cancel_order", { order_id: c.id });
@@ -673,7 +618,6 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(c.jobs.scheduled.size).toBe(0);
     await c.run("unpaid", later(48 * 60));
     expect(c.order().status).toBe("not_paid");
-    expect(c.orderWakes).toEqual([]);
   });
 
   it("a paid order has its job cancelled and is left alone", async () => {
@@ -684,7 +628,6 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(k.jobs.scheduled.size).toBe(0);
     await k.run("unpaid", later(48 * 60));
     expect(k.order().status).toBe("paid");
-    expect(k.orderWakes).toEqual([]);
   });
 
   it("stuck:<order>: an order stuck ordering for an hour goes back to the open cart without a wake; its job is then gone", async () => {
@@ -698,13 +641,13 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(k.jobs.scheduled.get(`stuck:${k.id}`)).toEqual({ handler: "stuck", at: later(60).toISOString() });
 
     await k.run("stuck", later(60));
-    expect(k.orderWakes).toEqual([]);
+    expect(k.wakes).toEqual([]);
     // One open cart again, the one that was being ordered, with both lines and why it is back.
     expect(k.rows("orders").map((o) => [o.id, o.status])).toEqual([[k.id, "open"]]);
     expect(k.order()).toMatchObject({ note: "couldn't order yet", ordering_at: null });
     expect(k.rows("order_lines").map((l) => [l.item, l.qty, l.order_id])).toEqual([["rice", 1, k.id], ["eggs", 2, k.id]]);
-    // Nothing was bought, and no job is left.
-    expect(k.rows("item_events")).toEqual([]);
+    // Nothing was bought (only her hand adds: "it ran out"), and no job is left.
+    expect(k.rows("item_events").filter((e) => e.kind !== "out")).toEqual([]);
     expect(k.jobs.scheduled.size).toBe(0);
   });
 
@@ -715,10 +658,10 @@ describe("an order's jobs, and the daily order clock", () => {
     k.kit.sqlite.run("INSERT INTO orders (id, app, status, created_at, updated_at) VALUES ('c1', 'zepto', 'paid', '2026-11-19', '2026-11-19')");
     k.kit.sqlite.run("INSERT INTO orders (id, app, status, unpaid_notice, placed_at, created_at, updated_at) VALUES ('n1', 'zepto', 'not_paid', 'pending', '2026-11-18T10:00:00.000Z', '2026-11-18', '2026-11-18')");
     const want = { "unpaid:p1": { handler: "unpaid", at: "2026-11-21T10:00:00.000Z" }, "stuck:o1": { handler: "stuck", at: "2026-11-21T11:00:00.000Z" } };
-    await k.orderJobs.armAll({ tell: false });
+    await k.orderJobs.armAll();
     expect(Object.fromEntries(k.jobs.scheduled)).toEqual(want);
-    // The daily run also tries the line about an unpaid order not yet said.
+    // The daily run arms the same: an order already not paid has nothing left to do.
     await routines["order-clock"](k.ctx());
-    expect(Object.keys(Object.fromEntries(k.jobs.scheduled)).sort()).toEqual(["stuck:o1", "unpaid:n1", "unpaid:p1"]);
+    expect(Object.keys(Object.fromEntries(k.jobs.scheduled)).sort()).toEqual(["stuck:o1", "unpaid:p1"]);
   });
 });

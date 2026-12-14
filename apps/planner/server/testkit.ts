@@ -67,7 +67,6 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
   /** The SDK's busy hold, for the shop reads and the order jobs. */ holdBusy?: () => () => void;
-  /** Flock's answer to the order jobs' wake of the order-clock routine. */ orderWake?: (data: any) => { ok: boolean; reason?: string; code?: string };
   /** Flock's platform.jobs for the order jobs (orderJobs.ts): a fresh fakeJobs() unless given; `k.jobs`. */ jobs?: FakeJobs;
  } = {}) {
   const now = opts.now ?? (() => new Date());
@@ -122,15 +121,12 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now, model });
   const jobs = opts.jobs ?? fakeJobs();
-  /** The order jobs' wakes of the order-clock routine, in order; each answered by `orderWake` (every one goes unless given). */
-  const orderWakes: { message: string; data: any }[] = [];
   /** The order-clock routine as Flock holds it: waiting for its start, on, or switched off; `starts` counts the app's
    *  platform.routines.start calls (a waiting one starts, any other is `already`). */
   const orderClock = { state: "waiting" as "waiting" | "on" | "off", starts: 0 };
   /** Where the order clock's last word is kept (the app's routineStateStore): a second mount over it is a restart. */
   const clockStore = routineStateStore(dataDir, "order-clock-switch");
   const orderJobs = mountOrderJobs(kit.db, kit.emitChange, { jobs: () => jobs, now, log: () => {}, holdBusy: opts.holdBusy, store: clockStore,
-    wake: async (message, data) => { const r = opts.orderWake?.(data) ?? { ok: true }; if (r.ok) orderWakes.push({ message, data }); return r; },
     start: async () => {
       orderClock.starts++;
       const started = orderClock.state === "waiting" ? 1 : 0;
@@ -142,5 +138,5 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
   mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderWakes, orderClock, clockStore };
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderClock, clockStore };
 }

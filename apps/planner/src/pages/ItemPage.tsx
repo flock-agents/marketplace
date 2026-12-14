@@ -8,10 +8,10 @@ const SUBSCRIPTION_FIELDS: FormProps["fields"] = [
   { type: "text", name: "source", label: "From (optional)", placeholder: "the milkman, Country Delight" },
 ];
 
-/** One pantry item: whether it is on a subscription, low or snoozed, her pattern for it, and the purchases and answers it was
- *  learned from. It never names the app the item is bought on. Snooze, "Don't ask about this" and "Comes on subscription" (with
+/** One pantry item: whether it is on a subscription, due or snoozed, her pattern for it, and the purchases it was learned
+ *  from. It never names the app the item is bought on. Snooze, "Never put on the cart" and "Comes on subscription" (with
  *  who delivers it, if she says) save here; a new product is asked in the chat. A subscription is this item's setting: on, the
- *  item is never put in a cart or asked about. */
+ *  item is never put in a cart. */
 export function ItemPage({ id, onBack }: { id: string; onBack: () => void }) {
   const view = useLive<ItemView>(`items/${id}`, ["items", "item_events", "orders", "order_lines"]);
   const chat = useChat();
@@ -35,7 +35,7 @@ export function ItemPage({ id, onBack }: { id: string; onBack: () => void }) {
     const source = String(v.source ?? "").trim() || SUBSCRIPTION_UNNAMED;
     await send("items/subscription", { item: i.name, source, active: true });
     setSubscribing(false); void view.refetch();
-    toast.show({ message: `${i.name} comes on subscription: it won't be put in a cart or asked about`, tone: "success" });
+    toast.show({ message: `${i.name} comes on subscription: it won't be put in a cart`, tone: "success" });
   };
   const subscribed = !!i.subscription;
   const named = subscribed && i.subscription !== SUBSCRIPTION_UNNAMED ? i.subscription : "";
@@ -49,7 +49,7 @@ export function ItemPage({ id, onBack }: { id: string; onBack: () => void }) {
       <Section title="What it learned from">
         <RowList rows={eventRows(events)} rowKey={(r) => r.id} title={(r) => r.what} meta={(r) => r.when}
           trailing={(r) => (r.tag ? <Value kind="select" value={r.tag} tones={TAG_TONES} /> : null)}
-          empty={<p className="pl-quiet">No purchases or answers yet.</p>} />
+          empty={<p className="pl-quiet">No purchases yet.</p>} />
       </Section>
       <Row>
         {chat.available && !subscribed ? <Button size="sm" variant="soft" onClick={() => chat.openChat({ message: `Change the product for ${i.name}: ` })}>Change product</Button> : null}
@@ -62,7 +62,7 @@ export function ItemPage({ id, onBack }: { id: string; onBack: () => void }) {
         ) : (
           <>
             <Button size="sm" variant="ghost" icon="repeat" onClick={() => setSubscribing(!subscribing)}>Comes on subscription</Button>
-            <Button size="sm" variant="ghost" loading={busy === "dont_ask"} onClick={() => void save("dont_ask", { dont_ask: true }, `You won't be asked about ${i.name} again`)}>Don't ask about this</Button>
+            <Button size="sm" variant="ghost" loading={busy === "dont_ask"} onClick={() => void save("dont_ask", { dont_ask: true }, `${i.name} won't be put on the cart again`)}>Never put on the cart</Button>
           </>
         )}
       </Row>
@@ -70,7 +70,7 @@ export function ItemPage({ id, onBack }: { id: string; onBack: () => void }) {
         <InlinePanel label="Comes on subscription" onClose={() => setSubscribing(false)} className="pl-panel">
           <Stack gap="md">
             <Heading level={3}>Comes on subscription</Heading>
-            <p className="pl-quiet">{`Delivered outside the apps, like milk from a milkman: ${i.name} is never put in a cart or asked about.`}</p>
+            <p className="pl-quiet">{`Delivered outside the apps, like milk from a milkman: ${i.name} is never put in a cart.`}</p>
             <Form fields={SUBSCRIPTION_FIELDS} initial={{ source: named }} submitLabel={subscribed ? "Save" : "Turn on"}
               onCancel={() => setSubscribing(false)} onSubmit={subscribe} />
           </Stack>

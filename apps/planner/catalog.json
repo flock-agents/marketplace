@@ -1,6 +1,6 @@
 {
   "name": "planner",
-  "version": "5.5.1",
+  "version": "5.6.0",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
@@ -142,13 +142,15 @@
           "type": "integer",
           "required": false,
           "nullable": true,
-          "default": 0
+          "default": 0,
+          "note": "retired in 5.6 (the stock questions are gone): kept, never read or written"
         },
         "asks_still_have": {
           "type": "integer",
           "required": false,
           "nullable": true,
-          "default": 0
+          "default": 0,
+          "note": "retired in 5.6, as asks_confirmed"
         },
         "sync_session_id": {
           "type": "string",
@@ -553,7 +555,7 @@
       }
     },
     "items": {
-      "note": "What the family buys, one row per item: its group, the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's purchases, else from the stated cycle).",
+      "note": "What the family buys, one row per item: the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's paid purchases, else from the stated cycle).",
       "columns": {
         "item": {
           "type": "string",
@@ -576,7 +578,7 @@
             "few_days",
             "monthly"
           ],
-          "note": "constants.ts ITEM_GROUPS"
+          "note": "constants.ts ITEM_GROUPS: retired in 5.6, kept, never read or written"
         },
         "unit": {
           "type": "string",
@@ -611,24 +613,28 @@
           "type": "integer",
           "required": false,
           "nullable": true,
-          "default": 0
+          "default": 0,
+          "note": "retired in 5.6 (no stock questions): kept, never read or written"
         },
         "last_ask_key": {
           "type": "string",
           "required": false,
-          "nullable": true
+          "nullable": true,
+          "note": "retired in 5.6, as asks_unanswered"
         },
         "misses_in_row": {
           "type": "integer",
           "required": false,
           "nullable": true,
-          "default": 0
+          "default": 0,
+          "note": "retired in 5.6"
         },
         "wait_factor": {
           "type": "number",
           "required": false,
           "nullable": true,
-          "default": 1
+          "default": 1,
+          "note": "stays at 1 since 5.6"
         },
         "stated_amount": {
           "type": "number",
@@ -683,7 +689,8 @@
           "type": "integer",
           "required": false,
           "nullable": true,
-          "default": 0
+          "default": 0,
+          "note": "1: two cycles from paid purchases (three purchases), or a stated cycle"
         },
         "image": {
           "type": "string",
@@ -700,7 +707,6 @@
       }
     },
     "item_events": {
-      "note": "What happened to an item: a purchase, an answer to a stock question, a question asked or one that went unanswered.",
       "columns": {
         "item_id": {
           "type": "string",
@@ -720,6 +726,7 @@
           "nullable": false,
           "enum": [
             "purchase",
+            "removed",
             "answer",
             "ask",
             "unanswered"
@@ -905,7 +912,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "pending | sent"
+          "note": "retired in 5.6 (an unpaid order is not spoken of): kept, never read or written"
         },
         "note": {
           "type": "string",
@@ -939,7 +946,7 @@
           "type": "integer",
           "required": false,
           "nullable": true,
-          "note": "packs; 0 = shown, not ordered"
+          "note": "packs (a line at 0 is taken off)"
         },
         "product_id": {
           "type": "string",
@@ -989,13 +996,20 @@
         "for_date": {
           "type": "string",
           "required": false,
-          "nullable": true
+          "nullable": true,
+          "note": "the delivery day it was first wanted for (the line is kept until ordered)"
+        },
+        "meal_date": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "a meal's need (source meal): the meal's day; the line goes once that meal is over"
         },
         "rolled_from": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the unpaid order this line moved here from"
+          "note": "the order not paid whose line this came back from"
         }
       }
     },
