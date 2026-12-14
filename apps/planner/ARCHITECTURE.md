@@ -77,6 +77,10 @@ An installed copy that nobody edited follows its package and the component libra
 
 ## This app: Meal Planner
 
+**Not customizable** (`"customizable": false` in `flock.app.json`): nobody changes an installed copy's code. Flock refuses a
+redeploy of changed code, and its update puts this package's code back over any changed copy. The copy's data, settings,
+routines, title and labels stay the owner's. "How to add things" above applies to this package in this repo only.
+
 A household's week of meals, what the family needs to buy gathered into one cart per shopping app, a guess at what is running
 out for each item, and saved recipes. The agent reasons (plans, answers the questions, copies carts to the apps, checks out);
 the app stores, estimates, builds the carts and runs the clock.

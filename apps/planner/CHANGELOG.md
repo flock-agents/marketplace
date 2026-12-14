@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.5.1-beta.3
+
+- The Meal Planner now comes ready-made: how it works stays just as we built it, and any changes made to it go back on its next update. Your meals, lists, settings and reminders stay just as they are.
+
 ## 5.5.1-beta.2
 
 - The order clock now runs once a day, at 9:15. An order nobody paid for in 24 hours, or one stuck being placed for an hour, goes back to the cart on its own, within minutes; the daily run only checks nothing was missed.
