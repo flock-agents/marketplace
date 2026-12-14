@@ -14,7 +14,7 @@ import { getHouse, houseView, isObject, name, readUntil, refuse, words, writeRou
 import { dateOf, flag } from "./meals";
 import { imageUrl, normItem, parsePack, positive, productFor, productId, rememberProduct, setItemImage, toBase, type ProductInput } from "./products";
 import { cycleText, notRemindedWhy, pantryStatus, pattern, quantityText, runOut, tagEvents, type Ev, type ItemState } from "./estimate";
-import { emitAll, linesOf, markPaid, setOrderRef, type Change, type OrderRow } from "./cart";
+import { boughtElsewhere, emitAll, linesOf, markPaid, setOrderRef, type Change, type OrderRow } from "./cart";
 import { noteImport, noteOrdersRead } from "./ordersRead";
 import { addAka, akaOf, itemByAka, matchItems } from "./itemMatch";
 import { NO_MODEL, type ModelCall } from "./model";
@@ -188,7 +188,7 @@ export function itemView(db: Db, id: string, today: string) {
   const i = db.select().from(items).where(eq(items.id, id)).get();
   if (!i) return null;
   const evs = db.select().from(item_events).where(eq(item_events.item_id, id)).all()
-    .filter((e) => !e.void && (e.kind === "purchase" || e.kind === "answer" || e.kind === "removed"))
+    .filter((e) => !e.void && (e.kind === "purchase" || e.kind === "answer" || e.kind === "removed" || e.kind === "out"))
     .map((e, n) => ({ e, n })).sort((a, b) => b.e.date.localeCompare(a.e.date) || b.n - a.n).map(({ e }) => e);
   const purchases = evs.filter((e) => e.kind === "purchase");
   const priced = purchases.find((e) => e.price != null && (e.tag === "counted" || e.tag === "early_buy")) ?? purchases.find((e) => e.price != null);
@@ -198,7 +198,7 @@ export function itemView(db: Db, id: string, today: string) {
       subscription: i.subscription, product: i.product, usual: quantityText(i.usual_amount, i.unit), price: priced?.price ?? null, lasts_days: i.lasts_days,
       uses: usesText(i.usual_amount, i.lasts_days, i.unit), follows_plan: !!i.follows_plan, cycle: cycleText(i, cycleStated(i)), cycle_stated: cycleStated(i) },
     events: evs.map((e) => ({
-      what: e.kind === "removed" ? "Taken off the cart: still had it" : e.kind === "answer" ? (e.days != null ? `Fine for ${trim(e.days, 1)} more days` : "Still have it")
+      what: e.kind === "removed" ? "Taken off the cart: still had it" : e.kind === "out" ? "Added to the cart: ran out" : e.kind === "answer" ? (e.days != null ? `Fine for ${trim(e.days, 1)} more days` : "Still have it")
         : [e.product ?? i.name, quantityText(e.amount, i.unit) ?? e.note, e.app === "outside" ? "bought outside the apps" : null].filter(Boolean).join(", "),
       when: e.date, tag: e.tag ? TAG_TEXT[e.tag as keyof typeof TAG_TEXT] ?? null : null })),
   };
@@ -354,6 +354,8 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
             count: l.count, price: l.price, order_ref: o.ref, order_id: mine?.id, account });
           if ("duplicate" in r) duplicates++; else { recorded++; changed.set(r.event_id, ["item_events", r.event_id, "insert", by]); }
           touched.add(itemFor(tx, l.item)!.id);
+          // Bought on the shop, not through the app's cart: its line on the open cart is not wanted any more.
+          if (!mine && !("duplicate" in r)) boughtElsewhere(tx, itemFor(tx, l.item)!.id, o.date, by, { changes: lineChanges });
           // Oldest first, so the newest order's picture is the one shown.
           if (l.image) setItemImage(tx, l.item, l.image, true);
         }
@@ -405,10 +407,13 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
       const tx = tdb(txRaw);
       const it = itemFor(tx, given, { create: true })!;
       const r = recordPurchase(tx, { item: given, date, app: "outside", amount: it.usual_amount, unit: it.unit });
+      const lines: Change[] = [];
+      boughtElsewhere(tx, it.id, date, by, { changes: lines });
       const row = recomputeItem(tx, it.id, today());
-      return { r, row };
+      return { r, row, lines };
     });
     emit("items", res.row.id, op(had, res.row.id), by);
+    emitAll(emit, res.lines);
     if ("event_id" in res.r) emit("item_events", res.r.event_id, "insert", by);
     return { body: { ...res.r, item: res.row } };
   });

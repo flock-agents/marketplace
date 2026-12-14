@@ -56,8 +56,8 @@ describe("product pictures", () => {
     await k.op("set_cart_line", { item: "paneer", qty: 1, product_id: "z-paneer", name_on_app: "Amul paneer", image: "https://cdn.zeptonow.com/paneer.png" });
     const lines = (await zeptoCart(k)).lines.map((l: any) => [l.item, l.image]);
     expect(lines).toEqual([["curd", "https://cdn.zeptonow.com/curd.png"], ["dal", DAL], ["paneer", "https://cdn.zeptonow.com/paneer.png"]]);
-    // Paneer has no item yet; once the cart is ordered and placed, the item is made with the line's picture.
-    expect(item(k, "paneer")).toBeUndefined();
+    // Added by hand, paneer is an item now ("it ran out"), with the line's picture, and nothing bought yet.
+    expect(item(k, "paneer")).toMatchObject({ image: "https://cdn.zeptonow.com/paneer.png", last_bought: null });
     const id = (await zeptoCart(k)).order_id;
     await k.owner("POST", "/api/carts/zepto/order", {});
     await k.op("record_order", { order_id: id, placed: true });

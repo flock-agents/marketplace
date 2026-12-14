@@ -183,6 +183,20 @@ describe("reminders: home prep at its lead, bought prep on tomorrow's cart for i
     expect(k.mealLines().map((l) => l[0])).toEqual(["Idli dosa batter"]);
   });
 
+  it("a meal's need leaves the cart without a word when the plan no longer needs it; it was never said again", async () => {
+    const k = await start();
+    setPrepHabit(k.kit.db as never, { kind: "batter", value: "buy", from: "interview", at: "2026-11-20T10:00:00Z" }, "test");
+    k.save("2026-11-25", "Breakfast", ["Idli"]);
+    await k.evening();
+    expect(k.rows("order_lines").filter((l) => l.source === "meal").map((l) => [l.item, l.meal_date])).toEqual([["Idli dosa batter", "2026-11-25"]]);
+    // Wednesday's breakfast becomes poha: the batter is not needed, and goes.
+    k.save("2026-11-25", "Breakfast", ["Poha"]);
+    const r = await k.evening();
+    expect(k.mealLines()).toEqual([]);
+    expect(k.rows("item_events")).toEqual([]);
+    expect(r.messages.join("\n\n")).not.toContain("batter");
+  });
+
   it("curd is bought by default: a raita meal puts curd on tomorrow's cart; set at home, it is a Tonight line", async () => {
     const k = await start();
     k.save("2026-11-24", "Lunch", ["Steamed rice", "Cucumber raita"]);

@@ -28,7 +28,7 @@ export const ITEM_GROUPS = ["daily", "few_days", "monthly"] as const;
 /** What an item event is: a paid purchase, or a line the app put on the cart that the family took off ("we still have it").
  *  `answer`, `ask` and `unanswered` are the old stock questions' (from before 5.6): nothing writes them now and they are read as
  *  nothing, but they stay so old rows still copy. */
-export const EVENT_KINDS = ["purchase", "removed", "answer", "ask", "unanswered"] as const;
+export const EVENT_KINDS = ["purchase", "removed", "out", "answer", "ask", "unanswered"] as const;
 /** How an event counts towards the estimate. */
 export const EVENT_TAGS = ["counted", "early_buy", "your_answer", "one_off", "not_counted"] as const;
 /** How an event's tag reads on the item page. */

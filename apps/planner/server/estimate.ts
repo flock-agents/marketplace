@@ -7,15 +7,16 @@
 import { DUE_WINDOW, ESTIMATE, PREP_CART_DAYS, REMIND_MAX_CYCLE_DAYS, REMIND_MIN_PURCHASES } from "./db/constants";
 import { addDays } from "./dates";
 
-/** `kind`: purchase, answer or removed; any other (the ask and unanswered events from before 5.6) is read as nothing. */
+/** `kind`: purchase, answer, removed or out (added to the cart by hand: it ran out that day); any other (the ask and unanswered events from before 5.6) is read as nothing. */
 export type Ev = { id: string; date: string; kind: string; amount: number | null; unit: string | null;
   product: string | null; app: string | null; days: number | null; void?: boolean };
 /** `restocked`: the purchase moved the anchor (tagEvents decides; pattern reads it). `sized`: its amount is in the item's unit. */
 export type Tagged = Ev & { tag: "counted" | "early_buy" | "your_answer" | "one_off" | "not_counted" | null; cycle_days: number | null;
   restocked: boolean; sized: boolean };
-/** `still_had`: the delivery day of the newest removal from the cart since the last purchase ("we still have it"), or null. */
+/** `still_had`: the delivery day of the newest removal from the cart since the last purchase ("we still have it"), or null.
+ *  `ran_out`: the day of the newest hand add to the cart not followed by a purchase ("it ran out"), or null. */
 export type Pattern = { usual_amount: number | null; lasts_days: number | null; product: string | null; app: string | null;
-  last_bought: string | null; anchor_amount: number | null; cycles: number; confident: boolean; still_had: string | null };
+  last_bought: string | null; anchor_amount: number | null; cycles: number; confident: boolean; still_had: string | null; ran_out?: string | null };
 /** An item as the due check reads it. `confident`: two cycles learned from paid purchases, or a cycle the family stated
  *  (`stated`). */
 export type ItemState = { id: string; name: string; subscription: string | null; dont_ask: boolean; snoozed_until: string | null;
@@ -50,6 +51,7 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
   let askedSinceAnchor = false;         // an old answer since the anchor: the next purchase is counted, not early
   let answerClosedCycle = false;  // an answer with days closed the anchor's cycle: the next purchase adds no gap
   let prev: { t: Tagged; dir: Dir | null; gap: number | null } | null = null;
+  let ranOut = false;             // added to the cart by hand since the anchor: the next purchase restocks, whatever its size
 
   const restock = (t: Tagged) => { t.restocked = true; anchor = t; askedSinceAnchor = false; answerClosedCycle = false; };
   // Enters the pattern: its amount when sized, its cycle when it closes one.
@@ -57,6 +59,8 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
 
   for (const t of out) {
     if (t.kind === "removed") { t.tag = "not_counted"; continue; }
+    // A hand add to the cart overrides the stock: it ran out. Nothing is learned from it; the next purchase is never a top-up.
+    if (t.kind === "out") { t.tag = "not_counted"; ranOut = true; continue; }
     if (t.kind !== "answer" && t.kind !== "purchase") continue;
     if (t.kind === "answer") {
       // An answer before any purchase has no anchor to count from: not counted.
@@ -81,7 +85,11 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
     else if (gap != null && lasts != null && gap / lasts < ESTIMATE.oneOffLow) dir = "gap-short";
     else if (gap != null && lasts != null && gap / lasts > ESTIMATE.oneOffHigh) dir = "gap-long";
 
-    if (dir && dir !== "unit" && prev?.t.tag === "one_off" && prev.dir === dir) {
+    if (ranOut && dir === "amount-low") {
+      // Bought after it ran out: a restock, however small. Not the pattern: the usual amount stays.
+      t.tag = "one_off";
+      restock(t);
+    } else if (dir && dir !== "unit" && prev?.t.tag === "one_off" && prev.dir === dir) {
       // Two one-offs in a row in the same direction: both are the pattern now. The earlier one counts as a restock.
       const p = prev.t;
       p.tag = "counted";
@@ -101,6 +109,7 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
       enter(t);
     }
     prev = { t, dir, gap };
+    ranOut = false;
   }
   return out;
 }
@@ -137,13 +146,17 @@ export function pattern(tagged: Tagged[]): Pattern {
     cycles: cycles.length,
     confident: cycles.length >= REMIND_MIN_PURCHASES - 1,
     still_had: tagged.filter((t) => t.kind === "removed" && (!anchor || t.date >= anchor.date)).map((t) => t.date).sort().at(-1) ?? null,
+    ran_out: tagged.reduce<string | null>((day, t) => (t.kind === "out" ? t.date : t.kind === "purchase" && t.restocked ? null : day), null),
   };
 }
 
 /** The day the item is expected to run out. With a plan (dish-specific items only): the day the plan's amounts from the
  *  anchor on use up what was bought, when that is sooner. A removal from the cart since ("we still have it") moves it to that
- *  delivery day plus one cycle (PREP_CART_DAYS for an item with no cycle yet), when that is later. */
+ *  delivery day plus one cycle (PREP_CART_DAYS for an item with no cycle yet), when that is later. A hand add to the cart since
+ *  the last purchase ("it ran out") makes it that day. */
 export function runOut(p: Pattern, waitFactor: number, plan?: { date: string; amount: number }[]): string | null {
+  // Added by hand since the last purchase: it ran out that day, unless taken off the cart later ("we still have it").
+  if (p.ran_out && !(p.still_had && p.still_had > p.ran_out)) return p.ran_out;
   const bought = boughtRunOut(p, waitFactor, plan);
   const held = p.still_had ? addDays(p.still_had, Math.max(1, Math.round(p.lasts_days ?? PREP_CART_DAYS))) : null;
   return held && (!bought || held > bought) ? held : bought;

@@ -1,9 +1,12 @@
-// Carts: one `open` cart per shopping app, filled by the agent, the reminder and her taps on the Cart page. Every line is
-// dated: its `for_date` is its delivery day, and a line not ordered by the end of that day is gone (dropExpired, whenever a
-// cart is read or built). Nothing leaves a cart until she says yes (order_cart moves it to `ordering`); the agent then checks
-// out and records it `placed`, and `paid` or `not_paid`. Only a paid order's lines are purchases (items.ts recordPurchase, the
-// one door), dated by their delivery day, so its items' cycles restart; one not paid is only marked so. Taking off a line the
-// app put there is "we still have it" (a `removed` event). Lines added while a cart is `ordering` go to a new open cart of
+// Carts: one `open` cart per shopping app, filled by the agent, the reminder and her taps on the Cart page. A line is kept
+// until it is ordered or taken off (owner, 14 Dec evening): only a meal's need goes once its meal is over (dropExpired), or
+// when the plan no longer needs it (reminder.ts), and an item bought another way (its shop's history, or "bought outside")
+// leaves (boughtElsewhere). Its `for_date` is the delivery day it was first wanted for. Nothing leaves a cart until she says
+// yes (order_cart moves it to `ordering`); the agent then checks out and records it `placed`, and `paid` or `not_paid`. Only a
+// paid order's lines are purchases (items.ts recordPurchase, the one door), dated by their delivery day, so its items' cycles
+// restart; one not paid puts its lines back on the open cart, without a word. A hand change overrides the pantry: an item
+// added by hand ran out that day (an `out` event); taking off a line the app put there is "we still have it" (a `removed`
+// event), and taking off one added by hand undoes the add. Lines added while a cart is `ordering` go to a new open cart of
 // that app, never onto the one being placed. cartRoutes.ts keeps the app's own cart in step through the agent.
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { item_events, items, order_lines, orders } from "./db/schema";
@@ -20,7 +23,7 @@ export type Change = Parameters<Emit>;
 /** `changes` collects what was written, for the caller to emit once its transaction is done; `at` is the app's clock. */
 export type CartOpts = { changes?: Change[]; at?: Date };
 /** `for_date`: the line's delivery day; a new line must have one (an edit of a line keeps its own when none is given). */
-export type LineInput = { item: string; qty: number; app?: GroceryApp; source: LineSource; for_note?: string | null; for_date?: string;
+export type LineInput = { item: string; qty: number; app?: GroceryApp; source: LineSource; for_note?: string | null; for_date?: string; meal_date?: string;
   product_id?: string; name_on_app?: string; pack?: string | null; price?: number | null; image?: string | null };
 
 /** A moment strictly after `prev`: an edit and an ask in the same millisecond still tell which came first. */
@@ -69,12 +72,23 @@ export function touchCart(tx: Db, cart: OrderRow, by: string, opts: CartOpts = {
   opts.changes?.push(["orders", cart.id, "update", by]);
 }
 
-/** Take a line off its cart. A line the app put there (not one the family added) taken off is "we still have it": a `removed`
- *  event on its delivery day, so the item's run-out moves on one cycle (estimate.ts runOut). */
+/** The `out` event a hand add wrote, by its line ("it ran out"). */
+const outOf = (tx: Db, lineId: string) => tx.select().from(item_events).where(and(eq(item_events.kind, "out"), eq(item_events.note, `line:${lineId}`))).all();
+
+/** Take a line off its cart. A line the app put there taken off is "we still have it": a `removed` event on its delivery day,
+ *  so the item's run-out moves on one cycle (estimate.ts runOut). One the family added is the add undone: its `out` goes. */
 export function removeLine(tx: Db, l: LineRow, by: string, opts: CartOpts = {}): void {
   tx.delete(order_lines).where(eq(order_lines.id, l.id)).run();
   opts.changes?.push(["order_lines", l.id, "delete", by]);
-  if (l.source === "added") return;
+  if (l.source === "added") {
+    const outs = outOf(tx, l.id);
+    if (!outs.length) return;
+    tx.delete(item_events).where(inArray(item_events.id, outs.map((e) => e.id))).run();
+    for (const e of outs) opts.changes?.push(["item_events", e.id, "delete", by]);
+    recomputeItem(tx, outs[0].item_id, todayStr(opts.at ?? new Date()));
+    opts.changes?.push(["items", outs[0].item_id, "update", by]);
+    return;
+  }
   const it = (l.item_id ? tx.select().from(items).where(eq(items.id, l.item_id)).get() : null) ?? itemFor(tx, l.item, { create: true })!;
   const day = l.for_date ?? todayStr(opts.at ?? new Date());
   const ev = tx.insert(item_events).values({ item_id: it.id, date: day, kind: "removed", updated_by: by }).returning().get();
@@ -83,11 +97,25 @@ export function removeLine(tx: Db, l: LineRow, by: string, opts: CartOpts = {}):
   opts.changes?.push(["items", it.id, "update", by]);
 }
 
-/** The lines no longer wanted, gone without a word: on an open cart, a line whose delivery day has passed (not ordered by the
- *  end of it), one with no day, and one at qty 0. An item still due comes back the next evening through the due check. */
-export function dropExpired(tx: Db, today: string, by: string, opts: CartOpts = {}): void {
+/** Is a meal's need over? Its meal's day has passed; with `evening` (the 19:00 cart, which is for tomorrow), today's meals are
+ *  over too. A meal line from before meal_date was kept goes the day after its delivery day, as before. */
+const mealOver = (l: LineRow, today: string, evening: boolean): boolean =>
+  l.source === "meal" && (l.meal_date ? (evening ? l.meal_date <= today : l.meal_date < today) : !!l.for_date && l.for_date < today);
+
+/** The lines no longer wanted, gone without a word: on an open cart, a meal's need once its meal is over (mealOver), and a
+ *  line at qty 0. Every other line is kept until it is ordered or taken off. */
+export function dropExpired(tx: Db, today: string, by: string, opts: CartOpts & { evening?: boolean } = {}): void {
+  dropLines(tx, by, opts, (l) => mealOver(l, today, !!opts.evening) || !l.qty);
+}
+
+/** The 5.6 upgrade's clean-up of old carts (upgrades.ts): a line with no day or a day before today, and one at qty 0. */
+export function dropOldLines(tx: Db, today: string, by: string, opts: CartOpts = {}): void {
+  dropLines(tx, by, opts, (l) => !l.for_date || l.for_date < today || !l.qty);
+}
+
+function dropLines(tx: Db, by: string, opts: CartOpts, drop: (l: LineRow) => boolean): void {
   for (const cart of tx.select().from(orders).where(eq(orders.status, "open")).all()) {
-    const gone = linesOf(tx, cart.id).filter((l) => !l.for_date || l.for_date < today || !l.qty);
+    const gone = linesOf(tx, cart.id).filter(drop);
     if (!gone.length) continue;
     tx.delete(order_lines).where(inArray(order_lines.id, gone.map((l) => l.id))).run();
     for (const l of gone) opts.changes?.push(["order_lines", l.id, "delete", by]);
@@ -111,18 +139,31 @@ export function setLine(tx: Db, l: LineInput, by: string, opts: CartOpts = {}): 
   } else {
     if (!(l.for_date ?? had?.for_date)) refuse("a new cart line needs its for_date: the day it is delivered");
     const p = l.product_id === undefined && !had?.product_id ? productFor(tx, l.item, app) : null;
-    const set = { qty: l.qty, source: l.source, item_id: it?.id ?? had?.item_id ?? null,
+    const set = { qty: l.qty, source: had && l.source === "added" ? had.source : l.source, item_id: it?.id ?? had?.item_id ?? null,
       product_id: l.product_id ?? had?.product_id ?? p?.product_id ?? null, name_on_app: l.name_on_app ?? had?.name_on_app ?? p?.name_on_app ?? null,
       pack: l.pack !== undefined ? l.pack : had ? had.pack : p?.pack ?? null, price: l.price !== undefined ? l.price : had ? had.price : p?.price ?? null,
       image: l.image !== undefined ? l.image : had ? had.image : p?.image ?? it?.image ?? null,
       ...(l.for_note !== undefined ? { for_note: l.for_note } : {}), ...(l.for_date != null ? { for_date: l.for_date } : {}),
+      ...(l.meal_date != null ? { meal_date: l.meal_date } : {}),
       updated_at: new Date().toISOString(), updated_by: by };
     row = had
       ? tx.update(order_lines).set(set).where(eq(order_lines.id, had.id)).returning().get()
-      : tx.insert(order_lines).values({ ...set, order_id: cart.id, item: it?.name ?? l.item.trim() }).returning().get();
+      : tx.insert(order_lines).values({ ...set, order_id: cart.id, item: it?.name ?? l.item.trim(), ...(opts.at ? { created_at: opts.at.toISOString() } : {}) }).returning().get();
     opts.changes?.push(["order_lines", row.id, had ? "update" : "insert", by]);
+    // Added by hand: it ran out today, whatever the pantry said (owner, 14 Dec evening).
+    if (!had && l.source === "added") {
+      const item = it ?? itemFor(tx, l.item, { create: true })!;
+      if (!it) opts.changes?.push(["items", item.id, "insert", by]);
+      const day = todayStr(opts.at ?? new Date());
+      const ev = tx.insert(item_events).values({ item_id: item.id, date: day, kind: "out", note: `line:${row.id}`, updated_by: by }).returning().get();
+      if (!row.item_id) tx.update(order_lines).set({ item_id: item.id }).where(eq(order_lines.id, row.id)).run();
+      opts.changes?.push(["item_events", ev.id, "insert", by]);
+      recomputeItem(tx, item.id, day);
+      opts.changes?.push(["items", item.id, "update", by]);
+    }
     // An item never ordered keeps the picture of the first cart line that had one (its product on the app).
-    const pictured = it ? setItemImage(tx, it.name, l.image, false) : null;
+    const now = it ?? itemFor(tx, l.item);   // a hand add makes the item ("it ran out")
+    const pictured = now ? setItemImage(tx, now.name, l.image, false) : null;
     if (pictured) opts.changes?.push(["items", pictured, "update", by]);
   }
   touchCart(tx, cart, by, opts);
@@ -170,7 +211,7 @@ export function orderCart(tx: Db, app: GroceryApp, by: string, opts: CartOpts & 
   reminder_key?: string; schedule?: (key: string, run: null, ms: number) => void } = {}): OrderAnswer | { refused: string } {
   const ordering = cartOf(tx, app, "ordering");
   if (ordering) return orderAnswer(tx, ordering, true);
-  // A line whose day has passed is never ordered.
+  // A meal's need whose meal is over is never ordered.
   dropExpired(tx, todayStr(opts.at ?? new Date()), by, opts);
   const cart = cartOf(tx, app, "open");
   const empty = { refused: `there is nothing on your ${appLabel(tx, app)} cart to order` };
@@ -235,11 +276,44 @@ export function setOrderRef(tx: Db, o: OrderRow, ref: string, by: string, opts: 
   opts.changes?.push(["orders", o.id, "update", by]);
 }
 
-/** A placed order nobody paid for: `not_paid`, and nothing else. Nothing was bought, so nothing is undone; an item still due
- *  comes back on its own through the due check. */
+/** A placed order nobody paid for: `not_paid`, and its lines go back on the app's open cart, without a word (owner, 14 Dec
+ *  evening): nothing was bought, and the family still needs them. An item on the open cart already keeps the larger qty; a
+ *  meal's need whose meal is over stays off. A hand add's "it ran out" follows its line. */
 export function rollUnpaid(tx: Db, o: OrderRow, by: string, opts: CartOpts = {}): void {
   tx.update(orders).set({ status: "not_paid", updated_at: new Date().toISOString(), updated_by: by }).where(eq(orders.id, o.id)).run();
   opts.changes?.push(["orders", o.id, "update", by]);
+  const today = todayStr(opts.at ?? new Date());
+  const back = linesOf(tx, o.id).filter((l) => (l.qty ?? 0) > 0 && !mealOver(l, today, false));
+  if (!back.length) return;
+  const cart = openCart(tx, o.app as GroceryApp, opts);
+  for (const l of back) {
+    const mine = lineFor(tx, cart.id, l.item);
+    if (mine) {
+      if ((l.qty ?? 0) > (mine.qty ?? 0)) {
+        tx.update(order_lines).set({ qty: l.qty, updated_by: by }).where(eq(order_lines.id, mine.id)).run();
+        opts.changes?.push(["order_lines", mine.id, "update", by]);
+      }
+      continue;
+    }
+    const { id: _id, order_id: _o, created_at: _c, updated_at: _u, ...rest } = l;
+    const row = tx.insert(order_lines).values({ ...rest, order_id: cart.id, rolled_from: o.id, updated_by: by }).returning().get();
+    opts.changes?.push(["order_lines", row.id, "insert", by]);
+    for (const e of outOf(tx, l.id)) tx.update(item_events).set({ note: `line:${row.id}` }).where(eq(item_events.id, e.id)).run();
+  }
+  touchCart(tx, cart, by, opts);
+}
+
+/** An item bought another way (its shop's order history, not an order of the app's; or bought outside the apps) on `date`:
+ *  its line on an open cart put there by that day leaves, without a word, so it is not ordered twice. */
+export function boughtElsewhere(tx: Db, itemId: string, date: string, by: string, opts: CartOpts = {}): void {
+  for (const cart of tx.select().from(orders).where(eq(orders.status, "open")).all()) {
+    // The line's day by the app's clock (todayStr: a line put on at 9 pm is that day's, not the next UTC one).
+    const gone = linesOf(tx, cart.id).filter((l) => l.item_id === itemId && todayStr(new Date(l.created_at)) <= date);
+    if (!gone.length) continue;
+    tx.delete(order_lines).where(inArray(order_lines.id, gone.map((l) => l.id))).run();
+    for (const l of gone) opts.changes?.push(["order_lines", l.id, "delete", by]);
+    touchCart(tx, cart, by, opts);
+  }
 }
 
 /** Lines a cart she has not said yes to yet (`unseen`, not shown on her page) move to the app's open cart, made when there is
@@ -261,13 +335,24 @@ export function moveToOpen(tx: Db, from: OrderRow, lineIds: string[], by: string
 export function markPaid(tx: Db, o: OrderRow, by: string, opts: CartOpts = {}): void {
   if (o.status === "paid") return;
   const at = opts.at ?? new Date(), day = todayStr(at);
+  // Paid late: the lines that came back on the open cart when it was not paid are bought now, so they come off again.
+  if (o.status === "not_paid") {
+    const back = tx.select().from(order_lines).innerJoin(orders, eq(order_lines.order_id, orders.id))
+      .where(and(eq(order_lines.rolled_from, o.id), eq(orders.status, "open"))).all().map((r) => r.order_lines);
+    if (back.length) {
+      tx.delete(order_lines).where(inArray(order_lines.id, back.map((l) => l.id))).run();
+      for (const l of back) opts.changes?.push(["order_lines", l.id, "delete", by]);
+      for (const c of new Set(back.map((l) => l.order_id))) touchCart(tx, orderById(tx, c)!, by, opts);
+    }
+  }
   tx.update(orders).set({ status: "paid", paid_at: at.toISOString(), updated_at: new Date().toISOString(), updated_by: by }).where(eq(orders.id, o.id)).run();
   opts.changes?.push(["orders", o.id, "update", by]);
   const touched = new Set<string>();
   for (const l of linesOf(tx, o.id)) {
     if (!l.qty) continue;
     const size = boughtAmount(tx, l, o.app);
-    const r = recordPurchase(tx, { item: l.item, date: l.for_date ?? day, app: o.app as GroceryApp, product: l.name_on_app ?? undefined, product_id: l.product_id ?? undefined,
+    // A line kept from an earlier evening is delivered now: its day is the later of its own and the day it was paid.
+    const r = recordPurchase(tx, { item: l.item, date: l.for_date && l.for_date > day ? l.for_date : day, app: o.app as GroceryApp, product: l.name_on_app ?? undefined, product_id: l.product_id ?? undefined,
       amount: size?.amount ?? null, unit: size?.unit ?? null, count: l.qty, price: l.price != null ? l.price * l.qty : undefined,
       order_ref: o.app_order_ref ?? undefined, order_id: o.id });
     if ("event_id" in r) opts.changes?.push(["item_events", r.event_id, "insert", by]);

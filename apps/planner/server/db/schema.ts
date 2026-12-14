@@ -171,8 +171,9 @@ export const order_lines = sqliteTable("order_lines", {
   image: text("image"),
   source: text("source").notNull(),                            // constants.ts LINE_SOURCES
   for_note: text("for_note"),                                  // the line under the name: "Tue lunch, you said it's missing"
-  for_date: text("for_date"),                                  // its delivery day: a line not ordered by the end of it is gone
-  rolled_from: text("rolled_from"),                            // retired in 5.6 (an unpaid order's lines no longer come back): kept, never written
+  for_date: text("for_date"),                                  // the delivery day it was first wanted for (the line is kept until ordered)
+  meal_date: text("meal_date"),                                // a meal's need (source meal): the meal's day; the line goes once that meal is over
+  rolled_from: text("rolled_from"),                            // the order not paid whose line this came back from
 });
 
 /** The product the family buys for an item on a grocery app, remembered once the agent has picked it. */

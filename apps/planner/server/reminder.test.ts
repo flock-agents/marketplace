@@ -115,8 +115,8 @@ describe("the reminder", () => {
     expect(await k.reminder("afternoon")).toMatchObject({ empty: true, messages: [] });
   });
 
-  // The pasta replay (a live family, 7 to 13 Dec): one line said 26 times. Now it is said once, and is gone after its day.
-  it("a line added at 12:40 is said once, at 7 pm that day; gone after its day; never said again", async () => {
+  // The pasta replay (a live family, 7 to 13 Dec): one line said 26 times. Now it is said once, and kept on the cart unsaid.
+  it("a line added at 12:40 is said once, at 7 pm that day; kept on the cart, never said again on its own", async () => {
     const k = await start({ regulars: false, history: false, plan: false });
     k.clock(7, 12, 40, 11);
     await k.op("set_cart_line", { item: "pasta", qty: 1 });
@@ -130,7 +130,10 @@ describe("the reminder", () => {
       said.push(...(await k.reminder("evening")).messages.filter((m: string) => m.includes("pasta")));
     }
     expect(said).toEqual(["Tomorrow's cart on Zepto: pasta. Remove any, or say order."]);
-    expect(k.rows("order_lines")).toEqual([]);
+    expect(k.rows("order_lines").map((l) => l.item)).toEqual(["pasta"]);
+    // Something new on the cart later: the pasta is named after it, as still there from before.
+    await k.op("set_cart_line", { item: "onions", qty: 1 });
+    expect((await k.reminder("evening")).messages.at(-1)).toMatch(/^Tomorrow's cart on Zepto: onions\. Still on it from before: pasta\./);
   });
 
   // The berries replay (a live family): asked every day for ever. Two paid purchases are not enough to put it on by itself.
@@ -145,11 +148,12 @@ describe("the reminder", () => {
       k.clock(day, 19);
       for (const a of (await k.reminder("evening")).added) added.push([day, a.item]);
     }
-    // Banana runs out 28 Nov: due from the 27th to 1 Dec; put on the evening of the 26th, and again each evening its line has
-    // gone (not ordered) while it stays in the window. Berries never.
-    expect(added).toEqual([[26, "banana"], [27, "banana"], [28, "banana"], [29, "banana"], [30, "banana"]]);
+    // Banana runs out 28 Nov: due from the 27th to 1 Dec; put on the evening of the 26th, once: not ordered, its line is kept,
+    // so it is not put on again. Berries never.
+    expect(added).toEqual([[26, "banana"]]);
+    expect(k.rows("order_lines").map((l) => l.item)).toEqual(["banana"]);
     k.clock(1, 19, 0, 11);
-    expect((await k.reminder("evening")).added).toEqual([]);   // 2 Dec is past the window
+    expect((await k.reminder("evening")).added).toEqual([]);   // still on the cart, and 2 Dec is past the window
   });
 
   it("copy flags: only a Zepto or Instamart cart with changes not copied is marked to copy; Blinkit, BigBasket and Amazon never", async () => {

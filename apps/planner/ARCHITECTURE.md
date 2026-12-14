@@ -172,9 +172,11 @@ nothing recorded. The gate
 
 **A cart's life.** One `open` cart per app collects lines, each for a day (`for_date`): at 19:00 what is due tomorrow by
 its cycle (source `low`) and what the meals ahead need (`meal`, "for Thursday's breakfast"), and what the family added
-(`added`, for tomorrow unless said). A line not ordered by the end of its day is gone, without a word (`dropExpired`, when a
-cart is read or built). Taking off a line the app put there is "we still have it": a `removed` event moves the item's
-run-out on one cycle. The family's yes (a reply, or the Order button, which sends "Order my
+(`added`, for tomorrow unless said). A line is kept until it is ordered or taken off: only a meal's need goes once its meal is over
+(`meal_date`; `dropExpired`, when a cart is read or built) or when no meal ahead needs it (the 19:00 build), and a line
+leaves when the item is bought another way (`boughtElsewhere`: the shop's history, or bought outside). Adding by hand is
+"it ran out" (an `out` event: run-out that day, the next purchase restocks whatever its size). Taking off a line the app
+put there is "we still have it": a `removed` event moves the item's run-out on one cycle; taking off a hand add undoes it. The family's yes (a reply, or the Order button, which sends "Order my
 <App> cart"; with "Order without asking" on, the reminder's yes for the items it is sure about) moves it to `ordering`; the
 agent checks out and records it `placed`, then `paid` (only then are its lines purchases, dated by their delivery day,
 restarting their items' cycles; a late payment too, and an app order found in the shop's order history counts as paid) or

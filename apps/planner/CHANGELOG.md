@@ -6,13 +6,15 @@ A simpler cart.
 
 - The Sunday message is now a short summary: next week is planned, with the Week page link, "Want to change anything?", and the night-before prep for the week. The meals of each day are on the Week page.
 - The 3 pm reminder is only tonight's dinner. Nothing about shopping is said then.
-- At 7 pm you get one shopping message: "Tomorrow's cart on Zepto: milk, curd, onions, about ₹412. Remove any, or say order." Each item is said once, the evening before it is needed. When tomorrow's cart is empty, nothing is said.
+- At 7 pm you get one shopping message: "Tomorrow's cart on Zepto: milk, curd, onions, about ₹412. Remove any, or say order." Each item is said once, the evening it goes on the cart. Anything still there from before is named after it: "Still on it from before: milk, curd." When nothing new goes on, nothing is said.
 - No more questions about what is in stock. An item goes on tomorrow's cart by itself when it is due, once you have bought it three times (or told us how often you buy it), and only if it runs out within a month.
-- What a planned meal needs goes on tomorrow's cart, with what it is for ("for Thursday's breakfast"), even if you have never bought it.
-- Every cart line is for a day. Something you add is for tomorrow. A line you did not order by the end of its day is gone.
-- Taking something off the cart means you still have it: it is left alone for one more cycle.
+- What a planned meal needs goes on tomorrow's cart, even if you have never bought it.
+- The cart is kept until you order it. Only what a meal needed goes by itself: once that meal is over, or when the plan no longer needs it.
+- Adding something yourself means it has run out: the pantry shows it due, and buying it starts its count again, whatever the pack size.
+- Something bought another way (an order in your shop's history, or "I bought onions") comes off the cart.
+- Taking something off the cart means you still have it: it is left alone for one more cycle. Taking off something you added yourself just undoes the add.
 - Only paid orders count as bought, on the day they are delivered. An order found in your shop's order history counts as paid.
-- An order not paid in 24 hours is marked not paid. Nothing is said, and nothing goes back on your cart.
+- An order not paid in 24 hours is marked not paid, and its items go back on your cart. Nothing is said.
 - Zepto and Instamart carts are copied in the evening. Blinkit, BigBasket and Amazon carts are built only when you say order.
 - Saying order or yes starts the order straight away, before anything about payment.
 - On upgrade, old cart lines and the old stock questions are cleared, and every item is worked out again from paid orders. Nothing is said to you.

@@ -1355,6 +1355,12 @@
               "null"
             ]
           },
+          "meal_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "rolled_from": {
             "type": [
               "string",

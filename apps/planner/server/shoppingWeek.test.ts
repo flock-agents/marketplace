@@ -232,7 +232,9 @@ describe("a week of shopping", () => {
     const ALL = ["Breakfast", "Kabir's tiffin", "Lunch", "Dinner"];
     // The whole week, as the family saw it: meals covered, items put on, tomorrow's cart as said, next-day question.
     // Milk runs out the day after it is delivered, curd two days after, bread three: each is due from the day before it runs
-    // out, so after each paid order it comes back on that window; a line not ordered is re-dated, never doubled.
+    // out, so after each paid order it comes back on that window. A line not ordered is kept and not said again: Thursday and
+    // Saturday evening have nothing new, so nothing is said (owner, 14 Dec evening). Thursday 8 pm orders Wednesday night's
+    // lines, delivered Thursday, so bread is due again on Friday.
     expect(table.map((x) => [x.day, x.which, x.meals, x.added, x.cart, x.feedback])).toEqual([
       [MON, "afternoon", ["Dinner"], [], [], []],
       [MON, "evening", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
@@ -241,27 +243,30 @@ describe("a week of shopping", () => {
       [WED, "afternoon", ["Dinner"], [], [], []],
       [WED, "evening", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
       [THU, "afternoon", ["Dinner"], [], [], []],
-      [THU, "evening", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
+      [THU, "evening", ALL, [], [], []],
       [FRI, "afternoon", ["Dinner"], [], [], []],
-      [FRI, "evening", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["milk", "curd"], ["milk", "curd"], []],
+      [FRI, "evening", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
       [SAT, "afternoon", [], [], [], []],
-      [SAT, "evening", ["Breakfast", "Lunch (eaten out)", "Dinner"], ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
+      [SAT, "evening", ["Breakfast", "Lunch (eaten out)", "Dinner"], [], [], []],
       [SUN, "afternoon", ["Dinner"], [], [], []],
-      [SUN, "evening", [], ["atta", "milk", "curd"], [], []],
+      [SUN, "evening", [], ["atta", "milk", "curd", "bread"], [], []],
     ]);
 
     // Paid orders are purchases on their delivery day: milk, curd and bread were bought for these days.
     const paidFor = (n: string) => k.rows("order_lines").filter((l) => l.item === n && l.qty > 0 && statusOf(k, l.order_id) === "paid").map((l) => l.for_date).sort();
-    expect(paidFor("milk")).toEqual([TUE, WED, FRI, SUN, NEXT_MON]);
-    expect(paidFor("curd")).toEqual([TUE, WED, FRI, SUN, NEXT_MON]);
-    expect(paidFor("bread")).toEqual([TUE, FRI, SUN]);
-    expect(k.rows("item_events").filter((e) => e.item_id === item(k, "milk").id && e.date >= TUE).map((e) => e.date)).toEqual([TUE, WED, FRI, SUN, NEXT_MON]);
-    // Thursday's lines were never ordered: gone, not bought.
-    expect(k.rows("order_lines").filter((l) => l.for_date === THU)).toEqual([]);
+    // A line kept from the evening before and ordered the next evening is bought on the day it is ordered (its own day).
+    expect(paidFor("milk")).toEqual([TUE, WED, THU, SAT, NEXT_MON]);
+    expect(paidFor("curd")).toEqual([TUE, WED, THU, SAT, NEXT_MON]);
+    expect(paidFor("bread")).toEqual([TUE, THU, SAT, NEXT_MON]);
+    expect(k.rows("item_events").filter((e) => e.item_id === item(k, "milk").id && e.date >= TUE).map((e) => e.date)).toEqual([TUE, WED, THU, SAT, NEXT_MON]);
+    // Nothing was left unordered: every line is on a paid order.
+    expect(k.rows("order_lines").filter((l) => statusOf(k, l.order_id) !== "paid")).toEqual([]);
 
     // Bought only twice: never put on, never asked.
     for (const n of ["tea", "sugar", "toor dal", "oil", "ghee", "rice"]) expect(k.rows("order_lines").map((l) => l.item), n).not.toContain(n);
-    expect(k.rows("item_events").filter((e) => !["purchase"].includes(e.kind))).toEqual([]);
+    // Nothing but purchases, and the one hand add ("it ran out": the kabuli chana she added on Tuesday).
+    expect(k.rows("item_events").filter((e) => e.kind !== "purchase").map((e) => [e.kind, e.date, k.rows("items").find((i) => i.id === e.item_id)?.item]))
+      .toEqual([["out", TUE, "kabuli chana"]]);
 
     // 5. Paneer comes from the dairy, so never on a cart.
     expect(k.rows("order_lines").map((l) => l.item)).not.toContain("paneer");
@@ -270,8 +275,8 @@ describe("a week of shopping", () => {
     //    nothing asked; the agent placed it.
     const auto = k.rows("orders").find((o) => o.reminder_key === `${NEXT_MON}:evening`);
     expect(auto).toMatchObject({ status: "paid", app_order_ref: "ZO-auto" });
-    expect(k.rows("order_lines").filter((l) => l.order_id === auto.id).map((l) => [l.item, l.qty, l.source])).toEqual([["atta", 1, "low"], ["milk", 2, "low"], ["curd", 1, "low"]]);
-    expect(table.at(-1)!.ordered).toEqual(["Ordering this now: atta, Amul Taaza toned milk ×2, Mother Dairy dahi on Zepto"]);   // atta has no price: no total
+    expect(k.rows("order_lines").filter((l) => l.order_id === auto.id).map((l) => [l.item, l.qty, l.source])).toEqual([["atta", 1, "low"], ["milk", 2, "low"], ["curd", 1, "low"], ["bread", 1, "low"]]);
+    expect(table.at(-1)!.ordered).toEqual(["Ordering this now: atta, Amul Taaza toned milk ×2, Mother Dairy dahi, Harvest Gold white bread on Zepto"]);   // atta has no price: no total
     // Every other order was her yes.
     expect(k.rows("orders").filter((o) => o.status !== "open")).toHaveLength(yeses + 1);
 
