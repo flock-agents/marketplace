@@ -1,21 +1,26 @@
-// The running-out estimate (spec 3.5), as pure functions: no DB. An item's events (purchases, answers, asks) are tagged in
-// date order, the tagged events make the item's pattern, and the pattern gives the run-out date, whether to ask, and the
-// status the Pantry shows. An item's cycle ("500 ml every day", "30 pc about once a week") is that pattern in words; where the
+// The running-out estimate (spec 3.5; the simple cart, docs/2026-12-14-simple-cart-spec.md), as pure functions: no DB. An
+// item's events (paid purchases, old answers, removals from the cart) are tagged in date order, the tagged events make the
+// item's pattern, and the pattern gives the run-out date, whether the item is due on a delivery day, and the status the
+// Pantry shows. An item's cycle ("500 ml every day", "30 pc about once a week") is that pattern in words; where the
 // purchases show none yet, it is the cycle the family stated.
 
-import { ESTIMATE } from "./db/constants";
+import { DUE_WINDOW, ESTIMATE, PREP_CART_DAYS, REMIND_MAX_CYCLE_DAYS, REMIND_MIN_PURCHASES } from "./db/constants";
 import { addDays } from "./dates";
 
-export type Ev = { id: string; date: string; kind: "purchase" | "answer" | "ask" | "unanswered"; amount: number | null; unit: string | null;
+/** `kind`: purchase, answer, removed or out (added to the cart by hand: it ran out that day); any other (the ask and unanswered events from before 5.6) is read as nothing. */
+export type Ev = { id: string; date: string; kind: string; amount: number | null; unit: string | null;
   product: string | null; app: string | null; days: number | null; void?: boolean };
 /** `restocked`: the purchase moved the anchor (tagEvents decides; pattern reads it). `sized`: its amount is in the item's unit. */
 export type Tagged = Ev & { tag: "counted" | "early_buy" | "your_answer" | "one_off" | "not_counted" | null; cycle_days: number | null;
   restocked: boolean; sized: boolean };
+/** `still_had`: the delivery day of the newest removal from the cart since the last purchase ("we still have it"), or null.
+ *  `ran_out`: the day of the newest hand add to the cart not followed by a purchase ("it ran out"), or null. */
 export type Pattern = { usual_amount: number | null; lasts_days: number | null; product: string | null; app: string | null;
-  last_bought: string | null; anchor_amount: number | null; cycles: number; confident: boolean };
-/** `cycles` (pattern().cycles) orders asks with the same run-out: more cycles, more sure, first. */
-export type ItemState = { id: string; name: string; group: string | null; subscription: string | null; dont_ask: boolean;
-  snoozed_until: string | null; wait_factor: number; run_out: string | null; confident: boolean; last_bought: string | null; cycles: number };
+  last_bought: string | null; anchor_amount: number | null; cycles: number; confident: boolean; still_had: string | null; ran_out?: string | null };
+/** An item as the due check reads it. `confident`: two cycles learned from paid purchases, or a cycle the family stated
+ *  (`stated`). */
+export type ItemState = { id: string; name: string; subscription: string | null; dont_ask: boolean; snoozed_until: string | null;
+  run_out: string | null; confident: boolean; lasts_days: number | null; last_bought: string | null; stated: boolean };
 
 /** The median; 0 for no numbers (callers use medianOrNull when the list can be empty). */
 export function median(xs: number[]): number {
@@ -43,17 +48,20 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
   const amounts: number[] = [];   // sized pattern purchases' amounts, in order
   const cycles: number[] = [];    // cycle lengths, in order
   let anchor = null as Tagged | null;   // `as`: set inside restock(), which TS does not follow
-  let askedSinceAnchor = false;
+  let askedSinceAnchor = false;         // an old answer since the anchor: the next purchase is counted, not early
   let answerClosedCycle = false;  // an answer with days closed the anchor's cycle: the next purchase adds no gap
   let prev: { t: Tagged; dir: Dir | null; gap: number | null } | null = null;
+  let ranOut = false;             // added to the cart by hand since the anchor: the next purchase restocks, whatever its size
 
   const restock = (t: Tagged) => { t.restocked = true; anchor = t; askedSinceAnchor = false; answerClosedCycle = false; };
   // Enters the pattern: its amount when sized, its cycle when it closes one.
   const enter = (t: Tagged) => { if (t.sized) amounts.push(t.amount!); if (t.cycle_days != null) cycles.push(t.cycle_days); restock(t); };
 
   for (const t of out) {
-    if (t.kind === "ask") { askedSinceAnchor = true; continue; }
-    if (t.kind === "unanswered") { t.tag = "not_counted"; continue; }
+    if (t.kind === "removed") { t.tag = "not_counted"; continue; }
+    // A hand add to the cart overrides the stock: it ran out. Nothing is learned from it; the next purchase is never a top-up.
+    if (t.kind === "out") { t.tag = "not_counted"; ranOut = true; continue; }
+    if (t.kind !== "answer" && t.kind !== "purchase") continue;
     if (t.kind === "answer") {
       // An answer before any purchase has no anchor to count from: not counted.
       if (t.days == null || !anchor) { t.tag = "not_counted"; continue; }
@@ -77,7 +85,11 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
     else if (gap != null && lasts != null && gap / lasts < ESTIMATE.oneOffLow) dir = "gap-short";
     else if (gap != null && lasts != null && gap / lasts > ESTIMATE.oneOffHigh) dir = "gap-long";
 
-    if (dir && dir !== "unit" && prev?.t.tag === "one_off" && prev.dir === dir) {
+    if (ranOut && dir === "amount-low") {
+      // Bought after it ran out: a restock, however small. Not the pattern: the usual amount stays.
+      t.tag = "one_off";
+      restock(t);
+    } else if (dir && dir !== "unit" && prev?.t.tag === "one_off" && prev.dir === dir) {
       // Two one-offs in a row in the same direction: both are the pattern now. The earlier one counts as a restock.
       const p = prev.t;
       p.tag = "counted";
@@ -97,6 +109,7 @@ export function tagEvents(events: Ev[], unit: string | null): Tagged[] {
       enter(t);
     }
     prev = { t, dir, gap };
+    ranOut = false;
   }
   return out;
 }
@@ -131,13 +144,25 @@ export function pattern(tagged: Tagged[]): Pattern {
     last_bought: anchor?.date ?? null,
     anchor_amount: anchorAmount,
     cycles: cycles.length,
-    confident: cycles.length >= 1,
+    confident: cycles.length >= REMIND_MIN_PURCHASES - 1,
+    still_had: tagged.filter((t) => t.kind === "removed" && (!anchor || t.date >= anchor.date)).map((t) => t.date).sort().at(-1) ?? null,
+    ran_out: tagged.reduce<string | null>((day, t) => (t.kind === "out" ? t.date : t.kind === "purchase" && t.restocked ? null : day), null),
   };
 }
 
 /** The day the item is expected to run out. With a plan (dish-specific items only): the day the plan's amounts from the
- *  anchor on use up what was bought, when that is sooner. */
+ *  anchor on use up what was bought, when that is sooner. A removal from the cart since ("we still have it") moves it to that
+ *  delivery day plus one cycle (PREP_CART_DAYS for an item with no cycle yet), when that is later. A hand add to the cart since
+ *  the last purchase ("it ran out") makes it that day. */
 export function runOut(p: Pattern, waitFactor: number, plan?: { date: string; amount: number }[]): string | null {
+  // Added by hand since the last purchase: it ran out that day, unless taken off the cart later ("we still have it").
+  if (p.ran_out && !(p.still_had && p.still_had > p.ran_out)) return p.ran_out;
+  const bought = boughtRunOut(p, waitFactor, plan);
+  const held = p.still_had ? addDays(p.still_had, Math.max(1, Math.round(p.lasts_days ?? PREP_CART_DAYS))) : null;
+  return held && (!bought || held > bought) ? held : bought;
+}
+
+function boughtRunOut(p: Pattern, waitFactor: number, plan?: { date: string; amount: number }[]): string | null {
   if (!p.last_bought) return null;
   // No sized purchase yet (no usual): gaps alone, anchor + lasts × wait factor.
   const ratio = p.usual_amount && p.anchor_amount != null ? p.anchor_amount / p.usual_amount : 1;
@@ -155,29 +180,38 @@ export function runOut(p: Pattern, waitFactor: number, plan?: { date: string; am
   return base;
 }
 
-const leadDays = (group: string | null) => ESTIMATE.askLeadDays[group as keyof typeof ESTIMATE.askLeadDays] ?? 0;
-
-/** Should the item be asked about on `on`? An item with no group yet (new in a history) is never asked about. */
-export function isDue(i: ItemState, on: string): boolean {
-  if (!i.confident || !i.run_out || !i.group || i.group === "daily" || i.subscription || i.dont_ask) return false;
-  if (i.snoozed_until && i.snoozed_until >= on) return false;
-  return addDays(i.run_out, -leadDays(i.group)) <= on;
+/** May the app put the item on the cart by itself? It needs two cycles from paid purchases (three purchases) or a cycle the
+ *  family stated, a cycle of REMIND_MAX_CYCLE_DAYS or less, and no subscription or "don't add it by itself". */
+export function remindable(i: ItemState): boolean {
+  return i.confident && i.lasts_days != null && i.lasts_days <= REMIND_MAX_CYCLE_DAYS && !i.subscription && !i.dont_ask;
 }
 
-/** The items to ask about on `on`: the due ones that run out first (then the surer ones), at most ESTIMATE.maxAsks. */
-export function pickAsks(items: ItemState[], on: string): ItemState[] {
-  return items.filter((i) => isDue(i, on))
-    .sort((x, y) => x.run_out!.localeCompare(y.run_out!) || (y.cycles ?? 0) - (x.cycles ?? 0))
-    .slice(0, ESTIMATE.maxAsks);
+/** Why an item the family buys is never put on the cart by itself, in the item page's words; null when it is (or when a
+ *  subscription or "don't add it" says why already). */
+export function notRemindedWhy(i: ItemState): string | null {
+  if (i.subscription || i.dont_ask) return null;
+  if (!i.confident) return "Not reminded: fewer than 3 orders";
+  if (i.lasts_days != null && i.lasts_days > REMIND_MAX_CYCLE_DAYS) return "Not reminded: lasts over a month";
+  return null;
 }
 
-/** What the Pantry shows. `onCart`: the item is on a cart as low. An item that is not confident is never due, so it reads
- *  In stock unless it is on a cart. */
-export function pantryStatus(i: ItemState, today: string, onCart: boolean): "In stock" | "Low" | "Snoozed" | "Subscription" {
-  // Delivered outside the apps: never in a cart or asked about, so never low.
+/** Is the item due on delivery day `day`: from DUE_WINDOW.before days before its run-out to DUE_WINDOW.after days after (later
+ *  it drops out until its next paid purchase), not snoozed through that day. A cycle the family stated for an item never bought
+ *  has no run-out: it is due. */
+export function dueOn(i: ItemState, day: string): boolean {
+  if (!remindable(i)) return false;
+  if (i.snoozed_until && i.snoozed_until >= day) return false;
+  if (!i.run_out) return i.stated && !i.last_bought;
+  return addDays(i.run_out, -DUE_WINDOW.before) <= day && day <= addDays(i.run_out, DUE_WINDOW.after);
+}
+
+/** What the Pantry shows. Due: tonight's reminder would put it on tomorrow's cart (`today` + 1), or the app put it on an open
+ *  cart (`onCart`). */
+export function pantryStatus(i: ItemState, today: string, onCart: boolean): "In stock" | "Due" | "Snoozed" | "Subscription" {
+  // Delivered outside the apps: never in a cart.
   if (i.subscription) return "Subscription";
   if (i.snoozed_until && i.snoozed_until >= today) return "Snoozed";
-  return isDue(i, today) || onCart ? "Low" : "In stock";
+  return dueOn(i, addDays(today, 1)) || onCart ? "Due" : "In stock";
 }
 
 // ── An item's cycle ──
@@ -214,18 +248,3 @@ export function cycleText(i: { usual_amount: number | null; unit: string | null;
   return much ? `${much} ${often}` : often.charAt(0).toUpperCase() + often.slice(1);
 }
 
-/** What the reminder reads of a daily item to decide whether it goes on the cart by itself. */
-export type DailyState = { group: string | null; lasts_days: number | null; run_out: string | null; last_bought: string | null;
-  subscription: string | null; dont_ask: boolean; snoozed_until: string | null; stated: boolean };
-
-/** Does a daily item (milk, curd) go on the cart by itself for `day`, on a reminder run on `today`? It needs a cycle; it is
- *  due when it runs out by `day`, or was never bought (a cycle the family stated). Not a subscribed, left-alone or snoozed
- *  item, and not one whose cycle was only learned from purchases that stopped ESTIMATE.dailyStaleDays ago (the family no
- *  longer buys it on the apps: it comes back with the next purchase). */
-export function dailyDue(i: DailyState, day: string, today: string): boolean {
-  if (i.group !== "daily" || i.lasts_days == null || i.subscription || i.dont_ask) return false;
-  if (i.snoozed_until && i.snoozed_until >= day) return false;
-  if (!i.last_bought) return i.stated;
-  if (!i.stated && daysBetween(i.last_bought, today) > ESTIMATE.dailyStaleDays) return false;
-  return !i.run_out || i.run_out <= day;
-}

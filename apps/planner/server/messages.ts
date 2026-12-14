@@ -1,5 +1,5 @@
-// The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders and the line
-// about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
+// The messages the app writes for its agent to send, word for word: the order going out and the two daily reminders; and what
+// a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
 import { appName, SKIP_WORDS } from "./db/constants";
 import { dishKey, dishText, lastTimeText } from "./dishText";
@@ -35,12 +35,15 @@ export function orderingNowText(o: { app: string; app_name?: string; lines: Orde
 /** "a", "a and b", "a, b and c". */
 export const andList = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-const daysAgo = (n: number): string => `${n} day${n === 1 ? "" : "s"} ago`;
 
-/** What a reminder's messages are made of (reminder.ts Reminder). `carts` holds the lines of the carts it ordered; `asks`
- *  the items that may be running low, `n` their number in the shopping message. */
+/** Tomorrow's cart on one shop, as the shopping message says it: the items, and about what they cost (only on a shop whose
+ *  cart is copied in the evening, Zepto and Instamart; null when a line has no price, or on a shop priced only at checkout). */
+/** `items`: what tonight put on the cart; `before`: what was on it already (kept until ordered). `total`: the whole cart's. */
+export type TomorrowCart = { app: string; app_name?: string; items: string[]; before?: string[]; total: number | null };
+/** What a reminder's messages are made of (reminder.ts Reminder). `tomorrow`: tomorrow's cart, per shop (the evening's only);
+ *  `carts` holds the lines of the carts it ordered. */
 export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
-  cart_items: string[]; asks: { n?: number; item: string; days_ago: number; /** a bought prep item: the meal it is for ("Wednesday's breakfast") */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
+  cart_items: string[]; tomorrow: TomorrowCart[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: string; app_name?: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
   /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
    *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
@@ -88,6 +91,10 @@ export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" |
   return out;
 }
 
+/** The Sunday post (owner, 14 Dec): a summary only, no day-by-day meals. Its first line carries the Week page link. */
+export const WEEK_PLANNED = (link: string): string => `Next week is planned: [Week page](${link})`;
+export const WEEK_PLANNED_QUESTION = "Want to change anything?";
+
 /** The closing question of the plan message (owner, 6 Dec). */
 export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 
@@ -110,20 +117,12 @@ export function planMessage(r: ReminderText): string {
   return parts.join("\n\n");
 }
 
-/** How the family answers the stock check, by number (owner, 6 Dec), and what each is for answer_running_low. */
-export const STOCK_REPLIES: { say: string; answer: "low" | "in_stock"; days?: number }[] = [
-  { say: "low add it", answer: "low" }, { say: "fine for 3 days", answer: "in_stock", days: 3 }, { say: "fine for a week", answer: "in_stock", days: 7 },
-  { say: "fine for 2 weeks", answer: "in_stock", days: 14 }, { say: "fine, not sure how long", answer: "in_stock" }];
-const repliesLine = (many: boolean): string =>
-  `${many ? "For each respond with" : "Respond with"}: ${STOCK_REPLIES.map((o, i) => `${i + 1} - ${o.say}`).join("; ")}.\nA voice note is fine too.`;
-const orderedAgo = (n: number): string => (n <= 0 ? "ordered today" : `ordered ${daysAgo(n)}`);
-
-/** The shopping message (owner, 6 Dec): what is on the cart (or what was ordered without asking) and how far it is from free
- *  delivery; then the items bought a while ago, all in one numbered list, answered together by number or in words, a voice
- *  note too. Plain text: no block, so it reads the same on WhatsApp, in the family group and in the app chat. "" when there
- *  is no cart and nothing to ask. */
+/** The shopping message, at 7 pm only (owner, 14 Dec): tomorrow's cart on each shop, once ("Tomorrow's cart on Zepto: milk,
+ *  curd, about ₹95. Remove any, or say order."), with how far a shop copied in the evening is from free delivery; or what was
+ *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block, so it reads the same on
+ *  WhatsApp, in the family group and in the app chat. "" when there is nothing on tomorrow's cart. */
 export function shoppingMessage(r: ReminderText): string {
-  if (r.empty) return "";
+  if (r.empty || r.which !== "evening") return "";
   const head: string[] = [];
   if (r.ordered.length) {
     for (const o of r.ordered) {
@@ -132,27 +131,20 @@ export function shoppingMessage(r: ReminderText): string {
       const total = sum == null ? "" : `, about ${rupees(sum)}`;
       head.push(`I've ordered ${andList(lines.map((l) => l.item))} on ${appName(o.app, o.app_name)}${total}.`);
     }
+    return head.join(" ");
   }
-  const cart = r.ordered.length ? [] : r.cart_items.length ? r.cart_items : [...new Set(r.added.map((a) => a.item))];
-  if (cart.length) head.push(`Your shopping cart has ${andList(cart)} for tomorrow.`);
+  for (const c of r.tomorrow.filter((x) => x.items.length))
+    head.push(c.before?.length
+      ? `Tomorrow's cart on ${appName(c.app, c.app_name)}: ${c.items.join(", ")}. Still on it from before: ${c.before.join(", ")}.${c.total == null ? "" : ` About ${rupees(c.total)} in all.`}`
+      : `Tomorrow's cart on ${appName(c.app, c.app_name)}: ${c.items.join(", ")}${c.total == null ? "" : `, about ${rupees(c.total)}`}.`);
+  if (!head.length) return "";
   if (r.delivery_gap) head.push(`${rupees(r.delivery_gap.rupees)} short of free delivery on ${r.delivery_gap.app}.`);
-  const other = head.length ? " other" : "";
-  // A bought prep item (owner, 11 Dec): asked by the meal it is for, never by when it was last ordered.
-  const ago = (a: (typeof r.asks)[number]) => (a.for ? `for ${a.for}` : orderedAgo(a.days_ago));
-  if (r.asks.length === 1) {
-    const a = r.asks[0];
-    head.push(a.for ? `${capital(a.item)} is needed for ${a.for}. Is it in stock or should I add it to the cart?` : `${capital(a.item)} was ${orderedAgo(a.days_ago)}. Is it still in stock or should I add it to the cart?`);
-    return [head.join(" "), repliesLine(false)].join("\n\n");
-  }
-  if (!r.asks.length) return head.join(" ");
-  head.push(r.asks.every((a) => a.for) ? `A few${other} items are needed for the coming meals. Are they in stock or should I add them to the cart?`
-    : `A few${other} items were bought a while ago. Are they still in stock or should I add them to the cart?`);
-  const list = r.asks.map((a, i) => `${a.n ?? i + 1}. ${capital(a.item)}, ${ago(a)}`).join("\n");
-  return [head.join(" "), list, repliesLine(true)].join("\n\n");
+  head.push("Remove any, or say order.");
+  return head.join(" ");
 }
 
-/** The reminder as the agent sends it: the plan message, then the shopping message, each its own message, word for word; an
- *  empty one is left out. */
+/** The reminder as the agent sends it: the plan message, then (in the evening) the shopping message, each its own message,
+ *  word for word; an empty one is left out. */
 export const reminderMessages = (r: ReminderText): string[] => [planMessage(r), shoppingMessage(r)].filter(Boolean);
 
 /** The link to the Week page, opening the week planned (`weekStart`, its Monday). `flock_scope=app` marks it for Flock, which signs
@@ -162,12 +154,6 @@ export function weekLink(basePath: string, weekStart?: string): string { return 
 /** What the agent is told to do with a planned week's message: the message as it is (its link is the only one, signed in to
  *  this app), and nothing after. */
 export const WEEK_SEND_TEXT = "Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. After sending it, end your turn.";
-
-/** The one line said when a placed order was not paid and the app closed it: its items are back on the app's open cart.
- *  `appName` is the app's name ("Zepto"), `placedDay` the day it was placed ("Monday"). */
-export function unpaidText(appName: string, placedDay: string): string {
-  return `${placedDay}'s ${appName} order wasn't paid, so its items are back in your cart.`;
-}
 
 // ── Recipe links ──
 
