@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Button, Calendar, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label, Row } from "../flock/ui";
+import { Button, Calendar, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { KIND_LOOK, PLAN_FIELDS, normaliseTime, today, type PlanItem, type Selected } from "./shared";
+import "./plan.css";
 
 export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect: (s: Selected) => void }) {
   const list = useTable<PlanItem>("plan", { sort: "day", limit: 200 });
@@ -41,15 +42,15 @@ export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect:
             date={(r) => r.day} time={(r) => r.time ?? ""} tone={(r) => KIND_LOOK[r.kind]?.tone ?? "neutral"}
             onSelect={(r) => onSelect(selected?.id === r.id ? null : { table: "plan", id: r.id, label: r.title })}
             title={(r) => (
-              <Row gap="sm">
+              <span className="it-plan-title">
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: "1 1 190px" }}>
-                  <Row gap="sm" wrap={false}>
+                  <span className="it-plan-head">
                     <span style={{ color: "var(--ink-3)", display: "inline-flex", flex: "none" }}><Icon name={KIND_LOOK[r.kind]?.icon ?? "sun"} size={14} /></span>
-                    <b style={{ fontWeight: 550 }}>{r.title}</b>
-                  </Row>
+                    {r.title}
+                  </span>
                   {r.detail ? <small style={{ color: "var(--ink-3)", fontSize: 12.5 }}>{r.detail}</small> : null}
                 </span>
-              </Row>
+              </span>
             )}
           />
         )}
