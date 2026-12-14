@@ -3,8 +3,8 @@
 // itself: after her edits on the page it asks the agent (the declared `sync-cart` intent) to copy the cart over, once per
 // burst of edits per app (SYNC_DEBOUNCE_SEC after the last), never with an ask already in flight, and only for a shop copied
 // in the evening (constants.ts CART_COPY: Zepto, Instamart); any other shop's cart is built when she orders. The agent's own
-// edits are mirrored by the agent in the same turn and never ask. Reading or editing a cart first drops the lines whose day
-// has passed (cart.ts dropExpired).
+// edits are mirrored by the agent in the same turn and never ask. Reading or editing a cart first drops a meal's need whose
+// meal is over (cart.ts dropExpired).
 import type { Context, Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
 import { house, order_lines, orders } from "./db/schema";
@@ -125,7 +125,7 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
 
   // ── Reads ──
 
-  /** The lines whose day has passed go before a cart is read or changed. */
+  /** A meal's need whose meal is over goes before a cart is read or changed. */
   const expire = () => run((tx, changes) => dropExpired(tx, todayStr(now()), "app", { changes, at: now() }));
 
   // get_cart { app? }: the open and ordering carts.

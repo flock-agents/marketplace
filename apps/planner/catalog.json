@@ -997,13 +997,19 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "its delivery day: a line not ordered by the end of it is gone"
+          "note": "the delivery day it was first wanted for (the line is kept until ordered)"
+        },
+        "meal_date": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "a meal's need (source meal): the meal's day; the line goes once that meal is over"
         },
         "rolled_from": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "retired in 5.6 (an unpaid order's lines no longer come back): kept, never written"
+          "note": "the order not paid whose line this came back from"
         }
       }
     },

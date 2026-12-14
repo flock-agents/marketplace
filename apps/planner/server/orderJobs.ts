@@ -1,7 +1,7 @@
 // The two orders that would otherwise wait for ever, each on a one-off Flock job (platform.jobs) armed when the order enters
 // its state and cancelled when it moves on: (a) `unpaid:<order>`, UNPAID_AFTER_HOURS after it was placed: an order nobody paid
-// for is marked not paid (cart.ts rollUnpaid), and nothing else: no message, nothing back on a cart (nothing was bought, and an
-// item still due comes back through the due check); (b) `stuck:<order>`, ORDERING_STALE_MIN after her yes: a cart left
+// for is marked not paid (cart.ts rollUnpaid) and its lines go back on the open cart, with no message (nothing was bought,
+// and the family still needs them); (b) `stuck:<order>`, ORDERING_STALE_MIN after her yes: a cart left
 // `ordering` with nothing recorded is open again (cart.ts reopenCart, which folds in an open cart made meanwhile): nothing was
 // bought, and her next yes orders it. Neither wakes anyone.
 // The jobs follow the orders table on the kit's change stream, so any write of an order (the app's routes, the data API, an

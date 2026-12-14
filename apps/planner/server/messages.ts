@@ -38,7 +38,8 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Tomorrow's cart on one shop, as the shopping message says it: the items, and about what they cost (only on a shop whose
  *  cart is copied in the evening, Zepto and Instamart; null when a line has no price, or on a shop priced only at checkout). */
-export type TomorrowCart = { app: string; app_name?: string; items: string[]; total: number | null };
+/** `items`: what tonight put on the cart; `before`: what was on it already (kept until ordered). `total`: the whole cart's. */
+export type TomorrowCart = { app: string; app_name?: string; items: string[]; before?: string[]; total: number | null };
 /** What a reminder's messages are made of (reminder.ts Reminder). `tomorrow`: tomorrow's cart, per shop (the evening's only);
  *  `carts` holds the lines of the carts it ordered. */
 export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
@@ -133,7 +134,9 @@ export function shoppingMessage(r: ReminderText): string {
     return head.join(" ");
   }
   for (const c of r.tomorrow.filter((x) => x.items.length))
-    head.push(`Tomorrow's cart on ${appName(c.app, c.app_name)}: ${c.items.join(", ")}${c.total == null ? "" : `, about ${rupees(c.total)}`}.`);
+    head.push(c.before?.length
+      ? `Tomorrow's cart on ${appName(c.app, c.app_name)}: ${c.items.join(", ")}. Still on it from before: ${c.before.join(", ")}.${c.total == null ? "" : ` About ${rupees(c.total)} in all.`}`
+      : `Tomorrow's cart on ${appName(c.app, c.app_name)}: ${c.items.join(", ")}${c.total == null ? "" : `, about ${rupees(c.total)}`}.`);
   if (!head.length) return "";
   if (r.delivery_gap) head.push(`${rupees(r.delivery_gap.rupees)} short of free delivery on ${r.delivery_gap.app}.`);
   head.push("Remove any, or say order.");

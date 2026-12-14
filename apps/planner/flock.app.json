@@ -526,7 +526,7 @@
       "id": "order-clock",
       "startsWhen": "Starts with your first order",
       "name": "Order clock",
-      "description": "Looks after your orders: one not paid within 24 hours is marked not paid (nothing is said and nothing goes back on your cart), and one stuck being placed for an hour goes back to your cart. Once a day at 9:15 it checks nothing was missed.",
+      "description": "Looks after your orders: one not paid within 24 hours is marked not paid and its items go back on your cart (nothing is said), and one stuck being placed for an hour goes back to your cart. Once a day at 9:15 it checks nothing was missed.",
       "trigger": {
         "type": "schedule",
         "cron": "15 9 * * *"
@@ -1296,7 +1296,7 @@
       },
       {
         "name": "get_cart",
-        "description": "The carts: one open cart per shopping app, and any being ordered. { app?: one app by id or name }. Answers { carts: [{ order_id, app, app_name, status: open | ordering, lines: [{ id, item, qty, product_id, name_on_app, pack, price, source, for_note, for_date }], total, delivery_gap, sync_state, synced_at, outside_lines, building_at_order }] }. Every line is for a day (for_date, its delivery day); one not ordered by the end of its day is gone. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
+        "description": "The carts: one open cart per shopping app, and any being ordered. { app?: one app by id or name }. Answers { carts: [{ order_id, app, app_name, status: open | ordering, lines: [{ id, item, qty, product_id, name_on_app, pack, price, source, for_note, for_date }], total, delivery_gap, sync_state, synced_at, outside_lines, building_at_order }] }. A line is kept until it is ordered or taken off (for_date: the delivery day it was first wanted for); only a meal's need (source meal) goes once its meal is over. A Blinkit, BigBasket or Amazon cart is built on the shop only when the family orders (building_at_order).",
         "use": "Read the carts before changing, copying or ordering one.",
         "input": {
           "type": "object",
@@ -1511,7 +1511,7 @@
       },
       {
         "name": "record_order",
-        "description": "What happened to an order being placed. { order_id, placed?: true, paid?: true | false, app_order_ref?: the app's order id, total? }. placed: waiting for payment; nothing is bought yet. paid: true: its lines become purchases, each on its delivery day, and the items' estimates restart (late too). paid: false (not paid): it is only marked so; nothing was bought and nothing goes back on the cart. Send app_order_ref whenever you have it, also later. Answers { order }.",
+        "description": "What happened to an order being placed. { order_id, placed?: true, paid?: true | false, app_order_ref?: the app's order id, total? }. placed: waiting for payment; nothing is bought yet. paid: true: its lines become purchases, each on its delivery day, and the items' estimates restart (late too). paid: false (not paid): nothing was bought, and its lines go back on the open cart. Send app_order_ref whenever you have it, also later. Answers { order }.",
         "use": "An order being placed was placed, paid or not paid, or its order id came in.",
         "input": {
           "type": "object",

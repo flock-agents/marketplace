@@ -6,7 +6,7 @@ import { house, item_events, items, orders } from "./db/schema";
 import { todayStr } from "./dates";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
-import { dropExpired, emitAll, type Change } from "./cart";
+import { dropOldLines, emitAll, type Change } from "./cart";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
 
@@ -14,7 +14,7 @@ type Upgrade = { version: string; name: string; run: (tx: Db, today: string, cha
 function simpleCart(tx: Db, today: string, changes: Change[]): Record<string, number> {
   const before = changes.length;
   // 1. Old cart lines go: on an open cart, every line with no day or a day before today, and every line at qty 0.
-  dropExpired(tx, today, "app", { changes });
+  dropOldLines(tx, today, "app", { changes });
   const lines = changes.slice(before).filter((c) => c[0] === "order_lines").length;
   // 2. Purchases of an app order that was never paid go: only a paid order is bought now. A later history read records the
   //    real ones as paid.

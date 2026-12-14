@@ -26,6 +26,8 @@ const cartOf = async (k: K, app: string) => (await carts(k)).find((c) => c.app =
 const lineId = async (k: K, app: string, item: string) => (await cartOf(k, app)).lines.find((l: any) => l.item === item).id as string;
 const item = (k: K, name: string) => k.rows("items").find((i) => i.item === name);
 const order = (k: K, id: string) => k.rows("orders").find((o) => o.id === id);
+/** The item's events but the "it ran out" a hand add writes (those are tested on their own). */
+const evs = (k: K) => k.rows("item_events").filter((e) => e.kind !== "out");
 /** Curd and bread on the Zepto cart, as the agent puts them (an agent's own edit never asks). */
 const fill = async (k: K) => {
   await k.op("set_cart_line", { item: "curd", qty: 1 });
@@ -122,9 +124,9 @@ describe("ordering", () => {
     expect(k.rows("order_lines").filter((l) => l.order_id === id).map((l) => l.item)).toEqual(["curd"]);
     // Paying for it records curd only; the new open cart is untouched.
     await k.op("record_order", { order_id: id, placed: true });
-    expect(k.rows("item_events")).toEqual([]);
+    expect(evs(k)).toEqual([]);
     await k.op("record_order", { order_id: id, paid: true });
-    expect(k.rows("item_events").map((e) => item(k, "curd").id === e.item_id)).toEqual([true]);
+    expect(evs(k).map((e) => item(k, "curd").id === e.item_id)).toEqual([true]);
     expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["eggs", "milk"]);
   });
 
@@ -136,12 +138,12 @@ describe("ordering", () => {
     const r = await k.op("record_order", { order_id: id, placed: true, total: 97 });
     expect(r.order).toMatchObject({ order_id: id, status: "placed", total: 97 });
     expect(order(k, id).placed_at).toBeTruthy();
-    expect(k.rows("item_events").filter((e) => e.order_id === id)).toEqual([]);
+    expect(evs(k).filter((e) => e.order_id === id)).toEqual([]);
     expect(item(k, "curd").last_bought).toBe("2026-11-01");
-    expect(item(k, "bread")).toBeUndefined();
+    expect(item(k, "bread").last_bought).toBeNull();
     // Paid: each line is bought, dated by the day it is delivered (tomorrow).
     expect((await k.op("record_order", { order_id: id, paid: true })).order).toMatchObject({ status: "paid" });
-    const bought = k.rows("item_events").filter((e) => e.order_id === id);
+    const bought = evs(k).filter((e) => e.order_id === id);
     expect(bought.map((e) => [e.kind, e.date, e.app, e.product, e.product_id, e.amount, e.count, e.price])).toEqual([
       ["purchase", TOMORROW, "zepto", "Mother Dairy curd", "z-curd", 400, 1, 50], ["purchase", TOMORROW, "zepto", "Harvest Gold bread", "z-bread", 400, 1, 45]]);
     expect(item(k, "curd")).toMatchObject({ last_bought: TOMORROW });
@@ -149,7 +151,7 @@ describe("ordering", () => {
     // Recorded placed or paid again: nothing doubles.
     await k.op("record_order", { order_id: id, placed: true });
     await k.op("record_order", { order_id: id, paid: true });
-    expect(k.rows("item_events").filter((e) => e.order_id === id)).toHaveLength(2);
+    expect(evs(k).filter((e) => e.order_id === id)).toHaveLength(2);
     // An open cart is not placed: it is ordered first.
     await k.op("set_cart_line", { item: "eggs", qty: 1 });
     expect((await k.op("record_order", { order_id: (await cartOf(k, "zepto")).order_id, placed: true })).status).toBe(409);
@@ -164,13 +166,13 @@ describe("ordering", () => {
       { item: "curd", product: "Mother Dairy curd", product_id: "z-curd", pack: "400 g" }, { item: "bread", product: "Harvest Gold bread", product_id: "z-bread", pack: "400 g" }] }] };
     // With its ref when placed: nothing bought until the history shows it.
     const id = await placed(k, { app_order_ref: "Z9" });
-    expect(k.rows("item_events")).toEqual([]);
+    expect(evs(k)).toEqual([]);
     expect(await k.op("import_order_history", history)).toMatchObject({ recorded: 0, duplicates: 2 });
     expect(order(k, id)).toMatchObject({ status: "paid", app_order_ref: "Z9" });
-    expect(k.rows("item_events").map((e) => [e.order_ref, e.order_id, e.date])).toEqual([["Z9", id, TOMORROW], ["Z9", id, TOMORROW]]);
+    expect(evs(k).map((e) => [e.order_ref, e.order_id, e.date])).toEqual([["Z9", id, TOMORROW], ["Z9", id, TOMORROW]]);
     // Read again: nothing more.
     expect(await k.op("import_order_history", history)).toMatchObject({ recorded: 0, duplicates: 2 });
-    expect(k.rows("item_events")).toHaveLength(2);
+    expect(evs(k)).toHaveLength(2);
 
     // Ref-less when placed, the ref told by a later record_order: kept on the order, and the history finds it by the ref.
     const k2 = await start();
@@ -178,7 +180,7 @@ describe("ordering", () => {
     await k2.op("record_order", { order_id: id2, app_order_ref: "Z9" });
     expect(order(k2, id2).app_order_ref).toBe("Z9");
     expect(await k2.op("import_order_history", history)).toMatchObject({ recorded: 0, duplicates: 2 });
-    expect(k2.rows("item_events").map((e) => e.order_ref)).toEqual(["Z9", "Z9"]);
+    expect(evs(k2).map((e) => e.order_ref)).toEqual(["Z9", "Z9"]);
     expect(order(k2, id2).status).toBe("paid");
 
     // Ref-less when placed and never told: the history order of that day with its items is it, and teaches the ref.
@@ -186,11 +188,11 @@ describe("ordering", () => {
     const id3 = await placed(k3);
     expect(await k3.op("import_order_history", history)).toMatchObject({ recorded: 0, duplicates: 2 });
     expect(order(k3, id3)).toMatchObject({ status: "paid", app_order_ref: "Z9" });
-    expect(k3.rows("item_events").map((e) => e.order_ref)).toEqual(["Z9", "Z9"]);
+    expect(evs(k3).map((e) => e.order_ref)).toEqual(["Z9", "Z9"]);
   });
 
   // Review Focus 4.
-  it("not paid is only marked: nothing bought, nothing back on a cart; paid late, the purchases are recorded then", async () => {
+  it("not paid: nothing bought, its lines back on the open cart; paid late, the purchases are recorded and they come off again", async () => {
     const k = await start();
     const id = await placed(k);
     // Something she put on the new cart herself meanwhile.
@@ -198,16 +200,16 @@ describe("ordering", () => {
     const r = await k.op("record_order", { order_id: id, paid: false });
     expect(r.order).toMatchObject({ status: "not_paid" });
     expect(r.taken_off).toBeUndefined();
-    expect(k.rows("item_events")).toEqual([]);
-    expect((await cartOf(k, "zepto")).lines.map((l: any) => [l.item, l.qty, l.source])).toEqual([["eggs", 1, "added"]]);
+    expect(evs(k)).toEqual([]);
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => [l.item, l.qty, l.source])).toEqual([["eggs", 1, "added"], ["curd", 1, "added"], ["bread", 1, "added"]]);
     // Not paid twice changes nothing.
     await k.op("record_order", { order_id: id, paid: false });
-    expect((await cartOf(k, "zepto")).lines).toHaveLength(1);
+    expect((await cartOf(k, "zepto")).lines).toHaveLength(3);
     // Paid after all, the next morning: bought then, each on its delivery day; her cart is as it was.
     k.at(20 * 60);
     expect((await k.op("record_order", { order_id: id, paid: true })).order).toMatchObject({ status: "paid" });
     expect(order(k, id).paid_at).toBeTruthy();
-    expect(k.rows("item_events").map((e) => [e.kind, e.date, e.order_id])).toEqual([["purchase", TOMORROW, id], ["purchase", TOMORROW, id]]);
+    expect(evs(k).map((e) => [e.kind, e.date, e.order_id])).toEqual([["purchase", TOMORROW, id], ["purchase", TOMORROW, id]]);
     expect(item(k, "curd").last_bought).toBe(TOMORROW);
     expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["eggs"]);
     // A paid order cannot become not paid.
@@ -222,11 +224,11 @@ describe("ordering", () => {
       { item: "curd", product: "Mother Dairy curd", pack: "400 g" }, { item: "bread", product: "Harvest Gold bread", pack: "400 g" }] }] };
     expect(await k.op("import_order_history", history)).toMatchObject({ recorded: 0, duplicates: 2 });
     expect(order(k, id).status).toBe("paid");
-    expect(k.rows("item_events").map((e) => [e.order_ref, e.order_id])).toEqual([["Z1", id], ["Z1", id]]);
+    expect(evs(k).map((e) => [e.order_ref, e.order_id])).toEqual([["Z1", id], ["Z1", id]]);
     expect(item(k, "curd").last_bought).toBe(TOMORROW);
     // The agent then records it paid too: nothing more.
     await k.op("record_order", { order_id: id, paid: true });
-    expect(k.rows("item_events")).toHaveLength(2);
+    expect(evs(k)).toHaveLength(2);
   });
 
   // Final review I1 (b): an order recorded without its ref, then the app's history names the product another way.
@@ -236,7 +238,7 @@ describe("ordering", () => {
     const r = await k.op("import_order_history", { app: "zepto", orders: [{ date: TODAY, order_ref: "Z5", items: [
       { item: "curd", product: "Curd 400g" }, { item: "bread", product: "Bread" }] }] });
     expect(r).toMatchObject({ recorded: 0, duplicates: 2 });
-    expect(k.rows("item_events").map((e) => e.order_ref)).toEqual(["Z5", "Z5"]);
+    expect(evs(k).map((e) => e.order_ref)).toEqual(["Z5", "Z5"]);
     // Another order the same day, with its own ref, is another purchase.
     expect(await k.op("import_order_history", { app: "zepto", orders: [{ date: TODAY, order_ref: "Z6", items: [{ item: "curd", product: "Curd 400g" }] }] }))
       .toMatchObject({ recorded: 1, duplicates: 0 });
@@ -258,12 +260,13 @@ describe("ordering", () => {
     expect(order(k, id).ordering_at).toBeNull();
     // An open cart cannot be cancelled.
     expect((await k.op("cancel_order", { order_id: id })).status).toBe(409);
-    // A placed one: exactly not paid, and nothing else (nothing was bought, nothing goes back on a cart).
+    // A placed one: not paid; nothing was bought, and its lines go back on the open cart, without a word.
     await k.owner("POST", "/api/carts/zepto/order", {});
     await k.op("record_order", { order_id: id, placed: true });
     expect((await k.op("cancel_order", { order_id: id })).order).toMatchObject({ status: "not_paid" });
-    expect(k.rows("item_events")).toEqual([]);
-    expect((await carts(k)).flatMap((c) => c.lines)).toEqual([]);
+    expect(evs(k)).toEqual([]);
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => [l.item, l.qty])).toEqual([["curd", 1], ["bread", 1], ["eggs", 1]]);
+    expect(k.rows("order_lines").filter((l) => l.rolled_from === id)).toHaveLength(3);
     // The Orders tab lists it.
     const orders = (await k.owner("GET", `/api/orders?from=${TODAY}`)).body.orders;
     expect(orders.map((o: any) => [o.order_id, o.status, o.app_name])).toEqual([[id, "not_paid", "Zepto"]]);
@@ -425,7 +428,7 @@ describe("review fixes, round 1", () => {
     const b = (await cartOf(k, "zepto")).order_id;
     await k.owner("POST", "/api/carts/zepto/order", {});
     await k.op("record_order", { order_id: b, placed: true });
-    const curd = () => k.rows("item_events").filter((e) => e.item_id === item(k, "curd").id).map((e) => [e.order_id, e.date]);
+    const curd = () => evs(k).filter((e) => e.item_id === item(k, "curd").id).map((e) => [e.order_id, e.date]);
     expect(curd()).toEqual([[a, TOMORROW]]);
     await k.op("record_order", { order_id: b, paid: false });
     expect(curd()).toEqual([[a, TOMORROW]]);
@@ -491,24 +494,66 @@ describe("dated lines", () => {
     expect(() => setLine(k.kit.db, { item: "eggs", qty: 1, source: "low" }, "app")).toThrow("for_date");
   });
 
-  it("a line not ordered by the end of its day is gone, without a word, when the cart is read or built", async () => {
+  it("a line is kept until it is ordered; a meal's need goes once its meal is over, without a word", async () => {
     const k = await start();
     await k.op("set_cart_line", { item: "curd", qty: 1 });                              // for 22 Nov
-    await k.op("set_cart_line", { item: "bread", qty: 1, for_date: "2026-11-23" });
-    // Still there all of its day.
+    setLine(k.kit.db, { item: "dosa batter", qty: 1, source: "meal", for_note: "for Sunday's breakfast", for_date: TOMORROW, meal_date: "2026-11-23" }, "app");
     k.at(23 * 60);                                                                      // 22 Nov, 11 am
-    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["curd", "bread"]);
-    k.at(14 * 60);                                                                      // 23 Nov, 1 am
-    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["bread"]);
-    expect(k.rows("order_lines").map((l) => l.item)).toEqual(["bread"]);
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["curd", "dosa batter"]);
+    k.at(14 * 60);                                                                      // 23 Nov, 1 am: the batter's meal is today
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["curd", "dosa batter"]);
+    k.at(24 * 60);                                                                      // 24 Nov: its meal is over
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["curd"]);
     // Gone, not taken off: nothing is learned from it.
-    expect(k.rows("item_events")).toEqual([]);
-    // Ordering never orders a line whose day has passed.
-    k.at(24 * 60);                                                                      // 24 Nov
-    expect((await k.owner("POST", "/api/carts/zepto/order", {})).status).toBe(409);
+    expect(evs(k)).toEqual([]);
+    // Days later the curd is still ordered, and bought on the day it is paid.
+    k.at(3 * 24 * 60);                                                                  // 27 Nov
+    const id = (await cartOf(k, "zepto")).order_id;
+    expect((await k.owner("POST", "/api/carts/zepto/order", {})).status).toBe(200);
+    await k.op("record_order", { order_id: id, placed: true });
+    await k.op("record_order", { order_id: id, paid: true });
+    expect(evs(k).map((e) => [e.kind, e.date])).toEqual([["purchase", "2026-11-27"]]);
   });
 
-  it("taking off a line the app put there is 'we still have it': the item waits one more cycle; one she added teaches nothing", async () => {
+  it("adding by hand is 'it ran out': due today, and the next purchase restocks whatever its size; taking it off undoes it", async () => {
+    const k = await start();
+    // Milk, a litre every two days, bought three times: due on 25 Nov.
+    await k.op("import_order_history", { app: "zepto", orders: ["2026-11-15", "2026-11-17", "2026-11-19"].map((date) => ({ date, items: [{ item: "milk", product: "Amul milk", pack: "1 l" }] })) });
+    expect(item(k, "milk").run_out).toBe("2026-11-21");
+    await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-21", items: [{ item: "milk", product: "Amul milk", pack: "1 l" }] }] });
+    expect(item(k, "milk").run_out).toBe("2026-11-23");
+    // "Add milk": it ran out today.
+    await k.op("set_cart_line", { item: "milk", qty: 1 });
+    expect(k.rows("item_events").filter((e) => e.kind === "out").map((e) => e.date)).toEqual([TODAY]);
+    expect(item(k, "milk").run_out).toBe(TODAY);
+    // Taken off again: as if never added.
+    await k.op("set_cart_line", { item: "milk", qty: 0 });
+    expect(k.rows("item_events").filter((e) => e.kind === "out")).toEqual([]);
+    expect(item(k, "milk").run_out).toBe("2026-11-23");
+    // Added again and bought as half a litre: a restock all the same (no top-up), from its delivery day.
+    await k.op("set_cart_line", { item: "milk", qty: 1, pack: "500 ml" });
+    const id = (await cartOf(k, "zepto")).order_id;
+    await k.owner("POST", "/api/carts/zepto/order", {});
+    await k.op("record_order", { order_id: id, placed: true });
+    await k.op("record_order", { order_id: id, paid: true });
+    expect(item(k, "milk").last_bought).toBe(TOMORROW);
+    expect(item(k, "milk").usual_amount).toBe(1000);
+  });
+
+  it("an item bought another way comes off the cart: in the shop's history, or bought outside", async () => {
+    const k = await start();
+    await k.op("set_cart_line", { item: "onions", qty: 1 });
+    await k.op("set_cart_line", { item: "bread", qty: 1 });
+    // An older order of onions in the history says nothing about today's line.
+    await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-10", items: [{ item: "onions", product: "Onion 1 kg", pack: "1 kg" }] }] });
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["onions", "bread"]);
+    await k.op("import_order_history", { app: "zepto", orders: [{ date: TODAY, items: [{ item: "onions", product: "Onion 1 kg", pack: "1 kg" }] }] });
+    expect((await cartOf(k, "zepto")).lines.map((l: any) => l.item)).toEqual(["bread"]);
+    await k.op("record_bought_outside", { item: "bread" });
+    expect((await cartOf(k, "zepto")).lines).toEqual([]);
+  });
+
+  it("taking off a line the app put there is 'we still have it': the item waits one more cycle; one she added is undone", async () => {
     const k = await start();
     // Milk every day, half a litre: the app puts it on for tomorrow.
     await k.op("set_item", { item: "milk", usual_amount: 500, unit: "ml", every_days: 1 });
@@ -517,7 +562,7 @@ describe("dated lines", () => {
     await k.op("set_cart_line", { item: "milk", qty: 0 });
     await k.op("set_cart_line", { item: "curd", qty: 0 });
     expect(k.rows("order_lines")).toEqual([]);
-    expect(k.rows("item_events").map((e) => [e.item_id === item(k, "milk").id, e.kind, e.date])).toEqual([[true, "removed", TOMORROW]]);
+    expect(evs(k).map((e) => [e.item_id === item(k, "milk").id, e.kind, e.date])).toEqual([[true, "removed", TOMORROW]]);
     expect(item(k, "milk").run_out).toBe("2026-11-23");
     // The item page lists it.
     const page = (await k.owner("GET", `/api/items/${item(k, "milk").id}`)).body;

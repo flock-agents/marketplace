@@ -39,6 +39,13 @@ describe("the shopping message", () => {
       .toBe("Tomorrow's cart on Zepto: milk, curd, onions, about ₹412. Remove any, or say order.");
   });
 
+  it("what is still on the cart from before is named after what is new, and the cost is the whole cart's (owner, 14 Dec evening)", () => {
+    expect(shoppingMessage({ ...base, tomorrow: [{ ...zepto(["eggs"], 420), before: ["milk", "curd"] }] }))
+      .toBe("Tomorrow's cart on Zepto: eggs. Still on it from before: milk, curd. About ₹420 in all. Remove any, or say order.");
+    expect(shoppingMessage({ ...base, tomorrow: [{ app: "zomato-blinkit", items: ["ghee"], before: ["salt"], total: null }] }))
+      .toBe("Tomorrow's cart on Blinkit: ghee. Still on it from before: salt. Remove any, or say order.");
+  });
+
   it("a shop priced only at checkout (a browser shop) says no price; a line with no price says none either", () => {
     expect(shoppingMessage({ ...base, tomorrow: [{ app: "zomato-blinkit", items: ["ghee", "salt"], total: null }] }))
       .toBe("Tomorrow's cart on Blinkit: ghee, salt. Remove any, or say order.");

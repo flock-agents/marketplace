@@ -501,23 +501,26 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(b.held).toBe(0);
   });
 
-  it("unpaid:<order> marks an order unpaid for 24 hours not paid, and nothing else: no wake, no line back; the job is then gone", async () => {
+  it("unpaid:<order> marks an order unpaid for 24 hours not paid and puts its lines back on the cart: no wake; the job is then gone", async () => {
     const k = await placed();
-    const lines = JSON.stringify(k.rows("order_lines"));
+    const mine = k.rows("order_lines").map((l) => [l.item, l.qty]);
     await k.run("unpaid", later(24 * 60));
     expect(k.order().status).toBe("not_paid");
-    // Nothing was bought, nothing goes back on a cart, and the family is told nothing.
-    expect(k.rows("item_events")).toEqual([]);
-    expect(k.rows("orders").filter((o) => o.status === "open")).toEqual([]);
-    expect(JSON.stringify(k.rows("order_lines"))).toBe(lines);
+    // Nothing was bought, its lines are back on the open cart (owner, 14 Dec evening), and the family is told nothing.
+    expect(k.rows("item_events").filter((e) => e.kind !== "out")).toEqual([]);
+    const open = k.rows("orders").filter((o) => o.status === "open");
+    expect(open).toHaveLength(1);
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id).map((l) => [l.item, l.qty])).toEqual(mine);
     expect(k.wakes).toEqual([]);
     expect(k.jobs.scheduled.has(`unpaid:${k.id}`)).toBe(false);
     // Run again (Flock may deliver a job twice): nothing more.
     await k.run("unpaid", later(48 * 60));
     expect(k.order().status).toBe("not_paid");
-    // Paid late: the purchase is recorded then.
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id)).toHaveLength(mine.length);
+    // Paid late: the purchase is recorded then, and its lines come off the cart again.
     await k.op("record_order", { order_id: k.id, paid: true });
-    expect(k.rows("item_events").map((e) => e.kind)).toEqual(["purchase"]);
+    expect(k.rows("item_events").filter((e) => e.kind !== "out").map((e) => e.kind)).toEqual(["purchase"]);
+    expect(k.rows("order_lines").filter((l) => l.order_id === open[0].id)).toEqual([]);
   });
 
   it("a run before its time closes nothing and arms the job again for its time", async () => {
@@ -643,8 +646,8 @@ describe("an order's jobs, and the daily order clock", () => {
     expect(k.rows("orders").map((o) => [o.id, o.status])).toEqual([[k.id, "open"]]);
     expect(k.order()).toMatchObject({ note: "couldn't order yet", ordering_at: null });
     expect(k.rows("order_lines").map((l) => [l.item, l.qty, l.order_id])).toEqual([["rice", 1, k.id], ["eggs", 2, k.id]]);
-    // Nothing was bought, and no job is left.
-    expect(k.rows("item_events")).toEqual([]);
+    // Nothing was bought (only her hand adds: "it ran out"), and no job is left.
+    expect(k.rows("item_events").filter((e) => e.kind !== "out")).toEqual([]);
     expect(k.jobs.scheduled.size).toBe(0);
   });
 
