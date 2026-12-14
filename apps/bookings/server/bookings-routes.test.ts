@@ -417,9 +417,9 @@ describe("sample bookings for a plan's own sample services", () => {
     expect(n(`SELECT count(*) AS n FROM bookings`)).toBe(0);
     kit.sqlite.close();
   });
-  it("is skipped, never fatal, unless the kit is writable and ok (blocked schema, failed import, check mode)", () => {
+  it("is skipped, never fatal, unless the kit is writable and ok (a schema that could not be applied, failed import, check mode)", () => {
     const boom = new Proxy({}, { get() { throw new Error("must not be touched"); } });
-    for (const [status, imp] of [["blocked", "none"], ["ok", "failed"]] as const)
+    for (const [status, imp] of [["error", "none"], ["ok", "failed"]] as const)
       expect(addPlanSampleBookings({ db: boom, sqlite: boom, status: { state: status }, importState: { state: imp }, ctx: { dataDir: "/nonexistent" }, settings: boom, flagSamples: boom } as any)).toBe(0);
     process.env.FLOCK_KIT_SCHEMA = "check";
     try { expect(addPlanSampleBookings({ db: boom, sqlite: boom, status: { state: "ok" }, importState: { state: "done" }, ctx: { dataDir: "/nonexistent" }, settings: boom, flagSamples: boom } as any)).toBe(0); }

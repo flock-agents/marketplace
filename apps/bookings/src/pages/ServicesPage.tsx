@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Card, Confirm, Detail, Empty, Form, InlinePanel, Page, Table, kitFetch, useTable, useToast, label } from "../flock/ui";
+import { Button, Card, Confirm, Detail, Empty, Form, InlinePanel, Page, Table, kitFetch, useTable, useToast, label } from "../flock/ui";
 import { SERVICE_FIELDS, type Selected, type Service } from "./shared";
 
 export function ServicesPage({ selected, onSelect }: { selected: Selected; onSelect: (s: Selected) => void }) {
@@ -21,7 +21,7 @@ export function ServicesPage({ selected, onSelect }: { selected: Selected; onSel
     <Page title={label("title.services", "Services")} subtitle="What people can book, and how long each takes" actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New service" onClose={() => setAdding(false)}>
-          <Card title="New service"><Form fields={[...SERVICE_FIELDS]} initial={{ minutes: 30 }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} /></Card>
+          <Form fields={[...SERVICE_FIELDS]} initial={{ minutes: 30 }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       <Table
@@ -39,7 +39,7 @@ export function ServicesPage({ selected, onSelect }: { selected: Selected; onSel
             >
               {editing ? (
                 <>
-                  <Callout tone="info">A change to the minutes applies to new bookings. Bookings already made keep the time they were booked for.</Callout>
+                  <p>A change to the minutes applies to new bookings. Bookings already made keep the time they were booked for.</p>
                   <Form fields={[...SERVICE_FIELDS]} initial={{ ...picked }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await list.update(picked.id, v as Partial<Service>); setEditing(false); }} />
                 </>
               ) : (

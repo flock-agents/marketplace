@@ -93,7 +93,7 @@ type Kit = { db: BunSQLiteDatabase<any>; sqlite: { transaction<T>(f: () => T): (
 /** Once per app, after mountKit: when the only services are samples a plan brought and there are no bookings, add sample bookings
  *  (marked samples, so Clear samples removes them). The marker keeps it from returning after the owner clears or empties Today. */
 export function addPlanSampleBookings(kit: Kit, from = new Date()): number {
-  // Only on a writable boot: a blocked schema, a failed import or check mode writes nothing, and a helper must never stop the app starting.
+  // Only on a writable boot: a schema that could not be applied, a failed import or check mode writes nothing, and a helper must never stop the app starting.
   if (kit.status.state !== "ok" || kit.importState.state === "failed" || process.env.FLOCK_KIT_SCHEMA === "check") return 0;
   try { return addPlanSampleBookingsNow(kit, from); }
   catch (e) { console.warn(`[bookings] sample bookings skipped: ${(e as Error).message}`); return 0; }

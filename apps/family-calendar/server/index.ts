@@ -39,7 +39,7 @@ kitRef = kit;
 // The first live event the app sees in Flock's store (a person's own add, a page's read) is a change app-kit hears of, so it
 // checks `starts` again: app-kit re-checks only after changes it is told of, and a store write is not one of the kit's own.
 onFirstLiveStoreEvent(() => kit.emitChange("fc_store_live", "first", "insert", "app"));
-if (apply && kit.status.state !== "blocked") { finishV2Data(kit); finishV1Todos(kit); }
+if (apply) { finishV2Data(kit); finishV1Todos(kit); }
 // Many events in one call (add_events), the pages' extras and a tick; the pages and single-row edits use /api/_data.
 mountEventRoutes(flock.hono, kit, { now, near: closest, platform: () => flock.platform as any, appId: flock.env.appId });
 flock.listen();

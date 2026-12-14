@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3-beta.1
+
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests no longer use the old "blocked" schema state.
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the globe drawn in its header), in place of the 📊 emoji.

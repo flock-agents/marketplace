@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3-beta.2
+
+- The Book, booking and Services pages follow the kit's layout rules: no box inside a box (a closed day or a failed load shows its note in place of the times card; a failed save shows as an error inside the booking; the New service form sits in its panel without a second box), and buttons and fields are spaced by `Row` instead of inline styles.
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests no longer use the old "blocked" schema state.
+
 ## 1.1.3-beta.1
 
 - Today's past times grey out with Flock's shared page clock, not a timer of the page's own.

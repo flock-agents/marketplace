@@ -47,7 +47,7 @@ export async function seed(db: BunSQLiteDatabase<any>) {
  *  are still samples and share a minute are touched; the template's own seed is already spread. Returns the number re-stamped. */
 type Kit = { sqlite: { query(q: string): any }; status: { state: string }; importState: { state: string }; flagSamples: (t: string, rows: any[]) => any[] };
 export function spreadSampleReadings(kit: Kit, from = new Date()): number {
-  // Only on a writable boot: a blocked schema, a failed import or check mode writes nothing, and a helper must never stop the app starting.
+  // Only on a writable boot: a schema that could not be applied, a failed import or check mode writes nothing, and a helper must never stop the app starting.
   if (kit.status.state !== "ok" || kit.importState.state === "failed" || process.env.FLOCK_KIT_SCHEMA === "check") return 0;
   try { return spreadNow(kit, from); }
   catch (e) { console.warn(`[dashboard] sample readings left as they are: ${(e as Error).message}`); return 0; }

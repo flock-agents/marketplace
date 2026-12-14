@@ -137,7 +137,7 @@ export function guardInvoiceWrites(hono: Hono, db: () => BunSQLiteDatabase<any> 
 /** The app's own routes. The viewer sends its own `today` so "overdue" is judged on the viewer's date, not the server's.
  *  `settings` is the kit's (`kit.settings`): the business, its state code and the number prefix, read on every request.
  *  With the kit's `events`, every issued invoice keeps a copy of its customer as billed and of the seller as issued (bill-to.ts).
- *  Only when the schema is in place (`status.state === "ok"`): while a change waits for the owner, those columns may not exist yet. */
+ *  Only when the schema is in place (`status.state === "ok"`): a schema that could not be applied may lack those columns. */
 export function mountInvoiceRoutes(hono: Hono, db: BunSQLiteDatabase<any>, settings: { all(): Record<string, unknown> }, events?: Parameters<typeof watchIssued>[2], status?: { state: string },
   /** The kit's `flagSamples`: the list marks seeded invoices `_sample`, as /api/_data does, so the Table shows them lighter with the chip. */
   flagSamples?: <R extends Record<string, unknown>>(table: string, rows: R[]) => (R & { _sample?: true })[]) {

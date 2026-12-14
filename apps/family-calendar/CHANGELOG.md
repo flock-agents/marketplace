@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.4.0-beta.2
+
+- Flock no longer holds a data change for approval: the 2.x and 1.x data is carried over at every writable start. Needs Flock 0.32.0-beta.5 or later (the kit without approvals).
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests no longer pass `approvals` or read drift `changes`.
+
 ## 4.4.0-beta.1
 
 An event Flock sends is kept as that same event. Same Flock as 4.3.1-beta.1 (0.32.0-beta.1 or later).
