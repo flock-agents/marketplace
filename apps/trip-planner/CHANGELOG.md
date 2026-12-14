@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0-beta.1
+
+- **One write per booking.** The trip writes its bookings and kept places to Flock's event store only; Family Calendar shows them from there (4.0.0 and later). The second copy it also sent to Family Calendar is gone, so a kept place with no booking reference no longer shows twice.
+- **Copies already sent stay right.** An item Family Calendar got from the trip before this version is still updated when it changes, and taken off when the trip drops it. Nothing new goes that way.
+- Same Flock as 0.12.1-beta.4 (0.32.0-beta.1 or later), which has the event store; the family's Family Calendar needs 4.0.0 or later to show the trip. Without the store, the trip would still send to Family Calendar as before.
+
 ## 0.12.1-beta.4
 
 - Each booked flight is looked up once, about 3 hours before it leaves, instead of an hourly check. It still runs only while "Watch flights and trains" is on, and the separate "Check flights before they leave" task is gone.
