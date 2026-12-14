@@ -1,4 +1,4 @@
-import { Empty, ErrorCard, Page, Progress, SampleChip, Section, Skeleton, StatStrip, isSample, useTable, label } from "../flock/ui";
+import { Empty, ErrorCard, Page, Progress, SampleChip, Section, Skeleton, StatStrip, isSample, useTable, label, Stack } from "../flock/ui";
 import type { BudgetRow } from "./shared";
 
 export function BudgetPage() {
@@ -18,9 +18,9 @@ export function BudgetPage() {
               { label: limit >= spent ? "left" : "over", value: Math.abs(limit - spent), kind: "money" },
             ]} />
             <Section>
-              <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+              <Stack gap="lg">
                 {list.rows.map((r) => <div key={r.id}>{isSample(r) ? <SampleChip /> : null}<div className={isSample(r) ? "fl-sample-fade" : undefined}><Progress label={r.category} value={r.spent ?? 0} limit={r.limit_amount} kind="money" /></div></div>)}
-              </div>
+              </Stack>
             </Section>
           </>
         )}

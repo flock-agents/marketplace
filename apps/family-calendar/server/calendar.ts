@@ -226,7 +226,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
+export const ITEM_FIELDS = ["ref", "event_id", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -249,7 +249,8 @@ const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 export type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
+  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null;
+  /** The Flock store event this item is (Flock's own delivery names it): the write updates that event, never adds a second. */ event_id: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
 export function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -257,8 +258,10 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   const errors: string[] = [];
   const unknown = Object.keys(v).filter((k) => !ITEM_FIELDS.includes(k));
   if (unknown.length) errors.push(`${unknown.join(", ")} ${unknown.length > 1 ? "are not fields" : "is not a field"} of an item (${ITEM_FIELDS.join(", ")})`);
-  const ref = text(v.ref), title = text(v.title), date = realDate(v.date);
-  if (!ref) errors.push("ref is required");
+  // An item with no ref of its own but its store event's id (Flock's Calendar updates, an event with no booking ref): the id is
+  // its ref, stable and unique, so a re-send finds the same event (live eval 14 Dec: the Butler left ref out on such events).
+  const ref = text(v.ref) ?? text(v.event_id), title = text(v.title), date = realDate(v.date);
+  if (!ref) errors.push("ref is required (or event_id, which then stands for it)");
   if (!title) errors.push("title is required");
   if (!date) errors.push(v.date == null ? "date is required" : `date must be a real date as YYYY-MM-DD (${JSON.stringify(v.date)} is not)`);
   const kind = v.kind == null ? "event" : (KINDS as readonly unknown[]).includes(v.kind) ? (v.kind as Item["kind"]) : null;
@@ -281,6 +284,7 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
   if (v.match != null && (!Array.isArray(v.match) || v.match.some((m) => typeof m !== "string"))) errors.push("match must be a list of identifiers (text)");
   if (v.cancelled != null && typeof v.cancelled !== "boolean") errors.push("cancelled must be true or false");
+  if (v.event_id != null && !text(v.event_id)) errors.push("event_id must be the event's id (text), as Flock's line gives it");
   // A booking's passengers as its ticket names them (live run 5: the agent's guess replaced them).
   let travellers: string | null = null;
   if (v.travellers != null) {
@@ -307,7 +311,7 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
     who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
-    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers } };
+    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers, event_id: text(v.event_id) } };
 }
 
 /** An ISO date and time as ms, or null when it is not one. */
@@ -376,7 +380,7 @@ export async function importEvents(cal: Cal, p: Record<string, unknown>): Promis
   const results: ImportResult[] = [], added: string[] = [];
   const changes: [string, string, "insert" | "update"][] = [];
   for (const raw of p.items) {
-    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : "?";
+    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : isObject(raw) && typeof raw.event_id === "string" ? raw.event_id : "?";
     const c = checkItem(raw);
     if ("why" in c) { results.push({ ref, result: "refused", reason: c.why }); continue; }
     const it = c.ok;
@@ -501,7 +505,17 @@ export const MAX_OPEN_STEPS = 3;
 export const PLAN_MAX_EVENTS = 15, PLAN_MAX_CHARS = 18_000;
 const KEY = /^[a-z0-9-]{1,40}$/;
 
-export type PlanRecord = { planId: string; createdAt: number; events: { ref: string; id: string; basis: string }[] };
+/** The plan the agent was last woken with; `answeredAt` once plan_done reported on it (an answered plan holds nothing back). */
+export type PlanRecord = { planId: string; createdAt: number; answeredAt?: number; events: { ref: string; id: string; basis: string }[] };
+/** The plan still waiting for the agent's answer at `nowMs` (younger than PLAN_WAIT_MS, not answered), or null. */
+export function openPlan(sqlite: Database, nowMs: number): PlanRecord | null {
+  const plan = getMeta<PlanRecord>(sqlite, "plan");
+  return plan && !plan.answeredAt && nowMs - plan.createdAt < PLAN_WAIT_MS ? plan : null;
+}
+/** plan_done reported on the plan: it no longer holds back the next one. */
+export function markPlanAnswered(sqlite: Database, plan: PlanRecord, nowMs: number): void {
+  setMeta(sqlite, "plan", { ...plan, answeredAt: nowMs } satisfies PlanRecord);
+}
 
 /** The events plan-prep offers: imported, active, from today to 90 days ahead, never planned or no longer on the date and time
  *  they were planned for. Typed-in and repeating events never are. */
@@ -558,8 +572,8 @@ export async function planPrep(cal: Cal, wake: Wake): Promise<{ woke: boolean; p
   let picks = eventsToPlan(cal).slice(0, PLAN_MAX_EVENTS);
   if (!picks.length) return { woke: false, skipped: "nothing" };
   const now = cal.now(), nowMs = now.getTime();
-  const open = getMeta<PlanRecord>(sqlite, "plan");
-  if (open && nowMs - open.createdAt < PLAN_WAIT_MS && open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis))) return { woke: false, skipped: "waiting" };
+  const open = openPlan(sqlite, nowMs);
+  if (open && open.events.some((r) => picks.some((p) => p.e.id === r.id && basisOf(p.e) === r.basis))) return { woke: false, skipped: "waiting" };
   const planId = `p-${nowMs}`, appId = cal.appId ?? "family-calendar";
   const { tallied, places } = await habitsOf(cal);
   const habits: Record<string, { tier: K.Tier; tally: "on" | "off"; facts: string[] }> = {};
@@ -651,6 +665,7 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
     });
   }
   setMeta(sqlite, "types", types);
+  markPlanAnswered(sqlite, plan, nowMs);
   markTripOffers(cal);
   const { covered } = await syncTodos(cal);
   return { accepted: accepted.map((a) => (covered.has(a.ref) ? `${a.item} covered by a TODO` : a.item)), refused };

@@ -7,14 +7,16 @@
 import type { Hono } from "hono";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { house, ingredients, item_events, items, order_lines, orders, products, slot_days, slot_dishes } from "./db/schema";
-import { appOf, ESTIMATE, HISTORY_DAYS, ITEM_GROUPS, SHOP_APPS, TAG_TEXT, type GroceryApp } from "./db/constants";
+import { appOf, ESTIMATE, HISTORY_DAYS, ITEM_GROUPS, KNOWN_APPS, TAG_TEXT, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { getHouse, houseView, isObject, name, readUntil, refuse, words, writeRoutes, type Db, type Emit, type HistorySynced } from "./family";
 import { dateOf, flag } from "./meals";
 import { imageUrl, normItem, parsePack, positive, productFor, productId, rememberProduct, setItemImage, toBase, type ProductInput } from "./products";
 import { cycleText, pantryStatus, pattern, quantityText, runOut, tagEvents, type DailyState, type Ev, type ItemState } from "./estimate";
 import { cartOf, emitAll, lineApp, lineFor, setLine, type Change } from "./cart";
-import { noteOrdersRead } from "./ordersRead";
+import { noteImport, noteOrdersRead } from "./ordersRead";
+import { addAka, akaOf, itemByAka, matchItems } from "./itemMatch";
+import { NO_MODEL, type ModelCall } from "./model";
 
 export type ItemRow = typeof items.$inferSelect;
 export type EventRow = typeof item_events.$inferSelect;
@@ -35,9 +37,10 @@ export function boughtSaid(db: Db): string {
 const utc = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
 const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / DAY_MS);
 
-/** The item by its name however it is written; made (with its group, when one is given) when `create` says so. */
+/** The item by its name however it is written, or by another name it was sent by (its aka); made (with its group, when
+ *  one is given) when `create` says so. */
 export function itemFor(db: Db, given: string, opts: { group?: string; create?: boolean } = {}): ItemRow | null {
-  const had = db.select().from(items).where(eq(items.item, normItem(given))).get();
+  const had = db.select().from(items).where(eq(items.item, normItem(given))).get() ?? itemByAka(db, given);
   if (had || !opts.create) return had ?? null;
   return db.insert(items).values({ item: normItem(given), name: given.trim(), group: opts.group ?? null, updated_by: "app" }).returning().get();
 }
@@ -86,6 +89,16 @@ export function recomputeItem(db: Db, itemId: string, _today: string): ItemRow {
  *  as the one recorded (only a late payment brings it back). The amount is put in its base unit; one that has none is kept
  *  with no amount. The caller recomputes the item. */
 export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { duplicate: true } {
+  // Product names compare on their first PRODUCT_MAX characters: imports cut them there (a name recorded whole before matches).
+  const lower = (v: string | null | undefined) => (v ?? "").trim().slice(0, PRODUCT_MAX).trim().toLowerCase();
+  // The same order_ref and product on any item is the same purchase, however the import named the item; checked before an item is created.
+  // A line with no product named says nothing about which product it was: two such lines of one order are two purchases.
+  if (p.order_ref && (p.product_id || lower(p.product))) {
+    const twin = tx.select().from(item_events).where(and(eq(item_events.kind, "purchase"), eq(item_events.app, p.app), eq(item_events.order_ref, p.order_ref))).all()
+      .sort((x, y) => (x.void ?? 0) - (y.void ?? 0))
+      .find((e) => !(e.account && p.account && e.account !== p.account) && (e.product_id && p.product_id ? e.product_id === p.product_id : !!lower(p.product) && lower(e.product) === lower(p.product)));
+    if (twin) return { duplicate: true };
+  }
   let it = itemFor(tx, p.item, { group: p.group, create: true })!;
   if (p.group && !it.group) it = tx.update(items).set({ group: p.group }).where(eq(items.id, it.id)).returning().get();
   // The same purchase, whichever way it came first: two refs decide alone (different refs are two orders), and so do two
@@ -94,9 +107,9 @@ export function recordPurchase(tx: Db, p: Purchase): { event_id: string } | { du
   // through the app with no ref and the app's history copy of it (a ref, no order_id) are one purchase on the same date,
   // whatever each calls the product. Two shop accounts named apart (two people's Zepto) are never the same purchase by the
   // date and product: a ref still matches across accounts, and a side with no account (from before accounts) matches either.
+  // Across items, the same app, order_ref and product (two named accounts apart) is one purchase, though the item was named differently.
   // A void purchase matches too (a history copy of an unpaid order must not count again),
   // after the live ones, so a ref learned goes to the purchase that counts.
-  const lower = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
   const appOrder = (x: { order_ref?: string | null; order_id?: string | null }) => !!x.order_id && !x.order_ref;
   const historyCopy = (x: { order_ref?: string | null; order_id?: string | null }) => !!x.order_ref && !x.order_id;
   const same = tx.select().from(item_events).where(and(eq(item_events.item_id, it.id), eq(item_events.kind, "purchase"), eq(item_events.app, p.app))).all()
@@ -224,7 +237,10 @@ const groupOf = (v: unknown, what = "group"): string => {
   return known ?? refuse(`${what} must be one of: ${GROUP_MEANS}`);
 };
 const ACCOUNT_MAX = 80;
-const HISTORY_SHAPE = "orders must be a list of { date, order_ref?, items: [{ item, group?, product?, product_id?, pack?, pack_amount?, pack_unit?, count?, price?, image? }] }";
+// What an order import asks for: no image or product_id (owner 2026-12-12), though an old caller's are still taken.
+const HISTORY_SHAPE = "orders must be a list of { date, order_ref?, items: [{ item, group?, product?, pack?, pack_amount?, pack_unit?, count? }] }";
+/** The shop's product name an order import keeps: cut to 60 characters. */
+export const PRODUCT_MAX = 60;
 
 type Line = { item: string; group?: string; product?: string; product_id?: string; amount: number | null; unit: string | null; count: number;
   price?: number; pack?: string; image?: string; remember?: ProductInput };
@@ -236,7 +252,7 @@ function lineOf(i: unknown, date: string, app: GroceryApp): Line {
   const at = `${date}: ${item}: `;
   const count = i.count == null ? 1 : typeof i.count === "number" && Number.isFinite(i.count) && i.count > 0 ? i.count : refuse(`${at}count must be a number above 0`);
   const pack = i.pack == null ? undefined : words(i.pack, `${at}pack`) ?? undefined;
-  const product = i.product == null ? undefined : words(i.product, `${at}product`) ?? undefined;
+  const product = i.product == null ? undefined : words(i.product, `${at}product`)?.slice(0, PRODUCT_MAX).trim() || undefined;
   const price = i.price == null ? undefined : typeof i.price === "number" && Number.isFinite(i.price) && i.price >= 0 ? i.price : refuse(`${at}price must be a number, 0 or more`);
   let size: { amount: number; unit: string } | null = null;
   if (i.pack_amount != null || i.pack_unit != null) {
@@ -259,6 +275,21 @@ function lineOf(i: unknown, date: string, app: GroceryApp): Line {
   return line;
 }
 
+/** The item fields a page job may send with an order it read (orders_page): no picture, no product id. */
+const PAGE_ITEM_KEYS = ["item", "product", "pack", "count", "group"] as const;
+/** An order's items sent with orders_page, checked as an order import checks them (refused the same way), and kept to the
+ *  fields asked for. */
+export function pageOrderItems(v: unknown, date: string, app: GroceryApp): Record<string, unknown>[] {
+  if (!Array.isArray(v)) return refuse(HISTORY_SHAPE);
+  return v.map((i) => {
+    if (!isObject(i)) return refuse(HISTORY_SHAPE);
+    const kept: Record<string, unknown> = {};
+    for (const k of PAGE_ITEM_KEYS) if (i[k] !== undefined) kept[k] = i[k];
+    lineOf(kept, date, app);
+    return kept;
+  });
+}
+
 /** One order's lines with each item once: two lines of an item (two packs) are one purchase of both. */
 function mergeLines(lines: Line[]): Line[] {
   const by = new Map<string, Line>();
@@ -274,7 +305,16 @@ function mergeLines(lines: Line[]): Line[] {
   return [...by.values()];
 }
 
-export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date } = {}) {
+/** The key an app's (or one account of it's) reading is kept under: "<app>", or "<app>:<account>" with the account as given
+ *  (a number as text, runs of spaces as one). */
+function historyKey(app: string, given: unknown): { key: string; account?: string } {
+  const account = given == null ? undefined : typeof given === "number" ? String(given) : name(given, "account").replace(/\s+/g, " ");
+  if (account && account.length > ACCOUNT_MAX) refuse(`account must be a short name of the shop account, at most ${ACCOUNT_MAX} characters`);
+  return { key: account ? `${app}:${account}` : app, account };
+}
+
+/** `model`: the app's model call, for an order's new names (itemMatch.ts); with none, every name is kept as sent. */
+export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date; model?: ModelCall } = {}) {
   const write = writeRoutes(hono);
   const today = () => todayStr((opts.now ?? (() => new Date()))());
   const tdb = (tx: unknown) => tx as Db;
@@ -292,12 +332,10 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   // accounts of an app: "Zepto (Ravi)", "Zepto (Asha)") the reading is kept per account too, under "<app>:<account>", so
   // reading one account never moves another's. An account not read yet has no reading (the plain "<app>" one never stands
   // in, so nothing of a second person's account is skipped): its orders are read again from 3 months back, recorded once.
-  write("/api/order-history", (b, by) => {
-    const app = appOf(b.app) ?? refuse(`app must be one of: ${SHOP_APPS.join(", ")}`);
+  write("/api/order-history", async (b, by) => {
+    const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
     if (!Array.isArray(b.orders)) refuse(HISTORY_SHAPE);
-    const account = b.account == null ? undefined : typeof b.account === "number" ? String(b.account) : name(b.account, "account").replace(/\s+/g, " ");
-    if (account && account.length > ACCOUNT_MAX) refuse(`account must be a short name of the shop account, at most ${ACCOUNT_MAX} characters`);
-    const key = account ? `${app}:${account}` : app;
+    const { key, account } = historyKey(app, b.account);
     const readTo = (s: HistorySynced) => readUntil(s, key, by);
     const day = today(), since = addDays(day, -HISTORY_DAYS);
     const read = (b.orders as unknown[]).map((o) => {
@@ -309,6 +347,15 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     // An order dated after today is a mistyped date: skipped and counted, so it can never move history_synced past today.
     const future = read.filter((o) => o.date > day).length;
     const kept = read.filter((o) => o.date >= since && o.date <= day).sort((x, y) => x.date.localeCompare(y.date));
+    // Each line filed under the house's item for the same food (itemMatch.ts), its sent name remembered on that item.
+    const filed = await matchItems(db, app, kept.flatMap((o) => o.lines), opts.model ?? NO_MODEL, (l) => console.log(l));
+    const sentAs = new Map<string, Set<string>>();
+    for (const o of kept) for (const l of o.lines) {
+      const to = filed.get(normItem(l.item)) ?? l.item;
+      if (normItem(to) !== normItem(l.item)) (sentAs.get(normItem(to)) ?? sentAs.set(normItem(to), new Set()).get(normItem(to))!).add(l.item);
+      l.item = to;
+      if (l.remember) l.remember.item = to;
+    }
     let recorded = 0, duplicates = 0;
     const touched = new Set<string>(), changed = new Map<string, Parameters<Emit>>(), had = itemIds();
     const out = db.transaction((txRaw) => {
@@ -327,6 +374,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
         const row = rememberProduct(tx, l.remember, by);
         if (!changed.has(row.id)) changed.set(row.id, ["products", row.id, had ? "update" : "insert", by]);
       }
+      for (const [to, names] of sentAs) { const it = itemFor(tx, to); if (it) addAka(tx, it, ...names); }
       const rows = [...touched].map((id) => recomputeItem(tx, id, day));
       for (const r of rows) changed.set(r.id, ["items", r.id, op(had, r.id), by]);
       if (kept.length) {
@@ -344,8 +392,17 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     const probably = out.filter((r) => r.confident && r.run_out && r.run_out <= day && r.group && r.group !== "daily" && !r.subscription && !r.dont_ask && r.last_bought)
       .map((r) => ({ item: r.name, days_ago: daysBetween(r.last_bought!, day) })).sort((x, y) => y.days_ago - x.days_ago);
     noteOrdersRead(by, app, (opts.now ?? (() => new Date()))().getTime());
+    noteImport({ by, app, account, refs: kept.flatMap((o) => (o.ref ? [o.ref] : [])) });
     return { body: { recorded, duplicates, skipped_old: read.length - kept.length - future, skipped_future: future, needs_group: out.filter((r) => !r.group).map((r) => r.name),
       probably_out: probably, read_until: readTo(houseView(getHouse(db)).history_synced), said: boughtSaid(db) } };
+  });
+
+  // read_until { app, account? }: how far this caller has read the app's orders (or that account of it), as
+  // import_order_history answers it: YYYY-MM-DD, or null when nothing is read yet. Read-only: Flock asks it before and after
+  // each small order job; nothing is stamped or noted.
+  write("/api/order-history/read-until", (b, by) => {
+    const app = appOf(b.app) ?? refuse(`app must be one of: ${KNOWN_APPS.join(", ")}, or another grocery app`);
+    return { body: { read_until: readUntil(houseView(getHouse(db)).history_synced, historyKey(app, b.account).key, by) } };
   });
 
   // record_bought_outside { item, date? }: bought outside the apps ("from the kirana"): a purchase of the usual amount.
@@ -363,6 +420,74 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
     emit("items", res.row.id, op(had, res.row.id), by);
     if ("event_id" in res.r) emit("item_events", res.r.event_id, "insert", by);
     return { body: { ...res.r, item: res.row } };
+  });
+
+  // merge_items { items: [2 or more names], into? }: names the family says are one food become one item. Every purchase,
+  // answer, cart line and remembered product moves to the one kept (`into`, else the one bought most often); an order
+  // that both had (same app and order_ref) counts once; the kept item takes the others' names as other names (so a later
+  // order sent by them lands on it) and any setting it has none of; the others are gone. Answers { item, merged, purchases }.
+  write("/api/items/merge", (b, by) => {
+    if (!Array.isArray(b.items) || b.items.length < (b.into == null ? 2 : 1)) refuse("items must be a list of 2 or more item names that are one food (or one, with into: its plain name)");
+    const found = (b.items as unknown[]).map((v) => { const n = name(v, "items: an item's name"); return itemFor(db, n) ?? refuse(`no item ${n}`); });
+    const all = [...new Map(found.map((i) => [i.id, i])).values()];
+    if (all.length < 2 && b.into == null) refuse("those names are already one item");
+    const bought = (tx: Db, id: string) => tx.select().from(item_events).where(and(eq(item_events.item_id, id), eq(item_events.kind, "purchase"))).all().length;
+    // into: one of items, or a plainer name for the food that is no item yet ("chips" for uncle chipps and bingo): the
+    // most bought is kept, by that name.
+    const into = b.into == null ? null : name(b.into, "into");
+    const named = into ? itemFor(db, into) : null;
+    if (named && !all.some((i) => i.id === named.id)) refuse("into must be one of items, or a name that is no other item");
+    if (all.length < 2 && named) refuse("those names are already one item");
+    const keep = named ?? [...all].sort((x, y) => bought(db, y.id) - bought(db, x.id))[0];
+    const gone = all.filter((i) => i.id !== keep.id);
+    const changes: Change[] = [];
+    const out = db.transaction((txRaw) => {
+      const tx = tdb(txRaw);
+      for (const d of gone) {
+        const mine = tx.select().from(item_events).where(eq(item_events.item_id, keep.id)).all();
+        for (const e of tx.select().from(item_events).where(eq(item_events.item_id, d.id)).all()) {
+          const twice = e.kind === "purchase" && e.order_ref && mine.some((m) => m.kind === "purchase" && m.app === e.app && m.order_ref === e.order_ref);
+          if (twice) { tx.delete(item_events).where(eq(item_events.id, e.id)).run(); changes.push(["item_events", e.id, "delete", by]); }
+          else {
+            // An amount in another unit than the kept item's (pieces of one bought by weight) is kept as text, as recordPurchase does.
+            const other = e.amount != null && d.unit && keep.unit && d.unit !== keep.unit;
+            tx.update(item_events).set({ item_id: keep.id, ...(other ? { amount: null, note: e.note ?? `${e.amount} ${d.unit}` } : {}) }).where(eq(item_events.id, e.id)).run();
+            changes.push(["item_events", e.id, "update", by]);
+          }
+        }
+        for (const l of tx.select().from(order_lines).where(eq(order_lines.item_id, d.id)).all()) {
+          tx.update(order_lines).set({ item_id: keep.id, item: keep.name }).where(eq(order_lines.id, l.id)).run();
+          changes.push(["order_lines", l.id, "update", by]);
+        }
+        for (const p of tx.select().from(products).where(eq(products.item, d.item)).all()) {
+          // The kept item's own product on an app stays; one only the other had moves over.
+          if (productFor(tx, keep.item, p.app)) { tx.delete(products).where(eq(products.id, p.id)).run(); changes.push(["products", p.id, "delete", by]); }
+          else { tx.update(products).set({ item: keep.item }).where(eq(products.id, p.id)).run(); changes.push(["products", p.id, "update", by]); }
+        }
+        const cur = tx.select().from(items).where(eq(items.id, keep.id)).get()!;
+        const fill: Partial<typeof items.$inferInsert> = {};
+        for (const k of ["group", "unit", "subscription", "stated_amount", "stated_days", "image", "snoozed_until"] as const)
+          if (cur[k] == null && d[k] != null) (fill as Record<string, unknown>)[k] = d[k];
+        if (d.follows_plan && !cur.follows_plan) fill.follows_plan = 1;
+        if (d.dont_ask && !cur.dont_ask) fill.dont_ask = 1;
+        if (Object.keys(fill).length) tx.update(items).set(fill).where(eq(items.id, keep.id)).run();
+        tx.delete(items).where(eq(items.id, d.id)).run();
+        changes.push(["items", d.id, "delete", by]);
+        addAka(tx, tx.select().from(items).where(eq(items.id, keep.id)).get()!, d.item, ...akaOf(d));
+      }
+      if (into && !named) {
+        // Renamed: its products follow, and the old name is one of its other names.
+        tx.update(products).set({ item: normItem(into) }).where(eq(products.item, keep.item)).run();
+        tx.update(items).set({ item: normItem(into), name: into }).where(eq(items.id, keep.id)).run();
+        addAka(tx, tx.select().from(items).where(eq(items.id, keep.id)).get()!, keep.item);
+      }
+      tx.update(items).set(stamp(by)).where(eq(items.id, keep.id)).run();
+      const row = recomputeItem(tx, keep.id, today());
+      changes.push(["items", row.id, "update", by]);
+      return { item: row.name, merged: gone.map((d) => d.name), purchases: bought(tx, row.id) };
+    });
+    emitAll(emit, changes);
+    return { body: out };
   });
 
   // set_item { item, group?, usual_amount?, every_days?, follows_plan?, dont_ask?, snooze_days?, unit? }: one item, made when it is

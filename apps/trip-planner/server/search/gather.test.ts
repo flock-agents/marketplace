@@ -12,7 +12,7 @@ import { searchRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { setBrief } from "./brief";
 import { setRoute } from "../route/ops";
-import { startSearch as begin, addCandidates, finishIfDone, finishDueRuns, seams, SEARCH_NEXT } from "./gather";
+import { startSearch as begin, addCandidates, armOpenRuns, deadlineKey, finishIfDone, finishDueRuns, seams, RUN_DEADLINE_JOB, SEARCH_NEXT } from "./gather";
 import { candidatesFrom } from "./sdk-adapter";
 import { shortlistView } from "./shortlist";
 import type { CandidateInput } from "./types";
@@ -319,7 +319,7 @@ describe("site-job intake", () => {
   });
 });
 
-describe("the sweep", () => {
+describe("the run-deadline job", () => {
   const insertRun = (kit: any, status: string, updated_at: string, deadline_at: string): string => {
     const { id } = kit.db.insert(schema.search_runs).values({ kind: "stay", status, pending_sites: "[]", missed_sites: "[]", deadline_at, updated_by: "app" } as any).returning().get() as { id: string };
     kit.db.update(schema.search_runs).set({ updated_at } as any).where(eq(schema.search_runs.id, id)).run();
@@ -353,6 +353,94 @@ describe("the sweep", () => {
       expect(run(id).status).toBe("done");
       expect(phases).toEqual(["after_look"]);
     } finally { seams.rankRun = real; seams.sayRunDone = realSay; }
+  });
+
+  const fakeJobs = () => {
+    const jobs = new Map<string, { handler: string; at?: string }>();
+    return { jobs, api: {
+      schedule: async (key: string, j: { handler: string; at?: string }) => { jobs.set(key, j); return { ok: true as const, data: { nextAt: j.at! } }; },
+      cancel: async (key: string) => ({ ok: true as const, data: { cancelled: jobs.delete(key) } }),
+    } };
+  };
+
+  it("a run gets its deadline job when it starts; its last batch finishes it early and the job goes", async () => {
+    const { kit, deps, run } = await boot();
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = api;
+    brief(kit, { stay_sites: ["booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(run(run_id).status).toBe("gathering");
+    expect(jobs.get(deadlineKey(run_id))).toEqual({ handler: RUN_DEADLINE_JOB, at: "2026-11-23T10:30:01.000Z" });
+    await addCandidates(kit, deps, { run_id, site: "booking.com", done: true, items: [stay("Tea Valley Resort", "booking.com", 19500, "https://b/tea")] }, "agent:a");
+    expect(run(run_id).status).toBe("done");
+    expect(jobs.has(deadlineKey(run_id))).toBe(false);
+  });
+
+  it("the job's handler at the deadline finishes a run whose site never answered, as missed", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = api;
+    brief(kit, { stay_sites: ["booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    setClock(new Date(Date.parse(jobs.get(deadlineKey(run_id))!.at!)));
+    await finishDueRuns(kit, deps);
+    expect(run(run_id).status).toBe("done");
+    expect(JSON.parse(run(run_id).missed_sites)).toEqual(["booking"]);
+    expect(jobs.size).toBe(0);
+  });
+
+  it("a claimed rank moves the job 15 minutes on, so a rank cut off by a restart is failed by it", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = api;
+    brief(kit, { stay_sites: ["booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const real = seams.rankRun;
+    let cut!: () => void;
+    seams.rankRun = () => new Promise<void>((res) => { cut = res; });   // never ends here: as if the app stopped mid-rank
+    try {
+      setClock(new Date("2026-11-23T10:31:00Z"));
+      void finishIfDone(kit, deps, run_id);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(run(run_id).status).toBe("ranking");
+      expect(jobs.get(deadlineKey(run_id))!.at).toBe("2026-11-23T10:46:01.000Z");
+      setClock(new Date("2026-11-23T10:46:01Z"));
+      await finishDueRuns(kit, deps);
+      expect(run(run_id).status).toBe("failed");
+      expect(jobs.size).toBe(0);
+    } finally { seams.rankRun = real; cut?.(); }
+  });
+
+  it("a look-closer job that cannot be woken re-arms the stuck-rank job from then: the rank goes on, then the job goes", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    const ats: string[] = [];
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = { ...api, schedule: async (key: string, j: { handler: string; at?: string }) => { ats.push(j.at!); return api.schedule(key, j); } };
+    (deps as any).intent = async (name: string) => {
+      if (name !== "look-closer") return { ok: true };
+      setClock(new Date("2026-11-23T10:36:00Z"));
+      return { ok: false, reason: "no agent" };
+    };
+    brief(kit, { stay_sites: ["booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    setClock(new Date("2026-11-23T10:31:00Z"));
+    await addCandidates(kit, deps, { run_id, site: "booking.com", done: true, items: [stay("Tea Valley Resort", "booking.com", 19500, "https://b/tea")] }, "agent:a");
+    expect(ats).toEqual(["2026-11-23T10:30:01.000Z", "2026-11-23T10:46:01.000Z", "2026-11-23T10:51:01.000Z"]);
+    expect(run(run_id).status).toBe("done");
+    expect(jobs.size).toBe(0);
+  });
+
+  it("at boot every run still out gets its job: gathering and looking at their deadline, ranking 15 minutes on", async () => {
+    const { kit, deps } = await boot();
+    const { jobs, api } = fakeJobs();
+    (deps as any).jobs = api;
+    const gathering = insertRun(kit, "gathering", "2026-11-23T10:00:00.000Z", "2026-11-23T10:30:00.000Z");
+    const ranking = insertRun(kit, "ranking", "2026-11-23T10:05:00.000Z", "2026-11-23T10:30:00.000Z");
+    const done = insertRun(kit, "done", "2026-11-23T10:05:00.000Z", "2026-11-23T10:30:00.000Z");
+    await armOpenRuns(kit, deps);
+    expect(jobs.get(deadlineKey(gathering))!.at).toBe("2026-11-23T10:30:01.000Z");
+    expect(jobs.get(deadlineKey(ranking))!.at).toBe("2026-11-23T10:20:01.000Z");
+    expect(jobs.has(deadlineKey(done))).toBe(false);
   });
 });
 
@@ -437,7 +525,7 @@ describe("telling the person and the shortlist", () => {
     const { run_id } = await startSearch(kit, deps, "stay") as any;
     expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
     expect(run(run_id).said).toBe("Found 5 stays for Munnar, take a look.");
-    // finishIfDone is called often (the sweep, GET /api/search/:run): never a second message.
+    // finishIfDone is called often (the deadline job, GET /api/search/:run): never a second message.
     await finishIfDone(kit, deps, run_id);
     await seams.sayRunDone(kit, deps, run(run_id));
     expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
@@ -760,7 +848,7 @@ describe("options from search", () => {
     expect(down.run(r2.run_id).status).toBe("done");
   });
 
-  it("the sweep finishes a run whose search never said done, at its deadline, without calling it a missed site", async () => {
+  it("the deadline job finishes a run whose search never said done, at its deadline, without calling it a missed site", async () => {
     const { kit, deps, run, setClock } = await boot(undefined);
     brief(kit, { stay_sites: ["google"] });
     const { run_id } = await begin(kit, deps, "stay", "agent:a") as any;

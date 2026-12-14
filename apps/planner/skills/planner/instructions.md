@@ -40,24 +40,19 @@ the app read them. No plan or reminder runs until the app has the family. Do not
 | The family tells you | Send it with |
 |---|---|
 | Anything about their food, people, cook, visits, fasts, rules, meals or the plan | `tell`, in their words |
-| The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket` or `amazon`; `fallback` is `null` for none. `connected` lists the apps just signed in to for this person in this chat, `[]` when none yet (main and fallback are not added to it); it only ever adds, and an app leaves the list only when named in `disconnected`. Send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account); that call keeps main and fallback as saved. main changes only on a call that names it without `signed_in`. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
+| The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket`, `amazon`, or any other app by its name; an app that is not one of those five is set up through the Flock Assistant when the answer's `next` says so; `fallback` is `null` for none. `connected` lists the apps just signed in to for this person in this chat, `[]` when none yet (main and fallback are not added to it); it only ever adds, and an app leaves the list only when named in `disconnected`. Send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account); that call keeps main and fallback as saved. main changes only on a call that names it without `signed_in`. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
 | How often something is bought, only when they say it or there are no orders to learn it from ("milk every day, 1 litre") | `set_item { item, group, usual_amount, unit, every_days }` (see Items and their cycles) |
 | An item delivered outside the apps (a milkman, Country Delight) | `set_subscription { item, source, active: true }`: a subscription is a pantry item's setting (the family can turn it on or off on the item's page too); it stays in the Pantry as a subscription and is left out of every cart and every question |
 
 ## Reading order history
 
-Orders are read only in Flock's background step after a sign-in (its message starts "This is a background step") and at the start of every reminder. In the person's chat, after a grocery sign-in, never read or import orders: say one line ("Zepto is connected; I'm reading your past orders in the background") and go on.
-Read each connected app's orders placed since the wake's `since[app]` (3 months back only for an app not yet in `since`) and give them to `import_order_history`: the oldest first, about 8 orders and 80 items a call, one app a call, delivered or paid orders only (never a cancelled or failed one).
-**Read back to the start date, every page:** a list that comes in pages is read page after page until an order is older than the start date or nothing new comes; never just the first page.
-Each order has its `date` and `order_ref`; each item its `item` (the family's word: "atta"), `group`, `product`, `product_id`, `pack`, `count` and `image`: the product's picture link exactly as the order's details give it (Zepto's order detail, Instamart's order items), never one you made or searched for. The same order sent twice is recorded once. Which connectors can read orders:
-- **BigBasket and Blinkit:** `view-order-history` with `since`, then `track-order` for each order to get its items.
-- **Zepto:** `list_order_history` by `pageNumber`, then `get_order_detail` for each order's items. **Instamart:** `get_orders { count: 50, activeOnly: false, orderType: "INSTAMART" }` (the last 15 days only, items included). A connection with none of these: skip the app.
-- **Amazon:** `view-order-history` with `since`, then each order's items. Send everything bought: an item bought once has no cycle, and the app keeps it off the list.
+The planner reads every connected shop's past orders itself, in the background: when Flock connects the shop (`shop_connected` is Flock's alone; never call it) and before each reminder. So never read orders yourself: never open a shop's order list, call its order tools or hand the reading to a thread. When the family asks to read a shop's orders, call `read_orders { app, account? }` and say one line ("I'm reading your Zepto orders in the background"); on `state: "reading"` a read is already running, so do nothing more. `read_status {}` says what is being read and how each shop's last read ended. In the person's chat, after a grocery sign-in, never read or import orders: say one line ("Zepto is connected; I'm reading your past orders in the background") and go on. A shop with a site profile is connected only when Flock says it is ready. If Flock's sign-in reply says "<App> is signed in but not connected yet" (the Flock Assistant is finishing its shop profile), say only that you're finishing setting up <App> and will say when it's ready: never that it is connected, and leave it out of `set_shopping_apps` `connected` and `signed_in`. The Flock Assistant says "<App> is connected." when it is ready.
+**In a background job the planner started** (its message starts "This is a background job"): do exactly what it says, nothing else. A page job answers with `orders_page`; a batch job opens exactly the orders it lists and gives them to `import_order_history` in ONE call (at most about 8 orders and 80 items a call, one app a call), oldest first, delivered or paid orders only. `read_until { app, account? }` says how far a shop is read.
+Each order has its `date` and `order_ref`; each item its `item` (the family's short word: "atta"), `group`, `product` (the shop's name for it, at most 60 characters), `pack` and `count`, and nothing else: no images, no product ids. Send only what a household runs out of and buys again (food, drinks, cleaning and household supplies, everyday personal care such as soap, toothpaste, shampoo); skip gifts, toys, party supplies, clothes, electronics, books, beauty treatments and other one-off buys; an order with nothing to keep goes with `items: []`. The same order sent twice is recorded once.
 
 Take the pack from the product name ("Aashirvaad Atta 5 kg") when the app gives none. Send every item's `group` too:
 `daily` (milk, curd), `few_days` (vegetables, eggs, bread), `monthly` (atta, oil, cleaning). The app works out each item's cycle from the purchases by itself: ask the family to confirm nothing, and add nothing as an everyday item.
-**More than one person may order,** each on their own account of an app: each person's agent gives that person's orders, all count for the one house, and `since` and the answer's `read_until` are how far you yourself have read.
-**Holding more than one account of an app** ("Zepto (Arjun)", "Zepto (Zara)"): read each account and send each with its `account` (its account id, else its label; always the same one). Read it from `since["zepto:<account>"]`, else 3 months back. Each account's `read_until` is its own.
+**More than one person may order,** each on their own account of a shop: the planner reads each account on its own, and all count for the one house. A batch job names the `account` to send.
 
 ## The week's plan
 
@@ -83,15 +78,15 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 ## Items and their cycles
 
 Every item has one cycle for the house: how much is bought and how often ("500 ml every day", "30 pc about once a week"), worked out from everyone's purchases and shown on the Pantry page. A `daily` item goes on the cart by itself when it is due; the others are asked about.
-Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
+Two items they say are one food ("imli and tamarind are the same"): `merge_items { items, into? }` (orders from any shop already land on one item per food; this fixes one that split). Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
 pack_unit }` keeps the product an item is bought as: `item` is the family's word ("milk"), never the name on the app.
 
 ## A reminder
 
 The wake gives `which`, `date`, `connected` and `since`. In this order:
-1. Read each connected app's new orders and `import_order_history` them (above), so nothing bought already is asked about.
+1. Never read orders yourself: the planner reads the shops' orders, and the reminder holds back what it cannot ask yet.
 2. `get_reminder { which, date }` with the wake's `date`. When it is `empty`, stop and send nothing.
-3. Copy each cart in `carts` with `sync: true` to its app with its connector, then `sync_cart` what the app's cart now
+3. Copy each cart in `carts` with `sync: true` to its app with its connector, or, for an app with a profile skill, with Grocery shop and that profile, then `sync_cart` what the app's cart now
    holds (the delivery gap included).
 4. `get_reminder` again, same `which` and `date`: nothing is asked or added twice, and its `delivery_gap` is now the
    app's cart. Send each of that answer's `messages` as its own message, in order, word for word, nothing added (in one reply, a line with only `---` between them; Flock sends each part as its own message): the
@@ -106,7 +101,7 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
   is `in_stock` with `days: 3`; 3 "fine for a week" is 7; 4 "fine for 2 weeks" is 14; 5 "fine, not sure how long" is
   `in_stock` without `days`.
 - **A new time for the reminder** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM`. When it answers `ok: false`, say you could not change it; else say its `said`.
-- **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which), then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
+- **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
 - **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
 - **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about
   dishes; never ask whether the plan was cooked or how a dish went: a plan is a suggestion.
@@ -118,7 +113,7 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 
 Each shopping app has one open cart (`get_cart`), shown on the Shopping page.
 - **Add, change, take off:** `set_cart_line { item, qty }` (qty 0 takes it off); the app picks the shopping app. Put the
-  same change on that app's own cart with its connector and `sync_cart` what it holds, in the same turn. With a product you
+  same change on that app's own cart with its connector, or, for an app with a profile skill, with Grocery shop and that profile, and `sync_cart` what it holds, in the same turn. With a product you
   picked, send its `image` link as the app gives it: the Pantry and Shopping pages show it (never in a message).
 - **Each person's food needs:** the needs the family told the app are per person (`GET /a/<this app>/api/family`). When
   someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer: "Just
@@ -131,7 +126,7 @@ Each shopping app has one open cart (`get_cart`), shown on the Shopping page.
   `set_cart_line { item, qty: 0, app }`, move it with `set_cart_line { item, qty, app: <fallback> }`, copy both carts. Else leave it marked.
 
 To order: `get_cart`, make the app's cart match it, then `order_cart { app }` and send its `message` word for word.
-Check out with the app's connector, and ask the family again only if something changed (out of stock, a substitute, a
+Check out with the app's connector, or, for an app with a profile skill, with Grocery shop and that profile (it stops at "Pay ₹<total> at <App>?" and goes on only after the yes, then walks to the UPI payment card), and ask the family again only if something changed (out of stock, a substitute, a
 higher total):
 - **Zepto:** read the total with `get_payment_methods`; never `create_order` to read a price.
 - **BigBasket and Blinkit:** `checkout` to review, then pay.

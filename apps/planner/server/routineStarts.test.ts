@@ -1,7 +1,7 @@
 // When each routine is ready to start (routines/starts.ts), for four households, and the weekly plan's own guard.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { wantedStarts } from "./routines/starts";
+import { kitStarts, wantedStarts } from "./routines/starts";
 import { weeklyPlan } from "./routines/weekly-plan";
 import { routineEnv } from "./routines/ctx";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
@@ -40,6 +40,12 @@ describe("wantedStarts", () => {
     expect(wantedStarts({ db: k.kit.db })["order-clock"]).toBe(false);
     k.kit.sqlite.run("UPDATE orders SET status = 'ordering' WHERE id = 'c1'");
     expect(wantedStarts({ db: k.kit.db })["order-clock"]).toBe(true);
+  });
+});
+
+describe("kitStarts", () => {
+  it("the kit starts every waiting routine but the order clock, which the app starts itself (orderJobs.ts)", () => {
+    expect(Object.keys(kitStarts).sort()).toEqual(["afternoon-reminder", "evening-reminder", "weekly-plan"]);
   });
 });
 

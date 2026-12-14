@@ -5,8 +5,8 @@
   "family": { "shareReason": "so they can look at the plan too", "joinLine": "Ask me \"what's the plan\" or to change a day." },
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.12.0",
-  "minFlockVersion": "0.25.0-beta.10",
+  "version": "0.13.0",
+  "minFlockVersion": "0.32.0",
   "type": "fullstack",
   "access": "private",
   "model": { "tasks": { "rank": { "perHour": 300, "perDay": 1500 }, "setup": { "perHour": 60, "perDay": 300 } } },
@@ -231,19 +231,10 @@
     {
       "id": "trip-watch",
       "name": "Watch flights and trains",
-      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted. Only when there are some does it ask the agent to look them up; you hear only when something changed.",
+      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted, and each flight again about 3 hours before it leaves. Only when there are some does it ask the agent to look them up; you hear only when something changed.",
       "trigger": { "type": "schedule", "cron": "0 7 * * *" },
       "executionMode": "app-relay",
       "handler": "trip-watch",
-      "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
-    },
-    {
-      "id": "trip-watch-soon",
-      "name": "Check flights before they leave",
-      "description": "Every hour, checks any flight leaving in about 3 hours; wakes the agent only then.",
-      "trigger": { "type": "schedule", "cron": "5 * * * *" },
-      "executionMode": "app-relay",
-      "handler": "trip-watch-soon",
       "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
     }
   ],

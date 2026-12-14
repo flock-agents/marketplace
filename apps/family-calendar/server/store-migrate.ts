@@ -9,6 +9,7 @@
 // It runs until it is done (fc_meta "store_migrated"), and every write is idempotent (the store finds the event by its ref),
 // so a start cut short simply goes again. The old tables are only read: they stay, read-only, for this version.
 import { eq } from "drizzle-orm";
+import { STORE_MOVE_CHANGE } from "./db/constants";
 import { event_sources, todos } from "./db/schema";
 import { basisOf, getMeta, setMeta, todoRef, typesOf, type Cal } from "./calendar";
 import { realEvents } from "./samples";
@@ -71,6 +72,8 @@ export async function migrateToStore(cal: Cal): Promise<MigrateResult> {
     return { done: false, ran: true, events: moved.size, steps, reason: problems.join("; ") };
   }
   setMeta(sqlite, MIGRATED_KEY, { at: cal.now().getTime(), events: moved.size, steps });
+  // Open pages still on the old table switch to the store now.
+  cal.kit.emitChange(STORE_MOVE_CHANGE, MIGRATED_KEY, "update", "app");
   console.log(`[family-calendar] moved ${moved.size} event(s) and ${steps} step(s) into Flock's event store`);
   return { done: true, ran: true, events: moved.size, steps };
 }

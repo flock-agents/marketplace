@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Callout, Card, Empty, Field, Form, Page, Skeleton, SlotPicker, clockLabel, kitFetch, subscribeEvents, useTable, useToast, useToday, label } from "../flock/ui";
+import { Button, Callout, Card, Empty, Field, Form, Page, Row, Skeleton, SlotPicker, clockLabel, kitFetch, subscribeEvents, useNow, useTable, useToast, useToday, label } from "../flock/ui";
 import { addDays, dayLabel, failure, minutesOf, pad, type Service } from "./shared";
 
 interface Slots { date: string; closed: boolean; open: string | null; close: string | null; slotMinutes: number; length: number; taken: string[] }
@@ -38,8 +38,7 @@ export function BookPage({ date: start, onBooked }: { date?: string; onBooked: (
   }, [load]);
 
   // Today's times that have already passed are not free, whatever the schedule says.
-  const [tick, setTick] = useState(() => new Date());   // the clock moves while the page stays open: times pass without a reload
-  useEffect(() => { const t = setInterval(() => setTick(new Date()), 60_000); return () => clearInterval(t); }, []);
+  const tick = new Date(useNow());   // the clock moves while the page stays open: times pass without a reload
   const nowMin = tick.getHours() * 60 + tick.getMinutes();
   const gone = slots && date === today && slots.open && slots.close
     ? Array.from({ length: Math.ceil((minutesOf(slots.close) - minutesOf(slots.open)) / slots.slotMinutes) }, (_, i) => minutesOf(slots.open!) + i * slots.slotMinutes).filter((m) => m <= nowMin).map((m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`)
@@ -67,26 +66,27 @@ export function BookPage({ date: start, onBooked }: { date?: string; onBooked: (
       ) : (
         <>
           <Card title="Day and service">
-            <div style={{ display: "flex", gap: 8, alignItems: "end", flexWrap: "wrap" }}>
+            <Row align="end">
               <div style={{ flex: "1 1 160px", minWidth: 0 }}><Field type="date" name="day" label="Day" value={date} onChange={(v) => v && setDate(String(v))} /></div>
               <div style={{ flex: "2 1 200px", minWidth: 0 }}>
                 <Field type="select" name="service" label="Service" options={services.rows.map((s) => `${s.name} · ${s.minutes} min`)} value={chosen ? `${chosen.name} · ${chosen.minutes} min` : null}
                   onChange={(v) => setServiceId(services.rows.find((s) => `${s.name} · ${s.minutes} min` === v)?.id ?? null)} />
               </div>
-            </div>
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            </Row>
+            <Row>
               <Button size="sm" variant="ghost" icon="chevron-left" onClick={() => setDate(addDays(date, -1))}>Previous day</Button>
               <Button size="sm" variant="ghost" onClick={() => setDate(today)}>Today</Button>
               <Button size="sm" variant="ghost" icon="chevron-right" onClick={() => setDate(addDays(date, 1))}>Next day</Button>
-            </div>
+            </Row>
           </Card>
-          <Card title={`Free times on ${dayLabel(date)}`}>
-            {slotError ? <Callout tone="danger" title="Couldn't load the times">{slotError}</Callout>
-              : !slots || services.loading ? <Skeleton variant="card" lines={3} />
-              : slots.closed ? <Callout tone="neutral" icon="moon" title="Closed">No bookings are taken on this day. Pick another.</Callout>
-              
-              : <SlotPicker open={slots.open!} close={slots.close!} slotMinutes={slots.slotMinutes} length={slots.length} taken={slots.taken} past={gone} value={time} onChange={setTime} label={`Times on ${dayLabel(date)}`} />}
-          </Card>
+          {slotError ? <Callout tone="danger" title="Couldn't load the times">{slotError}</Callout>
+            : slots?.closed && !services.loading ? <Callout tone="neutral" icon="moon" title={`Closed on ${dayLabel(date)}`}>No bookings are taken on this day. Pick another.</Callout>
+            : (
+              <Card title={`Free times on ${dayLabel(date)}`}>
+                {!slots || services.loading ? <Skeleton variant="card" lines={3} />
+                  : <SlotPicker open={slots.open!} close={slots.close!} slotMinutes={slots.slotMinutes} length={slots.length} taken={slots.taken} past={gone} value={time} onChange={setTime} label={`Times on ${dayLabel(date)}`} />}
+              </Card>
+            )}
           {problem ? <Callout tone="danger" title="Couldn't book that">{problem}</Callout> : null}
           {time ? (
             <Card title={`Who is coming at ${clockLabel(time)}?`}>

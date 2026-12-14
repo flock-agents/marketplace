@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Empty, Form, InlinePanel, Page, Table, useTable, label } from "../flock/ui";
+import { Button, Empty, Form, InlinePanel, Page, Table, useTable, label } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { BOOKING_FIELDS, STATUS_TONES, type Booking, type Selected } from "./shared";
 
@@ -12,12 +12,10 @@ export function BookingsPage({ selected, onSelect }: { selected: Selected; onSel
     <Page title={label("title.bookings", "Bookings")} subtitle={pending ? `${pending} still to confirm` : "Everything confirmed"} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New booking" onClose={() => setAdding(false)}>
-          <Card title="New booking">
-            <Form
-              fields={BOOKING_FIELDS}
-              initial={{ status: "Pending" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
-            />
-          </Card>
+          <Form
+            fields={BOOKING_FIELDS}
+            initial={{ status: "Pending" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
+          />
         </InlinePanel>
       ) : null}
       <Table

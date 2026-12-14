@@ -9,7 +9,7 @@ import { platformOps } from "./platform-ops";
 import { voiceBlockOrNull } from "./voice/block";
 import { voiceSummary } from "./voice/summary";
 import { memoryExtraction } from "./routines/memory-extraction";
-import { followUp, followUpConfig } from "./routines/follow-up";
+import { followUp, followUpConfig, settleAfterRead } from "./routines/follow-up";
 import { harvestHourOf } from "./routines/harvest-schedule";
 import { trackedRoutine } from "./activity";
 
@@ -23,7 +23,14 @@ export const allOps: Record<string, OpHandler> = {
 /** One handler per flock.app.json routine (`handler`): one run per account of the paired agent's Gmail. Each run counts as
  *  work in progress while it runs ("Delete my mail data" waits for it: activity.ts). */
 export const routineHandlers: Record<string, RoutineHandler> = {
-  "memory-extraction": trackedRoutine("memory-extraction", memoryExtraction),
+  // A reply the read journaled takes its follow-up TODO down right after (follow-up.ts settleAfterRead).
+  "memory-extraction": trackedRoutine("memory-extraction", async (ctx) => {
+    try {
+      await memoryExtraction(ctx);
+    } finally {
+      await settleAfterRead(ctx);
+    }
+  }),
   "follow-up": trackedRoutine("follow-up", (ctx) => followUp(ctx)),
 };
 

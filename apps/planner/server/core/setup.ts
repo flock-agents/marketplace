@@ -7,7 +7,7 @@ import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type SetupState, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
-import { appOf, SHOP_APPS } from "../db/constants";
+import { appOf, KNOWN_APPS } from "../db/constants";
 import { adultsToConnect, appName, askedApp, connectNamedAsk, ownAsk, OWNER_ID, planningAdults, talkerOf, type Connection } from "./grocery";
 import { mealMinutes, slotDays } from "./slots";
 import type { RoutineMeal } from "./types";
@@ -65,7 +65,7 @@ export type Step =
   | { do: "ask_feedback"; pending?: PendingPlan }
   | { do: "plan_rest"; from: string; days: number }
   | { do: "grocery_apps" }
-  | { do: "connect_apps"; apps: string[] }
+  | { do: "connect_apps"; apps: string[]; names?: Record<string, string> }
   /** A planning adult with no account of their own, asked once in code's words: the spouse the planner reaches, by the
    *  planner's own routine message in its chat (grocery.ts spouseAskDue); anyone else by the Butler, in the tell whose focus
    *  asks it. `app`: the app it is about. */
@@ -94,20 +94,27 @@ export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookN
  *  message, never a focus. `read`: a status read, which never asks anything it does not keep as asked. */
 /** `planned`: the dates with a saved slot-day (the setup week's rest is open until each of its days has one); not given, the
  *  rest of the week is not looked at (a status built without the plan rows). */
-export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[] }; now: Date; spouseReached?: boolean; read?: boolean;
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[]; names?: Record<string, string> }; now: Date; spouseReached?: boolean; read?: boolean;
   /** The prep kinds their dishes need whose habit is not known, with the word to ask it by ("dosa batter", "sprouts"): prepBook.ts prepOpenOf. */
   prepOpen?: { kind: string; word: string }[] };
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals kept planned a week ahead with next week's plan every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
+/** The offer to connect apps: their ids, and the names the family wrote for the ones the planner does not know. */
+const connectApps = (apps: string[], names: Record<string, string> = {}): Extract<Step, { do: "connect_apps" }> => {
+  const said = Object.fromEntries(apps.filter((a) => names[a]).map((a) => [a, names[a]!]));
+  return { do: "connect_apps", apps, ...(Object.keys(said).length ? { names: said } : {}) };
+};
 /** Connecting a named grocery app stays open after the setup: on a yes to the offer, or whenever they ask ("connect Zepto"). */
-export const connectStillOpen = (apps: string[]): string =>
-  `${andList(apps)} ${apps.length > 1 ? "are" : "is"} not connected yet: if they just said yes to connecting, or whenever they ask ("connect ${apps[0]}"), connect it here in this chat. Never offer it again yourself.`;
+export const connectStillOpen = (ids: string[], names: Record<string, string> = {}): string => {
+  const apps = ids.map((a) => names[a] ?? a);
+  return `${andList(apps)} ${apps.length > 1 ? "are" : "is"} not connected yet: if they just said yes to connecting, or whenever they ask ("connect ${apps[0]}"), connect it here in this chat. Never offer it again yourself.`;
+};
 /** How it goes from here is told once, on the turn setup becomes done (`told`: a turn after it). */
 export const SETUP_DONE_TOLD = "Setup is done and they were already told how it goes from here: do not say it again.";
 const doneNext = (i: StatusInput, told = false): string => {
   const first = told ? SETUP_DONE_TOLD : HOW_IT_WORKS_NEXT;
-  return i.apps.named.length && !i.apps.connected.length ? `${first}\n\n${connectStillOpen(i.apps.named)}` : first;
+  return i.apps.named.length && !i.apps.connected.length ? `${first}\n\n${connectStillOpen(i.apps.named, i.apps.names)}` : first;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -353,7 +360,7 @@ function statusOf(i: StatusInput): SetupStatus {
 }
 
 /** The grocery apps offered when the family named none: the five the planner knows. */
-const ALL_APPS = SHOP_APPS as readonly string[];
+const ALL_APPS = KNOWN_APPS as readonly string[];
 /** The first plan is OK'd and the rest of its week planned (the offer goes in the answer to that OK, after the Week page
  *  message), no app is connected and the offer has not come
  *  again yet: the named apps, else the five. Missing `reofferedAt` (a home from before) is null. */
@@ -368,7 +375,7 @@ function reofferDue(i: StatusInput): Pick<SetupStatus, "step" | "handOut" | "reo
   const okd = !!setup.firstPlan && !!setup.settledAt;
   const restLeft = !!setup.firstPlan && !!i.planned && !!restOfWeek(setup.firstPlan.from, todayStr(householdClock(i.now)), new Set(i.planned), i.stored.household.routine.meals);
   if (!okd || restLeft || !declined || (setup.grocery?.reofferedAt ?? null) !== null || i.apps.connected.length || connectionsIn(i).length) return null;
-  return { step: { do: "connect_apps", apps: i.apps.named.length ? i.apps.named : [...ALL_APPS] }, handOut: ["connectLater"], reoffer: true };
+  return { step: connectApps(i.apps.named.length ? i.apps.named : [...ALL_APPS], i.apps.names), handOut: ["connectLater"], reoffer: true };
 }
 
 const connectionsIn = (i: StatusInput): Connection[] =>
@@ -390,15 +397,15 @@ function connectOwn(i: StatusInput, done = false): Pick<SetupStatus, "step" | "h
   const g = i.stored.setup.grocery;
   const asked = g?.replied?.[talker.id] ? { replied: true as const } : g?.offered?.[talker.id] ? { asked: true as const } : null;
   const spouseByPlanner = !!i.spouseReached && planningAdults(i.stored)[1]?.id === talker.id;
-  const app = askedApp(talker, connections, i.apps.named) ?? "";
+  const app = askedApp(talker, connections, i.apps.named, i.apps.names) ?? "";
   const own = (ask: string): Pick<SetupStatus, "step" | "handOut"> | null => (!asked && (i.read || spouseByPlanner) ? null
     : { step: { do: "connect_own", person: talker.id, name: talker.name, ask, app, ...asked }, handOut: [] });
-  const ask = ownAsk(i.stored, talker, connections, i.apps.named);
+  const ask = ownAsk(i.stored, talker, connections, i.apps.named, i.apps.names);
   if (ask) return own(ask);
   if (!i.apps.named.length) return null;
   // The home's first offer is the Butler's, handed out as before (connectLater); any later one is the planner's own ask.
   const first = !done && !i.stored.setup.answered.includes("connectLater") && !i.stored.setup.skipped.includes("connectLater");
-  return first ? { step: { do: "connect_apps", apps: i.apps.named }, handOut: ["connectLater"] } : own(connectNamedAsk(i.apps.named.map((a) => appName(appOf(a) ?? a))));
+  return first ? { step: connectApps(i.apps.named, i.apps.names), handOut: ["connectLater"] } : own(connectNamedAsk(i.apps.named.map((a) => appName(appOf(a) ?? a, i.apps.names))));
 }
 
 /** The setup's first step (owner, 9 Dec): which grocery apps they order on, asked by the planner itself in its own message
@@ -418,7 +425,7 @@ function groceryFirst(i: StatusInput, closed: (id: string) => boolean): Pick<Set
   if (closed("connectLater")) return null;
   if (own && !(own.step.do === "connect_own" && own.step.asked)) return own;
   // No planning adult known yet (nothing about the home is said): the home's first offer all the same.
-  if (!own && !i.apps.connected.length && i.apps.named.length) return { step: { do: "connect_apps", apps: i.apps.named }, handOut: ["connectLater"] };
+  if (!own && !i.apps.connected.length && i.apps.named.length) return { step: connectApps(i.apps.named, i.apps.names), handOut: ["connectLater"] };
   return null;
 }
 

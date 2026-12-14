@@ -1,9 +1,9 @@
 {
   "grocery_app": {
-    "type": "choice"
+    "type": "string"
   },
   "fallback_app": {
-    "type": "choice"
+    "type": "string"
   },
   "order_without_asking": {
     "type": "boolean"

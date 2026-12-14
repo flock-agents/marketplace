@@ -435,14 +435,14 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-stay-name button { all: unset; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; margin-left: auto; cursor: pointer; }
 .tp-stay-name button svg { flex: none; color: var(--ink-3); }
 .tp-stay-photowrap { position: relative; display: grid; }
-.tp-stay-heart { all: unset; position: absolute; top: 8px; right: 8px; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / .3); cursor: pointer; }
-.tp-stay-heart[aria-pressed="true"] { color: var(--danger, #d6336c); }
+.tp-stay-heart { all: unset; position: absolute; top: 8px; right: 8px; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px var(--sheet-scrim); cursor: pointer; }
+.tp-stay-heart[aria-pressed="true"] { color: var(--ua-coral); }
 .tp-stay-heart[aria-pressed="true"] svg { fill: currentColor; }
 .tp-stay-heart:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
 .tp-stays-saved { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .tp-stays-saved a { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--ink); text-decoration: none; font-size: 14px; }
 .tp-stays-saved a:hover b { text-decoration: underline; }
-.tp-stays-saved svg { flex: none; color: var(--danger, #d6336c); fill: currentColor; }
+.tp-stays-saved svg { flex: none; color: var(--ua-coral); fill: currentColor; }
 .tp-stays-saved b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-stays-saved span { margin-left: auto; flex: none; color: var(--ink-2); }
 .tp-stay-name button:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; border-radius: 4px; }

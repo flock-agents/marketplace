@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.2
+- Release of the betas below as a plain version.
+
+## 1.1.2-beta.2
+
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests no longer use the old "blocked" schema state.
+
+## 1.1.2-beta.1
+
+- The Sync button follows a sync as it happens: the app tells the page when a sync starts, as each tracker finishes and when it ends, instead of the page asking every 5 seconds. An hourly sync that starts while the page is open shows nothing on the button; the page just refreshes.
+- A sync started from the button keeps running to the end even if Flock would otherwise rest the app.
+- Needs Flock 0.32.0-beta.1 or later.
+
 ## 1.1.1
 
 - The app's title reads the `title.overview` label, so it follows the app's own name (`titleFromName`) or a renamed title; until the app info loads it is the app's name, as before.

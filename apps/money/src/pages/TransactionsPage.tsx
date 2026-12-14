@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, DateRange, Empty, FilterPill, Form, InlinePanel, Page, Search, Table, useTable, label } from "../flock/ui";
+import { Button, DateRange, Empty, FilterPill, Form, InlinePanel, Page, Search, Table, useTable, label, Row } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { CATEGORIES, TRANSACTION_FIELDS, toTransaction, type Selected, type Transaction } from "./shared";
 
@@ -22,19 +22,17 @@ export function TransactionsPage({ selected, onSelect }: { selected: Selected; o
     <Page title={label("title.transactions", "Transactions")} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New transaction" onClose={() => setAdding(false)}>
-          <Card title="New transaction">
-            <Form
-              fields={TRANSACTION_FIELDS}
-              initial={{ direction: "Spent" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
-            />
-          </Card>
+          <Form
+            fields={TRANSACTION_FIELDS}
+            initial={{ direction: "Spent" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
+          />
         </InlinePanel>
       ) : null}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <Row>
         <Search value={q} onChange={setQ} placeholder="Search merchants" />
         <FilterPill label="Category" options={CATEGORIES} value={category} onChange={setCategory} />
         <DateRange from={range.from} to={range.to} onChange={setRange} presets={["this-month", "last-30", "this-year"]} />
-      </div>
+      </Row>
       <Table
         // The picked row opens in place, under the row itself.
         expanded={selected?.table === "transactions" ? {

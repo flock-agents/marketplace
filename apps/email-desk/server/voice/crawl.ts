@@ -17,6 +17,7 @@
 // "none" otherwise (a draft is allowed, without voice). That is the source's rule (voicePendingFor: no crawl, not pending).
 // The state is this process's: an app restart mid-crawl drops it (the mailbox reads "none") and the next trigger crawls
 // again.
+// A crawl's start and its end are pushed to the page (changes.ts), which reads the state again.
 //
 // WHO STARTS IT. `runVoiceCrawl` / `beginVoiceCrawl` are what lifecycle initialize (Task 2.10) calls per mailbox.
 // `ensureVoiceCrawl` is the memory-extraction routine's catch-up for a mailbox that has no voice and no crawl in flight
@@ -30,6 +31,7 @@ import {
 } from "./sampling";
 import { extractVoice, type VoiceModel } from "./extract";
 import { hasVoice, storeLearnedVoice } from "./store";
+import { emitVoiceChange } from "./changes";
 
 export const VOICE_CONSUMER = "email-desk:voice";
 
@@ -348,7 +350,11 @@ export async function beginVoiceCrawl(
   const done = learn(platform, model as unknown as VoiceModel, progress, turn.data, opts.interactive);
   const ended = done.then(() => undefined);
   settling.set(accountId, ended);
-  void ended.then(() => { if (settling.get(accountId) === ended) settling.delete(accountId); });
+  void ended.then(() => {
+    if (settling.get(accountId) === ended) settling.delete(accountId);
+    emitVoiceChange(accountId);
+  });
+  emitVoiceChange(accountId);
   return { started: true, progress, done };
 }
 

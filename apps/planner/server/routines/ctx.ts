@@ -46,5 +46,5 @@ export async function wake(ctx: RoutineCtx, message: string, data: unknown): Pro
 }
 
 /** What a routine needs of the app's environment that its context does not carry, set at boot: the app's own path, the week's
- *  readers and the cycle that plans the week. */
-export const routineEnv: { basePath: string; week?: WeekDeps; cycle?: Cycle } = { basePath: "/" };
+ *  readers, the cycle that plans the week, and the order jobs the daily order clock arms again. */
+export const routineEnv: { basePath: string; week?: WeekDeps; cycle?: Cycle; orderJobs?: { ran(): Promise<void> } } = { basePath: "/" };

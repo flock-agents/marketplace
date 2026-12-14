@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { clockLabel, Button, Callout, Card, Confirm, Detail, Field, Form, kitFetch, useToast } from "../flock/ui";
+import { clockLabel, Button, Card, Confirm, Detail, ErrorCard, Field, Form, Row, kitFetch, useToast } from "../flock/ui";
 import { STATUSES, STATUS_LABEL, STATUS_TONES, timeChoices, useBookingSettings, dateOf, dayLabel, failure, rangeLabel, timeOf, type Booking } from "./shared";
 
 type Props = { booking: Booking; onClose: () => void };
@@ -53,7 +53,7 @@ export function BookingPanel({ booking: b, onClose }: Props) {
         <Button size="sm" variant="ghost" icon="x" onClick={onClose}>Close</Button>
       </>}
     >
-      {problem ? <Callout tone="danger" title="Couldn't save">{problem}</Callout> : null}
+      {problem ? <ErrorCard title="Couldn't save" message={problem} /> : null}
       {editing ? (
         <>
         <Field type="date" name="date" label="Day" value={day} onChange={(v) => v && setDay(String(v))} />
@@ -80,11 +80,11 @@ export function BookingPanel({ booking: b, onClose }: Props) {
             { label: "Notes", value: b.notes },
           ]} />
           {live ? (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            <Row>
               <Button size="sm" variant="app" icon="check" onClick={() => void setStatus("done")}>Mark done</Button>
               <Button size="sm" variant="soft" icon="user-x" onClick={() => void setStatus("no_show")}>No-show</Button>
               <Button size="sm" variant="ghost" icon="calendar-x" onClick={() => setAsking("cancel")}>Cancel booking</Button>
-            </div>
+            </Row>
           ) : null}
         </>
       )}

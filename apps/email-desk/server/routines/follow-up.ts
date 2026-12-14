@@ -488,7 +488,7 @@ const actorEmail = (actor: unknown): string => {
   return o && typeof o === "object" && typeof (o as any).email === "string" ? extractEmailAddress((o as any).email) : "";
 };
 
-/** Hourly, journal only: for every raised TODO, a journal row on its thread newer than the TODO, neither sent mail nor the
+/** Journal only, after each read of new mail (settleAfterRead, and lifecycle.ts after a first read): for every raised TODO, a journal row on its thread newer than the TODO, neither sent mail nor the
  *  person's own, is a reply: the TODO comes down. One walk per account from the oldest open TODO. No Gmail read. */
 export async function settleRepliedFollowUps(ctx: RoutineCtx, accountId: string, owner: string, deps: FollowUpDeps = realDeps()): Promise<number> {
   const open = listFollowUps(accountId, ["offered"]);
@@ -529,6 +529,19 @@ async function routineAccounts(ctx: RoutineCtx): Promise<Array<{ accountId: stri
   const own = ctx.routine.accounts?.[GMAIL];
   if (own) return [{ accountId: own, email: known.find((a) => a.accountId === own)?.email ?? "" }];
   return known;
+}
+
+/** After a read of new mail (each memory-extraction run): a follow-up TODO whose thread got a reply in it comes down now,
+ *  not at the follow-up routine's next run. Journal only. Never throws. */
+export async function settleAfterRead(ctxIn: RoutineContext | RoutineCtx, deps: FollowUpDeps = realDeps()): Promise<void> {
+  const ctx = routineCtx(ctxIn as RoutineContext);
+  for (const { accountId, email } of await routineAccounts(ctx)) {
+    try {
+      await settleRepliedFollowUps(ctx, accountId, email, deps);
+    } catch (e: any) {
+      deps.log(`[email-desk] follow-up ${accountId}: settle after the read failed (${e?.message ?? e})`);
+    }
+  }
 }
 
 /** The routine handler (flock.app.json routines[].handler "follow-up"). */

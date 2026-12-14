@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, safeHref } from "../flock/ui";
+import { Button, Empty, ErrorCard, Icon, Page, Skeleton, kitFetch, label, safeHref, useNow } from "../flock/ui";
 import { useApi, dMon } from "./shared";
 import { formatMoney } from "./route-model";
 import { photoSrc } from "./photo";
@@ -261,20 +261,19 @@ export function StaysPage() {
   // A photo whose address does not load is dropped from its stay for this visit: a row never shows a broken picture.
   const [bad, setBad] = useState<ReadonlySet<string>>(new Set());
   const onBad = (photo: string) => setBad((had) => (had.has(photo) ? had : new Set([...had, photo])));
-  const [, tick] = useState(0);
-  // A page left open lets go of "Reading the listings…" at the deadline.
-  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
+  // A page left open lets go of "Reading the listings…" at the deadline: the page's clock moves each minute.
+  const now = useNow();
 
   const stopId = data ? pickStop(data.stops, asked) : null;
   // Another stop: its own filters (the price bands and sites are that stop's), nothing open; the sort and the view stay.
   useEffect(() => { setPicked(NONE); setOpenId(null); setPin(null); setSay(null); setPanel(false); }, [stopId]);
 
-  if (loading && !data) return <Page width="full" title="Stays"><Skeleton /></Page>;
-  if (error && !data) return <Page width="full" title="Stays"><ErrorCard message={error} onRetry={refetch} /></Page>;
+  if (loading && !data) return <Page width="full" title={label("title.stays", "Stays")}><Skeleton /></Page>;
+  if (error && !data) return <Page width="full" title={label("title.stays", "Stays")}><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const found = data.stops.find((x) => x.row_id === stopId);
   if (!found) {
-    return <Page width="full" title="Stays"><Empty title="No stays yet" hint="Find stays for a stop on the Route page; they are listed here with their photos, ratings and prices." object="plane" /></Page>;
+    return <Page width="full" title={label("title.stays", "Stays")}><Empty title="No stays yet" hint="Find stays for a stop on the Route page; they are listed here with their photos, ratings and prices." object="plane" /></Page>;
   }
   const s: Stop = bad.size ? { ...found, options: found.options.map((o) => ({ ...o, photos: o.photos.filter((x) => !bad.has(x)) })) } : found;
   const cur = data.currency;
@@ -317,14 +316,14 @@ export function StaysPage() {
   const missing = s.options.filter((o) => o.photos.length < 3 || (!o.recent_reviews.length && o.rating == null)).length;
   const unplaced = s.options.filter((o) => o.url && (o.lat == null || o.lng == null)).length;
   const askedAt = data.asks?.[`details:${s.row_id}`];
-  const reading = waitingFor(data.asks, `details:${s.row_id}`, new Date()) || asking;
+  const reading = waitingFor(data.asks, `details:${s.row_id}`, new Date(now)) || asking;
   const by = askedAt ? new Date(Date.parse(askedAt) + ANSWER_DEADLINE_MIN * 60_000) : null;
   const shown = photos ? s.options.find((o) => o.id === photos.id) : null;
   const clear = <button type="button" className="tp-cmp-link" onClick={() => setPicked(NONE)}>Clear filters</button>;
   const count = `${s.options.length} stay${s.options.length === 1 ? "" : "s"}`;
 
   return (
-    <Page width="full" title="Stays">
+    <Page width="full" title={label("title.stays", "Stays")}>
       {tabs.length > 1 ? (
         <nav className="tp-stays-tabs" aria-label="Stops">
           {tabs.map((t) => (

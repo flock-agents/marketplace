@@ -8,7 +8,7 @@ import { house } from "../db/schema";
 import { addDays, householdClock, todayStr } from "../dates";
 import { hasModel } from "../model";
 import { FIRST_PLAN_LEAD_HOURS } from "../core/setup";
-import { getHouse, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
+import { getHouse, houseAppNames, houseView, isObject, namedApps, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
 import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
@@ -45,8 +45,8 @@ export function recordTime(ctx: RoutineCtx, column: "afternoon_time" | "evening_
  *  lines are copied to the apps' carts before it is sent, so the delivery gap it quotes is the app's cart as it now is. */
 export const REMINDER_PROMPT = (which: Which): string => [
   `The ${which === "afternoon" ? "15:00 reminder about tonight's dinner" : "19:00 reminder about tomorrow's meals"} is due. The data below has \`which\`, \`date\` (the reminder's day), \`connected\` (the shopping apps the family signed in to), \`since\` (how far you read each app's order history) and \`send_to\`.`,
-  "1. Order history first, so nothing bought already is asked about: for each app in `connected` whose connector can read past orders, read the orders placed since `since[app]` (the last 3 months for an app not in `since`) and give them to import_order_history oldest first, delivered or paid orders only, about 8 orders a call, one app a call. Holding more than one account of an app: read each, pass its `account` (its account id, else its label, always the same), and read from `since[\"app:account\"]`, else 3 months back. Skip an app whose connector cannot read orders. Nothing new: go on.",
-  `2. get_reminder { which: "${which}", date } with the \`date\` from the data. If it answers \`read_orders_first\`, do step 1 for those apps now, then call it again. If it answers \`empty\`: true, stop and send nothing.`,
+  "1. Never read the shops' orders yourself: the planner reads them in the background, and the reminder holds back what it cannot ask yet.",
+  `2. get_reminder { which: "${which}", date } with the \`date\` from the data. If it answers \`empty\`: true, stop and send nothing.`,
   "3. For each cart in `carts` with sync: true, put the same lines in that app's cart with its connector, then sync_cart what the app's cart now holds (its delivery gap included).",
   `4. Call get_reminder { which: "${which}", date } again with the same date: the same reminder, nothing is asked or added twice, and its delivery_gap is now the app's cart as it is. Send each of that answer's \`messages\` as its own message, in order, word for word, nothing added (in your one reply, a line with only --- between them: Flock sends each part as its own message), in every chat (WhatsApp, the family group, the app chat); never send a block. ${SEND_TO_LINE}`,
   "5. For each cart in `ordered` (Order without asking is on; a retry lists the same ones): send its `message` word for word, check out on its app as the guide says, then record_order { order_id, placed: true, app_order_ref }.",
@@ -100,7 +100,7 @@ async function askSpouse(ctx: RoutineCtx, now: Date): Promise<void> {
   const shop = shoppingApps(ctx.kit.db);
   const to = sendTo(await householdOf(ctx.platform), stored.household);
   // Said only where the spouse has written: the chat its paired agent (this routine's) relays (grocery.ts spouseReached).
-  const ask = spouseAskDue(stored, shop.connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null);
+  const ask = spouseAskDue(stored, shop.connections, namedApps(ctx.kit.db), to, ctx.agentId ? `agent:${ctx.agentId}` : null, houseAppNames(ctx.kit.db));
   if (!ask || !(await say(ctx, ask.text))) return;
   const cur = week.households.load();
   week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery,

@@ -172,6 +172,12 @@ const migrations: string[] = [
      last_seen_at  INTEGER NOT NULL,
      PRIMARY KEY (account_id, channel_id)
    )`,
+  // What the app last heard from Flock about its daily routine (its settings, whether it is on), so a job run, which
+  // carries neither, works from the owner's own choices.
+  `CREATE TABLE IF NOT EXISTS app_meta (
+     key   TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   )`,
 ];
 
 function applyMigrations(): void {
@@ -305,7 +311,7 @@ export function markInitStarted(accountId: string, note?: string): void {
 /**
  * How a first pass ended.
  *   done    the workspace is set up; only daily harvests from here.
- *   owed    UNFINISHED, not failed: the pass stopped on its read budget. The next tick resumes it.
+ *   owed    UNFINISHED, not failed: the pass stopped on its read budget. The `harvest-resume` job resumes it.
  *   failed  a real failure — every call refused, or the pass threw. Retried, and shown as an error.
  */
 export type InitOutcome = "done" | "owed" | "failed";
@@ -340,7 +346,7 @@ export function forgetAccount(accountId: string): void {
 /** Has today's harvest already run for this workspace? The restart guard. */
 export function harvestRanToday(accountId: string, day: string): boolean {
   // CLAIMED, not merely present. A row with claimed=0 is a pass that spent reads and stopped
-  // early; the day is still owed and the next tick must be allowed to pick it up.
+  // early; the day is still owed and the resume job must be allowed to pick it up.
   return !!db.query("SELECT 1 FROM harvest_days WHERE account_id = ? AND day = ? AND claimed = 1")
     .get(accountId, day);
 }
@@ -377,6 +383,23 @@ export function markPartialSpend(accountId: string, day: string, callsSpent: num
        calls_spent = harvest_days.calls_spent + excluded.calls_spent,
        stop_reason = excluded.stop_reason`,
   ).run(accountId, day, Date.now(), callsSpent, stopReason);
+}
+
+/** A harvest day's record: whether it was claimed and why its last pass stopped. Null when no pass ran that day. */
+export function harvestDayState(accountId: string, day: string): { claimed: boolean; stopReason: string | null } | null {
+  const r = db.query("SELECT claimed, stop_reason FROM harvest_days WHERE account_id = ? AND day = ?")
+    .get(accountId, day) as { claimed: number; stop_reason: string | null } | null;
+  return r ? { claimed: r.claimed === 1, stopReason: r.stop_reason } : null;
+}
+
+export function getMeta<T>(key: string): T | null {
+  const r = db.query("SELECT value FROM app_meta WHERE key = ?").get(key) as { value: string } | null;
+  return r ? JSON.parse(r.value) as T : null;
+}
+
+export function setMeta(key: string, value: unknown): void {
+  db.query("INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(key, JSON.stringify(value));
 }
 
 /** Let the FIRST harvest try a wider window: it remembered nothing, so there is nothing to

@@ -1,14 +1,33 @@
 # Changelog
 
+## 5.5.1
+- Release of the betas below as a plain version.
+
+## 5.5.1-beta.4
+
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+
+## 5.5.1-beta.3
+
+- The Meal Planner now comes ready-made: how it works stays just as we built it, and any changes made to it go back on its next update. Your meals, lists, settings and reminders stay just as they are.
+
+## 5.5.1-beta.2
+
+- The order clock now runs once a day, at 9:15. An order nobody paid for in 24 hours, or one stuck being placed for an hour, goes back to the cart on its own, within minutes; the daily run only checks nothing was missed.
+- With the order clock turned off, your orders are left as they are, as before.
+- Reading a shop's past orders moves on as soon as a step is done, without checking every 20 seconds.
+- Needs Flock 0.32.0-beta.1 or later.
+
+## 5.5.1-beta.1
+
+- The kit fields list `shop_reads` among the tables, and `catalog.json` / `row-schema.json` are regenerated: 5.5.0 added the table without them, so the checked-in files were stale. Nothing else changed.
+
 ## 5.5.0
 
-Releases 5.4.0-beta.2 to 5.5.0-beta.5 below, with no changes since 5.5.0-beta.5:
-- **A week ahead:** the next 7 days are always planned; Sunday's message is a reminder of the coming week.
-- **Night-before prep:** soaking, sprouts, batter, marinating and dough are said the evening before they are needed. Prep habits (home or bought) are asked once.
-- **Joiner setup:** a second person in the family group sets up their own grocery apps from the planner's own status.
-- **Read fixes** from the live runs (5.5.0-beta.2).
-
-Needs Flock 0.29.1 or later; the first release with it is Flock 0.30.0.
+The planner reads a shop's past orders itself (shop_reads): a connection with its catalog recipe is listed page by page and read
+in code, a browser shop through fresh background jobs; Flock's shop_connected starts a read, read_orders reads again, read_status
+says what is running. The reminder leaves out its bought-a-while-ago asks while a read runs. The guide teaches no shop's way of
+reading orders. Needs the Flock with fresh wakes and shop_connected (Flock 0.30.1 or later).
 
 ## 5.5.0-beta.5
 

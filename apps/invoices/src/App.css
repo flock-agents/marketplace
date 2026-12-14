@@ -23,6 +23,8 @@
 .inv-edit { display: flex; flex-direction: column; gap: 18px; }
 .inv-head-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .inv-note { font-size: 13px; color: var(--ink-3); margin: 0; }
+.inv-error { font-size: 13px; color: var(--block); margin: var(--space-2) 0 0; }
+.inv-form { display: grid; gap: var(--space-3); }
 
 @media (max-width: 720px) {
   .inv-sheet { padding: 16px; gap: 18px; }

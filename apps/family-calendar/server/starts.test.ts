@@ -5,7 +5,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { Database } from "bun:sqlite";
 import { boot, fakeStore } from "./testkit";
-import { wantedStarts, starts, watchFirstStoreEvent } from "./starts";
+import { wantedStarts, starts } from "./starts";
 import { hasLiveStoreEvent, keepRef, listRows, onFirstLiveStoreEvent } from "./store";
 import { addDays } from "../src/pages/dates";
 
@@ -57,7 +57,7 @@ describe("startsWhen in the manifest", () => {
       const r = manifest.routines.find((x: { id: string }) => x.id === id);
       expect(r.startsWhen, id).toBe("Starts once your first event is on the calendar");
     }
-    expect(manifest.minFlockVersion).toBe("0.29.1");
+    expect(manifest.minFlockVersion).toBe("0.32.0");
   });
 });
 
@@ -129,38 +129,6 @@ describe("with Flock's event store", () => {
       expect(told).toBe(1);
     } finally {
       onFirstLiveStoreEvent(null);
-    }
-  });
-
-  it("the watch reads the store until the first live event, then stops reading", async () => {
-    const store = fakeStore();
-    const k = await boot({ seed: true, now: NOW, store });
-    const w = watchFirstStoreEvent(k.cal, () => store.events, { everyMs: 3_600_000 });
-    try {
-      expect(await w.check()).toBe(false);
-      // A year back, two ahead, in the store's 366-day windows.
-      const read = store.lists.slice(-3);
-      expect(read[0].from).toBe("2025-12-09");
-      expect(read.at(-1)!.to).toBe("2028-12-08");
-      // An event the Butler put three months out.
-      store.as("agent:butler", { ...swim, date: "2027-03-01" });
-      expect(await w.check()).toBe(true);
-      expect(rules(k)).toEqual(all(true));
-      const n = store.lists.length;
-      expect(await w.check()).toBe(true);
-      expect(store.lists.length).toBe(n);
-    } finally {
-      w.stop();
-    }
-  });
-
-  it("no store (an older Flock): the watch reads nothing and the rule is the local table's", async () => {
-    const k = await boot({ seed: true, now: NOW });
-    const w = watchFirstStoreEvent(k.cal, () => null, { everyMs: 3_600_000 });
-    try {
-      expect(await w.check()).toBe(false);
-    } finally {
-      w.stop();
     }
   });
 

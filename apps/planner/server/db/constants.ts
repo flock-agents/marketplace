@@ -32,21 +32,52 @@ export const EVENT_TAGS = ["counted", "early_buy", "your_answer", "one_off", "no
 /** How an event's tag reads on the item page. */
 export const TAG_TEXT: Record<(typeof EVENT_TAGS)[number], string> = { counted: "counted", early_buy: "early buy", your_answer: "your answer", one_off: "one-off, not counted", not_counted: "not counted" };
 
-/** The shopping apps, by their Flock connection id. */
-export const SHOP_APPS = ["zepto", "swiggy-instamart", "zomato-blinkit", "bigbasket", "amazon"] as const;
-export type GroceryApp = (typeof SHOP_APPS)[number];
-export const APP_NAMES: Record<GroceryApp, string> = { zepto: "Zepto", "swiggy-instamart": "Swiggy Instamart", "zomato-blinkit": "Blinkit", bigbasket: "BigBasket", amazon: "Amazon Fresh" };
-const ALIASES: Record<string, GroceryApp> = {
+/** The five shopping apps the planner knows, by their Flock connection id. A family may name any other grocery app: it is kept
+ *  under its cleaned id (`appOf`) and the name it was said in (the house's `app_names`). */
+export const KNOWN_APPS = ["zepto", "swiggy-instamart", "zomato-blinkit", "bigbasket", "amazon"] as const;
+/** The old name of KNOWN_APPS. */
+export const SHOP_APPS = KNOWN_APPS;
+export type KnownApp = (typeof KNOWN_APPS)[number];
+/** Any grocery app's id: a known one, or the cleaned id of one the family named. */
+export type GroceryApp = string;
+export const APP_NAMES: Record<string, string> = { zepto: "Zepto", "swiggy-instamart": "Swiggy Instamart", "zomato-blinkit": "Blinkit", bigbasket: "BigBasket", amazon: "Amazon Fresh" };
+const ALIASES: Record<string, KnownApp> = {
   zepto: "zepto", "zepto-mcp": "zepto",
   swiggy: "swiggy-instamart", instamart: "swiggy-instamart", "swiggy instamart": "swiggy-instamart", "swiggy-instamart": "swiggy-instamart", "swiggy-instamart-mcp": "swiggy-instamart",
   blinkit: "zomato-blinkit", "zomato blinkit": "zomato-blinkit", "zomato-blinkit": "zomato-blinkit",
   bigbasket: "bigbasket", "big basket": "bigbasket",
   amazon: "amazon", "amazon fresh": "amazon", "amazon-fresh": "amazon",
 };
-/** An app however it is written ("Zepto", "swiggy instamart", "Blinkit"), as its id; null when it is none of ours. */
-export const appOf = (v: unknown): GroceryApp | null => (typeof v === "string" ? ALIASES[v.trim().toLowerCase().replace(/\s+/g, " ")] ?? null : null);
+/** A name with only its lowercase letters and digits: "6AM Basket", "6ambasket" and "6am-basket" are one app. */
+const clean = (v: string): string => v.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/** The aliases and ids written the cleaned way ("Big-Basket" is "bigbasket"), so a known app is known however it is punctuated. */
+const CLEANED: Record<string, KnownApp> = Object.fromEntries([...Object.entries(ALIASES), ...KNOWN_APPS.map((a) => [a, a] as const)].map(([k, id]) => [clean(k), id]));
+/** Food-delivery and marketplace names that are no grocery app (bare "swiggy" and "amazon" are still aliases of known apps above). */
+export const NOT_GROCERY: readonly string[] = ["zomato", "dominos", "eatsure", "magicpin", "uber eats"];
+const NOT_GROCERY_CLEANED = NOT_GROCERY.map(clean);
+/** Words that stand for "no app" (a fallback of "none"), never an app's id. */
+const PLACEHOLDERS = ["none", "na", "nil", "no"];
+/** One of the five known apps however it is written ("Zepto", "swiggy instamart", "Blinkit"), as its id; null otherwise. */
+export const knownAppOf = (v: unknown): KnownApp | null => {
+  if (typeof v !== "string") return null;
+  return ALIASES[v.trim().toLowerCase().replace(/\s+/g, " ")] ?? CLEANED[clean(v)] ?? null;
+};
+/** An app however it is written, as its id: a known app's id, else the cleaned id of the name ("6AM Basket" is `6ambasket`). Null for
+ *  nothing, a placeholder ("none", "n/a", "-") and a food-delivery name (NOT_GROCERY). */
+export const appOf = (v: unknown): GroceryApp | null => {
+  if (typeof v !== "string") return null;
+  const known = knownAppOf(v);
+  if (known) return known;
+  const id = clean(v);
+  return id && !PLACEHOLDERS.includes(id) && !NOT_GROCERY_CLEANED.includes(id) ? id : null;
+};
+export const isKnownApp = (id: unknown): id is KnownApp => (KNOWN_APPS as readonly unknown[]).includes(id);
+/** The app's name: a known app's own, else as the family said it, else its id. */
+export const appName = (id: GroceryApp, said?: string): string => (isKnownApp(id) ? APP_NAMES[id] : said?.trim() || id);
 /** Can the agent copy a cart into the app? Amazon has no cart tool: its cart is built when the family orders. */
-export const CART_SYNC: Record<GroceryApp, boolean> = { zepto: true, "swiggy-instamart": true, "zomato-blinkit": true, bigbasket: true, amazon: false };
+export const CART_SYNC: Record<KnownApp, boolean> = { zepto: true, "swiggy-instamart": true, "zomato-blinkit": true, bigbasket: true, amazon: false };
+/** Can the agent copy a cart into this app? An app the planner does not know is taken to have a cart. */
+export const cartSync = (id: GroceryApp): boolean => (isKnownApp(id) ? CART_SYNC[id] : true);
 
 /** How a dish went, as the family rates it. */
 export const DISH_RATINGS = ["good", "okay", "didnt_work"] as const;
@@ -79,10 +110,10 @@ export const ESTIMATE = {
 /** The app's owner-facing settings: declared here with their checks, passed to mountKit, and repeated without the checks in
  *  flock.app.json "settings". */
 export const SETTINGS = [
-  { key: "grocery_app", type: "choice" as const, options: [...SHOP_APPS], default: "zepto", scope: "owner" as const, label: "Your main grocery app",
-    check: (v: unknown) => (SHOP_APPS as readonly unknown[]).includes(v) ? null : `grocery_app must be one of: ${SHOP_APPS.join(", ")}` },
-  { key: "fallback_app", type: "choice" as const, options: ["none", ...SHOP_APPS], default: "none", scope: "owner" as const, label: "When something isn't on your main app",
-    check: (v: unknown) => v === "none" || (SHOP_APPS as readonly unknown[]).includes(v) ? null : `fallback_app must be one of: none, ${SHOP_APPS.join(", ")}` },
+  { key: "grocery_app", type: "string" as const, default: "zepto", scope: "owner" as const, label: "Your main grocery app",
+    check: (v: unknown) => appOf(v) !== null ? null : "grocery_app must be a grocery app" },
+  { key: "fallback_app", type: "string" as const, default: "none", scope: "owner" as const, label: "When something isn't on your main app",
+    check: (v: unknown) => v === "none" || appOf(v) !== null ? null : "fallback_app must be a grocery app, or none" },
   { key: "order_without_asking", type: "boolean" as const, default: false, scope: "owner" as const, label: "Order without asking" },
   { key: "new_dishes_per_week", type: "integer" as const, default: 2, scope: "owner" as const, label: "New dishes a week", learnable: true,
     check: (v: unknown) => (NEW_DISHES_CHOICES as readonly unknown[]).includes(v) ? null : `new_dishes_per_week must be one of: ${NEW_DISHES_CHOICES.join(", ")}` },

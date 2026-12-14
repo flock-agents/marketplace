@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Empty, FilterPill, Page, Search, StatStrip, Table, label } from "../flock/ui";
+import { Button, Callout, Empty, FilterPill, Page, Row, Search, StatStrip, Table, label } from "../flock/ui";
 import { formatINR } from "../flock/ui";
 import { InvoicePage } from "./InvoicePage";
 import { SampleBusinessNotice } from "./SampleBusinessNotice";
@@ -35,10 +35,10 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
           { label: "paid this month", value: Math.round(s?.paid_this_month ?? 0), kind: "money" },
         ]} />
       )}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <Row>
         <Search value={q} onChange={setQ} placeholder="Search invoices" />
         <FilterPill label="Status" options={STATUSES.map((x) => STATUS_LABEL[x])} value={status ? STATUS_LABEL[status] : null} onChange={(v) => setStatus(v ? LABEL_TO_STATUS[v] : null)} />
-      </div>
+      </Row>
       <Table
         rows={list.rows.map((r) => ({ ...r, status_label: STATUS_LABEL[r.status], due_text: longDate(r.due_date) }))} loading={list.loading} error={list.error} hasMore={list.hasMore} onLoadMore={list.loadMore}
         onRowClick={(r: InvoiceRow) => onSelect({ table: "invoices", id: r.id, label: r.number })}
