@@ -30,7 +30,7 @@ export async function importToStore(cal: Cal, store: StoreApi, p: Record<string,
   const results: ImportResult[] = [], added: string[] = [];
   const changes: [string, string, "insert" | "update" | "delete"][] = [];
   for (const raw of p.items) {
-    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : "?";
+    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : isObject(raw) && typeof raw.event_id === "string" ? raw.event_id : "?";
     const c = checkItem(raw);
     if ("why" in c) { results.push({ ref, result: "refused", reason: c.why }); continue; }
     const it = c.ok;

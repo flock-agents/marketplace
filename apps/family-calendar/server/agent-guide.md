@@ -109,6 +109,6 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
   you never call it. The same thing seen in two people's mail is one event with two sources. When you put an event
   Flock sent you in Calendar updates, pass its id (the `[id …]` on its line) as the item's `event_id`: the calendar then
-  keeps that very event, never a second copy.
+  keeps that very event, never a second copy. An event with no refs needs no ref of its own: its `event_id` stands for it.
   On a booking both sides know (the same PNR from the mail and the trip app), the change that happened latest wins
   (`changed_at`: the mail's sent time, the trip app's update time), not the one read last.

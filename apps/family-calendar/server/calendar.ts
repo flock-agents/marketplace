@@ -258,8 +258,10 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   const errors: string[] = [];
   const unknown = Object.keys(v).filter((k) => !ITEM_FIELDS.includes(k));
   if (unknown.length) errors.push(`${unknown.join(", ")} ${unknown.length > 1 ? "are not fields" : "is not a field"} of an item (${ITEM_FIELDS.join(", ")})`);
-  const ref = text(v.ref), title = text(v.title), date = realDate(v.date);
-  if (!ref) errors.push("ref is required");
+  // An item with no ref of its own but its store event's id (Flock's Calendar updates, an event with no booking ref): the id is
+  // its ref, stable and unique, so a re-send finds the same event (live eval 14 Dec: the Butler left ref out on such events).
+  const ref = text(v.ref) ?? text(v.event_id), title = text(v.title), date = realDate(v.date);
+  if (!ref) errors.push("ref is required (or event_id, which then stands for it)");
   if (!title) errors.push("title is required");
   if (!date) errors.push(v.date == null ? "date is required" : `date must be a real date as YYYY-MM-DD (${JSON.stringify(v.date)} is not)`);
   const kind = v.kind == null ? "event" : (KINDS as readonly unknown[]).includes(v.kind) ? (v.kind as Item["kind"]) : null;
@@ -378,7 +380,7 @@ export async function importEvents(cal: Cal, p: Record<string, unknown>): Promis
   const results: ImportResult[] = [], added: string[] = [];
   const changes: [string, string, "insert" | "update"][] = [];
   for (const raw of p.items) {
-    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : "?";
+    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : isObject(raw) && typeof raw.event_id === "string" ? raw.event_id : "?";
     const c = checkItem(raw);
     if ("why" in c) { results.push({ ref, result: "refused", reason: c.why }); continue; }
     const it = c.ok;

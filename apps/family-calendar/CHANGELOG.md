@@ -5,6 +5,7 @@
 An event Flock sends is kept as that same event. Same Flock as 4.3.1-beta.1 (0.32.0-beta.1 or later).
 
 - **No second copy of a relayed event.** `import_events` items take `event_id`: the id Flock puts on each line of its Calendar updates. The calendar writes the item onto that store event, so an event with no booking reference (a birthday party told in a chat) no longer turns into two rows when the Butler relays it.
+- **An event with no booking ref needs no ref of its own.** An item with `event_id` and no `ref` uses the id as its ref, so it is kept rather than refused (a live check found the Butler often leaves the ref out for such events).
 - **A wrong id changes nothing else.** The id is used only when that event is on the item's day (any day of a stay); otherwise, or when the store does not hold it, or on a Flock that takes no event id, the item is matched by the store's own rules, as before.
 
 ## 4.3.1-beta.1

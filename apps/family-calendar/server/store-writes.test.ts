@@ -293,6 +293,22 @@ describe("import_events writes through the store", () => {
     expect(store.puts.slice(-2).map((p) => p.opts ?? null)).toEqual([{ eventId: party }, null]);
   });
 
+  it("an item with event_id and no ref is kept, the id standing as its ref, and a re-send finds it", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    const party = (store.as("mail:p1", { ref: "chat-1", title: "Eva's birthday party", date: "2026-12-19" }) as any).data.id;
+    const r = await k.op("import_events", { source: "flock-events", items: [{ event_id: party, title: "Eva's birthday party", date: "2026-12-19" }] });
+    expect(r.results[0]).toMatchObject({ ref: party, result: "updated", id: party });
+    expect(store.puts.at(-1)!.item.ref).toBe(`flock-events:${party}`);
+    const again = await k.op("import_events", { source: "flock-events", items: [{ event_id: party, title: "Eva's birthday party", date: "2026-12-19", start_time: "12:00" }] });
+    expect(again.results[0]).toMatchObject({ result: "updated", id: party });
+    expect(store.live()).toHaveLength(1);
+    // Neither ref nor event_id: refused, as before.
+    const none = await k.op("import_events", { source: "flock-events", items: [{ title: "Swim", date: "2026-12-21" }] });
+    expect(none.results[0]).toMatchObject({ result: "refused" });
+    expect(none.results[0].reason).toContain("ref is required");
+  });
+
   it("an event_id that is not text is refused for its item", async () => {
     const k = await boot({ now: NOW, store: fakeStore() });
     const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "a", event_id: 7, title: "A", date: "2026-12-20" }] });
