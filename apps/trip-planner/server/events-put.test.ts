@@ -121,8 +121,9 @@ describe("the trip writes the event store", () => {
     // No owner, no photo: the store sets the owner from the app's chat, and photos are dropped.
     expect(put.owner).toBeUndefined();
     expect(JSON.stringify(put)).not.toContain("photo");
-    // Until step 3 the Family Calendar push goes on as today.
-    expect(t.fam.calls.length).toBe(1);
+    // Family Calendar reads it from the store: nothing new goes through its push (0.13.0).
+    expect(t.fam.calls.length).toBe(0);
+    expect(t.kit.db.select().from(schema.calendar_pushes).all()).toEqual([]);
     expect(t.outbox()[0]).toMatchObject({ key: bookingRef(APP, r.booking_id, 0), sent_ref: bookingRef(APP, r.booking_id, 0), event_id: "evx_1", last_error: null });
   });
 
@@ -227,11 +228,11 @@ describe("an older Flock, or a store that refuses", () => {
     expect(await putTripEvents(t.kit, undefined, APP)).toEqual({ sent: 0, waiting: 0 });
   });
 
-  it("a refused put waits with its reason, and goes with the next change; the Family Calendar push is not held up", async () => {
+  it("a refused put waits with its reason, and goes with the next change (never through the Family Calendar instead)", async () => {
     const t = await boot();
     t.store.failWith({ code: "not_declared", message: "This app's package does not declare \"events\": true" });
     await t.share(lh763());
-    expect(t.fam.calls.length).toBe(1);
+    expect(t.fam.calls.length).toBe(0);
     expect(t.outbox()[0]).toMatchObject({ sent_hash: null, last_error: expect.stringContaining("events") });
     t.store.failWith(null);
     await t.share(josef);
@@ -332,6 +333,48 @@ describe("the Bookings page reads the store's checks", () => {
 
 // Live run 9 Dec: the boot push raced Flock registering the new version's token (503) and nothing tried again until the trip
 // changed, so the trip was missing from the store.
+// Owner, 14 Dec: the trip writes the store once; the Family Calendar copy it also pushed made a second row of a place with no
+// booking ref. Copies the calendar already holds are kept in step until the trip lets go of them.
+describe("with the store, the Family Calendar push only keeps what it sent before", () => {
+  it("an item the calendar already holds is updated, and comes off when the trip drops it; a new one never goes", async () => {
+    const t = await boot({ events: false });
+    await t.share(lh763());
+    const a = keptPlace(t);
+    await pushAfterChange(t.kit, t.push);
+    const sentBefore = t.fam.calls.flatMap((c) => c.items.map((i: any) => i.ref));
+    expect(sentBefore).toContain(activityRef(APP, a.id));
+    // Flock now has the store.
+    const push: PushDeps = { ...t.push, events: t.store.events };
+    t.fam.calls.length = 0;
+    t.kit.db.update(activities).set({ start: "11:00" }).where(eq(activities.id, a.id)).run();
+    await pushAfterChange(t.kit, push);
+    const moved = t.fam.calls.flatMap((c) => c.items);
+    expect(moved.map((i: any) => i.ref)).toEqual([activityRef(APP, a.id)]);
+    expect(moved[0].start_time).toBe("11:00");
+    // A new place goes to the store only.
+    t.fam.calls.length = 0;
+    const b = t.kit.db.insert(activities).values({ name: "River cruise", status: "kept", day: "2026-06-04", source: "agent", updated_by: "app" } as any).returning().get() as any;
+    await pushAfterChange(t.kit, push);
+    expect(t.fam.calls).toEqual([]);
+    expect(t.store.puts.some((p) => p.ref === activityRef(APP, b.id))).toBe(true);
+    // The old place dropped: its calendar copy comes off.
+    t.kit.db.update(activities).set({ status: "rejected" }).where(eq(activities.id, a.id)).run();
+    await pushAfterChange(t.kit, push);
+    expect(t.fam.calls.flatMap((c) => c.items)).toEqual([expect.objectContaining({ ref: activityRef(APP, a.id), cancelled: true })]);
+  });
+
+  it("an item waiting to be sent when the store arrives is never sent to the calendar", async () => {
+    const t = await boot({ events: false });
+    const failing: FamilyPush = { importEvents: async () => ({ ok: false, reason: "no family yet" }) };
+    keptPlace(t);
+    await pushAfterChange(t.kit, { ...t.push, family: failing });
+    expect(t.kit.db.select().from(schema.calendar_pushes).all().length).toBe(1);
+    await pushAfterChange(t.kit, { ...t.push, events: t.store.events });
+    expect(t.fam.calls).toEqual([]);
+    expect(t.kit.db.select().from(schema.calendar_pushes).all()).toEqual([]);
+  });
+});
+
 describe("the boot push tries again while anything waits", () => {
   it("a refused boot write is sent on a later try; nothing more once all is sent", async () => {
     const t = await boot();

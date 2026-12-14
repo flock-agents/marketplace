@@ -1,11 +1,12 @@
-// The trip's booked legs, stays and tickets go to the family's calendar, through Flock's gate (platform.family.importEvents):
+// On a Flock without the event store (platform.events), the trip's booked legs, stays and tickets go to the family's calendar
+// through Flock's gate (platform.family.importEvents); with the store (events-put.ts) only what was sent before is kept in step:
 // the app never calls Family Calendar itself. Since 0.11.0 so do the places and things to do the family approved on a day,
 // booked or not (a suggestion stays in the planner), and every item carries its travellers. Each booked route row and each approved activity is one item, kept in the
 // private outbox `calendar_pushes` by its ref. An item is sent when what it says differs from what was last sent, so a
 // failed push (no family yet, an older Flock, a refusal) waits there and goes with the next change. Nothing here throws,
 // and a push never stops a booking being recorded.
 import { createHash } from "crypto";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { bookings, calendar_pushes, route_rows, stops as timeline } from "./db/schema";
 import { activities } from "./search/schema";
@@ -195,12 +196,16 @@ function batches(head: Omit<ImportPayload, "items">, items: ImportItem[]): Impor
 }
 
 /**
- * Brings the outbox up to date with the trip and sends what changed. An item no longer on the trip goes as cancelled when it
+ * Brings the outbox up to date with the trip and sends what changed. `onlySent` (a Flock with the event store, 0.13.0): the
+ * calendar reads the trip from the store, so nothing new is sent here; an item sent before keeps being updated, and comes
+ * off when the trip lets go of it, so no copy the calendar already holds goes stale. An item no longer on the trip goes as cancelled when it
  * had been sent (0.11.0: also when a route or day edit let go of it, or an idea is no longer approved); one never sent is just
  * dropped. Outbox rows keyed the pre-release way (by route row) are dropped too. Never throws.
  */
-export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: string): Promise<{ sent: number; waiting: number }> {
+export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: string, opts: { onlySent?: boolean } = {}): Promise<{ sent: number; waiting: number }> {
   try {
+    // Never sent, so nothing on the calendar: with the store, it never will be.
+    if (opts.onlySent) kit.db.delete(calendar_pushes).where(isNull(calendar_pushes.sent_hash)).run();
     const items = itemsForTrip(kit, appId);
     const known = new Map((kit.db.select().from(calendar_pushes).all() as (typeof calendar_pushes.$inferSelect)[]).map((o) => [o.ref, o]));
     const now = new Date().toISOString();
@@ -212,6 +217,7 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
       const wasOff = o ? typeof parse(o.item)?.cancelled === "boolean" : false;   // false stays, so the item's hash is steady
       const it = !given.cancelled && wasOff ? { ...given, cancelled: false } : given;
       const json = JSON.stringify(it);
+      if (!o && opts.onlySent) return;
       if (!o) kit.db.insert(calendar_pushes).values({ ref: it.ref, item: json, changed_at: it.changed_at ?? now, ...stamp } as any).run();
       else if (o.item !== json) kit.db.update(calendar_pushes).set({ item: json, changed_at: it.changed_at ?? now, ...stamp }).where(eq(calendar_pushes.ref, it.ref)).run();
     };
@@ -275,12 +281,23 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
   }
 }
 
-/** A route's push after its change: the Family Calendar's, then the event store's (0.12.0; until the calendars read the store,
- *  both). Waited for at most PUSH_WAIT_MS, never throws; nothing when the route has no push wired. */
+/** Whether this Flock has the event store, which Family Calendar reads the trip from (4.0.0 on). */
+export const hasStore = (events: TripEvents | undefined): boolean => typeof events?.put === "function" && typeof events.cancel === "function";
+
+/** Both pushes, in order. With the store, the Family Calendar push only keeps what it sent before in step (owner, 14 Dec:
+ *  one write per booking, to the store; a second copy through the calendar made two rows of a place with no booking ref). */
+async function pushBoth(kit: Kit, push: PushDeps): Promise<number> {
+  const a = await pushTrip(kit, push.family, push.appId, { onlySent: hasStore(push.events) });
+  const b = await putTripEvents(kit, push.events, push.appId);
+  return a.waiting + b.waiting;
+}
+
+/** A route's push after its change: the event store's, and the Family Calendar's only on a Flock without the store (or for
+ *  what it sent before). Waited for at most PUSH_WAIT_MS, never throws; nothing when the route has no push wired. */
 export async function pushAfterChange(kit: Kit, push: PushDeps | undefined): Promise<void> {
   if (!push) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const both = (async () => { await pushTrip(kit, push.family, push.appId); await putTripEvents(kit, push.events, push.appId); })();
+  const both = pushBoth(kit, push);
   await Promise.race([both, new Promise<void>((r) => { timer = setTimeout(r, PUSH_WAIT_MS); })]).catch(() => {});
   clearTimeout(timer);
 }
@@ -296,11 +313,7 @@ export async function pushOnBoot(kit: Kit, push: PushDeps | undefined, delays: n
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
   if (!push) return;
   const once = async () => {
-    try {
-      const a = await pushTrip(kit, push.family, push.appId);
-      const b = await putTripEvents(kit, push.events, push.appId);
-      return a.waiting + b.waiting;
-    } catch { return 0; }
+    try { return await pushBoth(kit, push); } catch { return 0; }
   };
   let waiting = await once();
   for (const ms of delays) {

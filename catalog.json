@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-13T13:30:00Z",
+  "updatedAt": "2026-12-14T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.3.1-beta.1",
-      "latestTag": "family-calendar-v4.3.1-beta.1",
+      "latestVersion": "4.4.0-beta.1",
+      "latestTag": "family-calendar-v4.4.0-beta.1",
       "minFlockVersion": "0.32.0-beta.1",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z"
+      "updatedAt": "2026-12-14T12:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.12.1-beta.4",
-      "latestTag": "trip-planner-v0.12.1-beta.4",
+      "latestVersion": "0.13.0-beta.1",
+      "latestTag": "trip-planner-v0.13.0-beta.1",
       "minFlockVersion": "0.32.0-beta.1",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z"
+      "updatedAt": "2026-12-14T12:00:00Z"
     },
     {
       "slug": "money",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.5.1-beta.2",
-      "latestTag": "planner-v5.5.1-beta.2",
+      "latestVersion": "5.6.0-beta.2",
+      "latestTag": "planner-v5.6.0-beta.2",
       "minFlockVersion": "0.32.0-beta.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z"
+      "updatedAt": "2026-12-14T00:00:00Z"
     },
     {
       "slug": "tracker",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.6.0-beta.1
+## 5.6.0-beta.2
 
 A simpler cart.
 
@@ -19,6 +19,10 @@ A simpler cart.
 - Saying order or yes starts the order straight away, before anything about payment.
 - On upgrade, old cart lines and the old stock questions are cleared, and every item is worked out again from paid orders. Nothing is said to you.
 - Once you have answered your first plan, the rest of your first week is planned with the daily plan, even if it was not planned before.
+
+## 5.5.1-beta.3
+
+- The Meal Planner now comes ready-made: how it works stays just as we built it, and any changes made to it go back on its next update. Your meals, lists, settings and reminders stay just as they are.
 
 ## 5.5.1-beta.2
 

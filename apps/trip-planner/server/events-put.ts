@@ -1,8 +1,7 @@
 // The trip's bookings and kept places go into Flock's central event store (platform.events, Flock 0.28.0), where every
 // calendar reads from and where Flock will run their prep. The store sets the owner from the chat the app sits in (a trip
 // in the Personal Assistant chat is the person's, one in the Family group the family's) and the source (trip:<app id>), so
-// neither is sent. Since 0.12.0, beside the Family Calendar push (calendar-push.ts), which goes on until the calendars read
-// the store. Each item is one row of the private outbox `event_puts`, keyed by the item's own ref: it is written again only
+// neither is sent. Family Calendar reads the trip from here (0.13.0: no new item goes through its push, calendar-push.ts). Each item is one row of the private outbox `event_puts`, keyed by the item's own ref: it is written again only
 // when what it says changes, so a refused write waits there and goes with the next change. An older Flock has no
 // platform.events: then nothing here runs and the app does what it did before. Nothing here throws.
 import { createHash } from "crypto";
