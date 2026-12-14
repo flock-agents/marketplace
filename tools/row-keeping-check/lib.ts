@@ -1,46 +1,83 @@
 // Row-keeping check: an app's new version must keep every row of every released version that has a schema.
 //
-// For one released version (git tag <slug>-v<x.y.z>) it builds that version's database with Flock's app kit, puts a few rows in
-// each of its tables, then boots the NEW version of the app on it exactly as Flock's update trial does (FLOCK_KIT_SCHEMA=check:
-// the kit's planDestructive and drizzle's push plan, nothing applied) and reads the plan from the app's health route. The app's
-// own steps before the kit (tables moved aside, keepTables) run as they would on a real Flock.
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "fs";
+// For one released version (git tag <slug>-v<x.y.z>) it builds that version's database with Flock's app kit and puts a few rows in
+// each of its tables, as an installed copy of that version would hold them. Then it starts the NEW version on that database for
+// real, as a Flock update does (the app owns its schema changes: its own steps and the kit's sync are applied), and looks again.
+// Rows are followed by their keys, so rows the new version adds (samples, carried-over data) never hide rows it lost. A row gone,
+// a table gone (unless the app moved it, rows and fields, to a new name), or a field gone from a table with rows, is a loss, unless
+// exceptions.json lists it as a reviewed, intended drop.
+import { Database } from "bun:sqlite";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { basename, join, resolve } from "path";
 
 export const REPO = resolve(import.meta.dir, "..", "..");
-const ROW_LOSING = new Set(["drop-table", "drop-column", "type-change", "clear-table"]);
 const BOOT_TIMEOUT_MS = 60_000;
 const ROWS_PER_TABLE = 3;
 
-export type Change = { kind: string; table?: string; column?: string; from?: string; to?: string; rows?: number; message?: string };
 export type Exception = { from: string; change: string; reason: string };
-/** What the new version's kit said about one old database: its health body, or why it never answered. */
-export type BootResult = { body?: { schema?: string; schemaChanges?: Change[]; error?: string }; problem?: string };
+/** What the new version said once started on one old database: its health body, or why it never answered. */
+export type BootResult = { body?: { schema?: string; error?: string; message?: string }; problem?: string };
+/** Each table of an app database: its fields and each row's key (its primary key's values; its rowid in a table without one). */
+export type Counts = Record<string, { columns: string[]; keys: string[] }>;
+export type Loss = { kind: "drop-table" | "lost-rows" | "drop-column"; table: string; column?: string; before: number; after: number };
 
-/** A change's stable name, as exceptions.json lists it: "drop-column events.imported". */
-export const changeKey = (c: Change) => `${c.kind} ${c.table}${c.column ? `.${c.column}` : ""}`;
+/** A loss's stable name, as exceptions.json lists it: "drop-column events.photo", "lost-rows members", "drop-table notes". */
+export const lossKey = (l: Loss) => `${l.kind} ${l.table}${l.column ? `.${l.column}` : ""}`;
 
-export function describe(c: Change): string {
-  switch (c.kind) {
-    case "drop-table": return `deletes the table "${c.table}" (${c.rows} rows)`;
-    case "drop-column": return `deletes the field "${c.table}.${c.column}" (${c.rows} rows have it)`;
-    case "type-change": return `changes "${c.table}.${c.column}" from ${c.from} to ${c.to} (${c.rows} rows)`;
-    case "clear-table": return `deletes all ${c.rows} rows of "${c.table}" (the new required field "${c.column}" has no default value)`;
-    default: return c.message ?? c.kind;
+export function describe(l: Loss): string {
+  switch (l.kind) {
+    case "drop-table": return `deletes the table "${l.table}" (${l.before} rows)`;
+    case "lost-rows": return `deletes ${l.before - l.after} of the ${l.before} rows of "${l.table}"`;
+    case "drop-column": return `deletes the field "${l.table}.${l.column}" (${l.before} rows have it)`;
   }
 }
 
-/** The failures for one old version: every row-losing change with rows, not listed as a reviewed exception. Empty: rows kept. */
-export function rowLosses(result: BootResult, fromTag: string, exceptions: readonly Exception[] = []): string[] {
+/** Every table, row and field held before and gone after the new version started. */
+export function findLosses(before: Counts, after: Counts): Loss[] {
+  const out: Loss[] = [];
+  const holds = (t: Counts[string], b: Counts[string]) => b.columns.every((c) => t.columns.includes(c)) && b.keys.every((k) => t.keys.includes(k));
+  const newTables = Object.entries(after).filter(([name]) => !before[name]).map(([, t]) => t);
+  for (const [table, b] of Object.entries(before)) {
+    const rows = b.keys.length;
+    if (rows === 0) continue;
+    const a = after[table];
+    if (!a) {
+      if (!newTables.some((t) => holds(t, b))) out.push({ kind: "drop-table", table, before: rows, after: 0 });
+      continue;
+    }
+    const kept = b.keys.filter((k) => a.keys.includes(k)).length;
+    if (kept < rows) out.push({ kind: "lost-rows", table, before: rows, after: kept });
+    for (const column of b.columns) if (!a.columns.includes(column)) out.push({ kind: "drop-column", table, column, before: rows, after: kept });
+  }
+  return out;
+}
+
+/** The failures for one old version: a start that did not work, or every loss not listed as a reviewed exception. Empty: rows kept. */
+export function rowLosses(result: BootResult, before: Counts, after: Counts, fromTag: string, exceptions: readonly Exception[] = []): string[] {
   if (result.problem) return [`the new version did not start on ${fromTag}'s data: ${result.problem}`];
   const body = result.body ?? {};
-  if (body.schema === "ok") return [];
-  if (body.schema !== "drift") return [`the new version's schema step said "${body.schema}" on ${fromTag}'s data${body.error ? `: ${body.error}` : ""}`];
-  const excused = (c: Change) => exceptions.some((e) => (e.from === "*" || e.from === fromTag) && (e.change === "*" || e.change === changeKey(c)));
-  return (body.schemaChanges ?? [])
-    .filter((c) => ROW_LOSING.has(c.kind) && (c.rows ?? 0) > 0 && !excused(c))
-    .map((c) => `from ${fromTag}: ${changeKey(c)}: ${describe(c)}`);
+  if (body.schema !== "ok") {
+    const why = body.error ?? body.message;
+    return [`the new version's schema step said "${body.schema}" on ${fromTag}'s data${why ? `: ${why}` : ""}`];
+  }
+  const excused = (l: Loss) => exceptions.some((e) => (e.from === "*" || e.from === fromTag) && (e.change === "*" || e.change === lossKey(l)));
+  return findLosses(before, after).filter((l) => !excused(l)).map((l) => `from ${fromTag}: ${lossKey(l)}: ${describe(l)}`);
+}
+
+/** Every table of the app's database at `dataDir` (SQLite's and drizzle's own left out) with its fields and its rows' keys. */
+export function countRows(dataDir: string): Counts {
+  const db = new Database(join(dataDir, "app.db"), { readonly: true });
+  try {
+    const names = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_\\_drizzle%' ESCAPE '\\'").all() as { name: string }[];
+    const q = (id: string) => `"${id.replace(/"/g, '""')}"`;
+    return Object.fromEntries(names.map(({ name }) => {
+      const info = db.query(`PRAGMA table_info(${q(name)})`).all() as { name: string; pk: number }[];
+      const pk = info.filter((c) => c.pk > 0).sort((x, y) => x.pk - y.pk).map((c) => q(c.name));
+      const rows = db.query(`SELECT ${pk.length ? pk.join(", ") : "rowid"} FROM ${q(name)}`).values();
+      return [name, { columns: info.map((c) => c.name), keys: rows.map((r) => JSON.stringify(r)) }];
+    }));
+  } finally { db.close(); }
 }
 
 export function readExceptions(slug: string): Exception[] {
@@ -105,7 +142,8 @@ function sampleValue(col: { name: string; getSQLType(): string }, i: number): st
   return `r${i}`;   // ids and the text fields that name them agree, so references hold
 }
 
-/** Builds `<dataDir>/app.db` from the old version's schema with the kit, and puts ROWS_PER_TABLE rows in each of its tables. */
+/** Builds `<dataDir>/app.db` from the old version's schema with the kit, and puts ROWS_PER_TABLE rows in each of its tables. The kit's
+ *  seeded marker is written as an installed copy has it, so the new version never adds its samples (they would hide lost rows). */
 export async function seedOldDatabase(root: string, oldAppDir: string, dataDir: string): Promise<void> {
   const kit = await import(join(root, "app", "node_modules", "@flock", "app-kit", "src", "index.ts"));
   const { getTableColumns, getTableName } = await import(join(root, "app", "node_modules", "drizzle-orm", "index.js"));
@@ -126,6 +164,8 @@ export async function seedOldDatabase(root: string, oldAppDir: string, dataDir: 
       }
     }
   } finally { sqlite.close(); }
+  mkdirSync(join(dataDir, ".flock"), { recursive: true });
+  writeFileSync(join(dataDir, ".flock", "seeded"), new Date().toISOString());
 }
 
 const freePort = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }); const p = s.port; s.stop(true); return p; };
@@ -139,16 +179,16 @@ const portTaken = (r: BootResult) => !!r.problem && r.problem.includes("EADDRINU
 export const ownHealth = (body: unknown, appId: string): body is NonNullable<BootResult["body"]> =>
   !!body && typeof body === "object" && (body as { appId?: unknown }).appId === appId;
 
-/** Boots the new version on `dataDir` in the kit's check mode, with the update trial's environment, and reads its health.
+/** Starts the new version on `dataDir` for real, with a Flock app's environment, reads its health and stops it.
  *  Each boot gets its own app id, and only a health answer naming it is read: until the app answers, or exits, a port taken by
  *  another process (the app then exits with EADDRINUSE and is tried again) can answer first. */
-export async function bootInCheckMode(root: string, dataDir: string, port = freePort()): Promise<BootResult> {
+export async function bootNewVersion(root: string, dataDir: string, port = freePort()): Promise<BootResult> {
   const app = join(root, "app");
   const manifest = JSON.parse(readFileSync(join(app, "flock.app.json"), "utf8"));
   const healthPath = manifest.processConfig?.healthCheckPath ?? "/api/health";
   const appId = `row-keeping-check-${crypto.randomUUID()}`;
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: tmpdir(),
-    PORT: String(port), APP_ID: appId, APP_BASE_PATH: `/a/${appId}`, APP_DATA_DIR: dataDir, FLOCK_KIT_SCHEMA: "check" };
+    PORT: String(port), APP_ID: appId, APP_BASE_PATH: `/a/${appId}`, APP_DATA_DIR: dataDir };
   const proc = Bun.spawn(["bun", "server/index.ts"], { cwd: app, env, stdout: "ignore", stderr: "pipe" });
   const until = Date.now() + BOOT_TIMEOUT_MS;
   try {
@@ -175,12 +215,16 @@ export async function checkApp(slug: string, appDir: string, flockDir: string, o
     for (const tag of tags) {
       const oldApp = extractVersion(root, slug, tag);
       let result: BootResult = {};
+      let before: Counts = {};
+      let after: Counts = {};
       for (let i = 0; i < PORT_TRIES && (i === 0 || portTaken(result)); i++) {
         const dataDir = join(root, "data", tag, String(i));
         await seedOldDatabase(root, oldApp, dataDir);
-        result = await bootInCheckMode(root, dataDir);
+        before = countRows(dataDir);
+        result = await bootNewVersion(root, dataDir);
+        after = result.problem ? {} : countRows(dataDir);
       }
-      failures.push(...rowLosses(result, tag, exceptions));
+      failures.push(...rowLosses(result, before, after, tag, exceptions));
     }
     return { checked: tags, failures };
   } finally { if (!opts.workspace) rmSync(root, { recursive: true, force: true }); }
