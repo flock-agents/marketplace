@@ -5,7 +5,8 @@
 // real, as a Flock update does (the app owns its schema changes: its own steps and the kit's sync are applied), and looks again.
 // Rows are followed by their keys, so rows the new version adds (samples, carried-over data) never hide rows it lost. A row gone,
 // a table gone (unless the app moved it, rows and fields, to a new name), or a field gone from a table with rows, is a loss, unless
-// exceptions.json lists it as a reviewed, intended drop.
+// exceptions.json lists it as a reviewed, intended drop. What the app does at start before its health route answers is seen; a step
+// it defers past that (a timer, a later job) is not, as a Flock update's live check does not wait for one either.
 import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -18,7 +19,8 @@ const ROWS_PER_TABLE = 3;
 export type Exception = { from: string; change: string; reason: string };
 /** What the new version said once started on one old database: its health body, or why it never answered. */
 export type BootResult = { body?: { schema?: string; error?: string; message?: string }; problem?: string };
-/** Each table of an app database: its fields and each row's key (its primary key's values; its rowid in a table without one). */
+/** Each table of an app database: its fields and each row's key (its primary key's values as text, so a key column whose type
+ *  changes still names the same row; its rowid in a table without one). */
 export type Counts = Record<string, { columns: string[]; keys: string[] }>;
 export type Loss = { kind: "drop-table" | "lost-rows" | "drop-column"; table: string; column?: string; before: number; after: number };
 
@@ -36,14 +38,19 @@ export function describe(l: Loss): string {
 /** Every table, row and field held before and gone after the new version started. */
 export function findLosses(before: Counts, after: Counts): Loss[] {
   const out: Loss[] = [];
-  const holds = (t: Counts[string], b: Counts[string]) => b.columns.every((c) => t.columns.includes(c)) && b.keys.every((k) => t.keys.includes(k));
+  // A table moved under a new name keeps its exact fields and every row; each new table stands for one old table at most (the
+  // seeded tables share their sample keys, so a looser match would let one moved table excuse another that was dropped).
+  const sameFields = (x: string[], y: string[]) => x.length === y.length && x.every((c) => y.includes(c));
+  const holds = (t: Counts[string], b: Counts[string]) => sameFields(t.columns, b.columns) && b.keys.every((k) => t.keys.includes(k));
   const newTables = Object.entries(after).filter(([name]) => !before[name]).map(([, t]) => t);
   for (const [table, b] of Object.entries(before)) {
     const rows = b.keys.length;
     if (rows === 0) continue;
     const a = after[table];
     if (!a) {
-      if (!newTables.some((t) => holds(t, b))) out.push({ kind: "drop-table", table, before: rows, after: 0 });
+      const moved = newTables.findIndex((t) => holds(t, b));
+      if (moved < 0) out.push({ kind: "drop-table", table, before: rows, after: 0 });
+      else newTables.splice(moved, 1);
       continue;
     }
     const kept = b.keys.filter((k) => a.keys.includes(k)).length;
@@ -75,7 +82,7 @@ export function countRows(dataDir: string): Counts {
       const info = db.query(`PRAGMA table_info(${q(name)})`).all() as { name: string; pk: number }[];
       const pk = info.filter((c) => c.pk > 0).sort((x, y) => x.pk - y.pk).map((c) => q(c.name));
       const rows = db.query(`SELECT ${pk.length ? pk.join(", ") : "rowid"} FROM ${q(name)}`).values();
-      return [name, { columns: info.map((c) => c.name), keys: rows.map((r) => JSON.stringify(r)) }];
+      return [name, { columns: info.map((c) => c.name), keys: rows.map((r) => JSON.stringify(r.map(String))) }];
     }));
   } finally { db.close(); }
 }

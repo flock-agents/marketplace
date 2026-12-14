@@ -1,10 +1,11 @@
 // The publish-time row-keeping check (tools/row-keeping-check): an app's new version keeps the rows of every released version.
 // Needs FLOCK_DIR=<Flock checkout> for the app kit, as test:apps does.
 import { afterAll, describe, expect, it } from "bun:test";
+import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { REPO, bootNewVersion, checkApp, extractVersion, ownHealth, prepareWorkspace, releasedTagsWithSchema, rowLosses, seedOldDatabase } from "../tools/row-keeping-check/lib";
+import { REPO, bootNewVersion, countRows, checkApp, extractVersion, ownHealth, prepareWorkspace, releasedTagsWithSchema, rowLosses, seedOldDatabase } from "../tools/row-keeping-check/lib";
 
 const flockDir = process.env.FLOCK_DIR;
 if (!flockDir) throw new Error("Set FLOCK_DIR to a Flock checkout (it supplies the app kit, as for test:apps).");
@@ -25,6 +26,24 @@ describe("rowLosses", () => {
       'from x-v1.0.0: drop-column members.name: deletes the field "members.name" (3 rows have it)',
       'from x-v1.0.0: drop-table notes: deletes the table "notes" (3 rows)']);
   });
+  it("a moved table excuses only itself: same fields, every row, one old table per new one", () => {
+    const old = { a: { columns: ["id"], keys }, b: { columns: ["id"], keys }, c: { columns: ["id", "x"], keys } };
+    expect(rowLosses(ok, old, { moved: { columns: ["id"], keys } }, "t")).toEqual([
+      'from t: drop-table b: deletes the table "b" (3 rows)', 'from t: drop-table c: deletes the table "c" (3 rows)']);
+    expect(rowLosses(ok, { c: old.c }, { wider: { columns: ["id", "x", "y"], keys } }, "t")).toHaveLength(1);
+  });
+  it("a key whose type changes still names the same row", () => {
+    const db = (type: string, values: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "row-keeping-test-"));
+      made.push(dir);
+      const sqlite = new Database(join(dir, "app.db"));
+      sqlite.exec(`CREATE TABLE n (id ${type} PRIMARY KEY, v TEXT); INSERT INTO n (id, v) VALUES ${values};`);
+      sqlite.close();
+      return countRows(dir);
+    };
+    expect(rowLosses(ok, db("INTEGER", "(1, 'a'), (2, 'b')"), db("TEXT", "('1', 'a'), ('2', 'b')"), "t")).toEqual([]);
+    expect(rowLosses(ok, db("INTEGER", "(1, 'a'), (2, 'b')"), db("TEXT", "('1', 'a')"), "t")).toHaveLength(1);
+  });
   it("follows rows by key: new rows never hide rows that are gone", () => {
     const after = { ...before, notes: { columns: ["id"], keys: ['["s0"]', '["s1"]', '["s2"]', '["s3"]'] } };
     expect(rowLosses(ok, before, after, "t")).toEqual(['from t: lost-rows notes: deletes 3 of the 3 rows of "notes"']);
@@ -33,7 +52,7 @@ describe("rowLosses", () => {
     expect(rowLosses(ok, before, before, "t")).toEqual([]);
     const grown = { members: { columns: ["id", "name", "nickname"], keys: [...keys, '["r3"]'] }, notes: before.notes, extra: { columns: ["id"], keys } };
     expect(rowLosses(ok, before, grown, "t")).toEqual([]);
-    expect(rowLosses(ok, before, { members: before.members, v2_notes: { columns: ["id", "moved"], keys } }, "t")).toEqual([]);
+    expect(rowLosses(ok, before, { members: before.members, v2_notes: { columns: ["id"], keys } }, "t")).toEqual([]);
     const noNotes = { members: before.members };
     expect(rowLosses(ok, before, { ...noNotes, v2_notes: { columns: ["id"], keys: keys.slice(1) } }, "t")).toHaveLength(1);
     expect(rowLosses(ok, before, noNotes, "t", [{ from: "t", change: "drop-table notes", reason: "r" }])).toEqual([]);
