@@ -226,7 +226,8 @@ describe("the first start after the update", () => {
     const dir = v1DataDir();
     const kit = await boot(dir, "check");
     expect(kit.status.state).toBe("drift");
-    if (kit.status.state === "drift") expect(kit.status.statements.filter((st) => /\bDROP\b/i.test(st))).toEqual([]);
+    // A drop would come back as drift with no statements (the kit names drops only in its message): new tables only means statements.
+    if (kit.status.state === "drift") expect(kit.status.statements.length).toBeGreaterThan(0);
     expect(existsSync(join(dir, ".flock", "import.json"))).toBe(false);
     kit.sqlite.close();
   });
