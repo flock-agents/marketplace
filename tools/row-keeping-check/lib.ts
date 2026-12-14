@@ -134,14 +134,21 @@ const freePort = () => { const s = Bun.serve({ port: 0, fetch: () => new Respons
 const PORT_TRIES = 5;
 const portTaken = (r: BootResult) => !!r.problem && r.problem.includes("EADDRINUSE");
 
-/** Boots the new version on `dataDir` in the kit's check mode, with the update trial's environment, and reads its health. */
-export async function bootInCheckMode(root: string, dataDir: string): Promise<BootResult> {
+/** Whether a health answer is this boot's own app: a stranger on the port (another check's app, under a parallel run) answers
+ *  with another id, or none, and says nothing about these rows. */
+export const ownHealth = (body: unknown, appId: string): body is NonNullable<BootResult["body"]> =>
+  !!body && typeof body === "object" && (body as { appId?: unknown }).appId === appId;
+
+/** Boots the new version on `dataDir` in the kit's check mode, with the update trial's environment, and reads its health.
+ *  Each boot gets its own app id, and only a health answer naming it is read: until the app answers, or exits, a port taken by
+ *  another process (the app then exits with EADDRINUSE and is tried again) can answer first. */
+export async function bootInCheckMode(root: string, dataDir: string, port = freePort()): Promise<BootResult> {
   const app = join(root, "app");
   const manifest = JSON.parse(readFileSync(join(app, "flock.app.json"), "utf8"));
   const healthPath = manifest.processConfig?.healthCheckPath ?? "/api/health";
-  const port = freePort();
+  const appId = `row-keeping-check-${crypto.randomUUID()}`;
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: tmpdir(),
-    PORT: String(port), APP_ID: "row-keeping-check", APP_BASE_PATH: "/a/row-keeping-check", APP_DATA_DIR: dataDir, FLOCK_KIT_SCHEMA: "check" };
+    PORT: String(port), APP_ID: appId, APP_BASE_PATH: `/a/${appId}`, APP_DATA_DIR: dataDir, FLOCK_KIT_SCHEMA: "check" };
   const proc = Bun.spawn(["bun", "server/index.ts"], { cwd: app, env, stdout: "ignore", stderr: "pipe" });
   const until = Date.now() + BOOT_TIMEOUT_MS;
   try {
@@ -149,8 +156,10 @@ export async function bootInCheckMode(root: string, dataDir: string): Promise<Bo
       if (proc.exitCode !== null) return { problem: `it exited (${proc.exitCode}): ${(await new Response(proc.stderr).text()).slice(-800)}` };
       try {
         const res = await fetch(`http://127.0.0.1:${port}${healthPath}`, { signal: AbortSignal.timeout(2_000) });
-        return { body: await res.json() };
-      } catch { await Bun.sleep(200); }
+        const body = await res.json();
+        if (ownHealth(body, appId)) return { body };
+      } catch { /* not up yet */ }
+      await Bun.sleep(200);
     }
     return { problem: `no answer on ${healthPath} within ${BOOT_TIMEOUT_MS / 1000}s` };
   } finally { proc.kill(); await proc.exited; }

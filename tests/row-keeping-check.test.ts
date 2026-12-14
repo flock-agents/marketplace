@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { REPO, checkApp, prepareWorkspace, releasedTagsWithSchema, rowLosses } from "../tools/row-keeping-check/lib";
+import { REPO, bootInCheckMode, checkApp, extractVersion, ownHealth, prepareWorkspace, releasedTagsWithSchema, rowLosses, seedOldDatabase } from "../tools/row-keeping-check/lib";
 
 const flockDir = process.env.FLOCK_DIR;
 if (!flockDir) throw new Error("Set FLOCK_DIR to a Flock checkout (it supplies the app kit, as for test:apps).");
@@ -34,7 +34,24 @@ describe("rowLosses", () => {
   });
 });
 
+describe("ownHealth", () => {
+  it("reads only the answer that names this boot's app", () => {
+    expect(ownHealth({ schema: "ok", appId: "row-keeping-check-a" }, "row-keeping-check-a")).toBe(true);
+    expect(ownHealth({ schema: "ok", appId: "row-keeping-check-b" }, "row-keeping-check-a")).toBe(false);
+    expect(ownHealth({ schema: "ok" }, "row-keeping-check-a")).toBe(false);
+    expect(ownHealth(null, "row-keeping-check-a")).toBe(false);
+  });
+});
+
 describe("family-calendar against its released versions", () => {
+  const app = join(REPO, "apps", "family-calendar");
+  let workspace: string | undefined;
+  /** The current family-calendar's workspace, prepared once for the tests that boot it as it is. */
+  const currentWorkspace = () => {
+    if (!workspace) { workspace = prepareWorkspace(app, flockDir); made.push(workspace); }
+    return workspace;
+  };
+
   /** A copy of the current family-calendar with one schema edit. */
   const editedCopy = (from: string, to: string) => {
     const dir = mkdtempSync(join(tmpdir(), "row-keeping-test-"));
@@ -67,10 +84,21 @@ describe("family-calendar against its released versions", () => {
     expect(tags[0]).toBe("family-calendar-v2.0.0");
     expect(tags).toContain("family-calendar-v2.0.3");
     expect(tags).toContain("family-calendar-v4.2.0");
-    const root = prepareWorkspace(join(REPO, "apps", "family-calendar"), flockDir);
-    made.push(root);
-    const { checked, failures } = await checkApp("family-calendar", join(REPO, "apps", "family-calendar"), flockDir, { workspace: root });
+    const { checked, failures } = await checkApp("family-calendar", app, flockDir, { workspace: currentWorkspace() });
     expect(checked).toEqual(tags);
     expect(failures).toEqual([]);
+  }, 300_000);
+
+  it("a stranger already on the port is never read as the app's answer: the boot reports the taken port, to be tried again", async () => {
+    const root = currentWorkspace();
+    const dataDir = join(root, "data", "stranger");
+    await seedOldDatabase(root, extractVersion(root, "family-calendar", "family-calendar-v4.2.0"), dataDir);
+    // Another check's app, answering as the old shared id did, holds the port before this boot binds it.
+    const stranger = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ ok: true, schema: "ok", appId: "row-keeping-check" }) });
+    try {
+      const result = await bootInCheckMode(root, dataDir, stranger.port);
+      expect(result.body).toBeUndefined();
+      expect(result.problem).toContain("EADDRINUSE");
+    } finally { stranger.stop(true); }
   }, 300_000);
 });
