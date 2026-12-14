@@ -5,10 +5,10 @@
   "timezone": {
     "type": "string"
   },
-  "currency": {
+  "trip_name": {
     "type": "string"
   },
-  "trip_name": {
+  "currency": {
     "type": "string"
   }
 }

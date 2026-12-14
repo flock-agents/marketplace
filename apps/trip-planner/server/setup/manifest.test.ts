@@ -14,7 +14,7 @@ describe("the trip's setup in the manifest", () => {
   it("declares status, the trip-setup skill, apply_setup as its read, and its tools", () => {
     expect(setup).toEqual({
       status: "status", skill: "trip-setup", read: "apply_setup",
-      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"],
+      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "row_booked", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"],
     });
   });
   it("every operation it names is declared, and answered by the app", () => {
@@ -39,24 +39,6 @@ describe("the trip's setup in the manifest", () => {
   });
   it("offers \"Planning a family holiday\", third", () => {
     expect(app.agentInterface.offer).toEqual({ label: "Planning a family holiday", order: 3 });
-  });
-});
-
-describe("a new trip is its own copy, made by Butler (spec §7.1)", () => {
-  const texts: [string, string][] = [
-    ["instructions", app.agentInterface.instructions],
-    ...app.agentInterface.operations.map((o: { name: string; description: string }) => [`op ${o.name}`, o.description] as [string, string]),
-    ...(app.agentInterface.intents ?? []).map((i: { name: string; instructions?: string; description?: string }) => [`intent ${i.name}`, `${i.description ?? ""} ${i.instructions ?? ""}`] as [string, string]),
-    ["agent-guide.md", readFileSync(join(root, "server", "agent-guide.md"), "utf8")],
-    ["ARCHITECTURE.md", readFileSync(join(root, "ARCHITECTURE.md"), "utf8")],
-  ];
-  it("no text sends the agent to the Flock Assistant", () => {
-    for (const [where, text] of texts) expect([where, text.includes("Flock Assistant")]).toEqual([where, false]);
-  });
-  it("the instructions, set_brief and the guide name member_choose_help with new_copy", () => {
-    const setBrief = app.agentInterface.operations.find((o: { name: string }) => o.name === "set_brief").description as string;
-    const guide = readFileSync(join(root, "server", "agent-guide.md"), "utf8");
-    for (const t of [app.agentInterface.instructions, setBrief, guide]) expect(t).toContain('member_choose_help { app: "trip-planner", new_copy: true, name }');
   });
 });
 

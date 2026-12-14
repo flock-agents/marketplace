@@ -1,7 +1,7 @@
 // Carries a 2.x install into 3.0 on the first start after the update.
 //
 // 3.0 has no `reminders` table: a reminder is a `deadline` event on its due date with one to-do. Left in place, the table would be
-// a table the schema no longer has, and the kit's sync would hold the whole update for the owner's approval to delete it. So:
+// a table the schema no longer has, and the kit's sync would drop it with its rows at the start. So:
 //  1. Before mountKit (prepareV2Data): a 2.x `reminders` table is renamed to a kept name (v2_reminders, or v2_reminders_2 and so on
 //     when taken), rows and definition as they were. Kept tables are listed in mountKit's keepTables: the kit never touches them.
 //     This always runs, in the kit's check mode too, so a migration trial sees a renamed table, not a deleted one.

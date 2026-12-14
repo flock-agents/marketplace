@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.4
+- Release of the betas below as a plain version.
+
+## 1.1.4-beta.2
+
+- The Plan, Bookings and Budget pages and the row panel follow the kit's layout rules: no box inside a box (a New form sits in its panel without a second card), and spacing comes from `Row`, `Stack` and the app's own CSS on the spacing scale (`src/pages/plan.css`) instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row` and `Stack`).
+
+## 1.1.4-beta.1
+
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+
 ## 1.1.3
 
 - The Butler offers it as "Planning a family holiday", third in its list of what it can help with

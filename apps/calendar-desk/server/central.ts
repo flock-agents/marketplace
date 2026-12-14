@@ -36,7 +36,7 @@ const PREP_CACHE_MS = 5 * 60_000;
 let prepCache = new WeakMap<object, { at: number; value: boolean }>();
 
 /** True once Flock runs prep for this app's owner. Missing, failing or anything but a clear yes is false, so the old
- *  routines keep running. Asked at most every 5 minutes (the minute loop asks often). */
+ *  routines keep running. Asked at most every 5 minutes (prep and planning ask often). */
 export async function prepInCore(platform: PlatformContext, now = Date.now()): Promise<boolean> {
   const ev = (platform as unknown as { events?: StoreEvents }).events;
   if (!ev || typeof ev.prepInCore !== "function") return false;

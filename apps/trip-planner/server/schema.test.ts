@@ -86,14 +86,16 @@ describe("the manifest", () => {
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.stays": "Stays", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
-  // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).
-  const MIN_FLOCK = "0.25.0-beta.10";
-  it(`is one version everywhere: 0.12.0, needing Flock ${MIN_FLOCK}`, () => {
+  // The Flock that runs app jobs and events (platform.jobs): the soon looks and the search deadlines.
+  const MIN_FLOCK = "0.32.0";
+  it(`is one version everywhere: 0.13.0, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
+    // catalog.json is generated (gen-schemas) and carries the version, not the Flock it needs.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.12\.0\n/); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.12.0", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.0\n/); continue; }
+      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.0"]); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.0", MIN_FLOCK]);
     }
   });
   // 0.12.0: the trip writes Flock's event store, which takes writes only from a package that declares it.

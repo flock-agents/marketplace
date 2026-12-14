@@ -5,7 +5,7 @@
 import { isoDate } from "../src/pages/dates";
 import { checkItem, logChange, memberNamed, taskOf, type Cal, type ImportResult, type Item, type OpError } from "./calendar";
 import { defaultShowFrom } from "./db/reminder-events";
-import { adoptSteps, keepRef, primaryRef, refsFor, storeRef, toRow, type AdoptStep, type StoreApi, type StoreRow } from "./store";
+import { adoptSteps, keepRef, primaryRef, putAsPerson, refsFor, storeRef, toRow, type AdoptStep, type StoreApi, type StorePutItem, type StorePutResult, type StoreResult, type StoreRow } from "./store";
 
 const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_REFUSED", status });
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -30,7 +30,7 @@ export async function importToStore(cal: Cal, store: StoreApi, p: Record<string,
   const results: ImportResult[] = [], added: string[] = [];
   const changes: [string, string, "insert" | "update" | "delete"][] = [];
   for (const raw of p.items) {
-    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : "?";
+    const ref = isObject(raw) && typeof raw.ref === "string" ? raw.ref : isObject(raw) && typeof raw.event_id === "string" ? raw.event_id : "?";
     const c = checkItem(raw);
     if ("why" in c) { results.push({ ref, result: "refused", reason: c.why }); continue; }
     const it = c.ok;
@@ -44,6 +44,22 @@ export async function importToStore(cal: Cal, store: StoreApi, p: Record<string,
   for (const [table, id, op] of changes) cal.kit.emitChange(table, id, op, by);
   return { results, members_added: added };
 }
+
+/** A put that names the store event the item is (`event_id`, from Flock's own delivery): it updates that event, so the
+ *  calendar's copy never becomes a second row. Taken only when that event is on the item's day (Flock moved it there before
+ *  it sent the line), so an id copied onto the wrong item never rewrites another event. An id the store does not hold for
+ *  this calendar, another day's, or an older Flock that takes no eventId, gets the plain put, matched by the store's own
+ *  rules as before. */
+async function putItem(store: StoreApi, item: StorePutItem, eventId: string | null): Promise<StoreResult<StorePutResult>> {
+  if (!eventId) return store.put(item);
+  const got = await store.get(eventId);
+  if (!got.ok || !onDay(toRow(got.data), item.date)) return store.put(item);
+  const r = await putAsPerson(store, item, { eventId });
+  return !r.ok && r.code === "not_found" ? store.put(item) : r;
+}
+
+/** Whether a store event covers `date`: its own day, or a day of its span. */
+const onDay = (row: StoreRow, date: string): boolean => row.date === date || (!!row.end_date && row.date <= date && date <= row.end_date);
 
 async function importOne(cal: Cal, store: StoreApi, source: string, label: string | null, it: Item, who: string | null, nowMs: number): Promise<ImportResult> {
   const { sqlite } = cal.kit;
@@ -59,7 +75,7 @@ async function importOne(cal: Cal, store: StoreApi, source: string, label: strin
     }
     // Not this source's: a booking another source holds is cancelled by its reference (the store keeps the cancel, so an
     // older mail never brings it back); with nothing to join, the cancel is kept but nothing on the calendar changes.
-    const r = await store.put({ ref, title: it.title, date: it.date, status: "cancelled", ...(refs.length ? { refs } : {}), ...(sourceAt ? { sourceAt } : {}), ...(label ? { label } : {}) });
+    const r = await putItem(store, { ref, title: it.title, date: it.date, status: "cancelled", ...(refs.length ? { refs } : {}), ...(sourceAt ? { sourceAt } : {}), ...(label ? { label } : {}) }, it.event_id);
     if (!r.ok) return { ref: it.ref, result: "refused", reason: `not kept: ${r.message}` };
     keepRef(sqlite, ref, r.data.id, "import");
     if (r.data.created) return { ref: it.ref, result: "ignored", reason: "no event on the calendar matches this cancellation" };
@@ -83,7 +99,7 @@ async function importOne(cal: Cal, store: StoreApi, source: string, label: strin
     ...(sourceAt ? { sourceAt } : {}),
     ...(label ? { label } : {}),
   };
-  const r = await store.put(item);
+  const r = await putItem(store, item, it.event_id);
   if (!r.ok) return { ref: it.ref, result: "refused", reason: `not kept: ${r.message}` };
   keepRef(sqlite, ref, r.data.id, "import");
   if (r.data.created) logChange(sqlite, r.data.id, nowMs, "added");

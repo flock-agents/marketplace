@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Checklist, Empty, ErrorCard, FilterPill, Page, Skeleton, useTable, label, isSample } from "../flock/ui";
+import { Button, Checklist, Empty, ErrorCard, FilterPill, Page, Skeleton, useTable, label, isSample, Row } from "../flock/ui";
 import { ManageItems } from "./ManageItems";
 import { formatDue, orderTasks, type Task } from "./shared";
 
@@ -17,9 +17,9 @@ export function ListPage() {
     <Page title={label("title.list", "Checklist")} subtitle={left === 0 && shown.length ? "All done" : `${left} to go`}
       actions={list.rows.length ? <Button variant="soft" icon={managing ? "check" : "pencil"} onClick={() => setManaging(!managing)}>{managing ? "Done editing" : "Edit items"}</Button> : undefined}>
       {people.length > 0 ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <Row>
           <FilterPill label="Who" options={people} value={who} onChange={setWho} />
-        </div>
+        </Row>
       ) : null}
       {list.rows.length === 0 ? <Empty title="Nothing on the list yet" hint="Add the first item below, or ask the assistant to make the list." object="notebook" /> : null}
       {managing ? <ManageItems rows={shown} update={list.update} remove={list.remove} /> : <Checklist

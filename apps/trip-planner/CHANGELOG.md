@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.13.0
+- Release of the betas below as a plain version.
+
+## 0.13.0-beta.1
+
+- **One write per booking.** The trip writes its bookings and kept places to Flock's event store only; Family Calendar shows them from there (4.0.0 and later). The second copy it also sent to Family Calendar is gone, so a kept place with no booking reference no longer shows twice.
+- **Copies already sent stay right.** An item Family Calendar got from the trip before this version is still updated when it changes, and taken off when the trip drops it. Nothing new goes that way.
+- Same Flock as 0.12.1-beta.4 (0.32.0-beta.1 or later), which has the event store; the family's Family Calendar needs 4.0.0 or later to show the trip. Without the store, the trip would still send to Family Calendar as before.
+
+## 0.12.1-beta.4
+
+- Each booked flight is looked up once, about 3 hours before it leaves, instead of an hourly check. It still runs only while "Watch flights and trains" is on, and the separate "Check flights before they leave" task is gone.
+- A search for stays or travel finishes at its deadline when a booking site never answers, without the app checking every few minutes.
+- The Stays page lets go of "Reading the listings…" at the deadline without a timer of its own.
+- Needs Flock 0.32.0-beta.1 or later.
+
+## 0.12.1-beta.3
+
+- Back to the 0.12.1-beta.1 content. The earlier step back to older content was a mistake and is undone; only the version moves on.
+
+## 0.12.1-beta.2
+
+- Back to the 0.12.0 content: the changes since then are undone, only the version moves on.
+
+## 0.12.1-beta.1
+
+- The Route, Stays and Places & days page titles follow the app's own labels, as Bookings already did. They read the same by default.
+- A saved stay's heart and its shadow take the theme's colours, so they suit the dark theme too.
+- The trip's name and currency settings are in the catalogue and settings files the planner checks a request against, and those files are regenerated from the app's own server.
+
 ## 0.12.0
 
 - **The trip goes into Flock's event store.** Each booking (flight, train, bus, stay, a booked ticket) and each place kept on a day is written to Flock's central event store, where every calendar will read from. It lands with whoever the app's chat belongs to: a trip planned in the Personal Assistant chat is the person's, one in the Family group is the family's. Flock 0.28.0 or later; the app declares `"events": true`.

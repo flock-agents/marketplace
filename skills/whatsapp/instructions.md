@@ -28,7 +28,7 @@ Returns `{linked, link: {phase, mode, code?, phone?, qrImage?, waitsUntil?}}`. `
 
 ### link-status
 Whether WhatsApp is linked, and how a waiting link is doing. Params `{}`.
-Returns `{linked, link: {phase}, chats, paused?}`. `phase` is `waiting` (the person has not typed it yet), `linked`, `expired` (it waited too long) or `failed` (with `error`). `paused` is there while WhatsApp is paused (see **Errors**).
+Returns `{linked, link: {phase}, chats, paused?}`. `phase` is `waiting` (the person has not typed it yet), `linked`, `expired` (it waited too long) or `failed` (with `error`). `paused` is there while WhatsApp is paused (see **Errors**), with `retriesAt` when it tries again by itself.
 
 ### list-chats
 Recent chats and groups, newest first. Params `{"max": 20}` (at most 50).
@@ -79,7 +79,8 @@ They are roomy for someone working with you, and tight on what WhatsApp treats a
 - `MISSING_PARAM`, `BAD_PHONE`, `ONE_RECIPIENT`, `MASS_MENTION`, `TOO_LONG`: the call was refused as asked. Fix it as the message says; never work around it.
 - `LINK_WAITING`: a link is waiting for the person. Try once they are done.
 - `BUSY`, `CONNECT_FAILED`, `REPLACED`: try once more later.
-- `WHATSAPP_REFUSED` / `PAUSED_REFUSED`: WhatsApp refused this account, or kept refusing to connect. Everything is paused. Tell the person in a few words; never retry. Only `unlink` clears it.
+- `WHATSAPP_REFUSED` / `PAUSED_REFUSED` saying WhatsApp can't be reached right now: it could not connect several times in a row (the network, not WhatsApp). It tries again by itself at the time it gives. Do not tell the person and do not retry.
+- `WHATSAPP_REFUSED` / `PAUSED_REFUSED` saying WhatsApp refused this account: everything is paused. Tell the person in a few words; never retry. Only `unlink` clears it.
 - `PAUSED_LOGGED_OUT`: WhatsApp logged this device out. Link again (below) when the person wants.
 
 ## Linking

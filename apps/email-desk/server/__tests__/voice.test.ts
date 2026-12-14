@@ -28,7 +28,8 @@ import {
 import { editVoiceRow, forgetVoiceRow, restoreVoiceRow, voiceRows, OWNER_SOURCE, CRAWL_SOURCE } from "../voice/store";
 import { buildVoiceBlock, VOICE_HEADING } from "../voice/block";
 import { runMemoryExtraction, _resetWakesForTesting, _setLogForTesting as _setRoutineLogForTesting } from "../routines/memory-extraction";
-import { voiceRoutes } from "../routes/voice";
+import { voiceRoutes, VOICE_CHANGES, PING_MS } from "../routes/voice";
+import { onVoiceChange } from "../voice/changes";
 import type { GatherResult, KeptMail } from "../routines/gather";
 
 const A1 = "acct-1";
@@ -622,5 +623,81 @@ describe("the settings routes", () => {
 
   test("the old settings page is gone: the app's own page is its settings (src/pages)", async () => {
     expect((await app().request("/settings")).status).toBe(404);
+  });
+
+  // The page no longer looks again every 15 seconds while a mailbox learns: the server says when the state changes.
+  test("a crawl's start and its end are each pushed once, after the state changed", async () => {
+    const heard: Array<[string, string]> = [];
+    const stop = onVoiceChange((a) => heard.push([a, voiceStateFor(a)]));
+    try {
+      const open = holdReads();
+      const begun = await beginVoiceCrawl(f.platform, A1);
+      expect(heard).toEqual([[A1, "learning"]]);
+      open();
+      if (begun.started) await begun.done;
+      await Bun.sleep(0);
+      expect(heard).toEqual([[A1, "learning"], [A1, "ready"]]);
+      // A refused start pushes nothing: nothing changed.
+      f.turnRefusal = { reason: "held", code: "busy" };
+      await beginVoiceCrawl(f.platform, A2);
+      expect(heard).toHaveLength(2);
+    } finally {
+      stop();
+    }
+  });
+
+  test("the events stream is the person's only, says ready, then carries each change as the page's change event", async () => {
+    expect((await app().request("/api/voice/events", { headers: { ...person, "x-flock-agent": "butler-1" } })).status).toBe(403);
+    const ac = new AbortController();
+    const res = await app().request("/api/voice/events", { headers: person, signal: ac.signal });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    const text = new TextDecoder();
+    let seen = "";
+    const until = async (needle: string) => {
+      while (!seen.includes(needle)) seen += text.decode((await reader.read()).value);
+    };
+    await until("event: ready");
+    const begun = await beginVoiceCrawl(f.platform, A1);
+    await until("event: change");
+    const data = JSON.parse(seen.split("event: change\ndata: ")[1]!.split("\n")[0]!);
+    expect(data).toMatchObject({ table: VOICE_CHANGES, op: "update", id: A1 });
+    if (begun.started) await begun.done;
+    ac.abort();
+    await reader.cancel().catch(() => undefined);
+  });
+
+  test("the stream keeps itself open with the kit's ping, so an idle page is not reloaded", async () => {
+    expect(PING_MS).toBe(8_000);
+    const ac = new AbortController();
+    const res = await app().request("/api/voice/events", { headers: person, signal: ac.signal });
+    const reader = res.body!.getReader();
+    const text = new TextDecoder();
+    let seen = "";
+    const started = Date.now();
+    while (!seen.includes("event: ping")) seen += text.decode((await reader.read()).value);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(PING_MS - 500);
+    ac.abort();
+    await reader.cancel().catch(() => undefined);
+  }, 15_000);
+
+  test("a relearn holds the app busy until its crawl ends, after the answer", async () => {
+    let held = 0;
+    const hono = new Hono();
+    hono.route("/", voiceRoutes(f.platform, () => { held++; return () => { held--; }; }) as never);
+    await runVoiceCrawl(f.platform, A1);
+    const open = holdReads();
+    const res = await hono.request("/api/voice", { method: "PUT", headers: { "content-type": "application/json", ...person }, body: JSON.stringify({ accountId: A1, action: "relearn" }) });
+    expect(res.status).toBe(200);
+    expect(held).toBe(1);
+    open();
+    await settle();
+    await Bun.sleep(0);
+    expect(held).toBe(0);
+    // Refused (already learning or busy): nothing is held.
+    f.turnRefusal = { reason: "held", code: "busy" };
+    expect((await hono.request("/api/voice", { method: "PUT", headers: { "content-type": "application/json", ...person }, body: JSON.stringify({ accountId: A1, action: "relearn" }) })).status).toBe(409);
+    expect(held).toBe(0);
   });
 });

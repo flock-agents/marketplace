@@ -72,10 +72,13 @@ describe("product pictures", () => {
     expect((await pantry(k)).map((p) => [p.name, p.image])).toEqual([["eggs", null], ["milk", "https://cdn.zeptonow.com/milk.png"]]);
   });
 
-  it("the guide tells the agent to pass the product's picture from the order details, and never in a message", () => {
+  // Owner 2026-12-12: an order import carries no images (nor product ids); a cart line's picture stays.
+  it("the guide asks for no picture in an order import, and a cart line's picture never in a message", () => {
     const guide = readFileSync(join(import.meta.dir, "../skills/planner/instructions.md"), "utf8");
-    expect(guide).toContain("`image`: the product's picture link exactly as the order's details give it (Zepto's order detail, Instamart's order items)");
-    expect(guide).toContain("never one you made or searched for");
+    const reading = guide.slice(guide.indexOf("## Reading order history"), guide.indexOf("## The week's plan"));
+    expect(reading).not.toContain("`image`");
+    expect(reading).not.toContain("product_id");
+    expect(reading).toContain("no images, no product ids");
     expect(guide).toContain("never in a message");
   });
 });

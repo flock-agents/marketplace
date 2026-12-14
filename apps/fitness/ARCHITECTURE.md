@@ -57,7 +57,7 @@ An installed copy that nobody edited follows its package and the component libra
 
 **A page.** Add `src/pages/<Name>Page.tsx`, list it in the `pages` array in `src/App.tsx` (id, `label("nav.<id>", fallback)`, icon) and render it on its hash route. Give it `label("title.<id>", fallback)` for its heading. Add the id to `pages` and the two labels to `labels` in `flock.app.json`. `nav: "auto"` shows no nav for one page, top tabs for two to four and a side nav for five or more.
 
-**A table.** Add a `sqliteTable` in `server/db/schema.ts` spreading `kitColumns()`, export it, and add its name to `tables` in `flock.app.json`. It appears in `/api/_data` and `_schema` at the next start; the sync adds tables and columns without approval. Removing or renaming a table or column that holds rows goes to the owner's approval queue first (health says `schema: "blocked"` until they answer), so settle the shape before real rows exist. Put its sample rows in `seed.ts`, keep an allowed-value list in `constants.ts`, and regenerate `row-schema.json` and `catalog.json`. A table only the server may write goes in `mountKit`'s `privateTables` (hidden from `/api/_data`, with a route hint); a column the server derives goes in `serverColumns`.
+**A table.** Add a `sqliteTable` in `server/db/schema.ts` spreading `kitColumns()`, export it, and add its name to `tables` in `flock.app.json`. It appears in `/api/_data` and `_schema` at the next start; the app's own schema decides, and the sync applies it as the code says at every start. Removing or renaming a table or column drops its rows at the next start, so settle the shape before real rows exist. Put its sample rows in `seed.ts`, keep an allowed-value list in `constants.ts`, and regenerate `row-schema.json` and `catalog.json`. A table only the server may write goes in `mountKit`'s `privateTables` (hidden from `/api/_data`, with a route hint); a column the server derives goes in `serverColumns`.
 
 **A setting.** Declare it in `SETTINGS` in `server/db/constants.ts` (`key`, `type`, `default`, `label`, `scope: "owner"`, and a `check` for anything beyond the type), passed to `mountKit` as `settings`. Repeat the declaration without the check in `flock.app.json` `settings`, then regenerate `settings.json` and `catalog.json`. Pages read it from `useApp().settings`, server code from `kit.settings.get(key)`; the owner or an agent changes it with `PATCH /api/_app/settings`. A bad value answers 400 naming the field; the default must pass its own check.
 
@@ -114,7 +114,9 @@ Each adapter is `server/trackers/<id>/index.ts` exporting `{ id, name, skillId, 
 `server/trackers/index.ts`, with its connector in `flock.app.json` `config.requires.skills` as `{ skillId, optional: true }`.
 `run.ts` runs every adapter whose connector `connectors.list()` reports granted and ready, one at a time, each isolated;
 none is a quiet no-op. The `tracker-sync` routine (hourly, 6:30–22:30) and the Sync button (`POST /api/trackers/sync-now`)
-share one pass; a failed adapter's reason shows beside the button. Rows are written as `app:<id>-sync` with ids
+share one pass; a failed adapter's reason shows beside the button. Each step of a pass (start, each adapter done, finish)
+is announced on the kit's change stream as table `tracker_sync`; the page fetches `GET /api/trackers/sync-now` again then
+(no timer). A pass the button started holds the app busy until it ends. Rows are written as `app:<id>-sync` with ids
 `<id>-<label>-<stamp>`, so re-runs dedupe and the owner's own edits are never overwritten. The pace check runs only when
 an adapter read today's activity (`todayAsOf`).
 

@@ -429,6 +429,7 @@ export function listInit(): { accountId: string; startedAt: number; finishedAt: 
   }));
 }
 
+export function forgetInit(accountId: string): void { db.query("DELETE FROM init_state WHERE account_id = ?").run(accountId); }
 export function markInitStarted(accountId: string, note?: string): void {
   db.query(`INSERT INTO init_state (account_id, started_at, finished_at, outcome, note) VALUES (?, ?, NULL, NULL, ?)
     ON CONFLICT(account_id) DO UPDATE SET started_at = excluded.started_at, finished_at = NULL, outcome = NULL, note = excluded.note`)

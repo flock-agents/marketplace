@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Card, Empty, Callout, FilterPill, Form, InlinePanel, Gallery, Page, Search, Skeleton, Value, useTable, label } from "../flock/ui";
+import { Button, Empty, Callout, FilterPill, Form, InlinePanel, Gallery, Page, Search, Skeleton, Value, useTable, label, Row } from "../flock/ui";
 import { fieldsFor, kindsIn, matches, objectFor, type Entry } from "./shared";
 
 export function GalleryPage({ onOpen }: { onOpen: (row: { id: string; name: string }) => void }) {
@@ -16,15 +16,13 @@ export function GalleryPage({ onOpen }: { onOpen: (row: { id: string; name: stri
     <Page title={label("title.gallery", "Directory")} subtitle={`${shown.length}${list.hasMore ? "+" : ""} ${shown.length === 1 && !list.hasMore ? "entry" : "entries"}`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label="New entry" onClose={() => setAdding(false)}>
-          <Card title="New entry">
-            <Form fields={[...fieldsFor(kinds)]} initial={{ kind: "Other" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
-          </Card>
+          <Form fields={[...fieldsFor(kinds)]} initial={{ kind: "Other" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
-      <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <Row>
         <Search value={q} onChange={setQ} placeholder="Search" />
         <FilterPill label="Kind" options={kinds} value={kind} onChange={setKind} />
-      </div>
+      </Row>
       {list.loading && !list.rows.length ? <Skeleton variant="card" lines={4} />
         : list.error ? <Callout tone="danger" title="Couldn't load the directory">{list.error}</Callout>
         : shown.length === 0 ? <Empty title={q || kind ? "No matches" : "Nothing here yet"} hint={q || kind ? "Nothing matches. Clear the search or the filter." : "Add the first entry, or ask the assistant to."} object="phone" action={<Button onClick={() => setAdding(true)}>Add an entry</Button>} />

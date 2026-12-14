@@ -1,7 +1,15 @@
 # Changelog
 
-## 1.5.0
+## 1.5.1
 - Release of the betas below as a plain version.
+
+## 1.5.1-beta.1
+
+- Build memory from Slack now runs once a day at your reading hour (5:17 by default) instead of waking every hour to check. Changing the hour in its settings moves the run to that hour.
+- A day that stops early on its reading limit carries on an hour later, and a first read that did not finish is tried again an hour later, both through Flock's own wake-ups.
+- A day missed while Flock was off is read when Flock starts again.
+- A Slack workspace removed from Flock is forgotten straight away.
+- Needs Flock 0.32.0-beta.1 or later.
 
 ## 1.5.0-beta.4
 

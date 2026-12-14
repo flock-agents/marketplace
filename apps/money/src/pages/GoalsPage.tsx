@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { Button, Callout, formatINR, Empty, InlinePanel, Page, Progress, Section, Skeleton, useTable, label, isSample, SampleChip } from "../flock/ui";
+import { Button, Callout, formatINR, Empty, InlinePanel, Page, Progress, Section, Skeleton, useTable, label, isSample, SampleChip, Stack, Row } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { GOAL_FIELDS, shortDate, type Goal, type Selected } from "./shared";
 
@@ -15,13 +15,13 @@ export function GoalsPage({ selected, onSelect }: { selected: Selected; onSelect
         : !list.rows.length ? <Empty title="No goals yet" hint="Ask the assistant to set one up." object="receipt" />
         : (
           <Section>
-            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <Stack gap="lg">
               {list.rows.map((g) => (
                 <Fragment key={g.id}>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+                <Row align="end" wrap={false}>
                   <div style={{ flex: 1, minWidth: 0 }}>{isSample(g) ? <SampleChip /> : null}<div className={isSample(g) ? "fl-sample-fade" : undefined}><Progress label={labelOf(g)} value={Math.min(g.saved, g.target)} limit={g.target} kind="compact" /></div></div>
                   <Button size="sm" variant="ghost" icon="pencil" onClick={() => onSelect(selected?.id === g.id ? null : { table: "goals", id: g.id, label: g.goal })}>Edit</Button>
-                </div>
+                </Row>
                 {/* The goal opens in place, under its own bar. */}
                 {selected?.table === "goals" && selected.id === g.id ? (
                   <InlinePanel label={g.goal} onClose={() => onSelect(null)}>
@@ -37,7 +37,7 @@ export function GoalsPage({ selected, onSelect }: { selected: Selected; onSelect
                 ) : null}
                 </Fragment>
               ))}
-            </div>
+            </Stack>
           </Section>
         )}
     </Page>

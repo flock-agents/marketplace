@@ -7,6 +7,7 @@ import { setupFocus } from "../setupFocus";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { GROCERY_ASK } from "./grocery";
+import { NAMED_ONLY } from "../family";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const input = (setup: Partial<Stored["setup"]> = {}, apps: StatusInput["apps"] = { named: [], connected: [] }): StatusInput => ({
@@ -191,5 +192,29 @@ describe("grocery apps are the first setup question", () => {
       expect(f).toContain("A yes connects now");
       expect(f).not.toMatch(/never start a sign-in|never read or import its orders|start no sign-in/i);
     }
+  });
+});
+
+describe("any grocery app", () => {
+  it("an app the planner does not know is set up by the Flock Assistant, naming the app only", async () => {
+    const k = await boot({ now: () => NOW });
+    const r = await k.op("set_shopping_apps", { main: "Example Pantry", connected: [] });
+    expect(String(r.next)).toContain("set up Example Pantry and connect it");
+    expect(String(r.next)).toContain("I'll set up Example Pantry. Sign in when I send the link.");
+    expect(String(r.next)).not.toMatch(/zepto|-mcp|connector|skillId/i);
+  });
+
+  it("a known app's next is unchanged", async () => {
+    const k = await boot({ now: () => NOW });
+    const r = await k.op("set_shopping_apps", { main: "Zepto", connected: [] });
+    expect(r.next).toBe(NAMED_ONLY);
+  });
+
+  it("the connect offer names an unknown app as the family wrote it", async () => {
+    const k = await boot({ now: () => NOW });
+    await k.op("set_shopping_apps", { main: "Example Greens", connected: [] });
+    const focus = String((await k.op("status")).focus);
+    expect(focus).toContain("They order groceries on Example Greens, not connected yet.");
+    expect(focus).not.toContain("examplegreens");
   });
 });

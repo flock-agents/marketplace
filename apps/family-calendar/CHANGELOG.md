@@ -1,5 +1,37 @@
 # Changelog
 
+## 4.4.0
+- Release of the betas below as a plain version.
+
+## 4.4.0-beta.3
+
+- The family list follows the kit's layout rules: it is a plain section (no box around its own panels), and the New member form sits in its panel without a second card.
+
+## 4.4.0-beta.2
+
+- Flock no longer holds a data change for approval: the 2.x and 1.x data is carried over at every writable start. Needs Flock 0.32.0-beta.5 or later (the kit without approvals).
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests no longer pass `approvals` or read drift `changes`.
+
+## 4.4.0-beta.1
+
+An event Flock sends is kept as that same event. Same Flock as 4.3.1-beta.1 (0.32.0-beta.1 or later).
+
+- **No second copy of a relayed event.** `import_events` items take `event_id`: the id Flock puts on each line of its Calendar updates. The calendar writes the item onto that store event, so an event with no booking reference (a birthday party told in a chat) no longer turns into two rows when the Butler relays it.
+- **An event with no booking ref needs no ref of its own.** An item with `event_id` and no `ref` uses the id as its ref, so it is kept rather than refused (a live check found the Butler often leaves the ref out for such events).
+- **A wrong id changes nothing else.** The id is used only when that event is on the item's day (any day of a stay); otherwise, or when the store does not hold it, or on a Flock that takes no event id, the item is matched by the store's own rules, as before.
+
+## 4.3.1-beta.1
+
+Reminders, plans and trip offers happen when things change, not on a clock. Needs Flock 0.32.0-beta.1 or later.
+
+- **A reminder goes at its time.** Each event's reminder is set with Flock for the moment it is due, and set again when the event moves or is deleted. A reminder Flock sends a little late still goes. Once a day the calendar gets the next day's reminders ready.
+- **New events are planned as they arrive.** When mail, a school portal or the Butler adds or moves an event, the calendar works out what the family must do before it then, or right after the plan it is already waiting on. Once a day it catches up on anything missed.
+- **A trip offer goes right after the plan.** The offer line is posted as soon as the plan marks it, not at the next hour.
+- **Open pages update on their own.** The Week and Events pages show an event another source saved straight away, with no reloading every minute.
+- **The routines start with the first event, wherever it comes from.** Flock tells the calendar when an event is saved, so it no longer checks every 15 minutes.
+- **Off means off.** When the owner turns a routine off or pauses it, the calendar drops the reminders, plans or offers it had lined up for it.
+
 ## 4.3.0
 
 A second person's setup comes from the calendar itself. Needs Flock 0.29.1 or later.

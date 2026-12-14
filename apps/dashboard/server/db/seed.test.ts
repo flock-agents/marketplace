@@ -65,7 +65,7 @@ describe("a plan's sample readings are spread over past weeks", () => {
   });
   it("is skipped, never fatal, unless the kit is writable and ok", () => {
     const boom = new Proxy({}, { get() { throw new Error("must not be touched"); } }) as any;
-    expect(spreadSampleReadings({ sqlite: boom, status: { state: "blocked" }, importState: { state: "none" }, flagSamples: boom })).toBe(0);
+    expect(spreadSampleReadings({ sqlite: boom, status: { state: "error" }, importState: { state: "none" }, flagSamples: boom })).toBe(0);
     expect(spreadSampleReadings({ sqlite: boom, status: { state: "ok" }, importState: { state: "failed" }, flagSamples: boom })).toBe(0);
     process.env.FLOCK_KIT_SCHEMA = "check";
     try { expect(spreadSampleReadings({ sqlite: boom, status: { state: "ok" }, importState: { state: "done" }, flagSamples: boom })).toBe(0); }

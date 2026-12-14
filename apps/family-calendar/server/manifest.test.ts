@@ -71,7 +71,7 @@ describe("the agent's interface", () => {
       expect(text).toContain("plan_done");
       expect(text).toMatch(/[Nn]ever write events, members or to-dos|never write events or members/);
       expect(text).toMatch(/never (make )?a reminder row/);
-      expect(text).toMatch(/[Ee]very 15 minutes/);
+      expect(text).toMatch(/when (they|nudges) come due/);
       expect(text).not.toMatch(/evening before"? reminder|reminder: "evening before"/);
     }
     expect(guide).toContain("## The calendar holds events");
@@ -82,11 +82,11 @@ describe("the agent's interface", () => {
 
   it("the routines the manifest names have their handlers, run by the app; plan-prep carries the planning prompt", () => {
     expect(manifest.routines.map((r: any) => r.id)).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
-    expect(manifest.routines[0]).toMatchObject({ id: "due-reminders", handler: "due-reminders", executionMode: "app-relay", trigger: { type: "schedule", cron: "*/15 * * * *" } });
-    expect(manifest.routines[1]).toMatchObject({ id: "plan-prep", handler: "plan-prep", executionMode: "app-relay", trigger: { type: "schedule", cron: "20 * * * *" } });
+    expect(manifest.routines[0]).toMatchObject({ id: "due-reminders", handler: "due-reminders", executionMode: "app-relay", trigger: { type: "schedule", cron: "5 0 * * *" } });
+    expect(manifest.routines[1]).toMatchObject({ id: "plan-prep", handler: "plan-prep", executionMode: "app-relay", trigger: { type: "schedule", cron: "20 6 * * *" } });
     expect(manifest.routines[1].prompt).toBe(prompt.trimEnd());
     expect(Object.keys(routines).sort()).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
-    expect(manifest.routines[2]).toMatchObject({ id: "trip-offer", handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" } });
+    expect(manifest.routines[2]).toMatchObject({ id: "trip-offer", handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 9 * * *" } });
     for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
   });
 
@@ -97,8 +97,8 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.3.0");
-    expect(manifest.minFlockVersion).toBe("0.29.1");
+    expect(manifest.version).toBe("4.4.0");
+    expect(manifest.minFlockVersion).toBe("0.32.0");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder

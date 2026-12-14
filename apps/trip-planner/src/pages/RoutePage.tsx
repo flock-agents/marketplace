@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { TripCard } from "./TripCard";
 import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
-import { Button, ErrorCard, Icon, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
+import { Button, ErrorCard, Icon, Page, Skeleton, kitFetch, label, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
 import { AskButton } from "./WaitButton";
 import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait";
@@ -70,8 +70,8 @@ export function RoutePage() {
     if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options, people, currency))); }
   }, [data, people]);
 
-  if (loading && !data) return <Page width="narrow" title="Route"><Skeleton /></Page>;
-  if (error && !data) return <Page width="narrow" title="Route"><ErrorCard message={error} onRetry={refetch} /></Page>;
+  if (loading && !data) return <Page width="narrow" title={label("title.route", "Route")}><Skeleton /></Page>;
+  if (error && !data) return <Page width="narrow" title={label("title.route", "Route")}><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const { rows, stops, options } = data;
   const items = timelineItems(rows, stops, options, people, currency);
@@ -195,7 +195,7 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null, Object.values(stops).map((s) => s.from).sort()[0]) || "Route"} subtitle={tripSubtitle(rows, stops, trip?.adults != null ? trip : null)}
+    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null, Object.values(stops).map((s) => s.from).sort()[0]) || label("title.route", "Route")} subtitle={tripSubtitle(rows, stops, trip?.adults != null ? trip : null)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>

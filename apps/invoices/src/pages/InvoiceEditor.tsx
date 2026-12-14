@@ -96,7 +96,7 @@ export function InvoiceEditor({ detail, onSaved, onCancel }: { detail: InvoiceDe
       {!registered ? <p className="inv-note">Not GST-registered, so no tax is added.</p> : customer ? <p className="inv-note">{inter ? `${customer.name} is in another state (GSTIN ${customer.gstin?.slice(0, 2)}), so IGST applies.` : "Same state or no GSTIN, so tax is split into CGST and SGST."}</p> : null}
       <div>
         <LineItems rows={lines} onChange={setLines} rates={[...GST_RATES]} split={inter ? "inter" : "intra"} totals={totals.rows} noTax={!registered} />
-        {errors.lines ? <p role="alert" style={{ color: "var(--block)", fontSize: 13, margin: "8px 0 0" }}>{errors.lines}</p> : null}
+        {errors.lines ? <p role="alert" className="inv-error">{errors.lines}</p> : null}
       </div>
       <Field type="longtext" name="notes" label="Notes (shown on the invoice)" value={notes} onChange={(v) => setNotes(v as string | null)} />
       <div className="inv-actions">

@@ -417,7 +417,6 @@ describe("an app made before the settings", () => {
   it("upgrades to the links and the seller field without asking the owner, keeps its rows, and backfills the seller", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "invoice-upgrade-"));
     const env = { appId: "t", dataDir, apiUrl: null, token: null, agent: null };
-    const pending = { isApproved: async () => false, request: async () => ({ status: "pending" }) };
     // The schema as it was: no seller field and no declared links (invoices.number is unique, so the rebuild must make its index once).
     const old = {
       customers: sqliteTable("customers", { ...kitColumns(), name: text("name").notNull(), gstin: text("gstin"), email: text("email"), phone: text("phone"), address: text("address") }),
@@ -425,36 +424,39 @@ describe("an app made before the settings", () => {
       invoice_lines: sqliteTable("invoice_lines", { ...kitColumns(), invoice_id: text("invoice_id").notNull(), description: text("description").notNull(), qty: real("qty").notNull().default(1), unit_price: real("unit_price").notNull().default(0), gst_rate: real("gst_rate").notNull().default(18) }),
       payments: sqliteTable("payments", { ...kitColumns(), invoice_id: text("invoice_id").notNull(), date: text("date").notNull(), amount: real("amount").notNull(), method: text("method").notNull().default("upi"), ref: text("ref") }),
     };
-    const first = await mountKit({ hono: new Hono(), env }, { schema: old, appName: "T", approvals: pending });
+    const first = await mountKit({ hono: new Hono(), env }, { schema: old, appName: "T" });
     expect(first.status.state).toBe("ok");
     first.sqlite.run(`INSERT INTO customers (id, created_at, updated_at, name, gstin) VALUES ('c','t','t','Kanchi Looms','33AAACK2284F1ZD')`);
     first.sqlite.run(`INSERT INTO invoices (id, created_at, updated_at, number, customer_id, issue_date, due_date, status) VALUES ('x','t','t','INV-1','c','2026-10-01','2026-10-31','sent')`);
     first.sqlite.run(`INSERT INTO invoice_lines (id, created_at, updated_at, invoice_id, description, qty, unit_price, gst_rate) VALUES ('l','t','t','x','Catalogue',1,1000,18)`);
     first.sqlite.close();
     const hono = new Hono();
-    const kit = await mountKit({ hono, env }, { schema, appName: "T", approvals: pending, serverColumns: SERVER_COLUMNS, settings: SETTINGS });
+    const kit = await mountKit({ hono, env }, { schema, appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS });
     expect(kit.status.state).toBe("ok");
     mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
     expect((await get(hono, `/api/invoice/x?today=${TODAY}`)).body).toMatchObject({ seller: { name: "" }, customer: { name: "Kanchi Looms" }, inter_state: true, gst_registered: false, total: 1000 });
   });
 });
 
-describe("a boot whose schema change waits for the owner", () => {
-  it("still starts and serves the waiting state, without the bill_to copy", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "invoice-blocked-"));
+describe("a boot whose schema drops a field", () => {
+  it("applies the change at the start, keeps the invoice and its customer, and serves an ok schema", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "invoice-drop-"));
     const env = { appId: "t", dataDir, apiUrl: null, token: null, agent: null };
-    const pending = { isApproved: async () => false, request: async () => ({ status: "pending" }) };
     // An older app: invoices has a field the new schema drops, and no bill_to yet.
     const old = { ...schema, invoices: sqliteTable("invoices", { ...kitColumns(), number: text("number").notNull(), customer_id: text("customer_id").notNull(), issue_date: text("issue_date").notNull(), due_date: text("due_date").notNull(), status: text("status").notNull(), notes: text("notes"), legacy: text("legacy") }) };
-    const first = await mountKit({ hono: new Hono(), env }, { schema: old, appName: "T", approvals: pending });
+    const first = await mountKit({ hono: new Hono(), env }, { schema: old, appName: "T" });
     first.sqlite.run(`INSERT INTO customers (id, created_at, updated_at, name, gstin) VALUES ('c','t','t','Kanchi Looms','33AAACK2284F1ZD')`);
     first.sqlite.run(`INSERT INTO invoices (id, created_at, updated_at, number, customer_id, issue_date, due_date, status, legacy) VALUES ('x','t','t','INV-1','c','2026-10-01','2026-10-31','sent','y')`);
     first.sqlite.close();
     const hono = new Hono();
-    const kit = await mountKit({ hono, env }, { schema, appName: "T", approvals: pending, serverColumns: SERVER_COLUMNS, settings: SETTINGS });
-    expect(kit.status.state).toBe("blocked");
+    const kit = await mountKit({ hono, env }, { schema, appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS });
+    expect(kit.status.state).toBe("ok");
+    const columns = (kit.sqlite.query("PRAGMA table_info(invoices)").all() as { name: string }[]).map((c) => c.name);
+    expect(columns).not.toContain("legacy");
+    expect(columns).toContain("bill_to");
     mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
-    expect((await get(hono, "/api/health")).body).toMatchObject({ schema: "blocked" });
+    expect((await get(hono, "/api/health")).body).toMatchObject({ schema: "ok" });
+    expect((await get(hono, `/api/invoice/x?today=${TODAY}`)).body).toMatchObject({ invoice: { number: "INV-1" }, customer: { name: "Kanchi Looms" } });
   });
 });
 

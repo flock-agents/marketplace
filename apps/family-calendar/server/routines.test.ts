@@ -2,7 +2,8 @@
 // "evening before" (the 9 pm brief covers tomorrow), a deadline is spoken of a week before, a cancelled event never.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { DUE_PROMPT, dueBetween, dueReminders } from "./routines";
+import { DUE_PROMPT, dueBetween, dueReminders, REMINDED_KEY } from "./routines";
+import { getMeta } from "./calendar";
 
 const at = (day: number, hour: number, min = 0) => new Date(2026, 10, day, hour, min);
 
@@ -17,12 +18,10 @@ async function start() {
     { title: "Art class", who: "Agastya", weekdays: ["Fri"], start_time: "17:00", reminder: null },
     { title: "Grandma's birthday", date: "1950-11-28", repeat: "yearly" },
     { title: "School fee due", date: "2026-12-03", kind: "deadline", who: "Shiva" }] });
-  let state: unknown = null;
   const wakes: { message: string; data: any }[] = [];
   let ok = true;
-  const ctx = { kit: k.kit, state: { get: <T,>() => state as T | null, set: (v: unknown) => { state = v; } },
-    wakeAgent: async (message: string, data?: unknown) => { if (ok) wakes.push({ message, data }); return ok ? { ok: true } : { ok: false, reason: "busy" }; } };
-  return Object.assign(k, { ctx, wakes, run: (now: Date) => dueReminders(ctx, now), fail: (v: boolean) => { ok = !v; }, state: () => state });
+  const ctx = { kit: k.kit, wakeAgent: async (message: string, data?: unknown) => { if (ok) wakes.push({ message, data }); return ok ? { ok: true } : { ok: false, reason: "busy" }; } };
+  return Object.assign(k, { ctx, wakes, run: (now: Date) => dueReminders(ctx, now), fail: (v: boolean) => { ok = !v; }, state: () => getMeta(k.kit.sqlite, REMINDED_KEY) });
 }
 
 describe("due-reminders", () => {
@@ -252,10 +251,10 @@ describe("trip-offer", () => {
     expect(await k.op("trip_offer_events", { offer_id: "nope" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
   });
 
-  it("3.3.0: the manifest's trip-offer routine runs the handler hourly at :35, wakes nobody (no prompt), and the app may say its lines", () => {
+  it("3.3.0: the manifest's trip-offer routine runs the handler daily at 9:35 (4.3.1: right after plan_done too), wakes nobody (no prompt), and the app may say its lines", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const r = manifest.routines.find((x: any) => x.id === "trip-offer");
-    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" } });
+    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 9 * * *" } });
     expect(r.prompt).toBeUndefined();
     expect(manifest.chat).toEqual({ say: true, placement: "side" });
   });

@@ -84,16 +84,16 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
 
 ## What the app sends on its own
 
-- **Nudges, every 15 minutes.** The app looks for what has come due: an event's `reminder` before it starts, and a due date
+- **Nudges, when they come due.** The app sends what has come due: an event's `reminder` before it starts, and a due date
   a week before its day. It wakes you with the lines to send (`reminders: [{ who, text }]`): send each `text` as it is to
   the person in `who`, or to everyone when `who` is empty. So do not set up reminders, timers or routines of your own for
   what is on the calendar. A weekly routine is not nudged: never tell the family anyone is reminded before school, office
   or a class. Reminders are for dated things (a fee, a form, an appointment, a school event).
-- **Plan-prep, every hour.** When events came in from a source and are new or have moved, the app wakes you with them and
+- **Plan-prep, when events come in.** When events came in from a source and are new or have moved, the app wakes you with them and
   its planning instructions (Calendar Desk's planning rules, for a family). Read the family's TODOs first and tie one that
   already covers the work; then give each event its type and decide its steps, each with a kind from the instructions'
   table (usually nothing), and report them with `plan_done`. Each step becomes a to-do on the family's list.
-- **Trip offers, every hour after plan-prep.** A flight, a train or a stay you typed `journey` or `stay` that no trip
+- **Trip offers, right after plan-prep.** A flight, a train or a stay you typed `journey` or `stay` that no trip
   dashboard covers is offered once. The app posts the offer's `line` itself in the family group, in your name, plain text
   with no link ("Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?"). Never send an offer line
   yourself, and never ask twice about the same trip. An answer to a line you did not write is found with `trip_offers` (the
@@ -107,6 +107,8 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
 - **Briefs.** The morning and evening briefs read the day with `brief` (`kind: "morning"` for today, `"evening"` for
   tomorrow): the day's events, the to-dos to do (morning only), and what came in, moved or was cancelled since the last brief.
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
-  you never call it. The same thing seen in two people's mail is one event with two sources.
+  you never call it. The same thing seen in two people's mail is one event with two sources. When you put an event
+  Flock sent you in Calendar updates, pass its id (the `[id …]` on its line) as the item's `event_id`: the calendar then
+  keeps that very event, never a second copy. An event with no refs needs no ref of its own: its `event_id` stands for it.
   On a booking both sides know (the same PNR from the mail and the trip app), the change that happened latest wins
   (`changed_at`: the mail's sent time, the trip app's update time), not the one read last.

@@ -26,6 +26,7 @@ export const house = sqliteTable("house", {
   plan_time: text("plan_time"),                                // "HH:MM": the same for the weekly plan
   connected_apps: text("connected_apps"),                      // JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)
   connections: text("connections"),                            // JSON { app, person }[]: who in the family signed in to each app, by tree id (grocery.ts connectionsOf); an app in connected_apps no one is kept for is the owner's
+  app_names: text("app_names"),                                // JSON { [app id]: name }: an app the planner does not know, as the family wrote it ("Example Greens"); null = none
   history_synced: text("history_synced"),                      // JSON { [app or "app:account"]: { [reader]: "YYYY-MM-DD" } }: how far each reader (a person's agent) read each app's order history, per shop account when named; a plain date is from before readers were kept apart
   regulars_moved_at: text("regulars_moved_at"),                // when the old everyday items (the retired regulars table's rows) became item cycles
   asks_confirmed: integer("asks_confirmed").default(0),
@@ -111,6 +112,7 @@ export const items = sqliteTable("items", {
   run_out: text("run_out"),
   confident: integer("confident").default(0),
   image: text("image"),                                        // the product's picture from the shopping app (an order's item, else the first cart line that had one); never made up
+  aka: text("aka"),                                            // JSON string[]: other names it was sent by (normalised), "tamarind" for imli
 });
 
 /** What happened to an item: a purchase, an answer to a stock question, a question asked or one that went unanswered. */
@@ -260,4 +262,26 @@ export const planner_household = sqliteTable("planner_household", {
   weights: text("weights").notNull(),                          // JSON Weights
   bars: text("bars").notNull().default("{}"),                  // JSON Bars: the decision scorer's pass bars
   setup: text("setup").notNull(),                              // JSON SetupState
+});
+
+/** The planner's reads of a shop's past orders (shopReads.ts): one row per shop and account ("" for none). `how` is what Flock
+ *  said of the shop in shop_connected (JSON: a connection's recipe, or a browser shop's site and profile); `agent` the paired
+ *  agent the orders are read for (the read point is kept per reader). state: reading | done | stopped. */
+export const shop_reads = sqliteTable("shop_reads", {
+  ...kitColumns(),
+  app: text("app").notNull(),
+  account: text("account").notNull(),                          // the shop account's id, "" for none
+  account_name: text("account_name"),
+  name: text("name"),                                          // the shop's shown name, as Flock gave it
+  skill: text("skill"),
+  routine: text("routine"),
+  agent: text("agent"),
+  how: text("how"),                                            // JSON
+  state: text("state").notNull(),
+  started_at: text("started_at"),
+  finished_at: text("finished_at"),
+  pages: integer("pages"),
+  listed: integer("listed"),
+  imported: integer("imported"),
+  stopped_reason: text("stopped_reason"),
 });

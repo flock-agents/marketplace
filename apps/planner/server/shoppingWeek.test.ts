@@ -41,6 +41,9 @@ const at = (date: string, hour: number) => { const [y, m, d] = date.split("-").m
 const nextDay = (date: string) => { const d = at(date, 12); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 /** The everyday items and their usual packs (milk 1 l = 2 × 500 ml; curd and bread one pack). */
 const PACKS: Record<string, number> = { milk: 2, curd: 1, bread: 1 };
+/** The whole week runs for real: 14 reminders, each a dry run and two get_reminder calls, plus the family's orders, about 1.5 s on
+ *  an idle machine. Under a full parallel test run it takes several times that, so it gets room for its work, not bun's 5 s. */
+const WEEK_TEST_MS = 30_000;
 const GOPALS = "Gopal's dinner";
 const STATUS: Record<string, PlannedMeal["status"]> = { ordered_in: "order_in", eaten_out: "eat_out" };
 
@@ -288,5 +291,5 @@ describe("a week of shopping", () => {
     // 7. No dish question all week (owner, 11 Dec); what she said of the besan cheela on her own is still kept.
     expect(table.filter((x) => x.feedback.length)).toEqual([]);
     expect(k.rows("library").find((l) => l.name === "Besan cheela")).toBeTruthy();
-  });
+  }, WEEK_TEST_MS);
 });

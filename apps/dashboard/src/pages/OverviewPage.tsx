@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Chart, Empty, ErrorCard, Form, Page, RowList, Section, Skeleton, StatStrip, Tabs, Value, useTable, label } from "../flock/ui";
+import { Button, Card, Chart, Empty, ErrorCard, Form, Page, RowList, Section, Skeleton, StatStrip, Tabs, Value, useTable, label, Row } from "../flock/ui";
 import { EVENT_FIELDS, KIND_TONES, deltaOf, kindOf, latestPerLabel, localDate, statValue, whenText, type DashEvent, type Metric } from "./shared";
 import { useDelete } from "./useDelete";
 
@@ -59,11 +59,11 @@ export function OverviewPage() {
           title={(e) => e.title}
           meta={(e) => whenText(e.at)}
           trailing={(e) => (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Row gap="xs" wrap={false}>
               <Value kind="select" value={e.kind ?? "Note"} tones={KIND_TONES} />
               <Button size="sm" variant="ghost" icon="pencil" onClick={() => setEditing(e)}>Edit</Button>
               <Button size="sm" variant="ghost" icon="trash" onClick={() => delEvent.ask(e)}>Delete</Button>
-            </span>
+            </Row>
           )}
           empty={<Empty title="Nothing has happened yet" hint="Events the assistant posts show up here." object="globe" />}
         /></div>

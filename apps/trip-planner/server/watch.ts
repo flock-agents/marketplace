@@ -1,5 +1,5 @@
-// The watch: daily, the app picks the flights and waitlisted trains worth looking up; hourly, the flights leaving in about
-// 3 hours. Either wakes the agent only when there are some. The agent looks each one up and calls record_status; the app
+// The watch: daily, the app picks the flights and waitlisted trains worth looking up; about 3 hours before each flight, a
+// one-off job looks that flight up (watch-soon.ts). Either wakes the agent only when there are some. The agent looks each one up and calls record_status; the app
 // decides what changed and the one line to send.
 import { desc, eq, gte, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
@@ -10,7 +10,6 @@ import { dMon, hhmm } from "./format";
 import type { StopRow } from "./gaps";
 
 export const WATCH_ROUTINE = "trip-watch";
-export const SOON_ROUTINE = "trip-watch-soon";
 /** The wake message: the platform puts the routine's manifest prompt (flock.app.json "routines") before it. */
 export const WATCH_MESSAGE = "Bookings to check are below.";
 
@@ -21,9 +20,10 @@ export type StatusResult = { ok: true; changed: boolean; say?: string } | { ok: 
 
 const WINDOW_MIN = 72 * 60;
 const GATE_MIN = 6 * 60;
-/** The soon check: flights leaving in more than 2h and at most 4h, not looked up in the last 2h. */
+/** The soon check: flights leaving in more than 2h and at most 4h, not looked up in the last 2h; its job is armed 3h before. */
 const SOON_FROM_MIN = 2 * 60;
 const SOON_TO_MIN = 4 * 60;
+const SOON_LEAD_MIN = 3 * 60;
 const RECHECK_MS = 2 * 60 * 60 * 1000;
 /** Minutes of a local `YYYY-MM-DDTHH:MM`, read as if UTC: both sides of a comparison are in the same zone. */
 const minutes = (dt: string) => Date.parse(`${dt}:00Z`) / 60000;
@@ -40,6 +40,15 @@ export function localNow(tz: string, at: Date = new Date()): string {
   let s: string;
   try { s = fmt(tz || "Asia/Kolkata"); } catch { s = fmt("Asia/Kolkata"); }
   return s.replace(" ", "T");
+}
+
+/** The instant (ISO) of the local wall-clock time `local` (`YYYY-MM-DDTHH:MM`) in the time zone `tz` (as localNow reads it). */
+export function instantOf(local: string, tz: string): string {
+  const wall = Date.parse(`${local}:00Z`);
+  let at = wall;
+  // Twice: the zone's offset at the first guess may differ from the one at the answer (a clock change between them).
+  for (let i = 0; i < 2; i++) at = wall - (Date.parse(`${localNow(tz, new Date(at))}:00Z`) - at);
+  return new Date(at).toISOString();
 }
 
 /** What to look up now: booked flights leaving in the next 72h, and booked trains not yet left still on WL or RAC. Pure. */
@@ -76,7 +85,26 @@ export function soonChecks(all: StopRow[], allBookings: BookingRow[], checkedRec
   return due.sort((a, b) => a.depart_at.localeCompare(b.depart_at));
 }
 
-const zoneNow = (kit: Kit) => () => localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata");
+export const zoneNow = (kit: Kit) => () => localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata");
+
+/** When to look each booked flight up: 3 hours before it leaves (local), for flights leaving more than 2 hours after `now`. Pure. */
+export function soonTimes(all: StopRow[], allBookings: BookingRow[], now: string): { stop_id: string; at: string }[] {
+  const byId = new Map(allBookings.map((b) => [b.id, b]));
+  const t = minutes(now);
+  return all.filter((s) => {
+    const b = s.booking_id ? byId.get(s.booking_id) : undefined;
+    return !!b && b.status !== "cancelled" && s.status !== "cancelled" && s.kind === "flight" && s.time !== null && minutes(departOf(s)) > t + SOON_FROM_MIN;
+  }).map((s) => ({ stop_id: s.id, at: fromMinutes(minutes(departOf(s)) - SOON_LEAD_MIN) }));
+}
+
+/** The soon checks due now: `clock` is real time (status_checks.checked_at is an ISO instant); `now` is the trip's local
+ *  wall clock, like the stops' times. */
+export function soonDue(kit: Kit, now: string, clock: number): Due[] {
+  const since = new Date(clock - RECHECK_MS).toISOString();
+  const recent = new Set(kit.db.select({ stop_id: status_checks.stop_id }).from(status_checks).where(gte(status_checks.checked_at, since)).all()
+    .map((r) => r.stop_id).filter((id): id is string => !!id));
+  return soonChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), recent, now);
+}
 
 /** One wake with every check; nothing due ends the run with no model call. */
 async function wake(ctx: Pick<RoutineContext, "wakeAgent">, api: string, due: Due[]): Promise<void> {
@@ -88,24 +116,13 @@ async function wake(ctx: Pick<RoutineContext, "wakeAgent">, api: string, due: Du
 /** Whether Flock's core prep already watches this trip's bookings (events-put.ts prepInCore: false on any failure). Absent:
  *  never, the trip watches them itself. */
 export type InCore = () => Promise<boolean>;
-const standsDown = async (inCore?: InCore) => { try { return !!inCore && (await inCore()) === true; } catch { return false; } };
+export const standsDown = async (inCore?: InCore) => { try { return !!inCore && (await inCore()) === true; } catch { return false; } };
 
 /** The daily routine handler (trip-watch). It stands down once Flock's core prep runs the live and seat checks (0.12.0). */
 export const watchRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit), inCore?: InCore) =>
   async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> => {
     if (await standsDown(inCore)) return;
     await wake(ctx, api(), dueChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), now()));
-  };
-
-/** The hourly routine handler (trip-watch-soon). `clock` is real time (status_checks.checked_at is an ISO instant);
- *  `now` is the trip's local wall clock, like the stops' times. It stands down once Flock's core prep runs (0.12.0). */
-export const soonRoutine = (kit: Kit, api: () => string, now: () => string = zoneNow(kit), clock: () => number = Date.now, inCore?: InCore) =>
-  async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> => {
-    if (await standsDown(inCore)) return;
-    const since = new Date(clock() - RECHECK_MS).toISOString();
-    const recent = new Set(kit.db.select({ stop_id: status_checks.stop_id }).from(status_checks).where(gte(status_checks.checked_at, since)).all()
-      .map((r) => r.stop_id).filter((id): id is string => !!id));
-    await wake(ctx, api(), soonChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), recent, now()));
   };
 
 function problem(input: unknown): string | null {

@@ -46,9 +46,9 @@ describe("the joiner's steps", () => {
     expect(joinerStep({ apps: [] }, "offer")).toEqual({ step: "done" });
   });
 
-  it("reads app names as ids, once each, and keeps unknown names apart", () => {
-    expect(readJoinerApps({ apps: ["Blinkit", "zepto", "Swiggy Instamart", "blinkit", "DMart"] })).toEqual({
-      apps: ["zomato-blinkit", "zepto", "swiggy-instamart"], unknown: ["DMart"] });
+  it("reads app names as ids, once each, keeps any other grocery app, and keeps a food-delivery name apart", () => {
+    expect(readJoinerApps({ apps: ["Blinkit", "zepto", "Swiggy Instamart", "blinkit", "DMart", "Zomato"] })).toEqual({
+      apps: ["zomato-blinkit", "zepto", "swiggy-instamart", "dmart"], unknown: ["Zomato"] });
     expect(readJoinerApps({ apps: [] })).toEqual({ apps: [], unknown: [] });
     expect(readJoinerApps({}).error).toBeTruthy();
     expect(readJoinerApps({ apps: "Zepto" }).error).toBeTruthy();

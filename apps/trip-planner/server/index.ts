@@ -1,10 +1,11 @@
 import { join } from "path";
-import { createFlockApp } from "@flock/app-sdk";
+import { createFlockApp, routineStateStore } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
-import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch";
+import { WATCH_ROUTINE, watchRoutine } from "./watch";
+import { SOON_JOB, soonWatch } from "./watch-soon";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { receiveRoutes } from "./receive";
@@ -22,13 +23,14 @@ import { pushOnBoot, type FamilyPush, type PushDeps } from "./calendar-push";
 import { prepInCore, type TripEvents } from "./events-put";
 import { backfillActivityStops } from "./days/data";
 import { syncOwnStays } from "./setup/items";
-import { finishDueRuns } from "./search/gather";
+import { RUN_DEADLINE_JOB, armOpenRuns, finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 
-// The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
-const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
+// The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them. initialize (each boot when paired)
+// says whether the owner has trip-watch on: the flights' soon looks follow it.
+const flock = createFlockApp({ ops: agentOps(() => flock.hono), lifecycle: { initialize: (ctx) => soon.switched(ctx.enabledRoutines) } });
 const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS });
 // A copy installed before the route (0.2.0 and earlier) gets its route from its old stops, once, right after the kit's schema push.
 migrateOldCopy(kit);
@@ -61,8 +63,10 @@ const searchDeps: SearchDeps = {
   now: () => new Date(),
   // Activity pins: this app's free geocoder (OSM).
   geocode: (q) => geo.lookup(q),
+  jobs: flock.platform.jobs,
 };
 searchRoutes(flock.hono, kit, searchDeps);
+void armOpenRuns(kit, searchDeps).catch((e) => console.warn("[search] arming open runs failed:", (e as Error).message));
 // Cities and things to do with no photo link get one from Wikipedia (a page read waits for it a moment).
 const photos = () => photosSoon(kit);
 void fillPhotos(kit);
@@ -102,15 +106,17 @@ mapRoutes(flock.hono, kit, geo);
 tileRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "tiles") });
 // City and idea photos, the same way: fetched once from their link, kept, served same-origin.
 photoRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "photos") });
-// Runs whose site jobs went quiet still finish at their deadline.
-const sweep = setInterval(() => { finishDueRuns(kit, searchDeps).catch((e) => console.error("[search] finishing runs failed:", e)); }, 5 * 60_000);
-sweep.unref?.();
 
 // The app's own API path ("/a/<app id>/api"), for the agent's calls after $FLOCK_API_URL.
 const apiPath = () => `${(process.env.APP_BASE_PATH ?? (process.env.APP_ID ? `/a/${process.env.APP_ID}` : "")).replace(/\/+$/, "")}/api`;
-// The daily watch wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted; the hourly
-// soon check only when a flight leaves in about 3 hours and was not looked up in the last 2. Both stand down once Flock's core
-// prep watches the trip's events (platform.events.prepInCore; false on an older Flock or any failure).
+// The daily watch wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted, and re-arms
+// each flight's soon look (3 hours before it leaves; only when not looked up in the last 2). Both stand down once Flock's
+// core prep watches the trip's events (platform.events.prepInCore; false on an older Flock or any failure).
 const inCore = () => prepInCore(events);
-flock.setRoutines({ [WATCH_ROUTINE]: watchRoutine(kit, apiPath, undefined, inCore), [SOON_ROUTINE]: soonRoutine(kit, apiPath, undefined, undefined, inCore) });
+const soon = soonWatch({ kit, jobs: flock.platform.jobs, store: routineStateStore(kit.ctx.dataDir, "trip-watch-switch"), api: apiPath, inCore, holdBusy: flock.holdBusy });
+soon.followChanges();
+const watch = watchRoutine(kit, apiPath, undefined, inCore);
+flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await watch(ctx); } });
+// A search run's deadline job finishes the run if its last batch never came; each flight's soon job looks it up.
+flock.setJobs({ [RUN_DEADLINE_JOB]: () => finishDueRuns(kit, searchDeps), [SOON_JOB]: (ctx, item) => soon.look(ctx, item) });
 flock.listen();

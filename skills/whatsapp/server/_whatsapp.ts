@@ -8,7 +8,7 @@
  * limits and pacing, and a pause when WhatsApp logs the device out or keeps refusing it.
  */
 import {
-  addConnectedTime, clearPause, connectTimeLeft, LimitHit, LIMITS, minutesLeftToday, noteConnect, pause, pausedState,
+  addConnectedTime, clearPause, connectTimeLeft, LimitHit, LIMITS, minutesLeftToday, noteConnect, pause, pausedState, unreachableMessage,
   reserveSend, takeCall, takeSession, type LimitOpts,
 } from "./_limits";
 import { Store, type StoredChat } from "./_store";
@@ -410,9 +410,8 @@ export class WhatsAppService {
       if (attempt >= MAX_RECONNECTS) {
         this.endSession();
         const reason = first?.kind === "closed" ? `${first.code} ${first.message}` : "no answer in time";
-        if (noteConnect(false, reason, this.limitOpts)) {
-          throw new Fail("WHATSAPP_REFUSED", `WhatsApp refused ${LIMITS.failedConnectsToPause} connections in a row (last: ${reason}). WhatsApp is paused: tell the person; do not retry.`);
-        }
+        const paused = noteConnect(false, reason, this.limitOpts);
+        if (paused) throw new Fail("WHATSAPP_REFUSED", unreachableMessage(paused));
         fail("CONNECT_FAILED", `Could not connect to WhatsApp (${reason}). Try again later.`);
       }
       await this.sleep(this.t.reconnectDelayMs * (attempt + 1));
@@ -503,9 +502,8 @@ export class WhatsAppService {
     const reason = first?.kind === "closed" ? `${first.code} ${first.message}` : "no answer in time";
     const outcome = first?.kind === "closed" ? this.closeOutcome(first.code, first.message) : null;
     if (outcome) return outcome;
-    if (noteConnect(false, reason, this.limitOpts)) {
-      return new Fail("WHATSAPP_REFUSED", `WhatsApp refused ${LIMITS.failedConnectsToPause} connections in a row (last: ${reason}). WhatsApp is paused: tell the person; do not retry.`);
-    }
+    const paused = noteConnect(false, reason, this.limitOpts);
+    if (paused) return new Fail("WHATSAPP_REFUSED", unreachableMessage(paused));
     return new Fail("CONNECT_FAILED", `Could not reach WhatsApp to link (${reason}). Try again later.`);
   }
 
@@ -599,7 +597,7 @@ export class WhatsAppService {
     const linked = auth.registered() && this.link?.phase !== "waiting";
     return this.answer({
       linked, link: this.linkView(), chats: this.store.chatCount,
-      ...(paused ? { paused: { kind: paused.kind, reason: paused.reason, since: new Date(paused.at).toISOString() } } : {}),
+      ...(paused ? { paused: { kind: paused.kind, reason: paused.reason, since: new Date(paused.at).toISOString(), ...(paused.retryAt ? { retriesAt: new Date(paused.retryAt).toISOString() } : {}) } } : {}),
     }, linked ? auth : undefined);
   }
 

@@ -2,7 +2,7 @@
 // Navi … both of them should have connected their primary grocery accounts"). Who the planning adults are, who has connected
 // which app, who has said for themselves, the question the planner sends itself and its one next-day nudge. Plumbing only: no
 // meaning is read here, only the tree's ids, the speakers Flock names and the times lines were said.
-import { APP_NAMES, appOf, type GroceryApp } from "../db/constants";
+import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";
 import { ASSISTANT, type ChatLine, type Stored } from "./householdStore";
 
@@ -42,14 +42,22 @@ export type GroceryState = {
 
 /** The planner's own grocery question, the setup's first (owner, 9 Dec: before who cooks): sent as its own message, by the
  *  Butler from the status focus or posted with a tell's answer, and kept as asked only once a tell shows it went. */
-export const GROCERY_ASK = "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon";
+export const GROCERY_ASK = "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket, Amazon or any other";
 const words = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 /** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word)? */
 export const carriesGroceryAsk = (text: string): boolean => words(text).includes(words(GROCERY_ASK.split("?")[0]));
 /** The words a family uses for the grocery apps (constants.ts SHOP_APPS, APP_NAMES). Never a food or shopping app's bare name
  *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
 const APP_WORDS = ["zepto", "instamart", "swiggy instamart", "blinkit", "bigbasket", "big basket", "amazon fresh"];
-export const namesShopApp = (text: string): boolean => APP_WORDS.some((w) => words(text).includes(` ${w} `));
+/** Words that open or fill a sentence, never an app's name, when a reply to the grocery question is read for one. */
+const NOT_AN_APP = new Set(["i", "we", "our", "my", "us", "the", "a", "an", "yes", "yeah", "no", "not", "none", "nope", "mostly", "mainly", "also", "and", "or", "but", "so", "now", "just", "only", "then", "sometimes", "usually", "all", "both", "any", "other", "apps", "app", "order", "use", "get", "sure", "okay", "ok", "later", "thanks", "thank", "hello", "hi", "maybe", "nothing", "swiggy", "amazon"]);
+/** A word a reply spells like a name (capitalised), that no sentence-filler word is: a candidate for an app the planner does not know. */
+const nameLike = (w: string): boolean => /^[A-Z][A-Za-z0-9]*('[A-Za-z]+)?$/.test(w) && !NOT_AN_APP.has(w.toLowerCase()) && !!appOf(w);
+/** Does a line name a grocery app? A known app's word always does. A line `answering` the grocery question also does when it
+ *  names any app appOf accepts ("we mostly use Example Greens"); elsewhere an unknown name counts for nothing (every word would).
+ *  This only guides: the read decides. */
+export const namesShopApp = (text: string, answering = false): boolean =>
+  APP_WORDS.some((w) => words(text).includes(` ${w} `)) || (answering && text.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").replace(/[\u2019]/g, "'")).some(nameLike));
 
 /** The connect offer once more, with the first plan: the planner's own words. */
 export const REOFFER_ASK = "Want me to connect your grocery app now? Then I can tell you every evening what is running low.";
@@ -69,7 +77,13 @@ export const connectOwnAsk = (by: string, app: string): string => `${by}'s ${app
 /** The connect ask to a planning adult when no one's account is connected yet and the home's first offer was already made. */
 export const connectNamedAsk = (apps: string[]): string =>
   `Want to connect your own ${apps.length > 1 ? `${apps.slice(0, -1).join(", ")} or ${apps[apps.length - 1]}` : apps[0]} account, so I can see your orders and fill your cart?`;
-export const appName = (app: string): string => APP_NAMES[app as GroceryApp] ?? app;
+/** An app's name for the family: a known app's own, else as the family wrote it (`names`: the house's app_names), else its id. */
+export const appName = (app: string, names: Readonly<Record<string, string>> = {}): string => appNameOf(app, names[app]);
+
+/** set_shopping_apps' answer for an app the planner does not know that is not connected: the Flock Assistant sets it up. */
+export const SET_UP_UNKNOWN_SAY = (name: string): string => `I'll set up ${name}. Sign in when I send the link.`;
+export const SET_UP_UNKNOWN_NEXT = (name: string): string =>
+  `On their yes, have the Flock Assistant set up ${name} and connect it, in this chat and this turn (say "set up ${name} and connect it", naming the app only). Tell the family: "${SET_UP_UNKNOWN_SAY(name)}" Once it reports ${name} connected, call set_shopping_apps again with signed_in.`;
 
 const low = (v: string | undefined | null) => (v ?? "").trim().toLowerCase();
 const first = (v: string) => low(v).split(/\s+/)[0] ?? "";
@@ -166,11 +180,11 @@ const othersConnection = (adult: Adult, connections: readonly Connection[], name
 
 /** The app an adult's own ask is about, by its name ("Zepto"): the one someone else connected (ownAsk), else the first app the
  *  family named. Null when neither. */
-export function askedApp(adult: Adult, connections: readonly Connection[], named: readonly string[]): string | null {
+export function askedApp(adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): string | null {
   const c = othersConnection(adult, connections, named);
-  if (c) return appName(c.app);
+  if (c) return appName(c.app, names);
   const app = named.map(appOf).find((a): a is GroceryApp => !!a);
-  return app ? appName(app) : null;
+  return app ? appName(app, names) : null;
 }
 
 /** The spouse is in the chat the planner is attached to: among the people its own messages go to (its `send_to`, from Flock's
@@ -187,24 +201,25 @@ export function spouseReached(stored: Stored, sendTo: readonly string[], attache
  *  send to the chat it is attached to?"), worded in code: "Navi, Jaya's Zepto is connected. Want to connect your own Zepto
  *  too?". Due once someone else's account is connected and the spouse, known by name and reached by the planner's messages,
  *  has neither connected, nor said for themselves, nor been asked. Null when not due. */
-export function spouseAskDue(stored: Stored, connections: readonly Connection[], named: readonly string[], sendTo: readonly string[], attached: string | null): { person: string; name: string; app: string; text: string } | null {
+export function spouseAskDue(stored: Stored, connections: readonly Connection[], named: readonly string[], sendTo: readonly string[], attached: string | null, names: Readonly<Record<string, string>> = {}): { person: string; name: string; app: string; text: string } | null {
   const spouse = planningAdults(stored)[1];
   const g = stored.setup.grocery ?? {};
   if (!spouse?.name || !stored.setup.feedbackAt || !spouseReached(stored, sendTo, attached)) return null;
   if (g.offered?.[spouse.id] || g.replied?.[spouse.id] || !adultsToConnect(stored, connections, named).includes(spouse.id)) return null;
-  const ask = ownAsk(stored, spouse, connections, named), app = askedApp(spouse, connections, named);
+  const ask = ownAsk(stored, spouse, connections, named, names), app = askedApp(spouse, connections, named, names);
   return ask && app ? { person: spouse.id, name: spouse.name, app, text: `${spouse.name}, ${ask}` } : null;
 }
 
 /** What the connect step says to an adult who has none, when someone else's is connected: "Jaya's Zepto is connected. Want to
  *  connect your own Zepto too?" Null when no one else has one. */
-export function ownAsk(stored: Stored, adult: Adult, connections: readonly Connection[], named: readonly string[]): string | null {
+export function ownAsk(stored: Stored, adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): string | null {
   const c = othersConnection(adult, connections, named);
   if (!c) return null;
   const by = planningAdults(stored).find((a) => a.id === c.person || (isOwnerId(a.id) && isOwnerId(c.person)));
   const node = stored.household.tree.find((n) => n.id === c.person);
   const name = by?.name || (node && !unnamed(node) ? node.name : "");
-  return name ? connectOwnAsk(name, appName(c.app)) : `Your family's ${appName(c.app)} is connected. Want to connect your own ${appName(c.app)} too?`;
+  const label = appName(c.app, names);
+  return name ? connectOwnAsk(name, label) : `Your family's ${label} is connected. Want to connect your own ${label} too?`;
 }
 
 /** A person as a sign-in names them: the planning adult they are (by name or relation, as the chat resolves speakers), else a
@@ -262,7 +277,7 @@ export function answersAsk(text: string): boolean {
   const t = String(text ?? "").trim();
   if (!t) return false;
   if (ANSWER.test(t) || ABOUT_IT.test(t)) return true;
-  return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!appOf(w));
+  return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!knownAppOf(w));
 }
 
 /** When a line was said: Flock's line ids start with their time in ms; else when it was read; else now. */

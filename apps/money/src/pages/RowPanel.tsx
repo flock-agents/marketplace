@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FieldDef } from "./shared";
-import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast } from "../flock/ui";
+import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast, Row } from "../flock/ui";
 
 type DetailField = { label: string; value: any; kind?: "text" | "number" | "money" | "compact" | "signed" | "date" | "select" | "person" | "url" };
 
@@ -44,11 +44,11 @@ function RowBody<R extends { id: string }>({ table, id, noun, heading, detail, f
   };
   return (
     <Card title={heading(row)}>
-      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 8 }}>   {/* below the title, so a long name keeps its width on a phone */}
+      <Row gap="xs">   {/* below the title, so a long name keeps its width on a phone */}
         {editing ? null : <Button size="sm" variant="soft" icon="pencil" onClick={() => setEditing(true)}>Edit</Button>}
         <Button size="sm" variant="ghost" icon="trash" onClick={() => setAsking(true)}>Delete</Button>
         {close}
-      </div>
+      </Row>
       {editing ? (
         <Form fields={fields} initial={toForm ? toForm(row) : { ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(fromForm ? fromForm(v) : (v as Partial<R>)); setEditing(false); }} />
       ) : <Detail fields={detail(row)} />}

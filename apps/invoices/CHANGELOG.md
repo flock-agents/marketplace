@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.3
+- Release of the betas below as a plain version.
+
+## 1.1.3-beta.1
+
+- The invoices, invoice, customers and settings pages follow the kit's layout rules: the New customer and Record payment forms sit in their panel or card without a second box, and spacing comes from `Row` and the app's CSS (on the scale) instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row`).
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+- Tests: a schema change that drops a field applies at the start (no approval step, no `approvals` option).
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the receipt drawn in its header), in place of the 🧾 emoji.

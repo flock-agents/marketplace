@@ -44,14 +44,22 @@ export async function trackerStates(trackers: readonly Tracker[], list: ListConn
   return trackers.map((t) => ({ id: t.id, name: t.name, skillId: t.skillId, ready: ready.has(t.skillId) }));
 }
 
+const resultOf = (t: Tracker, r: SyncReport): TrackerResult => ({ id: t.id, name: t.name, skillId: t.skillId, ok: r.ok, message: r.message });
+
+/** `step` hears each tracker's result as it finishes, so the pass can be followed while it runs. */
 export async function runTrackers(
   trackers: readonly Tracker[], list: ListConnectors, context: (t: Tracker) => TrackerContext, days: number,
+  step: (r: TrackerResult) => void = () => {},
 ): Promise<RunReport> {
   const ready = await readyTrackers(trackers, list);
   if (!ready.length) return { ok: true, trackers: [], message: NO_TRACKER, newest: null, todayAsOf: null };
   const reports: [Tracker, SyncReport][] = [];
-  for (const t of ready) reports.push([t, await t.sync(context(t), days).catch(failed)]);   // one at a time, each isolated
-  const results = reports.map(([t, r]) => ({ id: t.id, name: t.name, skillId: t.skillId, ok: r.ok, message: r.message }));
+  for (const t of ready) {   // one at a time, each isolated
+    const report = await t.sync(context(t), days).catch(failed);
+    reports.push([t, report]);
+    step(resultOf(t, report));
+  }
+  const results = reports.map(([t, r]) => resultOf(t, r));
   const newest = reports.map(([, r]) => r.newest).filter((n): n is string => !!n).sort().at(-1) ?? null;
   return {
     ok: results.some((r) => r.ok),
