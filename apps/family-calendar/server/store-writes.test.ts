@@ -247,6 +247,59 @@ describe("import_events writes through the store", () => {
     expect(store.live()).toHaveLength(0);
   });
 
+  it("an item naming its store event (event_id, from Flock's delivery) updates that event: no second row, even with no ref to join by", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    // Flock recorded the party from a chat (no booking ref), then told the Butler its id.
+    const party = (store.as("mail:p1", { ref: "chat-1", title: "Eva's birthday party", date: "2026-12-13" }) as any).data.id;
+    const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", event_id: party, title: "Eva's birthday party", date: "2026-12-13", start_time: "16:00" }] });
+    expect(r.results[0]).toMatchObject({ result: "updated", id: party });
+    expect(store.puts.at(-1)!.opts).toEqual({ eventId: party });
+    expect(store.live()).toHaveLength(1);
+    // A re-send finds it by its own ref now.
+    const again = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", title: "Eva's birthday party", date: "2026-12-13", start_time: "16:30" }] });
+    expect(again.results[0]).toMatchObject({ result: "updated", id: party });
+    expect(store.live()).toHaveLength(1);
+  });
+
+  it("an event_id on another day's event, or one the store does not hold, is not used: the plain put, as before", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    const dentist = (store.as("mail:p1", { ref: "d1", title: "Dentist", date: "2026-12-11" }) as any).data.id;
+    const wrong = await k.op("import_events", { source: "flock-events", items: [{ ref: "x1", event_id: dentist, title: "Swim class", date: "2026-12-14" }] });
+    expect(wrong.results[0].result).toBe("added");
+    expect(wrong.results[0].id).not.toBe(dentist);
+    expect(store.byId.get(dentist)!.title).toBe("Dentist");
+    expect(store.puts.at(-1)!.opts).toBeUndefined();
+    const missing = await k.op("import_events", { source: "flock-events", items: [{ ref: "x2", event_id: "evx_gone", title: "Piano", date: "2026-12-15" }] });
+    expect(missing.results[0].result).toBe("added");
+    expect(store.puts.at(-1)!.opts).toBeUndefined();
+  });
+
+  it("a stay's event_id is taken on any day of its span", async () => {
+    const store = fakeStore();
+    const k = await boot({ now: NOW, store });
+    const stay = (store.as("mail:p1", { ref: "s1", title: "Taj stay", date: "2026-12-20", endDate: "2026-12-23" }) as any).data.id;
+    const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "s1", event_id: stay, title: "Taj stay", date: "2026-12-20", end_date: "2026-12-23" }] });
+    expect(r.results[0]).toMatchObject({ result: "updated", id: stay });
+  });
+
+  it("an older Flock that takes no eventId still keeps the item, by the store's own rules", async () => {
+    const store = fakeStore({ putOptions: false });
+    const k = await boot({ now: NOW, store });
+    const party = (store.as("mail:p1", { ref: "chat-1", title: "Party", date: "2026-12-13" }) as any).data.id;
+    const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "chat-1", event_id: party, title: "Party", date: "2026-12-13" }] });
+    expect(["added", "updated", "merged"]).toContain(r.results[0].result);
+    expect(store.puts.slice(-2).map((p) => p.opts ?? null)).toEqual([{ eventId: party }, null]);
+  });
+
+  it("an event_id that is not text is refused for its item", async () => {
+    const k = await boot({ now: NOW, store: fakeStore() });
+    const r = await k.op("import_events", { source: "flock-events", items: [{ ref: "a", event_id: 7, title: "A", date: "2026-12-20" }] });
+    expect(r.results[0]).toMatchObject({ result: "refused" });
+    expect(r.results[0].reason).toContain("event_id");
+  });
+
   it("a refused store write is said for its item, and the others still go", async () => {
     const store = fakeStore();
     const k = await boot({ now: NOW, store });

@@ -226,7 +226,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
+export const ITEM_FIELDS = ["ref", "event_id", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -249,7 +249,8 @@ const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 export type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
+  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null;
+  /** The Flock store event this item is (Flock's own delivery names it): the write updates that event, never adds a second. */ event_id: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
 export function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -281,6 +282,7 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
   if (v.match != null && (!Array.isArray(v.match) || v.match.some((m) => typeof m !== "string"))) errors.push("match must be a list of identifiers (text)");
   if (v.cancelled != null && typeof v.cancelled !== "boolean") errors.push("cancelled must be true or false");
+  if (v.event_id != null && !text(v.event_id)) errors.push("event_id must be the event's id (text), as Flock's line gives it");
   // A booking's passengers as its ticket names them (live run 5: the agent's guess replaced them).
   let travellers: string | null = null;
   if (v.travellers != null) {
@@ -307,7 +309,7 @@ export function checkItem(v: unknown): { ok: Item } | { why: string } {
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
     who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
-    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers } };
+    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers, event_id: text(v.event_id) } };
 }
 
 /** An ISO date and time as ms, or null when it is not one. */
