@@ -1,6 +1,6 @@
 // The closed lists and the app aliases the rest of revision 2 reads.
 import { describe, it, expect } from "bun:test";
-import { appName, appOf, APP_NAMES, CART_SYNC, cartSync, isKnownApp, SHOP_APPS } from "./db/constants";
+import { appName, appOf, APP_NAMES, CART_COPY, cartCopy, copiesEvening, isKnownApp, SHOP_APPS } from "./db/constants";
 
 describe("appOf", () => {
   it("reads an app however it is written, and is null for anything else", () => {
@@ -25,14 +25,15 @@ describe("appOf", () => {
     expect(appName("zepto", "ZEPTO")).toBe("Zepto");
     expect(appName("examplegreens", "ExampleGreens")).toBe("ExampleGreens");
     expect(appName("examplegreens")).toBe("examplegreens");
-    expect(cartSync("amazon")).toBe(false);
-    expect(cartSync("examplegreens")).toBe(true);
-    expect(cartSync("zepto")).toBe(true);
+    expect(copiesEvening("amazon")).toBe(false);
+    expect(cartCopy("examplegreens")).toBe("at_order");   // a shop the planner does not know is built when she orders
+    expect(copiesEvening("zepto")).toBe(true);
   });
 
-  it("every app has a name, and only Amazon has no cart to copy", () => {
+  it("every app has a name; only Zepto and Instamart carts are copied in the evening, the others at order time", () => {
     for (const a of SHOP_APPS) expect(APP_NAMES[a]).toBeString();
     expect(APP_NAMES.amazon).toBe("Amazon Fresh");
-    expect(SHOP_APPS.filter((a) => !CART_SYNC[a])).toEqual(["amazon"]);
+    expect(SHOP_APPS.filter((a) => CART_COPY[a] === "evening")).toEqual(["zepto", "swiggy-instamart"]);
+    expect(SHOP_APPS.filter((a) => CART_COPY[a] === "at_order")).toEqual(["zomato-blinkit", "bigbasket", "amazon"]);
   });
 });

@@ -1,78 +1,57 @@
-// The reminder: what the 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) messages say and do. Each one is whole on its
-// own, sent as two messages (owner, 6 Dec): the plan (the meals it covers, Breakfast, Lunch, Dinner in that order, and "change
-// any of this?"), then the shopping (the cart and the items bought a while ago, one numbered list). The daily items due tomorrow
-// (milk, curd: by each item's own cycle) put on the cart, and the other items that may be running low asked together (at most ESTIMATE.maxAsks, each counted once per reminder; after two unanswered asks an item is
-// snoozed instead). With "Order without asking" on, the confident ones go on the cart and every open cart is ordered. A dry
-// run (the routine's "anything to say?") answers the same and changes nothing. Lines put on while an app's cart is being
-// ordered go to a new open cart of that app (cart.ts setLine). The meals' dishes carry last time's note and their video link
-// (messages.ts dishExtras). Neither asks about the dishes themselves (owner, 11 Dec: the per-dish "did you make it, did you
-// like it?" and "Tomorrow's new dish: OK to make it, or swap?" made the reminders too long, dropped); what the family says
-// on its own about a dish is still read and kept.
+// The reminder: what the 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) messages say and do (owner, 6 Dec; the simple
+// cart, docs/2026-12-14-simple-cart-spec.md). The 15:00 one is the plan only. The 19:00 one is the plan (the meals it covers,
+// Breakfast, Lunch, Dinner in that order, and "change any of this?"), then the shopping: it builds tomorrow's cart from what is
+// due by each item's cycle (estimate.ts dueOn) and what tomorrow's and the next days' meals need, and says it once ("Tomorrow's
+// cart on Zepto: milk, curd, about ₹95. Remove any, or say order."). Nothing is asked about stock. With "Order without asking"
+// on, every open cart is ordered. A meal's need whose meal is over goes first (cart.ts dropExpired); every other line is kept,
+// and only what tonight put on is named, with what was there from before after it. A dry run (the routine's
+// "anything to say?") answers the same and changes nothing. Lines put on while an app's cart is being ordered go to a new open
+// cart of that app (cart.ts setLine). The meals' dishes carry last time's note and their video link (messages.ts dishExtras).
+// Neither asks about the dishes themselves (owner, 11 Dec); what the family says on its own about a dish is still read and kept.
 import type { Hono } from "hono";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { house, item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
-import { cartSync, ESTIMATE, type GroceryApp } from "./db/constants";
-import { dishKey } from "./dishText";
-import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
+import { and, eq, inArray } from "drizzle-orm";
+import { house, items, order_lines, orders } from "./db/schema";
+import { copiesEvening, PREP_CART_DAYS, type GroceryApp } from "./db/constants";
+import { addDays, mondayOf, todayStr } from "./dates";
 import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
-import { FEEDBACK_ANSWERED, FEEDBACK_ASKED } from "./dishBook";
-import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
-import { dailyDue, isDue, pickAsks } from "./estimate";
-import { cartOf, cartsView, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, type Change, type LineRow } from "./cart";
+import { itemFor, planUse, recomputeItem, stateOf } from "./items";
+import { dueOn } from "./estimate";
+import { cartOf, cartsView, dropExpired, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, touchCart, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
 import { boughtItem, nightsAhead, PREP_RULES, prepMode, prepTonightLine, whenSaid } from "./core/prep";
 import { plannedPrep, prepHabits } from "./core/prepBook";
+import { reminderMessages, type TomorrowCart } from "./messages";
+import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
+import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE } from "./reminderAsks";
 
 /** The furthest evening ahead a prep is said (sprouts: two). */
 const MAX_NIGHTS = Math.max(...Object.values(PREP_RULES).map((r) => r.nights));
-/** A bought prep item is a need of its meal within these days (owner: "the cart always contains items needed for the next 3 days"). */
-export const PREP_CART_DAYS = 3;
-import { reminderMessages } from "./messages";
-import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
-import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE } from "./reminderAsks";
+export { PREP_CART_DAYS };
 
 export const WHICH = ["afternoon", "evening"] as const;
 export type Which = (typeof WHICH)[number];
 export type Reminder = { which: Which; date: string /* the meals' date: today (afternoon) or tomorrow (evening) */;
-  meals: MealView[]; added: { app: GroceryApp; item: string }[]; cart_items: string[];
-  /** The items that may be running low, as the shopping message numbers them (`n`): the family's reply "1 3 2" maps by it. */
-  asks: { n: number; item: string; days_ago: number; /** a bought prep item: the meal it is for */ for?: string }[]; delivery_gap: { app: string; rupees: number } | null;
+  meals: MealView[]; added: { app: GroceryApp; item: string }[];
+  /** Evening only: what is on tomorrow's cart, every shop's items in one list, and per shop (`tomorrow`). */
+  cart_items: string[]; tomorrow: TomorrowCart[]; delivery_gap: { app: string; rupees: number } | null;
   /** Evening only: what is done at home tonight for a meal ahead, at each kind's lead (core/prep.ts): sprouts two evenings ahead. */
   prep: string[];
   ordered: { order_id: string; app: GroceryApp; app_name?: string; message: string }[]; empty: boolean;
-  /** What the agent sends, each its own message, in order, word for word: the plan, then the shopping (left out when there
-   *  is no cart and nothing to ask). No block: the stock check is the shopping message's numbered list, in every chat. */
+  /** What the agent sends, each its own message, in order, word for word: the plan, then (evening) the shopping (left out
+   *  when tomorrow's cart is empty). No block, in every chat. */
   messages: string[];
+  /** `sync`: copy this cart to its shop now (an evening shop, connected, with changes not yet copied). */
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
-
-const LOW_NOTE = "might be running low";
-const DAY_MS = 86_400_000;
-const utc = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
-const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / DAY_MS);
 
 /** Thrown inside a dry run's transaction, so everything it wrote is rolled back. */
 class DryRun extends Error {}
 
-/** The items (normalised) with a line of qty above 0 on a cart in one of `statuses`; with `forDate`, only lines for that date. */
-function onCarts(tx: Db, statuses: string[], forDate?: string): Set<string> {
-  const rows = tx.select({ item: order_lines.item, qty: order_lines.qty, for_date: order_lines.for_date }).from(order_lines)
+/** The items (normalised) with a line for `forDate` (null: any day) on a cart in one of `statuses`. */
+function onCarts(tx: Db, statuses: string[], forDate: string | null): Set<string> {
+  const rows = tx.select({ item: order_lines.item, for_date: order_lines.for_date }).from(order_lines)
     .innerJoin(orders, eq(order_lines.order_id, orders.id)).where(inArray(orders.status, statuses)).all();
-  return new Set(rows.filter((l) => (forDate ? l.for_date === forDate : (l.qty ?? 0) > 0)).map((l) => normItem(l.item)));
-}
-
-/** The daily items an order she said yes to (ordering, placed, paid) brings for `day` already: a line of the item for an
- *  earlier date that, by the item's cycle, lasts through `day` (curd every 2 days, ordered for Tuesday, is Wednesday's too).
- *  Needed because an order placed for tomorrow is bought on the day it is placed (cart.ts markPlaced), a day before it is
- *  used: its run-out alone would put the item on again a day early, every cycle. */
-function lastingThrough(tx: Db, daily: { item: string; lasts_days: number | null }[], day: string): Set<string> {
-  const lasts = new Map(daily.map((i) => [i.item, i.lasts_days]));
-  const rows = tx.select({ item: order_lines.item, qty: order_lines.qty, for_date: order_lines.for_date }).from(order_lines)
-    .innerJoin(orders, eq(order_lines.order_id, orders.id)).where(inArray(orders.status, ["ordering", "placed", "paid"])).all();
-  return new Set(rows.filter((l) => {
-    const n = lasts.get(normItem(l.item));
-    return n != null && (l.qty ?? 0) > 0 && !!l.for_date && l.for_date < day && addDays(l.for_date, Math.max(1, Math.round(n))) > day;
-  }).map((l) => normItem(l.item)));
+  return new Set(rows.filter((l) => forDate == null || l.for_date === forDate).map((l) => normItem(l.item)));
 }
 
 /** The meals a reminder covers: tonight's dinner when it is cooked (afternoon); every meal of tomorrow (evening). */
@@ -107,152 +86,128 @@ type Schedule = (key: string, run: null, ms: number) => void;
 /** The day a reminder runs on, from its `date` (the meals' date): the afternoon's is that day, the evening's the day before. */
 const runDay = (which: Which, date: string): string => (which === "afternoon" ? date : addDays(date, -1));
 
+/** The lines' cost, or null when one has no price. */
+const costOf = (lines: LineRow[]): number | null =>
+  lines.length && lines.every((l) => l.price != null) ? lines.reduce((sum, l) => sum + (l.qty ?? 1) * l.price!, 0) : null;
+
+/** Tomorrow's cart, built at 19:00: what is due by its cycle (estimate.ts dueOn: three paid purchases or a stated cycle, a
+ *  cycle of a month or less, in its window), then what a meal in the next PREP_CART_DAYS days needs (a follows-plan item, a
+ *  prep item bought ready: no purchase count, on even when never bought), each once, at the usual packs, for `tomorrow`.
+ *  An item on an open cart or one being ordered (any day: a line is kept until ordered), or bought for tomorrow already, is
+ *  left as it is (her own qty stands). A meal's need on an open cart that no meal ahead needs any more (the plan changed, or it
+ *  was bought) goes, without a word. Answers what it put on: tonight's new lines. */
+function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts: { changes: Change[]; at: Date }): Reminder["added"] {
+  const added: Reminder["added"] = [];
+  const forTomorrow = onCarts(tx, ["placed", "paid"], tomorrow);
+  for (const x of onCarts(tx, ["open", "ordering"], null)) forTomorrow.add(x);
+  const needed = new Set<string>();
+  const put = (it: typeof items.$inferSelect, source: "low" | "meal", note: string | null, mealDate?: string) => {
+    if (source === "meal") needed.add(it.item);
+    if (forTomorrow.has(it.item)) return;
+    const app = lineApp(tx, it), p = productFor(tx, it.name, app);
+    const packs = (p && it.usual_amount != null ? packsFor(it.usual_amount, it.unit, p.pack_amount, p.pack_unit) : null) ?? 1;
+    const open = cartOf(tx, app, "open"), had = open ? lineFor(tx, open.id, it.name) : null;
+    const row = setLine(tx, { item: it.name, qty: Math.max(packs, had?.qty ?? 0), app, source, for_note: note, for_date: tomorrow, meal_date: mealDate }, by, opts)!;
+    forTomorrow.add(it.item);
+    added.push({ app, item: row.item });
+  };
+  // While a shop's orders are being read, nothing goes on by its cycle: its newest orders may not be in yet.
+  if (!readRunning(tx)) for (const it of tx.select().from(items).all()) if (dueOn(stateOf(it), tomorrow)) put(it, "low", null);
+  // What the meals ahead need: a follows-plan item the plan uses up before a meal, and a prep item bought ready (dosa batter).
+  const until = addDays(today, PREP_CART_DAYS);
+  const needs: { it: typeof items.$inferSelect; date: string; slot: string }[] = [];
+  for (const it of tx.select().from(items).where(eq(items.follows_plan, 1)).all()) {
+    // The first meal ahead that what was bought does not last to.
+    const use = planUse(tx, it, tomorrow).filter((u) => u.date <= until && !(it.run_out && it.run_out > u.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (use) needs.push({ it, date: use.date, slot: use.slot });
+  }
+  const habits = prepHabits(tx);
+  for (const x of plannedPrep(tx, tomorrow, until).sort((a, b) => a.date.localeCompare(b.date))) {
+    const name = prepMode(habits, x.prep, x.dish) === "buy" ? boughtItem(x.dish, x.prep) : null;
+    if (!name) continue;
+    const had = itemFor(tx, name);
+    const it = had ?? itemFor(tx, name, { create: true })!;
+    if (!had) opts.changes.push(["items", it.id, "insert", by]);
+    needs.push({ it, date: x.date, slot: x.slot });
+  }
+  for (const n of needs.sort((a, b) => a.date.localeCompare(b.date))) {
+    const it = n.it;
+    if (it.subscription || it.dont_ask || (it.snoozed_until && it.snoozed_until >= n.date)) continue;
+    // Bought (or taken off the cart: "we still have it") recently enough to last past that meal.
+    if (it.run_out && it.run_out > n.date) continue;
+    put(it, "meal", `for ${whenSaid(n.date, today, n.slot)}`, n.date);
+  }
+  // A meal's need no meal ahead needs any more.
+  const stale = tx.select({ id: order_lines.id, item: order_lines.item, order_id: order_lines.order_id }).from(order_lines)
+    .innerJoin(orders, eq(order_lines.order_id, orders.id)).where(and(eq(orders.status, "open"), eq(order_lines.source, "meal"))).all()
+    .filter((l) => !needed.has(normItem(l.item)));
+  if (stale.length) {
+    tx.delete(order_lines).where(inArray(order_lines.id, stale.map((l) => l.id))).run();
+    for (const l of stale) opts.changes.push(["order_lines", l.id, "delete", by]);
+    for (const id of new Set(stale.map((l) => l.order_id))) { const c = tx.select().from(orders).where(eq(orders.id, id)).get(); if (c) touchCart(tx, c, by, opts); }
+  }
+  return added;
+}
+
 function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string, dry = false): Reminder {
   const today = given ? runDay(which, given) : todayStr(now), tomorrow = addDays(today, 1);
   const date = which === "afternoon" ? today : tomorrow, key = `${date}:${which}`;
   const opts = { changes, at: now };
   const shop = shoppingApps(tx);
+  // A meal's need whose meal is over is gone, without a word (at 19:00 today's meals are over too); every other line is kept.
+  dropExpired(tx, today, by, { ...opts, evening: which === "evening" });
   // A follows-plan item's run-out comes from the final plan, which may have changed since it was last worked out: worked out
   // again before anything below reads it (inside this transaction, so a dry run keeps none of it).
   for (const it of tx.select().from(items).where(eq(items.follows_plan, 1)).all()) {
     const row = recomputeItem(tx, it.id, today);
     if (row.run_out !== it.run_out) changes.push(["items", it.id, "update", by]);
   }
-  // The daily items with a cycle (from the house's purchases, else as the family stated it): what goes on the cart by itself.
-  const daily = tx.select().from(items).where(eq(items.group, "daily")).orderBy(asc(items.created_at), sql`rowid`).all().filter((i) => i.lasts_days != null);
 
   // The meals, in the day's order (meals.ts weekView). Their ingredients are not asked about (owner, 6 Dec).
   const meals = coveredMeals(tx, d, which, date);
+  const evening = which === "evening";
 
-  // Prep ahead (owner, 11 Dec). Done at home: the evening's "Tonight:" line, said as many evenings ahead as its kind needs (sprouts
-  // two). Bought ready: the item is a need of its meal within the next PREP_CART_DAYS days, on the cart only when its stock may
-  // be low (below), never its own reminder line.
+  // Prep ahead (owner, 11 Dec), done at home: the evening's "Tonight:" line, said as many evenings ahead as its kind needs
+  // (sprouts two). One bought ready is a need of its meal on tomorrow's cart (fillTomorrow).
   const habits = prepHabits(tx);
-  const prep = which === "evening" ? [...new Set(plannedPrep(tx, tomorrow, addDays(today, MAX_NIGHTS))
+  const prep = evening ? [...new Set(plannedPrep(tx, tomorrow, addDays(today, MAX_NIGHTS))
     .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) === today; })
     .sort((a, b) => a.date.localeCompare(b.date)).map((x) => prepTonightLine(x.dish, x.prep, x.slot, x.date, today)))] : [];
-  const boughtPrep = new Map<string, { item: string; date: string; when: string }>();
-  for (const x of plannedPrep(tx, tomorrow, addDays(today, PREP_CART_DAYS)).sort((a, b) => a.date.localeCompare(b.date))) {
-    const item = prepMode(habits, x.prep, x.dish) === "buy" ? boughtItem(x.dish, x.prep) : null;
-    if (item && !boughtPrep.has(normItem(item))) boughtPrep.set(normItem(item), { item, date: x.date, when: whenSaid(x.date, today, x.slot) });
-  }
 
-  // The daily items due tomorrow by their cycle, at the usual amount, unless a line of the item for tomorrow is already on a
-  // cart (her own qty there stands), or one she said yes to for an earlier day still lasts through tomorrow.
-  const added: Reminder["added"] = [];
-  const forTomorrow = onCarts(tx, ["open", "ordering", "placed", "paid"], tomorrow);
-  const lasting = lastingThrough(tx, daily, tomorrow);
-  for (const it of daily) {
-    if (!dailyDue(dailyState(it), tomorrow, today) || forTomorrow.has(it.item) || lasting.has(it.item)) continue;
-    const app = lineApp(tx, it), p = productFor(tx, it.name, app);
-    const packs = (p && it.usual_amount != null ? packsFor(it.usual_amount, it.unit, p.pack_amount, p.pack_unit) : null) ?? 1;
-    const open = cartOf(tx, app, "open"), had = open ? lineFor(tx, open.id, it.name) : null;
-    const row = setLine(tx, { item: it.name, qty: Math.max(packs, had?.qty ?? 0), app, source: "everyday", for_date: tomorrow }, by, opts)!;
-    forTomorrow.add(it.item);
-    added.push({ app, item: row.item });
-  }
+  // Tomorrow's cart, at 19:00 only (owner, 14 Dec: the 15:00 reminder is the plan only).
+  const added = evening ? fillTomorrow(tx, today, tomorrow, by, opts) : [];
 
-  // Running low: the due items not on a cart, the daily items just put on included.
-  const onCartNow = onCarts(tx, ["open", "ordering"]);
-  const states = itemStates(tx, today).filter((s) => !onCartNow.has(normItem(s.name)));
-  const asks: Reminder["asks"] = [];
-  // A bought prep item for a meal in the next days: low when nothing says it lasts past that meal (never bought, not sure, or
-  // running out by then); one asked about today already is not asked again (the 15:00 and 19:00 reminders), but an agent's
-  // retry of this same reminder asks it again.
-  const prepLow = [...boughtPrep.values()].flatMap((p) => {
-    if (onCartNow.has(normItem(p.item))) return [];
-    const had = itemFor(tx, p.item);
-    const it = had ?? itemFor(tx, p.item, { create: true, group: "few_days" })!;
-    if (!had) changes.push(["items", it.id, "insert", by]);
-    if (it.group === "daily" || it.subscription || it.dont_ask || (it.snoozed_until && it.snoozed_until >= p.date)) return [];
-    if (it.confident && it.run_out && it.run_out > p.date) return [];
-    const askedToday = it.last_ask_key !== key && tx.select().from(item_events).where(and(eq(item_events.item_id, it.id), eq(item_events.kind, "ask"), eq(item_events.date, today))).get();
-    return askedToday ? [] : [{ ...p, it }];
-  });
-  if (shop.order_without_asking) {
-    for (const p of prepLow) {
-      const app = lineApp(tx, p.it);
-      setLine(tx, { item: p.it.name, qty: 1, app, source: "low", for_note: `for ${p.when}` }, by, opts);
-      added.push({ app, item: p.it.name });
-    }
-    // Confident due items are ordered, not asked.
-    for (const s of states.filter((s) => isDue(s, date)).sort((x, y) => x.run_out!.localeCompare(y.run_out!))) {
-      const app = lineApp(tx, itemFor(tx, s.name));
-      setLine(tx, { item: s.name, qty: 1, app, source: "low", for_note: LOW_NOTE }, by, opts);
-      added.push({ app, item: s.name });
-    }
-  } else {
-    // While a shop's orders are being read, nothing is asked as bought a while ago: its newest orders may not be in yet. A
-    // bought prep item for a meal ahead is still asked (stage's prep habits): it is about that meal, not a past order.
-    const reading = readRunning(tx);
-    const done = new Set<string>(prepLow.map((p) => p.it.id));
-    for (const p of prepLow.slice(0, ESTIMATE.maxAsks)) {
-      if (p.it.last_ask_key !== key) {
-        tx.update(items).set({ last_ask_key: key, updated_at: now.toISOString(), updated_by: by }).where(eq(items.id, p.it.id)).run();
-        const ev = tx.insert(item_events).values({ item_id: p.it.id, date: today, kind: "ask", updated_by: by }).returning().get();
-        changes.push(["item_events", ev.id, "insert", by]);
-      }
-      asks.push({ n: asks.length + 1, item: p.it.name, days_ago: 0, for: p.when });
-      const open = cartOf(tx, lineApp(tx, p.it), "open");
-      if (!(open && lineFor(tx, open.id, p.it.name))) setLine(tx, { item: p.it.name, qty: 0, source: "low", for_note: `for ${p.when}` }, by, opts);
-    }
-    while (!reading && asks.length < ESTIMATE.maxAsks) {
-      const next = pickAsks(states.filter((s) => !done.has(s.id)), date)[0];
-      if (!next) break;
-      done.add(next.id);
-      const it = tx.select().from(items).where(eq(items.id, next.id)).get()!;
-      // Asked already for this same reminder (an agent retry): asked again, not counted again.
-      if (it.last_ask_key !== key) {
-        if ((it.asks_unanswered ?? 0) >= ESTIMATE.unansweredLimit) {
-          // Two asks went unanswered: snoozed for its group's default, not counted either way, and its waiting line goes.
-          const days = ESTIMATE.snoozeDays[it.group as keyof typeof ESTIMATE.snoozeDays] ?? 1;
-          tx.update(items).set({ snoozed_until: addDays(today, days), asks_unanswered: 0, updated_at: now.toISOString(), updated_by: by }).where(eq(items.id, it.id)).run();
-          const ev = tx.insert(item_events).values({ item_id: it.id, date: today, kind: "unanswered", updated_by: by }).returning().get();
-          changes.push(["item_events", ev.id, "insert", by]);
-          for (const o of tx.select().from(orders).where(eq(orders.status, "open")).all()) {
-            const l = lineFor(tx, o.id, it.name);
-            if (l && l.source === "low" && !l.qty) { tx.delete(order_lines).where(eq(order_lines.id, l.id)).run(); changes.push(["order_lines", l.id, "delete", by]); }
-          }
-          recomputeItem(tx, it.id, today);
-          changes.push(["items", it.id, "update", by]);
-          continue;
-        }
-        tx.update(items).set({ asks_unanswered: (it.asks_unanswered ?? 0) + 1, last_ask_key: key, updated_at: now.toISOString(), updated_by: by }).where(eq(items.id, it.id)).run();
-        const ev = tx.insert(item_events).values({ item_id: it.id, date: today, kind: "ask", updated_by: by }).returning().get();
-        changes.push(["item_events", ev.id, "insert", by]);
-        recomputeItem(tx, it.id, today);
-        changes.push(["items", it.id, "update", by]);
-      }
-      asks.push({ n: asks.length + 1, item: it.name, days_ago: daysBetween(it.last_bought ?? today, today) });
-      // On its app's open cart at 0 (shown, not ordered) until she answers; a retry leaves the line as it is.
-      const open = cartOf(tx, lineApp(tx, it), "open");
-      if (!(open && lineFor(tx, open.id, it.name))) setLine(tx, { item: it.name, qty: 0, source: "low", for_note: LOW_NOTE }, by, opts);
-    }
-  }
-
-  // The carts this reminder changed are copied to their apps by the agent: the apps the family has signed in to.
-  const touched = new Set(changes.filter((c) => c[0] === "orders").map((c) => c[1]));
-  // Order without asking: each open cart is ordered as her yes would order it (cart.ts orderCart). An app with an order still
-  // being placed keeps its open cart open, ordered at the next yes. `ordered` is every cart this reminder ordered, so a retry
-  // answers the same.
-  if (shop.order_without_asking) {
-    // Only on an app the family has signed in to: the agent cannot check out on one it is not connected to.
+  // Order without asking: at 19:00, each open cart is ordered as her yes would order it (cart.ts orderCart), only on an app the
+  // family has signed in to (the agent cannot check out on one it is not connected to). An app with an order still being
+  // placed keeps its open cart open, ordered at the next yes. `ordered` is every cart this reminder ordered, so a retry answers
+  // the same.
+  if (evening && shop.order_without_asking) {
     for (const c of cartsView(tx).carts) if (c.status === "open" && shop.connected.includes(c.app as GroceryApp)) orderCart(tx, c.app as GroceryApp, by, { ...opts, reminder_key: key, schedule });
   }
   const ordered: Reminder["ordered"] = tx.select().from(orders).where(and(eq(orders.status, "ordering"), eq(orders.reminder_key, key))).all()
     .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, app_name: appLabel(tx, o.app), message: a.message }; });
 
   const all = cartsView(tx).carts;
-  const open = all.filter((c) => c.status === "open" && c.lines.some((l) => (l.qty ?? 0) > 0));
-  const cart_items = [...new Set(open.flatMap((c) => c.lines.filter((l) => (l.qty ?? 0) > 0).map((l) => l.item)))];
-  const short = open.find((c) => (c.delivery_gap ?? 0) > 0);
+  // Tomorrow's cart, per shop: a shop copied in the evening says about what it costs; one priced only at checkout does not.
+  // Said once (owner, 14 Dec evening): a shop's cart is in the message only when something new is on it for tomorrow (put on
+  // tonight, or added by hand since the last evening); what was on it from before (kept, its day passed) is named after
+  // ("Still on it from before: milk, curd."), and the cost is theirs together. A line for a later day waits for its evening.
+  const tomorrowCarts = evening ? all.filter((c) => c.status === "open")
+    .map((c) => ({ c, lines: c.lines.filter((l) => (l.qty ?? 0) > 0 && !!l.for_date && l.for_date <= tomorrow) }))
+    .filter((x) => x.lines.some((l) => l.for_date === tomorrow)) : [];
+  const tomorrowView: TomorrowCart[] = tomorrowCarts.map(({ c, lines }) => ({ app: c.app, app_name: c.app_name,
+    items: lines.filter((l) => l.for_date === tomorrow).map((l) => l.item), before: lines.filter((l) => l.for_date! < tomorrow).map((l) => l.item),
+    total: copiesEvening(c.app) ? costOf(lines) : null }));
+  const cart_items = [...new Set(tomorrowView.flatMap((c) => c.items))];
+  const short = tomorrowCarts.find(({ c }) => copiesEvening(c.app) && (c.delivery_gap ?? 0) > 0)?.c;
+  // Copied now: a cart of a shop copied in the evening, signed in to, with changes not copied yet (sync_state pending).
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
-    sync: c.status === "open" && cartSync(c.app) && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
-  const r: Reminder = { which, date, meals, added, cart_items, asks, prep,
+    sync: evening && c.status === "open" && copiesEvening(c.app) && shop.connected.includes(c.app as GroceryApp) && c.sync_state === "pending" }));
+  const r: Reminder = { which, date, meals, added, cart_items, tomorrow: tomorrowView, prep,
     delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
-    empty: !meals.length && !prep.length && !cart_items.length && !asks.length && !ordered.length, messages: [], carts };
+    empty: !meals.length && !prep.length && !cart_items.length && !ordered.length, messages: [], carts };
   r.messages = reminderMessages(r);
-  if (which === "evening" && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);
+  if (evening && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);
   return r;
 }
 
@@ -291,8 +246,8 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
       const today = todayStr(now);
       if (![today, addDays(today, -1)].includes(runDay(which as Which, date))) refuse(`date ${date} is not the date of today's ${which} reminder or yesterday's: send the date the wake gave`);
     }
-    // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder leaves
-    // out its bought-a-while-ago asks while a read runs (build). The agent never reads orders for it.
+    // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder puts
+    // nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
     if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
     return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
   });

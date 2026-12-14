@@ -16,17 +16,19 @@ export const PLAN_DAYS_MAX = 14;
 export const NEW_DISHES_CHOICES = [0, 2, 4, 7] as const;
 
 /** A cart's life: one `open` cart per app is the one being filled; `ordering` while the agent places it; then `placed` (waiting
- *  for the person's payment), `paid` or `not_paid`; `cancelled` before it is placed. */
+ *  for the person's payment), `paid` or `not_paid`; `cancelled` before it is placed. Only a `paid` order's lines are purchases. */
 export const ORDER_STATUSES = ["open", "ordering", "placed", "paid", "not_paid", "cancelled"] as const;
-/** Why a line is in a cart: an everyday item, a meal's ingredient, an item running low, one the family added, or one returned
- *  from an order nobody paid for. */
+/** Why a line is in a cart: an everyday item, a meal's need, an item due by its cycle (the reminder's), or one the family added.
+ *  `returned` (a line put back from an unpaid order) is from before 5.6: nothing writes it now, it stays so old rows still copy. */
 export const LINE_SOURCES = ["everyday", "meal", "low", "added", "returned"] as const;
 export type LineSource = (typeof LINE_SOURCES)[number];
-/** How often an item is bought: every day, every few days, or about monthly. */
+/** The old groups of how often an item is bought (items.group): kept in the table, no longer read or written. */
 export const ITEM_GROUPS = ["daily", "few_days", "monthly"] as const;
 
-/** What an item event is: a purchase, the family's answer to a stock question, a question asked, or one that went unanswered. */
-export const EVENT_KINDS = ["purchase", "answer", "ask", "unanswered"] as const;
+/** What an item event is: a paid purchase, or a line the app put on the cart that the family took off ("we still have it").
+ *  `answer`, `ask` and `unanswered` are the old stock questions' (from before 5.6): nothing writes them now and they are read as
+ *  nothing, but they stay so old rows still copy. */
+export const EVENT_KINDS = ["purchase", "removed", "out", "answer", "ask", "unanswered"] as const;
 /** How an event counts towards the estimate. */
 export const EVENT_TAGS = ["counted", "early_buy", "your_answer", "one_off", "not_counted"] as const;
 /** How an event's tag reads on the item page. */
@@ -74,10 +76,15 @@ export const appOf = (v: unknown): GroceryApp | null => {
 export const isKnownApp = (id: unknown): id is KnownApp => (KNOWN_APPS as readonly unknown[]).includes(id);
 /** The app's name: a known app's own, else as the family said it, else its id. */
 export const appName = (id: GroceryApp, said?: string): string => (isKnownApp(id) ? APP_NAMES[id] : said?.trim() || id);
-/** Can the agent copy a cart into the app? Amazon has no cart tool: its cart is built when the family orders. */
-export const CART_SYNC: Record<KnownApp, boolean> = { zepto: true, "swiggy-instamart": true, "zomato-blinkit": true, bigbasket: true, amazon: false };
-/** Can the agent copy a cart into this app? An app the planner does not know is taken to have a cart. */
-export const cartSync = (id: GroceryApp): boolean => (isKnownApp(id) ? CART_SYNC[id] : true);
+/** When a cart is copied to its shop: `evening`, at the 7 pm reminder (a shop reached through its MCP connector, Zepto and
+ *  Instamart); `at_order`, only after the family says order, when the agent builds the shop's cart at checkout (a shop reached
+ *  through a browser skill, and Amazon). */
+export type CartCopy = "evening" | "at_order";
+export const CART_COPY: Record<KnownApp, CartCopy> = { zepto: "evening", "swiggy-instamart": "evening", "zomato-blinkit": "at_order", bigbasket: "at_order", amazon: "at_order" };
+/** When this app's cart is copied: an app the planner does not know is built at order time. */
+export const cartCopy = (id: GroceryApp): CartCopy => (isKnownApp(id) ? CART_COPY[id] : "at_order");
+/** Is this app's cart copied at the evening reminder (and after an edit on the Cart page)? */
+export const copiesEvening = (id: GroceryApp): boolean => cartCopy(id) === "evening";
 
 /** How a dish went, as the family rates it. */
 export const DISH_RATINGS = ["good", "okay", "didnt_work"] as const;
@@ -99,13 +106,17 @@ export const SYNC_DEBOUNCE_SEC = 20;
 export const SYNC_ASK_COOLDOWN_MIN = 10;
 
 /** The running-out estimate's tuning (spec section 6). */
-export const ESTIMATE = {
-  cycles: 5, oneOffLow: 0.5, oneOffHigh: 2,
-  snoozeDays: { daily: 1, few_days: 1, monthly: 5 }, askLeadDays: { daily: 0, few_days: 1, monthly: 3 },
-  maxAsks: 5, unansweredLimit: 2, missesBeforeWait: 2, waitStep: 1.25, waitMax: 2,
-  // A daily item goes on the cart by itself when due; one whose cycle was learned from purchases stops once it was last bought this long ago.
-  dailyStaleDays: 14,
-} as const;
+export const ESTIMATE = { cycles: 5, oneOffLow: 0.5, oneOffHigh: 2 } as const;
+/** An item is due for delivery day D when D is from `before` days before its run-out to `after` days after it; past that it
+ *  drops out silently until its next paid purchase. */
+export const DUE_WINDOW = { before: 1, after: 3 } as const;
+/** The app puts an item on the cart by itself only when it lasts this many days or fewer (oil and masalas included). */
+export const REMIND_MAX_CYCLE_DAYS = 30;
+/** ... and only once it has this many paid purchases (two cycles), unless the family stated its cycle. */
+export const REMIND_MIN_PURCHASES = 3;
+/** A bought prep item (dosa batter, sprouts) or a follows-plan item is a need of its meal within these days (owner: "the cart
+ *  always contains items needed for the next 3 days"). Taking one with no cycle yet off the cart covers these days. */
+export const PREP_CART_DAYS = 3;
 
 /** The app's owner-facing settings: declared here with their checks, passed to mountKit, and repeated without the checks in
  *  flock.app.json "settings". */

@@ -69,15 +69,15 @@ const cart = (o: Record<string, unknown> = {}) => ({ order_id: "o1", app: "zepto
 const NOW = new Date("2026-11-20T10:05:00.000Z");
 
 describe("pickerItems", () => {
-  it("is each line as the picker shows it, with the cart's qty, and keeps a running-low line at 0", () => {
+  it("is each line as the picker shows it, with the cart's qty, why it is there and the day it is for", () => {
     const out = pickerItems([
-      line({ id: "a", item: "curd", name_on_app: "Mother Dairy curd", pack: "400 g", for_note: "everyday", image: "https://x/c.jpg", price: 45, qty: 2 }),
-      line({ id: "b", item: "atta", name_on_app: "Aashirvaad atta", pack: "10 kg", price: 520, qty: 0, source: "low" }),
+      line({ id: "a", item: "curd", name_on_app: "Mother Dairy curd", pack: "400 g", for_note: "for Thursday's breakfast", image: "https://x/c.jpg", price: 45, qty: 2, for_date: "2026-11-24" }),
+      line({ id: "b", item: "atta", name_on_app: "Aashirvaad atta", pack: "10 kg", price: 520, qty: 1, source: "low", for_date: "2026-11-24" }),
       line({ id: "c", item: "bhindi", qty: null }),
     ]);
     expect(out).toEqual([
-      { id: "a", name: "Mother Dairy curd", meta: "400 g · everyday", image: "https://x/c.jpg", price: 45, qty: 2 },
-      { id: "b", name: "Aashirvaad atta", meta: "10 kg · might be running low", image: undefined, price: 520, qty: 0 },
+      { id: "a", name: "Mother Dairy curd", meta: "400 g · for Thursday's breakfast · for Tue 24 Nov", image: "https://x/c.jpg", price: 45, qty: 2 },
+      { id: "b", name: "Aashirvaad atta", meta: "10 kg · due · for Tue 24 Nov", image: undefined, price: 520, qty: 1 },
       { id: "c", name: "bhindi", meta: undefined, image: undefined, price: undefined, qty: 0 },
     ]);
   });
@@ -233,13 +233,13 @@ describe("agentName", () => {
 // ── Pantry and the item page ──
 
 describe("pantryTabs and tones", () => {
-  it("is All, In stock, Low and Snoozed with their counts", () => {
-    expect(pantryTabs({ all: 86, in_stock: 71, low: 3, snoozed: 12 })).toEqual([
-      { id: "all", label: "All", count: 86 }, { id: "in_stock", label: "In stock", count: 71 }, { id: "low", label: "Low", count: 3 }, { id: "snoozed", label: "Snoozed", count: 12 }]);
+  it("is All, In stock, Due and Snoozed with their counts", () => {
+    expect(pantryTabs({ all: 86, in_stock: 71, due: 3, snoozed: 12 })).toEqual([
+      { id: "all", label: "All", count: 86 }, { id: "in_stock", label: "In stock", count: 71 }, { id: "due", label: "Due", count: 3 }, { id: "snoozed", label: "Snoozed", count: 12 }]);
   });
   it("tones each status", () => {
     expect(statusTone("In stock")).toBe("success");
-    expect(statusTone("Low")).toBe("warning");
+    expect(statusTone("Due")).toBe("warning");
     expect(statusTone("Snoozed")).toBe("info");
     expect(statusTone("Subscription")).toBe("muted");
   });
@@ -250,25 +250,26 @@ describe("pantryTabs and tones", () => {
 });
 
 describe("the item page", () => {
-  const item = { id: "i1", name: "Atta", group: "monthly", status: "Low", run_out: "2026-11-24", snoozed_until: null, product: "Aashirvaad Select Sharbati",
+  const item = { id: "i1", name: "Atta", status: "Due", not_reminded: null, run_out: "2026-11-24", snoozed_until: null, product: "Aashirvaad Select Sharbati",
     usual: "10 kg", price: 520, lasts_days: 24, uses: "0.4 kg a day", follows_plan: false } as any;
-  it("says its group and usual amount, and why it is low or snoozed", () => {
-    expect(itemSubtitle(item)).toBe("Monthly · 10 kg");
-    expect(itemSubtitle({ ...item, cycle: "10 kg about every 3 weeks" })).toBe("Monthly · 10 kg about every 3 weeks");
+  it("says its usual amount, and why it is due or snoozed, or never put on the cart by itself", () => {
+    expect(itemSubtitle(item)).toBe("10 kg");
+    expect(itemSubtitle({ ...item, cycle: "10 kg about every 3 weeks" })).toBe("10 kg about every 3 weeks");
     expect([patternSource(item, 2), patternSource(item, 1), patternSource(item, 0), patternSource({ ...item, cycle_stated: true }, 0)])
       .toEqual(["from the last 2 purchases", "from the last 1 purchase", "nothing counted yet", "as you said"]);
-    expect(itemSubtitle({ ...item, group: "few_days", usual: null })).toBe("Every few days");
-    expect(itemSubtitle({ ...item, group: null, usual: null })).toBe("");
-    expect(itemCallout(item)?.title).toBe("Low · about to run out around Tue 24 Nov");
-    expect(itemCallout({ ...item, run_out: null })?.title).toBe("Low");
+    expect(itemSubtitle({ ...item, usual: null })).toBe("");
+    expect(itemCallout(item)?.title).toBe("Due · about to run out around Tue 24 Nov");
+    expect(itemCallout(item)?.body).toBe("It goes on tomorrow's cart. Take it off the cart if you still have it.");
+    expect(itemCallout({ ...item, run_out: null })?.title).toBe("Due");
     expect(itemCallout({ ...item, status: "Snoozed", snoozed_until: "2026-11-27" })?.title).toBe("Snoozed until Fri 27 Nov");
     expect(itemCallout({ ...item, status: "In stock" })).toBeNull();
+    expect(itemCallout({ ...item, status: "In stock", not_reminded: "Not reminded: fewer than 3 orders" })?.title).toBe("Not reminded: fewer than 3 orders");
   });
-  it("a subscribed item says who delivers it, and that it is never put in a cart or asked about", () => {
+  it("a subscribed item says who delivers it, and that it is never put in a cart", () => {
     expect(subscriptionTag("the milkman")).toBe("Subscription · the milkman");
     expect([subscriptionTag(SUBSCRIPTION_UNNAMED), subscriptionTag(null)]).toEqual(["Subscription", "Subscription"]);
     expect(itemCallout({ ...item, status: "Subscription", subscription: "Country Delight" }))
-      .toEqual({ tone: "info", icon: "repeat", title: "Subscription · Country Delight", body: "Delivered outside the apps: never put in a cart or asked about." });
+      .toEqual({ tone: "info", icon: "repeat", title: "Subscription · Country Delight", body: "Delivered outside the apps: never put in a cart." });
   });
   it("lays out her pattern", () => {
     expect(patternFields(item)).toEqual([
@@ -287,7 +288,7 @@ describe("the item page", () => {
   it("never names the app an item is bought on", () => {
     const names = Object.values(APP_NAMES);
     const texts = [itemSubtitle(item), itemCallout(item)?.title, itemCallout(item)?.body, itemCallout({ ...item, status: "Snoozed", snoozed_until: "2026-11-27" })?.body,
-      ...patternFields(item).map((f) => `${f.label} ${f.value}`), ...pantryTabs({ all: 1, in_stock: 1, low: 0, snoozed: 0 }).map((t) => t.label),
+      ...patternFields(item).map((f) => `${f.label} ${f.value}`), ...pantryTabs({ all: 1, in_stock: 1, due: 0, snoozed: 0 }).map((t) => t.label),
       ...eventRows([{ what: "Atta, 10 kg, bought outside the apps", when: "2026-11-01", tag: "your answer" }]).flatMap((r) => [r.what, r.when, r.tag])];
     for (const t of texts) for (const n of names) expect(String(t ?? "")).not.toContain(n);
   });

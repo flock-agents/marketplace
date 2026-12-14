@@ -29,8 +29,8 @@ export const house = sqliteTable("house", {
   app_names: text("app_names"),                                // JSON { [app id]: name }: an app the planner does not know, as the family wrote it ("Example Greens"); null = none
   history_synced: text("history_synced"),                      // JSON { [app or "app:account"]: { [reader]: "YYYY-MM-DD" } }: how far each reader (a person's agent) read each app's order history, per shop account when named; a plain date is from before readers were kept apart
   regulars_moved_at: text("regulars_moved_at"),                // when the old everyday items (the retired regulars table's rows) became item cycles
-  asks_confirmed: integer("asks_confirmed").default(0),
-  asks_still_have: integer("asks_still_have").default(0),
+  asks_confirmed: integer("asks_confirmed").default(0),        // retired in 5.6 (the stock questions are gone): kept, never read or written
+  asks_still_have: integer("asks_still_have").default(0),      // retired in 5.6, as asks_confirmed
   sync_session_id: text("sync_session_id"),                    // the session the last sync-cart ask started: the next one reuses it
   meaning_model_at: text("meaning_model_at"),                  // when migrateMeaning moved this house to the one meaning model (the migration's marker)
   setup_state: text("setup_state"),                            // JSON: what apply_setup read beside the rows (the replies it read, who of the family cooks, weekday lunch, open asks), for a correction's diff
@@ -86,21 +86,21 @@ export const ingredients = sqliteTable("dish_ingredients", {
   unit: text("unit"),
 });
 
-/** What the family buys, one row per item: its group, the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's purchases, else from the stated cycle). */
+/** What the family buys, one row per item: the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's paid purchases, else from the stated cycle). */
 export const items = sqliteTable("items", {
   ...kitColumns(),
   item: text("item").notNull().unique(),                       // normalised
   name: text("name").notNull(),
-  group: text("group"),                                        // constants.ts ITEM_GROUPS
+  group: text("group"),                                        // constants.ts ITEM_GROUPS: retired in 5.6, kept, never read or written
   unit: text("unit"),                                          // g | ml | pc
   follows_plan: integer("follows_plan").default(0),
   subscription: text("subscription"),                          // the family's words, or null
   dont_ask: integer("dont_ask").default(0),
   snoozed_until: text("snoozed_until"),
-  asks_unanswered: integer("asks_unanswered").default(0),
-  last_ask_key: text("last_ask_key"),
-  misses_in_row: integer("misses_in_row").default(0),
-  wait_factor: real("wait_factor").default(1),
+  asks_unanswered: integer("asks_unanswered").default(0),      // retired in 5.6 (no stock questions): kept, never read or written
+  last_ask_key: text("last_ask_key"),                          // retired in 5.6, as asks_unanswered
+  misses_in_row: integer("misses_in_row").default(0),          // retired in 5.6
+  wait_factor: real("wait_factor").default(1),                 // stays at 1 since 5.6
   stated_amount: real("stated_amount"),                        // what the family said they buy each time, in `unit` ("1 litre": 1000)
   stated_days: real("stated_days"),                            // and how often, in days ("every day": 1; "once a week": 7); used until the purchases show a cycle
   usual_amount: real("usual_amount"),                          // the cached derivation
@@ -110,12 +110,13 @@ export const items = sqliteTable("items", {
   last_bought: text("last_bought"),
   anchor_amount: real("anchor_amount"),
   run_out: text("run_out"),
-  confident: integer("confident").default(0),
+  confident: integer("confident").default(0),                  // 1: two cycles from paid purchases (three purchases), or a stated cycle
   image: text("image"),                                        // the product's picture from the shopping app (an order's item, else the first cart line that had one); never made up
   aka: text("aka"),                                            // JSON string[]: other names it was sent by (normalised), "tamarind" for imli
 });
 
-/** What happened to an item: a purchase, an answer to a stock question, a question asked or one that went unanswered. */
+/** What happened to an item: a paid purchase, a line the app put on the cart taken off ("we still have it"), or, from before
+ *  5.6, an answer to a stock question, a question asked or one that went unanswered (read as nothing now). */
 export const item_events = sqliteTable("item_events", {
   ...kitColumns(),
   item_id: text("item_id").notNull().references(() => items.id),
@@ -153,7 +154,7 @@ export const orders = sqliteTable("orders", {
   placed_at: text("placed_at"),
   paid_at: text("paid_at"),
   app_order_ref: text("app_order_ref"),
-  unpaid_notice: text("unpaid_notice"),                        // pending | sent
+  unpaid_notice: text("unpaid_notice"),                        // retired in 5.6 (an unpaid order is not spoken of): kept, never read or written
   note: text("note"),
 });
 
@@ -162,7 +163,7 @@ export const order_lines = sqliteTable("order_lines", {
   order_id: text("order_id").notNull().references(() => orders.id),
   item_id: text("item_id").references(() => items.id),
   item: text("item").notNull(),
-  qty: integer("qty"),                                         // packs; 0 = shown, not ordered
+  qty: integer("qty"),                                         // packs (a line at 0 is taken off)
   product_id: text("product_id"),
   name_on_app: text("name_on_app"),
   pack: text("pack"),
@@ -170,8 +171,9 @@ export const order_lines = sqliteTable("order_lines", {
   image: text("image"),
   source: text("source").notNull(),                            // constants.ts LINE_SOURCES
   for_note: text("for_note"),                                  // the line under the name: "Tue lunch, you said it's missing"
-  for_date: text("for_date"),
-  rolled_from: text("rolled_from"),                            // the unpaid order this line moved here from
+  for_date: text("for_date"),                                  // the delivery day it was first wanted for (the line is kept until ordered)
+  meal_date: text("meal_date"),                                // a meal's need (source meal): the meal's day; the line goes once that meal is over
+  rolled_from: text("rolled_from"),                            // the order not paid whose line this came back from
 });
 
 /** The product the family buys for an item on a grocery app, remembered once the agent has picked it. */

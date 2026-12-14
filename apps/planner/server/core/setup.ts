@@ -98,7 +98,7 @@ export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFac
   /** The prep kinds their dishes need whose habit is not known, with the word to ask it by ("dosa batter", "sprouts"): prepBook.ts prepOpenOf. */
   prepOpen?: { kind: string; word: string }[] };
 
-export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals kept planned a week ahead with next week's plan every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
+export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals stay planned a week ahead, and on Sunday a short note says next week is planned, with its page; at 3 pm tonight's dinner; at 7 pm tomorrow's meals and tomorrow's cart, which they can change or say order; nothing is ordered or paid without their yes; and a reel they send can be saved as a recipe";
 
 /** The offer to connect apps: their ids, and the names the family wrote for the ones the planner does not know. */
 const connectApps = (apps: string[], names: Record<string, string> = {}): Extract<Step, { do: "connect_apps" }> => {
