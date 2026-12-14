@@ -31,7 +31,7 @@ export function CustomersPage({ selected, onSelect }: { selected: Selected; onSe
     <Page title={label("title.customers", "Customers") === "Customers" ? cap(many()) : label("title.customers", "Customers")} subtitle={countText(list.rows.length, list.hasMore, one(), many())} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label={`New ${one()}`} onClose={() => { setAdding(false); setErrors({}); }}>
-          <Card title={`New ${one()}`}><Form fields={[...FIELDS]} errors={errors} submitLabel="Add" onSubmit={add} onCancel={() => { setAdding(false); setErrors({}); }} /></Card>
+          <Form fields={[...FIELDS]} errors={errors} submitLabel="Add" onSubmit={add} onCancel={() => { setAdding(false); setErrors({}); }} />
         </InlinePanel>
       ) : null}
       <Search value={q} onChange={setQ} placeholder={`Search ${many()}`} />

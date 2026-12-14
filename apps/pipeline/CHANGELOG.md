@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3-beta.1
+
+- The Deals board and the table follow the kit's layout rules: the New deal form sits in its panel without a second box inside, and the search, filter and card details are spaced by `Row` and `Stack` instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row` and `Stack`).
+- `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the briefcase drawn in its header), in place of the 🧭 emoji.

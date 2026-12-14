@@ -33,7 +33,7 @@ export function SettingsPage() {
   return (
     <Page title="Settings" subtitle="Your company details, printed on every invoice" width="wide">
       <Card>
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "grid", gap: 12 }}>
+        <form className="inv-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           {KEYS.map((k) => (
             <Field key={k.key} type={k.type} name={k.key} label={k.label} value={v?.[k.key] ?? ""} onChange={(x) => setV({ ...(v ?? {}), [k.key]: String(x ?? "") })} />
           ))}

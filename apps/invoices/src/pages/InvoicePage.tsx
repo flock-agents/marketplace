@@ -125,7 +125,7 @@ function InvoiceBody({ id, onClose, onOpen, retry }: { id: string | null; onClos
           </div>
           {paying === "top" ? (
             <div className="no-print"><InlinePanel label="Record payment" onClose={() => setPaying(false)}>
-              <Card title="Record payment"><PaymentForm balance={balance} onSubmit={recordPayment} onCancel={() => setPaying(false)} /></Card>
+              <PaymentForm balance={balance} onSubmit={recordPayment} onCancel={() => setPaying(false)} />
             </InlinePanel></div>
           ) : null}
           <article className="inv-sheet" aria-label={`Invoice ${invoice.number}`}>
@@ -154,7 +154,7 @@ function InvoiceBody({ id, onClose, onOpen, retry }: { id: string | null; onClos
           </article>
           <div className="no-print"><Card title="Payments" meta={payments.length ? `${exact(paid)} received of ${exact(total)}` : "Nothing received yet"} actions={canPay ? <span className="no-print"><Button size="sm" variant="soft" icon="plus" onClick={() => setPaying("card")}>Record payment</Button></span> : undefined}>
             <div className="no-print">
-              {paying === "card" ? <InlinePanel label="Record payment" onClose={() => setPaying(false)}><PaymentForm balance={balance} onSubmit={recordPayment} onCancel={() => setPaying(false)} /></InlinePanel> : null}
+              {paying === "card" ? <PaymentForm balance={balance} onSubmit={recordPayment} onCancel={() => setPaying(false)} /> : null}
               {payments.length === 0 && paying !== "card" ? <p className="inv-note">{status === "draft" ? "Payments can be recorded once the invoice is sent." : status === "void" ? "This invoice is void." : "No payments recorded yet."}</p> : null}
               {payments.map((p) => (
                 <div className="inv-pay-row" key={p.id}>
