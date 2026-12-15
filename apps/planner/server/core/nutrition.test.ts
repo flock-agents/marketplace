@@ -156,3 +156,10 @@ describe("target gaps", () => {
     expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60, level: "firm" })] }), gof)).toEqual({ guidance: [], firm: [] });
   });
 });
+
+describe("plateNumbersText", () => {
+  test("kcal whole, grams to one decimal without a trailing .0", async () => {
+    const { plateNumbersText } = await import("./nutrition");
+    expect(plateNumbersText(n(359.6, 16.5, 59.04, 3.42, 8))).toBe("≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre");
+  });
+});

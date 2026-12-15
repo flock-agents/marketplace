@@ -16,6 +16,7 @@ import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
+import { plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
@@ -81,7 +82,7 @@ const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s)
 /** The ref of the check that a meal gives what the family asked for it (not a saved need: it lives only in this run's scores). */
 export const ASKED_PREFIX = "asked:";
 
-function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void): void {
+function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void, numbersOf?: (dish: string) => DishNumbers | null): void {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
@@ -90,9 +91,10 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   const needsOf = (p: (typeof plates)[number]) => needsFor(h.tree, p.who, present, m.date, m.meal).filter((x) => scopeOf(x) === "plate" && holdsFor(x, p.dishes));
   const plateText = (p: (typeof plates)[number]) => `${nameOf(h.tree, p.who)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
   for (const p of plates) {
-    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
+    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${plateNumbersNote(m, h, p.who, numbersOf)}`;
+    const aims = numbersOf ? targetsText(h, p.who) : "";
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
-      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
+      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${aims ? ` Their nutrition targets (code checks the day): ${aims}.` : ""}${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
   // What the family asked for this meal is a check of its own (live 8 Dec: "change Thursday's dinner to something with paneer"
   // came back khichdi, said as updated): a meal that does not give it fails, so the revise round changes it and the reply says so.
@@ -117,7 +119,7 @@ export function decisionItems(i: ScoreInput): Item[] {
   const h = i.household;
   const items: Item[] = [];
   const add = (it: Omit<Item, "name">) => items.push({ ...it, name: `${it.kind}_${items.length}` });
-  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add);
+  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add, i.numbersOf);
   for (const s of sessionsOf(h, i.plan)) {
     const text = `${s.cook} cooking on ${weekdayOf(s.date)} ${s.date}: ${s.meals.map((m) => `${m.meal}: ${m.dishes.join(", ")}`).join("; ")}`;
     add({ group: "meal", kind: "session", ref: "", text, meals: s.meals.map(mealKey), question: { type: "score", criteria: SESSION_LEVELS,

@@ -187,3 +187,27 @@ export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: 
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. A firm target: change dishes on this day toward it; never the person's portions.` })));
   return { guidance, firm };
 }
+
+const grams = (v: number) => String(Math.round(v * 10) / 10);
+/** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */
+export const plateNumbersText = (n: Numbers): string =>
+  `≈ ${Math.round(n.kcal)} kcal · ${grams(n.protein_g)} g protein · ${grams(n.carbs_g)} g carbs · ${grams(n.fat_g)} g fat · ${grams(n.fibre_g)} g fibre`;
+
+/** " (≈ ...)" for one tracked person's plate at a meal, else "": never for an untracked person, and never a partial sum (a dish
+ *  with no numbers, or a plate with no dishes, shows none). */
+export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
+  if (!numbersOf) return "";
+  const p = plateNumbers([m], h, numbersOf).find((x) => x.who === who);
+  const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
+  const dishes = platesFor(m, present, h.tree).find((x) => x.who === who)?.dishes ?? [];
+  return p && !p.unknown.length && dishes.length ? ` (${plateNumbersText(p.numbers)})` : "";
+}
+
+/** A tracked person's targets in plain words, each with its level: a guidance target is an aim, a firm one is firm. "" when none. */
+export function targetsText(h: Household, who: string): string {
+  const person = tracked(h).find((p) => p.id === who);
+  return (person?.targets ?? []).map((t) => {
+    const lim = [t.min !== null && t.min !== undefined ? `at least ${t.min} ${LABEL[t.nutrient]}` : "", t.max !== null && t.max !== undefined ? `at most ${t.max} ${LABEL[t.nutrient]}` : ""].filter(Boolean).join(", ");
+    return `${t.level === "firm" ? "firm" : "aim"}: ${lim}`;
+  }).filter((x) => !x.endsWith(": ")).join("; ");
+}

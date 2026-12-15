@@ -210,3 +210,55 @@ describe("what the family asked for at a meal", () => {
     expect(failing(given).size).toBe(0);
   });
 });
+
+describe("tracked plates carry their numbers", () => {
+  const book: Record<string, { kind: string; unit: string; per: object; from: string }> = {
+    phulka: { kind: "bread", unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
+    "bhindi sabzi": { kind: "dry_sabzi", unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
+  };
+  const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
+  const withAsha = (extra: object): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, ...extra } : n)) }) as never;
+  const input = (h: Household, withNumbers: boolean, toScore = [meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"])]) =>
+    ({ household: h, plan: toScore, history: [], toScore, changeable: [], findings: [], ...(withNumbers ? { numbersOf } : {}) }) as never;
+  const plateOf = (items: ReturnType<typeof decisionItems>, ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;
+  const targets = [
+    { id: "t1", nutrient: "protein_g", min: 60, level: "guidance", said: { quote: "more protein" } },
+    { id: "t2", nutrient: "carbs_g", max: 150, level: "firm", said: { quote: "less carbs" } },
+  ];
+
+  it("tracked plate question carries numbers and targets", () => {
+    const items = decisionItems(input(withAsha({ nutrition: { on: true }, targets }), true));
+    const q = plateOf(items, "asha");
+    expect(q.text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre)");
+    expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs.");
+    expect(plateOf(items, "ravi").text).not.toContain("≈");
+  });
+
+  it("a plate with a dish that has no numbers shows none", () => {
+    const m = meal("2026-12-03", "Lunch", ["Phulka", "Mystery curry"], ["asha"]);
+    expect(plateOf(decisionItems(input(withAsha({ nutrition: { on: true } }), true, [m])), "asha").text).not.toContain("≈");
+  });
+
+  it("untracked plate question unchanged", () => {
+    const h = withAsha({ targets });
+    const plain = decisionItems(input(h, false)).map((x) => x.question);
+    expect(decisionItems(input(h, true)).map((x) => x.question)).toEqual(plain);
+    expect(decisionItems(input(withAsha({ nutrition: { on: false }, targets }), true)).map((x) => x.question)).toEqual(plain);
+  });
+
+  it("a guidance target never reads as a hard rule", async () => {
+    const { targetsText } = await import("./nutrition");
+    const text = targetsText(withAsha({ nutrition: { on: true }, targets: [targets[0]] }), "asha");
+    expect(text).toBe("aim: at least 60 g protein");
+    for (const w of ["hard", "must", "never", "fail", "firm", "need"]) expect(text.toLowerCase()).not.toContain(w);
+  });
+
+  it("the LLM scorer's plate lines carry the same numbers and targets, and are unchanged without numbersOf", async () => {
+    const { platesText } = await import("./score");
+    const h = withAsha({ nutrition: { on: true }, targets });
+    const m = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs");
+    expect(platesText(h, m)).not.toContain("≈");
+    expect(platesText(h, m)).not.toContain("nutrition targets");
+  });
+});

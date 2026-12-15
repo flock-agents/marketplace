@@ -5,6 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
+import { plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -80,7 +81,9 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   /** What the family asked for at a meal, by its key ("2026-12-05 Breakfast"): their word for that meal outranks the usual. */
   wants?: Record<string, string>;
   /** The dishes the family asked to take off a meal, by its key: never on any plate of it. */
-  removed?: Record<string, readonly string[]> };
+  removed?: Record<string, readonly string[]>;
+  /** Tracked people's dish numbers (nutrition.ts): plates show their numbers and targets. Absent: no numbers anywhere. */
+  numbersOf?: (dish: string) => DishNumbers | null };
 
 /** The family's own ask for a meal, and what they took off it, as a scorer reads it: for that meal only, what they asked beats the
  *  standing needs ("egg curry on weekends", each person's boiled eggs); the needs stay for every other meal. */
@@ -90,14 +93,15 @@ export const wantText = (want: string | undefined, removed: readonly string[] = 
 
 /** A meal's plates to score, one per person eating it, each with the needs that hold for them there; someone listed for the meal
  *  with no plate (a fast through it) is shown as having none. */
-export function platesText(h: Household, m: PlannedMeal): string {
+export function platesText(h: Household, m: PlannedMeal, numbersOf?: (dish: string) => DishNumbers | null): string {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
   const needs = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said";
   return [`${mealKey(m)}:`, ...present.map((e) => {
     const p = plates.find((x) => x.who === e.who);
-    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}` : "no plate at this meal";
-    return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}`;
+    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}${plateNumbersNote(m, h, e.who, numbersOf)}` : "no plate at this meal";
+    const aims = numbersOf ? targetsText(h, e.who) : "";
+    return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}${aims ? ` | Their nutrition targets (code checks the day): ${aims}` : ""}`;
   })].join("\n");
 }
 
@@ -106,7 +110,7 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Household (the needs are in the checklist below):", planningText(i.household, { needs: false }), "",
     "The plan (each meal's dishes; the plates to score are below):", dishesText(i.plan), "",
     "Recent meals (history):", dishesText(i.history), "",
-    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
+    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m, i.numbersOf) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
     ...findingsSection(i.findings),
