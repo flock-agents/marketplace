@@ -5,7 +5,8 @@ import { dayName, weekdayOf } from "../dates";
 import { nameOf } from "./context";
 import { ASSISTANT } from "./householdStore";
 import { mealRank } from "./slots";
-import { dayNumbers, NUTRIENTS, plateNumbers, tracked, type DayNumbers, type DishNumbers, type Nutrient, type NutritionTarget } from "./nutrition";
+import { knownDays, tracked, type DayNumbers, type DishNumbers, type NutritionTarget } from "./nutrition";
+import { numbersRun } from "./nutritionText";
 import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
 
 const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
@@ -130,37 +131,17 @@ export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[
 /** A day's nutrition lines for the chat: one per tracked person, after that day's meals; none when nobody is tracked. */
 export type DayLines = (date: string) => string[];
 
-/** A target as the line shows it, beside the nutrient it is about: " (aim ≥60 g protein)", " (aim ≤150 g carbs)", " (aim 1800–2000 kcal)".
- *  Firm and guidance read the same: nothing is ever marked passed or failed. */
-const aimText = (t: NutritionTarget | undefined, unit: string): string => {
-  const min = t?.min ?? null, max = t?.max ?? null;
-  if (min !== null && max !== null) return ` (aim ${min}–${max} ${unit})`;
-  if (min !== null) return ` (aim ≥${min} ${unit})`;
-  if (max !== null) return ` (aim ≤${max} ${unit})`;
-  return "";
-};
-
 /** One person's day as the message's line: "Dad: 1850 kcal · 62 g protein (aim ≥60 g protein) · 240 g carbs · 31 g fibre"; fat is on the
  *  Week page only; "(partial)" after the name when a dish had no numbers. */
 export function dayNumbersLine(name: string, day: DayNumbers, targets: readonly NutritionTarget[] = []): string {
-  const at = (k: Nutrient) => targets.find((t) => t.nutrient === k);
-  const part = (k: Nutrient, unit: string, text: string) => `${Math.round(day.numbers[k])} ${text}${aimText(at(k), unit)}`;
-  return `${name}${day.partial ? " (partial)" : ""}: ${[part("kcal", "kcal", "kcal"), part("protein_g", "g protein", "g protein"), part("carbs_g", "g carbs", "g carbs"), part("fibre_g", "g fibre", "g fibre")].join(" · ")}`;
+  return `${name}${day.partial ? " (partial)" : ""}: ${numbersRun(day.numbers, targets)}`;
 }
 
 /** The nutrition lines of the days a message shows: each tracked person's day from the saved plan of that date (`planOf`), their
  *  name from `names`. A person with nothing known that day has no line. */
 export function nutritionLines(h: Household, names: readonly TreeNode[], numbersOf: (dish: string) => DishNumbers | null, planOf: (date: string) => PlannedMeal[]): DayLines {
-  const people = tracked(h);
-  if (!people.length) return () => [];
-  return (date) => {
-    const days = dayNumbers(plateNumbers(planOf(date), h, numbersOf));
-    return people.flatMap((p) => {
-      const day = days.find((x) => x.who === p.id);
-      if (!day || NUTRIENTS.every((k) => day.numbers[k] === 0)) return [];
-      return [dayNumbersLine(names.find((n) => n.id === p.id)?.name ?? p.name, day, p.targets)];
-    });
-  };
+  if (!tracked(h).length) return () => [];
+  return (date) => knownDays(h, planOf(date), numbersOf, names).map((d) => dayNumbersLine(d.name, d, d.targets));
 }
 
 /** Words that stand for the person who set the planner up, never their name ("self", "Me"). */

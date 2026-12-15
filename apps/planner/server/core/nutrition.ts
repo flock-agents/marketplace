@@ -140,6 +140,16 @@ export function dayNumbers(plates: PlateNumbers[]): DayNumbers[] {
   return [...days.values()];
 }
 
+/** Each tracked person's days that have anything known, with their name (from `names`, else their own) and targets: the one read
+ *  behind the chat's lines and the Week page's rows. A day with nothing known (all zero) is left out; a partial one is kept. */
+export function knownDays(h: Household, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null, names: readonly TreeNode[] = h.tree): (DayNumbers & { name: string; targets: NutritionTarget[] })[] {
+  const people = tracked(h);
+  if (!people.length) return [];
+  const days = dayNumbers(plateNumbers(plan, h, numbersOf));
+  return people.flatMap((p) => days.filter((d) => d.who === p.id && NUTRIENTS.some((k) => d.numbers[k] !== 0))
+    .map((d) => ({ ...d, name: names.find((n) => n.id === p.id)?.name ?? p.name, targets: p.targets ?? [] })));
+}
+
 /** A full day of a tracked person outside one of their targets: `meals` are the mealKeys of that day's home meals. */
 export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[] };
 

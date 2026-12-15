@@ -11,7 +11,7 @@ import { nameOf } from "./core/context";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
 import { dishesFor, namedTree, notesFor, ownerName } from "./core/render";
-import { dayNumbers, NUTRIENTS, plateNumbers, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
+import { knownDays, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
 import { inSlotOrder } from "./core/slots";
 import { prepWhat } from "./core/catalog";
 import type { TreeNode } from "./core/types";
@@ -63,18 +63,11 @@ export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const views = mealViews(db, meals, tree);
   const planned = meals.map((m) => m.created_at).sort()[0] ?? null;
   const numbers = d.numbers;
-  const people = numbers ? tracked(stored.household) : [];
-  const names = namedTree(tree, ownerName(tree, stored.setup.chat));
-  const dayNumbersOf = people.length ? dayNumbers(plateNumbers(meals, stored.household, (dish) => numbers!.of(dish))) : [];
-  /** A tracked person's day, when anything of it is known (a day with no numbers at all has no row). */
-  const nutritionOf = (date: string): DayNutrition[] => people.flatMap((p) => {
-    const day = dayNumbersOf.find((x) => x.who === p.id && x.date === date);
-    if (!day || NUTRIENTS.every((k) => day.numbers[k] === 0)) return [];
-    return [{ who: p.id, name: names.find((n) => n.id === p.id)?.name ?? p.name, numbers: day.numbers, meals: day.meals, partial: day.partial, targets: p.targets ?? [] }];
-  });
+  const known = numbers && tracked(stored.household).length ? knownDays(stored.household, meals, (dish) => numbers.of(dish), namedTree(tree, ownerName(tree, stored.setup.chat))) : [];
+  const nutritionOf = (date: string): DayNutrition[] => known.filter((x) => x.date === date).map((x) => ({ who: x.who, name: x.name, numbers: x.numbers, meals: x.meals, partial: x.partial, targets: x.targets }));
   // A day's meals in the family's slot order (Lunch before Dinner), not the order they were saved in.
   return { week_start: weekStart, status: meals.length ? "final" : null, planned_at: planned,
-    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot), ...(people.length ? { nutrition: nutritionOf(date) } : {}) })) };
+    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot), ...(numbers && tracked(stored.household).length ? { nutrition: nutritionOf(date) } : {}) })) };
 }
 
 // ── What was sent, checked ──

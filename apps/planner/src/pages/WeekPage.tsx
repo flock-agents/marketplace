@@ -6,6 +6,7 @@ import { PlayLink } from "./Thumb";
 import { lastTimeText } from "../../server/dishText";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
 import type { DayNutrition } from "../../server/meals";
+import { numbersRun } from "../../server/core/nutritionText";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 /** What is open in the schedule: a meal by its id (with one of its dishes, or a new one, being edited), or an add spot (a day,
@@ -13,19 +14,7 @@ import { send, useLive, why, type DishView, type Family, type MealView, type Rec
 type Open = { meal: string; dish?: string } | { date: string; tapped?: string; slot?: string } | null;
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const round = (n: number) => String(Math.round(n));
-/** A target beside its nutrient, never a verdict: "aim ≥60 g protein", "aim ≤150 g carbs", "aim 1800–2000 kcal". */
-const aimOf = (t: DayNutrition["targets"][number] | undefined, unit: string): string => {
-  const min = t?.min ?? null, max = t?.max ?? null;
-  if (min !== null && max !== null) return ` (aim ${min}–${max} ${unit})`;
-  if (min !== null) return ` (aim ≥${min} ${unit})`;
-  if (max !== null) return ` (aim ≤${max} ${unit})`;
-  return "";
-};
-/** One run of numbers; `targets` only on a day's line (fat is shown here, on the page, and not in the chat). */
-const numbersLine = (n: DayNutrition["numbers"], targets: DayNutrition["targets"] = []): string => [
-  ["kcal", "kcal", "kcal"], ["protein_g", "g protein", "g protein"], ["carbs_g", "g carbs", "g carbs"], ["fat_g", "g fat", "g fat"], ["fibre_g", "g fibre", "g fibre"],
-].map(([k, unit, text]) => `${round(n[k as keyof typeof n])} ${text}${aimOf(targets.find((t) => t.nutrient === k), unit!)}`).join(" · ");
+const numbersLine = (n: DayNutrition["numbers"], targets: DayNutrition["targets"] = []): string => numbersRun(n, targets, true);
 
 /** A tracked person's day, quietly: the day's numbers with their aims beside them, then each meal's. */
 function NutritionRow({ day }: { day: DayNutrition }) {
