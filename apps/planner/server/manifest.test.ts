@@ -468,9 +468,11 @@ describe("the agent's interface", () => {
   it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
     for (const said of ["Anything else about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
-      "Only starting or stopping it for someone", "goes to `set_tracking { person: their name, on, who: the sender's name }`: it plans nothing",
+      "Only starting or stopping it for someone", "goes to `set_tracking { person: their name, on, who: the sender's name }`: it plans nothing", "at least N g",
       "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
+    // Prompts stay generic (fix round I1): no live run's own numbers.
+    for (const text of [guide, JSON.stringify(manifest)]) expect(text).not.toContain("75 g");
   });
 
   it("the operations' fields are the code's: each description and every call written in the skill name exactly those", () => {
