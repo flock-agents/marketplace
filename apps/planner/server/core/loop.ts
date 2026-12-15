@@ -632,9 +632,10 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     // A tracked person's counts or targets change what their plates add up to: their upcoming meals are checked, only when they
     // have a target (after the change; owner, 15 Dec). Tracking with no target (inform) never starts a revise:
     // its numbers are derived on read, so the message and the page show the new totals. An untracked person's counts only reach
-    // the next plan (plan.ts countsSection).
+    // the next plan (plan.ts countsSection). Tracking turned back on with the same target and portions re-checks nothing by
+    // itself (owner, 15 Dec: "track me again" re-planned the whole week).
     if (b?.nutrition?.on && (b.targets ?? []).length
-      && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []) || !a?.nutrition?.on)) {
+      && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []))) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));

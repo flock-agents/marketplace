@@ -951,6 +951,13 @@ export function cycle(d: CycleDeps) {
     const unfilled = tracked(applied0).filter((p) => !(p.portions ?? []).some((x) => x.by === "model")
       && PORTION_KINDS.some((k) => !(p.portions ?? []).some((x) => !x.dish && x.kind === k)));
     const { household, added } = await assumePortions(applied0, unfilled.map((p) => p.id));
+    // Tracking back on ("track me again" after "stop tracking"): the model rows kept through "off" are what is assumed, so they
+    // are read back the same, with no new call (owner, 15 Dec: re-tracking said nothing).
+    for (const p of turnedOn) {
+      if (added.has(p.id)) continue;
+      const rows = (household.tree.find((n) => n.id === p.id)?.portions ?? []).filter((x) => x.by === "model" && !x.dish && !x.extra && x.kind);
+      if (rows.length) added.set(p.id, { name: p.name, rows });
+    }
     const asked1 = held.held;
     // What goes with a dish is asked as "every time <dish> is made"; anything else as "every <weekday>". A meal not planned
     // when asked keeps its date, so "Just this <weekday>" holds on that day.

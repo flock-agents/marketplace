@@ -370,6 +370,29 @@ describe("the nutrition offer and the read-back", () => {
     expect(r.message).not.toContain("I've assumed Manish");
   });
 
+  it("tracking back on after off reads back the kept portions, with no new call and no re-check of an unchanged target (owner, 15 Dec)", async () => {
+    const off = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: false }] } };
+    const on = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }] } };
+    const portions = { people: [{ id: "manish", portions: PORTIONS.people[0].portions }] };
+    const model = fakeModel({ read: [on, off, on], ...answers(), portions: [portions] });
+    const k = await withPlan(model);
+    await tellAndUpdate(k, { lines: [{ id: "t1", text: "track me", who: "Manish" }] });
+    // A target the family stated, kept through "off".
+    const stored = k.planner.week.households.load();
+    const tree = (stored.household.tree as { id: string }[]).map((n) => (n.id === "manish" ? { ...n, targets: [{ id: "manish:protein_g", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }] } : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    await tellAndUpdate(k, { lines: [{ id: "t2", text: "stop tracking for me", who: "Manish" }] });
+    const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
+    const calls = model.purposes().length;
+    const r = await tellAndUpdate(k, { lines: [{ id: "t3", text: "actually, track me again", who: "Manish" }] });
+    expect((r.message as string).split("\n").filter((l) => l.startsWith("I've assumed you have "))).toHaveLength(1);
+    const after = model.purposes().slice(calls);
+    expect(after.filter((p) => p === "portions")).toHaveLength(0);
+    expect(after.filter((p) => p === "revise" || p === "plan")).toHaveLength(0);
+    expect(r.plan_update ?? null).toBeNull();
+    expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
+  });
+
   /** A scorer that fails every plate of Appa's: a recheck that ran would send his meals to revise. */
   const failAppa = (meals: PlannedMeal[]) => ({ ...allPass(meals, NEEDS), meals: meals.map((m) => ({ date: m.date, meal: m.meal,
     plates: m.plates.map((p) => (p.who === "appa" ? { who: p.who, score: 2, ok: false, why: "too many carbs for his aim" } : { who: p.who, score: 9, ok: true, why: "fine" })) })) });
