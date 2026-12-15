@@ -74,6 +74,12 @@ describe("dishes found for a gap", () => {
     const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Dinner"], plan, familyDishes: [] });
     expect(found.map((f) => [f.dish, f.meal])).toEqual([["Paneer tikka", "Dinner"]]);
   });
+  it("a dish found for the meal kind of the gap's slot is that slot's: \"Lunch\" is the gap's \"Kavi's tiffin\"", async () => {
+    const hh = { ...h, routine: { ...h.routine, meals: [{ name: "Kavi's tiffin", time: "12:30" }, { name: "Dinner" }] } } as unknown as Household;
+    const a = answer([{ ...row("Moong chilla", ["moong dal"]), meal: "Lunch" }, { ...row("Sprouts usal", ["moong sprouts"]), meal: " kavi's tiffin " }]);
+    const found = await suggestDishes(a.ask, { household: hh, gap: gap("p1", "2026-12-16", 40), meals: ["Kavi's tiffin"], plan, familyDishes: [] });
+    expect(found.map((f) => [f.dish, f.meal])).toEqual([["Moong chilla", "Kavi's tiffin"], ["Sprouts usal", "Kavi's tiffin"]]);
+  });
   it("no search on this Flock: the call answers from its own knowledge", async () => {
     const a = answer([row("Sprouts usal", ["moong sprouts"])]);
     const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Breakfast"], plan, familyDishes: [] });

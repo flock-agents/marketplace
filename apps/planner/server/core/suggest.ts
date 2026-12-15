@@ -127,7 +127,11 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
   for (const x of Array.isArray(r.json?.dishes) ? r.json.dishes : []) {
     const dish = String(x?.dish ?? "").trim(), key = words(dish).join(" ");
     // A dish found for a meal the gap is not on is dropped, never moved to another meal (a breakfast dish is no dinner).
-    const meal = i.meals.find((m) => lc(m) === lc(x?.meal));
+    // The meal by its name, else by its kind (breakfast, lunch, dinner, snack, as the search names it): "Lunch" is the gap's slot
+    // "<name>'s tiffin" when that is its one lunch-kind meal.
+    const said = lc(x?.meal).trim();
+    const byKind = said ? i.meals.filter((m) => mealKind(i.household, m) === mealKind(i.household, said)) : [];
+    const meal = i.meals.find((m) => lc(m).trim() === said) ?? (byKind.length === 1 ? byKind[0] : undefined);
     const kind = PORTION_KINDS.find((k) => k === x?.kind);
     const vals = NUTRIENTS.map((n) => (typeof x?.[n] === "number" && Number.isFinite(x[n] as number) && (x[n] as number) >= 0 ? (x[n] as number) : null));
     if (dish && !meal) log(`suggest: ${dish} dropped: found for ${String(x?.meal ?? "no meal")}, which the gap is not on`);
