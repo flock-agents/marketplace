@@ -4,7 +4,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel, tellAndUpdate } from "./fakeModel.fixture";
-import { OWN_QUESTION_ID } from "./setup";
+import { isOwnQuestionId, ownQuestionId } from "./setup";
 
 const NOW = () => new Date("2026-12-07T10:00:00");
 const Q = "For lunch you said Harish and Ankita eat at home. Who is Harish, and who is Ankita?";
@@ -23,7 +23,7 @@ describe("the planner's own question during the setup questions", () => {
   it("is asked next, on its own, before the next round", async () => {
     const k = await home(fakeModel({ read: [read({ question: Q })] }));
     const r = await tellAndUpdate(k, { lines: [{ text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
-    expect(r.focus).toContain(`Ask next: ${Q} (id ${OWN_QUESTION_ID})`);
+    expect(r.focus).toContain(`Ask next: ${Q} (id ${ownQuestionId(Q)})`);
     expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeUndefined();
   });
 
@@ -33,7 +33,7 @@ describe("the planner's own question during the setup questions", () => {
     const r = await tellAndUpdate(k, { chat: [{ who: "Butler", text: "What do you all generally eat for breakfast, lunch and dinner?" }, { who: "Arun", text: "and for dinner all three of us" }] });
     expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeUndefined();
     expect(r.focus).toContain(`Ask next: ${Q}`);
-    expect(setup(k).answered).not.toContain(OWN_QUESTION_ID);
+    expect(setup(k).answered.some(isOwnQuestionId)).toBe(false);
   });
 
   it("is closed by a family reply after it was sent, and the round goes on", async () => {
@@ -43,7 +43,22 @@ describe("the planner's own question during the setup questions", () => {
     expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeTruthy();
     expect(r.focus).not.toContain(Q);
     expect(r.focus).toContain("Ask next");
-    expect(setup(k).answered).not.toContain(OWN_QUESTION_ID);
+    expect(setup(k).answered.some(isOwnQuestionId)).toBe(false);
+  });
+
+  it("two open questions are both asked, and each closes only once it was itself sent (live replay 15 Dec)", async () => {
+    const Q1 = "For weekday lunch, does Aaryash carry a lunchbox from home?";
+    const k = await home(fakeModel({ read: [read({ question: Q1 }), read({ question: Q }), read()] }));
+    await tellAndUpdate(k, { lines: [{ text: "For lunch only Arya, Sangeetha eats", who: "Arun" }] });
+    // The second message was said before the first answer handed Q1 out (Flock's id carries when it was said).
+    const r = await tellAndUpdate(k, { lines: [{ id: `${NOW().getTime() - 1000}-v2`, text: "For lunch only Harish and Ankita eat at home", who: "Arun" }] });
+    expect(r.focus).toContain(`1. ${Q1}`);
+    expect(r.focus).toContain(`2. ${Q}`);
+    // Only the Harish question went out: it closes, the lunchbox one stays and is asked next.
+    const after = await tellAndUpdate(k, { chat: [{ who: "Butler", text: "Quick check: who are Harish and Ankita?" }, { who: "Arun", text: "I meant me and Sangeetha" }] });
+    expect(setup(k).questions.find((q) => q.text === Q)?.closed).toBeTruthy();
+    expect(setup(k).questions.find((q) => q.text === Q1)?.closed).toBeUndefined();
+    expect(after.focus).toContain(`Ask next: ${Q1}`);
   });
 
   it("the Butler claiming it asked, in its own lines, does not close it when Flock's chat shows it never went", async () => {

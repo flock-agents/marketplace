@@ -255,6 +255,13 @@ export const CHILD_NAME_ID = "childName";
  *  own, and closed only by a family reply after it was sent (cycle.ts closeHandedOut), never by any later read (owner, 15 Dec:
  *  live 14 Dec "Who is Harish, and who is Ankita?" was kept, never handed to the Butler, and closed by the next voice note). */
 export const OWN_QUESTION_ID = "plannerQuestion";
+/** Each open question of the planner's is handed out on its own id, so each closes only once it was itself sent. */
+export const ownQuestionId = (text: string): string => {
+  let h = 5381;
+  for (const ch of text) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return `${OWN_QUESTION_ID}:${h.toString(36)}`;
+};
+export const isOwnQuestionId = (id: string): boolean => id.startsWith(`${OWN_QUESTION_ID}:`);
 const CHILD_WORDS = ["toddler", "baby", "kid", "child", "son", "daughter", "boy", "girl", "little one", "infant", "newborn"];
 const DESC_PREFIX = /^(my|our|the|your|her|his)\s+/;
 export function unnamedChild(s: Stored): { id: string; desc: string } | null {
@@ -444,10 +451,9 @@ function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: strin
   // The one prep question, once their dishes show batter or sprouts and the habit is not known (owner, 11 Dec).
   const prep = prepAsked(i, closed);
   if (prep) return { ...base, stage: "asking", ...prep };
-  // The planner's own question goes before the next round (OWN_QUESTION_ID): the latest open one.
-  const own = setup.questions.filter((q) => !q.closed).at(-1);
-  if (own) return { ...base, stage: "asking", gaps: [{ id: OWN_QUESTION_ID, ask: own.text, topic: "own" }],
-    step: { do: "ask", ids: [OWN_QUESTION_ID] }, handOut: [OWN_QUESTION_ID] };
+  // The planner's own questions go before the next round (OWN_QUESTION_ID), every open one, oldest first.
+  const own = setup.questions.filter((q) => !q.closed).map((q) => ({ id: ownQuestionId(q.text), ask: q.text, topic: "own" }));
+  if (own.length) return { ...base, stage: "asking", gaps: own, step: { do: "ask", ids: own.map((g) => g.id) }, handOut: own.map((g) => g.id) };
   // A child known only as "my toddler": their name, once, merged into this round's question.
   const child = childNameOpen(i.stored, closed);
   const childAsk = child ? childNameAsk(child.desc) : null;
