@@ -323,6 +323,42 @@ describe("the nutrition offer and the read-back", () => {
     expect(appa.portions!.every((p) => p.by === "family")).toBe(true);
   });
 
+  /** A scorer that fails every plate of Appa's: a recheck that ran would send his meals to revise. */
+  const failAppa = (meals: PlannedMeal[]) => ({ ...allPass(meals, NEEDS), meals: meals.map((m) => ({ date: m.date, meal: m.meal,
+    plates: m.plates.map((p) => (p.who === "appa" ? { who: p.who, score: 2, ok: false, why: "too many carbs for his aim" } : { who: p.who, score: 9, ok: true, why: "fine" })) })) });
+  const tracked = async (model: ReturnType<typeof fakeModel>, targets: object[] = []) => {
+    const k = await withPlan(model);
+    const stored = k.planner.week.households.load();
+    const tree = (stored.household.tree as { id: string }[]).map((n) => (n.id === "appa" ? { ...n, nutrition: { on: true }, targets,
+      portions: ["bread", "rice", "dal_curry", "dry_sabzi"].map((kind) => ({ kind, count: 1, unit: kind === "bread" ? "piece" : "bowl", by: "model" })) } : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    return k;
+  };
+
+  it("tracking on with no targets checks no meal again and changes no dish, even when a scorer would fail them (final review I1)", async () => {
+    const model = fakeModel({ read: [TRACK], score: [failAppa(FIRST.meals)], revise: [REVISED], portions: [PORTIONS], numbers: [numbersFor] });
+    const k = await withPlan(model);
+    const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
+    await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
+    expect(model.purposes()).not.toContain("revise");
+    expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
+  });
+
+  it("a guidance target for a tracked person checks no meal again; a firm one re-checks his meals (final review I1)", async () => {
+    const aim = (level: string) => ({ touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "carbs_g", max: 150, level, said: { quote: "Appa: at most 150 g carbs" } }] } } });
+    const soft = fakeModel({ read: [aim("guidance")], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
+    const k1 = await tracked(soft);
+    await tellAndUpdate(k1, { lines: [{ id: "g", text: "Appa should aim for at most 150 g carbs", who: "Manish" }] });
+    expect(soft.purposes()).not.toContain("revise");
+    const hard = fakeModel({ read: [aim("firm")], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
+    const k2 = await tracked(hard);
+    await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });
+    // His meals are checked again on the change, so the plates the scorer fails go to revise.
+    const revise = hard.calls.find((c) => c.purpose === "revise");
+    expect(revise).toBeTruthy();
+    expect(revise!.user).toContain("2026-12-02");
+  });
+
   it("the read-back still reaches the reply when the plan check after it cannot run", async () => {
     const model = fakeModel({ read: [TRACK], portions: [PORTIONS], numbers: [numbersFor] });
     const k = await withPlan(model);

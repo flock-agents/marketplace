@@ -538,9 +538,11 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     const needs = changed(a?.needs ?? [], b?.needs ?? []);
     for (const n of needs) take(n);
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
-    // A tracked person's counts or targets change what their plates add up to: their upcoming meals are checked. An untracked
-    // person's counts only reach the next plan (plan.ts countsSection).
-    if (b?.nutrition?.on && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []) || !a?.nutrition?.on)) {
+    // A tracked person's counts or targets change what their plates add up to: their upcoming meals are checked, only when they
+    // have a firm target (after the change). Inform and guidance never start a revise: their numbers are derived on read, so the
+    // message and the page show the new totals. An untracked person's counts only reach the next plan (plan.ts countsSection).
+    if (b?.nutrition?.on && (b.targets ?? []).some((t) => t.level === "firm")
+      && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []) || !a?.nutrition?.on)) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));

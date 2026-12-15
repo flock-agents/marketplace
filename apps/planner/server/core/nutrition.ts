@@ -213,6 +213,9 @@ export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numb
   return p && !p.unknown.length && dishes.length ? ` (${plateNumbersText(p.numbers)})` : "";
 }
 
+/** Said on a plate question whose plate shows numbers or targets: they only inform; firm gaps reach the loop as code's findings. */
+export const NUMBERS_INFO_ONLY = "These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.";
+
 /** A tracked person's targets in plain words, each with its level: a guidance target is an aim, a firm one is firm. "" when none. */
 export function targetsText(h: Household, who: string): string {
   const person = tracked(h).find((p) => p.id === who);

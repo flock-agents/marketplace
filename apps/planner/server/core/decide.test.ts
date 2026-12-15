@@ -232,6 +232,9 @@ describe("tracked plates carry their numbers", () => {
     expect(q.text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre)");
     expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs.");
     expect(plateOf(items, "ravi").text).not.toContain("≈");
+    // Numbers and aims only inform: the question says a plate's score never goes down for them (final review I1).
+    expect((q.question as { instructions: string }).instructions).toContain("firm: at most 150 g carbs. These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.");
+    expect((plateOf(items, "ravi").question as { instructions: string }).instructions).not.toContain("information only");
   });
 
   it("a plate with a dish that has no numbers shows none", () => {
@@ -257,8 +260,10 @@ describe("tracked plates carry their numbers", () => {
     const { platesText } = await import("./score");
     const h = withAsha({ nutrition: { on: true }, targets });
     const m = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
-    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs");
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs | These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.");
+    expect(platesText(h, m, numbersOf).split("\n").find((l) => l.includes("ravi"))).not.toContain("information only");
     expect(platesText(h, m)).not.toContain("≈");
+    expect(platesText(h, m)).not.toContain("information only");
     expect(platesText(h, m)).not.toContain("nutrition targets");
   });
 });

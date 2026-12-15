@@ -5,7 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
-import { plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
+import { NUMBERS_INFO_ONLY, plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -99,9 +99,10 @@ export function platesText(h: Household, m: PlannedMeal, numbersOf?: (dish: stri
   const needs = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said";
   return [`${mealKey(m)}:`, ...present.map((e) => {
     const p = plates.find((x) => x.who === e.who);
-    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}${plateNumbersNote(m, h, e.who, numbersOf)}` : "no plate at this meal";
+    const shown = p ? plateNumbersNote(m, h, e.who, numbersOf) : "";
+    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}${shown}` : "no plate at this meal";
     const aims = numbersOf ? targetsText(h, e.who) : "";
-    return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}${aims ? ` | Their nutrition targets (code checks the day): ${aims}` : ""}`;
+    return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}${aims ? ` | Their nutrition targets (code checks the day): ${aims}` : ""}${shown || aims ? ` | ${NUMBERS_INFO_ONLY}` : ""}`;
   })].join("\n");
 }
 
