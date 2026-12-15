@@ -12,6 +12,7 @@ import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { allNeeds } from "../core/types";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 import { householdStore } from "../core/householdStore";
+import { firstPlanUnanswered } from "../core/setup";
 import { recordTime, scheduleTime } from "./reminders";
 
 /** The wake with the coming week as saved: deliver what the app wrote, nothing else. */
@@ -47,15 +48,15 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
     try { fill = await cycle.topUp(weekStart, 7); if (!fill.ok) console.warn(`[planner] weekly: next week not filled (${fill.code}); sent as saved`); }
     catch (e) { console.warn("[planner] weekly: next week not filled; sent as saved", e); }
   }
+  // A family still in setup stays silent on Sunday (owner, 14 Dec): while the first plan is out and not answered, the setup's
+  // own messages carry the plan, even though the top-up has planned days already (owner, 15 Dec). Logged, not silent.
+  if ((fill?.ok && fill.skipped === "setup") || firstPlanUnanswered(week.households.load().setup, todayStr(now))) {
+    console.warn("[planner] weekly: the setup still waits for the first plan's answer; nothing sent");
+    return;
+  }
   const message = cycle.savedMessage(weekStart, 7);
   if (!message) {
-    // Nothing saved for next week. While the setup still owes its first plan (the top-up waits for it), say nothing: the
-    // setup's own messages carry the plan, and the daily top-up plans the days once it is answered. Logged, not silent.
-    // Else the family is told plainly (a Flock with no model call: to update it).
-    if (fill?.ok && fill.skipped === "setup") {
-      console.warn("[planner] weekly: next week not filled (waiting for the setup); nothing sent");
-      return;
-    }
+    // Nothing saved for next week: the family is told plainly (a Flock with no model call: to update it).
     await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: model ? PLAN_LATER : stopSaid("not_declared") });
     return;
   }
