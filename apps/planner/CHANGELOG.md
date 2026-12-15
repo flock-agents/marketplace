@@ -11,10 +11,10 @@ Nutrition for the people who want it.
 - Targets only as you state them. Any number is a target the planner works to meet by changing dishes, never portions: "at least 70 g protein", "try to keep carbs under 120" and "about 1800 kcal" all count the same. Words with no number ("more protein", "lighter dinners") are a wish like any other ("more paneer"), and the planner may use the numbers to judge it. A number is saved once, as the target. Nothing is ever marked as failed.
 - Meals away from home are not counted.
 - An amount in a dish's name ("100 g roasted soybeans", "2 cups poha") is never a number of servings; only a plain count is ("2 phulkas", "Four boiled eggs"). The planner no longer puts amounts in dish names: how much someone eats is their portion.
-- Every new dish counts against your new dishes a week, not only the ones found for a target. A week with too many is planned again with your own dishes. A dish the planner made up is not one of yours until you keep it (rate it, or have it).
+- Every new dish counts against your new dishes a week, not only the ones found for a target. A week with too many is planned again with your own dishes. A dish the planner made up is not one of yours until you keep it (rate it, or have it); on upgrade, dishes it made up earlier that you never kept are marked so too.
 - Turning tracking back on ("track me again") reads your portions back again, and changes no meals when your target and portions are the same.
 - The read-back goes by meal, in one style: "I've assumed you have: breakfast 2 idlis and half a bowl of sambar; lunch 2 rotis, a bowl of dal and a bowl of sabzi; dinner a bowl of soup. Tell me if that's off."
-- A number said once is kept once: an older wish that repeats a target's number ("70 g protein") is no longer checked beside the target, and is removed.
+- A number said once is kept once: an older wish that repeats a target's own number ("70 g protein") is no longer checked beside the target, and is removed. A rule for one meal ("20 g protein at breakfast") or a strict one stays.
 - A wish with no number ("more protein") is judged against where the person was when they said it.
 - Where someone is on a target is said to them as "you", and only in the reply to the message that caused it.
 - The Butler can pass on a note of its own (`from: "butler"`); the planner reads it for context and never saves it as anyone's words.
