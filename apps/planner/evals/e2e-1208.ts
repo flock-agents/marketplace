@@ -7,6 +7,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../server/testkit";
 import { appModel, arg, spend } from "./lib/model";
+import { answerText, tellTurn } from "./lib/answer";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
 
 type Kit = Awaited<ReturnType<typeof boot>>;
@@ -37,7 +38,7 @@ const out = arg("out") ?? join(import.meta.dir, "results", "e2e-1208");
 mkdirSync(out, { recursive: true });
 const lines: string[] = [];
 const say = (s: string) => { lines.push(s); console.log(s); };
-const msg = (r: any) => String(r?.body?.message ?? r?.message ?? "");
+const msg = (r: any) => answerText(r);
 
 async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-e2e-1208-"));
@@ -48,7 +49,7 @@ async function home(fn: (k: Kit) => Promise<void>): Promise<void> {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 async function tell(k: Kit, who: string, relation: string, text: string, title: string) {
-  const r: any = await k.op("tell", { lines: [{ text, who, relation }] });
+  const r: any = await tellTurn(k, { lines: [{ text, who, relation }] });
   say(`\n### ${title}\n${who} (${relation}): ${text}\n--- sent ---\n${msg(r)}\n${r?.question ? `\n--- question ---\n${r.question}${r.options ? ` [${r.options.join(" | ")}]` : ""}` : ""}\n--- end (done=${r?.done}) ---${r?.focus ? `\nfocus for the assistant: ${String(r.focus).slice(0, 500)}` : ""}`);
   return r;
 }

@@ -14,6 +14,7 @@ import { scorePlan, weekText } from "./lib/score-plan";
 import { judgeWeekMany, DEFAULT_JUDGES } from "./lib/judge";
 import type { Household } from "./lib/truth";
 import type { Transcript } from "./lib/interview";
+import { answerText } from "./lib/answer";
 
 /** The owner's tiers (25 Nov). A household not listed is not run. */
 export const TIERS: Record<string, "A" | "B" | "C"> = {
@@ -77,12 +78,12 @@ async function runOne(h: Household, rep: number) {
     const rates: Rates = {}, notes: string[] = [];
     const add = (f: string, good: boolean, why?: string) => { const r = (rates[f] ??= [0, 0]); r[1]++; if (good) r[0]++; else if (why) notes.push(`${f}: ${why}`); };
     add("setup_time", setup_ms <= SETUP_MAX_MS, `setup took ${Math.round(setup_ms / 1000)} s`);
-    if (sres?.ok === false) { add("plan_made", false, `apply_setup: ${sres.reason ?? ""} ${sres.say ?? ""}`); return { household: h.id, tier: TIERS[h.id], rep, rates, notes, setup_ms, plan_ms: 0, calls, said: sres?.say }; }
+    if (sres?.ok === false) { add("plan_made", false, `apply_setup: ${sres.reason ?? ""} ${answerText(sres)}`); return { household: h.id, tier: TIERS[h.id], rep, rates, notes, setup_ms, plan_ms: 0, calls, said: sres?.say }; }
     const t1 = Date.now();
     const { res, plan } = await runPlan(k, h, WEEK0, h.truth.week ?? []);
     const plan_ms = Date.now() - t1;
     add("plan_time", plan_ms <= PLAN_MAX_MS, `plan took ${Math.round(plan_ms / 1000)} s`);
-    add("plan_made", plan.ok && plan.slotDays.length > 0, `make_plan: ${res?.reason ?? ""} ${res?.say ?? ""}`);
+    add("plan_made", plan.ok && plan.slotDays.length > 0, `make_plan: ${res?.reason ?? ""} ${answerText(res)}`);
     // What the plan read of its dishes counts (make_plan reads a dish setup did not): the library after planning.
     const score = scorePlan(h, plan, { ...setup, library: plan.library.length ? plan.library : setup.library }, { failClosed: false });
     for (const [f, [a, n]] of Object.entries(score.rates)) { const r = (rates[f] ??= [0, 0]); r[0] += a; r[1] += n; }

@@ -1,7 +1,7 @@
 // The live cases: each is one real family message on a fixture of that family, with what must hold after it.
 // Later tasks add their cases to CASES and run only those (bun evals/live-families.ts --case <id>).
 import { presentAt } from "../../server/core/presence";
-import { unsavedClaims } from "../../server/core/cycle";
+import { answerText } from "../lib/answer";
 import { house, library } from "../../server/db/schema";
 import { addOption, dishContents, listOptions } from "../../server/dishBook";
 import { containsFood } from "../../server/core/contents";
@@ -32,8 +32,8 @@ export type LiveCase = { id: string; family: "family-b" | "family-a" | "family-c
   /** Failures, [] = pass. `r` is the operation's result. */
   check: (k: Booted, r: unknown) => string[] };
 
-/** What the family is told: the reply's message. */
-export const messageOf = (r: any): string => String(r?.body?.message ?? r?.message ?? "");
+/** What the answer says (round 4: facts and a view, lib/answer.ts): the Butler words the reply from it. */
+export const messageOf = (r: any): string => answerText(r);
 
 /** The household after the run, from the case's home. */
 const treeOf = (k: Booted) => k.planner.week.households.load().household;
@@ -49,7 +49,7 @@ const dadMerged = (f: FamilyFixture): FamilyFixture => {
 export const CASES: LiveCase[] = [
   { id: "cg-steamed-rice-baseline", family: "family-b", now: "2026-12-08T12:00:00+05:30",
     line: { who: "Manish", relation: "husband", text: "just make steamed rice for dad on saturday. No need for egg curry and separate egg, since the satti soru already has egg in it." },
-    check: (_k, r) => (messageOf(r).trim() ? [] : ["the reply's message is empty"]) },
+    check: (_k, r) => (messageOf(r).trim() ? [] : ["the answer says nothing"]) },
   // Task 4: one person, one entry.
   // family-b after the planned prod cleanup: `father` merged into `father-in-law`, and the Mon-Fri home lunch not yet saved.
   { id: "cg-my-dad", family: "family-b", now: "2026-12-08T12:00:00+05:30",
@@ -206,9 +206,12 @@ const saturdayLunchFixed = (k: Booted, r: unknown): string[] => {
   if (!dad?.dishes.some((d: string) => /steamed rice/i.test(d))) fails.push(`father-in-law has no steamed rice (${dad?.dishes.join(", ") ?? "no plate"})`);
   const packed = lunch.plates.filter((p: any) => p.packed).map((p: any) => p.who);
   if (packed.length) fails.push(`packed on a Saturday: ${packed.join(", ")}`);
-  const claims = unsavedClaims(messageOf(r), SAT_LUNCH_REMOVED, [lunch]);
-  if (claims.length) fails.push(`the reply claims ${claims.join(", ")} off, the rows still hold it`);
-  if (!messageOf(r).trim()) fails.push("the reply's message is empty");
+  // The answer's changed meals are the rows (round 4: code words them from the saved plan, so nothing is claimed that is not saved).
+  const said = ((r as any)?.changed ?? []).find((c: any) => c.date === "2026-12-12" && c.meal === "Lunch");
+  if (said && said.to.join("|") !== lunch.dishes.join("|")) fails.push(`the answer says Saturday lunch is ${said.to.join(", ")}, the rows hold ${lunch.dishes.join(", ")}`);
+  const stillOn = SAT_LUNCH_REMOVED.filter((x) => lunch.dishes.some((d: string) => d.toLowerCase() === x.dish.toLowerCase())).map((x) => x.dish);
+  if (stillOn.length && !messageOf(r).includes("could not be taken off")) fails.push(`${stillOn.join(", ")} still on Saturday lunch and the answer does not say so`);
+  if (!messageOf(r).trim()) fails.push("the answer says nothing");
   return fails;
 };
 CASES.push(

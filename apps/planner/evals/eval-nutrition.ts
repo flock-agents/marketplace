@@ -34,6 +34,7 @@ import { perPerson } from "../server/core/plan";
 import { dishKey } from "../server/core/shapes";
 import { numbersBook } from "../server/dishBook";
 import { addDays } from "../server/dates";
+import { answerText } from "./lib/answer";
 import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type PlannedMeal, type TreeNode } from "../server/core/types";
 import { appModel, arg, flag, pool, spend, type CallRow } from "./lib/model";
 import { NUMBERS_LABELS } from "./lib/nutrition-labels";
@@ -178,7 +179,9 @@ const distance = (g: Gap) => (g.target.min !== null && g.target.min !== undefine
 
 type ScenarioResult = { scenario: Scenario; ok: boolean; error?: string; rounds: number; calls: Record<string, number>; cost: number;
   days: (DayNumbers & { name: string })[]; gapsBefore: { id: string; have: number; distance: number }[]; gapsAfter: { id: string; have: number; distance: number }[];
-  firmClosed: number; firmShrunk: number; notFromModel: string[]; usualShare: number | null; planAnswers: number; loop: string[] };
+  firmClosed: number; firmShrunk: number; notFromModel: string[]; usualShare: number | null; planAnswers: number; loop: string[];
+  /** What the plan answered (round 4: facts and a view, lib/answer.ts), and its still_short facts. */
+  answer?: string; stillShort?: unknown[] };
 
 async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targetWho: TargetWho, w: { from: string; now: string }): Promise<ScenarioResult> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-eval-nutrition-"));
@@ -226,7 +229,7 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
     const ok = r?.ok === true;
     return { scenario: s, ok, ...(ok ? {} : { error: JSON.stringify(r).slice(0, 300) }), rounds, calls: byPurpose, cost: calls.reduce((a, c) => a + c.cost, 0), days,
       gapsBefore: before.map(gapRow), gapsAfter: after.map(gapRow), firmClosed, firmShrunk, notFromModel, usualShare: planned.length ? r1((usual.length / planned.length) * 100) : null,
-      planAnswers: answers.filter((a) => a.purpose === "plan").length, loop: logs.filter((l) => /^(loop|plan): /.test(l)) };
+      planAnswers: answers.filter((a) => a.purpose === "plan").length, loop: logs.filter((l) => /^(loop|plan): /.test(l)), answer: answerText(r), stillShort: (r as any)?.still_short ?? [] };
   } catch (e) {
     return { scenario: s, ok: false, error: String((e as Error)?.stack ?? e).slice(0, 500), rounds: 0, calls: {}, cost: 0, days: [], gapsBefore: [], gapsAfter: [], firmClosed: 0, firmShrunk: 0, notFromModel: [], usualShare: null, planAnswers: 0, loop: [] };
   } finally { rmSync(dir, { recursive: true, force: true }); }
