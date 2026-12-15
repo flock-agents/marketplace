@@ -226,6 +226,9 @@ export function normaliseEvent(v: EventValues): { ok: true; row: EventPatch } | 
   return { ok: true, row: { title: title!, date: date!, end_date: end_date ?? null, repeat, monthly_by, ...times, who: str(v.who), location: str(v.location), notes: str(v.notes), reminder_minutes: typeof minutes === "number" ? minutes : null } };
 }
 
+/** One field of a kept event changed in place: the whole event, checked as the Add form checks it, ready to save. */
+export const changeEvent = (kept: EventValues, key: string, value: unknown) => normaliseEvent({ ...kept, [key]: value });
+
 /** "Daily", "Weekly on Mondays", "Monthly on the 1st", "Monthly on the 1st Sunday", "Monthly on the last Friday", "Yearly on
  *  Nov 28", or "Once" for a one-off. */
 export const repeatText = (date: string, repeat: string, monthly_by?: string | null): string => {

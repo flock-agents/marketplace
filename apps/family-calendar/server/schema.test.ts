@@ -14,7 +14,7 @@ async function boot(importFile?: unknown) {
   if (importFile) { mkdirSync(join(dataDir, ".flock"), { recursive: true }); writeFileSync(join(dataDir, ".flock", "import.json"), JSON.stringify(importFile)); }
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, seed, dbFile: ":memory:", appName: "T", privateTables: PRIVATE_TABLES });
   const call = async (method: string, path: string, body?: unknown) => {
-    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester", "X-Flock-App-Level": "customise" }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any };
   };
   return { call, kit };

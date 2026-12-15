@@ -27,7 +27,7 @@ const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 const call = async (hono: Hono, method: string, path: string, body?: unknown) => {
-  const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester", "X-Flock-App-Level": "customise" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as any };
 };
 
