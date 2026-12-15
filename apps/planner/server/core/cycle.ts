@@ -384,11 +384,14 @@ const DAY_OR_SPAN = /\b(today|tonight|tomorrow|tmrw|tomorow|tommorow|yesterday|d
 
 /** A one-meal ask changes one meal (owner, 8 Dec: "can we make it curd rice for Aarav for dinner", said on a Tuesday, changed
  *  Tuesday's and Wednesday's dinner). When the read's touches are all the same meal on several days and the family's lines
- *  name no day and no span, only the first of them, the next one ahead, is changed. Plumbing: the dates stay the read's. */
+ *  name no day and no span, only the first of them, the next one ahead, is changed. Plumbing: the dates stay the read's.
+ *  A complaint about a dish the plan holds keeps them all (owner, 15 Dec: "so many pancakes!" on two planned breakfasts changed
+ *  only the first): every touch removes a dish the family's own lines name (groundedRemovals). */
 export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touch[] {
   if (touches.length < 2) return touches;
   const meal = touches[0].meal.trim().toLowerCase();
   if (touches.some((t) => t.meal.trim().toLowerCase() !== meal) || lines.some((l) => DAY_OR_SPAN.test(l))) return touches;
+  if (groundedRemovals(lines, touches).every((t) => t.remove?.length)) return touches;
   return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
 }
 

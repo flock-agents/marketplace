@@ -227,6 +227,11 @@ describe("the pieces", () => {
     for (const line of ["curd rice for Aarav every dinner", "curd rice for Aarav for dinner this week", "curd rice for Aarav on Tuesday and Wednesday", "curd rice for aarav tmrw and today", "curd rice for both dinners"])
       expect(oneMealTouches([line], [t("2026-12-08"), t("2026-12-09")])).toHaveLength(2);
     expect(oneMealTouches(["curd rice for Aarav"], [t("2026-12-08"), t("2026-12-08", "Lunch")])).toHaveLength(2);
+    // A complaint about a dish each meal holds keeps every meal; a removal the family did not name does not.
+    const off = (date: string, remove: string[]) => ({ date, meal: "Breakfast", want: "our normal breakfast", remove });
+    expect(oneMealTouches(["so many pancakes! why is curd in breakfast?"], [off("2026-12-08", ["Banana pancakes", "Curd"]), off("2026-12-09", ["Besan pancakes"])])).toHaveLength(2);
+    expect(oneMealTouches(["so many pancakes!"], [off("2026-12-08", ["Banana pancakes"]), off("2026-12-09", [])])).toHaveLength(1);
+    expect(oneMealTouches(["can we make it curd rice for Aarav for dinner"], [{ ...t("2026-12-08"), remove: ["Bhindi sabzi"] }, { ...t("2026-12-09"), remove: ["Dal tadka"] }])).toHaveLength(1);
   });
 
   it("keepUnasked: a wish naming someone keeps everyone else's plate; one naming nobody is kept as planned", () => {

@@ -167,7 +167,8 @@ export const LAYOUT_RULES = `- How meals are laid out (routine.slots with their 
   - A change to a meal or box on some days only (another dish instead, or as well, when the family's meal has something) is one
     need on the person it is for, in their words, its meals that meal's or box's own name (a box's rule names the box, never the
     meal it takes from), with no shape: the plan is judged on their words. When such words are the whole of what a box holds, the
-    box's fill is null, and that need stays.
+    box's fill is null, and that need stays. A dish someone gets when or whenever something else is made is never in a fill's
+    always or own, even said with "only" or with the box named: always holds only what goes in every time.
 `;
 
 /** Worked examples of hard rules, one per kind: the family's words, then the need to save. Made-up foods and people. */
@@ -390,12 +391,18 @@ in "question" and leave that part out.
 
 Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new rule, a new
-stay or fast: list each planned meal it affects. A meal only asked about is no touch.
+stay or fast: list each planned meal it affects. A meal only asked about is no touch: a question that only wants to know what
+is planned ("what's on Friday?") changes nothing.
 A wish about a meal named with no day ("can we make it curd rice for him for dinner", "make lunch lighter") is about the next
 one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
 against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
-other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"). A touch's want
-holds only what they asked there: a dish for the person they named, never a dish or a change for someone they did not name.
+other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"), or a complaint
+points at what those meals hold.
+A complaint about what the plan they were shown holds asks for a change, also when it comes as a question ("why is there X?") or
+names no day. It is not about the next meal only: it touches each planned meal, on every day planned, that holds the dish or the
+repeat they object to. Each touch's want says, in their words, what to drop or bring back, and the dishes they object to are a removal: in
+"remove" by their names as planned. Such a complaint is never only a plan_question or plan_why.
+A touch's want holds only what they asked there: a dish for the person they named, never a dish or a change for someone they did not name.
 A removal ("no need for X", "skip X", "no X", "drop the X") takes X off every plate it is on at that meal, everyone's, unless they
 name a person for the removal itself ("no egg for Kunal" is his plate only; "steamed rice for dad, no egg curry" names dad
 for the rice, not for the egg curry, so the egg curry comes off every plate). "remove" lists each dish to take off, by its name
@@ -421,7 +428,8 @@ the plan or the week, or their question is about the plan as a whole.
 rules do you have for lunch?", "show me our saved options"): { weekday: the day they name ("Saturday"), else null; meal: the meal
 they name, as saved, else null }. Code answers it with the saved list: plan_question stays null for it. Otherwise null.
 "plan_why": true when their question asks why something is in the plan or who asked for it ("why are you giving the child
-separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false.
+separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false. A why that objects to what is
+planned (the dish should not be there, or is there too often) is a complaint: its touches are listed as above.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
 A short approval sent right after the assistant's last line was a plan asking for their OK is plan_ok true, however short:
