@@ -1,0 +1,138 @@
+# Meal Planner: nutrition per person (design)
+
+Status: awaiting owner approval · 2026-12-15 · flowchart: https://claude.ai/artifact/Nh1mGH37UJmYSAnVXm9RTz
+
+## Why
+
+Families on the planner follow diets, usually high protein, high fibre, low carb. They want each tracked person's
+calories, protein, carbs, fat and fibre for every meal cooked at home and every day. The planner first **informs**: "this
+is what your current plan gives you". It **steers** when the family asks it to, and it **compromises** only for a firm rule.
+
+The planner is a kitchen manager, not a fitness app (owner). It counts what comes out of this kitchen, and nothing else.
+
+## Goals
+
+- For each tracked person: kcal, protein, carbs, fat and fibre per home meal, plus a day total of their home meals.
+- The same dish gives the same numbers on every day and every page.
+- What the family says shapes how hard the planner tries (see "Targets: three levels").
+
+## Non-goals
+
+- Meals away from home: an office lunch, eating out, ordering in. They aren't counted, aren't estimated, and don't make a
+  day "partial". People track those themselves.
+- Working out anyone's target (no weight, age or BMI questions, no recommended intake). The family says the number.
+- Logging what people actually ate.
+- A food-composition database or ingredient amounts.
+
+## Anti-goals (it fails even if it works)
+
+- Code changing the plan: swapping a dish, changing a serving, deleting a dish. Code adds up and reports; the model decides.
+- Numbers that drift: the same dal at 9 g protein on Monday and 14 g on Thursday.
+- New questions or numbers for people who never asked for tracking.
+- The planner telling someone to eat more or less. Portions are the person's own; the planner changes dishes only.
+- A guidance target overriding what the family eats (dropping their rice and idlis to chase protein they only "would like").
+
+## Approaches considered
+
+1. **The scorer writes the numbers** for each plate. No extra call, but the numbers drift, so no real check.
+2. **Each dish's numbers per serving, saved once; each person has portions; code multiplies and adds.** *Chosen by the
+   owner.* Same numbers everywhere, a repeat dish costs nothing, a family can correct a dish once.
+3. **A food database plus ingredient amounts.** No ingredient amounts, and home recipes vary. Dropped.
+
+## Decided with the owner
+
+- Approach 2. Code sums and checks; a miss is a **finding** (like a hard-rule break today); the model decides every
+  change. Code never modifies the plan.
+- **Opt-in per person.** Offered in the message after the family OKs the first plan: "Great. Want me to track protein,
+  carbs and calories for anyone?" (the first-plan message stays the plan plus "say OK", 10 Dec rule). Also turned on later
+  in chat ("track my protein"). Nobody tracked: no extra model calls and nothing new anywhere.
+- **Portions: a sensible default per person, editable.** When tracking turns on for someone, the model sets their usual
+  portions from what the household already knows (adult, child, elder, needs). The message that turns tracking on reads them
+  back in one line ("I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.").
+  Changed in chat any time ("Dad eats 4 rotis").
+- **Only home meals count.** A day is that person's planned home meals (packed boxes cooked at home count).
+- **Targets: three levels** (owner: it's a judgement call; protein and rice-and-idli food can't always both be had):
+  1. **Inform (default, no target words).** Totals shown. Nothing checked, nothing revised.
+  2. **Guidance** ("try to keep it within 150 g carbs", "have more protein"). A soft target. Code reports the day's gap
+     to the plan step and the scorer as guidance; the model may lean dishes toward it. It **never makes a meal fail** or
+     triggers a revise round on its own, and never outweighs the family's usual food.
+  3. **Firm rule** ("must stay under 150 g carbs, doctor's orders", "no more than 1800 kcal"). A hard target. A day that
+     misses it is a failing unit: the revise step must re-choose that day's meals and may compromise on the family's usual
+     dishes to meet it. It ranks rounds with the hard failures.
+
+## Design
+
+### Data
+
+- **Dish numbers**, on the dish's `library` rows (kept the same on every row of the dish, like contents and video):
+  `nutrition_kind` (the portion kind, below), and per one serving: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`,
+  `nutrition_by` (`model` | `family`). A family correction is never overwritten by the model.
+- **Portion kinds** (closed list): `bread` (per piece: roti, phulka, paratha), `rice` (per cup cooked), `dal_curry` (per
+  katori: dal, sambar, rasam, any gravy), `dry_sabzi` (per katori), `side` (per katori: raita, salad, chutney portion),
+  `one_dish` (per plate: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
+  glass/cup), `sweet` (per piece or katori). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
+  also mean 3 idlis and 3 laddoos).
+- **Person tracking** (on the person's tree node, `householdStore`): `nutrition: { on: boolean; portions:
+  Record<PortionKind, number>; portions_by: "model" | "family" }`. Groups with no person nodes can't be tracked.
+- **Targets** are new: `{ id; who; nutrient: "kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g"; min?: number;
+  max?: number; level: "guidance" | "firm"; said }`, kept beside the tree's needs but with their **own check path** (the
+  existing `codeChecked` / `validShape` / `shapeBreak` only handle hard per-plate food rules, and must not see these).
+
+### Where the numbers come from
+
+1. **A numbers read (model, batched).** One call returns `nutrition_kind` + per-serving numbers for every dish that has
+   none, catalog dishes included (the contents call never sees catalog dishes, so this can't piggyback on it). It runs:
+   once over every dish in the shown plan when tracking turns on; after the first plan of a run and after each revise round
+   for new dishes without numbers. Only when someone is tracked. A dish is read once ever.
+2. **A plate's numbers (code):** each dish on a person's plate × their count for the dish's kind. Which count wins: an
+   amount in the dish name ("Four boiled eggs") → a saved portion need ("Kabir has three idlis") → the person's default.
+   A dish without numbers yet is "unknown", never zero, and makes that day partial.
+3. **A day's numbers (code):** the sum of the person's home plates that day. Away meals simply aren't in it.
+4. **A correction in words** ("our dal has paneer in it", "it's about 200 kcal"): the read step returns the new numbers
+   itself (no extra call), saved as `family`.
+
+### In the plan cycle (cycle.ts → loop.ts)
+
+| Step | Added |
+|---|---|
+| Read (model) | saves targets with their level from the family's words; "track X" / portion changes / dish corrections update the stores |
+| Plan (model) | input shows tracked people's targets, portions, and code's day findings ("Dad, Tue: 39 g protein, his guidance is 60 g") |
+| Numbers read | per-serving numbers for dishes without them (above) |
+| Code checks | sums per person per home meal and day; a firm-target miss on a full day is a failing finding naming that day's changeable meals; a guidance gap is a non-failing finding |
+| Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |
+| Revise | firm misses are failing units (≤ the loop's rounds); a round is kept only if firm misses + hard failures don't grow and the firm shortfall shrinks or other scores improve. Guidance never starts a round |
+| Unfixed | nothing is said in chat (owner 10 Dec: unfixed is logged, not said). The Week page marks the day |
+| Save | nothing new on plates: numbers are derived on read, so a portion or dish correction updates every page |
+
+A change to someone's portions or targets re-checks that person's upcoming days, the same way a newly saved hard rule does
+(`changeScope` takes it as input). A chat edit to one meal checks only the days it touches.
+
+### Where it shows
+
+- **Week page:** new per-person rows for tracked people: each home meal's numbers beside their plate, a day line ("home
+  meals"), a mark on a day that misses a firm target, "partial" when a dish has no numbers. Built from the shared UI library.
+- **Plan message (WhatsApp):** day totals for tracked people only, one short line each per day (this is the "inform").
+- **Portions and targets:** read back and changed in chat in v1 (there is no Family page today).
+- **API:** `GET /api/plan/nutrition?from&to` for the page and tests.
+
+## Cost
+
+- Nobody tracked: no change.
+- Someone tracked: one backfill numbers read when tracking turns on, then only new dishes; numbers in the plate questions;
+  firm misses can use revise rounds. Measure tokens on the evals before release.
+
+## Testing
+
+- Unit: plate and day sums, kind counts and precedence, unknown dishes, away meals excluded, guidance never failing a meal,
+  firm misses failing, family corrections winning.
+- Evals (apps/planner/evals, `flock-balanced`): households with inform-only, guidance and firm targets (high-protein
+  vegetarian with rice-and-idli food, a diabetic elder with a firm carb cap, an untracked child). Expectations written from
+  the family's words before reading any prompt. Score: firm days met after the loop; guidance households' usual food kept.
+- Accuracy: spot-check phulka, toor dal, rice, paneer bhurji, poha, idli against a standard table once; within ~20% is fine.
+
+## Left to the builder
+
+- Field names, where `nutrition` and targets sit in the stored JSON.
+- The numbers-read prompt and JSON shape.
+- The Week page rows' layout within the existing components.
+- How the read decides guidance vs firm from words (default guidance unless the words are firm).
