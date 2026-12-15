@@ -90,5 +90,37 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "left",
+      "title": "Items left",
+      "query": {
+        "table": "tasks",
+        "where": {
+          "done": false
+        },
+        "show": "count",
+        "label": "left to do"
+      }
+    },
+    {
+      "id": "next",
+      "title": "Still to do",
+      "query": {
+        "table": "tasks",
+        "where": {
+          "done": false
+        },
+        "sort": "created_at",
+        "show": "list",
+        "titleField": "label",
+        "subtitleFields": [
+          "group_name",
+          "who"
+        ],
+        "limit": 5
+      }
+    }
+  ]
 }

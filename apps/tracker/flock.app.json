@@ -87,5 +87,37 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "in_progress",
+      "title": "In progress",
+      "query": {
+        "table": "items",
+        "where": {
+          "status": "In progress"
+        },
+        "sort": "due",
+        "show": "list",
+        "titleField": "title",
+        "subtitleFields": [
+          "owner",
+          "due"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "waiting",
+      "title": "Waiting on someone",
+      "query": {
+        "table": "items",
+        "where": {
+          "status": "Waiting"
+        },
+        "show": "count",
+        "label": "waiting"
+      }
+    }
+  ]
 }

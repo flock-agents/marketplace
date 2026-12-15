@@ -2,6 +2,7 @@
 
 ## 1.2.0-beta.1
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Bookings, Packing and Budget pages (Plan is locked), rename or hide the optional fields of Plan and Bookings, and add their own fields to both. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+- Home widgets, declared in `flock.app.json` `widgets` with no app code: the bookings still to book, how many things are left to pack, and the trip spend so far.
 
 ## 1.1.4-beta.2
 

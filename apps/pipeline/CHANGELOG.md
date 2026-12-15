@@ -3,6 +3,7 @@
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Table page (Board is locked), rename or hide the Owner and Next step fields of deals (the board's cards leave a hidden one out), and add their own fields to deals. Deal, Stage, Value and Due are locked (rename only): the board's lanes, the value strip and the due-date order read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+- Home widgets, declared in `flock.app.json` `widgets` with no app code: the proposals out, by due date, how many new leads, and the value won so far.
 
 ## 1.1.3-beta.1
 

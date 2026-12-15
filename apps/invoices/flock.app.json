@@ -220,5 +220,19 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "drafts",
+      "title": "Drafts to send",
+      "query": {
+        "table": "invoices",
+        "where": {
+          "status": "draft"
+        },
+        "show": "count",
+        "label": "drafts"
+      }
+    }
+  ]
 }

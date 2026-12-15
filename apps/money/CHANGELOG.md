@@ -3,6 +3,7 @@
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Transactions, Budgets, Investments and Goals pages (Overview is locked), rename the fields of every list, and add their own fields to transactions, holdings and goals. Every template field is locked (rename only, never hidden), because the totals, budgets, net worth, the share by kind and the goal bars are worked out from them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+- Home widgets, declared in `flock.app.json` `widgets` with no app code: what the investments are worth today and the goals, by target date.
 
 ## 1.1.3-beta.2
 

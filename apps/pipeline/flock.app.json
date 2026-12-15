@@ -102,5 +102,50 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "proposals",
+      "title": "Proposals out",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Proposal"
+        },
+        "sort": "due",
+        "show": "list",
+        "titleField": "title",
+        "subtitleFields": [
+          "owner",
+          "next_step"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "leads",
+      "title": "New leads",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Lead"
+        },
+        "show": "count",
+        "label": "leads"
+      }
+    },
+    {
+      "id": "won",
+      "title": "Won so far",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Won"
+        },
+        "show": "sum",
+        "sumField": "value",
+        "label": "won (₹)"
+      }
+    }
+  ]
 }

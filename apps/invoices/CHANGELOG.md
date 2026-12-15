@@ -2,6 +2,7 @@
 
 ## 1.2.0-beta.1
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the Invoices, Customers and Settings pages (all locked: each is linked from the others, and issuing needs the customers and the business settings), rename a customer's name, GSTIN and address (locked: an issued invoice bills them and GSTIN decides IGST), rename or hide email and phone, and add their own fields to customers. Invoices, their lines and payments stay as they are: every field feeds the totals, the status or the printed tax invoice, and an issued invoice is fixed. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+- A Home widget, declared in `flock.app.json` `widgets` with no app code: how many invoices are still drafts. Unpaid and overdue totals are not offered as widgets: the app works them out from the lines and payments, so a plain table query would get them wrong.
 
 ## 1.1.3-beta.1
 

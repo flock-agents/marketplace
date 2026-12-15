@@ -183,5 +183,31 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "invested",
+      "title": "Investments",
+      "query": {
+        "table": "holdings",
+        "show": "sum",
+        "sumField": "value",
+        "label": "worth today (₹)"
+      }
+    },
+    {
+      "id": "goals",
+      "title": "Goals",
+      "query": {
+        "table": "goals",
+        "sort": "by",
+        "show": "list",
+        "titleField": "goal",
+        "subtitleFields": [
+          "by"
+        ],
+        "limit": 5
+      }
+    }
+  ]
 }

@@ -128,5 +128,46 @@
         }
       }
     }
-  }
+  },
+  "widgets": [
+    {
+      "id": "to_book",
+      "title": "Still to book",
+      "query": {
+        "table": "bookings",
+        "where": {
+          "status": "Pending"
+        },
+        "sort": "when",
+        "show": "list",
+        "titleField": "what",
+        "subtitleFields": [
+          "when"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "to_pack",
+      "title": "Left to pack",
+      "query": {
+        "table": "packing",
+        "where": {
+          "packed": false
+        },
+        "show": "count",
+        "label": "left to pack"
+      }
+    },
+    {
+      "id": "spent",
+      "title": "Trip spend",
+      "query": {
+        "table": "trip_budget",
+        "show": "sum",
+        "sumField": "spent",
+        "label": "spent (₹)"
+      }
+    }
+  ]
 }
