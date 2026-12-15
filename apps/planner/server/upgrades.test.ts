@@ -61,8 +61,8 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.6");
-    expect(logged).toHaveLength(1);
+    expect(k.rows("house")[0].data_version).toBe("5.7");
+    expect(logged).toHaveLength(2);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,11 +72,29 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(1);
-    expect(k.rows("house")[0].data_version).toBe("5.6");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(2);
+    expect(k.rows("house")[0].data_version).toBe("5.7");
   });
 
   it("versions compare by their numbers", () => {
     expect([olderThan(null, "5.6"), olderThan("4.6", "5.6"), olderThan("5.6", "5.6"), olderThan("5.10", "5.6"), olderThan("5.5.9", "5.6")]).toEqual([true, true, false, false, true]);
+  });
+});
+
+describe("the 5.7 upgrade (review I1)", () => {
+  it("a dish the plan step saved new and the family never kept becomes planner_made; their own dishes stay", async () => {
+    const { library, house } = await import("./db/schema");
+    const { libraryNames } = await import("./dishBook");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.6" }).run();
+    const plate = (dishes: string[]) => ({ date: "2026-12-10", meal: "Lunch", status: "cook" as const, dishes, plates: [{ who: "household", dishes }] });
+    k.planner.week.plans.save([plate(["Soy paneer dosa", "Rajma", "Tofu bhurji"])], "app", new Set(["Soy paneer dosa", "Tofu bhurji"]));
+    const row = (name: string, extra: object = {}) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Lunch", name, origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "app", ...extra }).run();
+    row("Soy paneer dosa"); row("Rajma"); row("Tofu bhurji", { rating: "good" });
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7 (dishes the planner made up): {"rows":1}']);
+    expect(libraryNames(k.kit.db).sort()).toEqual(["Rajma", "Tofu bhurji"]);
   });
 });
