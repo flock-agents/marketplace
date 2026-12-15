@@ -3,7 +3,7 @@ import type { Ask } from "./ask";
 import { defaultPortions, portionPeople, readNumbers } from "./numbers";
 import { householdFacts } from "./setup";
 
-const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [] });
+const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } });
 const H = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] },
   node("baby", "Mia"), node("kid", "Ravi", ["4 years old"]), node("father-in-law", "Raman"), node("me", "Lata")] } as any;
 const row = (dish: string, kind = "bread") => ({ dish, kind, kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 });
