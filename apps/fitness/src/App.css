@@ -53,6 +53,8 @@
 .db-day-cell.is-good { color: var(--ok); }
 .db-day-cell.is-short { color: var(--risk); }
 .db-day-cell.is-over { color: var(--block); }
+/* A nutrient's daily average, at the right of its row: figures line up down the list. */
+.db-per-day { font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
 .db-meal-numbers { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .db-meal-item.is-done .db-plan-name { text-decoration: none; }
 .db-water { display: grid; gap: 10px; }
