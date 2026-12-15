@@ -12,6 +12,7 @@ import { watchIssued } from "./bill-to";
 import { mountInvoiceRoutes, enrichInvoices, guardInvoiceWrites, SERVER_COLUMNS } from "./invoice-routes";
 import { sampleData, seed, inDays } from "./db/seed";
 import { SETTINGS, BUSINESS, SAMPLE_BUSINESS, DEFAULT_SETTINGS, invoiceSettings } from "./db/constants";
+import manifest from "../flock.app.json" with { type: "json" };
 
 const TODAY = "2026-10-09";
 /** The settings of an owner who has set the sample studio's details as their own (the default for these tests; see `boot`). */
@@ -24,7 +25,7 @@ async function boot(withSeed: boolean | Date = false, importFile?: unknown, blan
   let db: any = null;
   let settings: any = null;
   guardInvoiceWrites(hono, () => db, () => settings);   // registered before the kit's routes, as in server/index.ts
-  const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS, ...(withSeed ? { seed: (db: any) => seed(db, withSeed === true ? undefined : withSeed) } : {}) });
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS, customize: manifest.customize, ...(withSeed ? { seed: (db: any) => seed(db, withSeed === true ? undefined : withSeed) } : {}) });
   db = kit.db; settings = kit.settings;
   mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
   if (!blank && kit.status.state === "ok") await hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya" }, body: JSON.stringify(Object.fromEntries(Object.entries(SAMPLE_BUSINESS).map(([k, v]) => [`business.${k}`, v]))) });
@@ -629,5 +630,26 @@ describe("a new app has no business identity of its own (the sample company is n
     const r = await send(hono, "PATCH", `/api/_data/invoices/${draft.id}`, { status: "sent" });
     expect(r.status).toBe(200);
     expect((await get(hono, `/api/invoice/${draft.id}?today=${TODAY}`)).body.seller.name).toBe(SAMPLE_BUSINESS.name);
+  });
+});
+
+describe("what the owner may reshape (flock.app.json customize)", () => {
+  it("every page and the customer fields an invoice bills are locked; an owner's own customer field leaves issuing as it was", async () => {
+    const { hono, db } = await boot();
+    const view = (await get(hono, "/api/_app/custom")).body;
+    expect(view.pages.every((p: any) => p.locked)).toBe(true);
+    const fields = view.tables.find((t: any) => t.id === "customers").fields;
+    expect(fields.filter((f: any) => f.locked).map((f: any) => f.id)).toEqual(["name", "gstin", "address"]);
+    const added = await hono.request("/api/_app/custom", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya" },
+      body: JSON.stringify({ changes: [{ op: "add_field", table: "customers", label: "Account manager", type: "text" }] }) });
+    expect(added.status).toBe(200);
+    const c = await send(hono, "POST", "/api/_data/customers", { name: "Local Co", gstin: "29AABCT5521M1ZP", o_account_manager: "Ravi" });
+    expect(c.status).toBe(201);
+    expect(c.body.row.o_account_manager).toBe("Ravi");
+    await db.insert(invoices).values({ id: "i9", number: "INV-2026-0099", customer_id: c.body.row.id, issue_date: "2026-09-01", due_date: "2026-09-30", status: "draft" });
+    expect((await send(hono, "PATCH", "/api/_data/invoices/i9", { status: "sent" })).status).toBe(200);
+    const d = await get(hono, "/api/invoice/i9?today=2026-09-02");
+    expect(d.body.customer.name).toBe("Local Co");
+    expect(JSON.parse(d.body.invoice.bill_to).name).toBe("Local Co");
   });
 });

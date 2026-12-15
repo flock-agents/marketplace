@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
+import { AppShell, AgentChat, useApp, useHashRoute, label, customPages, type AppShellProps } from "./flock/ui";
 import { InvoicesPage } from "./pages/InvoicesPage";
 import { CustomersPage } from "./pages/CustomersPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -13,12 +13,12 @@ export default function App() {
   const [page, go] = useHashRoute("invoices");
   const [selected, setSelected] = useState<Selected>(null);
   useEffect(() => setSelected(null), [page]);   // the chat follows the page: a record picked elsewhere is not what the viewer is looking at now
-  const pages = [
+  const pages = customPages([
     { id: "invoices", label: label("nav.invoices", "Invoices"), icon: "receipt" },
     { id: "customers", label: label("nav.customers", "Customers") === "Customers" ? cap(many()) : label("nav.customers", "Customers"),   // follows a renamed noun unless the nav name itself was reworded
       icon: "users" },
     { id: "settings", label: "Settings", icon: "settings" },
-  ];
+  ]);   // every page is locked (the app links to each), so the owner can rename them but never hide one
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "receipt"} accent={(app.display.accent ?? "teal") as AppShellProps["accent"]}

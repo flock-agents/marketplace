@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Confirm, Detail, Empty, ErrorCard, Form, InlinePanel, Page, Search, Skeleton, Table, useRecord, useTable, useToast, label } from "../flock/ui";
+import { Button, Card, Confirm, Detail, Empty, ErrorCard, Form, InlinePanel, Page, Search, Skeleton, Table, useRecord, useTable, useToast, label, customColumns, customDetail, customFields, type ColumnSpec } from "../flock/ui";
 import { countText } from "../../server/db/constants";
 import { cap, many, one, undoChange, type Customer, type Selected } from "./shared";
 
@@ -31,7 +31,7 @@ export function CustomersPage({ selected, onSelect }: { selected: Selected; onSe
     <Page title={label("title.customers", "Customers") === "Customers" ? cap(many()) : label("title.customers", "Customers")} subtitle={countText(list.rows.length, list.hasMore, one(), many())} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label={`New ${one()}`} onClose={() => { setAdding(false); setErrors({}); }}>
-          <Form fields={[...FIELDS]} errors={errors} submitLabel="Add" onSubmit={add} onCancel={() => { setAdding(false); setErrors({}); }} />
+          <Form fields={customFields("customers", [...FIELDS])} errors={errors} submitLabel="Add" onSubmit={add} onCancel={() => { setAdding(false); setErrors({}); }} />
         </InlinePanel>
       ) : null}
       <Search value={q} onChange={setQ} placeholder={`Search ${many()}`} />
@@ -47,12 +47,12 @@ export function CustomersPage({ selected, onSelect }: { selected: Selected; onSe
         selectedId={selected?.table === "customers" ? selected.id : undefined}
         onRowClick={(c: Customer) => onSelect(selected?.id === c.id ? null : { table: "customers", id: c.id, label: c.name })}
         empty={<Empty title={`No ${many()}`} hint={q ? "Nothing matches. Clear the search." : "Add the people you bill, or ask the assistant to."} object="handshake" action={<Button onClick={() => setAdding(true)}>Add a {one()}</Button>} />}
-        columns={[
+        columns={customColumns<ColumnSpec<Customer>>("customers", [
           { key: "name", label: cap(one()), width: "wide" },
           { key: "gstin", label: "GSTIN" },
           { key: "phone", label: "Phone" },
           { key: "email", label: "Email", phone: "hide" },
-        ]}
+        ])}
       />
     </Page>
   );
@@ -90,18 +90,18 @@ function CustomerBody({ id, onClose, retry }: { id: string; onClose: () => void;
       </>}
     >
       {editing ? (
-        <Form fields={[...FIELDS]} initial={{ ...row }} errors={errors} onCancel={() => { setEditing(false); setErrors({}); }}
+        <Form fields={customFields("customers", [...FIELDS])} initial={{ ...row }} errors={errors} onCancel={() => { setEditing(false); setErrors({}); }}
           onSubmit={async (v) => {
             const bad = gstinProblem(v.gstin); if (bad) { setErrors({ gstin: bad }); return; }
             setErrors({}); await update({ ...v, gstin: v.gstin ? String(v.gstin).trim().toUpperCase() : null } as Partial<Customer>); setEditing(false);
           }} />
       ) : (
-        <Detail fields={[
-          { label: "GSTIN", value: row.gstin },
-          { label: "Email", value: row.email },
-          { label: "Phone", value: row.phone },
-          { label: "Address", value: row.address },
-        ]} />
+        <Detail fields={customDetail("customers", row as unknown as Record<string, unknown>, [
+          { label: "GSTIN", value: row.gstin, field: "gstin" },
+          { label: "Email", value: row.email, field: "email" },
+          { label: "Phone", value: row.phone, field: "phone" },
+          { label: "Address", value: row.address, field: "address" },
+        ]) as any} />
       )}
       <Confirm open={asking} title={`Delete ${row.name}?`} body="Invoices already issued keep the name, address and GSTIN they were billed to; drafts lose the customer. You can undo it for a few seconds." confirmLabel="Delete" tone="danger" onConfirm={remove} onCancel={() => setAsking(false)} />
     </Card>

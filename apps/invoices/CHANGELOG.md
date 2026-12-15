@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0-beta.1
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the Invoices, Customers and Settings pages (all locked: each is linked from the others, and issuing needs the customers and the business settings), rename a customer's name, GSTIN and address (locked: an issued invoice bills them and GSTIN decides IGST), rename or hide email and phone, and add their own fields to customers. Invoices, their lines and payments stay as they are: every field feeds the totals, the status or the printed tax invoice, and an issued invoice is fixed. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.3-beta.1
 
 - The invoices, invoice, customers and settings pages follow the kit's layout rules: the New customer and Record payment forms sit in their panel or card without a second box, and spacing comes from `Row` and the app's CSS (on the scale) instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row`).
