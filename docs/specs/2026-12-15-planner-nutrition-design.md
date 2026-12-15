@@ -51,7 +51,9 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
   planning). Whatever a family says ("I eat 3 rotis for dinner", "Ankita eats 2", "Appa has 2 parathas") is saved on that
   person as a specific count, at any time, and the plan step sees these counts for everyone.
 - **Default portions only for tracked people.** When tracking turns on for someone, the model sets their usual per-kind
-  portions from what the household already knows (adult, child, elder, needs). The message that turns tracking on reads them
+  portions by life stage: toddler, child, teen, adult, elder. The stage comes from Flock's household people (age, child
+  group), else an age in what we know about them, else their relation (father-in-law → elder), else they're sized as an
+  adult. Their needs and any family-said counts go in too. No weight or height. The message that turns tracking on reads them
   back in one line ("I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.").
   Changed in chat any time ("Dad eats 4 rotis").
 - **Only home meals count.** A day is that person's planned home meals (packed boxes cooked at home count).
