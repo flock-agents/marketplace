@@ -1,6 +1,6 @@
 {
   "name": "money",
-  "version": "1.2.0-beta.4",
+  "version": "1.2.0-beta.5",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
   "objects": [
     "receipt"

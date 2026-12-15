@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
