@@ -221,21 +221,23 @@ const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-9;
 const article = (w: string) => (/^[aeiou]/i.test(w) ? "an" : "a");
 const FRACTION: Record<number, string> = { 0.25: "a quarter", 0.5: "half", 0.75: "three-quarters" };
 /** A count of something in one style a family reads (owner, 15 Dec): fractions in words, whole numbers as digits ("one and a
- *  half" for 1.5): "2 rotis", "a roti", "half a roti", "a bowl of dal", "half a bowl of dal", "three-quarters of a cup of rice",
- *  "2 bowls of dal", "one and a half cups of rice"; a tbsp or tsp keeps its short form. Counts are said to the nearest quarter. */
+ *  quarter"): "2 rotis", "a roti", "half a roti", "a bowl of dal", "half a bowl of dal", "a quarter of a bowl of dal",
+ *  "three-quarters of a cup of rice", "2 bowls of dal", "1 and a half cups of rice"; under an eighth, "a little dal"; a tbsp or tsp
+ *  keeps its short form. Counts are said to the nearest quarter. */
 function amountText(count0: number, unit: string | undefined, name: string): string {
-  const count = Math.max(0.25, Math.round(count0 * 4) / 4);
+  if (count0 < 0.125) return `a little ${name}`;
+  const count = Math.round(count0 * 4) / 4;
   const n = Math.floor(count), f = count - n;
-  const lead = n === 1 ? "one" : String(n);
+  const half = f === 0.5 ? "a half" : FRACTION[f];
   if (!unit || unit === "piece") {
     if (!f) return n === 1 ? `${article(name)} ${name}` : `${n} ${plural(name, n)}`;
     if (!n) return f === 0.5 ? `half ${article(name)} ${name}` : `${FRACTION[f]} of ${article(name)} ${name}`;
-    return `${lead} and ${f === 0.5 ? "a half" : FRACTION[f]} ${plural(name, 2)}`;
+    return `${n} and ${half} ${plural(name, 2)}`;
   }
   const u = (k: number) => (UNIT_SHORT.has(unit) ? unit : plural(unit, k));
   if (!f) return n === 1 ? `${article(unit)} ${unit} of ${name}` : `${n} ${u(n)} of ${name}`;
-  if (!n) return f === 0.5 ? `half ${article(unit)} ${unit} of ${name}` : f === 0.25 ? `a quarter ${unit} of ${name}` : `three-quarters of ${article(unit)} ${unit} of ${name}`;
-  return `${lead} and ${f === 0.5 ? "a half" : FRACTION[f]} ${u(2)} of ${name}`;
+  if (!n) return f === 0.5 ? `half ${article(unit)} ${unit} of ${name}` : `${FRACTION[f]} of ${article(unit)} ${unit} of ${name}`;
+  return `${n} and ${half} ${u(2)} of ${name}`;
 }
 
 /** Portion rows in plain words: "3 rotis, 1 cup rice, half a bowl of dal and 3 idlis". An everyday kind by its general word, any

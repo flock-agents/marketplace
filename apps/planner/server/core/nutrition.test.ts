@@ -190,7 +190,7 @@ describe("the read-back's words (final review I4)", () => {
     const { portionsText, readBack } = await import("../messages");
     const rows = [{ kind: "bread", count: 3, unit: "piece" }, { kind: "rice", count: 1.5, unit: "cup" }, { kind: "dal_curry", count: 0.5, unit: "bowl" },
       { kind: "side", count: 0.5, unit: "bowl" }, { kind: "pieces", count: 3, unit: "piece" }, { kind: "sweet", count: 1, unit: "piece" }, { kind: "drink", count: 1, unit: "cup" }];
-    expect(portionsText(rows, { pieces: "Idli", drink: "Masala chai" })).toBe("3 rotis, one and a half cups of rice, half a bowl of dal, 3 idlis and a cup of masala chai");
+    expect(portionsText(rows, { pieces: "Idli", drink: "Masala chai" })).toBe("3 rotis, 1 and a half cups of rice, half a bowl of dal, 3 idlis and a cup of masala chai");
     expect(portionsText([{ kind: "bread", count: 0.5, unit: "piece" }, { kind: "side", count: 2, unit: "tbsp" }], { side: "Coconut chutney" })).toBe("half a roti and 2 tbsp of coconut chutney");
     expect(portionsText([{ kind: "pieces", count: 3, unit: "piece" }, { kind: "sweet", count: 1, unit: "piece" }])).toBe("");
     expect(readBack("Dad", portionsText(rows.slice(0, 1)))).toBe("I've assumed Dad has 3 rotis. Tell me if that's off.");
@@ -265,8 +265,8 @@ test("the scorer's question on a soft nutrient wish carries the numbers before a
 test("the read-back reads well: by meal, one measure style, fractions in words (owner, 15 Dec)", async () => {
   const { portionsText, readBackByMeal } = await import("../messages");
   expect(portionsText([{ kind: "rice", count: 0.75, unit: "cup" }, { kind: "dal_curry", count: 1.5, unit: "bowl" }, { kind: "bread", count: 2, unit: "piece" }, { kind: "pieces", count: 1, unit: "piece" }], { pieces: "Idli" }))
-    .toBe("three-quarters of a cup of rice, one and a half bowls of dal, 2 rotis and an idli");
-  expect(portionsText([{ kind: "dal_curry", count: 0.25, unit: "bowl" }, { kind: "bread", count: 2.5, unit: "piece" }])).toBe("a quarter bowl of dal and 2 and a half rotis");
+    .toBe("three-quarters of a cup of rice, 1 and a half bowls of dal, 2 rotis and an idli");
+  expect(portionsText([{ kind: "dal_curry", count: 0.25, unit: "bowl" }, { kind: "bread", count: 2.5, unit: "piece" }])).toBe("a quarter of a bowl of dal and 2 and a half rotis");
   expect(readBackByMeal("Dad", [{ meal: "Breakfast", portions: "2 idlis and half a bowl of sambar" }, { meal: "Dinner", portions: "a bowl of soup" }], true))
     .toBe("I've assumed you have: breakfast 2 idlis and half a bowl of sambar; dinner a bowl of soup. Tell me if that's off.");
 });
@@ -279,4 +279,9 @@ test("a plate-scope wish with a baseline carries it to the meal's need question 
   const items = decisionItems({ household: h, plan: [m], history: [], toScore: [m], changeable: [], findings: [], numbersOf } as never);
   const q = items.find((x) => x.ref === "more-protein" && x.meals.length)!;
   expect((q.question as { instructions: string }).instructions).toContain("before this wish: about 11 g protein; on the plan now: about 17 g protein.");
+});
+
+test("under an eighth is a little (review M1)", async () => {
+  const { portionsText } = await import("../messages");
+  expect(portionsText([{ kind: "dal_curry", count: 0.1, unit: "bowl" }])).toBe("a little dal");
 });

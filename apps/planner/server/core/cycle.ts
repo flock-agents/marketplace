@@ -98,7 +98,7 @@ export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answere
  *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it. */
 export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[]): { closed: string[]; open: string[] } {
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
-  const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT);
+  const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note);
   const closed: string[] = [], open: string[] = [];
   for (const id of setup.handedOut ?? []) {
     const at = setup.handedAt?.[id] ? Date.parse(setup.handedAt[id]) : NaN;
@@ -517,7 +517,12 @@ export function cycle(d: CycleDeps) {
   /** The words for gaps left after a plan run (gapsSaid) and the one offer of found dishes not used (dishOffer), the offer saved so
    *  the family's next line can answer it and no dish is offered twice. Empty when no gap is left. */
   /** Who the reply goes to when no lines come with the call (update_plan, a plan message): the person of the family's last line read. */
-  const lastSpeaker = (stored: Stored): string | null => speakerId(stored.household.tree, stored.setup.chat.filter((l) => l.who !== ASSISTANT).slice(-1));
+  /** Only a line read in the last half hour (review M2): a scheduled or group plan message days later names everyone. */
+  const lastSpeaker = (stored: Stored): string | null => {
+    const last = stored.setup.chat.filter((l) => l.who !== ASSISTANT).slice(-1);
+    const at = Date.parse(last[0]?.at ?? "");
+    return !last.length || Number.isNaN(at) || Date.now() - at > 30 * 60_000 ? null : speakerId(stored.household.tree, last);
+  };
   const gapWords = (h: Household, gaps: Gap[], found: FoundDish[], plan: PlannedMeal[], speaker: string | null = null): { line: string; offer: string | null } => {
     gaps = gaps.filter((g, n) => gaps.findIndex((x) => x.who === g.who && x.date === g.date && x.target.nutrient === g.target.nutrient) === n);
     if (!gaps.length) return { line: "", offer: null };
@@ -583,7 +588,9 @@ export function cycle(d: CycleDeps) {
       const meals = [...byMeal].sort(([a], [b]) => (order.indexOf(a.toLowerCase()) + 1 || 99) - (order.indexOf(b.toLowerCase()) + 1 || 99));
       const said = meals.flatMap(([meal, kinds]) => {
         const at = [...kinds.keys()].flatMap((k) => {
-          const r = rows.find((x) => x.kind === k && !!x.meal && x.meal.trim().toLowerCase() === meal.toLowerCase()) ?? rows.find((x) => x.kind === k && !x.meal);
+          // Their row for this meal, else for any meal, else (review M1) one they have at another meal: never dropped silently.
+          const r = rows.find((x) => x.kind === k && !!x.meal && x.meal.trim().toLowerCase() === meal.toLowerCase()) ?? rows.find((x) => x.kind === k && !x.meal)
+            ?? rows.find((x) => x.kind === k);
           return r ? [r] : [];
         });
         const text = portionsText(at, Object.fromEntries(kinds));
@@ -1187,7 +1194,7 @@ export function cycle(d: CycleDeps) {
     const readBacks = readBacksOf(household, added, ahead.map(asPlanned), speakerId(household.tree, theirs));
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
-    const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text.includes(PREP_LINE_START);
+    const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note).at(-1)?.text.includes(PREP_LINE_START);
     const prepAsked = [...(stored.setup.handedOut ?? []), ...stored.setup.answered].includes(PREP_HABIT_ID);
     for (const h of r.prepHabits ?? []) {
       if (!d.setPrepHabit) break;

@@ -518,6 +518,17 @@ describe("the nutrition offer and the read-back", () => {
       expect(r.message).toContain("Want me to add Moong chilla and Sprouts usal to your breakfasts?");
     });
 
+    it("a plan message long after anyone spoke names the person, never \"you\" (review M2)", async () => {
+      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }], revise: [{ meals: rest }], suggest: [found] });
+      const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
+      await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
+      const w = k.planner.week.households, cur = w.load();
+      w.save({ ...cur, setup: { ...cur.setup, chat: cur.setup.chat.map((l) => ({ ...l, at: "2026-11-01T08:00:00.000Z" })) } }, "test");
+      const r = await k.op("plan", { from: "2026-12-05", days: 2 });
+      expect(r.message).toMatch(/Appa is at about \d+ g protein/);
+      expect(r.message).not.toContain("You are at about");
+    });
+
     it("a standing gap is not said again on the reply to a re-plan for something else (review I2a)", async () => {
       const paneer = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "something with paneer" }], answered: [], saved: [], plan_ok: false };
       const dinner = { meals: day("2026-12-03", ["Lemon rice"], ["Phulka", "Paneer bhurji", "Aloo gobi"]).filter((m) => m.meal === "Dinner") };

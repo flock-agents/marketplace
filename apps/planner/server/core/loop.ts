@@ -648,9 +648,10 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     // have a target (after the change; owner, 15 Dec). Tracking with no target (inform) never starts a revise:
     // its numbers are derived on read, so the message and the page show the new totals. An untracked person's counts only reach
     // the next plan (plan.ts countsSection). Tracking turned back on with the same target and portions re-checks nothing by
-    // itself (owner, 15 Dec: "track me again" re-planned the whole week).
+    // itself (owner, 15 Dec: "track me again" re-planned the whole week); tracking turned on for the first time ever (no
+    // `nutrition` before) with a target saved earlier does (review M3).
     if (b?.nutrition?.on && (b.targets ?? []).length
-      && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []))) {
+      && (j(a?.portions ?? []) !== j(b.portions ?? []) || j(a?.targets ?? []) !== j(b.targets ?? []) || !a?.nutrition)) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));
