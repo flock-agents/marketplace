@@ -263,6 +263,9 @@ export function planUpdateOf(o: Owed): PlanUpdate | undefined {
 
 /** update_plan's answer (owed.ts): the facts of the re-plan, `nothing_owed` when there was nothing to plan. */
 export type UpdatePlanResult = { ok: true; facts: Facts; nothing_owed?: true } | { ok: false; facts: Facts };
+/** set_tracking's answer (round 4 C): `facts` (saved, and for tracking on the person's portions read back as the view), or
+ *  `ok: false` with `notes` when no one in the family is that person. */
+export type TrackingResult = { ok: true; facts: Facts } | { ok: false; facts: Facts };
 /** The meals the generic path never changes: lockedOf's, and today's meals less than FIRST_PLAN_LEAD_HOURS away (as the first
  *  plan starts: setup.ts firstPlanStart). `time`: "HH:MM" local; without it, all of today is kept. */
 export function lockedSoon(meals: StoredMeal[], today: string, time: string | undefined, slots: Household["routine"]["meals"]): Set<string> {
@@ -642,6 +645,42 @@ export function cycle(d: CycleDeps) {
     const on = new Set(tracked(h).map((p) => p.id));
     return [...lastRun.gaps.filter((g) => on.has(g.who)), ...now.filter((g) => shownDays.has(g.date) || topic.has(g.who))];
   };
+
+  /** set_tracking { person, on } (round 4 C): tracking on or off for one person and nothing else: no read, plan, score, search or
+   *  model call, nothing owed. The person by node id or name (the owner also by "me"/their own name, as the chat names them).
+   *  On: `saved` and that person's assumed portions read back by meal as the view, with the portions ask; their daily targets
+   *  still missed on the plan ahead as `still_short`. A person with no assumed portions yet (tracked for the first time) gets
+   *  them from the next message read (tell fills them, one call, and reads them back then). Off: `saved` only; their portions
+   *  and targets are kept for when tracking is on again. Already as asked: nothing saved, a note says so. */
+  function setTracking(person: string, on: boolean, by: string): TrackingResult {
+    const facts = noFacts();
+    const stored = d.households.load();
+    const names = view(stored).tree;
+    const key = person.trim().toLowerCase();
+    const pick = (tree: readonly TreeNode[]) => tree.find((n) => n.kind === "person" && (n.id.toLowerCase() === key || n.name.trim().toLowerCase() === key));
+    const named = pick(names);
+    const node = named ? stored.household.tree.find((n) => n.id === named.id) : pick(stored.household.tree);
+    if (!node) { facts.notes.push(`No one called ${person.trim() || "that"} is in the family.`); return { ok: false, facts }; }
+    const who = names.find((n) => n.id === node.id)?.name ?? node.name;
+    if (!!node.nutrition?.on === on) { facts.notes.push(`Tracking is already ${on ? "on" : "off"} for ${who}.`); return { ok: true, facts }; }
+    const household = { ...stored.household, tree: stored.household.tree.map((n) => (n.id === node.id ? { ...n, nutrition: { on } } : n)) };
+    const now = new Date().toISOString();
+    // A yes to the planner's offer to track, given here, answers it: the family's next line is not read as its answer.
+    const questions = on ? stored.setup.questions.map((q) => (q.text === NUTRITION_OFFER && !q.closed ? { ...q, closed: now } : q)) : stored.setup.questions;
+    d.households.save({ ...stored, household, setup: { ...stored.setup, questions } }, by);
+    const speaker = lastSpeaker(stored);
+    facts.saved.push(...nutritionSaved(stored.household, household, speaker, names));
+    d.log(`set_tracking: ${node.id} ${on ? "on" : "off"}`);
+    if (!on) return { ok: true, facts };
+    const rows = (node.portions ?? []).filter((x) => x.by === "model" && !x.dish && !x.extra && x.kind);
+    const plan = planAhead({ ...stored, household }, d.today());
+    if (rows.length) {
+      const back = readBacksOf(household, new Map([[node.id, { name: who, rows }]]), plan, speaker);
+      if (back.length) { facts.view = back.join("\n"); facts.ask.push({ id: PORTIONS_ID, text: PORTIONS_ASK }); }
+    } else facts.notes.push(`${who}'s usual portions are assumed when the planner next reads a message about food, and said back then.`);
+    facts.still_short = shortOf(gapsNow(household, plan).filter((g) => g.who === node.id), names, speaker);
+    return { ok: true, facts };
+  }
 
   /** The update_plan run in flight: a second call (or tell's fallback) waits for it, then plans what is still owed. */
   let updating: Promise<unknown> = Promise.resolve();
@@ -1681,6 +1720,7 @@ export function cycle(d: CycleDeps) {
     running = next.catch(() => undefined);
     return next;
   };
-  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage };
+  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage,
+    setTracking: inTurn(async (person: string, on: boolean, by: string) => setTracking(person, on, by)) };
 }
 export type Cycle = ReturnType<typeof cycle>;

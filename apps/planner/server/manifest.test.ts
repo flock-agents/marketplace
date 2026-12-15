@@ -148,7 +148,7 @@ describe("the agent's interface", () => {
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
     const { joiner: _joiner, ...ownerSetup } = manifest.agentInterface.setup;
-    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
+    expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "set_tracking", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
     // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
     // offer follows; set_reminder_time, because the 7 pm reminder runs before the setup is done (a connected app, no plan yet)
     // and asks it: the reply "send it at 8" was refused (403 setup_tools).
@@ -467,7 +467,8 @@ describe("the agent's interface", () => {
 
   it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
-    for (const said of ["anything about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
+    for (const said of ["Anything else about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
+      "Only starting or stopping it for someone", "goes to `set_tracking { person, on }`: it plans nothing",
       "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
   });

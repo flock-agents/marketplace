@@ -281,6 +281,18 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return { body: { ok: r.ok, ...(r.ok && r.nothing_owed ? { nothing_owed: true } : {}), ...factsBody(r.facts, household) } };
   });
 
+  // set_tracking { person, on } (round 4 C): tracking on or off for one person and nothing else (cycle.ts setTracking): no read,
+  // plan or model call. Answers facts: { ok, saved, changed: [], still_short, ask, view } (on: their portions read back as the
+  // view), or { ok: false, notes } when no one in the family is that person.
+  write("/api/tracking", async (b, by) => {
+    const person = str((b as { person?: unknown } | undefined)?.person) || refuse("person is required: who to track, by name");
+    const on = (b as { on?: unknown } | undefined)?.on;
+    if (typeof on !== "boolean") refuse("on must be true or false");
+    const r = await d.cycle.setTracking(person, on as boolean, by);
+    const household = r.facts.view ? await d.household().catch(() => null) : null;
+    return { body: { ok: r.ok, ...factsBody(r.facts, household) } };
+  });
+
   write("/api/plan", async (b) => {
     // The fallback: what tell left owed and update_plan never planned is planned before any plan is made or answered.
     if (d.households.load().setup.firstPlan) await d.cycle.updatePlan();
