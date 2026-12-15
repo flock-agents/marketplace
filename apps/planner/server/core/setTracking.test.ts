@@ -60,13 +60,38 @@ describe("set_tracking (round 4 C)", () => {
     expect(nodeOf(k, "self").portions).toHaveLength(2);
   });
 
-  it("someone with no assumed portions yet: tracking on, the portions come with the next message read", async () => {
+  // Fix round C1 (owner: the model sets default portions by life stage and they are read back when tracking turns on): one
+  // portions call and one numbers call for the plan's dishes, the read-back in this answer; no read, plan, score or search.
+  it("someone with no portions yet: one portions call, the read-back by meal in this answer; nothing re-read later", async () => {
+    const numbersFor = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
+      ({ dish, kind: dish === "Phulka" ? "bread" : "dal_curry", unit: dish === "Phulka" ? "piece" : "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 })) });
+    const model = fakeModel({ portions: [{ people: [{ id: "wife", portions: { bread: 3, rice: 1, dal_curry: 1, dry_sabzi: 1 } }] }], numbers: [numbersFor],
+      read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await boot({ model, now: NOW });
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
+    k.planner.week.plans.save(PLAN, "app");
+    const r = await k.op("set_tracking", { person: "Meera", on: true, who: "Meera" });
+    expect(r.saved).toEqual(["Tracking on for you."]);
+    expect(r.view).toBe("I've assumed you have: lunch 3 rotis and a bowl of dal; dinner 3 rotis and a bowl of dal.");
+    expect(r.ask).toEqual([{ id: "portions", text: "Tell me if that's off." }]);
+    expect(model.purposes()).toEqual(["portions", "numbers"]);
+    expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
+    expect(nodeOf(k, "wife").portions?.length).toBeGreaterThan(0);
+    // A later, unrelated message: no second portions call, no read-back and no gaps for her ride along.
+    const later = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Ravi" }] });
+    expect(model.purposes()).toEqual(["portions", "numbers", "read"]);
+    expect(later.view ?? null).toBeNull();
+    expect(later.still_short).toEqual([]);
+  });
+
+  it("a portions call that fails: tracking is on, a note says the portions come later; no view", async () => {
     const { k, model } = await home();
     const r = await k.op("set_tracking", { person: "Meera", on: true });
     expect(r.saved).toEqual(["Tracking on for Meera."]);
     expect(r.view).toBeNull();
-    expect(r.notes).toEqual(["Meera's usual portions are assumed when the planner next reads a message about food, and said back then."]);
-    expect(model.calls).toHaveLength(0);
+    expect(r.notes).toEqual(["Meera's usual portions could not be assumed just now: they are, and said back, on a later message about food."]);
+    expect(model.purposes()).toEqual(["portions"]);
   });
 
   it("already as asked: nothing saved, a note; no one by that name: ok false with a note; a bad call is refused", async () => {

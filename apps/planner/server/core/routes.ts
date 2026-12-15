@@ -281,14 +281,16 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return { body: { ok: r.ok, ...(r.ok && r.nothing_owed ? { nothing_owed: true } : {}), ...factsBody(r.facts, household) } };
   });
 
-  // set_tracking { person, on } (round 4 C): tracking on or off for one person and nothing else (cycle.ts setTracking): no read,
-  // plan or model call. Answers facts: { ok, saved, changed: [], still_short, ask, view } (on: their portions read back as the
+  // set_tracking { person, on, who? } (round 4 C): tracking on or off for one person (cycle.ts setTracking): no read, plan, score
+  // or search; for someone with no portions yet, one portions call and one numbers call. Answers facts: { ok, saved, changed: [], still_short, ask, view } (on: their portions read back as the
   // view), or { ok: false, notes } when no one in the family is that person.
   write("/api/tracking", async (b, by) => {
     const person = str((b as { person?: unknown } | undefined)?.person) || refuse("person is required: who to track, by name");
     const on = (b as { on?: unknown } | undefined)?.on;
     if (typeof on !== "boolean") refuse("on must be true or false");
-    const r = await d.cycle.setTracking(person, on as boolean, by);
+    const sender = (b as { who?: unknown } | undefined)?.who;
+    if (sender !== undefined && sender !== null && typeof sender !== "string") refuse("who must be the sender's name");
+    const r = await d.cycle.setTracking(person, on as boolean, by, typeof sender === "string" ? sender : null);
     const household = r.facts.view ? await d.household().catch(() => null) : null;
     return { body: { ok: r.ok, ...factsBody(r.facts, household) } };
   });

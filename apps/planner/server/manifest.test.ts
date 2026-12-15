@@ -468,7 +468,7 @@ describe("the agent's interface", () => {
   it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
     for (const said of ["Anything else about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
-      "Only starting or stopping it for someone", "goes to `set_tracking { person, on }`: it plans nothing",
+      "Only starting or stopping it for someone", "goes to `set_tracking { person: their name, on, who: the sender's name }`: it plans nothing",
       "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
   });

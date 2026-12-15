@@ -724,13 +724,14 @@
       },
       {
         "name": "set_tracking",
-        "description": "Turns nutrition tracking on or off for one person, and nothing else: it reads no message and plans nothing. { person: their name as the family says it, on: true or false }. Answers facts { ok, saved, still_short, ask, view } (on: that person's assumed portions read back as the view; send it unchanged as its own message) or { ok: false, notes } when no one in the family is that person.",
+        "description": "Turns nutrition tracking on or off for one person, and nothing else: it reads no message and plans nothing. { person: their name as the family says it, on: true or false, who?: the name of the person you are talking to }. Answers facts { ok, saved, still_short, ask, view } (on: that person's usual portions read back as the view; send it unchanged as its own message) or { ok: false, notes } when no one in the family is that person.",
         "use": "The family asked only to start or stop tracking someone's protein, carbs or calories. A tracking ask with a target or a portion (\"track my protein, at least 75 g\") goes to tell.",
         "input": {
           "type": "object",
           "properties": {
             "person": { "type": "string", "description": "Who to track, by name (the person you are talking to: their own name)." },
-            "on": { "type": "boolean", "description": "true starts tracking, false stops it." }
+            "on": { "type": "boolean", "description": "true starts tracking, false stops it." },
+            "who": { "type": "string", "description": "The name of the person you are talking to (the sender), so their own portions are said to them as \"you\"." }
           },
           "required": ["person", "on"],
           "additionalProperties": false

@@ -652,13 +652,15 @@ export function cycle(d: CycleDeps) {
     return [...lastRun.gaps.filter((g) => on.has(g.who)), ...now.filter((g) => shownDays.has(g.date) || topic.has(g.who))];
   };
 
-  /** set_tracking { person, on } (round 4 C): tracking on or off for one person and nothing else: no read, plan, score, search or
-   *  model call, nothing owed. The person by node id or name (the owner also by "me"/their own name, as the chat names them).
-   *  On: `saved` and that person's assumed portions read back by meal as the view, with the portions ask; their daily targets
-   *  still missed on the plan ahead as `still_short`. A person with no assumed portions yet (tracked for the first time) gets
-   *  them from the next message read (tell fills them, one call, and reads them back then). Off: `saved` only; their portions
-   *  and targets are kept for when tracking is on again. Already as asked: nothing saved, a note says so. */
-  function setTracking(person: string, on: boolean, by: string): TrackingResult {
+  /** set_tracking { person, on, who? } (round 4 C, fix round C1): tracking on or off for one person: no read of the family's
+   *  words, no plan, score or search, nothing owed. The person by node id or name, as the chat names them; `who`: the sender, for
+   *  "you" (else the person of the last line read in 30 minutes). On: `saved`, that person's portions read back by meal as the
+   *  view with the portions ask, and their daily targets still missed on the plan ahead as `still_short`. Someone with no assumed
+   *  portions yet (tracked for the first time) gets them now: the one portions call (defaults by life stage, as tell's), then one
+   *  numbers call for the plan's dishes with no numbers, so the read-back goes by meal and the plan's numbers lines are real. A
+   *  failed portions call keeps nothing assumed: a note says so, and tell fills them on a later turn. Off: `saved` only; their
+   *  portions and targets are kept. An open NUTRITION_OFFER question is closed by turning tracking on. Already as asked: a note. */
+  async function setTracking(person: string, on: boolean, by: string, sender?: string | null): Promise<TrackingResult> {
     const facts = noFacts();
     const stored = d.households.load();
     const names = view(stored).tree;
@@ -669,21 +671,38 @@ export function cycle(d: CycleDeps) {
     if (!node) { facts.notes.push(`No one called ${person.trim() || "that"} is in the family.`); return { ok: false, facts }; }
     const who = names.find((n) => n.id === node.id)?.name ?? node.name;
     if (!!node.nutrition?.on === on) { facts.notes.push(`Tracking is already ${on ? "on" : "off"} for ${who}.`); return { ok: true, facts }; }
-    const household = { ...stored.household, tree: stored.household.tree.map((n) => (n.id === node.id ? { ...n, nutrition: { on } } : n)) };
+    let household: Household = { ...stored.household, tree: stored.household.tree.map((n) => (n.id === node.id ? { ...n, nutrition: { on } } : n)) };
+    const speaker = sender?.trim() ? speakerId(names, [{ who: sender }]) : lastSpeaker(stored);
+    facts.saved.push(...nutritionSaved(stored.household, household, speaker, names));
+    d.log(`set_tracking: ${node.id} ${on ? "on" : "off"}`);
     const now = new Date().toISOString();
     // A yes to the planner's offer to track, given here, answers it: the family's next line is not read as its answer.
     const questions = on ? stored.setup.questions.map((q) => (q.text === NUTRITION_OFFER && !q.closed ? { ...q, closed: now } : q)) : stored.setup.questions;
-    d.households.save({ ...stored, household, setup: { ...stored.setup, questions } }, by);
-    const speaker = lastSpeaker(stored);
-    facts.saved.push(...nutritionSaved(stored.household, household, speaker, names));
-    d.log(`set_tracking: ${node.id} ${on ? "on" : "off"}`);
-    if (!on) return { ok: true, facts };
-    const rows = (node.portions ?? []).filter((x) => x.by === "model" && !x.dish && !x.extra && x.kind);
+    const save = (h: Household) => { const cur = d.households.load(); d.households.save({ ...cur, household: h, setup: { ...cur.setup, questions } }, by); };
+    if (!on) { save(household); return { ok: true, facts }; }
+    const me = () => household.tree.find((n) => n.id === node.id)!;
+    let rows = (me().portions ?? []).filter((x) => x.by === "model" && !x.dish && !x.extra && x.kind);
+    const unfilled = !rows.length && PORTION_KINDS.some((k) => !(me().portions ?? []).some((x) => !x.dish && x.kind === k));
+    if (unfilled) {
+      const got = await assumePortions(household, [node.id]);
+      household = got.household;
+      rows = got.added.get(node.id)?.rows ?? [];
+      if (!got.added.size) facts.notes.push(`${who}'s usual portions could not be assumed just now: they are, and said back, on a later message about food.`);
+    }
+    save(household);
     const plan = planAhead({ ...stored, household }, d.today());
+    // The plan's dishes with no numbers yet are read now (one call, as tell does when tracking turns on); a row made for a dish in
+    // the family's words is theirs.
+    if (unfilled && rows.length && d.numbers && plan.length) {
+      const book = d.numbers;
+      const worded = familyWorded(household, d.dishNotes(), history(d.today()));
+      const keepAs = { ...book, keep: (read: Parameters<typeof book.keep>[0]) => book.keep(read.map((x) => (worded(x.dish) ? { ...x, theirs: true } : x))) };
+      await readUnknownNumbers(d.ask, household, plan, keepAs, (dish) => book.of(dish), d.log);
+    }
     if (rows.length) {
       const back = readBacksOf(household, new Map([[node.id, { name: who, rows }]]), plan, speaker);
       if (back.length) { facts.view = back.join("\n"); facts.ask.push({ id: PORTIONS_ID, text: PORTIONS_ASK }); }
-    } else facts.notes.push(`${who}'s usual portions are assumed when the planner next reads a message about food, and said back then.`);
+    }
     facts.still_short = shortOf(gapsNow(household, plan).filter((g) => g.who === node.id), names, speaker);
     return { ok: true, facts };
   }
@@ -1733,6 +1752,6 @@ export function cycle(d: CycleDeps) {
     return next;
   };
   return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage,
-    setTracking: inTurn(async (person: string, on: boolean, by: string) => setTracking(person, on, by)) };
+    setTracking: inTurn(setTracking) };
 }
 export type Cycle = ReturnType<typeof cycle>;
