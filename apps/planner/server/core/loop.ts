@@ -235,13 +235,13 @@ const variationIn = (said: string, d: string): boolean => {
     if (b - a < w.length && said.includes(` ${w.slice(a, b).join(" ")} `) && !w.slice(a, b).every((x) => x.length < 3)) return true;
   return false;
 };
-/** Whether a dish is the family's by their own words or meals (round 4, live: "Dhokla" and "Poha", named by them, were kept as the
- *  planner's): named in their words (or a variation of a dish they named), or had in their history. Such a dish's first dish book
- *  row is theirs (`family_added`), not `planner_made`. */
-export function familyWorded(h: Household, dishNotes: readonly string[], history: readonly PlannedMeal[]): (d: string) => boolean {
+/** Whether a dish is the family's by their own words (round 4, live: "Dhokla" and "Poha", named by them, were kept as the
+ *  planner's): named in their words, or a variation of a dish they named. Such a dish's first dish book row is theirs
+ *  (`family_added`), not `planner_made`. Never by their history alone (review M8: a dish the planner made up and planned last week
+ *  is not theirs until they keep it). */
+export function familyWorded(h: Household, dishNotes: readonly string[]): (d: string) => boolean {
   const said = familyWords(h, dishNotes);
-  const had = new Set(history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(dishKey));
-  return (d) => had.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variationIn(said, d);
+  return (d) => said.includes(` ${dishKey(d)} `) || variationIn(said, d);
 }
 
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
@@ -646,7 +646,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const gapsSaid = firmOf(best).filter((g) => { const was = entry.find((e) => gapKey(e) === gapKey(g)); return about(g) || !was || short(g) > short(was) + 0.5; });
   // The reads held this run reach the dish book now, only for the dishes on the plan kept; a dish in the family's words is theirs.
   const onPlan = new Set(best.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(norm));
-  const worded = familyWorded(i.household, i.dishNotes, i.history);
+  const worded = familyWorded(i.household, i.dishNotes);
   const flush = <T extends { dish: string }>(held: Map<string, T>, keep: ((read: T[]) => void) | undefined, what: string) => {
     const kept = [...held.values()].filter((x) => onPlan.has(norm(x.dish))).map((x) => (worded(x.dish) ? { ...x, theirs: true } : x));
     const left = [...held.values()].filter((x) => !onPlan.has(norm(x.dish))).map((x) => x.dish);

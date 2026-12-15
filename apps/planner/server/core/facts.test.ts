@@ -33,8 +33,13 @@ describe("facts in code's words", () => {
     const before = house(TREE);
     const after = house([TREE[0], person("asha", "Asha", { nutrition: { on: true }, targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
       person("ravi", "Ravi", { portions: [{ kind: "bread", count: 3, unit: "piece", by: "family", dish: "Phulka", meal: "Dinner" }] })]);
-    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for you.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 Phulka at dinner."]);
+    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for you.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 phulkas at dinner."]);
     expect(nutritionSaved(after, before, null, TREE)).toEqual(["Tracking off for Asha.", "Daily target removed for Asha: at least 75 g protein."]);
+  });
+
+  it("a portion by kind is said in the family's words, never the kind's id (review M2)", () => {
+    const after = house([TREE[0], TREE[1], person("ravi", "Ravi", { portions: [{ kind: "bread", count: 3, unit: "piece", by: "family", meal: "Dinner" }, { kind: "dal_curry", count: 1, unit: "bowl", by: "family" }] })]);
+    expect(nutritionSaved(house(TREE), after, null, TREE)).toEqual(["Portion for Ravi: 3 rotis at dinner, a bowl of dal."]);
   });
 });
 

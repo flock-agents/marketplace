@@ -39,14 +39,21 @@ const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/
  *  later are read again). A line with an id is known by its id only: the same words with a new id are a new message. */
 export const WORDS_SEEN_MS = 10 * 60_000;
 /** The keys a read line is kept under (setup.read): its id, when it has one, and its words with the time they were read
- *  ("t:<words>@<ms>"), which only a line with no id is compared with. */
-const readKeys0 = (l: ChatLine, at: number): string[] => [...(l.id ? [l.id] : []), `${textKey(l)}@${at}`];
-/** Whether a line was read already: by its id; a line with no id by its words, read within WORDS_SEEN_MS (keys kept before 5.7
- *  carry no time and no longer match). */
+ *  ("t:<words>@<ms>", marked "#" for a line that had an id). */
+const readKeys0 = (l: ChatLine, at: number): string[] => [...(l.id ? [l.id] : []), `${textKey(l)}@${at}${l.id ? "#" : ""}`];
+/** Whether a line was read already, within WORDS_SEEN_MS for words (keys kept before 5.7 carry no time and no longer match):
+ *  - a line with no id: by its words, read with an id or without;
+ *  - a line with an id: by its id, or by its words read without an id (review M7: the same line sent first with no id, then with
+ *    its id, is one line). Words read with another id never count: the same words with a new id are a new message. */
 const wasRead = (l: ChatLine, read: readonly string[], seenIds: ReadonlySet<string>, now: number): boolean => {
-  if (l.id) return seenIds.has(l.id);
+  if (l.id && seenIds.has(l.id)) return true;
   const k = `${textKey(l)}@`;
-  return read.some((r) => r.startsWith(k) && now - Number(r.slice(k.length)) < WORDS_SEEN_MS);
+  return read.some((r) => {
+    if (!r.startsWith(k)) return false;
+    const withId = r.endsWith("#");
+    if (l.id && withId) return false;
+    return now - Number(r.slice(k.length, withId ? -1 : undefined)) < WORDS_SEEN_MS;
+  });
 };
 
 /** What the family is told by the Sunday routine (routines/weekly-plan.ts, no chat turn) when nothing could be planned: never that
@@ -696,7 +703,7 @@ export function cycle(d: CycleDeps) {
     // the family's words is theirs.
     if (unfilled && rows.length && d.numbers && plan.length) {
       const book = d.numbers;
-      const worded = familyWorded(household, d.dishNotes(), history(d.today()));
+      const worded = familyWorded(household, d.dishNotes());
       const keepAs = { ...book, keep: (read: Parameters<typeof book.keep>[0]) => book.keep(read.map((x) => (worded(x.dish) ? { ...x, theirs: true } : x))) };
       await readUnknownNumbers(d.ask, household, plan, keepAs, (dish) => book.of(dish), d.log);
     }
@@ -1217,7 +1224,7 @@ export function cycle(d: CycleDeps) {
     if ((turnedOn.length || added.size) && d.numbers && ahead.length) {
       const book = d.numbers;
       // A row made for a dish in the family's words is theirs (round 4).
-      const worded = familyWorded(household, d.dishNotes(), history(today));
+      const worded = familyWorded(household, d.dishNotes());
       const keepAs = { ...book, keep: (read: Parameters<typeof book.keep>[0]) => book.keep(read.map((x) => (worded(x.dish) ? { ...x, theirs: true } : x))) };
       await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), keepAs, (dish) => book.of(dish), d.log);
     }

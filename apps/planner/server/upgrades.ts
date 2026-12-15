@@ -62,7 +62,7 @@ function householdWords(tx: Db): ((dish: string) => boolean) | null {
   try {
     const h = { tree: JSON.parse(row.tree), routine: JSON.parse(row.routine) } as Household;
     const chat = ((JSON.parse(row.setup) as { chat?: { who?: string; text?: string }[] }).chat ?? []).filter((l) => l.who !== ASSISTANT).map((l) => String(l.text ?? ""));
-    return familyWorded(h, chat, []);
+    return familyWorded(h, chat);
   } catch { return null; }
 }
 

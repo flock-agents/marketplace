@@ -216,7 +216,7 @@ const FRACTION: Record<number, string> = { 0.25: "a quarter", 0.5: "half", 0.75:
  *  quarter"): "2 rotis", "a roti", "half a roti", "a bowl of dal", "half a bowl of dal", "a quarter of a bowl of dal",
  *  "three-quarters of a cup of rice", "2 bowls of dal", "1 and a half cups of rice"; under an eighth, "a little dal"; a tbsp or tsp
  *  keeps its short form. Counts are said to the nearest quarter. */
-function amountText(count0: number, unit: string | undefined, name: string): string {
+export function amountText(count0: number, unit: string | undefined, name: string): string {
   if (count0 < 0.125) return `a little ${name}`;
   const count = Math.round(count0 * 4) / 4;
   const n = Math.floor(count), f = count - n;

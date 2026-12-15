@@ -66,7 +66,9 @@ export function tellLines(b: Record<string, unknown>): ChatLine[] {
   const given = linesIn(b.lines).filter((l) => l.note || !chat.length || !isButler(l.who));
   const lines: ChatLine[] = [];
   for (const l of [...chat, ...given]) {
-    if (!lines.some((x) => (!!l.id && x.id === l.id) || x.text === l.text)) lines.push(l);
+    // The same line twice: the same id, or the same words where one of the two has no id (review M6: in a group, two people's
+    // "yes" with their own ids are two lines).
+    if (!lines.some((x) => (l.id && x.id ? x.id === l.id : x.text === l.text))) lines.push(l);
   }
   return lines.map((l) => (l.note ? { ...(l.id ? { id: l.id } : {}), who: ASSISTANT, text: l.text, note: true as const } : isButler(l.who) ? { ...l, who: ASSISTANT } : l));
 }

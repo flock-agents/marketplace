@@ -334,6 +334,20 @@ describe("feedback in several lines", () => {
     expect((await k.op("tell", { lines: [{ who: "Yogesh", text: "OK" }] })).applied).toEqual([]);
   });
 
+  // Review M6, M7: two people's "yes" with their own ids in one call are two lines; a line sent first with no id and then with
+  // its id is one line.
+  it("two ids with the same words in one call are two lines; a line read with no id is not read again with its id", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await owner(model);
+    const both = await k.op("tell", { lines: [{ id: "m1", who: "Asha", text: "yes" }, { id: "d1", who: "Ravi", text: "yes" }] });
+    expect(both.applied).toEqual(["m1", "d1"]);
+    await k.op("tell", { lines: [{ who: "Yogesh", text: "no curd this week" }] });
+    const reads = model.purposes().filter((p) => p === "read").length;
+    const again = await k.op("tell", { lines: [{ id: "c9", who: "Yogesh", text: "no curd this week" }] });
+    expect(again.applied).toEqual([]);
+    expect(model.purposes().filter((p) => p === "read")).toHaveLength(reads);
+  });
+
   it("two calls at once are applied one after the other, the second on top of the first; nothing is lost", async () => {
     const model = fakeModel({
       read: [{ needs: { upsert: [{ node: "household", text: "no dal at lunch", hard: false }] }, touches: [], answered: [], saved: [] },
