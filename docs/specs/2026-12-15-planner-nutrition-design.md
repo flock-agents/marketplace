@@ -77,7 +77,7 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 - **Portion kinds** (closed list): `bread` (per piece: roti, phulka, paratha), `rice` (per cup cooked), `dal_curry` (per
   bowl: dal, sambar, rasam, any gravy), `dry_sabzi` (per bowl), `side` (per bowl: raita, salad, chutney portion),
   `one_dish` (per cup: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
-  glass/cup), `sweet` (per piece or bowl). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
+  cup), `sweet` (per piece or bowl). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
   also mean 3 idlis and 3 laddoos).
 - **Household measures** (owner, 15 Dec: estimate what isn't countable in bowls, cups and spoons; no plates; only
   countable pieces have no size). Closed list with fixed sizes: `piece` (countable: roti, idli, dosa, egg; no size),
