@@ -251,6 +251,10 @@ export function prepHabitAsk(open: readonly { kind: string; word: string }[] | u
  *  the child stayed "my toddler" in every plan). Read from the tree's structure (a person node named only by one of these
  *  words), never from the family's lines. */
 export const CHILD_NAME_ID = "childName";
+/** The planner's own question during the setup questions (the read's `question`, kept in setup.questions): asked next, on its
+ *  own, and closed only by a family reply after it was sent (cycle.ts closeHandedOut), never by any later read (owner, 15 Dec:
+ *  live 14 Dec "Who is Harish, and who is Ankita?" was kept, never handed to the Butler, and closed by the next voice note). */
+export const OWN_QUESTION_ID = "plannerQuestion";
 const CHILD_WORDS = ["toddler", "baby", "kid", "child", "son", "daughter", "boy", "girl", "little one", "infant", "newborn"];
 const DESC_PREFIX = /^(my|our|the|your|her|his)\s+/;
 export function unnamedChild(s: Stored): { id: string; desc: string } | null {
@@ -440,6 +444,10 @@ function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: strin
   // The one prep question, once their dishes show batter or sprouts and the habit is not known (owner, 11 Dec).
   const prep = prepAsked(i, closed);
   if (prep) return { ...base, stage: "asking", ...prep };
+  // The planner's own question goes before the next round (OWN_QUESTION_ID): the latest open one.
+  const own = setup.questions.filter((q) => !q.closed).at(-1);
+  if (own) return { ...base, stage: "asking", gaps: [{ id: OWN_QUESTION_ID, ask: own.text, topic: "own" }],
+    step: { do: "ask", ids: [OWN_QUESTION_ID] }, handOut: [OWN_QUESTION_ID] };
   // A child known only as "my toddler": their name, once, merged into this round's question.
   const child = childNameOpen(i.stored, closed);
   const childAsk = child ? childNameAsk(child.desc) : null;

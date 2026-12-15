@@ -415,7 +415,11 @@ describe("the agent's interface", () => {
     // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
     for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
     // A5: tell's message is sent first, word for word, then the Butler goes on.
-    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word.");
+    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word, as its own");
+    // Owner 15 Dec: the focus's next question is never dropped for a later topic, and the Butler's own lines are only what it sent.
+    expect(skill).toContain("Never drop it, never swap it for a later topic.");
+    expect(skill).toContain("Your own lines are only messages you really sent");
+    expect(skill).not.toContain("message_sent");
     expect(operations.find((o) => o.name === "tell")!.description).toContain("send its message first, word for word");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.

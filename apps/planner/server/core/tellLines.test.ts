@@ -18,6 +18,19 @@ describe("tell's lines", () => {
     expect(lines.map((l) => l.text)).toEqual(["roti sabzi", "no dal at lunch"]);
   });
 
+  test("with Flock's chat, the Butler's own lines are left out: the chat is what was really sent (live 14 Dec)", () => {
+    const lines = tellLines({
+      butler: "Butler",
+      chat: [{ id: "a1", who: "Butler", text: "On weekdays, who has lunch at home?" }, { id: "a2", who: "Arun", text: "only Arya and Sangeetha" }, { id: "a3", who: "Arun", text: "dinner all three of us" }],
+      lines: [{ text: "Do they eat at home, carry a box, or eat out?", who: "Butler" }, { id: "a3", text: "dinner all three of us", who: "Arun" }],
+    });
+    expect(lines.map((l) => [l.who, l.text])).toEqual([[ASSISTANT, "On weekdays, who has lunch at home?"], ["Arun", "only Arya and Sangeetha"], ["Arun", "dinner all three of us"]]);
+  });
+
+  test("without Flock's chat, the Butler's own lines are kept as before", () => {
+    expect(tellLines({ butler: "Butler", lines: [{ text: "Anything else?", who: "Butler" }, { text: "no", who: "Ravi" }] }).map((l) => l.who)).toEqual([ASSISTANT, "Ravi"]);
+  });
+
   test("the Butler's own name marks its lines", () => {
     expect(tellLines({ butler: "Asha", lines: [{ text: "Anything else?", who: "asha" }] })[0].who).toBe(ASSISTANT);
   });
