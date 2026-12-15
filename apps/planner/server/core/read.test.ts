@@ -213,6 +213,12 @@ describe("nutrition in the read", () => {
     expect(["Phulka", "Chapati", "Tawa roti", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([4, 4, 4, 4]);
     expect(READ_SYSTEM).toContain("A count of an everyday staple in its general word");
   });
+  it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {
+    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), input());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", per: { kcal: 90 }, quote: "q" }]);
+    expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","bowl","cup","tbsp","tsp"]},"per"');
+  });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {
     const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), input());
     if (!r.ok) throw new Error("read failed");

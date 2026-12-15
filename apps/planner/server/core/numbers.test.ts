@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { PORTION_KINDS } from "./nutrition";
-import { PORTIONS_SCHEMA, PORTIONS_SYSTEM, defaultPortions, portionPeople, readNumbers } from "./numbers";
+import { PORTIONS_SCHEMA, PORTIONS_SYSTEM, defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { householdFacts } from "./setup";
 
 const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } });
@@ -70,5 +70,24 @@ describe("defaultPortions", () => {
     expect(PORTIONS_SYSTEM).not.toContain("Only kinds");
     expect(PORTIONS_SYSTEM).toMatch(/3 rotis/);
     expect((PORTIONS_SCHEMA.properties.people.items.properties.portions as any).required).toEqual([...PORTION_KINDS]);
+  });
+});
+
+describe("familyNumbers (final review I3)", () => {
+  const all = { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 };
+  const kept = { kind: "dal_curry" as const, unit: "bowl" as const, per: all, from: "model" as const };
+  it("converts their unit to the kept one and keeps the nutrients they did not give", () => {
+    expect(familyNumbers(kept, { unit: "cup", per: { kcal: 200 } })).toEqual({ kind: "dal_curry", unit: "bowl", per: { ...all, kcal: 150 } });
+    expect(familyNumbers(kept, { per: { protein_g: 14 } })).toEqual({ kind: "dal_curry", unit: "bowl", per: { ...all, protein_g: 14 } });
+  });
+  it("nothing kept: all five and a kind, in their unit or the kind's own", () => {
+    expect(familyNumbers(null, { kind: "dal_curry", per: { kcal: 200 } })).toBeNull();
+    expect(familyNumbers(null, { kind: "dal_curry", per: all })).toEqual({ kind: "dal_curry", unit: "bowl", per: all });
+    expect(familyNumbers(null, { kind: "dal_curry", unit: "cup", per: all })).toEqual({ kind: "dal_curry", unit: "cup", per: all });
+    expect(familyNumbers(null, { per: all })).toBeNull();
+  });
+  it("a piece and a volume never convert: only a whole set is kept, in their unit", () => {
+    expect(familyNumbers(kept, { unit: "piece", per: { kcal: 90 } })).toBeNull();
+    expect(familyNumbers(kept, { unit: "piece", per: all })).toEqual({ kind: "dal_curry", unit: "piece", per: all });
   });
 });

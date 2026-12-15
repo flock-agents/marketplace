@@ -239,6 +239,19 @@ describe("dish numbers on the dish book", () => {
     expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ kind: "dal_curry", unit: "bowl", from: "family" });
   });
 
+  it("setFamilyNumbers on a dish with no row: none without a meal; with one, a library row is added and its writes are emitted", async () => {
+    const k = await start();
+    const seen: [string, string, string, string][] = [];
+    const emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => { seen.push([table, id, op, by]); };
+    expect(setFamilyNumbers(k.kit.db, { dish: "Pesarattu", numbers: per(14), kind: "pieces", unit: "piece" }, "test", emit)).toBeNull();
+    expect(seen).toEqual([]);
+    expect(setFamilyNumbers(k.kit.db, { dish: "Pesarattu", meal: "Breakfast", numbers: per(14), kind: "pieces", unit: "piece" }, "test", emit))
+      .toEqual({ kind: "pieces", unit: "piece", per: per(14), from: "family" });
+    expect(dishNumbers(k.kit.db, "Pesarattu")).toMatchObject({ unit: "piece", from: "family" });
+    expect(seen.map(([table, , op]) => `${table} ${op}`)).toContain("library insert");
+    expect(seen.every(([, , , by]) => by === "test")).toBe(true);
+  });
+
   it("catalog dishes get numbers too", async () => {
     const k = await start();
     keepReadNumbers(k.kit.db, [read("Phulka", 3, "bread", "piece")], "test");

@@ -7,8 +7,8 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
-import { NUTRIENTS, tracked, type DishNumbers, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
-import { defaultPortions, portionPeople } from "./numbers";
+import { tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
@@ -173,7 +173,7 @@ export type CycleDeps = {
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
   /** Keep the numbers the family gave a dish (dishBook.ts setFamilyNumbers): the dish's numbers as kept, null when it was not kept. */
-  setNumbers?: (x: { dish: string; kind?: PortionKind; numbers: Numbers }, by: string) => DishNumbers | null;
+  setNumbers?: (x: { dish: string; kind?: PortionKind; unit?: Measure; meal?: string; numbers: Numbers }, by: string) => DishNumbers | null;
   /** The family's prep habits (prep.ts), and keeping one they said. */
   prepHabits?: () => PrepHabit[];
   setPrepHabit?: (h: PrepHabit, by: string) => void;
@@ -910,14 +910,22 @@ export function cycle(d: CycleDeps) {
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
     }
-    // A dish's numbers as the read estimated them from what the family said ("our dal has paneer"): over what is kept, the
-    // nutrients not given staying as they were; a dish with no numbers yet needs all five, else it is not kept.
+    // A dish's numbers as the read estimated them from what the family said ("our dal has paneer", "about 200 kcal a bowl"): a
+    // dish with no numbers yet has them read first (one dish), then theirs go over them, converted to its unit (numbers.ts
+    // familyNumbers), and the whole is kept as the family's. Not read and not all five given: not kept.
     for (const x of r.changes.nutrition?.dishes ?? []) {
-      const had = d.numbers?.of(x.dish)?.per;
-      const per = { ...had, ...x.per } as Partial<Numbers>;
-      if (!NUTRIENTS.every((n) => typeof per[n] === "number")) { d.log(`numbers of ${x.dish} not kept: not every nutrient is known`); continue; }
-      const saved = d.setNumbers?.({ dish: x.dish, ...(x.kind ? { kind: x.kind } : {}), numbers: per as Numbers }, opts.by) ?? null;
-      d.log(saved ? `numbers of ${x.dish} kept (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
+      let had = d.numbers?.of(x.dish) ?? null;
+      if (!had && d.numbers) {
+        const got = await readNumbers(d.ask, [x.dish]);
+        const row = got.ok ? got.json[0] : undefined;
+        if (row) had = { kind: row.kind, unit: row.unit, per: row.per, from: "model" };
+        else d.log(`numbers of ${x.dish} not read first${got.ok ? "" : ` (${got.code})`}: only the family's own are kept`);
+      }
+      const merged = familyNumbers(had, x);
+      if (!merged) { d.log(`numbers of ${x.dish} not kept: not every nutrient is known`); continue; }
+      const meal = ahead.find((m) => m.dishes.some((y) => dishKey(y) === dishKey(x.dish)))?.meal;
+      const saved = d.setNumbers?.({ dish: x.dish, kind: merged.kind, unit: merged.unit, ...(meal ? { meal } : {}), numbers: merged.per }, opts.by) ?? null;
+      d.log(saved ? `numbers of ${x.dish} kept per ${merged.unit} (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
     // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. The
     // plan itself is not changed here.

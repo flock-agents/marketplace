@@ -26,7 +26,7 @@ export type Changes = {
     track?: { node: string; on: boolean }[];
     portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: PortionRemoval[] };
     targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] };
-    dishes?: { dish: string; kind?: PortionKind; per: Partial<Numbers>; quote: string }[];
+    dishes?: { dish: string; kind?: PortionKind; unit?: Measure; per: Partial<Numbers>; quote: string }[];
   };
 };
 export type PortionRemoval = { node: string; dish?: string; kind?: PortionKind; extra?: string; meal?: string | null };

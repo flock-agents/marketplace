@@ -396,8 +396,9 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   correction of what was assumed for a kind, is a kind row (bread, rice, dal_curry, dry_sabzi): it holds for every dish of that
   kind. A dish row is only for one particular dish they name ("<person> has 2 aloo parathas" is dish aloo paratha, count 2,
   unit piece). Said again, it replaces the old count; portions.remove lists { node, dish or kind, meal } they take back.
-  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, kind, per: its numbers for one unit, your
-  own estimate, only for the nutrients you can estimate, quote }.
+  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, kind, unit (the measure the numbers are
+  for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your own estimate, only for the nutrients you can estimate,
+  quote }.
 
 Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD. "Next Friday", "this weekend", "from the 13th for a
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
@@ -536,7 +537,7 @@ export const READ_SCHEMA = {
         upsert: { type: "array", items: { type: "object", properties: { node: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
           level: { type: "string", enum: ["guidance", "firm"] }, said: SAID }, required: ["node", "nutrient"] } },
         remove: STRS } },
-      dishes: { type: "array", items: { type: "object", properties: { dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] },
+      dishes: { type: "array", items: { type: "object", properties: { dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, unit: { type: "string", enum: [...MEASURES] },
         per: { type: "object", properties: Object.fromEntries(NUTRIENTS.map((n) => [n, { type: "number" }])) }, quote: S_ }, required: ["dish", "per", "quote"] } } } },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" },
       remove: { type: "array", items: { type: "string" }, description: "The dishes they asked to take off this meal, by name; [] when none." },
@@ -679,7 +680,8 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   const targetsGone = (Array.isArray(t.remove) ? t.remove : []).map(str).filter(Boolean);
   const dishes = list(raw.dishes).flatMap((d) => {
     const per = isRec(d.per) ? Object.fromEntries(NUTRIENTS.flatMap((n) => { const v = numOf(d.per && (d.per as Record<string, unknown>)[n]); return v !== null && v >= 0 ? [[n, v]] : []; })) : {};
-    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish), ...(isIn(PORTION_KINDS, d.kind) ? { kind: isIn(PORTION_KINDS, d.kind) as PortionKind } : {}), per, quote: str(d.quote) }] : [];
+    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish), ...(isIn(PORTION_KINDS, d.kind) ? { kind: isIn(PORTION_KINDS, d.kind) as PortionKind } : {}),
+      ...(isIn(MEASURES, d.unit) ? { unit: isIn(MEASURES, d.unit) as Measure } : {}), per, quote: str(d.quote) }] : [];
   });
   const out: NonNullable<Changes["nutrition"]> = {
     ...(track.length ? { track } : {}),

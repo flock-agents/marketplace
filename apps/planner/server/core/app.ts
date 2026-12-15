@@ -56,7 +56,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     contents: contentsBook(d.db, d.emit),
     numbers,
     setNumbers: (x, by) => {
-      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.kind ? { kind: x.kind } : {}) }, by, d.emit); }
+      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.kind ? { kind: x.kind } : {}), ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}) }, by, d.emit); }
       catch (e) { log(`numbers of ${x.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
     },
     setContents: (c, by) => {

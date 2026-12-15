@@ -3,7 +3,7 @@
 // never asks the family and never changes a plan.
 import type { Ask, Asked } from "./ask";
 import { norm } from "./catalog";
-import { MEASURES, NUTRIENTS, PORTION_KINDS, type Measure, type Numbers, type Portion, type PortionKind } from "./nutrition";
+import { convert, MEASURES, NUTRIENTS, PORTION_KINDS, type DishNumbers, type Measure, type Numbers, type Portion, type PortionKind } from "./nutrition";
 import { CHILD_AGE, type HouseholdFacts } from "./setup";
 import type { Household } from "./types";
 
@@ -26,6 +26,22 @@ export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "a
 
 /** The measure a kind of food is usually counted in. */
 export const NATURAL_UNIT: Record<PortionKind, Measure> = { bread: "piece", pieces: "piece", sweet: "piece", rice: "cup", one_dish: "cup", drink: "cup", dal_curry: "bowl", dry_sabzi: "bowl", side: "bowl" };
+
+/** The family's numbers for a dish (said per one `unit`, some nutrients or all) over what is kept (`had`), to save as theirs: in the
+ *  kept unit, their values converted to it (convert), the nutrients they did not give staying as kept. With nothing kept, or a unit
+ *  that will not convert (a piece and a volume), they must give all five and a kind; else null (not kept). */
+export function familyNumbers(had: DishNumbers | null, x: { kind?: PortionKind; unit?: Measure; per: Partial<Numbers> }): { kind: PortionKind; unit: Measure; per: Numbers } | null {
+  const whole = (kind: PortionKind | undefined, unit: Measure | undefined) =>
+    kind && unit && NUTRIENTS.every((n) => typeof x.per[n] === "number") ? { kind, unit, per: { ...x.per } as Numbers } : null;
+  if (!had) return whole(x.kind, x.unit ?? (x.kind ? NATURAL_UNIT[x.kind] : undefined));
+  const theirs = x.unit ?? had.unit;
+  // How many of their unit one kept unit holds: "200 kcal a bowl" kept per cup is 200 × 200/150.
+  const f = convert(1, had.unit, theirs);
+  if (f === null) return whole(x.kind ?? had.kind, theirs);
+  const per = { ...had.per };
+  for (const n of NUTRIENTS) { const v = x.per[n]; if (typeof v === "number") per[n] = v * f; }
+  return { kind: x.kind ?? had.kind, unit: had.unit, per };
+}
 
 const isKind = (v: unknown): v is PortionKind => (PORTION_KINDS as readonly string[]).includes(v as string);
 const isMeasure = (v: unknown): v is Measure => (MEASURES as readonly string[]).includes(v as string);

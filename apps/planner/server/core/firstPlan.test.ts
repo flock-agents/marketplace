@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
+import { dishNumbers, keepReadNumbers } from "../dishBook";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -357,6 +358,26 @@ describe("the nutrition offer and the read-back", () => {
     const revise = hard.calls.find((c) => c.purpose === "revise");
     expect(revise).toBeTruthy();
     expect(revise!.user).toContain("2026-12-02");
+  });
+
+  describe("the family's numbers for a dish (final review I3)", () => {
+    const said = (dish: string, unit: string, per: object) => ({ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish, unit, per, quote: `${dish}: ${JSON.stringify(per)} a ${unit}` }] } });
+    it("a dish with no numbers yet has them read first, then theirs go over them in its unit, kept as the family's", async () => {
+      const model = fakeModel({ read: [said("Bhindi sabzi", "cup", { kcal: 240 })], numbers: [numbersFor] });
+      const k = await withPlan(model);
+      await tellAndUpdate(k, { lines: [{ id: "n", text: "our bhindi sabzi is about 240 kcal a cup", who: "Manish" }] });
+      const numbersAsked = model.calls.filter((c) => c.purpose === "numbers").map((c) => c.user);
+      expect(numbersAsked.some((u) => u.includes('["Bhindi sabzi"]'))).toBe(true);
+      expect(dishNumbers(k.kit.db, "Bhindi sabzi")).toEqual({ kind: "dal_curry", unit: "bowl", per: { kcal: 180, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }, from: "family" });
+    });
+    it("a dish with numbers: theirs converted to its unit, no read", async () => {
+      const model = fakeModel({ read: [said("Dal fry", "cup", { kcal: 200 })], numbers: [numbersFor] });
+      const k = await withPlan(model);
+      keepReadNumbers(k.kit.db, [{ dish: "Dal fry", meal: "Dinner", kind: "dal_curry", unit: "bowl", per: { kcal: 120, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 } }], "test");
+      await tellAndUpdate(k, { lines: [{ id: "n", text: "our dal fry is about 200 kcal a cup", who: "Manish" }] });
+      expect(model.purposes()).not.toContain("numbers");
+      expect(dishNumbers(k.kit.db, "Dal fry")).toEqual({ kind: "dal_curry", unit: "bowl", per: { kcal: 150, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 }, from: "family" });
+    });
   });
 
   it("the read-back still reaches the reply when the plan check after it cannot run", async () => {
