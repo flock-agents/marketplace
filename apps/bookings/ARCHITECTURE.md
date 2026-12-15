@@ -112,7 +112,10 @@ These are app settings, not code. `GET /api/_app` shows them under `settings`; c
 
 - `today`: today and tomorrow big, then the next days compact, one block per day (Schedule). Click a booking to mark it done (this never re-checks opening hours) or no-show, edit, move, cancel or delete it (cancel and delete ask first, with Undo). The `+` on a day opens Book on that day. Cancelled bookings are hidden here.
 - `book`: pick a day and a service, tap a free time, then say who is coming. Taken times stay visible but cannot be picked, and times already past today count as taken.
-- `services`: the list, an Add form and an Edit/Delete panel.
+- `services` (src/pages/ServicesPage.tsx): the `all_services` block, a `DataView` over `services` declared in `flock.app.json`
+  `customize.views`. Cells edit in place, "+ New" adds a service (30 minutes until its time is changed), and Open shows one
+  service with every field and Delete. The fields are named once with `defineTableFields("services", ...)`. Viewers without
+  the "data" level see it read-only.
 - The agent chat sits beside the page; the booking or service last clicked is sent as its context.
 
 ### Honest limits

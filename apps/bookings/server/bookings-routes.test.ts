@@ -351,7 +351,8 @@ describe("sample rows are marked, flagged by the app's routes, and cleared (T2b)
     const dataDir = mkdtempSync(join(tmpdir(), "bookings-samples-"));
       const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, seed, appName: "T", settings: SETTINGS, privateTables: { bookings: "GET/POST/PATCH/DELETE /api/bookings and GET /api/slots (see ARCHITECTURE.md)" } });
     mountBookingRoutes(hono, kit.db, kit.emitChange, kit.settings, kit.flagSamples);
-    const owner = { "Content-Type": "application/json", "X-Flock-User": "maya" };
+    // The owner as Flock's proxy sends them: signed in, at the app level that may change rows (the kit fails closed without it).
+    const owner = { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "data" };
     const n = (q: string) => (kit.sqlite.query(q).get() as { n: number }).n;
     const seeded = n(`SELECT count(*) AS n FROM bookings`);
     expect(seeded).toBeGreaterThan(0);
