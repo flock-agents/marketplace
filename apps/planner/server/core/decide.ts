@@ -82,7 +82,7 @@ const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s)
 /** The ref of the check that a meal gives what the family asked for it (not a saved need: it lives only in this run's scores). */
 export const ASKED_PREFIX = "asked:";
 
-function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void, numbersOf?: (dish: string) => DishNumbers | null): void {
+function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void, numbersOf?: (dish: string) => DishNumbers | null, plan: PlannedMeal[] = [m]): void {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
@@ -111,7 +111,7 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   for (const { need, plates: on } of byNeed.values()) {
     const text = `the need ${needText(h, need)} at ${at(m)}`;
     add({ group: "meal", kind: "need", ref: need.id, text, meals: [mealKey(m)], question: { type: "noul",
-      instructions: `At ${at(m)}, the plates: ${on.map(plateText).join("; ")}. The need: ${needText(h, need)}. Is this need kept at this meal?` } });
+      instructions: `At ${at(m)}, the plates: ${on.map(plateText).join("; ")}. The need: ${needText(h, need)}.${baselineNote(h, need, plan, numbersOf)} Is this need kept at this meal?` } });
   }
 }
 
@@ -120,7 +120,7 @@ export function decisionItems(i: ScoreInput): Item[] {
   const h = i.household;
   const items: Item[] = [];
   const add = (it: Omit<Item, "name">) => items.push({ ...it, name: `${it.kind}_${items.length}` });
-  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add, i.numbersOf);
+  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add, i.numbersOf, i.plan);
   for (const s of sessionsOf(h, i.plan)) {
     const text = `${s.cook} cooking on ${weekdayOf(s.date)} ${s.date}: ${s.meals.map((m) => `${m.meal}: ${m.dishes.join(", ")}`).join("; ")}`;
     add({ group: "meal", kind: "session", ref: "", text, meals: s.meals.map(mealKey), question: { type: "score", criteria: SESSION_LEVELS,

@@ -215,8 +215,14 @@ describe("a need that repeats a number target (owner, 15 Dec)", () => {
       { id: "carbs-100", text: "under 100 g carbs", meals: [], hard: false, said: { quote: "under 100 g carbs" } } as Need,
     ];
     const h = house({ targets: [target], needs });
-    expect(dad(withoutNumberTwins(h)).needs.map((x) => x.id)).toEqual(["more-paneer", "carbs-100"]);
-    expect(dad(applyChanges(h, {}, "2026-12-15")).needs.map((x) => x.id)).toEqual(["more-paneer", "carbs-100"]);
+    const kept = ["protein-60", "more-paneer", "carbs-100", "breakfast-20", "hard-72"];
+    const h2 = house({ targets: [target], needs: [...needs,
+      { id: "breakfast-20", text: "at least 20 g protein at breakfast", meals: ["Breakfast"], hard: false, said: { quote: "20 g at breakfast" } } as Need,
+      { id: "hard-72", text: "70 g protein, doctor's orders", meals: [], hard: true, said: { quote: "70 g protein, doctor's orders" } } as Need] });
+    // Only the soft, day-wide twin with the target's own number goes; another number, a per-meal or a hard rule stays (review I3).
+    expect(dad(withoutNumberTwins(h2)).needs.map((x) => x.id)).toEqual(kept);
+    expect(dad(applyChanges(h2, {}, "2026-12-15")).needs.map((x) => x.id)).toEqual(kept);
+    expect(dad(withoutNumberTwins(h)).needs.map((x) => x.id)).toEqual(["protein-60", "more-paneer", "carbs-100"]);
     // Nobody with a target: nothing goes.
     expect(dad(withoutNumberTwins(house({ needs }))).needs).toHaveLength(4);
   });
@@ -263,4 +269,14 @@ test("the read-back reads well: by meal, one measure style, fractions in words (
   expect(portionsText([{ kind: "dal_curry", count: 0.25, unit: "bowl" }, { kind: "bread", count: 2.5, unit: "piece" }])).toBe("a quarter bowl of dal and 2 and a half rotis");
   expect(readBackByMeal("Dad", [{ meal: "Breakfast", portions: "2 idlis and half a bowl of sambar" }, { meal: "Dinner", portions: "a bowl of soup" }], true))
     .toBe("I've assumed you have: breakfast 2 idlis and half a bowl of sambar; dinner a bowl of soup. Tell me if that's off.");
+});
+
+test("a plate-scope wish with a baseline carries it to the meal's need question (review I4)", async () => {
+  const { decisionItems } = await import("./decide");
+  const wish = { id: "more-protein", text: "wants more protein", meals: [], hard: false, said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
+  const h = house({ needs: [wish] });
+  const m = meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] });
+  const items = decisionItems({ household: h, plan: [m], history: [], toScore: [m], changeable: [], findings: [], numbersOf } as never);
+  const q = items.find((x) => x.ref === "more-protein" && x.meals.length)!;
+  expect((q.question as { instructions: string }).instructions).toContain("before this wish: about 11 g protein; on the plan now: about 17 g protein.");
 });
