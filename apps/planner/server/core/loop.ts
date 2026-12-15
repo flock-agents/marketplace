@@ -321,13 +321,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const keys = new Set(targets.map(mealKey));
     // Each meal is planned again from what it is now: only what is wanted or failed changes.
     const withNow = targets.map((t) => ({ ...t, want: wants[mealKey(t)] ?? t.want, ...(removes[mealKey(t)] ? { remove: removes[mealKey(t)] } : {}), now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
-    // Found dishes go to a revise only within what the week's new-dish allowance has left: the new dishes already on the plan
-    // count first (counted in code; owner, 15 Dec).
+    // Found dishes go to a revise only within what the week's new-dish allowance has left, never more of them than that (review
+    // I5): the new dishes already on the plan count first (counted in code; owner, 15 Dec). None left: they are only offered.
     const weeks = [...new Set(targets.map((t) => mondayOf(t.date)))];
     const left = Math.min(...weeks.map((w) => Math.max(0, i.newDishesPerWeek - newOn(current, w))));
     if (found.length && purpose === "revise" && !left) log(`suggest: the week's ${i.newDishesPerWeek} new dishes are planned already, found dishes kept for the offer only`);
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
-      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.map(foundLine), foundLeft: left } : {}) }, purpose, log);
+      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.slice(0, left).map(foundLine), foundLeft: left } : {}) }, purpose, log);
   };
   /** The dishes counted as new (owner, 15 Dec: every new dish counts, not only found ones): those any plan or revise round named
    *  new (a dropped round's too), found dishes and those saved new earlier, and (family's dishes known) any dish not in the catalog,

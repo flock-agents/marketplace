@@ -492,6 +492,8 @@ describe("the nutrition offer and the read-back", () => {
       const r = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
       expect(model.purposes()).toContain("suggest");
       expect(model.calls.filter((c) => c.purpose === "revise").some((c) => c.user.includes("Dishes found for this gap"))).toBe(false);
+      // No fight in revise between the gap and the allowance: the found dishes never come in, so no round is told the week has too many.
+      expect(model.calls.filter((c) => c.purpose === "revise").some((c) => c.user.includes("too many new dishes"))).toBe(false);
       // The dishes were found for breakfast; the gap is on meals that are not breakfast: never offered for another meal.
       expect(r.message).not.toContain("Appa's dinners");
       expect(r.message).not.toContain("Want me to add Moong chilla");
