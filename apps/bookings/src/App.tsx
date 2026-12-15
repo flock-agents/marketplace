@@ -37,7 +37,7 @@ export default function App() {
       }}
     >
       {shown === "book" ? <BookPage date={bookDate} onBooked={() => go("today")} />
-        : shown === "services" ? <ServicesPage selected={selected} onSelect={setSelected} />
+        : shown === "services" ? <ServicesPage onSelect={setSelected} />
         : <TodayPage selected={selected} onSelect={setSelected} onBook={(d) => { setBookDate(d); go("book"); }} />}
     </AppShell>
   );

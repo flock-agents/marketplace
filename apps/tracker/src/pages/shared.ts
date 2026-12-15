@@ -14,13 +14,3 @@ export const today = (plusDays = 0): string => {
   const d = new Date(); d.setDate(d.getDate() + plusDays);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-
-/** The form fields for one row. The statuses and priorities live in server/db/constants.ts. */
-export const FIELDS = [
-  { type: "text", name: "title", label: "Title", required: true },
-  { type: "select", name: "status", label: "Status", options: STATUSES },
-  { type: "person", name: "owner", label: "Owner" },
-  { type: "date", name: "due", label: "Due" },
-  { type: "select", name: "priority", label: "Priority", options: PRIORITIES },
-  { type: "longtext", name: "notes", label: "Notes" },
-] as const;

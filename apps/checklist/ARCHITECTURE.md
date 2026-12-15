@@ -87,11 +87,15 @@ One table, `tasks` (server/db/schema.ts), plus the kit's `id`, `created_at`, `up
 
 ### Pages
 
-- One page, `list` (src/pages/ListPage.tsx). `nav` is `none`, so there is no navigation, only the list.
+- One page, `list` (src/pages/ListPage.tsx). `nav` is `auto`: with one page there is no navigation, only the list; a page
+  the owner makes from the table's view joins it (`customPages` in App.tsx).
   Items are grouped by `group_name` in the order the groups first appear (oldest item first), with a "N of M" line and a progress bar.
   The "Who" filter lists the people on the items and narrows both the list and the progress.
   Ticking an item saves at once. The add row at the end adds an item to the last group, or to "General" on an empty list.
-- "Edit items" swaps the list for a table where each item can be edited or deleted (Delete asks first, then offers Undo).
+- "Edit items" swaps the list for the `all_items` block (src/pages/ManageItems.tsx): a `DataView` over `tasks`, declared in
+  `flock.app.json` `customize.views`. Every cell edits in place, "+ New" adds an item, and Open shows one item with every
+  field and Delete (it asks first). The fields are named once with `defineTableFields("tasks", ...)`.
+- Viewers without the "data" level (`useAccess().mayEdit`) see the list read-only: no Edit items, no add row, no ticking.
 - The agent chat sits beside the page.
 
 ### What to change first
@@ -99,5 +103,5 @@ One table, `tasks` (server/db/schema.ts), plus the kit's `id`, `created_at`, `up
 1. The seed rows in server/db/seed.ts: replace the house move with the owner's own list and groups.
 2. The page title (`label("title.list", "Checklist")` in ListPage.tsx) and the starter prompts in App.tsx.
 3. The accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour) and the object (`notebook`; find others with find-object.sh).
-4. To add a column (a link, a cost), add it in server/db/schema.ts and show it in the `meta` line in ListPage.tsx.
+4. To add a column (a link, a cost), add it in server/db/schema.ts, show it in the `meta` line in ListPage.tsx and add it to `TASK_FIELDS` in ManageItems.tsx.
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.

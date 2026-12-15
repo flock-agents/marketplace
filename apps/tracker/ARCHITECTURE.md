@@ -78,7 +78,7 @@ An installed copy that nobody edited follows its package and the component libra
 ## This app: Tracker
 
 For rows with a status that move through stages: vendors, repairs, collections, follow-ups. Not for hiring: candidates moving through stages belong in `pipeline`.
-Start here when the owner says "keep track of…". It has a list with filters and search, and a page per row.
+Start here when the owner says "keep track of…". It has one list: the numbers on top, then the rows as a table you edit in place, with search and filters.
 
 ### Data
 
@@ -88,14 +88,15 @@ and `notes`.
 
 ### Pages
 
-- `list` (src/pages/ListPage.tsx): the numbers (open, waiting, overdue, due this week), search, a status filter, open rows first,
-  the table with load-more, and an Add form.
-- `detail` (src/pages/DetailPage.tsx, route `#/item/<id>`): every field, an inline edit form, and Delete with a confirm and an Undo that restores the very same row (through the kit's change log).
-- The agent chat sits beside the page. The open row is sent as its context.
+- `list` (src/pages/ListPage.tsx): the numbers (open, waiting, overdue, due this week), then the `all_items` block: a
+  `DataView` over `items` (declared in `flock.app.json` `customize.views`), by due date. Cells edit in place, "+ New" adds
+  a row, search and Filter sit above it, and Open shows the row in a `RecordView` (every field, Notes too, and Delete).
+  The fields are named once with `defineTableFields("items", ...)`. Viewers without the "data" level see it read-only.
+- The agent chat sits beside the page. The opened row is sent as its context.
 
 ### What to change first
 
-1. The schema: rename `items`, drop the columns you don't need, change the statuses (also in src/pages/shared.ts).
+1. The schema: rename `items`, drop the columns you don't need, change the statuses (also in src/pages/shared.ts) and the fields in `ITEM_FIELDS` (src/pages/ListPage.tsx).
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.
 2. The seed rows in server/db/seed.ts: replace the renovation vendors with the owner's real kind of rows.
 3. The page titles (`label("title.list", "Tracker")` in ListPage.tsx), the nav name and the starter prompts in App.tsx.

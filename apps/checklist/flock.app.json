@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One list of things to tick off, grouped, with who and by when: a move, a trip, a launch.",
-  "version": "1.2.0-beta.1",
+  "version": "1.2.0-beta.2",
   "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
@@ -36,7 +36,7 @@
   "objects": [
     "notebook"
   ],
-  "nav": "none",
+  "nav": "auto",
   "chat": "side",
   "titleFromName": "title.list",
   "labels": {
@@ -88,6 +88,12 @@
             "locked": true
           }
         }
+      }
+    },
+    "views": {
+      "all_items": {
+        "table": "tasks",
+        "page": "list"
       }
     }
   },
