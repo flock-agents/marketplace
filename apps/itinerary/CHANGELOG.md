@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.5
+
+- Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.4
 
 - Packing is a list grouped by who carries it: tick an item packed right in the list (also by keyboard), and Add opens a small form for the item and who. It was a table. A customized copy: take `src/pages/PackingPage.tsx` and `PACK_FIELDS` in `src/pages/shared.ts`.

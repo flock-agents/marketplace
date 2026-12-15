@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.4
+
+- Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.3
 
 - `flock.app.json` lists All deals before Pipeline, as the app shows them; nothing else changes.
