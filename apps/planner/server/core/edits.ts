@@ -2,7 +2,7 @@
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
 import { dishKey, validFill, validShape } from "./shapes";
-import { NUTRIENTS, type Nutrient, type NutritionTarget, type Numbers, type Portion, type PortionKind } from "./nutrition";
+import { NUTRIENTS, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion, type PortionKind } from "./nutrition";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
