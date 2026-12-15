@@ -222,19 +222,19 @@ describe("tracked plates carry their numbers", () => {
     ({ household: h, plan: toScore, history: [], toScore, changeable: [], findings: [], ...(withNumbers ? { numbersOf } : {}) }) as never;
   const plateOf = (items: ReturnType<typeof decisionItems>, ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;
   const targets = [
-    { id: "t1", nutrient: "protein_g", min: 60, level: "guidance", said: { quote: "more protein" } },
-    { id: "t2", nutrient: "carbs_g", max: 150, level: "firm", said: { quote: "less carbs" } },
+    { id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } },
+    { id: "t2", nutrient: "carbs_g", max: 150, said: { quote: "carbs under 150" } },
   ];
 
   it("tracked plate question carries numbers and targets", () => {
     const items = decisionItems(input(withAsha({ nutrition: { on: true }, targets }), true));
     const q = plateOf(items, "asha");
     expect(q.text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre)");
-    expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs.");
+    expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets (code checks the day): at least 60 g protein; at most 150 g carbs.");
     expect(plateOf(items, "ravi").text).not.toContain("≈");
-    // Numbers and aims only inform: the question says a plate's score never goes down for them (final review I1).
-    expect((q.question as { instructions: string }).instructions).toContain("firm: at most 150 g carbs. These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.");
-    expect((plateOf(items, "ravi").question as { instructions: string }).instructions).not.toContain("information only");
+    // Numbers never lower a plate's score on their own (final review I1), but may judge a stated soft need about nutrition (owner, 15 Dec).
+    expect((q.question as { instructions: string }).instructions).toContain("at most 150 g carbs. These numbers and targets never lower a plate's score on their own: code checks the targets on the day. Use them only to judge a need about nutrition the family stated for this person");
+    expect((plateOf(items, "ravi").question as { instructions: string }).instructions).not.toContain("never lower a plate's score");
   });
 
   it("a plate with a dish that has no numbers shows none", () => {
@@ -249,21 +249,20 @@ describe("tracked plates carry their numbers", () => {
     expect(decisionItems(input(withAsha({ nutrition: { on: false }, targets }), true)).map((x) => x.question)).toEqual(plain);
   });
 
-  it("a guidance target never reads as a hard rule", async () => {
+  it("a target reads as its number only, with no level (owner, 15 Dec: any number is firm)", async () => {
     const { targetsText } = await import("./nutrition");
-    const text = targetsText(withAsha({ nutrition: { on: true }, targets: [targets[0]] }), "asha");
-    expect(text).toBe("aim: at least 60 g protein");
-    for (const w of ["hard", "must", "never", "fail", "firm", "need"]) expect(text.toLowerCase()).not.toContain(w);
+    expect(targetsText(withAsha({ nutrition: { on: true }, targets: [targets[0]] }), "asha")).toBe("at least 60 g protein");
+    expect(targetsText(withAsha({ nutrition: { on: true }, targets: [{ ...targets[0], level: "guidance" }] }), "asha")).toBe("at least 60 g protein");
   });
 
   it("the LLM scorer's plate lines carry the same numbers and targets, and are unchanged without numbersOf", async () => {
     const { platesText } = await import("./score");
     const h = withAsha({ nutrition: { on: true }, targets });
     const m = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
-    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs | These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.");
-    expect(platesText(h, m, numbersOf).split("\n").find((l) => l.includes("ravi"))).not.toContain("information only");
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): at least 60 g protein; at most 150 g carbs | These numbers and targets never lower a plate's score on their own: code checks the targets on the day.");
+    expect(platesText(h, m, numbersOf).split("\n").find((l) => l.includes("ravi"))).not.toContain("never lower a plate's score");
     expect(platesText(h, m)).not.toContain("≈");
-    expect(platesText(h, m)).not.toContain("information only");
+    expect(platesText(h, m)).not.toContain("never lower a plate's score");
     expect(platesText(h, m)).not.toContain("nutrition targets");
   });
 });

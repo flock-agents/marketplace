@@ -2,7 +2,7 @@
 import type { Nutrient, Numbers, NutritionTarget } from "./nutrition";
 
 /** A target as shown beside its nutrient, never a verdict: " (aim ≥60 g protein)", " (aim ≤150 g carbs)", " (aim 1800–2000 kcal)".
- *  Firm and guidance read the same. */
+ *  Every target is firm and reads the same. */
 export const aimText = (t: Pick<NutritionTarget, "min" | "max"> | undefined, unit: string): string => {
   const min = t?.min ?? null, max = t?.max ?? null;
   if (min !== null && max !== null) return ` (aim ${min}–${max} ${unit})`;

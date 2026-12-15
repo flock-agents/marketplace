@@ -336,8 +336,7 @@ function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string
     if (min === undefined && max === undefined) continue;
     for (const p of peopleOf(out, u.node)) {
       const id = `${p.id}:${u.nutrient}`; // a person has one target per nutrient: a restatement replaces it, whatever id came with it
-      const row: NutritionTarget = { id, nutrient: u.nutrient as Nutrient, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}),
-        level: u.level === "firm" ? "firm" : "guidance", said: saidOf(u.said, today) };
+      const row: NutritionTarget = { id, nutrient: u.nutrient as Nutrient, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), said: saidOf(u.said, today) };
       out = out.map((n) => (n.id === p.id ? { ...n, targets: [...(n.targets ?? []).filter((t) => t.id !== id), row] } : n));
     }
   }
@@ -716,4 +715,22 @@ export function ownNutrition(c: Changes, lines: readonly Said1[], tree: readonly
   const portions = n.portions?.upsert ? { ...n.portions, upsert: moved(n.portions.upsert, "count") } : n.portions;
   const targets = n.targets?.upsert ? { ...n.targets, upsert: moved(n.targets.upsert, "target") } : n.targets;
   return { ...c, nutrition: { ...n, ...(track ? { track: track as typeof n.track } : {}), ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
+}
+
+/** The words a nutrient goes by, for numberOnce. */
+const NUTRIENT_WORDS: Record<Nutrient, RegExp> = { kcal: /\b(kcal|calories?|cals?)\b/, protein_g: /\bproteins?\b/, carbs_g: /\bcarb(s|ohydrates?)?\b/,
+  fat_g: /\bfats?\b/, fibre_g: /\bfib(re|er)s?\b/ };
+/** A number is saved once, as the target only (owner, 15 Dec: "at least 70 g protein" was also saved as a text need, and the
+ *  scorer graded it twice): a need this read saves that names a target's nutrient and its number is dropped and logged. */
+export function numberOnce(c: Changes, log: (l: string) => void = () => {}): Changes {
+  const targets = c.nutrition?.targets?.upsert ?? [];
+  if (!targets.length || !c.needs?.upsert?.length) return c;
+  const upsert = c.needs.upsert.filter((u) => {
+    const text = `${str(u.text)} ${str(u.said?.quote)}`.toLowerCase();
+    const twice = targets.some((t) => !!t.nutrient && NUTRIENT_WORDS[t.nutrient].test(text)
+      && [t.min, t.max].some((v) => typeof v === "number" && new RegExp(`(^|[^\\d.])${String(v).replace(".", "\\.")}(?![\\d.]*\\d)`).test(text)));
+    if (twice) log(`need ${JSON.stringify(str(u.text))} is a target's number said again: kept as the target only`);
+    return !twice;
+  });
+  return upsert.length === c.needs.upsert.length ? c : { ...c, needs: { ...c.needs, upsert } };
 }

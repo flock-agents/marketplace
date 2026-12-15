@@ -360,11 +360,12 @@ describe("nutrition: tracking, targets and counts", () => {
     const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "a", kind: "person", name: "A" }, { id: "b", kind: "person", name: "B" }] }, nutrition: { track: [{ node: "household", on: true }] } }, TODAY);
     expect(h.tree.filter((n) => n.kind === "person").map((n) => n.nutrition)).toEqual([{ on: true }, { on: true }]);
   });
-  it("target upsert keeps level, gets a stable id, and a restated one replaces it whole", () => {
-    let h = applyChanges(withDad(), { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, max: 90, level: "firm", said: { quote: "doctor says 60 g protein" } }] } } }, TODAY);
-    expect(dad(h).targets).toEqual([{ id: "dad:protein_g", nutrient: "protein_g", min: 60, max: 90, level: "firm", said: { quote: "doctor says 60 g protein", by: null, on: TODAY } }]);
+  it("target upsert gets a stable id and no level (any number is firm), and a restated one replaces it whole", () => {
+    let h = applyChanges(withDad(), { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, max: 90, said: { quote: "doctor says 60 g protein" } }] } } }, TODAY);
+    expect(dad(h).targets).toEqual([{ id: "dad:protein_g", nutrient: "protein_g", min: 60, max: 90, said: { quote: "doctor says 60 g protein", by: null, on: TODAY } }]);
     h = applyChanges(h, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 70 }] } } }, TODAY);
-    expect(dad(h).targets).toMatchObject([{ id: "dad:protein_g", min: 70, level: "guidance" }]);
+    expect(dad(h).targets).toMatchObject([{ id: "dad:protein_g", min: 70 }]);
+    expect(dad(h).targets![0]).not.toHaveProperty("level");
     expect(dad(h).targets![0]).not.toHaveProperty("max");
     expect(dad(applyChanges(h, { nutrition: { targets: { remove: ["dad:protein_g"] } } }, TODAY)).targets).toEqual([]);
   });

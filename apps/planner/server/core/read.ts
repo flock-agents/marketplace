@@ -4,7 +4,7 @@
 import type { Ask, Asked } from "./ask";
 import { calendarText } from "./calendar";
 import { householdText, mealsText } from "./context";
-import { ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
+import { numberOnce, ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
 import { MEASURES, NUTRIENTS, PORTION_KINDS, stapleKind, type Measure, type Nutrient, type PortionKind } from "./nutrition";
@@ -389,9 +389,10 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   dish has in it. Each person is a node (id or name); for "everyone" write one entry for each person.
   track: [{ node, on }]: on true for "track <person>", false for "stop tracking".
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
-  fibre_g), min and/or max, level, quote }. level is firm only when their words are firm (a doctor's advice, "must", "strictly"),
-  else guidance. Words with no number ("high protein") stay a need, as before. A target restated for the same person and nutrient
-  replaces the old one; targets.remove lists the ids they drop.
+  fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
+  number is saved once, here only: never also a need. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  a need on the person, as before, never a target. A target restated for the same person and nutrient replaces the old one;
+  targets.remove lists the ids they drop.
   portions: any count anyone says of what a person has, tracked or not, in pieces or a household measure (piece, bowl, cup, tbsp,
   tsp): { node, dish (their word for it) or kind (bread, rice, dal_curry, dry_sabzi, side, one_dish, pieces, drink, sweet), count,
   unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in <person>'s tea" is dish tea, extra sugar),
@@ -551,7 +552,7 @@ export const READ_SCHEMA = {
         remove: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, extra: S_, meal: NS }, required: ["node"] } } } },
       targets: { type: "object", properties: {
         upsert: { type: "array", items: { type: "object", properties: { node: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
-          level: { type: "string", enum: ["guidance", "firm"] }, said: SAID }, required: ["node", "nutrient"] } },
+          said: SAID }, required: ["node", "nutrient"] } },
         remove: STRS } },
       dishes: { type: "array", items: { type: "object", properties: { dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, unit: { type: "string", enum: [...MEASURES] },
         per: { type: "object", properties: Object.fromEntries(NUTRIENTS.map((n) => [n, { type: "number" }])) }, quote: S_ }, required: ["dish", "per", "quote"] } } } },
@@ -693,8 +694,7 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
     const nutrient = isIn(NUTRIENTS, u.nutrient), min = numOf(u.min), max = numOf(u.max);
     if (!str(u.node) || !nutrient || (min === null && max === null)) return [];
     const q = said(u.said);
-    return [{ node: str(u.node), nutrient: nutrient as Nutrient, ...(min !== null ? { min } : {}), ...(max !== null ? { max } : {}),
-      level: u.level === "firm" ? "firm" as const : "guidance" as const, ...(q ? { said: q } : {}) }];
+    return [{ node: str(u.node), nutrient: nutrient as Nutrient, ...(min !== null ? { min } : {}), ...(max !== null ? { max } : {}), ...(q ? { said: q } : {}) }];
   });
   const targetsGone = (Array.isArray(t.remove) ? t.remove : []).map(str).filter(Boolean);
   const dishes = list(raw.dishes).flatMap((d) => {
@@ -728,7 +728,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     keep: KEEPS.find((k) => k === t.keep) ?? ("this_time" as Keep) }));
   return { ok: true, json: {
     // The one-meal field is code's to write (from one_meal), never the read's routine.
-    changes: ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log),
+    changes: numberOnce(ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log), i.log),
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
     partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),

@@ -130,15 +130,16 @@ describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
   const input = (h: unknown) => ({ household: h, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner" }], fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] }) as unknown as Parameters<typeof planPrompt>[0];
   const tree = (extra: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra } : n)) });
   const targets = [
-    { id: "t1", nutrient: "protein_g", min: 60, level: "guidance", said: { quote: "more protein" } },
-    { id: "t2", nutrient: "carbs_g", max: 150, level: "firm", said: { quote: "less carbs" } },
+    { id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } },
+    { id: "t2", nutrient: "carbs_g", max: 150, said: { quote: "carbs under 150" } },
   ];
-  it("a tracked person's targets read as an aim or firm, after the counts", () => {
+  it("a tracked person's targets read as the family's numbers, firm, after the counts", () => {
     const user = planPrompt(input(tree({ nutrition: { on: true }, targets }))).user;
     // Said once, in plain words: the household JSON carries no targets or tracking keys.
     expect(user).not.toContain('"targets"');
     expect(user).not.toContain('"nutrition"');
-    expect(user).toContain("Their nutrition targets (an aim is a preference: lean dishes toward it, keeping their usual food; code checks the day):\n- Yogesh: aim: at least 60 g protein; firm: at most 150 g carbs\n\nMeals to plan:");
+    expect(user).not.toContain("aim");
+    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n\nMeals to plan:");
   });
   it("the plan input is byte-identical when no tracked person has a target", () => {
     const strip = (h: typeof HOME) => JSON.parse(JSON.stringify(h, (k, v) => (k === "targets" || k === "nutrition" ? undefined : v)));

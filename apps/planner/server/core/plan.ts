@@ -232,12 +232,12 @@ export function countsSection(h: Household): string[] {
   return lines.length ? ["What they say they have (their own counts, for the servings on their plates):", ...lines, ""] : [];
 }
 
-/** Each tracked person's targets in plain words (nutrition.ts targetsText: an aim, or firm), one line each, so the first plan
- *  leans toward them and revise handles only what is left: "- Dad: aim: at least 60 g protein". Nothing at all when no tracked
- *  person has a target. */
+/** Each tracked person's targets in plain words (nutrition.ts targetsText), one line each, so the first plan meets them where it
+ *  can and revise handles only what is left: "- Dad: at least 60 g protein". Every target is firm (owner, 15 Dec). Nothing at all
+ *  when no tracked person has a target. */
 export function targetsSection(h: Household): string[] {
   const lines = tracked(h).flatMap((n) => { const t = targetsText(h, n.id); return t ? [`- ${n.name}: ${t}`] : []; });
-  return lines.length ? ["Their nutrition targets (an aim is a preference: lean dishes toward it, keeping their usual food; code checks the day):", ...lines, ""] : [];
+  return lines.length ? ["Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):", ...lines, ""] : [];
 }
 
 /** The plan prompt; a revise gets the small, focused one. */

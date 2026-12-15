@@ -30,7 +30,10 @@ export type PersonNutrition = { on: boolean };
 /** What a person has of a dish or a kind (or of an extra on a dish): `dish` or `kind`, never both; `extra` only with `dish`.
  *  `meal`: null or none for any meal. `unit`: none means the dish's own unit. */
 export type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said };
-export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; level: "guidance" | "firm"; said: Said };
+/** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
+ *  120" are as firm as "strictly"): code checks it like a hard rule. Words with no number ("more protein") are a need, never this.
+ *  A row stored with an older `level` ("guidance") is read the same way: the field is no longer looked at. */
+export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; said: Said };
 
 /** One dish's numbers as read from a source, for the book to keep. */
 export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers };
@@ -220,21 +223,16 @@ export function gapText(g: Gap, h: Household, days: DayNumbers[] = []): string {
 }
 
 /** Code's findings on tracked people's targets: each gap names each meal of its day (`key` its mealKey, `text` "<key>: <gap>"),
- *  for the revise round of a meal this message may change. A firm gap is handled like a hard-rule finding; a guidance gap is a
- *  preference (owner, 15 Dec: it is feedback to replan, kept only where the scores hold). Nobody tracked: none. */
-export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { guidance: { key: string; text: string }[]; firm: { key: string; text: string }[] } {
-  if (!tracked(h).length) return { guidance: [], firm: [] };
+ *  for the revise round of a meal this message may change. Every target is firm (owner, 15 Dec): a gap is handled like a
+ *  hard-rule finding. Nobody tracked: none. */
+export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { key: string; text: string }[] {
+  if (!tracked(h).length) return [];
   const days = dayNumbers(plateNumbers(plan, h, numbersOf));
-  const gaps = targetGaps(days, h, plan);
-  const guidance = gaps.filter((g) => g.target.level !== "firm")
-    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${AIM_LINE}` })));
-  const firm = gaps.filter((g) => g.target.level === "firm")
-    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. A firm target: change dishes on this day toward it; never the person's portions.` })));
-  return { guidance, firm };
+  return targetGaps(days, h, plan)
+    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}` })));
 }
-/** How a guidance gap reads to the revise round: a preference, never a rule. */
-export const AIM_LINE = "A guidance target, a preference rather than a rule: where it fits, swap a dish on this day to come closer to it; "
-  + "never at the cost of any rule or need, never by dropping the family's usual dishes (their rice, idlis, staples), never the person's portions.";
+/** How a target gap reads to the revise round. */
+export const FIRM_LINE = "A target the family set: change dishes on this day toward it; never the person's portions.";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */
@@ -251,14 +249,14 @@ export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numb
   return p && !p.unknown.length && dishes.length ? ` (${plateNumbersText(p.numbers)})` : "";
 }
 
-/** Said on a plate question whose plate shows numbers or targets: they only inform; firm gaps reach the loop as code's findings. */
-export const NUMBERS_INFO_ONLY = "These numbers and aims are information only: a plate's score never goes down because of them; code checks the day.";
+/** Said on a plate question whose plate shows numbers or targets (owner, 15 Dec): the numbers never lower a plate's score on their
+ *  own (code checks targets on the day), but a soft need about nutrition the family stated ("more protein") may be judged with them. */
+export const NUMBERS_INFO_ONLY = "These numbers and targets never lower a plate's score on their own: code checks the targets on the day. "
+  + "Use them only to judge a need about nutrition the family stated for this person (\"more protein\", \"less carbs\").";
 
-/** A tracked person's targets in plain words, each with its level: a guidance target is an aim, a firm one is firm. "" when none. */
+/** A tracked person's targets in plain words: "at least 60 g protein; at most 150 g carbs". "" when none. */
 export function targetsText(h: Household, who: string): string {
   const person = tracked(h).find((p) => p.id === who);
-  return (person?.targets ?? []).map((t) => {
-    const lim = [t.min !== null && t.min !== undefined ? `at least ${t.min} ${LABEL[t.nutrient]}` : "", t.max !== null && t.max !== undefined ? `at most ${t.max} ${LABEL[t.nutrient]}` : ""].filter(Boolean).join(", ");
-    return `${t.level === "firm" ? "firm" : "aim"}: ${lim}`;
-  }).filter((x) => !x.endsWith(": ")).join("; ");
+  return (person?.targets ?? []).map((t) => [t.min !== null && t.min !== undefined ? `at least ${t.min} ${LABEL[t.nutrient]}` : "",
+    t.max !== null && t.max !== undefined ? `at most ${t.max} ${LABEL[t.nutrient]}` : ""].filter(Boolean).join(", ")).filter(Boolean).join("; ");
 }

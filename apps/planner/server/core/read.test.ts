@@ -180,12 +180,32 @@ describe("nutrition in the read", () => {
       { node: "dad", dish: "rice", count: 0 }, { node: "dad", dish: "rice", count: 1, unit: "glass" }, { node: "dad", count: 1 },
       { node: "dad", kind: "rice", count: 1, unit: "cup", meal: "Dinner" }] },
     dishes: [{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }, { dish: "x", per: {}, quote: "q" }] } };
-  it("parses a firm and a guidance target and drops one with an unknown nutrient or no number", async () => {
+  it("parses every target with a number the same way, with no level, and drops one with an unknown nutrient or no number (owner, 15 Dec)", async () => {
     const r = await readStep(fake(raw), withDad());
     if (!r.ok) throw new Error("read failed");
     const n = r.json.changes.nutrition!;
     expect(n.track).toEqual([{ node: "dad", on: true }]);
-    expect(n.targets!.upsert!.map((t) => [t.nutrient, t.level, t.min ?? null, t.max ?? null])).toEqual([["protein_g", "firm", 60, null], ["kcal", "guidance", null, 1800]]);
+    expect(n.targets!.upsert!.map((t) => [t.nutrient, t.min ?? null, t.max ?? null])).toEqual([["protein_g", 60, null], ["kcal", null, 1800]]);
+    for (const t of n.targets!.upsert!) expect(t).not.toHaveProperty("level");
+  });
+  it("a number is saved once, as the target: a need this read saves with the same nutrient and number is dropped (owner, 15 Dec)", async () => {
+    const logs: string[] = [];
+    const r = await readStep(fake({ needs: { upsert: [
+      { node: "dad", text: "Wants more protein, at least 60 g a day", hard: false, said: { quote: "at least 60 g protein" } },
+      { node: "dad", text: "More paneer", hard: false, said: { quote: "more paneer" } },
+      { node: "dad", text: "Wants 160 g protein", hard: false, said: { quote: "160 g protein" } }] },
+      nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }] } } }), { ...withDad(), log: (l: string) => logs.push(l) });
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.changes.needs!.upsert!.map((u) => u.text)).toEqual(["More paneer", "Wants 160 g protein"]);
+    expect(r.json.changes.nutrition!.targets!.upsert).toHaveLength(1);
+    expect(logs).toContain('need "Wants more protein, at least 60 g a day" is a target\'s number said again: kept as the target only');
+  });
+  it("the read prompt: any number is a target, no number is a need, never both", () => {
+    const t = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(t).toContain("A number is saved once, here only: never also a need.");
+    expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target.");
+    expect(t).not.toContain("guidance");
+    expect(JSON.stringify(READ_SCHEMA)).not.toContain("guidance");
   });
   it("keeps valid counts only and a dish with a number", async () => {
     const r = await readStep(fake(raw), withDad());

@@ -8,7 +8,7 @@ Nutrition for the people who want it.
 - Each dish's calories, protein, carbs, fat and fibre per serving are estimated once and kept, so a dish gives the same numbers every day and on every page. Say so when one is off ("our dal has paneer in it") and it is corrected for good.
 - Portions are saved for everyone, tracked or not, from what anyone says ("I eat 3 rotis at dinner"). For tracked people the planner assumes usual portions for their age and reads them back to you. It changes dishes, never portions.
 - Measures are a piece, a bowl (150 ml), a cup (200 ml), a tablespoon or a teaspoon.
-- Targets only as you state them. "Keep my carbs under 150 g" or "try to have more protein" is an aim: the planner tries other dishes to come closer, but keeps your usual food and keeps a change only when the plan is just as good otherwise. "Strictly, doctor's advice" is firm: the planner works harder to meet it. Nothing is ever marked as failed.
+- Targets only as you state them. Any number is a target the planner works to meet by changing dishes, never portions: "at least 70 g protein", "try to keep carbs under 120" and "about 1800 kcal" all count the same. Words with no number ("more protein", "lighter dinners") are a wish like any other ("more paneer"), and the planner may use the numbers to judge it. A number is saved once, as the target. Nothing is ever marked as failed.
 - Meals away from home are not counted.
 - Shown as one line per tracked person per day in the plan message, on the Week page, and at `GET /api/plan/nutrition`.
 

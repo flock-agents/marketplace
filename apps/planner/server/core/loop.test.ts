@@ -410,11 +410,12 @@ describe("what a household change is about (the generic re-check)", () => {
 });
 
 describe("nutrition targets in the plan loop", () => {
-  const fam = (on: boolean, level: "guidance" | "firm" = "guidance") => ({
+  /** `level`: a row stored before 5.7.0-beta.1 round 2 may carry one; it is no longer read (owner, 15 Dec: any number is firm). */
+  const fam = (on: boolean, level?: "guidance" | "firm") => ({
     tree: [
       { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } },
       { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true },
-        nutrition: { on }, targets: [{ id: "protein", nutrient: "protein_g", min: 60, level, said: { quote: "Dad needs 60 g protein" } }] },
+        nutrition: { on }, targets: [{ id: "protein", nutrient: "protein_g", min: 60, ...(level ? { level } : {}), said: { quote: "Dad needs 60 g protein" } }] },
     ],
     routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
     weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
@@ -463,55 +464,53 @@ describe("nutrition targets in the plan loop", () => {
 
   it("untracked household: no numbers call, same calls as before", async () => {
     const a = rig(), b = rig();
-    await run(a, fam(false, "firm"), bookOf([]));
-    await run(b, fam(false, "firm"));
+    await run(a, fam(false), bookOf([]));
+    await run(b, fam(false));
     expect(a.events).not.toContain("numbers");
     expect(a.events).toEqual(b.events);
     expect(a.seen).toEqual(b.seen);
   });
 
-  it("a guidance gap sends that person's meals on its day to revise, as a preference (owner, 15 Dec)", async () => {
+  it("a gap sends that person's meals on its day to revise, as a target the family set (owner, 15 Dec: any number is firm)", async () => {
     const r = rig(), logs: string[] = [];
     const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]), (l) => logs.push(l));
     if (!out.ok) throw new Error("loop failed");
     expect(out.trace).toContain("revise");
     expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
     expect(r.seen[0].some((f) => f.startsWith("2026-12-15 Lunch: Dad, Tue 15 Dec: 5 g protein of their 60 g a day"))).toBe(true);
-    // The revise reads it as a preference, never a rule, and keeps the family's usual dishes.
     const why = r.reviseUser[0].split("\n").find((l) => l.includes("failed because: 2026-12-15 Lunch: Dad"))!;
-    expect(why).toContain("a preference rather than a rule");
-    expect(why).toContain("never by dropping the family's usual dishes");
-    for (const w of ["must", "hard"]) expect(why.toLowerCase()).not.toContain(w);
-    // The gap left (the revise changed nothing) is logged only; the plan ships.
-    expect(logs).toContain("loop: guidance target still not met after the last round: Dad, Tue 15 Dec: 5 g protein of their 60 g a day (Lunch 5)");
+    expect(why).toContain("A target the family set: change dishes on this day toward it; never the person's portions.");
+    expect(why).not.toContain("preference");
+    // The gap left (the revise changed nothing) is logged; the plan ships, nothing is marked.
+    expect(logs).toContain("loop: firm target still not met after the last round: Dad, Tue 15 Dec: 5 g protein of their 60 g a day (Lunch 5)");
+    expect(logs.some((l) => l.includes("guidance"))).toBe(false);
     expect(out.unfixed).toEqual([]);
   });
 
-  it("a revise round that closes part of a guidance gap with an equal score is kept", async () => {
+  it("a revise round that closes part of a gap with an equal score is kept", async () => {
     const r = rig("Dal rice");
     const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
-  it("a round that shrinks a guidance gap but lowers the score total is not kept", async () => {
+  it("a stored target with the old guidance level is read as firm: a round that shrinks it is kept though the total is lower", async () => {
     const r = rig("Dal rice", (plan) => (has(plan, "Dal rice") ? 6 : 8));
-    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true, "guidance"), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
-    expect(out.trace).toContain("revise");
-    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
-  it("a firm gap that shrinks is kept even when the score total is lower (unchanged)", async () => {
+  it("a gap that shrinks is kept even when the score total is lower", async () => {
     const r = rig("Dal rice", (plan) => (has(plan, "Dal rice") ? 6 : 8));
-    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
   it("firm gap sends its day's meals to revise", async () => {
     const r = rig();
-    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     expect(out.trace).toContain("revise");
     expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
@@ -519,7 +518,7 @@ describe("nutrition targets in the plan loop", () => {
 
   it("revise-round dishes get numbers before scoring", async () => {
     const r = rig("Soya chunks curry");
-    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     const at = r.events.indexOf("revise");
     expect(r.events.slice(at, at + 3)).toEqual(["revise", "numbers", "score"]);
@@ -530,14 +529,14 @@ describe("nutrition targets in the plan loop", () => {
 
   it("a round that shrinks a firm gap without closing it is kept", async () => {
     const r = rig("Dal rice");
-    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
   it("a round that makes a gap day partial is not counted as a fix", async () => {
     const r = rig("Mystery stew");
-    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
     if (!out.ok) throw new Error("loop failed");
     expect(out.trace).toContain("revise");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
@@ -546,7 +545,7 @@ describe("nutrition targets in the plan loop", () => {
   it("code never edits the plan", async () => {
     for (const revised of ["Plain rice", "Soya chunks curry"]) {
       const r = rig(revised);
-      const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+      const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
       if (!out.ok) throw new Error("loop failed");
       for (const m of out.plan) for (const d of [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]) expect(r.returned.has(d)).toBe(true);
     }
@@ -558,16 +557,11 @@ describe("changeScope for nutrition changes", () => {
     { date, meal: "Dinner", status: "cook", dishes: ["Dal"], plates: [{ who: "son", dishes: ["Dal"] }] }] as unknown as PlannedMeal[]);
   const base = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }, { id: "son", kind: "person", name: "Son" }] },
     nutrition: { track: [{ node: "dad", on: true }] } }, "2026-12-10");
-  const firm = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 150, level: "firm" }] } } }, "2026-12-10");
+  const firm = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 150 }] } } }, "2026-12-10");
   const none = (s: ReturnType<typeof changeScope>) => { expect(s.meals.size).toBe(0); expect(s.who.size).toBe(0); };
-  it("a new firm target re-checks that person's meals only", () => {
-    const after = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, level: "firm" }] } } }, "2026-12-10");
+  it("a new target re-checks that person's meals only", () => {
+    const after = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60 }] } } }, "2026-12-10");
     const s = changeScope(base, after, plan);
-    expect([...s.meals].sort()).toEqual(["2026-12-10 Lunch", "2026-12-11 Lunch"]);
-    expect([...s.who]).toEqual(["dad"]);
-  });
-  it("a guidance target change re-checks that person's meals only (owner, 15 Dec)", () => {
-    const s = changeScope(base, applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60 }] } } }, "2026-12-10"), plan);
     expect([...s.meals].sort()).toEqual(["2026-12-10 Lunch", "2026-12-11 Lunch"]);
     expect([...s.who]).toEqual(["dad"]);
   });
@@ -575,7 +569,7 @@ describe("changeScope for nutrition changes", () => {
     none(changeScope(emptyHousehold(), base, plan));
     none(changeScope(base, applyChanges(base, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "bowl" }] } } } as never, "2026-12-10"), plan));
   });
-  it("a tracked person with a firm target: a new count re-checks their meals; an untracked person's checks nothing", () => {
+  it("a tracked person with a target: a new count re-checks their meals; an untracked person's checks nothing", () => {
     const count = (node: string) => ({ nutrition: { portions: { upsert: [{ node, dish: "dal", count: 2, unit: "bowl" }] } } }) as never;
     expect(changeScope(firm, applyChanges(firm, count("dad"), "2026-12-10"), plan).meals.size).toBe(2);
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));

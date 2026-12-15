@@ -118,7 +118,7 @@ describe("target gaps", () => {
   const side = (protein_g: number, carbs_g: number): DishNumbers => ({ kind: "side", unit: "bowl", per: n(100, protein_g, carbs_g, 1, 1), from: "model" });
   const gbook: Record<string, DishNumbers> = { a: side(7, 50), b: side(19, 70), c: side(13, 65) };
   const gof = (d: string) => gbook[d.toLowerCase()] ?? null;
-  const target = (t: Partial<NutritionTarget>): NutritionTarget => ({ id: "t1", nutrient: "protein_g", level: "guidance", said: { quote: "more protein" }, ...t });
+  const target = (t: Partial<NutritionTarget>): NutritionTarget => ({ id: "t1", nutrient: "protein_g", said: { quote: "70 g protein" }, ...t });
   const day = [meal("2026-12-15", "Breakfast", { dad: ["A"] }), meal("2026-12-15", "Lunch", { dad: ["B"] }), meal("2026-12-15", "Dinner", { dad: ["C"] })];
   const hh = (t: NutritionTarget) => { const h = house({ name: "Dad", targets: [t] }); return h; };
 
@@ -145,20 +145,17 @@ describe("target gaps", () => {
     expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ nutrient: "carbs_g", max: 200 })), gof)), hh(target({ nutrient: "carbs_g", max: 200 })), day)).toEqual([]);
   });
 
-  test("firm findings name each meal of the day", () => {
-    const firm = nutritionFindings(day, hh(target({ min: 60, level: "firm" })), gof);
-    expect(firm.guidance).toEqual([]);
-    expect(firm.firm.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
-    for (const f of firm.firm) expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
-    const soft = nutritionFindings(day, hh(target({ min: 60 })), gof);
-    expect(soft.firm).toEqual([]);
-    expect(soft.guidance.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
-    for (const f of soft.guidance) {
+  test("every target's findings name each meal of the day, as a target the family set (owner, 15 Dec: any number is firm)", () => {
+    const found = nutritionFindings(day, hh(target({ min: 60 })), gof);
+    expect(found.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
+    for (const f of found) {
       expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
-      expect(f.text).toContain("a preference rather than a rule");
-      for (const w of ["must", "hard"]) expect(f.text.toLowerCase()).not.toContain(w);
+      expect(f.text).toContain("A target the family set");
+      expect(f.text).not.toContain("preference");
     }
-    expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60, level: "firm" })] }), gof)).toEqual({ guidance: [], firm: [] });
+    // A row stored with the old guidance level reads the same.
+    expect(nutritionFindings(day, hh({ ...target({ min: 60 }), level: "guidance" } as NutritionTarget), gof)).toEqual(found);
+    expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60 })] }), gof)).toEqual([]);
   });
 });
 
