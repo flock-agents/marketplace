@@ -6,7 +6,8 @@ Status: awaiting owner approval · 2026-12-15 · flowchart: https://claude.ai/ar
 
 Families on the planner follow diets, usually high protein, high fibre, low carb. They want each tracked person's
 calories, protein, carbs, fat and fibre for every meal cooked at home and every day. The planner first **informs**: "this
-is what your current plan gives you". It **steers** when the family asks it to, and it **compromises** only for a firm rule.
+is what your current plan gives you". A target is **just another preference**: code adds up and reports, like it reports a hard-rule break today, and the
+model decides. Nothing is ever marked failed.
 
 The planner is a kitchen manager, not a fitness app (owner). It counts what comes out of this kitchen, and nothing else.
 
@@ -56,9 +57,10 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
   2. **Guidance** ("try to keep it within 150 g carbs", "have more protein"). A soft target. Code reports the day's gap
      to the plan step and the scorer as guidance; the model may lean dishes toward it. It **never makes a meal fail** or
      triggers a revise round on its own, and never outweighs the family's usual food.
-  3. **Firm rule** ("must stay under 150 g carbs, doctor's orders", "no more than 1800 kcal"). A hard target. A day that
-     misses it is a failing unit: the revise step must re-choose that day's meals and may compromise on the family's usual
-     dishes to meet it. It ranks rounds with the hard failures.
+  3. **Firm** ("must stay under 150 g carbs, doctor's orders"). A hard preference, handled exactly like a hard rule today:
+     code's finding sends that day's changeable meals to a revise round with why, and the model may compromise on usual
+     dishes. Still guidance to the model: code never changes the plan, and a day the model can't fix is just shown with its
+     numbers.
 
 ## Design
 
@@ -98,10 +100,10 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 | Read (model) | saves targets with their level from the family's words; "track X" / portion changes / dish corrections update the stores |
 | Plan (model) | input shows tracked people's targets, portions, and code's day findings ("Dad, Tue: 39 g protein, his guidance is 60 g") |
 | Numbers read | per-serving numbers for dishes without them (above) |
-| Code checks | sums per person per home meal and day; a firm-target miss on a full day is a failing finding naming that day's changeable meals; a guidance gap is a non-failing finding |
+| Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals (firm: handled like a hard-rule finding, sends those meals to revise; guidance: shown to plan and scorer only) |
 | Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |
-| Revise | firm misses are failing units (≤ the loop's rounds); a round is kept only if firm misses + hard failures don't grow and the firm shortfall shrinks or other scores improve. Guidance never starts a round |
-| Unfixed | nothing is said in chat (owner 10 Dec: unfixed is logged, not said). The Week page marks the day |
+| Revise | a firm gap goes to revise like a hard-rule finding; a round is kept only if hard findings don't grow and the firm gap shrinks or other scores improve. Guidance never starts a round |
+| Unfixed | logged only, nothing said or marked (owner: no day is marked failed; the numbers speak) |
 | Save | nothing new on plates: numbers are derived on read, so a portion or dish correction updates every page |
 
 A change to someone's portions or targets re-checks that person's upcoming days, the same way a newly saved hard rule does
@@ -110,7 +112,7 @@ A change to someone's portions or targets re-checks that person's upcoming days,
 ### Where it shows
 
 - **Week page:** new per-person rows for tracked people: each home meal's numbers beside their plate, a day line ("home
-  meals"), a mark on a day that misses a firm target, "partial" when a dish has no numbers. Built from the shared UI library.
+  meals") beside the person's target if they set one, "partial" when a dish has no numbers. No pass/fail marks. Built from the shared UI library.
 - **Plan message (WhatsApp):** day totals for tracked people only, one short line each per day (this is the "inform").
 - **Portions and targets:** read back and changed in chat in v1 (there is no Family page today).
 - **API:** `GET /api/plan/nutrition?from&to` for the page and tests.
@@ -123,11 +125,11 @@ A change to someone's portions or targets re-checks that person's upcoming days,
 
 ## Testing
 
-- Unit: plate and day sums, kind counts and precedence, unknown dishes, away meals excluded, guidance never failing a meal,
-  firm misses failing, family corrections winning.
+- Unit: plate and day sums, kind counts and precedence, unknown dishes, away meals excluded, guidance never starting a revise,
+  firm gaps sent to revise, family corrections winning.
 - Evals (apps/planner/evals, `flock-balanced`): households with inform-only, guidance and firm targets (high-protein
   vegetarian with rice-and-idli food, a diabetic elder with a firm carb cap, an untracked child). Expectations written from
-  the family's words before reading any prompt. Score: firm days met after the loop; guidance households' usual food kept.
+  the family's words before reading any prompt. Score: firm gaps closed after the loop; guidance households' usual food kept.
 - Accuracy: spot-check phulka, toor dal, rice, paneer bhurji, poha, idli against a standard table once; within ~20% is fine.
 
 ## Left to the builder
