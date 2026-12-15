@@ -215,6 +215,22 @@ export function planSchema(h: Pick<Household, "tree">): object {
   return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate } } } } } };
 }
 
+/** What people say they have, one line each, only for the counts the family said (never a model's default), tracked or not:
+ *  "Appa: 2 parathas; 3 rotis at dinner; 2 tsp sugar in tea". Nothing at all when nobody said any. */
+export function countsSection(h: Household): string[] {
+  const lines = h.tree.flatMap((n) => {
+    const rows = (n.portions ?? []).filter((r) => r.by === "family");
+    if (!rows.length) return [];
+    const say = rows.map((r) => {
+      const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
+      const what = r.dish ? (r.extra ? `${r.extra} in ${r.dish}` : r.dish) : String(r.kind ?? "").replace(/_/g, " ");
+      return `${r.count}${unit} ${what}${r.meal ? ` at ${r.meal.toLowerCase()}` : ""}`;
+    });
+    return [`- ${n.name}: ${say.join("; ")}`];
+  });
+  return lines.length ? ["What they say they have (their own counts, for the servings on their plates):", ...lines, ""] : [];
+}
+
 /** The plan prompt; a revise gets the small, focused one. */
 export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): { system: string; user: string; schema: object } {
   const schema = planSchema(i.household);
@@ -229,6 +245,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
   const user = [
     `Today: ${i.today}. New dishes allowed this week: about ${i.newDishesPerWeek}.`, "", ...sameDay,
     "Household:", planningText(i.household), "",
+    ...countsSection(i.household),
     "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t, false)), "",
     ...rulesSection(i.household),
     "Other meals in this range (fixed, dishes only, do not return them):", dishesText(i.fixed), "",

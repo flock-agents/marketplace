@@ -14,7 +14,7 @@ export const householdText = (h: Household): string => JSON.stringify({ tree: h.
  *  without the one-meal preference (the plan's system prompt carries it as a rule), and without the needs when the prompt lists
  *  them on their own. */
 export const planningText = (h: Household, o: { needs: boolean } = { needs: true }): string =>
-  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || (k === "needs" && !o.needs) ? undefined : v));
+  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || k === "portions" || (k === "needs" && !o.needs) ? undefined : v));
 
 /** A need as the planner and scorer read it: its id, whose, its words and scope. */
 export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>

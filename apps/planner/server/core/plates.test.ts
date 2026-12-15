@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { SCORE_SCHEMA } from "./score";
+import { planPrompt } from "./plan";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -102,5 +103,25 @@ describe("plates per person", () => {
     expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["yogesh", 9], ["kritika", 9], ["evani", 9]]);
     expect(r.message).not.toMatch(/\b9\b|score/i);
     void lines;
+  });
+});
+
+describe("plan input lists family counts", () => {
+  const input = (h: unknown) => ({ household: h, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner" }], fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] }) as unknown as Parameters<typeof planPrompt>[0];
+  const tree = (extra: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra } : n)) });
+  it("plan input lists family counts, not model rows", () => {
+    const rows = [
+      { dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "x" } }, { kind: "bread", count: 3, meal: "Dinner", by: "family" },
+      { dish: "tea", extra: "sugar", count: 2, unit: "tsp", by: "family" }, { kind: "rice", count: 1, unit: "cup", by: "family" },
+      { dish: "dal", count: 5, unit: "bowl", by: "model" }];
+    const user = planPrompt(input(tree({ portions: rows }))).user;
+    expect(user).toContain("- Yogesh: 2 paratha; 3 bread at dinner; 2 tsp sugar in tea; 1 cup rice\n");
+    expect(user).not.toContain("5 bowl dal");
+    expect(user).not.toContain('"portions"');
+  });
+  it("lists an untracked person's counts too, and with none (or only model rows) the input is as before", () => {
+    const base = planPrompt(input(HOME)).user;
+    expect(planPrompt(input(tree({ nutrition: { on: false }, portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- Yogesh: 2 roti\n");
+    expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "bowl", by: "model" }] }))).user).toBe(base);
   });
 });

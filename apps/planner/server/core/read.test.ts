@@ -164,3 +164,38 @@ describe("hard rules from worked examples", () => {
     expect(n.when).toBeUndefined();
   });
 });
+
+describe("nutrition in the read", () => {
+  const raw = { nutrition: {
+    track: [{ node: "dad", on: true }],
+    targets: { upsert: [
+      { node: "dad", nutrient: "protein_g", min: 60, level: "firm", said: { quote: "the doctor says 60 g protein" } },
+      { node: "dad", nutrient: "kcal", max: 1800, said: { quote: "about 1800 kcal" } },
+      { node: "dad", nutrient: "sugar_g", max: 20, said: { quote: "20 g sugar" } },
+      { node: "dad", nutrient: "fibre_g", said: { quote: "more fibre" } }] },
+    portions: { upsert: [
+      { node: "dad", dish: "paratha", count: 2, unit: "piece", said: { quote: "Dad has 2 parathas" } },
+      { node: "dad", dish: "rice", count: 0 }, { node: "dad", dish: "rice", count: 1, unit: "glass" }, { node: "dad", count: 1 },
+      { node: "dad", kind: "rice", count: 1, unit: "cup", meal: "Dinner" }] },
+    dishes: [{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }, { dish: "x", per: {}, quote: "q" }] } };
+  it("parses a firm and a guidance target and drops one with an unknown nutrient or no number", async () => {
+    const r = await readStep(fake(raw), input());
+    if (!r.ok) throw new Error("read failed");
+    const n = r.json.changes.nutrition!;
+    expect(n.track).toEqual([{ node: "dad", on: true }]);
+    expect(n.targets!.upsert!.map((t) => [t.nutrient, t.level, t.min ?? null, t.max ?? null])).toEqual([["protein_g", "firm", 60, null], ["kcal", "guidance", null, 1800]]);
+  });
+  it("keeps valid counts only and a dish with a number", async () => {
+    const r = await readStep(fake(raw), input());
+    if (!r.ok) throw new Error("read failed");
+    const n = r.json.changes.nutrition!;
+    expect(n.portions!.upsert!.map((p) => [p.dish ?? p.kind, p.count, p.unit ?? null, p.meal ?? null])).toEqual([["paratha", 2, "piece", null], ["rice", 1, "cup", "Dinner"]]);
+    expect(n.dishes).toEqual([{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }]);
+  });
+  it("a read with no nutrition has none, and the prompt stays generic", async () => {
+    const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), input());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.changes).not.toHaveProperty("nutrition");
+    expect(READ_SYSTEM).toContain("- nutrition:");
+  });
+});

@@ -1,7 +1,8 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
-import { validFill, validShape } from "./shapes";
+import { dishKey, validFill, validShape } from "./shapes";
+import { NUTRIENTS, type Nutrient, type NutritionTarget, type Numbers, type Portion, type PortionKind } from "./nutrition";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
@@ -19,7 +20,16 @@ export type Changes = {
   weights?: Partial<Weights> | null;
   /** A pass bar moved a step, stricter or looser, with the family's words that show it. */
   bars?: BarMove[];
+  /** Tracking, what people have of each dish or kind (counts they said), their targets, and a dish's numbers as they said them. `node`
+   *  is a person's id or name (a group's or the household's: every person under it). Everything saved here is the family's word. */
+  nutrition?: {
+    track?: { node: string; on: boolean }[];
+    portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: PortionRemoval[] };
+    targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] };
+    dishes?: { dish: string; kind?: PortionKind; per: Partial<Numbers>; quote: string }[];
+  };
 };
+export type PortionRemoval = { node: string; dish?: string; kind?: PortionKind; extra?: string; meal?: string | null };
 export type BarMove = { bar: BarName; way: "stricter" | "looser"; why: string };
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -65,6 +75,10 @@ function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today
       away: spans(had?.presence.away, n.presence?.away, (n.presence as PresenceChange | undefined)?.drop),
     },
     said,
+    // What the family said about food numbers stays on a person whatever else a node upsert changes.
+    ...(had?.nutrition ? { nutrition: had.nutrition } : {}),
+    ...(had?.portions ? { portions: had.portions } : {}),
+    ...(had?.targets ? { targets: had.targets } : {}),
   };
 }
 
@@ -275,6 +289,61 @@ function applyNeeds(tree: TreeNode[], c: Changes["needs"], today: string): TreeN
   return out;
 }
 
+/** The people a reference names: a person by id or name, else every person under that group (the household: everyone). */
+function peopleOf(tree: readonly TreeNode[], ref: unknown): TreeNode[] {
+  const r = str(ref) || "household";
+  const at = tree.find((n) => n.id === r) ?? tree.find((n) => n.name.toLowerCase() === r.toLowerCase());
+  if (!at) return [];
+  if (at.kind === "person") return [at];
+  const under = (id: string): string[] => tree.filter((n) => n.parent === id).flatMap((n) => [n.id, ...under(n.id)]);
+  const ids = new Set(at.kind === "household" ? tree.map((n) => n.id) : under(at.id));
+  return tree.filter((n) => n.kind === "person" && ids.has(n.id));
+}
+
+const lc = (v: unknown) => str(v).toLowerCase();
+/** The same row: the same dish or kind, extra and meal (no meal: any meal). */
+const sameRow = (a: Pick<Portion, "dish" | "kind" | "extra" | "meal">, b: Pick<Portion, "dish" | "kind" | "extra" | "meal">): boolean =>
+  (a.dish ? dishKey(a.dish) : `kind:${a.kind ?? ""}`) === (b.dish ? dishKey(b.dish) : `kind:${b.kind ?? ""}`) && lc(a.extra) === lc(b.extra) && lc(a.meal) === lc(b.meal);
+
+/** Tracking, portions and targets onto people. A count the family says replaces the person's row for the same dish (or kind),
+ *  extra and meal; a person who is not tracked keeps what they said (the plan is told it). A target is replaced whole by its id. */
+function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string): TreeNode[] {
+  if (!c) return tree;
+  let out = tree;
+  const edit = (ref: unknown, f: (n: TreeNode) => TreeNode) => {
+    const ids = new Set(peopleOf(out, ref).map((n) => n.id));
+    if (ids.size) out = out.map((n) => (ids.has(n.id) ? f(n) : n));
+  };
+  for (const t of arr<{ node: string; on: boolean }>(c.track)) if (typeof t?.on === "boolean") edit(t.node, (n) => ({ ...n, nutrition: { on: t.on } }));
+  for (const u of arr<Omit<Portion, "by"> & { node: string }>(c.portions?.upsert)) {
+    if (!(typeof u?.count === "number" && u.count > 0) || (!u.dish && !u.kind)) continue;
+    const row: Portion = { ...(u.dish ? { dish: str(u.dish) } : { kind: u.kind }), ...(u.dish && str(u.extra) ? { extra: str(u.extra) } : {}),
+      ...(str(u.meal) ? { meal: str(u.meal) } : {}), count: u.count, ...(u.unit ? { unit: u.unit } : {}), by: "family", ...(u.said ? { said: saidOf(u.said, today) } : {}) };
+    edit(u.node, (n) => ({ ...n, portions: [...(n.portions ?? []).filter((r) => !(r.by === "family" && sameRow(r, row))), row] }));
+  }
+  for (const x of arr<PortionRemoval>(c.portions?.remove)) {
+    if (!x?.dish && !x?.kind) continue;
+    // A removal names a dish (or a kind), its extra if any, and a meal (none given: every meal's row).
+    const hit = (p: Portion) => p.by === "family" && sameRow({ ...p, meal: null }, { dish: x.dish, kind: x.dish ? undefined : x.kind, extra: x.extra, meal: null }) && (x.meal === undefined || lc(p.meal) === lc(x.meal));
+    edit(x.node, (n) => ({ ...n, portions: (n.portions ?? []).filter((p) => !hit(p)) }));
+  }
+  const gone = new Set(strs(c.targets?.remove));
+  if (gone.size) out = out.map((n) => (n.targets?.some((t) => gone.has(t.id)) ? { ...n, targets: n.targets.filter((t) => !gone.has(t.id)) } : n));
+  for (const u of arr<Partial<NutritionTarget> & { node: string }>(c.targets?.upsert)) {
+    if (!NUTRIENTS.includes(u?.nutrient as Nutrient)) continue;
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+    const min = num(u.min), max = num(u.max);
+    if (min === undefined && max === undefined) continue;
+    for (const p of peopleOf(out, u.node)) {
+      const id = str(u.id) || `${p.id}:${u.nutrient}`;
+      const row: NutritionTarget = { id, nutrient: u.nutrient as Nutrient, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}),
+        level: u.level === "firm" ? "firm" : "guidance", said: saidOf(u.said, today) };
+      out = out.map((n) => (n.id === p.id ? { ...n, targets: [...(n.targets ?? []).filter((t) => t.id !== id), row] } : n));
+    }
+  }
+  return out;
+}
+
 function applyWeights(w: Weights, c: Changes["weights"]): Weights {
   if (!c) return w;
   const num = (v: unknown, d: number) => (typeof v === "number" && v >= 0 ? v : d);
@@ -338,13 +407,20 @@ function renameIds(c: Changes, to: ReadonlyMap<string, string>): Changes {
   return { ...c,
     ...(c.tree?.upsert ? { tree: { ...c.tree, upsert: c.tree.upsert.map((u) => (to.has(str(u.id)) ? { ...u, id: to.get(str(u.id)) } : u)) } } : {}),
     ...(c.needs?.upsert ? { needs: { ...c.needs, upsert: c.needs.upsert.map((u) => (u.node !== undefined && to.has(str(u.node)) ? { ...u, node: at(u.node) as string } : u)) } } : {}),
-    ...(c.routine?.where?.upsert ? { routine: { ...c.routine, where: { ...c.routine.where, upsert: c.routine.where.upsert.map((u) => (to.has(str(u.who)) ? { ...u, who: at(u.who) as string } : u)) } } } : {}) };
+    ...(c.routine?.where?.upsert ? { routine: { ...c.routine, where: { ...c.routine.where, upsert: c.routine.where.upsert.map((u) => (to.has(str(u.who)) ? { ...u, who: at(u.who) as string } : u)) } } } : {}),
+    ...(c.nutrition ? { nutrition: renameNutrition(c.nutrition, at) } : {}) };
 }
+const renameNutrition = (n: NonNullable<Changes["nutrition"]>, at: (v: unknown) => unknown): NonNullable<Changes["nutrition"]> => {
+  const m = <T extends { node: string }>(l: T[] | undefined) => l?.map((x) => ({ ...x, node: at(x.node) as string }));
+  return { ...n, ...(n.track ? { track: m(n.track) } : {}),
+    ...(n.portions ? { portions: { ...n.portions, ...(n.portions.upsert ? { upsert: m(n.portions.upsert) } : {}), ...(n.portions.remove ? { remove: m(n.portions.remove) } : {}) } } : {}),
+    ...(n.targets?.upsert ? { targets: { ...n.targets, upsert: m(n.targets.upsert) } } : {}) };
+};
 
 /** The household with the read's changes in, as given. Pure. */
 export function applyChanges(h: Household, c0: Changes, today: string): Household {
   const c = resolvePeople(h.tree, c0);
-  const tree = applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today);
+  const tree = applyNutrition(applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today), c.nutrition, today);
   const routine = applyRoutine(h.routine, c.routine, today);
   return {
     tree,
@@ -512,7 +588,15 @@ export function attributeQuotes(c: Changes, lines: readonly { who: string; text:
     const s = fix(u.said, false);
     return s ? { ...u, said: s as Said } : (({ said: _s, ...rest }) => rest)(u);
   }) } : c.needs;
-  return { ...c, ...(tree ? { tree } : {}), ...(needs ? { needs } : {}) };
+  const said = <T extends { said?: Said }>(l: T[] | undefined): T[] | undefined => l?.map((u) => {
+    if (!u.said) return u;
+    const s = fix(u.said, false);
+    return s ? { ...u, said: s as Said } : (({ said: _s, ...rest }) => rest as T)(u);
+  });
+  const nutrition = c.nutrition && (c.nutrition.portions?.upsert || c.nutrition.targets?.upsert) ? { ...c.nutrition,
+    ...(c.nutrition.portions?.upsert ? { portions: { ...c.nutrition.portions, upsert: said(c.nutrition.portions.upsert) } } : {}),
+    ...(c.nutrition.targets?.upsert ? { targets: { ...c.nutrition.targets, upsert: said(c.nutrition.targets.upsert) } } : {}) } : c.nutrition;
+  return { ...c, ...(tree ? { tree } : {}), ...(needs ? { needs } : {}), ...(nutrition ? { nutrition } : {}) };
 }
 
 /** A person's relation to whoever set up the planner, from the speaker's relation to them (`speaker`) and the relation word of who

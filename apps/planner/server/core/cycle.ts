@@ -7,7 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
-import type { NumbersBook } from "./nutrition";
+import { NUTRIENTS, type DishNumbers, Numbers, NumbersBook, PortionKind } from "./nutrition";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
@@ -169,6 +169,8 @@ export type CycleDeps = {
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
+  /** Keep the numbers the family gave a dish (dishBook.ts setFamilyNumbers): the dish's numbers as kept, null when it was not kept. */
+  setNumbers?: (x: { dish: string; kind?: PortionKind; numbers: Numbers }, by: string) => DishNumbers | null;
   /** The family's prep habits (prep.ts), and keeping one they said. */
   prepHabits?: () => PrepHabit[];
   setPrepHabit?: (h: PrepHabit, by: string) => void;
@@ -874,6 +876,15 @@ export function cycle(d: CycleDeps) {
       d.log(`contents of ${saved.name}: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)} (${JSON.stringify(own.quote)})`);
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
+    }
+    // A dish's numbers as the read estimated them from what the family said ("our dal has paneer"): over what is kept, the
+    // nutrients not given staying as they were; a dish with no numbers yet needs all five, else it is not kept.
+    for (const x of r.changes.nutrition?.dishes ?? []) {
+      const had = d.numbers?.of(x.dish)?.per;
+      const per = { ...had, ...x.per } as Partial<Numbers>;
+      if (!NUTRIENTS.every((n) => typeof per[n] === "number")) { d.log(`numbers of ${x.dish} not kept: not every nutrient is known`); continue; }
+      const saved = d.setNumbers?.({ dish: x.dish, ...(x.kind ? { kind: x.kind } : {}), numbers: per as Numbers }, opts.by) ?? null;
+      d.log(saved ? `numbers of ${x.dish} kept (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.

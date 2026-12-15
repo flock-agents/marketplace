@@ -345,3 +345,46 @@ describe("one meal sent as two slots in one change (live 11 Dec)", () => {
     expect(l[0]).toMatchObject({ usual: "Rajma chawal", weekdays: ["Sat", "Sun"] });
   });
 });
+
+describe("nutrition: tracking, targets and counts", () => {
+  const withDad = () => applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] } }, TODAY);
+  const dad = (h: ReturnType<typeof withDad>) => h.tree.find((n) => n.id === "dad")!;
+  it("track on sets nutrition.on, and a node upsert keeps it", () => {
+    const h = applyChanges(withDad(), { nutrition: { track: [{ node: "dad", on: true }] } }, TODAY);
+    expect(dad(h).nutrition).toEqual({ on: true });
+    const again = applyChanges(h, { tree: { upsert: [{ id: "dad", about: ["diabetic"] }] } }, TODAY);
+    expect(dad(again).nutrition).toEqual({ on: true });
+    expect(dad(applyChanges(again, { nutrition: { track: [{ node: "Dad", on: false }] } }, TODAY)).nutrition).toEqual({ on: false });
+  });
+  it("track for a group tracks every person under it", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "a", kind: "person", name: "A" }, { id: "b", kind: "person", name: "B" }] }, nutrition: { track: [{ node: "household", on: true }] } }, TODAY);
+    expect(h.tree.filter((n) => n.kind === "person").map((n) => n.nutrition)).toEqual([{ on: true }, { on: true }]);
+  });
+  it("target upsert keeps level, gets a stable id, and a restated one replaces it whole", () => {
+    let h = applyChanges(withDad(), { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, max: 90, level: "firm", said: { quote: "doctor says 60 g protein" } }] } } }, TODAY);
+    expect(dad(h).targets).toEqual([{ id: "dad:protein_g", nutrient: "protein_g", min: 60, max: 90, level: "firm", said: { quote: "doctor says 60 g protein", by: null, on: TODAY } }]);
+    h = applyChanges(h, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 70 }] } } }, TODAY);
+    expect(dad(h).targets).toMatchObject([{ id: "dad:protein_g", min: 70, level: "guidance" }]);
+    expect(dad(h).targets![0]).not.toHaveProperty("max");
+    expect(dad(applyChanges(h, { nutrition: { targets: { remove: ["dad:protein_g"] } } }, TODAY)).targets).toEqual([]);
+  });
+  it("a said count is saved for an untracked person", () => {
+    const h = applyChanges(withDad(), { nutrition: { portions: { upsert: [{ node: "dad", dish: "paratha", count: 2, unit: "piece", said: { quote: "Dad has 2 parathas" } }] } } }, TODAY);
+    expect(dad(h).nutrition).toBeUndefined();
+    expect(dad(h).portions).toEqual([{ dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "Dad has 2 parathas", by: null, on: TODAY } }]);
+  });
+  it("a family count replaces the same row, not another meal's or an extra", () => {
+    const up = (u: object) => ({ nutrition: { portions: { upsert: [{ node: "dad", ...u }] } } }) as Changes;
+    let h = applyChanges(withDad(), up({ dish: "roti", count: 2 }), TODAY);
+    h = applyChanges(h, up({ dish: "Roti", count: 2, meal: "Dinner" }), TODAY);
+    h = applyChanges(h, up({ dish: "tea", extra: "sugar", count: 2, unit: "tsp" }), TODAY);
+    h = applyChanges(h, up({ dish: "roti", count: 3 }), TODAY);
+    expect(dad(h).portions!.map((r) => [r.dish, r.extra ?? null, r.meal ?? null, r.count])).toEqual([["Roti", null, "Dinner", 2], ["tea", "sugar", null, 2], ["roti", null, null, 3]]);
+    h = applyChanges(h, { nutrition: { portions: { remove: [{ node: "dad", dish: "roti", meal: "Dinner" }] } } }, TODAY);
+    expect(dad(h).portions!.map((r) => r.count)).toEqual([2, 3]);
+  });
+  it("a count that is not above zero is not saved", () => {
+    const h = applyChanges(withDad(), { nutrition: { portions: { upsert: [{ node: "dad", dish: "roti", count: 0 }] } } }, TODAY);
+    expect(dad(h).portions).toBeUndefined();
+  });
+});
