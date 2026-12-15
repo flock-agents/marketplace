@@ -7,7 +7,7 @@
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
 import { forbiddenBy, hardNeedBreakList } from "./check";
-import { FOOD_GROUPS, words } from "./contents";
+import { KNOWN_FOODS, words } from "./contents";
 import { mealMinutes } from "./slots";
 import { MEASURES, NUTRIENTS, PORTION_KINDS, type Gap, type Measure, type Nutrient, type Numbers, type PortionKind } from "./nutrition";
 import { NATURAL_UNIT } from "./numbers";
@@ -43,15 +43,9 @@ export function gapToSearch(gaps: readonly Gap[]): Gap | null {
   return [...gaps].sort((a, b) => far(b) - far(a))[0] ?? null;
 }
 
-/** Food words a "no X" may name in a search: the food groups and their members, and the foods families commonly keep off. Any
- *  other word of a rule (a health reason, a name, a faith, "household") never reaches the search (owner, 15 Dec: diet facts
- *  only). */
-const SEARCH_FOODS = new Set([...Object.keys(FOOD_GROUPS), ...Object.values(FOOD_GROUPS).flat(),
-  "sugar", "jaggery", "honey", "salt", "potato", "aloo", "brinjal", "baingan", "eggplant", "tomato", "rice", "soy", "soya", "tofu", "sesame", "coconut",
-  "corn", "maize", "chilli", "chili", "spice", "spicy", "oil", "fried", "sweet", "dessert", "banana", "mango", "jackfruit", "pumpkin", "cauliflower",
-  "cabbage", "pea", "rajma", "chana", "chickpea", "dal", "lentil", "bean", "carrot", "beetroot", "radish", "okra", "bhindi", "spinach", "palak", "maida",
-  "fruit", "caffeine", "coffee", "tea", "chocolate", "alcohol", "wine", "beer", "mustard", "fenugreek", "methi", "yeast", "vinegar", "sprout", "root",
-  "vegetable", "red meat", "white rice", "refined flour", "processed food", "junk food", "fried food", "deep fried"].map((w) => words(w).join(" ")));
+/** Food words a "no X" may name in a search (contents.ts KNOWN_FOODS): any other word of a rule (a health reason, a name, a
+ *  faith, "household") never reaches the search (owner, 15 Dec: diet facts only). */
+const SEARCH_FOODS = KNOWN_FOODS;
 /** Words that make a meal kind, by what a slot is called; a slot's own name never reaches the search. */
 const MEAL_KINDS: [RegExp, string][] = [[/\bbreakfast|\bbrunch|\bnashta\b/, "breakfast"], [/\blunch|\btiffin|\bbox\b|\bdabba/, "lunch"],
   [/\bdinner|\bsupper/, "dinner"], [/\bsnack|\btea\b|\bchai\b|\bshake|\bsmoothie/, "snack"]];
