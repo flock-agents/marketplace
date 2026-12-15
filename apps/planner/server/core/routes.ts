@@ -11,7 +11,8 @@ import type { AskFact, Facts } from "./facts";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { dayNumbers, plateNumbers, type NumbersBook } from "./nutrition";
+import { dayNumbers, plateNumbers, tracked, type NumbersBook } from "./nutrition";
+import { namedTree, ownerName } from "./render";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
 import { prepOpenOf } from "./prepBook";
@@ -184,16 +185,21 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     ...(f.view ? { send_to: sendTo(household, d.households.load().household) } : {}) });
 
   // status: where the setup is and what to ask next.
-  /** The tracked people's numbers for a range of days (read only): each person's day and each meal's plate. Nobody tracked: empty. */
+  /** The tracked people's numbers for a range of days (read only): each person's day and each meal's plate, and the people of the
+   *  house (named as the Week page names them) with who is tracked and each tracked person's targets, for the page's rings.
+   *  Nobody tracked: empty. */
   hono.get("/api/plan/nutrition", (c) => {
     const date = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v ? v : null);
     const from = date(c.req.query("from")), to = date(c.req.query("to"));
     if (!from || !to) return c.json({ ok: false, reason: "from and to must be dates as YYYY-MM-DD" }, 400);
     if (to < from || addDays(from, 92) < to) return c.json({ ok: false, reason: "to must be on or after from, within 92 days" }, 400);
     const numbers = d.numbers;
-    const household = d.households.load().household;
+    const stored = d.households.load(), household = stored.household;
     const plates = numbers ? plateNumbers(d.plans.list(from, to), household, (dish) => numbers.of(dish)) : [];
-    return c.json({ days: dayNumbers(plates), plates });
+    const on = numbers ? tracked(household) : [];
+    const people = on.length ? namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).filter((n) => n.kind === "person")
+      .map((n) => { const t = on.find((p) => p.id === n.id); return { who: n.id, name: n.name, tracked: !!t, targets: t?.targets ?? [] }; }) : [];
+    return c.json({ days: dayNumbers(plates), plates, people });
   });
 
   hono.post("/api/setup/status", async (c) => {
