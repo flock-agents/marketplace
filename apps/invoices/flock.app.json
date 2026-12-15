@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Bills your own customers with GST (you are the seller), tracks who has paid you, and lets an agent chase what's overdue; not for bills you pay.",
-  "version": "1.2.0-beta.1",
+  "version": "1.2.0-beta.2",
   "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
@@ -218,6 +218,12 @@
             "locked": true
           }
         }
+      }
+    },
+    "views": {
+      "all_customers": {
+        "table": "customers",
+        "page": "customers"
       }
     }
   },

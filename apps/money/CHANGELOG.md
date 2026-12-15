@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- Tables stay tables on phones and edit in place (component library 1.14.0). Each page's main data is a `DataView` block, declared in `flock.app.json` `customize.views`: `all_transactions` (Transactions) and `all_holdings` (Investments). Search, Filter and the "⋯" view settings come with the block, so a person can filter or sort just for themselves and someone with the "customise" level can change the view for everyone or show it as a new page.
+- Transactions is a list: the merchant, with the date and category under it and the signed amount at the right. The page's own Search, Category pill and date range are gone (Filter does both). The Add form stays.
+- Investments is a table whose cells edit in place; "+ New" opens a new Add form, since every field is required. The Change column is gone (a block shows stored fields only; the strip still shows the gain).
+- A row opens only through Open, in a RecordView (a modal, a full page on phones) where every field edits in place, with Delete. Goals keep their bars; Edit became Open. `RowPanel.tsx` is gone.
+- The fields of transactions, holdings and goals are named once with `defineTableFields` in `src/pages/shared.ts`, for the blocks, the opened row and the owner's own pages. `withChange` and `GOAL_FIELDS` are gone.
+- A viewer without the app level "data" sees no Add and read-only cells.
+- For a customized copy: take the library (1.14.0); replace each page's Search, filters, Table and `RowPanel` with its `DataView` block and add `customize.views`; open goals with `RecordView`; delete `RowPanel.tsx`; remove any `phone: "hide"` and Table `expanded`.
+
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Transactions, Budgets, Investments and Goals pages (Overview is locked), rename the fields of every list, and add their own fields to transactions, holdings and goals. Every template field is locked (rename only, never hidden), because the totals, budgets, net worth, the share by kind and the goal bars are worked out from them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).

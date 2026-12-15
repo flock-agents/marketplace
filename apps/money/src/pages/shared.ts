@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { kitFetch, subscribeEvents } from "../flock/ui";
+import { defineTableFields, kitFetch, subscribeEvents, type ColumnSpec } from "../flock/ui";
 import { leadSetting, type LeadSetting } from "./lead";
-import { CATEGORIES as CATS, KINDS as KINDS_, changePct } from "../../server/db/constants";
+import { CATEGORIES as CATS, KINDS as KINDS_ } from "../../server/db/constants";
 
 export interface Transaction { id: string; date: string; merchant: string; category: string; amount: number }
 export interface Holding { id: string; name: string; kind: string; value: number; invested: number }
@@ -52,19 +52,11 @@ export const toTransaction = (v: Record<string, any>): Partial<Transaction> => {
   const { direction, amount, ...rest } = v;
   return { ...rest, amount: direction === "Received" ? Math.round(Math.abs(amount)) : -Math.round(Math.abs(amount)) } as Partial<Transaction>;
 };
-/** A holding with its Change worked out from worth and invested (never stored, so it cannot drift). */
-export const withChange = (h: Holding): Holding & { change: number | null } => ({ ...h, change: changePct(h.value, h.invested) });
 export const HOLDING_FIELDS: FieldDef[] = [
   { type: "text", name: "name", label: "Holding", required: true },
   { type: "select", name: "kind", label: "Kind", options: KIND_LIST, required: true },
   { type: "money", name: "invested", label: "Invested", required: true },
   { type: "money", name: "value", label: "Worth today", required: true },
-];
-export const GOAL_FIELDS: FieldDef[] = [
-  { type: "text", name: "goal", label: "Goal", required: true },
-  { type: "money", name: "saved", label: "Saved so far", required: true },
-  { type: "money", name: "target", label: "Target", required: true },
-  { type: "date", name: "by", label: "By" },
 ];
 
 /** The overviewLead setting, kept current when it changes. */
@@ -79,3 +71,25 @@ export function useOverviewLead(): LeadSetting {
   }, []);
   return v;
 }
+
+// Each table's fields, named once: the page blocks (DataView), the opened row (RecordView) and the owner's own pages read them.
+// The first field is the row's title. Labels match flock.app.json customize, so a renamed field reads the same everywhere.
+defineTableFields<Transaction>("transactions", () => [
+  { key: "merchant", label: "Merchant", width: "wide" },
+  { key: "date", label: "Date", kind: "date" },
+  { key: "category", label: "Category", kind: "select", options: CATEGORIES },
+  { key: "amount", label: "Amount", kind: "signed", align: "end" },
+]);
+defineTableFields<Holding>("holdings", () => [
+  { key: "name", label: "Holding", width: "wide" },
+  { key: "kind", label: "Kind", kind: "select", options: KIND_LIST },
+  { key: "invested", label: "Invested", kind: "money", align: "end" },
+  { key: "value", label: "Worth today", kind: "money", align: "end" },
+]);
+export const GOAL_COLUMNS: ColumnSpec<Goal>[] = [
+  { key: "goal", label: "Goal", width: "wide" },
+  { key: "saved", label: "Saved so far", kind: "money", align: "end" },
+  { key: "target", label: "Target", kind: "money", align: "end" },
+  { key: "by", label: "By", kind: "date" },
+];
+defineTableFields<Goal>("goals", () => GOAL_COLUMNS);

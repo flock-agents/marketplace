@@ -86,17 +86,18 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
 - `transactions`: `date` (ISO), `merchant`, `category`, `amount` (negative = spent, positive = received).
 - `budgets`: `category`, `month` (YYYY-MM), `limit_amount`. What was spent is never stored; it is summed from the transactions.
   A month with no limits uses the latest earlier month's.
-- `holdings`: `name`, `kind`, `value` (worth today), `invested`. The Change column is worked out from these on the page, never stored.
+- `holdings`: `name`, `kind`, `value` (worth today), `invested`. The gain is worked out from these (`changePct`), never stored.
 - `goals`: `goal`, `saved`, `target`, `by` (ISO date).
 
 ### Pages
 
 - `overview`: net worth, this month's income / spent / saved, six months of income against spending, recent transactions.
-- `transactions`: date range, category filter, search, load more, and an Add form. Click a row to edit or delete it (Undo puts the same row back).
+- `transactions`: one `DataView` block, `all_transactions`, as a list: the merchant, with the date and category under it and the signed amount at the right, newest first. Search, Filter (a date range is a filter on Date) and the view's "⋯" come with the block. Open shows the transaction (a modal, a full page on phones) where every field edits in place, with Delete. Add opens the New form (Spent or Received sets the sign).
 - `budgets`: one bar per category, red when over. Reads the app's own route `GET /api/budget-status?month=YYYY-MM`.
-- `investments`: a share bar by kind and a table of holdings; click a holding to edit or delete it.
-- `goals`: a bar per goal with its date; Edit opens a goal to edit or delete.
-- Five pages mean the nav is on the left. The agent chat sits beside the page; the row last clicked is sent as its context.
+- `investments`: the totals strip, a share bar by kind and one `DataView` block, `all_holdings`, as a table that edits in place (kind from a list, amounts in rupees); every field is required, so "+ New" opens the Add form. A holding opens only through Open, with Delete there.
+- `goals`: a bar per goal with its date; Open shows the goal in a RecordView to edit any field or delete it.
+- Five pages mean the nav is on the left. The agent chat sits beside the page; the row last opened is sent as its context.
+- The blocks are declared in `flock.app.json` `customize.views`, and the fields of transactions, holdings and goals are named once in `src/pages/shared.ts` (`defineTableFields`). A viewer without the app level "data" sees read-only cells and no Add.
 
 ### The app's own routes (server/money-routes.ts, tested in server/budget-status.test.ts)
 

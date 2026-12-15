@@ -34,7 +34,7 @@ export default function App() {
         ),
       }}
     >
-      {page === "settings" ? <SettingsPage /> : page === "customers" ? <CustomersPage selected={selected} onSelect={setSelected} /> : <InvoicesPage selected={selected} onSelect={setSelected} />}
+      {page === "settings" ? <SettingsPage /> : page === "customers" ? <CustomersPage onSelect={setSelected} /> : <InvoicesPage selected={selected} onSelect={setSelected} />}
     </AppShell>
   );
 }

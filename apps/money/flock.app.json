@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.2.0-beta.1",
+  "version": "1.2.0-beta.2",
   "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
@@ -181,6 +181,16 @@
             "locked": true
           }
         }
+      }
+    },
+    "views": {
+      "all_transactions": {
+        "table": "transactions",
+        "page": "transactions"
+      },
+      "all_holdings": {
+        "table": "holdings",
+        "page": "investments"
       }
     }
   },
