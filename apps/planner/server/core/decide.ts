@@ -16,7 +16,7 @@ import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
-import { NUMBERS_INFO_ONLY, plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
+import { baselineNote, NUMBERS_INFO_ONLY, plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
@@ -130,7 +130,7 @@ export function decisionItems(i: ScoreInput): Item[] {
     instructions: "The recent and planned days, with the repeats in the findings: how varied are they, judged against what this family expects to repeat (their usual food) and the repeats they asked for?" } });
   for (const x of allNeeds(h).filter((n) => scopeOf(n) === "range")) {
     add({ group: "range", kind: "need", ref: x.id, text: `the need ${needText(h, x)}`, meals: [], question: { type: "noul",
-      instructions: `The need ${needText(h, x)}. Do the days shown keep it?` } });
+      instructions: `The need ${needText(h, x)}.${baselineNote(h, x, i.plan, i.numbersOf)} Do the days shown keep it?` } });
   }
   return items;
 }

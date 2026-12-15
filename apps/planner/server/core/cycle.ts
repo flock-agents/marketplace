@@ -7,7 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
-import { dayNumbers, kindsOnPlates, plateNumbers, PORTION_KINDS, stapleWords, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { dayNumbers, kindsOnPlates, needBaselines, plateNumbers, PORTION_KINDS, stapleWords, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
@@ -950,7 +950,10 @@ export function cycle(d: CycleDeps) {
     const turnedOn = tracked(applied0).filter((p) => !tracked(known).some((k) => k.id === p.id));
     const unfilled = tracked(applied0).filter((p) => !(p.portions ?? []).some((x) => x.by === "model")
       && PORTION_KINDS.some((k) => !(p.portions ?? []).some((x) => !x.dish && x.kind === k)));
-    const { household, added } = await assumePortions(applied0, unfilled.map((p) => p.id));
+    const { household: assumed, added } = await assumePortions(applied0, unfilled.map((p) => p.id));
+    // A soft nutrient wish saved now on a tracked person keeps their numbers on the plan as it was, for the scorer (owner, 15 Dec).
+    const book = d.numbers;
+    const household = needBaselines(known, assumed, ahead.map(asPlanned), book ? (dish) => book.of(dish) : null);
     // Tracking back on ("track me again" after "stop tracking"): the model rows kept through "off" are what is assumed, so they
     // are read back the same, with no new call (owner, 15 Dec: re-tracking said nothing).
     for (const p of turnedOn) {

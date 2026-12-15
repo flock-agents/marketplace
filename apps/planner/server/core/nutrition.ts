@@ -239,6 +239,47 @@ export function withoutNumberTwins(h: Household): Household {
   return changed ? { ...h, tree } : h;
 }
 
+/** The nutrients a soft wish with no number names ("more protein", "fewer carbs"); none for a need with a number. */
+export const wishNutrients = (text: string): Nutrient[] => /\d/.test(text) ? [] : NUTRIENTS.filter((k) => NUTRIENT_WORDS[k].test(text.toLowerCase()));
+/** A person's mean per day of each nutrient over the full days of a plan (a partial day is left out); null when none. */
+export function meanPerDay(h: Household, who: string, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null, nutrients: readonly Nutrient[]): Partial<Record<Nutrient, number>> | null {
+  const days = dayNumbers(plateNumbers(plan, h, numbersOf)).filter((d) => d.who === who && !d.partial);
+  if (!days.length || !nutrients.length) return null;
+  return Object.fromEntries(nutrients.map((k) => [k, Math.round(days.reduce((a, d) => a + d.numbers[k], 0) / days.length)]));
+}
+/** Each soft nutrient wish newly saved on a tracked person (not in `before`) gets their numbers on the plan as it was (`plan`, read
+ *  before this message changes it) as its baseline; a wish saved again keeps the baseline it had. */
+export function needBaselines(before: Household, after: Household, plan: PlannedMeal[], numbersOf: ((dish: string) => DishNumbers | null) | null): Household {
+  const people = new Set(tracked(after).map((p) => p.id));
+  let changed = false;
+  const tree = after.tree.map((n) => {
+    if (!n.needs?.length) return n;
+    const was = before.tree.find((x) => x.id === n.id)?.needs ?? [];
+    const needs = n.needs.map((x) => {
+      if (x.baseline) return x;
+      const had = was.find((y) => y.id === x.id)?.baseline;
+      if (had) { changed = true; return { ...x, baseline: had }; }
+      const ks = x.hard || !people.has(n.id) || !numbersOf || was.some((y) => y.id === x.id) ? [] : wishNutrients(x.text);
+      const base = ks.length ? meanPerDay(before, n.id, plan, numbersOf!, ks) ?? meanPerDay(after, n.id, plan, numbersOf!, ks) : null;
+      if (!base) return x;
+      changed = true;
+      return { ...x, baseline: base };
+    });
+    return { ...n, needs };
+  });
+  return changed ? { ...after, tree } : after;
+}
+/** How a soft nutrient wish is judged (owner, 15 Dec: the scorer's judgement, never code's). */
+export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish.";
+/** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. */
+export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string {
+  if (!need.baseline || !numbersOf || !tracked(h).some((p) => p.id === need.node)) return "";
+  const ks = NUTRIENTS.filter((k) => typeof need.baseline![k] === "number");
+  const now = meanPerDay(h, need.node, plan, numbersOf, ks);
+  const say = (v: Partial<Record<Nutrient, number>>) => ks.filter((k) => typeof v[k] === "number").map((k) => amount(v[k]!, k, true)).join(", ");
+  return now ? ` Their numbers a day before this wish: about ${say(need.baseline)}; on the plan now: about ${say(now)}. ${WISH_MET}` : "";
+}
+
 const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
 const amount = (n: number, k: Nutrient, named: boolean) => `${Math.round(n)} ${named ? LABEL[k] : k === "kcal" ? "kcal" : "g"}`;
 

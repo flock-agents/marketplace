@@ -31,7 +31,10 @@ export type SlotFill = { from?: { meal: string; when?: Target[] }; own?: Target[
  *  kept) or soft. `everyone`: it holds for everyone at the table while this node is there ("while my parents are here, no egg
  *  dishes for anyone"). `scope`: plate (the default) or range. `when`: dish words, one of which must be on the plate for the need
  *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
-export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape };
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape;
+  /** A soft wish about a nutrient on a tracked person ("more protein"): their mean per day of it on the plan as it was when the
+   *  need was saved, so the scorer can judge "more than before" (owner, 15 Dec; nutrition.ts needBaselines). Never a code verdict. */
+  baseline?: Partial<Record<"kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g", number>> };
 export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
 /** Does a need hold for these dishes: it names no dish words, or one of its words is in one of the dishes' names. */
 export const holdsFor = (x: Pick<Need, "when">, dishes: readonly string[]): boolean =>

@@ -221,3 +221,37 @@ describe("a need that repeats a number target (owner, 15 Dec)", () => {
     expect(dad(withoutNumberTwins(house({ needs }))).needs).toHaveLength(4);
   });
 });
+
+describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)", () => {
+  test("saved with the person's mean a day on the plan as it was; the scorer is shown before and now, and judges", async () => {
+    const { needBaselines, baselineNote, WISH_MET } = await import("./nutrition");
+    const before = house();
+    const plan = [meal("2026-12-16", "Lunch", { dad: ["Phulka", "Toor dal"] }), meal("2026-12-17", "Lunch", { dad: ["Poha"] })];
+    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" } } as Need;
+    const after = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [wish] } : x)) };
+    const saved = needBaselines(before, after, plan, numbersOf);
+    // Wed: 3 phulka 7.5 + 1 bowl toor dal 9 = 16.5; Thu: 1 bowl poha 5 -> mean 10.75, kept whole
+    expect(dad(saved).needs[0].baseline).toEqual({ protein_g: 11 });
+    // Saved again later (the read upserts it): the baseline stays as it was.
+    const again = needBaselines(saved, after, [meal("2026-12-18", "Lunch", { dad: ["Toor dal"] })], numbersOf);
+    expect(dad(again).needs[0].baseline).toEqual({ protein_g: 11 });
+    // A need with a number, a hard one, or one on an untracked person gets none.
+    const other = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [{ ...wish, id: "p70", text: "70 g protein" }, { ...wish, id: "h", hard: true }] }
+      : x.id === "mom" ? { ...x, needs: [{ ...wish, id: "m" }] } : x)) };
+    const none = needBaselines(before, other, plan, numbersOf);
+    expect([...dad(none).needs, ...none.tree.find((x) => x.id === "mom")!.needs].map((x) => x.baseline)).toEqual([undefined, undefined, undefined]);
+    const note = baselineNote(saved, { ...dad(saved).needs[0], node: "dad" }, [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })], numbersOf);
+    expect(note).toBe(` Their numbers a day before this wish: about 11 g protein; on the plan now: about 17 g protein. ${WISH_MET}`);
+  });
+});
+
+test("the scorer's question on a soft nutrient wish carries the numbers before and now", async () => {
+  const { decisionItems } = await import("./decide");
+  const { WISH_MET } = await import("./nutrition");
+  const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
+  const h = house({ needs: [wish] });
+  const plan = [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })];
+  const items = decisionItems({ household: h, plan, history: [], toScore: [], changeable: [], findings: [], numbersOf } as never);
+  const q = items.find((x) => x.ref === "more-protein")!;
+  expect((q.question as { instructions: string }).instructions).toContain(`before this wish: about 11 g protein; on the plan now: about 17 g protein. ${WISH_MET}`);
+});
