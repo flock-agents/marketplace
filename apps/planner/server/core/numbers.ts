@@ -49,8 +49,10 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 type NumbersRow = { dish: string; kind: PortionKind; unit: Measure; per: Numbers };
 
-async function readBatch(ask: Ask, dishes: readonly string[]): Promise<Asked<NumbersRow[]>> {
-  const r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user: `Dishes (JSON):\n${JSON.stringify(dishes)}`, schema: NUMBERS_SCHEMA });
+async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Record<string, string>> = {}): Promise<Asked<NumbersRow[]>> {
+  const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
+  const user = `Dishes (JSON):\n${JSON.stringify(dishes)}${said.length ? `\n\nWhat the family says about how they make these (estimate with it):\n${said.join("\n")}` : ""}`;
+  const r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema: NUMBERS_SCHEMA });
   if (!r.ok) return r;
   const byName = new Map(dishes.map((d) => [norm(d), d]));
   const out = new Map<string, NumbersRow>();
@@ -66,11 +68,12 @@ async function readBatch(ask: Ask, dishes: readonly string[]): Promise<Asked<Num
 }
 
 /** The numbers of these dishes, by the names asked: one call for up to 40, more split into calls asked at once. A row with an
- *  unknown kind or a negative or non-number value is dropped. A failed call fails the whole read. */
-export async function readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<NumbersRow[]>> {
+ *  unknown kind or a negative or non-number value is dropped. A failed call fails the whole read. `notes`: what the family said
+ *  about how a dish is made ("our dal has paneer in it"), by the dish's name, for the estimate to take in. */
+export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: Readonly<Record<string, string>>): Promise<Asked<NumbersRow[]>> {
   const chunks: string[][] = [];
   for (let i = 0; i < dishes.length; i += NUMBERS_BATCH) chunks.push(dishes.slice(i, i + NUMBERS_BATCH));
-  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c)));
+  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes)));
   const bad = rs.find((r) => !r.ok);
   if (bad && !bad.ok) return bad;
   return { ok: true, json: rs.flatMap((r) => (r.ok ? r.json : [])) };

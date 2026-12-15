@@ -48,6 +48,11 @@ const STAPLE_WORDS: Partial<Record<PortionKind, readonly string[]>> = {
   dry_sabzi: ["sabzi", "sabji", "subzi", "dry sabzi", "sukhi sabzi", "poriyal", "palya", "thoran", "vegetable", "veggies"],
 };
 const STAPLE_KIND = new Map(Object.entries(STAPLE_WORDS).flatMap(([k, ws]) => ws!.map((w) => [w, k as PortionKind] as const)));
+/** The other words for the same everyday staple ("dal": dal, daal, lentils, ...), the word itself first; any other word: itself. */
+export function stapleWords(word: string): string[] {
+  const k = stapleKind(word);
+  return k ? [word, ...(STAPLE_WORDS[k] ?? [])] : [word];
+}
 /** The kind a general word for an everyday staple means ("rotis": bread, "dal": dal_curry), else null (a particular dish). */
 export function stapleKind(word: string): PortionKind | null {
   const w = word.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();

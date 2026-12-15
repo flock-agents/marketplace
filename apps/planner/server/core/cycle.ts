@@ -6,11 +6,11 @@ import { andList, NUTRITION_OFFER, portionsText, readBack, WEEK_PLANNED, WEEK_PL
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
-import type { ContentsBook } from "./contents";
-import { kindsOnPlates, PORTION_KINDS, tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
+import { kindsOnPlates, PORTION_KINDS, stapleWords, tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, choiceFor, contentsLine, noDishLine, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
@@ -171,6 +171,9 @@ export type CycleDeps = {
   facts?: () => Promise<HouseholdFacts | null>;
   /** What dishes' portions have in them (dishBook.ts numbersBook). */
   numbers?: NumbersBook;
+  /** Every dish in the family's dish book (dishBook.ts libraryNames): a correction naming a general dish ("our dal") is matched
+   *  to the family's dish by it, after the plan's. */
+  dishNames?: () => string[];
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
@@ -919,24 +922,64 @@ export function cycle(d: CycleDeps) {
       for (const weekday of days.length ? [...new Set(days)] : [""]) optionLines.push(keepLine({ keep: "option", weekday, meal: saved.meal }));
     }
     if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
+    // A correction names a dish in their words ("our dal"): it is the family's dish of that name, else the one dish on the plan
+    // ahead (then in the dish book) whose name holds those words ("Moong dal"; owner, 15 Dec). None or several: nothing is kept,
+    // the reply says so in code's words, and the read's own "saved" line for it is not passed on (stage's cannot rule: never
+    // saved or promised).
+    const plannedNames = [...new Set(ahead.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]))];
+    let bookNames: string[] | null = null;
+    const resolveDish = (said: string): DishSaid => dishSaid(said, plannedNames, bookNames ??= d.dishNames?.() ?? [], stapleWords);
+    const notKept: string[] = [];
+    const contentsLines: string[] = [];
+    const unresolved = (said: string, r: DishSaid, what: string) => {
+      notKept.push(said);
+      const line = "several" in r ? whichDishLine(said, r.several) : noDishLine(said);
+      d.log(`${what} of ${said} not kept: ${"several" in r ? `several dishes fit (${r.several.join(", ")})` : "no dish of the family's fits"}`);
+      if (!contentsLines.includes(line)) contentsLines.push(line);
+    };
+    /** The dishes whose numbers were estimated again this turn from what the family said of them: a numbers entry for the same
+     *  dish adds nothing more. */
+    const reestimated = new Set<string>();
+    /** One numbers call for a dish with the family's words about it, kept as theirs (from "family", so no later read writes over
+     *  it). Only when its numbers are kept already or anyone is tracked (no call nobody would see). */
+    const estimateAgain = async (dish: string, note: string): Promise<void> => {
+      if (!d.numbers || !d.setNumbers || (!d.numbers.of(dish) && !tracked(household).length)) return;
+      const got = await readNumbers(d.ask, [dish], { [dish]: note });
+      const row = got.ok ? got.json[0] : undefined;
+      if (!row) { d.log(`numbers of ${dish} not estimated again${got.ok ? "" : ` (${got.code})`}: kept as they were`); return; }
+      const meal = ahead.find((m) => m.dishes.some((y) => dishKey(y) === dishKey(dish)))?.meal;
+      const saved = d.setNumbers({ dish, kind: row.kind, unit: row.unit, ...(meal ? { meal } : {}), numbers: row.per }, opts.by);
+      if (saved) reestimated.add(dishKey(dish));
+      d.log(saved ? `numbers of ${dish} estimated again with ${JSON.stringify(note)}, kept per ${row.unit}` : `numbers of ${dish} not kept`);
+    };
     // What a dish has in it, or not, as they said it: kept on the dish with their own words (a quote found in no family line of
     // these gives way to their one line), said in code's words from what was kept. No meal is planned for it now: a break it
-    // shows is revised the next time that meal is planned.
-    const contentsLines: string[] = [];
-    for (const c of r.contents ?? []) {
+    // shows is revised the next time that meal is planned. Its numbers are estimated again with their words (owner, 15 Dec).
+    for (const c0 of r.contents ?? []) {
+      const at = resolveDish(c0.dish);
+      if (!("dish" in at)) { unresolved(c0.dish, at, "contents"); continue; }
+      if (dishKey(at.dish) !== dishKey(c0.dish)) d.log(`contents: "${c0.dish}" is the family's ${at.dish}`);
+      const c = { ...c0, dish: at.dish };
       const from = quoteSource(c.quote, theirs, ASSISTANT);
       const own = from && from !== "assistant" ? { quote: quoteWords(from.text).includes(quoteWords(c.quote)) ? c.quote : from.text, by: from.who === "Family" ? null : from.who }
         : theirs.length === 1 ? { quote: theirs[0].text, by: theirs[0].who === "Family" ? null : theirs[0].who } : { quote: "", by: c.by };
       const saved = d.setContents?.({ ...c, ...own }, opts.by) ?? null;
-      if (!saved) { d.log(`contents of ${c.dish} not kept`); continue; }
+      if (!saved) { d.log(`contents of ${c.dish} not kept`); notKept.push(c0.dish); continue; }
       d.log(`contents of ${saved.name}: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)} (${JSON.stringify(own.quote)})`);
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
+      if (!reestimated.has(dishKey(saved.name))) await estimateAgain(saved.name, own.quote || c.quote);
     }
-    // A dish's numbers as the read estimated them from what the family said ("our dal has paneer", "about 200 kcal a bowl"): a
-    // dish with no numbers yet has them read first (one dish), then theirs go over them, converted to its unit (numbers.ts
-    // familyNumbers), and the whole is kept as the family's. Not read and not all five given: not kept.
-    for (const x of r.changes.nutrition?.dishes ?? []) {
+    // A dish's numbers as the read estimated them from what the family said ("about 200 kcal a bowl"): a dish with no numbers
+    // yet has them read first (one dish), then theirs go over them, converted to its unit (numbers.ts familyNumbers), and the
+    // whole is kept as the family's. Not read and not all five given: not kept. Words with no number in them ("our dal has
+    // paneer") are no numbers of theirs: the dish is estimated again with those words instead (owner, 15 Dec).
+    for (const x0 of r.changes.nutrition?.dishes ?? []) {
+      const at = resolveDish(x0.dish);
+      if (!("dish" in at)) { if (!notKept.includes(x0.dish)) unresolved(x0.dish, at, "numbers"); continue; }
+      const x = { ...x0, dish: at.dish };
+      if (reestimated.has(dishKey(x.dish))) { d.log(`numbers of ${x.dish}: estimated again this turn already`); continue; }
+      if (!/\d/.test(x.quote ?? "")) { await estimateAgain(x.dish, x.quote ?? ""); if (reestimated.has(dishKey(x.dish))) continue; }
       let had = d.numbers?.of(x.dish) ?? null;
       if (!had && d.numbers) {
         const got = await readNumbers(d.ask, [x.dish]);
@@ -950,6 +993,9 @@ export function cycle(d: CycleDeps) {
       const saved = d.setNumbers?.({ dish: x.dish, kind: merged.kind, unit: merged.unit, ...(meal ? { meal } : {}), numbers: merged.per }, opts.by) ?? null;
       d.log(saved ? `numbers of ${x.dish} kept per ${merged.unit} (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
+    // The read's own words for a correction not kept are never passed on as saved.
+    const dishWords = (w: string) => quoteWords(w).replace(/^(?:our|the|my|your|this|that) /, "");
+    const savedSaid = notKept.length ? r.saved.filter((l) => !notKept.some((w) => ` ${quoteWords(l)} `.includes(` ${dishWords(w)} `))) : r.saved;
     // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. The
     // plan itself is not changed here.
     if ((turnedOn.length || added.size) && d.numbers && ahead.length) {
@@ -972,7 +1018,7 @@ export function cycle(d: CycleDeps) {
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const asking = !!choice && choice !== pending;
-    const base = { ok: true as const, saved: r.saved, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
+    const base = { ok: true as const, saved: savedSaid, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
     const changedNeeds = changedNeedIds(known, household, r.changes);
     // The household as saved differs from before this message (tree, needs, routine, slots, cooks, words): the generic path below.

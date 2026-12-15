@@ -426,6 +426,17 @@ export function contentsLine(dish: string, has: readonly string[], not: readonly
   return parts.length ? `Saved: ${dish.trim()} has ${parts.join(" and ")} in it.` : "";
 }
 
+/** A correction that fits several of the family's dishes (owner, 15 Dec): nothing is kept, and they are asked which, never told
+ *  it was noted. "Which dal do you mean: Moong dal or Toor dal? Nothing is changed until you say." */
+export function whichDishLine(said: string, dishes: readonly string[]): string {
+  const list = dishes.length <= 2 ? dishes.join(" or ") : `${dishes.slice(0, -1).join(", ")} or ${dishes[dishes.length - 1]}`;
+  return `Which ${plainSaid(said)} do you mean: ${list}? Nothing is changed until you say.`;
+}
+/** A correction that fits none of the family's dishes: nothing is kept, said plainly. */
+export const noDishLine = (said: string): string => `I couldn't find ${plainSaid(said)} in your plan or your dishes, so nothing is changed.`;
+/** The dish as they said it, without "our" or "the": "our dal" is "dal". */
+const plainSaid = (said: string): string => said.trim().replace(/^(?:our|the|my|your|this|that)\s+/i, "").toLowerCase();
+
 /** The line for a slot saved or changed with a fill or as not planned; "" for a slot with neither. */
 export function slotLine(slot: RoutineMeal, tree: readonly TreeNode[]): string {
   if (slot.planned === false) return `Saved: ${slot.name} is not planned, it isn't made at home.`;

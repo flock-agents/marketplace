@@ -94,3 +94,26 @@ export async function readContents(ask: Ask, dishes: readonly string[]): Promise
   }
   return { ok: true, json: [...out].map(([dish, contains]) => ({ dish, contains })) };
 }
+
+/** Words that only point at a dish ("our dal", "the dal"), never part of its name. */
+const POINTERS = new Set(["our", "the", "my", "your", "his", "her", "their", "this", "that", "a"]);
+export type DishSaid = { dish: string } | { none: true } | { several: string[] };
+/** The family's dish a correction names (owner, 15 Dec: "our dal has paneer" is about the plan's "Moong dal"): a dish of that
+ *  very name; else those whose name holds every word said (`synonyms`: a staple's general word matches its other words too,
+ *  "dal" in "Moong daal"), the plan's dishes first, then the dish book's. Exactly one: it. None, or several on the first list
+ *  with any: nothing is kept (the caller says so). */
+export function dishSaid(said: string, planned: readonly string[], book: readonly string[], synonyms: (w: string) => readonly string[] = (w) => [w]): DishSaid {
+  const asSaid = words(said).filter((w) => !POINTERS.has(w));
+  if (!asSaid.length) return { none: true };
+  const key = (d: string) => words(d).join(" ");
+  const uniq = (xs: readonly string[]) => [...new Map(xs.filter((x) => x.trim()).map((x) => [key(x), x.trim()])).values()];
+  const exact = uniq([...planned, ...book]).find((d) => key(d) === asSaid.join(" "));
+  if (exact) return { dish: exact };
+  const fits = (d: string) => asSaid.every((w) => synonyms(w).some((s) => dishHas(d, words(s))));
+  for (const list of [uniq(planned), uniq(book)]) {
+    const found = list.filter(fits);
+    if (found.length === 1) return { dish: found[0] };
+    if (found.length > 1) return { several: found };
+  }
+  return { none: true };
+}

@@ -29,6 +29,8 @@ function listLibrary(db: Db, names?: string[]): LibraryDish[] {
   if (keys && !keys.length) return [];
   return (keys ? db.select().from(library).where(inArray(library.key, keys)) : db.select().from(library)).orderBy(asc(library.name)).all().map(libraryOf);
 }
+/** Every dish in the family's dish book, by its name as kept, once each. */
+export const libraryNames = (db: Db): string[] => [...new Map(listLibrary(db).map((r) => [r.key, r.name])).values()];
 /** Change every row of a dish (all its meals) at once: its video and how it went belong to the dish. */
 function updateLibraryByName(tx: Db, dish: string, set: Partial<LibraryRow>, by: string, changes: Change[]): LibraryDish[] {
   const rows = tx.update(library).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.key, dishKey(dish))).returning().all();
