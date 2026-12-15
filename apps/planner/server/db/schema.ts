@@ -203,7 +203,7 @@ export const library = sqliteTable("library", {
   contains: text("contains"),                                  // JSON string[]: the tags it has (egg, meat, onion_garlic, white_rice, ...)
   nutrition: text("nutrition"),                                // JSON DishNumbers (core/nutrition.ts): its kind, unit and numbers per unit; null = none
   contains_read: text("contains_read"),                        // JSON string[]: the tags read for it; a rule's tag not here is unknown
-  origin: text("origin").notNull(),                            // family_added (the dish book makes it); setup_named, planner_suggested on rows from before 5.0
+  origin: text("origin").notNull(),                            // family_added (the dish book makes it); planner_made (a read on a planned dish, not theirs yet); planner_suggested / suggestion_kept (found dishes); setup_named on rows from before 5.0
   suggested: integer("suggested").default(0),                  // 1: a planner suggestion not yet kept: offered only as a new dish
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it

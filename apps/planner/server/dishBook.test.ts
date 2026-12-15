@@ -3,7 +3,7 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dishNumbers, dueOptions, keepReadNumbers, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
+import { addOption, bookFor, bookView, dishNumbers, dueOptions, keepReadNumbers, libraryNames, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
 const MON = "2026-11-23", TUE = "2026-11-24", NEXT_MON = "2026-11-30";
@@ -221,6 +221,15 @@ describe("dish numbers on the dish book", () => {
     expect(dishNumbers(k.kit.db, "Toor dal")).toBeNull();
     keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test", k.kit.emitChange);
     expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ kind: "dal_curry", unit: "bowl", per: per(9), from: "model" });
+  });
+
+  it("a dish the planner made up is not the family's until they keep it (owner, 15 Dec)", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Soy paneer dosa", 20)], "test", k.kit.emitChange);
+    expect(dishNumbers(k.kit.db, "Soy paneer dosa")).not.toBeNull();
+    expect(libraryNames(k.kit.db)).not.toContain("Soy paneer dosa");
+    rate(k, [{ dish: "Soy paneer dosa", rating: "good" }], MON);
+    expect(libraryNames(k.kit.db)).toContain("Soy paneer dosa");
   });
 
   it("family numbers survive a later model read", async () => {

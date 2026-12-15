@@ -6,7 +6,7 @@
 import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { house, library, slot_days, slot_dishes } from "../db/schema";
 import { findHouse, type Db, type Emit } from "../family";
-import { dishKey } from "../dishText";
+import { dishKey, PLANNER_MADE } from "../dishText";
 import { catalogPrep, inCatalog, norm } from "./catalog";
 import { KIND_OF_PREP, PREP_KINDS, withHabit, type PrepHabit, type PrepKind } from "./prep";
 import type { Stored } from "./householdStore";
@@ -33,7 +33,7 @@ export function resolvePrep(db: Db, dish: string, tagged?: Readonly<Record<strin
 }
 
 const addRow = (db: Db, dish: string, meal: string, by: string) =>
-  db.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin: "family_added", contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
+  db.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin: PLANNER_MADE, contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
 
 /** The plan step's tag for a dish the catalog does not know, kept in the dish book the first time (a dish with no row gets one
  *  at its meal, as the contents read keeps it). Never over preps already kept. The family's own word on how they make a dish

@@ -664,3 +664,55 @@ describe("changeScope for nutrition changes", () => {
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));
   });
 });
+
+describe("every new dish counts against the week's allowance (owner, 15 Dec)", () => {
+  const h = {
+    tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
+    routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
+    weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
+  } as unknown as Household;
+  const pass: Scorer = async () => ({ ok: true, json: { meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+  const ids = (user: string) => [...user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
+  const days = ["2026-12-15", "2026-12-16", "2026-12-17"].map((date) => ({ date, meal: "Lunch" }));
+  const inventive: Record<string, string> = { "2026-12-15": "Soy paneer dosa", "2026-12-16": "Moong paneer chilla", "2026-12-17": "Tomato soy chunk soup" };
+  const own: Record<string, string> = { "2026-12-15": "Rajma", "2026-12-16": "Moong dal", "2026-12-17": "Aloo gobi" };
+  const meal = (id: string, dish: string) => ({ id, status: "cook", dishes: [dish, "Phulka"], plates: [{ who: "household", dishes: [dish, "Phulka"] }] });
+
+  it("model-invented dishes past the allowance are a finding on the meals that brought them, revised; a dish of theirs is never new", async () => {
+    const revised: string[][] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      const want = ids(prompt.user);
+      if (purpose === "revise") revised.push(want);
+      // The plan names its three made-up mains new, and one of the family's own dishes too.
+      return { ok: true, json: { meals: want.map((id) => meal(id, purpose === "revise" ? own[id.slice(0, 10)] : inventive[id.slice(0, 10)])),
+        new_to_family: purpose === "revise" ? [] : [...Object.values(inventive), "Rajma"] } as any };
+    };
+    const logs: string[] = [];
+    const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: null, familyDishes: ["Rajma", "Moong dal", "Aloo gobi"], weekNew: { "2026-12-14": { outside: [], inRange: [] } } }, (l) => logs.push(l));
+    if (!r.ok) throw new Error("loop failed");
+    // The first new dish (by date) is within the allowance of 1; the other two meals are sent back.
+    expect(revised[0]).toEqual(["2026-12-16|Lunch", "2026-12-17|Lunch"]);
+    expect(r.plan.map((m) => m.dishes[0])).toEqual(["Soy paneer dosa", "Moong dal", "Aloo gobi"]);
+    // What is saved as new: the one new dish left, never one of theirs ("Rajma") or a staple ("Phulka").
+    expect(r.newToFamily).toEqual(["Soy paneer dosa"]);
+  });
+
+  it("earlier messages' dishes in the week count first; a dish in the history is not new", async () => {
+    const revised: string[][] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      const want = ids(prompt.user);
+      if (purpose === "revise") revised.push(want);
+      return { ok: true, json: { meals: want.map((id) => meal(id, purpose === "revise" ? own[id.slice(0, 10)] : id.startsWith("2026-12-15") ? "Paneer tikka" : inventive[id.slice(0, 10)])),
+        new_to_family: purpose === "revise" ? [] : ["Paneer tikka", ...Object.values(inventive)] } as any };
+    };
+    const history: PlannedMeal[] = [{ date: "2026-12-08", meal: "Lunch", status: "cook", dishes: ["Paneer tikka"], plates: [{ who: "household", dishes: ["Paneer tikka"] }] }];
+    const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history, dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: null, familyDishes: ["Rajma", "Moong dal", "Aloo gobi"], weekNew: { "2026-12-14": { outside: ["Rajma", "Palak tofu"], inRange: [] } } });
+    if (!r.ok) throw new Error("loop failed");
+    // Saturday's "Palak tofu", saved new by an earlier message, already used the allowance ("Rajma" is theirs): both invented
+    // dishes go back; Paneer tikka (in the history) is not new and stays.
+    expect(revised[0]).toEqual(["2026-12-16|Lunch", "2026-12-17|Lunch"]);
+    expect(r.plan.map((m) => m.dishes[0])).toEqual(["Paneer tikka", "Moong dal", "Aloo gobi"]);
+  });
+});

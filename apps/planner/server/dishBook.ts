@@ -7,7 +7,7 @@ import type { Hono } from "hono";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { library, slot_days, slot_dishes } from "./db/schema";
 import { RATINGS_KEPT, type DishRating } from "./db/constants";
-import { dishKey, type LastTime } from "./dishText";
+import { dishKey, PLANNER_MADE, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
 import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
@@ -29,16 +29,20 @@ function listLibrary(db: Db, names?: string[]): LibraryDish[] {
   if (keys && !keys.length) return [];
   return (keys ? db.select().from(library).where(inArray(library.key, keys)) : db.select().from(library)).orderBy(asc(library.name)).all().map(libraryOf);
 }
-/** Every dish in the family's dish book, by its name as kept, once each; a planner's suggestion they have not taken up is not theirs. */
-export const libraryNames = (db: Db): string[] => [...new Map(listLibrary(db).filter((r) => !r.suggested).map((r) => [r.key, r.name])).values()];
+/** The origin of a row the planner made for a dish it put on a plan (its contents, numbers or prep read): not the family's until
+ *  they keep it (a rating), or it is in the plan's history (owner, 15 Dec: every new dish counts against the allowance). */
+export { PLANNER_MADE };
+/** Every dish in the family's dish book, by its name as kept, once each; a planner's suggestion they have not taken up, or a dish
+ *  the planner made up and they have not kept, is not theirs. */
+export const libraryNames = (db: Db): string[] => [...new Map(listLibrary(db).filter((r) => !r.suggested && r.origin !== PLANNER_MADE).map((r) => [r.key, r.name])).values()];
 /** Change every row of a dish (all its meals) at once: its video and how it went belong to the dish. */
 function updateLibraryByName(tx: Db, dish: string, set: Partial<LibraryRow>, by: string, changes: Change[]): LibraryDish[] {
   const rows = tx.update(library).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.key, dishKey(dish))).returning().all();
   for (const r of rows) changes.push(["library", r.id, "update", by]);
   return rows.map(libraryOf);
 }
-function addLibrary(tx: Db, dish: string, meal: string, by: string, changes: Change[]): LibraryDish {
-  const row = tx.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin: "family_added", contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
+function addLibrary(tx: Db, dish: string, meal: string, by: string, changes: Change[], origin = "family_added"): LibraryDish {
+  const row = tx.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin, contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
   changes.push(["library", row.id, "insert", by]);
   return libraryOf(row);
 }
@@ -125,6 +129,8 @@ export function rateDish(tx: Db, dish: string, r: DishRatingEntry, by: string, c
   const history = [r, ...historyOf(row).filter((h) => !(h.date === r.date && who(h.by) === who(r.by)))]
     .map((h, n) => ({ h, n })).sort((a, b) => b.h.date.localeCompare(a.h.date) || a.n - b.n).map(({ h }) => h).slice(0, RATINGS_KEPT);
   const top = history[0];
+  // A rating is the family keeping a dish the planner made: theirs from now on.
+  tx.update(library).set({ origin: "family_added" }).where(and(eq(library.key, dishKey(dish)), eq(library.origin, PLANNER_MADE))).run();
   return merged(updateLibraryByName(tx, dish, { rating: top.rating, rating_note: top.note, rated_on: top.date, rated_by: top.by,
     ratings: JSON.stringify(history) }, by, changes))!;
 }
@@ -364,7 +370,7 @@ export function keepReadContents(db: Db, read: readonly ContentsRead[], by: stri
       if (rows.some((r) => markOf(r)?.from === "family")) continue;
       const set = { contains: JSON.stringify(uniq(x.contains)), contains_read: JSON.stringify({ from: "model" }) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
-      else { const row = addLibrary(tx, x.dish, x.meal, by, changes); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
   });
   if (emit) for (const c of changes) emit(...c);
@@ -435,7 +441,7 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
       if (rows.some((r) => numbersOfRow(r)?.from === "family")) continue;
       const set = { nutrition: JSON.stringify({ kind: x.kind, unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
-      else { const row = addLibrary(tx, x.dish, x.meal, by, changes); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
   });
   if (emit) for (const c of changes) emit(...c);
