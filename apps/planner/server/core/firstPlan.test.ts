@@ -299,7 +299,8 @@ describe("the nutrition offer and the read-back", () => {
     await tellAndUpdate(k, { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
     const r = await tellAndUpdate(k, { lines: [{ id: "yes", text: "yes, track Appa", who: "Manish" }] });
-    expect(r.message).toContain(READ_BACK);
+    expect(r.message).not.toContain("already fits");
+    expect(r.message.trimEnd().endsWith(READ_BACK)).toBe(true);
     expect(model.purposes().filter((p) => p === "portions")).toHaveLength(1);
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
     const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;

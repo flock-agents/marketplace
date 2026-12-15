@@ -1244,7 +1244,12 @@ export function cycle(d: CycleDeps) {
     }
     // "The plan already fits that." only ever follows a line saying what was saved: never a reply of its own (live 10 Dec: it
     // answered setup questions, "We have a cook", and a grocery ask by itself).
-    if (recheckFits && !rangeRan && !pageLink && keepLines.length && !keepLines.includes(PLAN_FITS)) keepLines.push(PLAN_FITS);
+    // Tracking turning on (with the model's default portions) is no change the plan "fits": nothing was checked for it that the
+    // read-back does not say. Only when that is all the household changed; any other change keeps its line.
+    const stripTrack = (h: Household) => JSON.stringify([h.routine, h.tree.map((n) => (turnedOn.some((t) => t.id === n.id)
+      ? { ...n, nutrition: undefined, portions: (n.portions ?? []).filter((x) => x.by !== "model") } : n))]);
+    const onlyTrackingOn = turnedOn.length > 0 && stripTrack(known) === stripTrack(household);
+    if (recheckFits && !onlyTrackingOn && !rangeRan && !pageLink && keepLines.length && !keepLines.includes(PLAN_FITS)) keepLines.push(PLAN_FITS);
     if (keepLines.length) out = { ...out, message: [out.message, keepLines.join(" ")].filter(Boolean).join("\n\n") };
     // What is saved, as they asked: listed and numbered from the saved rows (never the model's words), and kept so their next
     // line can pick one to remove.
