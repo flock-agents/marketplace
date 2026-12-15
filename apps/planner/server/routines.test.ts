@@ -61,7 +61,7 @@ async function app(opts: { family?: boolean; now?: () => Date; holdBusy?: () => 
   const knownFamily = (tree: TreeNode[] = [person("Asha")], quotes: string[] = []) => {
     const h = emptyHousehold();
     const needs = quotes.map((q, n) => ({ id: `r${n}`, text: q, meals: [], hard: true, said: { quote: q } }));
-    k.planner.week.households.save({ household: { ...h, tree: [{ ...h.tree[0], needs }, ...tree] }, setup: { ...emptySetup(), firstPlan: { from: MON, to: "2026-11-29" } } }, "app");
+    k.planner.week.households.save({ household: { ...h, tree: [{ ...h.tree[0], needs }, ...tree] }, setup: { ...emptySetup(), firstPlan: { from: MON, to: "2026-11-29" }, settledAt: "2026-11-22T09:00:00Z" } }, "app");
   };
   if (opts.family !== false) knownFamily();
   const cycle = standInCycle();
@@ -143,6 +143,21 @@ describe("weekly plan", () => {
     routineEnv.cycle = standInCycle({ fill: { ok: true, filled: [], skipped: "setup" }, saved: null });
     await weeklyPlan(k.ctx(), SUN_MORNING);
     expect(k.wakes).toHaveLength(2);
+  });
+
+  it("a first plan nobody answered yet: next week is still filled, but nothing is sent on Sunday (owner, 14 and 15 Dec)", async () => {
+    const k = await app();
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: null } }, "test");
+    routineEnv.cycle = k.cycle;
+    await weeklyPlan(k.ctx(), SUN_MORNING);
+    expect(k.cycle.calls).toEqual([[MON, 7]]);
+    expect(k.cycle.shown).toEqual([]);
+    expect(k.wakes).toEqual([]);
+    // Once they answer it (feedback is an answer too), the week goes out as saved.
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: null, feedbackAt: "2026-11-22T10:00:00Z" } }, "test");
+    await weeklyPlan(k.ctx(), SUN_MORNING);
+    expect(k.wakes.map((w) => w.data.message)).toEqual(["Your week is planned."]);
   });
 
   it("a weekly cron of 30 10 * * 0 stores 10:30; one that is not one time a week stores nothing", async () => {

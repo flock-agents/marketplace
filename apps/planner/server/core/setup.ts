@@ -27,6 +27,18 @@ export function restOfWeek(firstDay: string, today: string, planned: Set<string>
   if (!open.length) return null;
   return { from: open[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(open[0]) - Date.parse(firstDay)) / 86_400_000) };
 }
+/** The setup's first plan is out and the family owes its answer: no OK (settledAt), no feedback, setup not done, and its week
+ *  not over yet. The rolling top-up plans the days after it anyway (owner, 15 Dec); the Sunday run stays silent (owner, 14 Dec). */
+export function firstPlanUnanswered(setup: Pick<SetupState, "firstPlan" | "settledAt" | "feedbackAt" | "doneAt">, today: string): boolean {
+  const { firstPlan, settledAt, feedbackAt, doneAt } = setup;
+  return !!firstPlan && !(doneAt || settledAt || feedbackAt) && today < addDays(firstPlan.from, SETUP_WEEK_DAYS);
+}
+/** The first plan is still open to changes until it is OK'd (owner, 10 Dec): out, no OK yet, setup not done, its week not over.
+ *  Feedback (a change) keeps it open. */
+export function firstPlanOpen(setup: Pick<SetupState, "firstPlan" | "settledAt" | "doneAt">, today: string): boolean {
+  const { firstPlan, settledAt, doneAt } = setup;
+  return !!firstPlan && !settledAt && !doneAt && today < addDays(firstPlan.from, SETUP_WEEK_DAYS);
+}
 /** What a plan asked for before the setup questions are done ends with (owner, 7 Dec): the plan answers what they asked, the
  *  questions go on only on their yes. */
 export const SETUP_OFFER = "I have a few more questions so I can plan your full week properly. Shall I continue with them?";
