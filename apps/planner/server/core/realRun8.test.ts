@@ -49,7 +49,8 @@ const DAYS = ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday",
 async function owner(model: ReturnType<typeof fakeModel>) {
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
-  k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
+  // Past the first plan: the run's week was planned after their OK (since 5.6.1 a first plan with no OK stays open to changes).
+  k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" }, settledAt: "2026-11-30T10:00:00.000Z" } }, "test");
   k.planner.week.plans.save(WEEK, "app");
   return k;
 }

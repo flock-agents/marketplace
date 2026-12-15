@@ -18,7 +18,7 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
-import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
+import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, firstPlanUnanswered, isOwnQuestionId, ownQuestionId, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, linkLast, messageText, namedTree, nutritionLines, ownerName, rangeTitle } from "./render";
@@ -184,6 +184,8 @@ export type CycleDeps = {
 
 export type MessageResult = {
   ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null;
+  /** What they asked for that the Meal Planner does not have (read.ts cannot): nothing of it saved; the Butler says so. */
+  cannot?: string[];
   /** The two options of a pending this-time-or-every-week question (`question` is it). */
   options?: [string, string];
   /** The lines were about the plan out (planFeedback): only then may the planner's own grocery question follow the reply. */
@@ -197,6 +199,9 @@ export type MessageResult = {
 } | { ok: false; notRead: true; trace: string[] };
 
 export const WEEK_PAGE_LINE = "The whole week is up on this page. Add it to your home screen and it works like an app.";
+/** The first line of the reply to the first plan's OK when the rolling top-up planned the rest of the week already (owner,
+ *  15 Dec): then the saved days, then the Week page line. */
+export const REST_ALREADY_PLANNED = "Great, here's the rest of the week";
 
 /** The rolling top-up's answer (cycle.ts topUp): the dates it planned; `skipped` when it planned nothing by rule. */
 export type TopUpResult = { ok: true; filled: string[]; skipped?: "setup" | "nothing_missing" } | { ok: false; code: string; filled: string[] };
@@ -392,11 +397,14 @@ const DAY_OR_SPAN = /\b(today|tonight|tomorrow|tmrw|tomorow|tommorow|yesterday|d
 
 /** A one-meal ask changes one meal (owner, 8 Dec: "can we make it curd rice for Aarav for dinner", said on a Tuesday, changed
  *  Tuesday's and Wednesday's dinner). When the read's touches are all the same meal on several days and the family's lines
- *  name no day and no span, only the first of them, the next one ahead, is changed. Plumbing: the dates stay the read's. */
+ *  name no day and no span, only the first of them, the next one ahead, is changed. Plumbing: the dates stay the read's.
+ *  A complaint about a dish the plan holds keeps them all (owner, 15 Dec: "so many pancakes!" on two planned breakfasts changed
+ *  only the first): every touch removes a dish the family's own lines name (groundedRemovals). */
 export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touch[] {
   if (touches.length < 2) return touches;
   const meal = touches[0].meal.trim().toLowerCase();
   if (touches.some((t) => t.meal.trim().toLowerCase() !== meal) || lines.some((l) => DAY_OR_SPAN.test(l))) return touches;
+  if (groundedRemovals(lines, touches).every((t) => t.remove?.length)) return touches;
   return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
 }
 
@@ -858,7 +866,7 @@ export function cycle(d: CycleDeps) {
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
         // A meal skipped now ("leave breakfast") is no longer answered, so the skip holds (skippedMealsOf).
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(r.setupRestart ? [] : handed.closed)])]
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
           .filter((id) => !(id in MEAL_QUESTIONS && r.skipped.includes(id) && !r.answered.includes(id))),
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
@@ -867,7 +875,10 @@ export function cycle(d: CycleDeps) {
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])].filter((id) => !r.answered.includes(id) || r.skipped.includes(id)),
         // A skipped question is never asked again in part either.
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id) && !r.skipped.includes(p.id) && !stored.setup.skipped.includes(p.id)).map((p) => [p.id, p.ask])) },
-        questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
+        // Before the first plan a question of the planner's stays open until a family reply after it was sent closes it
+        // (OWN_QUESTION_ID); after it, any read closes them, as before.
+        questions: [...stored.setup.questions.map((q) => (q.closed || (!stored.setup.firstPlan && !handed.closed.includes(ownQuestionId(q.text)))
+          ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
         read: readKeys,
         chat: [...stored.setup.chat, ...fresh.map((l) => ({ ...l, at: now }))].slice(-CHAT_KEPT),
         // Feedback is on the first plan only: a quick plan during the setup questions is not it.
@@ -957,11 +968,11 @@ export function cycle(d: CycleDeps) {
       const line = prepHabitLine(h.kind, h.item, h.value);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     }
-    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
+    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion, cannot: r.cannot })}`);
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const asking = !!choice && choice !== pending;
-    const base = { ok: true as const, saved: r.saved, feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
+    const base = { ok: true as const, saved: r.saved, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
     const changedNeeds = changedNeedIds(known, household, r.changes);
     // The household as saved differs from before this message (tree, needs, routine, slots, cooks, words): the generic path below.
@@ -972,9 +983,10 @@ export function cycle(d: CycleDeps) {
     const lockedNow = lockedOf(ahead, today);
     const optionTargets = withOptions(r.touches.filter((t) => t.keep === "option" && ahead.some((m) => mealKey(m) === mealKey(t)) && !lockedNow.has(mealKey(t)))
       .map((t) => ({ date: t.date, meal: t.meal })), ahead).filter((t) => t.options?.length && !has(t));
-    /** The setup's first plan is out and not yet OK'd, with its week's rest still to plan (owner, 10 Dec): a change to it shows
-     *  the first plan's days again, closed by FIRST_PLAN_CLOSE; only an OK plans the rest of the week. */
-    const firstOpen = !restart && !!next.setup.firstPlan && !next.setup.settledAt && !r.planOk && !!restOfSetupWeek(next, today);
+    /** The setup's first plan is out and not yet OK'd, its week not over (owner, 10 Dec): a change to it shows the first plan's
+     *  days again, closed by FIRST_PLAN_CLOSE; only an OK plans (or, once the top-up planned them, shows) the rest of the week.
+     *  Open even when the rolling top-up has planned the rest of its week already (owner, 15 Dec). */
+    const firstOpen = !restart && !r.planOk && firstPlanOpen(next.setup, today);
     // Butler-driven plan updates (owner, 10 Dec; owed.ts): with a plan ahead and the setup week planned, a change is saved here
     // and what the plan owes for it is recorded; update_plan re-plans it. A question about the plan or days asked for first
     // re-plan whatever is owed, then answer from the plan. The setup's own plans (the open first plan, the OK, the rest of the
@@ -1163,6 +1175,19 @@ export function cycle(d: CycleDeps) {
       const planned = await rangeRun(rest.from, rest.days, { fillOnly: true, talk, noLink: true });
       if (planned.ok) { pageLink = d.link(mondayOf(next.setup.firstPlan!.from)); steps++; lastWords = planned.words; out = absorb(out, planned); }
       else if (!steps && planned.code !== "nothing_to_fill") out = { ...out, message: planned.say };
+    } else if (!restart && r.planOk && !stored.setup.settledAt && next.setup.firstPlan) {
+      // The rolling top-up planned the rest of the setup week before their first OK (owner, 15 Dec): nothing is planned again;
+      // those days, as saved from today on, are shown as the rest of the week would be, and the Week page line follows.
+      const fp = next.setup.firstPlan;
+      const after = addDays(fp.to, 1);
+      const restDays = inOrder(next, d.plans.list(after > today ? after : today, addDays(fp.from, SETUP_WEEK_DAYS - 1)));
+      if (restDays.length) {
+        const dates = restDays.map((m) => m.date);
+        pageLink = d.link(mondayOf(fp.from));
+        steps++;
+        out = { ...out, message: `${REST_ALREADY_PLANNED}\n\n${messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals: restDays, ...view(next), words: null, link: null })}` };
+        d.log(`first plan OK'd: the rest of its week was planned already (${dates[0]} to ${dates[dates.length - 1]}), shown`);
+      }
     }
     // Step 3: the days they asked for, only where nothing is planned yet.
     const asked = rangeAsked(r.planRange, today);
@@ -1394,19 +1419,17 @@ export function cycle(d: CycleDeps) {
    *  quietly (no reply call, nothing said: the reminders and the Sunday message show them), each contiguous run of them as one
    *  range. A day with any meal saved is never touched. Code first: with no empty day there is no model call. `fromMinute`:
    *  on `from` itself (today), only the meals eaten at or after that minute, as the first plan starts (setup.ts firstPlanStart).
-   *  Waits for the setup: only once the first plan exists and the family has answered it (setup.settledAt or feedbackAt), the
-   *  setup is done (doneAt), or the setup week is over. Once answered, the setup week's open days are filled like any other. */
+   *  Waits only for the setup's first plan: with none yet it plans nothing (the setup's own first plan comes first). Once the
+   *  first plan exists, the days after it are planned whether or not the family has answered it (owner, 15 Dec: a first plan
+   *  nobody answered left the rest of its week empty); their OK then shows those days (tell, step 2). */
   async function topUp(from: string, days: number, opts: { fromMinute?: number | null } = {}): Promise<TopUpResult> {
     const stored = d.households.load();
     const today = d.today();
-    const { firstPlan, settledAt, feedbackAt, doneAt } = stored.setup;
-    const setupWeekOver = !!firstPlan && today >= addDays(firstPlan.from, SETUP_WEEK_DAYS);
-    // Once the family has answered the first plan, an open rest of the setup week is planned here like any empty day: a family
-    // that answered on an older version (its rest never planned) would else get no meals until the setup week ended.
-    if (!firstPlan || !(doneAt || settledAt || feedbackAt || setupWeekOver)) {
-      d.log(`top-up: skipped for setup (${!firstPlan ? "no first plan yet" : "the first plan is not answered yet"})`);
+    if (!stored.setup.firstPlan) {
+      d.log("top-up: skipped for setup (no first plan yet)");
       return { ok: true, filled: [], skipped: "setup" };
     }
+    if (firstPlanUnanswered(stored.setup, today)) d.log("top-up: the first plan is not answered yet; its week's empty days are planned anyway");
     const to = addDays(from, days - 1);
     const saved = new Set(d.plans.list(from, to).map((m) => m.date));
     const skipped = new Set(skippedMealsOf(stored.setup));

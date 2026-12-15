@@ -27,6 +27,18 @@ export function restOfWeek(firstDay: string, today: string, planned: Set<string>
   if (!open.length) return null;
   return { from: open[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(open[0]) - Date.parse(firstDay)) / 86_400_000) };
 }
+/** The setup's first plan is out and the family owes its answer: no OK (settledAt), no feedback, setup not done, and its week
+ *  not over yet. The rolling top-up plans the days after it anyway (owner, 15 Dec); the Sunday run stays silent (owner, 14 Dec). */
+export function firstPlanUnanswered(setup: Pick<SetupState, "firstPlan" | "settledAt" | "feedbackAt" | "doneAt">, today: string): boolean {
+  const { firstPlan, settledAt, feedbackAt, doneAt } = setup;
+  return !!firstPlan && !(doneAt || settledAt || feedbackAt) && today < addDays(firstPlan.from, SETUP_WEEK_DAYS);
+}
+/** The first plan is still open to changes until it is OK'd (owner, 10 Dec): out, no OK yet, setup not done, its week not over.
+ *  Feedback (a change) keeps it open. */
+export function firstPlanOpen(setup: Pick<SetupState, "firstPlan" | "settledAt" | "doneAt">, today: string): boolean {
+  const { firstPlan, settledAt, doneAt } = setup;
+  return !!firstPlan && !settledAt && !doneAt && today < addDays(firstPlan.from, SETUP_WEEK_DAYS);
+}
 /** What a plan asked for before the setup questions are done ends with (owner, 7 Dec): the plan answers what they asked, the
  *  questions go on only on their yes. */
 export const SETUP_OFFER = "I have a few more questions so I can plan your full week properly. Shall I continue with them?";
@@ -252,6 +264,17 @@ export function prepHabitAsk(open: readonly { kind: string; word: string }[] | u
  *  the child stayed "my toddler" in every plan). Read from the tree's structure (a person node named only by one of these
  *  words), never from the family's lines. */
 export const CHILD_NAME_ID = "childName";
+/** The planner's own question during the setup questions (the read's `question`, kept in setup.questions): asked next, on its
+ *  own, and closed only by a family reply after it was sent (cycle.ts closeHandedOut), never by any later read (owner, 15 Dec:
+ *  live 14 Dec "Who is Harish, and who is Ankita?" was kept, never handed to the Butler, and closed by the next voice note). */
+export const OWN_QUESTION_ID = "plannerQuestion";
+/** Each open question of the planner's is handed out on its own id, so each closes only once it was itself sent. */
+export const ownQuestionId = (text: string): string => {
+  let h = 5381;
+  for (const ch of text) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return `${OWN_QUESTION_ID}:${h.toString(36)}`;
+};
+export const isOwnQuestionId = (id: string): boolean => id.startsWith(`${OWN_QUESTION_ID}:`);
 const CHILD_WORDS = ["toddler", "baby", "kid", "child", "son", "daughter", "boy", "girl", "little one", "infant", "newborn"];
 const DESC_PREFIX = /^(my|our|the|your|her|his)\s+/;
 export function unnamedChild(s: Stored): { id: string; desc: string } | null {
@@ -441,6 +464,9 @@ function beforeFirstPlan(i: StatusInput, base: { known: string[]; handOut: strin
   // The one prep question, once their dishes show batter or sprouts and the habit is not known (owner, 11 Dec).
   const prep = prepAsked(i, closed);
   if (prep) return { ...base, stage: "asking", ...prep };
+  // The planner's own questions go before the next round (OWN_QUESTION_ID), every open one, oldest first.
+  const own = setup.questions.filter((q) => !q.closed).map((q) => ({ id: ownQuestionId(q.text), ask: q.text, topic: "own" }));
+  if (own.length) return { ...base, stage: "asking", gaps: own, step: { do: "ask", ids: own.map((g) => g.id) }, handOut: own.map((g) => g.id) };
   // A child known only as "my toddler": their name, once, merged into this round's question.
   const child = childNameOpen(i.stored, closed);
   const childAsk = child ? childNameAsk(child.desc) : null;
