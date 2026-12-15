@@ -155,15 +155,24 @@ export function speakerRelation(tree: readonly TreeNode[], who: { name?: string 
   return n ? relationWord(n.id) : "";
 }
 /** The person the family's lines of one message are from (owner, 15 Dec: a read-back to that person says "you"): one speaker
- *  only, their node by name, else by their relation's id, else the owner ("self") when Flock gave no relation. Null when the
- *  lines have several speakers or the speaker is no person in the tree. */
+ *  only, their node by name (or, when no name matches, the one person whose first name is the speaker's first word), else by
+ *  the relation Flock gave ("self"/"owner" the owner's node). A speaker it cannot place is nobody: never "you" by a guess,
+ *  never the owner by default. Null when the lines have several speakers or the speaker is no person in the tree. */
 export function speakerId(tree: readonly TreeNode[], lines: readonly { who: string; relation?: string | null }[]): string | null {
   const whos = [...new Set(lines.map((l) => l.who.trim().toLowerCase()).filter(Boolean))];
   if (whos.length !== 1) return null;
   const line = lines.find((l) => l.who.trim())!;
   const people = tree.filter((n) => n.kind === "person");
+  const low = (s: string) => s.trim().toLowerCase();
+  const byName = people.find((n) => low(n.name) === whos[0]);
+  if (byName) return byName.id;
+  const first = whos[0].split(/\s+/)[0];
+  const byFirst = people.filter((n) => low(n.name).split(/\s+/)[0] === first);
+  if (byFirst.length === 1) return byFirst[0].id;
+  const said = low(line.relation ?? "");
+  if (["self", "owner", "me"].includes(said)) return people.find((n) => ["self", "owner", "me"].includes(low(n.id)))?.id ?? null;
   const rel = relationWord(line.relation);
-  return (people.find((n) => n.name.trim().toLowerCase() === whos[0]) ?? people.find((n) => n.id === (rel || (line.relation?.trim() ? "" : "self"))))?.id ?? null;
+  return rel ? people.find((n) => n.id === rel)?.id ?? null : null;
 }
 /** The people a need's words name by a parent word ("Appa"), each with the tree's person it is (resolved from whoever said it:
  *  Manish's "Appa" is the owner's father-in-law) and the word the family is told ("dad"). Code's words, never the model's. */
