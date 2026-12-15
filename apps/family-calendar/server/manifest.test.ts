@@ -97,7 +97,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.0-beta.3");
+    expect(manifest.version).toBe("4.4.0-beta.4");
     expect(manifest.minFlockVersion).toBe("0.32.0-beta.5");
   });
 
