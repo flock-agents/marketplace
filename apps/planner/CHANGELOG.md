@@ -24,6 +24,7 @@ Nutrition for the people who want it.
 - The planner no longer writes the chat reply. `planner_tell`, `planner_update_plan` and `planner_plan` answer facts (`saved`, `changed`, `still_short`, `ask`, `notes`) and one `view` of the plan (or of someone's portions) that the Butler sends unchanged; the Butler writes the reply in its own words. No canned lines ("The plan already fits that.", "Updated the plan:", "Great, here's the rest of the week"), and no reply model call. Nothing in a chat turn's answer is posted by Flock word for word.
 - A message said again is read again: a second "yes" or "show me this week's plan" was dropped as already read because lines were known by their words. Lines are now known by their message id; only a line with no id is known by its words, for 10 minutes (a retried call).
 - Turning tracking on or off for someone is its own quick step (`planner_set_tracking`): nothing is planned again. Turned on, their assumed portions are read back; a tracking ask with a target ("track my protein, at least 75 g") still goes to the planner's usual read.
+- A wish said again ("Mum needs a bit more protein too" when it is already saved), or tracking turned off in a message, no longer plans the whole week again: nothing changes and nothing is owed.
 
 ## 5.6.1-beta.3
 

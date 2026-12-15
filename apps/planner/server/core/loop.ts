@@ -622,9 +622,15 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  *  plates it touches. A slot changed: that slot's meals. A where item: that meal on its weekdays. A stay or time away: its meals
  *  on its dates. A need: its meals (all when none), within its from and to; its person's plates. A cook's visit: its meals.
  *  Anything else (about lines, words) touches no meal. Only these meals are checked again, only on what was just saved. */
-export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
+/** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). */
+const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
+export function changeScope(before0: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
+  // A need that repeats a target's own number is dropped at every save (withoutNumberTwins): one dropped on the first save after
+  // an upgrade is no change of what the plan must meet (round 4: the first tell after the 5.7 overlay owed the whole week).
+  const before = withoutNumberTwins(before0);
   const meals = new Set<string>(), who = new Set<string>();
-  const j = (x: unknown) => JSON.stringify(x);
+  // Compared by content, whatever the order of an item's fields (a saved item and the same item normalized again).
+  const j = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
   const lc = (s: unknown) => String(s ?? "").toLowerCase();
   const take = (o: { meals?: readonly string[]; weekdays?: readonly string[]; from?: string | null; to?: string | null }) => {
     for (const m of plan) {
@@ -646,7 +652,9 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     const p = (n?: TreeNode) => n?.presence ?? { usuallyHome: true, stays: [], away: [] };
     const dated = changed([...(p(a).stays ?? []), ...(p(a).away ?? [])], [...(p(b).stays ?? []), ...(p(b).away ?? [])]);
     for (const d of dated) take(d);
-    const needs = changed(a?.needs ?? [], b?.needs ?? []);
+    // A need is compared by what it asks, never by who said it or the baseline kept beside it (round 4, live: "Ekta needs a bit
+    // more protein too", an existing wish said again with a new quote, owed the whole week: 26 meals, 19 model calls, a search).
+    const needs = changed((a?.needs ?? []).map(needContent), (b?.needs ?? []).map(needContent));
     for (const n of needs) take(n);
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
     // A tracked person's counts or targets change what their plates add up to: their upcoming meals are checked, only when they

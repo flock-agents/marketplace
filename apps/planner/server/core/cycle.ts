@@ -1499,6 +1499,8 @@ export function cycle(d: CycleDeps) {
     }
     // A line that adds nothing new (fix, 10 Dec): the read sent back needs exactly as saved, so nothing was kept or owed. Said as a
     // fact from the saved rows (never the model's words): "Already noted: <need>." An open first plan keeps its ask to OK it.
+    // Round 4 D: a need said again is only "Already noted", never also one of the read's saved lines.
+    let alreadyNoted = false;
     if (!planShown && !question && !keepLines.length && !changedNeeds.size && !changedAny && !rangeRan && !pageLink && !(owing && planUpdateOf(d.households.owed()))) {
       const sameNode = (a: string, b: string) => a === b || a.toLowerCase() === b.toLowerCase();
       const said = allNeeds(household).filter((x) => allNeeds(known).some((k) => k.id === x.id)
@@ -1507,6 +1509,7 @@ export function cycle(d: CycleDeps) {
       if (lines.length) {
         d.log(`already noted: ${said.map((x) => x.id).join(", ")}`);
         notes.push(`Already noted: ${andList(lines)}.`);
+        alreadyNoted = true;
         if (firstOpen) firstAgain = true;
       }
     }
@@ -1560,7 +1563,7 @@ export function cycle(d: CycleDeps) {
       notes.push(WEEK_PAGE_NOTE);
     }
     // What was kept: code's phrases; with none, the read's own lines, for the Butler only (never read back during the setup).
-    const saved = keepLines.length ? keepLines : householdChanged ? savedSaid : [];
+    const saved = keepLines.length ? keepLines : householdChanged && !alreadyNoted ? savedSaid : [];
     const facts: Facts = { saved, changed: changedMeals(startPlan, planAhead(next, today), names), still_short: gap.short, ask: asks,
       view: [planShown ? linkLast(planShown.text) : null, readBackView, rulesView].filter(Boolean).join("\n\n") || null, notes,
       ...(planned ? { planned } : {}), ...(sources ? { sources } : {}) };
