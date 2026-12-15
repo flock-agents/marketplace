@@ -135,6 +135,9 @@ describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
   ];
   it("a tracked person's targets read as an aim or firm, after the counts", () => {
     const user = planPrompt(input(tree({ nutrition: { on: true }, targets }))).user;
+    // Said once, in plain words: the household JSON carries no targets or tracking keys.
+    expect(user).not.toContain('"targets"');
+    expect(user).not.toContain('"nutrition"');
     expect(user).toContain("Their nutrition targets (an aim is a preference: lean dishes toward it, keeping their usual food; code checks the day):\n- Yogesh: aim: at least 60 g protein; firm: at most 150 g carbs\n\nMeals to plan:");
   });
   it("the plan input is byte-identical when no tracked person has a target", () => {
@@ -145,9 +148,8 @@ describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
       const h = tree(extra);
       const user = planPrompt(input(h)).user;
       expect(user).not.toContain(line);
-      const plain = planPrompt(input(strip(h))).user;
-      // Only the household JSON (which already carried these fields) differs from the stripped one.
-      expect(user.replace(/Household:\n.*\n/, "")).toBe(plain.replace(/Household:\n.*\n/, ""));
+      // The household JSON carries neither key (planningText strips them, like portions): the input is the stripped household's.
+      expect(user).toBe(planPrompt(input(strip(h))).user);
     }
     expect(planPrompt(input(HOME)).user).not.toContain(line);
   });

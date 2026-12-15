@@ -11,10 +11,11 @@ export const CHECKED_BY_CODE = " (checked by code)";
 export const householdText = (h: Household): string => JSON.stringify({ tree: h.tree, routine: h.routine });
 
 /** The household as planning and scoring read it: the same model without the family's quotes (the read's, for keeping facts),
- *  without the one-meal preference (the plan's system prompt carries it as a rule), and without the needs when the prompt lists
- *  them on their own. */
+ *  without the one-meal preference (the plan's system prompt carries it as a rule), without portions and nutrition tracking and
+ *  targets (said in plain words where they apply: plan.ts countsSection and targetsSection, the plate lines), and without the
+ *  needs when the prompt lists them on their own. */
 export const planningText = (h: Household, o: { needs: boolean } = { needs: true }): string =>
-  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || k === "portions" || (k === "needs" && !o.needs) ? undefined : v));
+  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || k === "portions" || k === "targets" || k === "nutrition" || (k === "needs" && !o.needs) ? undefined : v));
 
 /** A need as the planner and scorer read it: its id, whose, its words and scope. */
 export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>
