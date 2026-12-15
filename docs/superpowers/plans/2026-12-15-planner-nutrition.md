@@ -24,6 +24,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - A dish with no numbers is `unknown` (never 0) and makes that person's day `partial`; a partial day gets no target finding.
 - Nutrients, exactly: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`.
 - Portion kinds, exactly: `bread`, `rice`, `dal_curry`, `dry_sabzi`, `side`, `one_dish`, `pieces`, `drink`, `sweet`.
+- Measures, exactly, with fixed sizes: `piece`, `plate`, `katori` 150 ml, `cup` 200 ml, `glass` 250 ml, `tbsp` 15 ml, `tsp` 5 ml. Volume measures convert through ml in code; `piece`/`plate` never convert.
 - Target levels, exactly: `guidance` (default) and `firm`. Nothing is ever marked failed to the family; unfixed gaps are logged only.
 - Fixed texts (messages.ts), word for word: offer `Great. Want me to track protein, carbs and calories for anyone?`; read-back `I've assumed {name} has {portions}. Tell me if that's off.`
 - Tests: run only the named test files (`bun test server/core/nutrition.test.ts ...`). NEVER run the full test suite and NEVER run whole-project `tsc --noEmit` (it crashed the laptop); `tsc` on single files is fine.
@@ -50,13 +51,14 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - Produces (in `nutrition.ts`):
   - `NUTRIENTS = ["kcal","protein_g","carbs_g","fat_g","fibre_g"] as const`; `type Nutrient`; `type Numbers = Record<Nutrient, number>`
   - `PORTION_KINDS` (the 9 kinds) ; `type PortionKind`
-  - `type DishNumbers = { kind: PortionKind; per: Numbers; from: "model" | "family" }`
+  - `MEASURES` + `type Measure`; `ML: Partial<Record<Measure, number>>` (katori 150, cup 200, glass 250, tbsp 15, tsp 5); `convert(count: number, from: Measure, to: Measure): number | null` (null when either is piece/plate and they differ)
+  - `type DishNumbers = { kind: PortionKind; unit: Measure; per: Numbers /* per one unit */; from: "model" | "family" }`
   - `type PersonNutrition = { on: boolean }`
-  - `type Portion = { dish?: string; kind?: PortionKind; meal?: string | null; count: number; by: "model" | "family"; said?: Said }` (dish or kind, never both)
+  - `type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said }` (dish or kind, never both; `extra` only with `dish`)
   - `type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; level: "guidance" | "firm"; said: Said }`
-  - `servingsOf(dish: string, kind: PortionKind, meal: string, person: TreeNode, needs: Need[]): number` — most specific first: count in the dish name ("Four boiled eggs", "2 phulka": number word or digit at the start) → `portions` row for this dish (dishKey match) at this meal → this dish any meal → a plate need with `shape.include` naming this dish and a `count` → row for this kind at this meal → this kind any meal → 1. At the same level a `by: "family"` row beats `by: "model"`.
+  - `servingsOf(dish: string, numbers: DishNumbers, meal: string, person: TreeNode, needs: Need[]): number` — the count in the dish's own unit (a row in another unit converted with `convert`; a row that won't convert is skipped); most specific first, `extra` rows never count here: count in the dish name ("Four boiled eggs", "2 phulka": number word or digit at the start) → `portions` row for this dish (dishKey match) at this meal → this dish any meal → a plate need with `shape.include` naming this dish and a `count` → row for this kind at this meal → this kind any meal → 1. At the same level a `by: "family"` row beats `by: "model"`.
   - `type PlateNumbers = { who: string; date: string; meal: string; numbers: Numbers; unknown: string[] }`
-  - `plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[]` — only tracked person nodes, only `status: "cook"`, plates from `presentAt` + `platesFor` (as `decide.ts mealItems` does).
+  - `plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[]` — adds each `extra` row whose dish is on the plate (and meal matches or is null): the extra item's numbers × count converted to the item's unit; an extra with no numbers is `unknown`; only tracked person nodes, only `status: "cook"`, plates from `presentAt` + `platesFor` (as `decide.ts mealItems` does).
   - `type DayNumbers = { who: string; date: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean }`
   - `dayNumbers(plates: PlateNumbers[]): DayNumbers[]`
   - `tracked(h: Household): TreeNode[]` (person nodes with `nutrition?.on`)
@@ -67,6 +69,8 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
   - `servings: dish name count wins`: "Four boiled eggs" with a pieces row 2 → 4 servings.
   - `servings: dish+meal beats dish beats kind`: Dad Roti at Dinner → 3; Dad Phulka at Lunch → 3 (kind bread); add family row Roti · any · 2 → Roti at Lunch 2, Roti at Dinner 3.
   - `servings: family beats model at the same level`: kind bread model 3 + family 4 → 4.
+  - `servings: volume converts`: Toor dal (per katori 150 ml) with family row "1 cup" (200 ml) → 1.333 servings; Poha (per plate) with a row in cups → skipped, falls to the next level.
+  - `extras add to the plate`: Dad row extra Sugar on Tea, 2 tsp; Sugar numbers per tsp 20 kcal/5 g carbs → Dad's breakfast with Tea gains 40 kcal, 10 g carbs; Mom's tea unchanged.
   - `untracked person with counts gets no numbers`: Appa's paratha plate → no PlateNumbers row.
   - `servings: portion need beats default`: need include Idli count 3 → 3.
   - `unknown dish is listed, not zero`: plate with "Mystery curry" → `unknown: ["Mystery curry"]`, and its day `partial: true`.
@@ -92,7 +96,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
   - `dishNumbers(db: Db, dish: string): DishNumbers | null` — family row first, then model row.
   - `keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string, emit?: Emit): void` — same row rules as `keepReadContents` (create a row at the planned meal when none); never overwrites `from: "family"`.
   - `setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; kind?: PortionKind }, by: string, emit?: Emit): void`
-  - `type NumbersRead = { dish: string; meal: string; kind: PortionKind; per: Numbers }`
+  - `type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers }`
   - `type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void }` (export from `core/numbers.ts` in Task 3; define here if Task 3 is not yet done and move it there).
   - `numbersBook(db: Db, emit: Emit): NumbersBook`, passed in `app.ts` as `numbers:` beside `contents:`.
 
@@ -111,8 +115,8 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Interfaces:**
 - Produces:
-  - `NUMBERS_SYSTEM` prompt: Indian home cooking, one serving in the dish's own kind (a phulka; a katori ≈ 150 ml of dal or sabzi; a cup of cooked rice; one plate of a one-dish meal; one idli/dosa), the 5 numbers as plain estimates; returns `{ dishes: [{ dish, kind, kcal, protein_g, carbs_g, fat_g, fibre_g }] }`.
-  - `readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<{ dish: string; kind: PortionKind; per: Numbers }[]>>` — one call for all dishes; drops an answer with an unknown kind or a negative/NaN number; at most 40 dishes a call, more split into calls asked at once.
+  - `NUMBERS_SYSTEM` prompt: Indian home cooking, per ONE unit of the household measure that fits the dish, from the fixed list with its sizes (piece: a phulka, an idli; katori 150 ml: dal, sabzi; cup 200 ml: cooked rice, tea; glass 250 ml; plate: a one-dish meal; tbsp/tsp: sugar, ghee, honey, oil added at the table), returns the unit with the numbers (a phulka; of cooked rice; one plate of a one-dish meal; one idli/dosa), the 5 numbers as plain estimates; returns `{ dishes: [{ dish, kind, kcal, protein_g, carbs_g, fat_g, fibre_g }] }`.
+  - `readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<{ dish: string; kind: PortionKind; unit: Measure; per: Numbers }[]>>` (extras' items are read the same way) — one call for all dishes; drops an answer with an unknown kind or a negative/NaN number; at most 40 dishes a call, more split into calls asked at once.
   - `PORTIONS_SYSTEM` + `defaultPortions(ask: Ask, people: PortionPerson[]): Promise<Asked<Record<string, Portion[]>>>` (kind rows only, `by: "model"`, no meal) — usual home portions per person, given the person's family-said rows so it doesn't contradict them from what is known (adult/child/elder, needs); never asks the family.
   - `type PortionPerson = { id: string; name: string; relation: string /* the node id: "father-in-law", "daughter" */; stage: "toddler" | "child" | "teen" | "adult" | "elder" | null; age: number | null; about: string[]; needs: string[]; said: Portion[] }`.
   - `portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[]` — `age`/`stage` from Flock's `household.people` (`age`, `group: "child"`, via `setup.ts` household facts) first, else an age in `about` (`setup.ts CHILD_AGE`), else an elder relation id (father, mother, father-in-law, mother-in-law, grandfather, grandmother, appa, amma, dad, mom of the owner's parents' generation per the node id list in `setup.ts`), else `null`. The prompt sizes by stage: toddler (≤3) ≈ a quarter to a third of an adult, child (4–12) about half, teen and adult full, elder a little less than adult; a `null` stage is sized as an adult. Never asks for weight or height (spec non-goal).
@@ -173,7 +177,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Interfaces:**
 - `Changes` gains `nutrition?: { track?: { node: string; on: boolean }[]; portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: { node: string; dish?: string; kind?: PortionKind; meal?: string | null }[] }; targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] }; dishes?: { dish: string; kind?: PortionKind; per: Partial<Numbers>; quote: string }[] }`.
-- Read prompt (new section, generic, no family-echo examples per the planner prompt rule): "track X / for everyone" → track; a stated number → a target, `level` firm only when the words are firm (a doctor, "must", "strictly"), else guidance; any count anyone says, tracked or not ("I eat 3 rotis for dinner", "Appa has 2 parathas") → a portions upsert (`by: "family"`, with `said`), replacing the same person+dish/kind+meal row; a dish's numbers or what changes them ("our dal has paneer") → `dishes` with the read's own estimate of the new numbers (no extra call). Words without a number ("high protein") stay a need as today.
+- Read prompt (new section, generic, no family-echo examples per the planner prompt rule): "track X / for everyone" → track; a stated number → a target, `level` firm only when the words are firm (a doctor, "must", "strictly"), else guidance; any count anyone says, tracked or not, in pieces or a household measure ("I eat 3 rotis for dinner", "Appa has 2 parathas", "half a cup of rice", "2 tsp sugar in his tea" as an `extra`) → a portions upsert (`by: "family"`, with `said`), replacing the same person+dish/kind+meal row; a dish's numbers or what changes them ("our dal has paneer") → `dishes` with the read's own estimate of the new numbers (no extra call). Words without a number ("high protein") stay a need as today.
 - `applyChanges` writes `nutrition`/`targets` on the node; `dishes` go to `setFamilyNumbers` (cycle, after apply).
 - `changeScope`: a tracked node whose `portions` or `targets` changed adds that person's upcoming meals and `who`; an untracked node's portions re-check nothing.
 - Plan input (`plan.ts`, the household section): a line per person with family-said counts (`Appa: 2 parathas; Shiva: 3 rotis at dinner`), for everyone, only when any exist; model rows are not shown.

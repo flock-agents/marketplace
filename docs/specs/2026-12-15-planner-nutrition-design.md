@@ -72,15 +72,25 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 ### Data
 
 - **Dish numbers**, on the dish's `library` rows (kept the same on every row of the dish, like contents and video):
-  `nutrition_kind` (the portion kind, below), and per one serving: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`,
+  `nutrition_kind` (the portion kind, below), its `unit` (a household measure, below), and per one unit: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`,
   `nutrition_by` (`model` | `family`). A family correction is never overwritten by the model.
 - **Portion kinds** (closed list): `bread` (per piece: roti, phulka, paratha), `rice` (per cup cooked), `dal_curry` (per
   katori: dal, sambar, rasam, any gravy), `dry_sabzi` (per katori), `side` (per katori: raita, salad, chutney portion),
   `one_dish` (per plate: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
   glass/cup), `sweet` (per piece or katori). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
   also mean 3 idlis and 3 laddoos).
+- **Household measures** (owner, 15 Dec: estimate what isn't countable in cups, bowls, spoons). Closed list with fixed
+  sizes so every estimate means the same amount: `piece`, `plate`, `katori` (a bowl, 150 ml), `cup` (200 ml), `glass` (250
+  ml), `tbsp` (15 ml), `tsp` (5 ml). Every dish's numbers are per one of its measure: Phulka per piece, Toor dal per katori,
+  rice per cup, tea per cup, sugar per tsp, ghee per tsp. A count said in another volume measure ("half a cup of dal") is
+  converted by code through ml; a piece or plate never converts to a volume (that count is skipped, the next one used).
+- **Extras on a dish** ("2 tsp sugar in his tea", "1 tsp ghee on Appa's rotis", "a tbsp of honey on her oats"): a portion
+  row with `extra` (the item) on a dish, at a meal or any meal, counted as the total at that meal. Code adds the item's
+  numbers (read like any dish: sugar per tsp) to that person's plate whenever that dish is on it. Saved for everyone like
+  other counts.
 - **Portions** (on every person's tree node, `householdStore`): `portions: Portion[]`, `Portion = { dish?: string; kind?:
-  PortionKind; meal?: string | null; count: number; by: "model" | "family"; said?: Said }` (a dish or a kind, never both).
+  PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said }`
+  (a dish or a kind, never both; `extra` only with a dish; `unit` defaults to the dish's own measure).
   Family rows come from what anyone says, tracked or not; model rows are the defaults for tracked people, per kind, no meal,
   replaced when the family gives a count for the same thing.
 - **Tracking** (on the person's tree node): `nutrition: { on: boolean }`. Groups with no person nodes can't be tracked.
