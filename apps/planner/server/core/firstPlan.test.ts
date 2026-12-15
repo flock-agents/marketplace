@@ -438,7 +438,10 @@ describe("the nutrition offer and the read-back", () => {
       { dish: "Sprouts usal", meal: "Breakfast", kind: "dal_curry", unit: "bowl", kcal: 160, protein_g: 10, carbs_g: 20, fat_g: 4, fibre_g: 6, contains: ["moong sprouts"] }] };
     const rowsOf = (k: { kit: { db: unknown } }) => (k.kit.db as any).select().from(library).all() as { name: string; suggested: number; origin: string }[];
     const run = async () => {
-      const model = fakeModel({ read: [aim, { touches: [], answered: [], saved: [], dishes_yes: true }], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
+      // The fake read answers the offer only when the offer is among the prompt's open questions, as the real read would: a
+      // bare "yes" with no offer in sight is no answer.
+      const yes = (req: { user: string }) => ({ touches: [], answered: [], saved: [], dishes_yes: /^- dish_offer: Want me to add Moong chilla and Sprouts usal to Appa's breakfasts\?/m.test(req.user) ? true : null });
+      const model = fakeModel({ read: [aim, yes], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
       const k = await tracked(model);
       const r = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
       return { model, k, r };
@@ -458,7 +461,7 @@ describe("the nutrition offer and the read-back", () => {
     });
     it("a yes adds them to the family's dishes, said in code's line; the offer is closed and never made again", async () => {
       const { k } = await run();
-      const r = await tellAndUpdate(k, { lines: [{ id: "y", text: "yes add them", who: "Manish" }] });
+      const r = await tellAndUpdate(k, { lines: [{ id: "y", text: "yes", who: "Manish" }] });
       expect(r.message).toContain("Added Moong chilla and Sprouts usal to your dishes.");
       expect(libraryNames(k.kit.db)).toEqual(expect.arrayContaining(["Moong chilla", "Sprouts usal"]));
       expect(rowsOf(k).filter((x) => x.name === "Moong chilla").map((x) => [x.suggested, x.origin])).toEqual([[0, "suggestion_kept"]]);
@@ -526,6 +529,20 @@ describe("the nutrition offer and the read-back", () => {
       expect(r.saved).toEqual([]);
       expect(model.purposes()).not.toContain("numbers");
       expect(r.message.toLowerCase()).not.toContain("noted");
+    });
+
+    it("the which-dish question is the next read's open question, and \"the lemon one\" answers it", async () => {
+      const answer = (req: { user: string }) => /^- which_dish: Which rice do you mean: .+\(asked about their words "our rice has ghee in it"/m.test(req.user)
+        ? { touches: [], answered: [], saved: [], dish_contents: [{ dish: "lemon", has: ["ghee"], not: [], quote: "the lemon one", by: "Manish" }] }
+        : { touches: [], answered: [], saved: [] };
+      const model = fakeModel({ read: [fact("rice", ["ghee"], "our rice has ghee in it"), answer], numbers: [richer] });
+      const k = await tracked(model);
+      await tellAndUpdate(k, { lines: [{ id: "c", text: "our rice has ghee in it", who: "Manish" }] });
+      expect(k.planner.week.households.load().setup.whichDish!.dishes).toEqual(expect.arrayContaining(["Lemon rice", "Curd rice"]));
+      const r = await tellAndUpdate(k, { lines: [{ id: "d", text: "the lemon one", who: "Manish" }] });
+      expect(dishContents(k.kit.db, "Lemon rice")!.contains).toContain("ghee");
+      expect(r.message).toContain("Lemon rice");
+      expect(k.planner.week.households.load().setup.whichDish ?? null).toBeNull();
     });
 
     it("no dish fits: nothing is kept and the reply says so plainly", async () => {

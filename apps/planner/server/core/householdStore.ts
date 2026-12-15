@@ -55,7 +55,10 @@ export type SetupState = {
   nutritionOffered?: string | null;
   /** Dishes found for a target the family's own could not meet, offered to add to their dishes (core/suggest.ts dishOffer): the
    *  family's next reply answers it (read: dishes_yes), a yes taking them up; any reply closes it. */
-  dishOffer?: { dishes: string[]; at: string } | null;
+  dishOffer?: { dishes: string[]; at: string; line?: string } | null;
+  /** A correction that fit several dishes, asked which (keep.ts whichDishLine): the question, the family's words and the dishes
+   *  it fit. Shown to the next read as one of the planner's own open questions; the family's next reply closes it. */
+  whichDish?: { ask: string; quote: string; dishes: string[]; at: string } | null;
   /** Every dish ever offered so (never offered twice). */
   dishesOffered?: string[];
   doneAt?: string | null;

@@ -435,6 +435,19 @@ export function contentsInWords(quote: string): { has: string[]; not: string[] }
   return { has, not };
 }
 
+/** The planner's own open questions the next read must see to read a bare answer ("yes", "the moong one"): the offer of found
+ *  dishes and the which-dish question, as open questions with their own ids (owner, 15 Dec; the nutrition offer's pattern). */
+export const DISH_OFFER_ID = "dish_offer";
+export const WHICH_DISH_ID = "which_dish";
+export function plannerAsks(setup: Stored["setup"]): OpenSetupQuestion[] {
+  const out: OpenSetupQuestion[] = [];
+  const o = setup.dishOffer;
+  if (o?.line) out.push({ id: DISH_OFFER_ID, ask: `${o.line} (the planner offered this; "dishes_yes" is their answer to it)` });
+  const w = setup.whichDish;
+  if (w) out.push({ id: WHICH_DISH_ID, ask: `${w.ask} (asked about their words "${w.quote}": an answer that names one of ${andList(w.dishes)} is that same fact about the dish it names: write it as dish_contents or nutrition.dishes for that dish)` });
+  return out;
+}
+
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
@@ -489,7 +502,10 @@ export function cycle(d: CycleDeps) {
     const cur = d.households.load();
     const offer = dishOffer(h, found, plan, gaps, cur.setup.dishesOffered ?? [], speaker);
     if (offer) {
-      d.households.save({ ...cur, setup: { ...cur.setup, dishOffer: { dishes: offer.dishes, at: new Date().toISOString() }, dishesOffered: [...(cur.setup.dishesOffered ?? []), ...offer.dishes].slice(-100) } }, "app");
+      const at = new Date().toISOString();
+      d.households.save({ ...cur, setup: { ...cur.setup, dishOffer: { dishes: offer.dishes, at, line: offer.line }, dishesOffered: [...(cur.setup.dishesOffered ?? []), ...offer.dishes].slice(-100) } }, "app");
+      // Kept as one of the planner's own questions too (as the nutrition offer is), after the first plan only.
+      if (cur.setup.firstPlan) keepQuestion(offer.line, at);
       d.log(`suggest: offered ${andList(offer.dishes)}`);
     }
     return { line: gapsSaid(h, gaps, speaker), offer: offer?.line ?? null };
@@ -767,7 +783,7 @@ export function cycle(d: CycleDeps) {
     // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
     const known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
-    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored), log: d.log });
+    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: [...d.openQuestions(stored), ...plannerAsks(stored.setup)], log: d.log });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes. What goes
     // with a dish keeps the family's own words: a quote no family line holds (a paraphrase, the assistant's) gives way to the
@@ -942,7 +958,7 @@ export function cycle(d: CycleDeps) {
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
         // A meal skipped now ("leave breakfast") is no longer answered, so the skip holds (skippedMealsOf).
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID && id !== DISH_OFFER_ID && id !== WHICH_DISH_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
           .filter((id) => !(id in MEAL_QUESTIONS && r.skipped.includes(id) && !r.answered.includes(id))),
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
@@ -964,6 +980,7 @@ export function cycle(d: CycleDeps) {
         paused: offer.paused,
         // The offer of found dishes is answered by this reply, whatever it says (taken up below on a yes).
         dishOffer: null,
+        whichDish: null,
         // The review handed out after a restart is closed by their reply, and is no answered question.
         review: handed.closed.includes(REVIEW_ID) ? null : stored.setup.review ?? null,
         choice,
@@ -1003,12 +1020,20 @@ export function cycle(d: CycleDeps) {
     // saved or promised).
     const plannedNames = [...new Set(ahead.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]))];
     let bookNames: string[] | null = null;
-    const resolveDish = (said: string): DishSaid => dishSaid(said, plannedNames, bookNames ??= d.dishNames?.() ?? [], stapleWords);
+    // An answer to the which-dish question ("the moong one") is read against the dishes it offered first.
+    const whichOpen = stored.setup.whichDish ?? null;
+    const resolveDish = (said: string): DishSaid => {
+      if (whichOpen) { const one = dishSaid(said, whichOpen.dishes, [], stapleWords); if ("dish" in one) return one; }
+      return dishSaid(said, plannedNames, bookNames ??= d.dishNames?.() ?? [], stapleWords);
+    };
+    /** The which-dish question asked this turn, kept for the next read. */
+    let askedWhich: { ask: string; quote: string; dishes: string[] } | null = null;
     const notKept: string[] = [];
     const contentsLines: string[] = [];
-    const unresolved = (said: string, r: DishSaid, what: string) => {
+    const unresolved = (said: string, r: DishSaid, what: string, quote = "") => {
       notKept.push(said);
       const line = "several" in r ? whichDishLine(said, r.several) : noDishLine(said);
+      if ("several" in r && !askedWhich) askedWhich = { ask: line, quote: quote || theirs.map((l) => l.text).join(" "), dishes: r.several };
       d.log(`${what} of ${said} not kept: ${"several" in r ? `several dishes fit (${r.several.join(", ")})` : "no dish of the family's fits"}`);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     };
@@ -1034,7 +1059,7 @@ export function cycle(d: CycleDeps) {
     // shows is revised the next time that meal is planned. Its numbers are estimated again with their words (owner, 15 Dec).
     for (const c0 of r.contents ?? []) {
       const at = resolveDish(c0.dish);
-      if (!("dish" in at)) { unresolved(c0.dish, at, "contents"); continue; }
+      if (!("dish" in at)) { unresolved(c0.dish, at, "contents", c0.quote); continue; }
       if (dishKey(at.dish) !== dishKey(c0.dish)) d.log(`contents: "${c0.dish}" is the family's ${at.dish}`);
       const c = { ...c0, dish: at.dish };
       const from = quoteSource(c.quote, theirs, ASSISTANT);
@@ -1054,7 +1079,7 @@ export function cycle(d: CycleDeps) {
     // paneer") are no numbers of theirs: the dish is estimated again with those words instead (owner, 15 Dec).
     for (const x0 of r.changes.nutrition?.dishes ?? []) {
       const at = resolveDish(x0.dish);
-      if (!("dish" in at)) { if (!notKept.includes(x0.dish)) unresolved(x0.dish, at, "numbers"); continue; }
+      if (!("dish" in at)) { if (!notKept.includes(x0.dish)) unresolved(x0.dish, at, "numbers", x0.quote ?? ""); continue; }
       const x = { ...x0, dish: at.dish };
       if (reestimated.has(dishKey(x.dish))) { d.log(`numbers of ${x.dish}: estimated again this turn already`); continue; }
       if (!/\d/.test(x.quote ?? "")) {
@@ -1486,6 +1511,14 @@ export function cycle(d: CycleDeps) {
       keepQuestion(NUTRITION_OFFER, now);
       const cur = d.households.load();
       d.households.save({ ...cur, setup: { ...cur.setup, nutritionOffered: now } }, "app");
+    }
+    // The which-dish question: shown to the next read as the planner's own open question, so "the moong one" is read as the
+    // answer (owner, 15 Dec); kept with the planner's questions too after the first plan.
+    if (askedWhich) {
+      const w: { ask: string; quote: string; dishes: string[] } = askedWhich;
+      const cur = d.households.load();
+      d.households.save({ ...cur, setup: { ...cur.setup, whichDish: { ...w, at: now } } }, "app");
+      if (cur.setup.firstPlan) keepQuestion(w.ask, now);
     }
     // Only the question actually sent is kept, the read's own included.
     keepQuestion(out.question, now);

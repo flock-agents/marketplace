@@ -484,9 +484,10 @@ with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, as
 now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null: a
 "later", "not now" or "skip" that answers the question just asked is that question in "skipped", never false here. Their
 yes or no is never a fact of the household.
-"dishes_yes": when the assistant's last message offered to add dishes to someone's meals ("Want me to add <dishes> to <name>'s
-<meals>?") and the new lines answer it: true for a yes ("yes", "sure, add them"), false for a no ("no", "not those"); otherwise null.
-It is no fact of the household either.
+"dishes_yes": when the open question dish_offer (the planner's offer to add dishes to someone's meals) is open and the new lines
+answer it: true for a yes ("yes", "sure, add them", "ok"), false for a no ("no", "not those"); otherwise null. It is no fact of the
+household either. The open question which_dish is answered by the dish the new lines name ("the moong one"): write the fact it
+was asked about for that dish.
 "setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
 asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
 dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
