@@ -186,6 +186,24 @@ export function youtubeThumb(url: string): string | null {
 /** The one offer of nutrition tracking, said once after the family OKs the first plan (owner, 15 Dec). */
 export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
 
+/** A target still missed after the last round (owner, 15 Dec): never "The plan already fits that.", but where the person is,
+ *  plainly: "Asha is at about 52 g protein on most days (aim ≥70 g)." `you`: said to that person themselves. `days`: the
+ *  weekdays the gap is on, "most days" for three or more. */
+export function gapLine(g: { name: string; you?: boolean; have: number; nutrient: string; kcal: boolean; min?: number | null; max?: number | null; days: string[] }): string {
+  const amount = (n: number) => (g.kcal ? `${n} kcal` : `${n} g`);
+  const when = g.days.length >= 3 ? "on most days" : `on ${andList(g.days)}`;
+  const aim = g.min != null ? `≥${amount(g.min)}` : `≤${amount(g.max ?? 0)}`;
+  return `${g.you ? "You are" : `${g.name} is`} at about ${amount(g.have)}${g.kcal ? "" : ` ${g.nutrient}`} ${when} (aim ${aim}).`;
+}
+/** The one offer of dishes found for a target the family's own could not meet (owner, 15 Dec): "Want me to add moong chilla and
+ *  sprouts to Asha's breakfasts?" A yes adds them to the family's dishes for later plans. */
+export const dishOfferLine = (dishes: string[], name: string, meal: string, you = false): string =>
+  `Want me to add ${andList(dishes)} to ${you ? "your" : `${name}'s`} ${mealsWord(meal)}?`;
+/** "breakfast" → "breakfasts", "lunch" → "lunches". */
+const mealsWord = (meal: string): string => { const m = meal.trim().toLowerCase(); return /(ch|sh|s|x)$/.test(m) ? `${m}es` : `${m}s`; };
+/** Said when the family says yes to the dishes offered: they are theirs from now on. */
+export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(dishes)} to your dishes.`;
+
 /** What the model assumed a person has, said back so the family can correct it. */
 /** `you`: the read-back goes to that person themselves (owner, 15 Dec): "I've assumed you have …"; anyone else by name. */
 export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}. Tell me if that's off.`;

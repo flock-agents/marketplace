@@ -53,6 +53,30 @@ export function sdkModel(platform: unknown): ModelCall {
   };
 }
 
+// ── Web search (Flock's platform.search, kind "web"; the manifest's top-level `"search": true`) ──
+
+/** One web search: a goal sentence and 1 to 3 short queries; the results' titles, links and snippets. */
+export type WebSearchRequest = { objective?: string; search_queries?: string[]; num?: number };
+export type WebSearchResult = { ok: true; results: { title: string; url: string; snippet: string }[] } | { ok: false; code: string; message: string };
+export type WebSearch = (req: WebSearchRequest) => Promise<WebSearchResult>;
+
+/** A platform with no search (an older Flock's SDK): every search answers unavailable. */
+export const NO_SEARCH: WebSearch = async () => ({ ok: false, code: "unavailable", message: "this Flock gives the app no search" });
+
+/** The SDK's web search on a platform context (`platform.search?.("web", body)`, optional on the SDK's PlatformContext): wired
+ *  here and nowhere else, next to sdkModel. A missing call, a thrown one or an answer that is not a search result is unavailable. */
+export function sdkSearch(platform: unknown): WebSearch {
+  const search = (platform as { search?: (kind: "web", body: WebSearchRequest) => Promise<unknown> } | null | undefined)?.search;
+  if (typeof search !== "function") return NO_SEARCH;
+  return async (req) => {
+    try {
+      const r = (await search.call(platform, "web", req)) as { ok?: boolean; data?: { results?: unknown }; code?: string; message?: string } | null;
+      if (r?.ok === true && Array.isArray(r.data?.results)) return { ok: true, results: (r.data!.results as Record<string, unknown>[]).map((x) => ({ title: String(x?.title ?? ""), url: String(x?.url ?? ""), snippet: String(x?.snippet ?? "") })) };
+      return { ok: false, code: String(r?.code ?? "unavailable"), message: String(r?.message ?? "the platform's answer was not a search result") };
+    } catch (e) { return { ok: false, code: "unavailable", message: e instanceof Error ? e.message : String(e) }; }
+  };
+}
+
 // ── The decision model (Flock's System One, `platform.model.decide`): typed questions answered with probabilities, no text ──
 
 export type ChoiceQuestion = { type: "choice"; instructions: string; criteria: Record<string, string> };

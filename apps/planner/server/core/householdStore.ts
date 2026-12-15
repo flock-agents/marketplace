@@ -53,6 +53,11 @@ export type SetupState = {
   settledAt?: string | null;
   /** When tracking was offered, once after the first plan's OK: never offered again, answered or not. */
   nutritionOffered?: string | null;
+  /** Dishes found for a target the family's own could not meet, offered to add to their dishes (core/suggest.ts dishOffer): the
+   *  family's next reply answers it (read: dishes_yes), a yes taking them up; any reply closes it. */
+  dishOffer?: { dishes: string[]; at: string } | null;
+  /** Every dish ever offered so (never offered twice). */
+  dishesOffered?: string[];
   doneAt?: string | null;
   /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
    *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the

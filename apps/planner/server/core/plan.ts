@@ -136,6 +136,9 @@ export type PlanInput = {
   dishNotes: string[]; newDishesPerWeek: number;
   /** Code's automatic observations about the plan as it is (repeats). */
   findings?: string[];
+  /** Dishes found for a target the family's dishes cannot meet (suggest.ts foundLine), for a revise: new to the family, used up to
+   *  the new-dish allowance (owner, 15 Dec). */
+  found?: string[];
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -197,6 +200,7 @@ function reviseContext(i: PlanInput): string[] {
     ...rulesSection(i.household, needs.filter((x, n) => needs.findIndex((y) => y.id === x.id) === n), i.household.routine.meals.filter((m) => meals.some((x) => x.trim().toLowerCase() === m.name.trim().toLowerCase()))),
     "How they usually eat these meals:", ...meals.map((m) => routineAt(i.household, m)), ...(i.household.routine.words ?? []).map((w) => `- ${w}`), "",
     ...findingsSection(findings),
+    ...(i.found?.length && i.newDishesPerWeek > 0 ? [`Dishes found for this gap (new to this family: use at most ${i.newDishesPerWeek} of them in all, only where they fit this family's food; numbers per one unit):`, ...i.found, ""] : []),
   ];
 }
 

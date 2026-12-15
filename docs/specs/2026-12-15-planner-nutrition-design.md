@@ -128,7 +128,8 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 | Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals, which sends those meals to revise, handled like a hard-rule finding |
 | Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |
 | Revise | a gap goes to revise like a hard-rule finding; a round is kept only if hard findings don't grow and the gap shrinks or other scores improve. Scorer prompts say numbers never lower a plate's score on their own, but may judge a stated soft need about nutrition |
-| Unfixed | logged only, nothing said or marked (owner: no day is marked failed; the numbers speak) |
+| Dishes found | a gap still left after a revise round: one web search a message (built from household facts only: cuisine, diet, hard "no X" foods, the meal, the nutrient's way; never names, ages or health reasons) and one `suggest` call return 3 to 5 real dishes with numbers; code drops any a hard need keeps off, keeps the rest in the dish book as suggestions, and the next revise may use them up to the new-dish allowance (round 2, owner 15 Dec) |
+| Unfixed | logged; the reply says where the person is in code's words ("… is at about 52 g protein on most days (aim ≥70 g).", never "The plan already fits that.") and offers once the found dishes the plan did not use; a yes makes them the family's dishes. Nothing is marked failed |
 | Save | nothing new on plates: numbers are derived on read, so a portion or dish correction updates every page |
 
 A change to someone's portions or targets re-checks that person's upcoming days, the same way a newly saved hard rule does

@@ -33,6 +33,7 @@ import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
 import { dayNumbers, nutritionFindings, plateNumbers, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
 import { readNumbers } from "./numbers";
+import { foundLine, type FoundDish } from "./suggest";
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -60,11 +61,16 @@ export type LoopInput = {
   /** Dishes' numbers (the dish book): tracked people's days are checked against their targets, and a dish on a tracked plate
    *  with no numbers is read once, batched, before each scoring. Left out, or nobody tracked: nothing is checked or read. */
   numbers?: NumbersBook;
+  /** New dishes for a target gap left (suggest.ts; owner, 15 Dec): asked once a run, after a revise round, only when a target gap
+   *  is still left on meals this message may change; the next revise may use what it finds. Left out: never asked. */
+  suggest?: (gaps: Gap[], plan: PlannedMeal[]) => Promise<FoundDish[]>;
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
  *  meal not locked. It goes to the log only, never to the family's message (owner, 10 Dec); the plan is the model's best round. */
-export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[]; unfixed: string[] }
+export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[]; unfixed: string[];
+  /** Target gaps left after the last round on meals this message could change. */ gaps: Gap[];
+  /** Dishes found for a gap this run (suggest), used or not. */ found: FoundDish[] }
   | { ok: false; code: string; message: string; trace: string[] };
 
 const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
@@ -295,13 +301,16 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const wantsAt = (current: PlannedMeal[]) => Object.fromEntries(Object.entries(wants).filter(([k]) =>
     asked.has(k) || current.some((m) => mealKey(m) === k && startLine.get(k) !== mealLine(m))));
 
+  /** Dishes found for a gap this run (suggest), and whether the one search was made. */
+  let found: FoundDish[] = [];
+  let searched = false;
   const plan = async (targets: Target[], current: PlannedMeal[], purpose: "plan" | "revise") => {
     trace.push(purpose);
     const keys = new Set(targets.map(mealKey));
     // Each meal is planned again from what it is now: only what is wanted or failed changes.
     const withNow = targets.map((t) => ({ ...t, want: wants[mealKey(t)] ?? t.want, ...(removes[mealKey(t)] ? { remove: removes[mealKey(t)] } : {}), now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
-      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current) }, purpose, log);
+      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" ? { found: found.map(foundLine) } : {}) }, purpose, log);
   };
   const score = async (current: PlannedMeal[], wanted: Target[]) => {
     trace.push("score");
@@ -428,6 +437,20 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const everTried = new Set<string>();
 
   for (let round = 1; round <= MAX_REVISE_ROUNDS; round++) {
+    // A target gap still left after a revise round: the family's own dishes did not meet it, so new ones are looked for once
+    // (suggest.ts; owner, 15 Dec), and the gap's meals may be tried again with them.
+    if (round > 1 && i.suggest && !searched) {
+      const left = firmOf(best);
+      if (left.length) {
+        searched = true;
+        found = await i.suggest(left, best);
+        if (found.length) {
+          for (const f of found) numbersKnown.delete(norm(f.dish));
+          tried.clear();
+          dropped = null;
+        }
+      }
+    }
     const fails = new Map(revisable(bestScores));
     // A dropped round's scoring may see failures on meals it did not change that the kept scoring missed: they are tried too.
     if (dropped) for (const [k, why] of revisable(dropped, droppedPlan)) if (!fails.has(k)) fails.set(k, why);
@@ -505,7 +528,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   for (const g of new Set(firmGaps(best).map((f) => f.text.slice(f.text.indexOf(": ") + 2, f.text.indexOf(". A target the family set"))))) log(`loop: firm target still not met after the last round: ${g}`);
   const before = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
   const changed = best.filter((m) => before.get(mealKey(m)) !== mealLine(m));
-  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: [...newToFamily], trace, unfixed };
+  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: [...newToFamily], trace, unfixed, gaps: firmOf(best), found };
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

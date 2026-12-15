@@ -81,7 +81,8 @@ export function prepOpenOf(db: Db, stored: Stored): { kind: PrepKind; word: stri
   const habits = prepHabits(db);
   const known = new Set(habits.map((h) => h.kind));
   const names = new Set<string>();
-  for (const r of db.select({ name: library.name }).from(library).all()) names.add(r.name);
+  // A planner's suggestion the family has not taken up (core/suggest.ts) is not a dish of theirs.
+  for (const r of db.select({ name: library.name, suggested: library.suggested }).from(library).all()) if (r.suggested !== 1) names.add(r.name);
   for (const r of db.select({ dish: slot_dishes.dish }).from(slot_dishes).all()) names.add(r.dish);
   const h = stored.household;
   const said = [...h.routine.meals.map((m) => m.usual ?? ""), ...h.tree.flatMap((n) => n.needs.map((x) => x.text))].join(" ").toLowerCase();

@@ -11,6 +11,7 @@
   "customizable": false,
   "spa": true,
   "apiPrefix": "/api",
+  "search": true,
   "buildCommand": "bun run app:build",
   "buildDir": "dist",
   "deployDir": ".flock-out",

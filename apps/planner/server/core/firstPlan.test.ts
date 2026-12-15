@@ -5,7 +5,8 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
-import { dishContents, dishNumbers, keepReadNumbers } from "../dishBook";
+import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
+import { library } from "../db/schema";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -428,6 +429,45 @@ describe("the nutrition offer and the read-back", () => {
 
   // A correction names a general dish ("our sambar"): it reaches the family's one dish of that name, its contents and its numbers
   // (estimated again with their words); none or several fit: nothing is kept and the reply never says it was noted (owner, 15 Dec).
+  // A target the family's dishes cannot meet (owner, 15 Dec): one search, its dishes kept as suggestions and given to the revise; the
+  // reply says where the person is (never "The plan already fits that.") and offers the dishes it did not use once; a yes makes
+  // them the family's own.
+  describe("a target still missed after the last round", () => {
+    const aim = { touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }] } } };
+    const found = { dishes: [{ dish: "Moong chilla", meal: "Breakfast", kind: "pieces", unit: "piece", kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2, contains: ["moong dal"] },
+      { dish: "Sprouts usal", meal: "Breakfast", kind: "dal_curry", unit: "bowl", kcal: 160, protein_g: 10, carbs_g: 20, fat_g: 4, fibre_g: 6, contains: ["moong sprouts"] }] };
+    const rowsOf = (k: { kit: { db: unknown } }) => (k.kit.db as any).select().from(library).all() as { name: string; suggested: number; origin: string }[];
+    const run = async () => {
+      const model = fakeModel({ read: [aim, { touches: [], answered: [], saved: [], dishes_yes: true }], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
+      const k = await tracked(model);
+      const r = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
+      return { model, k, r };
+    };
+    it("one search, the gap said plainly with the one offer, never that the plan fits", async () => {
+      const { model, k, r } = await run();
+      expect(model.purposes().filter((p) => p === "suggest")).toHaveLength(1);
+      expect(r.message).not.toContain("already fits");
+      expect(r.message).toMatch(/Appa is at about \d+ g protein on most days \(aim ≥200 g\)\./);
+      expect(r.message).toContain("Want me to add Moong chilla and Sprouts usal to Appa's breakfasts?");
+      // Kept in the book as suggestions, numbers cached: never the family's own dishes until they say yes.
+      const rows = rowsOf(k).filter((x) => ["Moong chilla", "Sprouts usal"].includes(x.name));
+      expect(rows.map((x) => [x.suggested, x.origin])).toEqual([[1, "planner_suggested"], [1, "planner_suggested"]]);
+      expect(dishNumbers(k.kit.db, "Moong chilla")!.per.protein_g).toBe(8);
+      expect(libraryNames(k.kit.db)).not.toContain("Moong chilla");
+      expect(k.planner.week.households.load().setup.dishOffer!.dishes).toEqual(["Moong chilla", "Sprouts usal"]);
+    });
+    it("a yes adds them to the family's dishes, said in code's line; the offer is closed and never made again", async () => {
+      const { k } = await run();
+      const r = await tellAndUpdate(k, { lines: [{ id: "y", text: "yes add them", who: "Manish" }] });
+      expect(r.message).toContain("Added Moong chilla and Sprouts usal to your dishes.");
+      expect(libraryNames(k.kit.db)).toEqual(expect.arrayContaining(["Moong chilla", "Sprouts usal"]));
+      expect(rowsOf(k).filter((x) => x.name === "Moong chilla").map((x) => [x.suggested, x.origin])).toEqual([[0, "suggestion_kept"]]);
+      const setup = k.planner.week.households.load().setup;
+      expect(setup.dishOffer ?? null).toBeNull();
+      expect(setup.dishesOffered).toEqual(["Moong chilla", "Sprouts usal"]);
+    });
+  });
+
   describe("a dish correction reaches that dish's numbers (owner, 15 Dec)", () => {
     const fact = (dish: string, has: string[], quote: string) => ({ touches: [], answered: [], saved: [`${dish} has ${has.join(", ")} in it (dish fact).`],
       dish_contents: [{ dish, has, not: [], quote, by: "Manish" }] });

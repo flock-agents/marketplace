@@ -542,6 +542,61 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
   });
 
+  describe("dishes found for a gap the family's dishes cannot meet (owner, 15 Dec)", () => {
+    const chilla = { dish: "Moong chilla", meal: "Lunch", kind: "pieces" as const, unit: "piece" as const, per: per(70), contains: ["moong"] };
+    /** Revise answers plain rice until the found dishes reach its prompt, then the first of them. */
+    const suggestRig = () => {
+      const r = rig();
+      const inner = r.ask;
+      const ask: Ask = async (purpose, prompt) => {
+        if (purpose === "revise" && prompt.user.includes("Dishes found for this gap")) {
+          r.events.push(purpose); r.reviseUser.push(prompt.user);
+          return { ok: true, json: { meals: ids(prompt.user).map((id) => lunch(id, "Moong chilla")) } as any };
+        }
+        return inner(purpose, prompt);
+      };
+      return { ...r, ask };
+    };
+    const runWith = (r: ReturnType<typeof rig>, book: NumbersBook, suggest: (gaps: any[], plan: PlannedMeal[]) => Promise<any[]>) =>
+      planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, suggest });
+
+    it("a gap left after a round: one search, its dishes reach the next revise up to the allowance, and the plan may use them", async () => {
+      const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]), calls: string[][] = [];
+      const out = await runWith(r, book, async (gaps) => {
+        calls.push(gaps.map((g) => `${g.who}|${g.date}|${g.target.nutrient}`));
+        book.keep([{ dish: chilla.dish, meal: chilla.meal, kind: chilla.kind, unit: chilla.unit, per: chilla.per }]);
+        return [chilla];
+      });
+      if (!out.ok) throw new Error("loop failed");
+      expect(calls).toEqual([["dad|2026-12-15|protein_g"]]);
+      const user = r.reviseUser.at(-1)!;
+      expect(user).toContain("Dishes found for this gap (new to this family: use at most 1 of them in all");
+      expect(user).toContain("- Moong chilla (Lunch; per piece: 300 kcal, 70 g protein");
+      expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Moong chilla"]);
+      expect(out.found.map((f) => f.dish)).toEqual(["Moong chilla"]);
+      expect(out.gaps).toEqual([]);
+    });
+
+    it("never a search on a plan that meets everything", async () => {
+      const r = rig("Soya chunks curry");
+      let n = 0;
+      const out = await runWith(r, bookOf(["plain rice", "paneer curry"]), async () => { n++; return []; });
+      if (!out.ok) throw new Error("loop failed");
+      expect(n).toBe(0);
+      expect(out.gaps).toEqual([]);
+    });
+
+    it("nothing found: searched once only, the gap is left and said by the caller", async () => {
+      const r = rig();
+      let n = 0;
+      const out = await runWith(r, bookOf(["plain rice", "paneer curry"]), async () => { n++; return []; });
+      if (!out.ok) throw new Error("loop failed");
+      expect(n).toBe(1);
+      expect(out.gaps.map((g) => g.date)).toEqual(["2026-12-15"]);
+      expect(r.reviseUser.some((u) => u.includes("Dishes found for this gap"))).toBe(false);
+    });
+  });
+
   it("code never edits the plan", async () => {
     for (const revised of ["Plain rice", "Soya chunks curry"]) {
       const r = rig(revised);

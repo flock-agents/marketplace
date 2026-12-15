@@ -29,8 +29,8 @@ function listLibrary(db: Db, names?: string[]): LibraryDish[] {
   if (keys && !keys.length) return [];
   return (keys ? db.select().from(library).where(inArray(library.key, keys)) : db.select().from(library)).orderBy(asc(library.name)).all().map(libraryOf);
 }
-/** Every dish in the family's dish book, by its name as kept, once each. */
-export const libraryNames = (db: Db): string[] => [...new Map(listLibrary(db).map((r) => [r.key, r.name])).values()];
+/** Every dish in the family's dish book, by its name as kept, once each; a planner's suggestion they have not taken up is not theirs. */
+export const libraryNames = (db: Db): string[] => [...new Map(listLibrary(db).filter((r) => !r.suggested).map((r) => [r.key, r.name])).values()];
 /** Change every row of a dish (all its meals) at once: its video and how it went belong to the dish. */
 function updateLibraryByName(tx: Db, dish: string, set: Partial<LibraryRow>, by: string, changes: Change[]): LibraryDish[] {
   const rows = tx.update(library).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.key, dishKey(dish))).returning().all();
@@ -189,11 +189,57 @@ export function rateDishes(db: Db, emit: Emit, ratings: { dish: string; date: st
 export const FEEDBACK_ASKED = 1;
 export const FEEDBACK_ANSWERED = 2;
 
-/** What the family said about dishes, for the planner: a line a dish with a rating note or not wanted again. */
+/** What the family said about dishes, for the planner: a line a dish with a rating note or not wanted again, and one a dish found
+ *  for a target they said yes to (TAKEN_UP: theirs now, never a new dish; owner, 15 Dec). */
 export function dishNotes(db: Db): string[] {
   const seen = new Set<string>();
-  return listLibrary(db).filter((r) => (r.rating_note || r.disliked) && !seen.has(r.key) && seen.add(r.key))
-    .map((r) => `${r.name}: ${[r.rating_note ? `last time "${r.rating_note}"` : null, r.disliked ? "not wanted again" : null].filter(Boolean).join(", ")}`);
+  return listLibrary(db).filter((r) => (r.rating_note || r.disliked || r.origin === TAKEN_UP) && !seen.has(r.key) && seen.add(r.key))
+    .map((r) => `${r.name}: ${[r.origin === TAKEN_UP && !r.disliked ? "theirs now (they said yes to adding it), not a new dish" : null,
+      r.rating_note ? `last time "${r.rating_note}"` : null, r.disliked ? "not wanted again" : null].filter(Boolean).join(", ")}`);
+}
+
+/** The origin of a found dish the family said yes to (core/suggest.ts): one of theirs from then on. */
+export const TAKEN_UP = "suggestion_kept";
+/** A planner's suggestion found for a target (core/suggest.ts) and not taken up yet. */
+export const FOUND = "planner_suggested";
+
+/** Keep dishes found for a target in the book, numbers and contents cached, as suggestions (`suggested` 1) at the meal found for:
+ *  never the family's own until they say yes (takeUpFound). A dish the book has already only gets numbers it lacked. */
+export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; kind: PortionKind; unit: Measure; per: DishNumbers["per"]; contains: string[] }[], by: string, emit?: Emit): void {
+  const changes: Change[] = [];
+  db.transaction((t) => {
+    const tx = t as unknown as Db;
+    for (const f of found) {
+      if (!f.dish.trim() || !f.meal.trim()) continue;
+      const numbers = JSON.stringify({ kind: f.kind, unit: f.unit, per: f.per, from: "model" } satisfies DishNumbers);
+      const rows = rowsByKey(tx, f.dish);
+      if (rows.length) {
+        if (!rows.some((r) => numbersOfRow(r))) updateLibraryByName(tx, f.dish, { nutrition: numbers }, by, changes);
+        continue;
+      }
+      const row = tx.insert(library).values({ key: dishKey(f.dish), slot: f.meal, name: f.dish.trim(), origin: FOUND, suggested: 1, untried: 1, nutrition: numbers,
+        contains: JSON.stringify(uniq(f.contains)), contains_read: JSON.stringify({ from: "model" }), updated_by: by }).returning().get();
+      changes.push(["library", row.id, "insert", by]);
+    }
+  });
+  if (emit) for (const c of changes) emit(...c);
+}
+
+/** The family said yes to dishes found for a target: they become theirs (TAKEN_UP, no longer a suggestion), so later plans use them
+ *  freely. Returns the names taken up, as kept; a dish the book has not is skipped. */
+export function takeUpFound(db: Db, dishes: readonly string[], by: string, emit?: Emit): string[] {
+  const changes: Change[] = [];
+  const out = db.transaction((t) => {
+    const tx = t as unknown as Db;
+    return dishes.flatMap((d) => {
+      const rows = rowsByKey(tx, d);
+      if (!rows.length) return [];
+      updateLibraryByName(tx, d, { suggested: 0, origin: TAKEN_UP }, by, changes);
+      return [rows[0].name];
+    });
+  });
+  if (emit) for (const c of changes) emit(...c);
+  return out;
 }
 
 /** An option the family gave no frequency for comes at most once in this many days (spec part 6: "once every 2–3 weeks"). */
