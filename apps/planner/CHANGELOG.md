@@ -22,6 +22,7 @@ Nutrition for the people who want it.
 - Every planned day is in the plan message. A week planned from tomorrow lost its last day (a Tuesday) when the message was sent on a Tuesday with nothing left planned that day.
 - Shown as one line per tracked person per day in the plan message and at `GET /api/plan/nutrition`. On the Week page the numbers sit with the meals: under each meal's dishes, one line per tracked person's plate; the day's totals, with their aims, as the first line of the day's first meal. Whole numbers.
 - The planner no longer writes the chat reply. `planner_tell`, `planner_update_plan` and `planner_plan` answer facts (`saved`, `changed`, `still_short`, `ask`, `notes`) and one `view` of the plan (or of someone's portions) that the Butler sends unchanged; the Butler writes the reply in its own words. No canned lines ("The plan already fits that.", "Updated the plan:", "Great, here's the rest of the week"), and no reply model call. Nothing in a chat turn's answer is posted by Flock word for word.
+- A message said again is read again: a second "yes" or "show me this week's plan" was dropped as already read because lines were known by their words. Lines are now known by their message id; only a line with no id is known by its words, for 10 minutes (a retried call).
 
 ## 5.6.1-beta.3
 

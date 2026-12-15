@@ -7,7 +7,7 @@ import { allPass, conversation, fakeModel, tellAndUpdate, familyLines, said } fr
 import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
 import { GROCERY_ASK } from "./grocery";
-import { CHAT_PLAN_DAYS, changedDates, WEEK_PAGE_NOTE, weekFrom, wholeDays } from "./cycle";
+import { CHAT_PLAN_DAYS, changedDates, WEEK_PAGE_NOTE, weekFrom, wholeDays, WORDS_SEEN_MS } from "./cycle";
 import { messageText, REST_ON_WEEK_PAGE } from "./render";
 import { FIRST_PLAN_CLOSE } from "./keep";
 
@@ -312,6 +312,26 @@ describe("feedback in several lines", () => {
     expect(model.calls.length).toBe(before);
     expect(again.applied).toEqual([]);
     expect(said(sameWords)).toBe("");
+  });
+
+  // Round 4: a line is known by its message id. A second real "yes" (a new id, the same words) is a new message and is read; only
+  // a line with no id is known by its words, and only for WORDS_SEEN_MS (a retried call).
+  it("the same words with a new id are read again; words with no id only within the retry window", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
+    const k = await owner(model);
+    await k.op("tell", { lines: [{ id: "y1", who: "Yogesh", text: "show me this week's plan" }] });
+    const second = await k.op("tell", { lines: [{ id: "y2", who: "Yogesh", text: "show me this week's plan" }] });
+    expect(second.applied).toEqual(["y2"]);
+    expect(model.purposes().filter((p) => p === "read")).toHaveLength(2);
+    // The same id twice in one call is one line.
+    const twice = await k.op("tell", { lines: [{ id: "y3", who: "Yogesh", text: "yes" }, { id: "y3", who: "Yogesh", text: "yes" }] });
+    expect(twice.applied).toEqual(["y3"]);
+    // A line with no id read long ago is read again; within the window it is not.
+    const st = k.planner.week.households.load();
+    const old = Date.now() - WORDS_SEEN_MS - 1000;
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, read: [...st.setup.read, `t:ok@${old}`] } }, "test");
+    expect((await k.op("tell", { lines: [{ who: "Yogesh", text: "ok" }] })).applied).toEqual(["ok"]);
+    expect((await k.op("tell", { lines: [{ who: "Yogesh", text: "OK" }] })).applied).toEqual([]);
   });
 
   it("two calls at once are applied one after the other, the second on top of the first; nothing is lost", async () => {

@@ -33,7 +33,21 @@ import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type O
 const EVERYDAY_KINDS: readonly PortionKind[] = ["bread", "rice", "dal_curry", "dry_sabzi"];
 
 /** A line's words as lines are compared for repeats. */
+/** A line's words as compared for a line with no id: lower case, single spaces. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
+/** How long a line with no id counts as read by its words (round 4: a retried call within it changes nothing; the same words
+ *  later are read again). A line with an id is known by its id only: the same words with a new id are a new message. */
+export const WORDS_SEEN_MS = 10 * 60_000;
+/** The keys a read line is kept under (setup.read): its id, when it has one, and its words with the time they were read
+ *  ("t:<words>@<ms>"), which only a line with no id is compared with. */
+const readKeys0 = (l: ChatLine, at: number): string[] => [...(l.id ? [l.id] : []), `${textKey(l)}@${at}`];
+/** Whether a line was read already: by its id; a line with no id by its words, read within WORDS_SEEN_MS (keys kept before 5.7
+ *  carry no time and no longer match). */
+const wasRead = (l: ChatLine, read: readonly string[], seenIds: ReadonlySet<string>, now: number): boolean => {
+  if (l.id) return seenIds.has(l.id);
+  const k = `${textKey(l)}@`;
+  return read.some((r) => r.startsWith(k) && now - Number(r.slice(k.length)) < WORDS_SEEN_MS);
+};
 
 /** What the family is told by the Sunday routine (routines/weekly-plan.ts, no chat turn) when nothing could be planned: never that
  *  it is planned. */
@@ -722,10 +736,15 @@ export function cycle(d: CycleDeps) {
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
     const stored = d.households.load();
-    // A line already read, by its id or its very words, is never read again (a repeated call changes nothing).
+    // A line already read is never read again (a repeated call changes nothing): known by its message id, so the same words
+    // with a new id ("yes", "show me this week's plan" said again) are a new message and read (round 4: keyed by words, a
+    // second real "yes" was dropped forever). A line with no id is known by its words for WORDS_SEEN_MS. In one call, the same
+    // id twice, or the same words with no id twice, is one line.
+    const now0 = Date.now();
     const seen = new Set(stored.setup.read);
-    const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
-    const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => [...(l.id ? [l.id] : []), textKey(l)])].slice(-1000);
+    const sameLine = (a: ChatLine, b: ChatLine) => (a.id || b.id ? a.id === b.id : textKey(a) === textKey(b));
+    const fresh = lines.filter((l, n) => !wasRead(l, stored.setup.read, seen, now0) && lines.findIndex((x) => sameLine(x, l)) === n);
+    const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => readKeys0(l, now0))].slice(-1000);
     const none = { ok: true as const, facts: noFacts(), question: null, applied: [] as string[], trace };
     if (!fresh.length) return none;
     lastRun = { gaps: [], found: [] };
