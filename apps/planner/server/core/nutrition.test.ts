@@ -163,3 +163,21 @@ describe("plateNumbersText", () => {
     expect(plateNumbersText(n(359.6, 16.5, 59.04, 3.42, 8))).toBe("≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre");
   });
 });
+
+describe("the read-back's words (final review I4)", () => {
+  test("only named things, in words a family reads", async () => {
+    const { portionsText, readBack } = await import("../messages");
+    const rows = [{ kind: "bread", count: 3, unit: "piece" }, { kind: "rice", count: 1.5, unit: "cup" }, { kind: "dal_curry", count: 0.5, unit: "bowl" },
+      { kind: "side", count: 0.5, unit: "bowl" }, { kind: "pieces", count: 3, unit: "piece" }, { kind: "sweet", count: 1, unit: "piece" }, { kind: "drink", count: 1, unit: "cup" }];
+    expect(portionsText(rows, { pieces: "Idli", drink: "Masala chai" })).toBe("3 rotis, one and a half cups of rice, half a bowl of dal, 3 idlis and 1 cup masala chai");
+    expect(portionsText([{ kind: "bread", count: 0.5, unit: "piece" }, { kind: "side", count: 2, unit: "tbsp" }], { side: "Coconut chutney" })).toBe("half a roti and 2 tbsp coconut chutney");
+    expect(portionsText([{ kind: "pieces", count: 3, unit: "piece" }, { kind: "sweet", count: 1, unit: "piece" }])).toBe("");
+    expect(readBack("Dad", portionsText(rows.slice(0, 1)))).toBe("I've assumed Dad has 3 rotis. Tell me if that's off.");
+  });
+  test("kindsOnPlates: a person's kinds at home meals, each by the dish they have most", async () => {
+    const { kindsOnPlates } = await import("./nutrition");
+    const plan = [meal("2026-12-15", "Breakfast", { dad: ["Idli", "Tea"] }), meal("2026-12-16", "Breakfast", { dad: ["Boiled eggs", "Tea"] }),
+      meal("2026-12-16", "Lunch", { dad: ["Boiled eggs", "Mystery"], mom: ["Poha"] }), meal("2026-12-17", "Dinner", { dad: ["Poha"] }, "out")];
+    expect([...kindsOnPlates(plan, house(), "dad", numbersOf)]).toEqual([["pieces", "Boiled eggs"], ["drink", "Tea"]]);
+  });
+});

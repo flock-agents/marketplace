@@ -189,17 +189,34 @@ export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calor
 /** What the model assumed a person has, said back so the family can correct it. */
 export const readBack = (name: string, portions: string): string => `I've assumed ${name} has ${portions}. Tell me if that's off.`;
 
-const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi", side: "side", one_dish: "main dish", drink: "drink", sweet: "sweet", pieces: "piece" };
-const plural = (word: string, n: number): string => (n === 1 ? word : `${word}s`);
+/** The everyday kinds, said in their general word; any other kind is said by the dish on the person's plates (`names`), else not. */
+const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi" };
+const plural = (word: string, n: number): string => (n === 1 || /s$/.test(word) ? word : `${word}s`);
 const UNIT_SHORT = new Set(["tbsp", "tsp"]);
+const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-9;
 
-/** Portion rows in plain words: "3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi". A piece shows as count and name, a measure as
- *  count, unit and name; a tbsp or tsp keeps its short form. */
-export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[]): string {
-  const parts = rows.map((r) => {
-    const name = KIND_NAME[r.kind ?? ""] ?? String(r.kind ?? "").replace(/_/g, " ");
-    return !r.unit || r.unit === "piece" ? `${r.count} ${plural(name, r.count)}`
-      : `${r.count} ${UNIT_SHORT.has(r.unit) ? r.unit : plural(r.unit, r.count)} ${name}`;
+/** A count of something in words a family reads: "3 rotis", "half a roti", "1 cup rice", "half a bowl of dal", "one and a half
+ *  cups of rice"; a tbsp or tsp keeps its short form. */
+function amountText(count: number, unit: string | undefined, name: string): string {
+  const half = !whole(count) && whole(count * 2);
+  if (!unit || unit === "piece") {
+    if (count === 0.5) return `half a ${name}`;
+    if (half) return `${Math.floor(count) === 1 ? "one" : Math.floor(count)} and a half ${plural(name, 2)}`;
+    return `${count} ${plural(name, count)}`;
+  }
+  const u = (n: number) => (UNIT_SHORT.has(unit) ? unit : plural(unit, n));
+  if (count === 0.5) return `half a ${unit} of ${name}`;
+  if (count === 0.25) return `a quarter ${unit} of ${name}`;
+  if (half) return `${Math.floor(count) === 1 ? "one" : Math.floor(count)} and a half ${u(2)} of ${name}`;
+  return `${count} ${u(count)} ${name}`;
+}
+
+/** Portion rows in plain words: "3 rotis, 1 cup rice, half a bowl of dal and 3 idlis". An everyday kind by its general word, any
+ *  other by the dish named for it in `names` ("pieces": "Idli"); a row with no name is left out. */
+export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>> = {}): string {
+  const parts = rows.flatMap((r) => {
+    const name = KIND_NAME[r.kind ?? ""] ?? names[r.kind ?? ""]?.trim().toLowerCase();
+    return name ? [amountText(r.count, r.unit, name)] : [];
   });
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }

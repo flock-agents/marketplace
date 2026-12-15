@@ -7,7 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
-import { tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { kindsOnPlates, PORTION_KINDS, tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
@@ -27,6 +27,8 @@ import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal } from "./types";
 import { PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
+/** The kinds read back when none on a person's plates is known. */
+const EVERYDAY_KINDS: readonly PortionKind[] = ["bread", "rice", "dal_curry", "dry_sabzi"];
 
 /** A line's words as lines are compared for repeats. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
@@ -438,26 +440,33 @@ export function cycle(d: CycleDeps) {
     if (cur.setup.questions.some((q) => q.text === text && !q.closed)) return;
     d.households.save({ ...cur, setup: { ...cur.setup, questions: [...cur.setup.questions, { text, at }].slice(-QUESTIONS_KEPT) } }, "app");
   }
-  /** Default portions for people whose tracking just turned on and who have none the model assumed: one call, stored as model rows
-   *  for the kinds the family has not given (their rows are kept and win). `readBacks` is one plain line per person, from the rows
-   *  stored; none for a person with every kind given by the family, and none when the call fails (nothing is filled). */
-  async function assumePortions(h: Household, ids: string[]): Promise<{ household: Household; readBacks: string[] }> {
-    if (!ids.length) return { household: h, readBacks: [] };
+  /** Default portions for tracked people the model has assumed none for (tracking just turned on, or a call that failed on an
+   *  earlier turn): one call, stored as model rows for the kinds the family has not given (their rows are kept and win). `added`:
+   *  the rows stored, by person, with their name; none when the call fails (nothing is filled, so it is tried on the next turn). */
+  async function assumePortions(h: Household, ids: string[]): Promise<{ household: Household; added: Map<string, { name: string; rows: Portion[] }> }> {
+    const added = new Map<string, { name: string; rows: Portion[] }>();
+    if (!ids.length) return { household: h, added };
     const people = portionPeople(h, (await d.facts?.().catch(() => null)) ?? null).filter((p) => ids.includes(p.id));
     const got = await defaultPortions(d.ask, people);
-    if (!got.ok) { d.log(`default portions not read (${got.code}): none assumed`); return { household: h, readBacks: [] }; }
-    const readBacks: string[] = [];
-    const added = new Map<string, Portion[]>();
+    if (!got.ok) { d.log(`default portions not read (${got.code}): none assumed, tried again next turn`); return { household: h, added }; }
     for (const p of people) {
       const given = new Set(p.said.filter((x) => x.by === "family" && x.kind).map((x) => x.kind));
       const rows = (got.json[p.id] ?? []).filter((x) => !given.has(x.kind));
-      if (!rows.length) continue;
-      added.set(p.id, rows);
-      readBacks.push(readBack(p.name, portionsText(rows)));
+      if (rows.length) added.set(p.id, { name: p.name, rows });
     }
     d.log(`default portions assumed for ${[...added.keys()].join(", ") || "no one"}`);
-    return { household: { ...h, tree: h.tree.map((n) => (added.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...added.get(n.id)!] } : n)) }, readBacks };
+    return { household: { ...h, tree: h.tree.map((n) => (added.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...added.get(n.id)!.rows] } : n)) }, added };
   }
+  /** What was assumed, said back one line a person: only the kinds on their plates in the plan ahead, each other than the everyday
+   *  four named by its dish there ("3 idlis"); when no kind on their plates is known, the everyday four (final review I4). */
+  const readBacksOf = (h: Household, added: Map<string, { name: string; rows: Portion[] }>, plan: PlannedMeal[]): string[] =>
+    [...added].flatMap(([id, { name, rows }]) => {
+      const book = d.numbers;
+      const kinds = book ? kindsOnPlates(plan, h, id, (dish) => book.of(dish)) : new Map<PortionKind, string>();
+      const shown = rows.filter((r) => (kinds.size ? kinds.has(r.kind!) : EVERYDAY_KINDS.includes(r.kind!)));
+      const text = portionsText(shown, Object.fromEntries(kinds));
+      return text ? [readBack(name, text)] : [];
+    });
   /** The reply's words, from what was understood and what was actually saved, given only the meals they are shown (`shown`, out
    *  of `all` planned). When those are only some of the planned meals, words that name another meal's dish are asked again once,
    *  with why, and then built in code from the shown meals (owner, 8 Dec). */
@@ -816,9 +825,12 @@ export function cycle(d: CycleDeps) {
     const read0 = applyChanges(known, r.changes, today);
     const applied0 = applyChanges(read0, keepWhatWasSaid(known, read0, {}, d.log), today);
     // Someone's tracking turned on (off before, or new): the model fills in their usual portions for the kinds the family has not
-    // given, said back below. The family's own rows stay and win; a failed call fills nothing.
+    // given, said back below. The family's own rows stay and win. A failed call fills nothing, and anyone tracked with no model
+    // rows and a kind not given is filled on a later turn (final review I5), once a turn.
     const turnedOn = tracked(applied0).filter((p) => !tracked(known).some((k) => k.id === p.id));
-    const { household, readBacks } = await assumePortions(applied0, turnedOn.filter((p) => !(p.portions ?? []).some((x) => x.by === "model")).map((p) => p.id));
+    const unfilled = tracked(applied0).filter((p) => !(p.portions ?? []).some((x) => x.by === "model")
+      && PORTION_KINDS.some((k) => !(p.portions ?? []).some((x) => !x.dish && x.kind === k)));
+    const { household, added } = await assumePortions(applied0, unfilled.map((p) => p.id));
     const asked1 = held.held;
     // What goes with a dish is asked as "every time <dish> is made"; anything else as "every <weekday>". A meal not planned
     // when asked keeps its date, so "Just this <weekday>" holds on that day.
@@ -929,10 +941,11 @@ export function cycle(d: CycleDeps) {
     }
     // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. The
     // plan itself is not changed here.
-    if (turnedOn.length && d.numbers && ahead.length) {
+    if ((turnedOn.length || added.size) && d.numbers && ahead.length) {
       const book = d.numbers;
       await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), book, (dish) => book.of(dish), d.log);
     }
+    const readBacks = readBacksOf(household, added, ahead.map(asPlanned));
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
     const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text.includes(PREP_LINE_START);

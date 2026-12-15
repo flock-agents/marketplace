@@ -101,6 +101,24 @@ export function servingsOf(dish: string, numbers: DishNumbers, meal: string, per
   return pick(ofKind.filter((r) => !r.meal)) ?? 1;
 }
 
+/** The kinds on a person's plates at the home meals of a plan, each with the dish of it they have most often (the first such on a
+ *  tie): what a read-back of their portions is about. A dish with no numbers has no known kind and is left out. */
+export function kindsOnPlates(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<PortionKind, string> {
+  const seen = new Map<PortionKind, Map<string, number>>();
+  for (const m of plan) {
+    if (m.status !== "cook") continue;
+    const plate = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who);
+    for (const dish of plate?.dishes ?? []) {
+      const kind = numbersOf(dish)?.kind;
+      if (!kind) continue;
+      const by = seen.get(kind) ?? new Map<string, number>();
+      by.set(dish, (by.get(dish) ?? 0) + 1);
+      seen.set(kind, by);
+    }
+  }
+  return new Map([...seen].map(([k, by]) => [k, [...by].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]));
+}
+
 const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const k of NUTRIENTS) to[k] += per[k] * times; };
 
