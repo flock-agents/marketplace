@@ -195,14 +195,14 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Files:**
 - Modify: `server/core/render.ts` (`daysText`: after a day's meals, one line per tracked person), `server/meals.ts` (`WeekView` days get `nutrition`), `server/core/routes.ts` (`GET /api/plan/nutrition?from&to`), `src/pages/WeekPage.tsx` (+ a small `NutritionRow` in the same file, shared UI components only)
-- Test: `server/core/render.test.ts`, `server/core/routes` test via `testkit.boot`
+- Test: `server/core/render.test.ts`, `server/core/nutritionRoute.test.ts` (create; boots with `testkit.boot`)
 
 **Interfaces:**
 - Message line, exact: `{name}: {kcal} kcal · {protein} g protein · {carbs} g carbs · {fibre} g fibre` (rounded integers; fat on the page only); `{name} (partial)` suffix when partial; target shown as ` (aim ≥60 g protein)` / ` (aim ≤150 g carbs)` after the nutrient it is about. No pass/fail words or marks.
 - `WeekView.days[i].nutrition?: { who: string; name: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean; targets: NutritionTarget[] }[]` — absent when nobody is tracked.
 - API returns `{ days: DayNumbers[], plates: PlateNumbers[] }` for the range.
 - [ ] **Step 1: Failing tests:** `daysText adds a line per tracked person`; `daysText unchanged when nobody tracked` (string equal to today's output on the same plan); `nutrition route returns per person per day`.
-- [ ] **Step 2: Run** `bun test server/core/render.test.ts <route test file>` → FAIL.
+- [ ] **Step 2: Run** `bun test server/core/render.test.ts server/core/nutritionRoute.test.ts` → FAIL.
 - [ ] **Step 3: Implement** server parts, then the Week page rows (per tracked person under each day: each meal's numbers, the day line, target beside it).
 - [ ] **Step 4: Run** → PASS; `bun run app:build` builds the page (vite + bundle; this runs app-local `tsc`, allowed).
 - [ ] **Step 5: Commit** `feat(planner): nutrition in the plan message and on the Week page`.
@@ -233,7 +233,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 ### Task 10: Docs, guide and version
 
 **Files:**
-- Modify: `ARCHITECTURE.md` ("This app" section: nutrition files and the `library.nutrition` column), `server/agent-guide.md` (what the planner can do: track macros per person, targets), `CHANGELOG.md`, `flock.app.json` (`5.7.0-beta.1`), catalog version line if the repo's catalog lists the planner version
+- Modify: `ARCHITECTURE.md` ("This app" section: nutrition files and the `library.nutrition` column), `skills/planner/SKILL.md` (what the Meal Planner can do: track macros per person, targets; the Butler answers from this), `CHANGELOG.md`, `flock.app.json` (`5.7.0-beta.1`), catalog version line if the repo's catalog lists the planner version
 - [ ] **Step 1:** Edit the docs.
 - [ ] **Step 2:** `bun test server/manifest.test.ts` → PASS.
 - [ ] **Step 3: Commit** `docs(planner): nutrition per person, 5.7.0-beta.1`.
