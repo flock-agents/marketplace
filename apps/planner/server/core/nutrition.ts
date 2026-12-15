@@ -36,6 +36,22 @@ export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | n
 export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers };
 export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void };
 
+/** The general words for an everyday staple, by the kind they mean: a count said in one ("4 rotis", "a bowl of dal") is about every
+ *  dish of that kind, never one dish. A particular dish ("aloo paratha", "dal makhani") is not here. */
+const STAPLE_WORDS: Partial<Record<PortionKind, readonly string[]>> = {
+  bread: ["roti", "chapati", "chapathi", "chapatti", "phulka", "fulka", "rotli", "poli"],
+  rice: ["rice", "plain rice", "steamed rice", "white rice", "chawal", "bhaat", "bhat", "annam", "sadam"],
+  dal_curry: ["dal", "daal", "dali", "lentils", "pappu", "paruppu", "parippu", "varan", "amti"],
+  dry_sabzi: ["sabzi", "sabji", "subzi", "dry sabzi", "sukhi sabzi", "poriyal", "palya", "thoran", "vegetable", "veggies"],
+};
+const STAPLE_KIND = new Map(Object.entries(STAPLE_WORDS).flatMap(([k, ws]) => ws!.map((w) => [w, k as PortionKind] as const)));
+/** The kind a general word for an everyday staple means ("rotis": bread, "dal": dal_curry), else null (a particular dish). */
+export function stapleKind(word: string): PortionKind | null {
+  const w = word.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+  for (const c of [w, w.replace(/es$/, ""), w.replace(/s$/, "")]) { const k = STAPLE_KIND.get(c); if (k) return k; }
+  return null;
+}
+
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, half: 0.5 };
 /** The count a dish's name starts with ("Four boiled eggs", "2 phulka", "1.5 cups ..."), else null. */
 const nameCount = (dish: string): number | null => {

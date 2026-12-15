@@ -7,7 +7,7 @@ import { householdText, mealsText } from "./context";
 import { ownNeeds, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
-import { MEASURES, NUTRIENTS, PORTION_KINDS, type Measure, type Nutrient, type PortionKind } from "./nutrition";
+import { MEASURES, NUTRIENTS, PORTION_KINDS, stapleKind, type Measure, type Nutrient, type PortionKind } from "./nutrition";
 import { prepKindOf, type PrepKind } from "./prep";
 import { norm } from "./catalog";
 import { targetOf, validTarget } from "./shapes";
@@ -392,8 +392,10 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   portions: any count anyone says of what a person has, tracked or not, in pieces or a household measure (piece, bowl, cup, tbsp,
   tsp): { node, dish (their word for it) or kind (bread, rice, dal_curry, dry_sabzi, side, one_dish, pieces, drink, sweet), count,
   unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in <person>'s tea" is dish tea, extra sugar),
-  quote }. "<person> has 2 parathas" is dish paratha, count 2, unit piece. Said again, it replaces the old count; portions.remove
-  lists { node, dish or kind, meal } they take back.
+  quote }. A count of an everyday staple in its general word (the flatbread, plain rice, dal, a dry vegetable dish), or a
+  correction of what was assumed for a kind, is a kind row (bread, rice, dal_curry, dry_sabzi): it holds for every dish of that
+  kind. A dish row is only for one particular dish they name ("<person> has 2 aloo parathas" is dish aloo paratha, count 2,
+  unit piece). Said again, it replaces the old count; portions.remove lists { node, dish or kind, meal } they take back.
   dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, kind, per: its numbers for one unit, your
   own estimate, only for the nutrients you can estimate, quote }.
 
@@ -654,13 +656,17 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   const track = list(raw.track).filter((t) => str(t.node) && typeof t.on === "boolean").map((t) => ({ node: str(t.node), on: t.on as boolean }));
   const p = isRec(raw.portions) ? raw.portions : {};
   const portions = list(p.upsert).flatMap((u) => {
-    const count = numOf(u.count), kind = isIn(PORTION_KINDS, u.kind), unit = isIn(MEASURES, u.unit), dish = str(u.dish);
-    if (!str(u.node) || count === null || count <= 0 || (u.kind !== undefined && !kind) || (u.unit !== undefined && !unit) || (!dish && !kind)) return [];
+    const count = numOf(u.count), unit = isIn(MEASURES, u.unit);
+    // A staple's general word ("rotis") is its kind, for every dish of it; a particular dish keeps its dish row.
+    const staple = str(u.dish) && !str(u.extra) ? stapleKind(str(u.dish)) : null;
+    const kind = staple ?? isIn(PORTION_KINDS, u.kind), dish = staple ? "" : str(u.dish);
+    if (!str(u.node) || count === null || count <= 0 || (!staple && u.kind !== undefined && !kind) || (u.unit !== undefined && !unit) || (!dish && !kind)) return [];
     const q = said(u.said);
     return [{ node: str(u.node), ...(dish ? { dish, ...(str(u.extra) ? { extra: str(u.extra) } : {}) } : { kind: kind as PortionKind }), ...(str(u.meal) ? { meal: str(u.meal) } : {}),
       count, ...(unit ? { unit: unit as Measure } : {}), ...(q ? { said: q } : {}) }];
   });
-  const gone = list(p.remove).filter((r) => str(r.node) && (str(r.dish) || isIn(PORTION_KINDS, r.kind))).map((r) => ({ node: str(r.node), ...(str(r.dish) ? { dish: str(r.dish) } : { kind: isIn(PORTION_KINDS, r.kind) as PortionKind }),
+  const gone = list(p.remove).filter((r) => str(r.node) && (str(r.dish) || isIn(PORTION_KINDS, r.kind))).map((r) => ({ node: str(r.node),
+    ...(str(r.dish) && !(stapleKind(str(r.dish)) && !str(r.extra)) ? { dish: str(r.dish) } : { kind: (str(r.dish) ? stapleKind(str(r.dish)) : isIn(PORTION_KINDS, r.kind)) as PortionKind }),
     ...(str(r.extra) ? { extra: str(r.extra) } : {}), ...(typeof r.meal === "string" ? { meal: str(r.meal) } : r.meal === null ? { meal: null } : {}) }));
   const t = isRec(raw.targets) ? raw.targets : {};
   const targets = list(t.upsert).flatMap((u) => {

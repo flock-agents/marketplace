@@ -192,6 +192,27 @@ describe("nutrition in the read", () => {
     expect(n.portions!.upsert!.map((p) => [p.dish ?? p.kind, p.count, p.unit ?? null, p.meal ?? null])).toEqual([["paratha", 2, "piece", null], ["rice", 1, "cup", "Dinner"]]);
     expect(n.dishes).toEqual([{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }]);
   });
+  it("a count in a staple's general word is a kind row for every dish of it; a particular dish keeps its dish row (final review I2)", async () => {
+    const r = await readStep(fake({ nutrition: { portions: {
+      upsert: [
+        { node: "dad", dish: "rotis", count: 4, unit: "piece", said: { quote: "he has 4 rotis" } },
+        { node: "dad", dish: "Dal", count: 2, unit: "bowl" },
+        { node: "dad", dish: "aloo paratha", count: 2, unit: "piece" },
+        { node: "dad", dish: "rice", extra: "ghee", count: 1, unit: "tsp" }],
+      remove: [{ node: "dad", dish: "chapatis" }] } } }), input());
+    if (!r.ok) throw new Error("read failed");
+    const n = r.json.changes.nutrition!;
+    expect(n.portions!.upsert!.map((p) => [p.dish ?? null, p.kind ?? null, p.extra ?? null, p.count, p.unit])).toEqual([
+      [null, "bread", null, 4, "piece"], [null, "dal_curry", null, 2, "bowl"], ["aloo paratha", null, null, 2, "piece"], ["rice", null, "ghee", 1, "tsp"]]);
+    expect(n.portions!.remove).toEqual([{ node: "dad", kind: "bread" }]);
+    // The family's "4 rotis" reaches every bread dish of the plan, over the model's assumed 3.
+    const { servingsOf } = await import("./nutrition");
+    const h = applyChanges(applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] }, nutrition: { track: [{ node: "dad", on: true }] } }, TODAY), { nutrition: { portions: { upsert: n.portions!.upsert } } }, TODAY);
+    const dad = { ...h.tree.find((x) => x.id === "dad")!, portions: [{ kind: "bread" as const, count: 3, unit: "piece" as const, by: "model" as const }, ...h.tree.find((x) => x.id === "dad")!.portions!] };
+    const bread = { kind: "bread" as const, unit: "piece" as const, per: { kcal: 70, protein_g: 2, carbs_g: 14, fat_g: 1, fibre_g: 2 }, from: "model" as const };
+    expect(["Phulka", "Chapati", "Tawa roti", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([4, 4, 4, 4]);
+    expect(READ_SYSTEM).toContain("A count of an everyday staple in its general word");
+  });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {
     const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), input());
     if (!r.ok) throw new Error("read failed");
