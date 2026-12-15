@@ -113,6 +113,58 @@ describe("M3: feedback", () => {
     expect(msgs[1]).toStartWith(`${WEEK_PAGE_LINE}\n\n[Week page](`);
   });
 
+  // Owner, 15 Dec: the rolling top-up plans the days after the first plan before the family answers it. Their OK plans
+  // nothing again: those days are shown as the rest of the week, then the Week page line; a change still shows the first plan.
+  const TOPPED = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Poha"]), meal(d, "Lunch", ["Chapati", "Rajma"]), meal(d, "Dinner", ["Chapati", "Tinda sabzi"])]);
+  it("their OK when the top-up planned the rest of the week already: nothing planned again, those days shown, then the Week page line", async () => {
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
+    const k = await owner(model, THIS_WEEK);
+    k.planner.week.plans.save(TOPPED, "app");
+    const before = JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"));
+    const r = await tellAndUpdate(k, { lines: [{ text: "ok looks good", who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read"]);
+    expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
+    expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
+    const msgs = r.messages as string[];
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0]).toStartWith("Saturday to Tuesday is planned.\n\n*Saturday*\n• Breakfast: Poha\n");
+    expect(msgs[0]).toContain("*Tuesday*");
+    expect(msgs[0]).not.toContain("*Friday*");
+    expect(msgs[0]).not.toContain("[Week page](");
+    expect(msgs[1]).toStartWith(`${WEEK_PAGE_LINE}\n\n[Week page](`);
+  });
+
+  it("a change on the first plan while the top-up has planned the rest: the first plan again with its close; the rest untouched", async () => {
+    const lighter = meal("2026-12-04", "Dinner", ["Moong dal khichdi"]);
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [] }],
+      plan: [{ meals: [lighter] }], score: [allPass([...WEEK, ...TOPPED, lighter])], reply: [{ message: "Friday is lighter.", question: "" }] });
+    const k = await owner(model, THIS_WEEK);
+    k.planner.week.plans.save(TOPPED, "app");
+    const before = JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"));
+    const r = await tellAndUpdate(k, { lines: [{ text: "make friday dinner lighter", who: "Yogesh" }] });
+    expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Dinner")!.dishes).toEqual(["Moong dal khichdi"]);
+    expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
+    expect(r.message).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n");
+    expect(r.message).toEndWith(FIRST_PLAN_CLOSE);
+    expect(r.messages ?? null).toBeNull();
+    expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
+  });
+
+  it("a new need said about the open first plan is checked on the days the top-up planned after it too", async () => {
+    const all = [...WEEK, ...TOPPED];
+    const fails = { ...allPass(all, ["veg", "no-rajma"]),
+      needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "no-rajma", met: false, why: "Sunday lunch has rajma", meals: ["2026-12-06 Lunch"] }] };
+    const fixed = meal("2026-12-06", "Lunch", ["Chapati", "Chole"]);
+    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no rajma", meals: ["Lunch"], hard: true, said: { quote: "we don't eat rajma" } }] }, touches: [], answered: [], saved: [] }],
+      score: [fails, allPass(all.map((m) => (m.date === "2026-12-06" && m.meal === "Lunch" ? fixed : m)), ["veg", "no-rajma"])], revise: [{ meals: [fixed] }],
+      reply: [{ message: "No rajma.", question: "" }] });
+    const k = await owner(model, THIS_WEEK);
+    k.planner.week.plans.save(TOPPED, "app");
+    const r = await tellAndUpdate(k, { lines: [{ text: "we don't eat rajma", who: "Yogesh" }] });
+    expect(k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Chole"]);
+    expect(r.message).toEndWith(FIRST_PLAN_CLOSE);
+  });
+
   it("feedback alone (no OK) never plans the rest of the week on a later turn", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
     const k = await owner(model, THIS_WEEK);
