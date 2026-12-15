@@ -182,3 +182,24 @@ export function youtubeThumb(url: string): string | null {
   const id = youtubeId(url);
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
 }
+
+/** The one offer of nutrition tracking, said once after the family OKs the first plan (owner, 15 Dec). */
+export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
+
+/** What the model assumed a person has, said back so the family can correct it. */
+export const readBack = (name: string, portions: string): string => `I've assumed ${name} has ${portions}. Tell me if that's off.`;
+
+const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi", side: "side", one_dish: "main dish", drink: "drink", sweet: "sweet", pieces: "piece" };
+const plural = (word: string, n: number): string => (n === 1 ? word : `${word}s`);
+const UNIT_SHORT = new Set(["tbsp", "tsp"]);
+
+/** Portion rows in plain words: "3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi". A piece shows as count and name, a measure as
+ *  count, unit and name; a tbsp or tsp keeps its short form. */
+export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[]): string {
+  const parts = rows.map((r) => {
+    const name = KIND_NAME[r.kind ?? ""] ?? String(r.kind ?? "").replace(/_/g, " ");
+    return !r.unit || r.unit === "piece" ? `${r.count} ${plural(name, r.count)}`
+      : `${r.count} ${UNIT_SHORT.has(r.unit) ? r.unit : plural(r.unit, r.count)} ${name}`;
+  });
+  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}

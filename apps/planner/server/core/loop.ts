@@ -189,6 +189,23 @@ function keepPlatesBut(now: PlannedMeal, next: PlannedMeal, named: ReadonlySet<s
   return { ...next, dishes, plates };
 }
 
+/** One batched call for the dishes on tracked people's plates (and their extras) with no numbers: kept through the book, never
+ *  asked again. A failed call keeps nothing; those days stay partial. Nobody tracked: no call. Returns the normalised names read. */
+export async function readUnknownNumbers(ask: Ask, h: Household, current: PlannedMeal[], book: NumbersBook, numbersOf: (dish: string) => DishNumbers | null, log: (l: string) => void = () => {}): Promise<string[]> {
+  const unknown = new Map<string, { dish: string; meal: string }>();
+  for (const p of plateNumbers(current, h, numbersOf)) for (const d of p.unknown) {
+    const k = norm(d);
+    if (k && !unknown.has(k)) unknown.set(k, { dish: d.trim(), meal: p.meal });
+  }
+  if (!unknown.size) return [];
+  const names = [...unknown.values()].map((x) => x.dish);
+  const r = await readNumbers(ask, names);
+  if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return []; }
+  book.keep(r.json.map((x) => ({ ...x, meal: unknown.get(norm(x.dish))!.meal })));
+  log(`loop: numbers read for ${r.json.map((x) => x.dish).join(", ") || "none"}`);
+  return [...unknown.keys()];
+}
+
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
@@ -248,22 +265,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     for (const k of unknown.keys()) known.delete(k);
     log(`loop: contents read for ${r.json.map((x) => `${x.dish} (${x.contains.join(", ")})`).join("; ") || "none"}${r.json.length < names.length ? `; not answered: ${names.filter((n) => !r.json.some((x) => x.dish === n)).join(", ")}` : ""}`);
   };
-  /** One batched call for the dishes on tracked people's plates (and their extras) with no numbers: kept through the book, never
-   *  asked again. A failed call keeps nothing; those days stay partial. Nobody tracked: no call. */
+  /** The planLoop's numbers read (readUnknownNumbers) on the plan it holds; what it learned is no longer cached as unknown. */
   const learnNumbers = async (current: PlannedMeal[]) => {
     if (!numbersBook) return;
-    const unknown = new Map<string, { dish: string; meal: string }>();
-    for (const p of plateNumbers(current, i.household, numbersOf)) for (const d of p.unknown) {
-      const k = norm(d);
-      if (k && !unknown.has(k)) unknown.set(k, { dish: d.trim(), meal: p.meal });
-    }
-    if (!unknown.size) return;
-    const names = [...unknown.values()].map((x) => x.dish);
-    const r = await readNumbers(ask, names);
-    if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return; }
-    numbersBook.keep(r.json.map((x) => ({ ...x, meal: unknown.get(norm(x.dish))!.meal })));
-    for (const k of unknown.keys()) numbersKnown.delete(k);
-    log(`loop: numbers read for ${r.json.map((x) => x.dish).join(", ") || "none"}`);
+    for (const k of await readUnknownNumbers(ask, i.household, current, numbersBook, numbersOf, log)) numbersKnown.delete(k);
   };
   /** Firm target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
   const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).firm.filter((f) => ours.has(f.key)); };

@@ -3,7 +3,7 @@
 // better is not kept; the reply never carries the scorer's internal reasons.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -238,5 +238,94 @@ describe("shapes and slot lists in the first plan", () => {
     // Code adds no dish: the plate is as the model left it.
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;
     expect(saved.plates.find((p) => p.who === "child")?.dishes).toEqual(["Plain paratha", "Dal"]);
+  });
+});
+
+// Nutrition tracking is offered once, after the family OKs the first plan; turning it on fills in the model's usual portions, says
+// them back, and reads the numbers of the shown plan's dishes. The plan itself is never changed by it.
+describe("the nutrition offer and the read-back", () => {
+  const OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
+  const READ_BACK = "I've assumed Appa has 3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi. Tell me if that's off.";
+  const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
+  const OK = { touches: [], answered: [], saved: [], plan_ok: true };
+  const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "appa", on: true }] } };
+  const PORTIONS = { people: [{ id: "appa", portions: [{ kind: "bread", count: 3 }, { kind: "rice", count: 1 }, { kind: "dal_curry", count: 1 }, { kind: "dry_sabzi", count: 1 }] }] };
+  const numbersFor = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
+    ({ dish, kind: "dal_curry", unit: "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 })) });
+  const withPlan = async (model: ReturnType<typeof fakeModel>) => {
+    const k = await setup(model);
+    k.planner.week.plans.save(FIRST.meals, "app");
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
+    return k;
+  };
+  const answers = () => ({ plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY], portions: [PORTIONS], numbers: [numbersFor] });
+
+  it("first plan message unchanged: no offer before the OK", async () => {
+    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+    const k = await setup(model);
+    const r = await k.op("plan", { from: "2026-12-02", days: 3 });
+    expect(r.message).not.toContain("track protein");
+    expect(k.planner.week.households.load().setup.nutritionOffered ?? null).toBeNull();
+  });
+
+  it("offer comes once, after the first-plan OK", async () => {
+    const model = fakeModel({ read: [OK], ...answers() });
+    const k = await withPlan(model);
+    const r = await tellAndUpdate(k, { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
+    const msgs = r.messages as string[];
+    expect(msgs[0].trimEnd().endsWith(OFFER)).toBe(true);
+    expect(msgs[1]).toContain("[Week page](");
+    const setup = k.planner.week.households.load().setup;
+    expect(setup.nutritionOffered).toBeTruthy();
+    expect(setup.questions.some((q) => q.text === OFFER)).toBe(true);
+    const again = await tellAndUpdate(k, { lines: [{ id: "ok2", text: "yes, go ahead", who: "Manish" }] });
+    expect(JSON.stringify(again)).not.toContain(OFFER);
+    expect(model.purposes().filter((p) => p === "portions" || p === "numbers")).toEqual([]);
+  });
+
+  it("no offer once setup.nutritionOffered is set, even if never answered", async () => {
+    const model = fakeModel({ read: [OK], ...answers() });
+    const k = await withPlan(model);
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, setup: { ...stored.setup, nutritionOffered: "2026-12-01T09:00:00.000Z" } }, "test");
+    const r = await tellAndUpdate(k, { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
+    expect(JSON.stringify(r)).not.toContain(OFFER);
+  });
+
+  it("yes turns tracking on and reads portions back: one portions call, one numbers call, the plan unchanged", async () => {
+    const model = fakeModel({ read: [OK, TRACK], ...answers() });
+    const k = await withPlan(model);
+    await tellAndUpdate(k, { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
+    const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
+    const r = await tellAndUpdate(k, { lines: [{ id: "yes", text: "yes, track Appa", who: "Manish" }] });
+    expect(r.message).toContain(READ_BACK);
+    expect(model.purposes().filter((p) => p === "portions")).toHaveLength(1);
+    expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
+    const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
+    expect(appa.nutrition).toEqual({ on: true });
+    expect(appa.portions!.every((p) => p.by === "model")).toBe(true);
+    expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
+  });
+
+  it("tracking turned on in a later message too: the family's own kinds are kept and not read back", async () => {
+    const model = fakeModel({ read: [TRACK], ...answers() });
+    const k = await withPlan(model);
+    const stored = k.planner.week.households.load();
+    const tree = (stored.household.tree as { id: string }[]).map((n) => (n.id === "appa" ? { ...n, portions: [
+      { kind: "bread", count: 2, unit: "piece", by: "family" }, { kind: "rice", count: 1, unit: "cup", by: "family" }, { kind: "dal_curry", count: 1, unit: "bowl", by: "family" }, { kind: "dry_sabzi", count: 1, unit: "bowl", by: "family" }] } : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
+    expect(JSON.stringify(r)).not.toContain("I've assumed");
+    const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
+    expect(appa.portions).toHaveLength(4);
+    expect(appa.portions!.every((p) => p.by === "family")).toBe(true);
+  });
+
+  it("the read-back still reaches the reply when the plan check after it cannot run", async () => {
+    const model = fakeModel({ read: [TRACK], portions: [PORTIONS], numbers: [numbersFor] });
+    const k = await withPlan(model);
+    const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
+    expect(r.message).toContain(READ_BACK);
   });
 });

@@ -387,9 +387,9 @@ describe("tell's message is posted by Flock as its own message (owner, 7 Dec: th
   it("an answer with no message asks nothing to be posted", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
     const k = await owner(model);
-    // The grocery question already went.
+    // The grocery question already went, and so did the offer of tracking (it is the OK turn's message otherwise).
     const st = k.planner.week.households.load();
-    k.planner.week.households.save({ ...st, setup: { ...st.setup, grocery: { askedAt: "2026-12-01T09:00:00Z" } } }, "test");
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, grocery: { askedAt: "2026-12-01T09:00:00Z" }, nutritionOffered: "2026-12-01T09:00:00Z" } }, "test");
     const r = await tellAndUpdate(k, { lines: [{ text: "ok looks good", who: "Yogesh" }] });
     expect(r.message ?? null).toBeNull();
     expect(r.post_message).toBeUndefined();

@@ -51,6 +51,8 @@ export type SetupState = {
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;
+  /** When tracking was offered, once after the first plan's OK: never offered again, answered or not. */
+  nutritionOffered?: string | null;
   doneAt?: string | null;
   /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
    *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the

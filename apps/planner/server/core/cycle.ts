@@ -2,22 +2,23 @@
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf, weekdayLong, weekdayOf } from "../dates";
-import { andList, WEEK_PLANNED, WEEK_PLANNED_QUESTION } from "../messages";
+import { andList, NUTRITION_OFFER, portionsText, readBack, WEEK_PLANNED, WEEK_PLANNED_QUESTION } from "../messages";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
-import { NUTRIENTS, type DishNumbers, Numbers, NumbersBook, PortionKind } from "./nutrition";
+import { NUTRIENTS, tracked, type DishNumbers, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { defaultPortions, portionPeople } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
-import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
+import { changeScope, dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
-import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
+import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, linkLast, messageText, namedTree, ownerName, rangeTitle } from "./render";
@@ -164,6 +165,8 @@ export type CycleDeps = {
   interviewOpen?: (s: Stored) => Promise<boolean>;
   /** What dishes contain (dishBook.ts contentsBook): a plan run checks hard needs against it and has a new dish read once. */
   contents?: ContentsBook;
+  /** What Flock knows of the household's people (ages), for sizing a newly tracked person's default portions. */
+  facts?: () => Promise<HouseholdFacts | null>;
   /** What dishes' portions have in them (dishBook.ts numbersBook). */
   numbers?: NumbersBook;
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
@@ -428,6 +431,26 @@ export function cycle(d: CycleDeps) {
     const cur = d.households.load();
     if (cur.setup.questions.some((q) => q.text === text && !q.closed)) return;
     d.households.save({ ...cur, setup: { ...cur.setup, questions: [...cur.setup.questions, { text, at }].slice(-QUESTIONS_KEPT) } }, "app");
+  }
+  /** Default portions for people whose tracking just turned on and who have none the model assumed: one call, stored as model rows
+   *  for the kinds the family has not given (their rows are kept and win). `readBacks` is one plain line per person, from the rows
+   *  stored; none for a person with every kind given by the family, and none when the call fails (nothing is filled). */
+  async function assumePortions(h: Household, ids: string[]): Promise<{ household: Household; readBacks: string[] }> {
+    if (!ids.length) return { household: h, readBacks: [] };
+    const people = portionPeople(h, (await d.facts?.().catch(() => null)) ?? null).filter((p) => ids.includes(p.id));
+    const got = await defaultPortions(d.ask, people);
+    if (!got.ok) { d.log(`default portions not read (${got.code}): none assumed`); return { household: h, readBacks: [] }; }
+    const readBacks: string[] = [];
+    const added = new Map<string, Portion[]>();
+    for (const p of people) {
+      const given = new Set(p.said.filter((x) => x.by === "family" && x.kind).map((x) => x.kind));
+      const rows = (got.json[p.id] ?? []).filter((x) => !given.has(x.kind));
+      if (!rows.length) continue;
+      added.set(p.id, rows);
+      readBacks.push(readBack(p.name, portionsText(rows)));
+    }
+    d.log(`default portions assumed for ${[...added.keys()].join(", ") || "no one"}`);
+    return { household: { ...h, tree: h.tree.map((n) => (added.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...added.get(n.id)!] } : n)) }, readBacks };
   }
   /** The reply's words, from what was understood and what was actually saved, given only the meals they are shown (`shown`, out
    *  of `all` planned). When those are only some of the planned meals, words that name another meal's dish are asked again once,
@@ -785,7 +808,11 @@ export function cycle(d: CycleDeps) {
     // lost meals the read had right; the reply says back the meals as saved instead).
     // A where item the read added for a person's meal replaces a saved one that says something else (guard.ts): code decides.
     const read0 = applyChanges(known, r.changes, today);
-    const household = applyChanges(read0, keepWhatWasSaid(known, read0, {}, d.log), today);
+    const applied0 = applyChanges(read0, keepWhatWasSaid(known, read0, {}, d.log), today);
+    // Someone's tracking turned on (off before, or new): the model fills in their usual portions for the kinds the family has not
+    // given, said back below. The family's own rows stay and win; a failed call fills nothing.
+    const turnedOn = tracked(applied0).filter((p) => !tracked(known).some((k) => k.id === p.id));
+    const { household, readBacks } = await assumePortions(applied0, turnedOn.filter((p) => !(p.portions ?? []).some((x) => x.by === "model")).map((p) => p.id));
     const asked1 = held.held;
     // What goes with a dish is asked as "every time <dish> is made"; anything else as "every <weekday>". A meal not planned
     // when asked keeps its date, so "Just this <weekday>" holds on that day.
@@ -886,6 +913,12 @@ export function cycle(d: CycleDeps) {
       const saved = d.setNumbers?.({ dish: x.dish, ...(x.kind ? { kind: x.kind } : {}), numbers: per as Numbers }, opts.by) ?? null;
       d.log(saved ? `numbers of ${x.dish} kept (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
+    // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. The
+    // plan itself is not changed here.
+    if (turnedOn.length && d.numbers && ahead.length) {
+      const book = d.numbers;
+      await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), book, (dish) => book.of(dish), d.log);
+    }
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
     const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text.includes(PREP_LINE_START);
@@ -966,6 +999,8 @@ export function cycle(d: CycleDeps) {
     let answer = "";
     /** The one plain line per request that says what was kept, worded here (keep.ts), never by the model. */
     const keepLines: string[] = [...new Set([...optionLines, ...contentsLines])];
+    // What was assumed for the people whose tracking just turned on, one line each, as one saved line.
+    if (readBacks.length) keepLines.push(readBacks.join("\n"));
     /** Each "Changed this <weekday> only." line with its meal and that meal's dishes (before and after). */
     const touchesSaid: { line: string; meal: string; dishes: string[] }[] = [];
     /** What a later step planned joins the turn's changed meals; its message stands until the turn's one message is made. */
@@ -1024,7 +1059,12 @@ export function cycle(d: CycleDeps) {
             dropped = changedDates(before, all);
             return wholeDays(all, changeShown(all, changed, r), new Set([...changed.map((m) => m.date), ...dropped]));
           } });
-        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
+        if (!done.ok) {
+          d.log(`plan after a message failed: ${done.code}`);
+          keepQuestion(base.question, now);
+          // What was assumed for a newly tracked person is saved and still said, whatever happened to the plan check.
+          return readBacks.length ? { ...base, message: readBacks.join("\n") } : base;
+        }
         // The reply only claims what the saved plates show: a removal it names that is still on a plate words it from the rows.
         const claims = unsavedClaims(done.words.message, removed, planAhead(next, today));
         if (claims.length) {
@@ -1218,6 +1258,14 @@ export function cycle(d: CycleDeps) {
     if ((firstAgain || (recheckRan && firstOpen)) && !rangeRan && out.message) out = { ...out, feedback: false, question: null, message: `${out.message}\n\n${FIRST_PLAN_CLOSE}` };
     // An unclear request: one question with two options; the meal changed now, the need waits for the answer.
     if (choice && choice !== pending) out = { ...out, question: choice.question, options: choice.options };
+    // Tracking is offered once, on the turn the family OKs the first plan (never when anyone is tracked, never again once offered).
+    const settledNow = next.setup.settledAt === now && !stored.setup.settledAt;
+    if (settledNow && !stored.setup.nutritionOffered && !tracked(household).length) {
+      out = { ...out, message: [out.message, NUTRITION_OFFER].filter(Boolean).join("\n\n") };
+      keepQuestion(NUTRITION_OFFER, now);
+      const cur = d.households.load();
+      d.households.save({ ...cur, setup: { ...cur.setup, nutritionOffered: now } }, "app");
+    }
     // Only the question actually sent is kept, the read's own included.
     keepQuestion(out.question, now);
     // The link is always the message's last line (owner, 10 Dec): what was added after the plan goes above it.
