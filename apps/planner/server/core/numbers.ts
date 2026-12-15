@@ -1,0 +1,121 @@
+// The numbers read: what Indian home dishes hold per one household measure (one batched call, at most 40 dishes a call), and
+// the usual home portions of a person by kind, for people the family has not told. Code only reads and cleans the answers; it
+// never asks the family and never changes a plan.
+import type { Ask, Asked } from "./ask";
+import { norm } from "./catalog";
+import { MEASURES, NUTRIENTS, PORTION_KINDS, type Measure, type Numbers, type Portion, type PortionKind } from "./nutrition";
+import { CHILD_AGE, type HouseholdFacts } from "./setup";
+import type { Household } from "./types";
+
+export const NUMBERS_BATCH = 40;
+
+export const NUMBERS_SYSTEM = `You estimate the nutrition of Indian home-cooked dishes, for a meal planner. For each dish name given, answer
+per ONE unit of the household measure that fits the dish, picked from this fixed list:
+- piece: only countable items, a phulka, an idli, an egg
+- bowl (150 ml): dal, sabzi, curd
+- cup (200 ml): cooked rice, poha, biryani, tea, milk
+- tbsp (15 ml) or tsp (5 ml): sugar, ghee, honey, oil added at the table
+Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), kind (what part of a meal it is: ${PORTION_KINDS.join(", ")}),
+unit (one of ${MEASURES.join(", ")}), and the numbers for one unit as plain estimates: ${NUTRIENTS.join(", ")} (kcal; grams for the rest).
+Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.`;
+
+export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
+  dish: { type: "string" }, kind: { type: "string", enum: [...PORTION_KINDS] }, unit: { type: "string", enum: [...MEASURES] },
+  kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" }, fibre_g: { type: "number" } },
+  required: ["dish", "kind", "unit", ...NUTRIENTS] } } }, required: ["dishes"] };
+
+/** The measure a kind of food is usually counted in. */
+export const NATURAL_UNIT: Record<PortionKind, Measure> = { bread: "piece", pieces: "piece", sweet: "piece", rice: "cup", one_dish: "cup", drink: "cup", dal_curry: "bowl", dry_sabzi: "bowl", side: "bowl" };
+
+const isKind = (v: unknown): v is PortionKind => (PORTION_KINDS as readonly string[]).includes(v as string);
+const isMeasure = (v: unknown): v is Measure => (MEASURES as readonly string[]).includes(v as string);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+
+type NumbersRow = { dish: string; kind: PortionKind; unit: Measure; per: Numbers };
+
+async function readBatch(ask: Ask, dishes: readonly string[]): Promise<Asked<NumbersRow[]>> {
+  const r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user: `Dishes (JSON):\n${JSON.stringify(dishes)}`, schema: NUMBERS_SCHEMA });
+  if (!r.ok) return r;
+  const byName = new Map(dishes.map((d) => [norm(d), d]));
+  const out = new Map<string, NumbersRow>();
+  for (const x of Array.isArray(r.json?.dishes) ? r.json.dishes : []) {
+    const dish = byName.get(norm(String(x?.dish ?? "")));
+    if (!dish || out.has(dish) || !isKind(x.kind)) continue;
+    const vals = NUTRIENTS.map((n) => num(x[n]));
+    if (vals.some((v) => v === null)) continue;
+    const per = Object.fromEntries(NUTRIENTS.map((n, i) => [n, vals[i]!])) as Numbers;
+    out.set(dish, { dish, kind: x.kind, unit: isMeasure(x.unit) ? x.unit : NATURAL_UNIT[x.kind], per });
+  }
+  return { ok: true, json: [...out.values()] };
+}
+
+/** The numbers of these dishes, by the names asked: one call for up to 40, more split into calls asked at once. A row with an
+ *  unknown kind or a negative or non-number value is dropped. A failed call fails the whole read. */
+export async function readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<NumbersRow[]>> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < dishes.length; i += NUMBERS_BATCH) chunks.push(dishes.slice(i, i + NUMBERS_BATCH));
+  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c)));
+  const bad = rs.find((r) => !r.ok);
+  if (bad && !bad.ok) return bad;
+  return { ok: true, json: rs.flatMap((r) => (r.ok ? r.json : [])) };
+}
+
+export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";
+export type PortionPerson = { id: string; name: string; relation: string; stage: Stage | null; age: number | null; about: string[]; needs: string[]; said: Portion[] };
+
+const ELDER_IDS = ["father", "mother", "father-in-law", "mother-in-law", "grandfather", "grandmother", "grandpa", "grandma", "dadi", "dada", "nani", "nana", "appa", "amma", "my dad", "my mom", "my father-in-law", "my mother-in-law"];
+const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
+
+/** The people the household tracks, with the stage the family's words and Flock's facts give: Flock's age (or its child group),
+ *  else an age in `about`, else an elder relation, else null. */
+export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
+  const low = (v: string) => v.trim().toLowerCase();
+  return h.tree.filter((n) => n.kind === "person" && n.nutrition?.on).map((n) => {
+    const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
+    let age: number | null = f?.age ?? null;
+    let stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
+    if (stage === null) {
+      for (const a of n.about) {
+        const m = CHILD_AGE.exec(a);
+        if (!m) continue;
+        const years = m[1] ?? m[2];
+        age = years === undefined ? 0 : Number(years);
+        stage = stageOf(age);
+        break;
+      }
+    }
+    if (stage === null && (ELDER_IDS.includes(low(n.id)) || ELDER_IDS.includes(low(n.name)))) stage = "elder";
+    return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: n.portions ?? [] };
+  });
+}
+
+export const PORTIONS_SYSTEM = `You say how much of each kind of food a person usually has at an Indian home meal, for a meal planner's nutrition
+numbers. For each person give counts by kind (${PORTION_KINDS.join(", ")}), in the kind's usual measure: bread and pieces and sweet in pieces,
+rice, one_dish and drink in cups (200 ml), dal_curry, dry_sabzi and side in bowls (150 ml). Size by stage: a toddler (up to 3) has about a
+quarter to a third of an adult, a child (4 to 12) about half, a teen and an adult the full amount, an elder a little less than an adult;
+a person with no stage is sized as an adult. Take what the person's needs and notes say into account, and never contradict what they
+(or the family) already said: their said portions are given, keep to them and fill in only what is not said. Only kinds the person
+usually has. Never ask for weight or height.`;
+
+export const PORTIONS_SCHEMA = { type: "object", properties: { people: { type: "array", items: { type: "object", properties: {
+  id: { type: "string" }, portions: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: [...PORTION_KINDS] }, count: { type: "number" } }, required: ["kind", "count"] } } },
+  required: ["id", "portions"] } } }, required: ["people"] };
+
+/** Usual home portions per person, kind rows only (`by: "model"`, no meal); a row with an unknown kind or a count that is not
+ *  positive is dropped. Never asks the family. */
+export async function defaultPortions(ask: Ask, people: PortionPerson[]): Promise<Asked<Record<string, Portion[]>>> {
+  if (!people.length) return { ok: true, json: {} };
+  const r = await ask<{ people?: { id?: unknown; portions?: { kind?: unknown; count?: unknown }[] }[] }>("portions",
+    { system: PORTIONS_SYSTEM, user: `People (JSON):\n${JSON.stringify(people)}`, schema: PORTIONS_SCHEMA });
+  if (!r.ok) return r;
+  const ids = new Set(people.map((p) => p.id));
+  const out: Record<string, Portion[]> = {};
+  for (const x of Array.isArray(r.json?.people) ? r.json.people : []) {
+    const id = String(x?.id ?? "");
+    if (!ids.has(id)) continue;
+    out[id] = (Array.isArray(x.portions) ? x.portions : []).flatMap((p): Portion[] =>
+      isKind(p?.kind) && typeof p.count === "number" && Number.isFinite(p.count) && p.count > 0
+        ? [{ kind: p.kind, count: p.count, unit: NATURAL_UNIT[p.kind], by: "model" }] : []);
+  }
+  return { ok: true, json: out };
+}
