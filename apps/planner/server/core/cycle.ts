@@ -683,7 +683,7 @@ export function cycle(d: CycleDeps) {
     // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
     const known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
-    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
+    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored), log: d.log });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes. What goes
     // with a dish keeps the family's own words: a quote no family line holds (a paraphrase, the assistant's) gives way to the

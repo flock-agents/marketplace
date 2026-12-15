@@ -4,7 +4,7 @@
 import type { Ask, Asked } from "./ask";
 import { calendarText } from "./calendar";
 import { householdText, mealsText } from "./context";
-import { ownNeeds, ownerIds, type Changes } from "./edits";
+import { ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
 import { MEASURES, NUTRIENTS, PORTION_KINDS, stapleKind, type Measure, type Nutrient, type PortionKind } from "./nutrition";
@@ -574,7 +574,9 @@ type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes[
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
 
 /** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
-export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
+export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[];
+  /** Where code's notes on the read go (never the prompt). */
+  log?: (l: string) => void };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
   const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
@@ -709,7 +711,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     keep: KEEPS.find((k) => k === t.keep) ?? ("this_time" as Keep) }));
   return { ok: true, json: {
     // The one-meal field is code's to write (from one_meal), never the read's routine.
-    changes: ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree),
+    changes: ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log),
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
     partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),

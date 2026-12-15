@@ -166,6 +166,8 @@ describe("hard rules from worked examples", () => {
 });
 
 describe("nutrition in the read", () => {
+  // Dad is saved: a count or target on no one is dropped (ownNutrition).
+  const withDad = () => ({ ...input(), household: applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] } } as never, TODAY) }) as Parameters<typeof readStep>[1];
   const raw = { nutrition: {
     track: [{ node: "dad", on: true }],
     targets: { upsert: [
@@ -179,14 +181,14 @@ describe("nutrition in the read", () => {
       { node: "dad", kind: "rice", count: 1, unit: "cup", meal: "Dinner" }] },
     dishes: [{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }, { dish: "x", per: {}, quote: "q" }] } };
   it("parses a firm and a guidance target and drops one with an unknown nutrient or no number", async () => {
-    const r = await readStep(fake(raw), input());
+    const r = await readStep(fake(raw), withDad());
     if (!r.ok) throw new Error("read failed");
     const n = r.json.changes.nutrition!;
     expect(n.track).toEqual([{ node: "dad", on: true }]);
     expect(n.targets!.upsert!.map((t) => [t.nutrient, t.level, t.min ?? null, t.max ?? null])).toEqual([["protein_g", "firm", 60, null], ["kcal", "guidance", null, 1800]]);
   });
   it("keeps valid counts only and a dish with a number", async () => {
-    const r = await readStep(fake(raw), input());
+    const r = await readStep(fake(raw), withDad());
     if (!r.ok) throw new Error("read failed");
     const n = r.json.changes.nutrition!;
     expect(n.portions!.upsert!.map((p) => [p.dish ?? p.kind, p.count, p.unit ?? null, p.meal ?? null])).toEqual([["paratha", 2, "piece", null], ["rice", 1, "cup", "Dinner"]]);
@@ -199,7 +201,7 @@ describe("nutrition in the read", () => {
         { node: "dad", dish: "Dal", count: 2, unit: "bowl" },
         { node: "dad", dish: "aloo paratha", count: 2, unit: "piece" },
         { node: "dad", dish: "rice", extra: "ghee", count: 1, unit: "tsp" }],
-      remove: [{ node: "dad", dish: "chapatis" }] } } }), input());
+      remove: [{ node: "dad", dish: "chapatis" }] } } }), withDad());
     if (!r.ok) throw new Error("read failed");
     const n = r.json.changes.nutrition!;
     expect(n.portions!.upsert!.map((p) => [p.dish ?? null, p.kind ?? null, p.extra ?? null, p.count, p.unit])).toEqual([
@@ -214,15 +216,52 @@ describe("nutrition in the read", () => {
     expect(READ_SYSTEM).toContain("A count of an everyday staple in its general word");
   });
   it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {
-    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), input());
+    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), withDad());
     if (!r.ok) throw new Error("read failed");
     expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", per: { kcal: 90 }, quote: "q" }]);
     expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","bowl","cup","tbsp","tsp"]},"per"');
   });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {
-    const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), input());
+    const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), withDad());
     if (!r.ok) throw new Error("read failed");
     expect(r.json.changes).not.toHaveProperty("nutrition");
     expect(READ_SYSTEM).toContain("- nutrition:");
+  });
+});
+
+describe("nutrition said of oneself goes on the speaker (final review I6)", () => {
+  const tree = (withOwner: boolean) => applyChanges(emptyHousehold(), { tree: { upsert: [
+    ...(withOwner ? [{ id: "self", kind: "person", name: "Rohan" }] : []), { id: "wife", kind: "person", name: "Kavya" }, { id: "father", kind: "person", name: "Appa" }] } } as never, TODAY);
+  const run = async (h: ReturnType<typeof tree>, nutrition: object, line = { who: "Kavya", relation: "wife", text: "track my protein, I eat 2 rotis" }) => {
+    const logs: string[] = [];
+    const r = await readStep(fake({ nutrition }), { ...input(), household: h, lines: [line], log: (l: string) => logs.push(l) } as never);
+    if (!r.ok) throw new Error("read failed");
+    return { n: r.json.changes.nutrition, logs };
+  };
+  const mine = { track: [{ node: "self", on: true }], portions: { upsert: [{ node: "self", kind: "bread", count: 2, unit: "piece", said: { quote: "I eat 2 rotis" } }] },
+    targets: { upsert: [{ node: "self", nutrient: "protein_g", min: 50, said: { quote: "track my protein" } }] } };
+  it("the wife's \"track my protein\" lands on her node, not the owner's", async () => {
+    const { n } = await run(tree(true), mine);
+    expect(n!.track).toEqual([{ node: "wife", on: true }]);
+    expect(n!.portions!.upsert!.map((p) => p.node)).toEqual(["wife"]);
+    expect(n!.targets!.upsert!.map((t) => t.node)).toEqual(["wife"]);
+    const h = applyChanges(tree(true), { nutrition: n } as never, TODAY);
+    expect(h.tree.find((x) => x.id === "wife")!.nutrition).toEqual({ on: true });
+    expect(h.tree.find((x) => x.id === "self")!.nutrition).toBeUndefined();
+  });
+  it("with no owner node, her own words still land on her node", async () => {
+    const { n } = await run(tree(false), { track: [{ node: "Me", on: true }] });
+    expect(n!.track).toEqual([{ node: "wife", on: true }]);
+  });
+  it("words about someone else stay on them", async () => {
+    const { n } = await run(tree(true), { track: [{ node: "self", on: true }] }, { who: "Kavya", relation: "wife", text: "track my husband's protein" });
+    expect(n!.track).toEqual([{ node: "self", on: true }]);
+  });
+  it("on no one: logged and dropped, never put on the owner", async () => {
+    const { n, logs } = await run(tree(false), { track: [{ node: "self", on: true }] }, { who: "Ravi", relation: "brother", text: "track my protein" });
+    expect(n!.track).toEqual([]);
+    expect(logs).toEqual(['nutrition tracking for "self" is on no one: dropped']);
+    const { n: n2 } = await run(tree(true), { track: [{ node: "father", on: true }] }, { who: "Rohan", text: "track Appa" });
+    expect(n2!.track).toEqual([{ node: "father", on: true }]);
   });
 });
