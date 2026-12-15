@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.7.0-beta.1
+
+Nutrition for the people who want it.
+
+- Tracking is for people who ask. After you OK your first plan, the planner offers to track protein, carbs and calories for anyone; you can also say "track protein for me" any time. Nobody tracked: nothing changes.
+- Each dish's calories, protein, carbs, fat and fibre per serving are estimated once and kept, so a dish gives the same numbers every day and on every page. Say so when one is off ("our dal has paneer in it") and it is corrected for good.
+- Portions are saved for everyone, tracked or not, from what anyone says ("I eat 3 rotis at dinner"). For tracked people the planner assumes usual portions for their age and reads them back to you. It changes dishes, never portions.
+- Measures are a piece, a bowl (150 ml), a cup (200 ml), a tablespoon or a teaspoon.
+- Targets only as you state them. "Keep my carbs under 150 g" is an aim: the planner leans toward it and keeps your usual food. "Strictly, doctor's advice" is firm: the planner works harder to meet it. Nothing is ever marked as failed.
+- Meals away from home are not counted.
+- Shown as one line per tracked person per day in the plan message, on the Week page, and at `GET /api/plan/nutrition`.
+
 ## 5.6.0-beta.2
 
 A simpler cart.
