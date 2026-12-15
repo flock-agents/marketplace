@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0-beta.1
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the Today and Book pages (both locked: Today is the heart of the app and its Book button opens the Book page), rename or hide the Services page, rename the service's name and minutes (locked: the booking picker and the overlap rule read them), rename or hide its price, and add their own fields to services. Bookings stay as they are: that table is written only by the app's own routes. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.3-beta.2
 
 - The Book, booking and Services pages follow the kit's layout rules: no box inside a box (a closed day or a failed load shows its note in place of the times card; a failed save shows as an error inside the booking; the New service form sits in its panel without a second box), and buttons and fields are spaced by `Row` instead of inline styles.
