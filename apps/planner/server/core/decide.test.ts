@@ -257,7 +257,7 @@ describe("tracked plates carry their numbers", () => {
     const { platesText } = await import("./score");
     const h = withAsha({ nutrition: { on: true }, targets });
     const m = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
-    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs");
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): aim: at least 60 g protein; firm: at most 150 g carbs");
     expect(platesText(h, m)).not.toContain("≈");
     expect(platesText(h, m)).not.toContain("nutrition targets");
   });
