@@ -434,10 +434,11 @@ the plan", "what's the plan?"), is a plan_question with plan_meals empty: it is 
 for it (plan_range stays null), and it is no sharing of the plan with someone else. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
 "cannot": what the new lines ask the Meal Planner to give or do that it does not have, each in a few plain words. The Meal
-Planner plans the meals, keeps their food rules, and handles the grocery carts, orders, pantry, recipes and reminders. It has
-no nutrition figures (calories, protein or other grams, per dish or per day) and no portion sizes. "give nutrition info for each
-meal" is "nutrition info for each meal" here, and nothing of it is saved: never a need, never a routine word. A food wish is not
-this: "focus on protein", "more protein, we're vegetarian" or "less oil" is a need as usual. [] when they ask nothing it lacks.
+Planner plans the meals, keeps their food rules, tracks calories, protein, carbs, fat and fibre for the people who ask (see
+nutrition), and handles the grocery carts, orders, pantry, recipes and reminders. A wish for nutrition numbers is never this:
+"give nutrition info for each meal" is tracking (nutrition.track) for the people it names, each person for "everyone", the one
+speaking when it names no one. Nothing it lacks is saved: never a need, never a routine word. A food wish is not this either:
+"focus on protein", "more protein, we're vegetarian" or "less oil" is a need as usual. [] when they ask nothing it lacks.
 "plan_meals": when plan_question is about some of the planned meals only (a meal, a day, tonight, tomorrow's lunch), each of
 those meals as { date, meal }, as listed below: "what's for dinner tonight?" is today's Dinner, "what's for lunch tomorrow?" is
 tomorrow's Lunch, "what's on Friday?" is each of Friday's meals. Only these are shown with the answer. Empty when they ask to see

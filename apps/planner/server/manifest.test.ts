@@ -459,6 +459,13 @@ describe("the agent's interface", () => {
     expect(guide).toContain("every food or plan message from the family goes to tell");
   });
 
+  it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
+    const g = guide.replace(/\s+/g, " ");
+    for (const said of ["anything about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
+      "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
+    for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
+  });
+
   it("the operations' fields are the code's: each description and every call written in the skill name exactly those", () => {
     expect(Object.keys(FIELDS).sort()).toEqual([...OPERATION_NAMES].sort());
     /** The field names at the top level of the "{ ... }" that starts at `at`: nested lists and objects are not looked into. */

@@ -29,7 +29,7 @@ export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } fro
 export const MESSAGE_GAP = "\n\n";
 /** In tell's answer when they asked for something the Meal Planner does not have (owner, 15 Dec: "give nutrition info" was saved
  *  as a routine word and answered "The plan already fits that."). */
-export const CANNOT_SAY = "They asked for something the Meal Planner does not have (cannot). Tell them plainly, in your own words and in one short line, that you can't give it yet, e.g. \"I don't have exact nutrition info for these meals yet.\" Never say it is saved, done or coming.";
+export const CANNOT_SAY = "They asked for something the Meal Planner does not have (cannot). Tell them plainly, in your own words and in one short line, that you can't give it yet, e.g. \"I can't book a table for you yet.\" Never say it is saved, done or coming.";
 
 export type RouteDeps = {
   db: Db; cycle: Cycle; households: HouseholdStore; plans: PlanStore;
