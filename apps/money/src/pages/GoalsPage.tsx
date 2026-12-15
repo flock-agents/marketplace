@@ -29,7 +29,7 @@ export function GoalsPage({ selected, onSelect }: { selected: Selected; onSelect
                       key={selected.id} table="goals" id={selected.id} noun="Goal" onClose={() => onSelect(null)}
                       heading={(x) => x.goal}
                       detail={(x) => [
-                        { label: "Saved", value: x.saved, kind: "money" }, { label: "Target", value: x.target, kind: "money" }, { label: "By", value: x.by, kind: "date" },
+                        { label: "Saved", value: x.saved, kind: "money", field: "saved" }, { label: "Target", value: x.target, kind: "money", field: "target" }, { label: "By", value: x.by, kind: "date", field: "by" },
                       ]}
                       fields={GOAL_FIELDS}
                     />

@@ -1,4 +1,4 @@
-import { Chart, Empty, Page, Section, StatStrip, Table, useTable, label } from "../flock/ui";
+import { Chart, Empty, Page, Section, StatStrip, Table, useTable, label, customColumns, type ColumnSpec } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { HOLDING_FIELDS, withChange, type Holding, type Selected } from "./shared";
 
@@ -28,7 +28,7 @@ export function InvestmentsPage({ selected, onSelect }: { selected: Selected; on
               key={selected.id} table="holdings" id={selected.id} noun="Holding" onClose={() => onSelect(null)}
               heading={(h) => h.name}
               detail={(h) => [
-                { label: "Kind", value: h.kind }, { label: "Invested", value: h.invested, kind: "money" }, { label: "Worth today", value: h.value, kind: "money" },
+                { label: "Kind", value: h.kind, field: "kind" }, { label: "Invested", value: h.invested, kind: "money", field: "invested" }, { label: "Worth today", value: h.value, kind: "money", field: "value" },
               ]}
               fields={HOLDING_FIELDS}
             />
@@ -38,13 +38,13 @@ export function InvestmentsPage({ selected, onSelect }: { selected: Selected; on
         selectedId={selected?.table === "holdings" ? selected.id : undefined}
         onRowClick={(h) => onSelect(selected?.id === h.id ? null : { table: "holdings", id: h.id, label: h.name })}
         empty={<Empty title="No investments yet" hint="Ask the assistant to add what you hold." object="receipt" />}
-        columns={[
+        columns={customColumns<ColumnSpec<Holding & { change: number | null }>>("holdings", [
           { key: "name", label: "Holding", width: "wide" },
           { key: "kind", label: "Kind" },
           { key: "invested", label: "Invested", kind: "compact", align: "end" },
           { key: "value", label: "Value", kind: "compact", align: "end" },
           { key: "change", label: "Change", kind: "percent", align: "end" },
-        ]}
+        ])}
       />
     </Page>
   );

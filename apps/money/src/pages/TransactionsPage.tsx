@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, DateRange, Empty, FilterPill, Form, InlinePanel, Page, Search, Table, useTable, label, Row } from "../flock/ui";
+import { Button, DateRange, Empty, FilterPill, Form, InlinePanel, Page, Search, Table, useTable, label, Row, customColumns, customFields, type ColumnSpec } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { CATEGORIES, TRANSACTION_FIELDS, toTransaction, type Selected, type Transaction } from "./shared";
 
@@ -23,7 +23,7 @@ export function TransactionsPage({ selected, onSelect }: { selected: Selected; o
       {adding ? (
         <InlinePanel label="New transaction" onClose={() => setAdding(false)}>
           <Form
-            fields={TRANSACTION_FIELDS}
+            fields={customFields("transactions", TRANSACTION_FIELDS)}
             initial={{ direction: "Spent" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
           />
         </InlinePanel>
@@ -42,8 +42,8 @@ export function TransactionsPage({ selected, onSelect }: { selected: Selected; o
               key={selected.id} table="transactions" id={selected.id} noun="Transaction" onClose={() => onSelect(null)}
               heading={(t) => t.merchant}
               detail={(t) => [
-                { label: "Date", value: t.date, kind: "date" }, { label: "Amount", value: t.amount, kind: "signed" },
-                { label: "Category", value: t.category },
+                { label: "Date", value: t.date, kind: "date", field: "date" }, { label: "Amount", value: t.amount, kind: "signed", field: "amount" },
+                { label: "Category", value: t.category, field: "category" },
               ]}
               fields={TRANSACTION_FIELDS}
               toForm={(t) => ({ ...t, direction: t.amount > 0 ? "Received" : "Spent", amount: Math.abs(t.amount) })}
@@ -55,12 +55,12 @@ export function TransactionsPage({ selected, onSelect }: { selected: Selected; o
         selectedId={selected?.table === "transactions" ? selected.id : undefined}
         onRowClick={(t) => onSelect(selected?.id === t.id ? null : { table: "transactions", id: t.id, label: t.merchant })}
         empty={<Empty title="No transactions" hint={filtered ? "Nothing matches. Clear the search or the filters." : "Add one, or ask the assistant to."} object="receipt" />}
-        columns={[
+        columns={customColumns<ColumnSpec<Transaction>>("transactions", [
           { key: "date", label: "Date", kind: "date" },
           { key: "merchant", label: "Merchant", width: "wide" },
           { key: "category", label: "Category" },
           { key: "amount", label: "Amount", kind: "signed", align: "end" },
-        ]}
+        ])}
       />
     </Page>
   );

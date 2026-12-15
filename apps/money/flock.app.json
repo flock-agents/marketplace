@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.1.3-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0-beta.1",
+  "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -78,5 +78,110 @@
       "One trip's budget (use itinerary)",
       "Bills you issue to customers"
     ]
+  },
+  "customize": {
+    "pages": {
+      "overview": {
+        "label": "Overview",
+        "locked": true
+      },
+      "transactions": {
+        "label": "Transactions"
+      },
+      "budgets": {
+        "label": "Budgets"
+      },
+      "investments": {
+        "label": "Investments"
+      },
+      "goals": {
+        "label": "Goals"
+      }
+    },
+    "tables": {
+      "transactions": {
+        "label": "Transactions",
+        "addFields": true,
+        "fields": {
+          "date": {
+            "label": "Date",
+            "locked": true
+          },
+          "merchant": {
+            "label": "Merchant",
+            "locked": true
+          },
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "amount": {
+            "label": "Amount",
+            "locked": true
+          }
+        }
+      },
+      "budgets": {
+        "label": "Budgets",
+        "fields": {
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "month": {
+            "label": "Month",
+            "locked": true
+          },
+          "limit_amount": {
+            "label": "Limit",
+            "locked": true
+          }
+        }
+      },
+      "holdings": {
+        "label": "Holdings",
+        "addFields": true,
+        "fields": {
+          "name": {
+            "label": "Holding",
+            "locked": true
+          },
+          "kind": {
+            "label": "Kind",
+            "locked": true
+          },
+          "invested": {
+            "label": "Invested",
+            "locked": true
+          },
+          "value": {
+            "label": "Worth today",
+            "locked": true
+          }
+        }
+      },
+      "goals": {
+        "label": "Goals",
+        "addFields": true,
+        "fields": {
+          "goal": {
+            "label": "Goal",
+            "locked": true
+          },
+          "saved": {
+            "label": "Saved so far",
+            "locked": true
+          },
+          "target": {
+            "label": "Target",
+            "locked": true
+          },
+          "by": {
+            "label": "By",
+            "locked": true
+          }
+        }
+      }
+    }
   }
 }

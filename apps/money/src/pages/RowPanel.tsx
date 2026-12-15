@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { FieldDef } from "./shared";
-import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast, Row } from "../flock/ui";
+import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast, Row, customDetail, customFields } from "../flock/ui";
 
-type DetailField = { label: string; value: any; kind?: "text" | "number" | "money" | "compact" | "signed" | "date" | "select" | "person" | "url" };
+type DetailField = { label: string; value: any; kind?: "text" | "number" | "money" | "compact" | "signed" | "date" | "select" | "person" | "url"; field?: string };
 
 interface Props<R extends { id: string }> {
   table: string; id: string; noun: string;
@@ -50,8 +50,8 @@ function RowBody<R extends { id: string }>({ table, id, noun, heading, detail, f
         {close}
       </Row>
       {editing ? (
-        <Form fields={fields} initial={toForm ? toForm(row) : { ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(fromForm ? fromForm(v) : (v as Partial<R>)); setEditing(false); }} />
-      ) : <Detail fields={detail(row)} />}
+        <Form fields={customFields(table, fields)} initial={toForm ? toForm(row) : { ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(fromForm ? fromForm(v) : (v as Partial<R>)); setEditing(false); }} />
+      ) : <Detail fields={customDetail(table, row as Record<string, unknown>, detail(row)) as any} />}
       <Confirm open={asking} title={`Delete this ${noun.toLowerCase()}?`} body="You can undo it for a few seconds." confirmLabel="Delete" tone="danger" onConfirm={remove} onCancel={() => setAsking(false)} />
     </Card>
   );
