@@ -83,8 +83,9 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     (the read's "options").
   - A need is what holds from now on. An answer about one meal of the plan ("thursday curd rice for him is fine", "sunday the
     coconut chutney is ok", "keep wednesday breakfast simple") is about that meal only: never a need.
-  - One need once: a need already saved with the same meaning is changed by its id, never saved again. A saved need the new
-    lines do not change is never sent back.
+  - One need once: a need already saved with the same meaning is never saved again. Said again in other words, it is sent back
+    exactly as saved (its id and its saved text, word for word): only its quote is new. It is changed by its id only when what it
+    asks changes (another meal, day, food, amount or firmness). A saved need the new lines do not change is never sent back.
   - A shape is the rule as code checks it, beside the need's text (shape, on hard needs only). Code checks a shape by the names
     of the dishes on a plate, so a shape is only for a rule about named foods said in firm words ("doesn't eat", "never", "no",
     "only", "just", "is the rule", "can't", "at most", a number). It is on the node whose plate it is about: the person named, the speaker for "I"

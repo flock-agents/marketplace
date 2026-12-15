@@ -13,7 +13,7 @@ import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
-import { changeScope, dishKey, familyWorded, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
+import { changeScope, dishKey, familyWorded, needWords, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
@@ -280,7 +280,8 @@ export function lockedSoon(meals: StoredMeal[], today: string, time: string | un
  *  and the check that is new or differs (its words aside) from before, which covers the check's corrections and the ids new
  *  needs were saved under. A need sent back as it is saved is no change. */
 export function changedNeedIds(before: Household, after: Household, read: Changes): Set<string> {
-  const key = (n: Need & { node: string }) => `${n.node}|${needShape(n)}`;
+  // Its text by needWords (fix round I2): a need said again in softer words ("a bit more protein too") is no change.
+  const key = (n: Need & { node: string }) => `${n.node}|${needShape({ ...n, text: needWords(n.text) })}`;
   const was = new Map(allNeeds(before).map((x) => [x.id, key(x)]));
   const ids = new Set<string>(read.needs?.remove ?? []);
   for (const x of allNeeds(after)) if (was.get(x.id) !== key(x)) ids.add(x.id);

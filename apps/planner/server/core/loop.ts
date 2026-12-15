@@ -663,8 +663,14 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  *  plates it touches. A slot changed: that slot's meals. A where item: that meal on its weekdays. A stay or time away: its meals
  *  on its dates. A need: its meals (all when none), within its from and to; its person's plates. A cook's visit: its meals.
  *  Anything else (about lines, words) touches no meal. Only these meals are checked again, only on what was just saved. */
-/** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). */
-const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
+/** Words that soften or repeat a need and change nothing it asks ("a bit more protein too" is "more protein"). */
+const HEDGES = /\b(a bit|a little|a little bit|bit|too|also|as well|slightly|somewhat|please|really|still)\b/g;
+/** A need's text as compared: lower case, no punctuation or hedge words, single spaces (fix round I2: the read reworded "should
+ *  have more protein" to "should have a bit more protein" and the whole week was owed). Any other change of words is a change:
+ *  code does not judge meaning; the read sends a need said again back as saved (read.ts). */
+export const needWords = (t: string): string => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(HEDGES, " ").replace(/\s+/g, " ").trim();
+/** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`), its text by needWords. */
+const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return { ...x, text: needWords(x.text) }; };
 export function changeScope(before0: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
   // A need that repeats a target's own number is dropped at every save (withoutNumberTwins): one dropped on the first save after
   // an upgrade is no change of what the plan must meet (round 4: the first tell after the 5.7 overlay owed the whole week).
