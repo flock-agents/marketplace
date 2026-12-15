@@ -18,11 +18,13 @@ const HOUSE = { tree: [{ id: "household", kind: "household", name: "Household", 
 const DATES = ["2026-12-03", "2026-12-04", "2026-12-05"];
 const PLAN: PlannedMeal[] = DATES.flatMap((date) => ["Breakfast", "Dinner"].map((meal) => ({ date, meal, status: "cook" as const, dishes: ["Phulka", "Dal"], plates: [{ who: "household", dishes: ["Phulka", "Dal"] }] })));
 
-async function home(read: object) {
+/** `wishText`: the saved wish's text, when another than WISH's. */
+async function home(read: object, wishText?: string) {
   const model = fakeModel({ read: [read] });
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
-  k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
+  const house = wishText ? { ...HOUSE, tree: HOUSE.tree.map((n: any) => (n.id === "wife" ? { ...n, needs: n.needs.map((x: any) => ({ ...x, text: wishText })) } : n)) } : HOUSE;
+  k.planner.week.households.save({ ...stored, household: house as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
   k.planner.week.plans.save(PLAN, "app");
   return { k, model };
 }
@@ -52,6 +54,15 @@ describe("a need said again changes nothing (round 4 D)", () => {
     expect(r.plan_update).toBeNull();
     expect(owedOf(k).meals).toEqual([]);
     expect(model.purposes()).toEqual(["read"]);
+  });
+
+  // Re-review R1: a degree word is what the need asks ("not too spicy" is not "not spicy"): a change, owed.
+  it("a degree word changed is a change: owed", async () => {
+    const { k } = await home({ touches: [], answered: [], saved: ["Ekta's food should not be too spicy."],
+      needs: { upsert: [{ ...WISH, node: "wife", text: "should not be too spicy", said: { quote: "not too spicy for Ekta", by: "Viru" } }], remove: [] } }, "should not be spicy");
+    const r = await k.op("tell", { lines: [{ id: "1", text: "not too spicy for Ekta", who: "Viru" }] });
+    expect(r.plan_update).not.toBeNull();
+    expect(owedOf(k).meals.length).toBeGreaterThan(0);
   });
 
   it("a need that asks something else is a change: owed", async () => {
