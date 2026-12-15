@@ -596,10 +596,19 @@ describe("nutrition targets in the plan loop", () => {
     it("the week's new dishes saved by earlier messages count too: none left, the found dishes never reach the revise", async () => {
       const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]);
       const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book,
-        weekNew: { outside: ["Thursday's new pasta"], inRange: [] },
+        weekNew: { "2026-12-14": { outside: ["Thursday's new pasta"], inRange: [] } },
         suggest: async () => { book.keep([{ dish: chilla.dish, meal: chilla.meal, kind: chilla.kind, unit: chilla.unit, per: chilla.per }]); return [chilla]; } });
       if (!out.ok) throw new Error("loop failed");
       expect(r.reviseUser.some((u) => u.includes("Dishes found for this gap"))).toBe(false);
+    });
+
+    it("each calendar week counts against its own allowance: new dishes saved in another week leave this week's untouched", async () => {
+      const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]);
+      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book,
+        weekNew: { "2026-12-21": { outside: ["Next week's new pasta"], inRange: [] } },
+        suggest: async () => { book.keep([{ dish: chilla.dish, meal: chilla.meal, kind: chilla.kind, unit: chilla.unit, per: chilla.per }]); return [chilla]; } });
+      if (!out.ok) throw new Error("loop failed");
+      expect(r.reviseUser.some((u) => u.includes("Dishes found for this gap (new to this family: use at most 1"))).toBe(true);
     });
 
     it("never a search on a plan that meets everything", async () => {

@@ -487,14 +487,18 @@ export function cycle(d: CycleDeps) {
   let searchedFor: string | null = null;
   /** What the last plan run left: its target gaps and the dishes found for them. Reset by each call that may say it. */
   let lastRun: { gaps: Gap[]; found: FoundDish[] } = { gaps: [], found: [] };
-  /** The new dishes already saved for the week the plan run is in (Monday to Sunday of its first meal), earlier messages included:
-   *  on meals the run does not hold, and on those it does. For the new-dish allowance (owner, 15 Dec). */
-  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): { outside: string[]; inRange: string[] } => {
-    const first = [...targets.map((t) => t.date), ...range.map((m) => m.date), start].sort()[0];
-    const from = mondayOf(first), held = new Set(range.map(mealKey));
-    const week = d.plans.list(from, addDays(from, 6));
+  /** The new dishes already saved for each calendar week the plan run touches (Monday to Sunday of every meal it holds or plans),
+   *  earlier messages included: on meals the run does not hold, and on those it does. Each week counts against its own
+   *  new-dish allowance (owner, 15 Dec). */
+  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): Record<string, { outside: string[]; inRange: string[] }> => {
+    const held = new Set(range.map(mealKey));
     const newOf = (ms: StoredMeal[]) => [...new Set(ms.flatMap((m) => m.dishRows.filter((r) => r.new).map((r) => r.name)))];
-    return { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))) };
+    const out: Record<string, { outside: string[]; inRange: string[] }> = {};
+    for (const from of new Set([...targets.map((t) => t.date), ...range.map((m) => m.date), start].map(mondayOf))) {
+      const week = d.plans.list(from, addDays(from, 6));
+      out[from] = { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))) };
+    }
+    return out;
   };
   /** The loop's suggest (suggest.ts): one search a message, for the gap furthest off, at the meals it is on; what it finds is kept in
    *  the dish book as suggestions before the next revise reads them. */
@@ -1140,7 +1144,11 @@ export function cycle(d: CycleDeps) {
     }
     // The read's own words for a correction not kept are never passed on as saved.
     const dishWords = (w: string) => quoteWords(w).replace(/^(?:our|the|my|your|this|that) /, "");
-    const savedSaid = notKept.length ? r.saved.filter((l) => !notKept.some((w) => ` ${quoteWords(l)} `.includes(` ${dishWords(w)} `))) : r.saved;
+    // Only a saved line about that dish's correction is dropped: the dish's words with words about what it holds or its numbers
+    // ("Dal has paneer in it (dish fact)."); another saved line naming the dish ("Dad wants more dal on Sundays") stays.
+    const ABOUT_DISH = /\b(?:has|have|had|contains?|in it|made with|cooked with|put|added|no|without|kcal|calories?|protein|carbs?|fat|fibre|fiber|nutrition|numbers?|dish fact)\b/i;
+    const aboutNotKept = (l: string) => ABOUT_DISH.test(l) && notKept.some((w) => ` ${quoteWords(l)} `.includes(` ${dishWords(w)} `));
+    const savedSaid = notKept.length ? r.saved.filter((l) => !aboutNotKept(l)) : r.saved;
     // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. The
     // plan itself is not changed here.
     if ((turnedOn.length || added.size) && d.numbers && ahead.length) {

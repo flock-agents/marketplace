@@ -536,10 +536,11 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("nothing read from their words and nobody tracked: nothing kept, the read's saved line dropped, code says so", async () => {
-      const model = fakeModel({ read: [{ touches: [], answered: [], saved: ["Dal goes well with roti (dish fact)."], nutrition: { dishes: [{ dish: "dal", per: { kcal: 300, protein_g: 9, carbs_g: 30, fat_g: 9, fibre_g: 4 }, quote: "our dal goes well with roti" }] } }] });
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: ["Dal goes well with roti (dish fact).", "Appa wants more dal on Sundays."], nutrition: { dishes: [{ dish: "dal", per: { kcal: 300, protein_g: 9, carbs_g: 30, fat_g: 9, fibre_g: 4 }, quote: "our dal goes well with roti" }] } }] });
       const k = await withPlan(model);
-      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our dal goes well with roti", who: "Manish" }] });
-      expect(r.saved).toEqual([]);
+      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our dal goes well with roti, and Appa wants more dal on Sundays", who: "Manish" }] });
+      // Only the line about the correction not kept is dropped; another saved line naming the dish stays.
+      expect(r.saved).toEqual(["Appa wants more dal on Sundays."]);
       expect(r.message).toContain("I couldn't tell what's in Dal from that, so nothing is changed.");
       expect(r.message.toLowerCase()).not.toContain("noted");
       expect(dishContents(k.kit.db, "Dal")?.from ?? null).not.toBe("family");
