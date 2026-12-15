@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.1
+
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the list page and its fields, and add their own fields to the items (shown in Edit items, its table and its form). Every template field is locked (rename only): the list groups by Group, ticks and counts Done, orders and flags overdue by Due, filters by Who and shows Item as the line itself. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.3-beta.3
 
 - The list page and Edit items follow the kit's layout rules: the Who filter and the Edit and Delete buttons are spaced by `Row` instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row`).
