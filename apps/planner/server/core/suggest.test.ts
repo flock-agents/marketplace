@@ -27,6 +27,17 @@ describe("the search is built from household facts only (owner, 15 Dec)", () => 
     for (const bad of ["asha", "ravi", "41", "diabetic"]) expect(all).not.toContain(bad);
     expect(q.search_queries.length).toBeLessThanOrEqual(3);
   });
+  it("only food words of a \"no\" rule and the meal's kind: never a health reason, a name, a faith or a slot's own name", () => {
+    const people = [node("p1", "Ekta", [need("a", "No sugar, diabetic"), need("b", "No eggs, Ekta"), need("c", "No pork, muslim household")]), node("p2", "Anay")];
+    const hh = { ...house(people), routine: { meals: [{ name: "Anay's tiffin", time: "08:00" }, { name: "Ekta gym shake", time: "06:30" }, { name: "Supper" }], where: [], cooks: [], words: [] } } as unknown as Household;
+    const g = { ...gap("p1", "2026-12-16", 40), meals: ["2026-12-16 Anay's tiffin"] };
+    const q = searchFor(hh, g, ["Anay's tiffin", "Ekta gym shake", "Supper"]);
+    const all = [q.objective, ...q.search_queries].join(" ").toLowerCase();
+    for (const bad of ["diabetic", "ekta", "anay", "muslim", "household", "tiffin", "gym", "shake", "supper"]) expect(all).not.toContain(bad);
+    expect(all).toContain("without sugar, egg");
+    expect(q.search_queries).toEqual(["high protein vegetarian indian lunch recipes without sugar egg", "high protein vegetarian indian snack recipes without sugar egg",
+      "high protein vegetarian indian dinner recipes without sugar egg"]);
+  });
   it("a max target searches the other way", () => {
     const g = { ...gap("p1", "2026-12-16", 220), target: { id: "c", nutrient: "carbs_g", max: 150, said: { quote: "" } } } as Gap;
     expect(searchFor(h, g, ["Lunch"]).objective).toContain("low carb");

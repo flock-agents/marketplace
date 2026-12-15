@@ -7,7 +7,8 @@
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
 import { forbiddenBy, hardNeedBreakList } from "./check";
-import { words } from "./contents";
+import { FOOD_GROUPS, words } from "./contents";
+import { mealMinutes } from "./slots";
 import { MEASURES, NUTRIENTS, PORTION_KINDS, type Gap, type Measure, type Nutrient, type Numbers, type PortionKind } from "./nutrition";
 import { NATURAL_UNIT } from "./numbers";
 import { allNeeds, type Household, type Need, type PlannedMeal } from "./types";
@@ -42,21 +43,42 @@ export function gapToSearch(gaps: readonly Gap[]): Gap | null {
   return [...gaps].sort((a, b) => far(b) - far(a))[0] ?? null;
 }
 
-/** The search, built by code from household facts only (never a name, an age, a health reason): the cuisine the family's words
- *  name (else Indian), vegetarian, vegan, Jain or eggless when a hard need says so, up to four hard "no X" foods, the meal and
- *  the nutrient's way. */
+/** Food words a "no X" may name in a search: the food groups and their members, and the foods families commonly keep off. Any
+ *  other word of a rule (a health reason, a name, a faith, "household") never reaches the search (owner, 15 Dec: diet facts
+ *  only). */
+const SEARCH_FOODS = new Set([...Object.keys(FOOD_GROUPS), ...Object.values(FOOD_GROUPS).flat(),
+  "sugar", "jaggery", "honey", "salt", "potato", "aloo", "brinjal", "baingan", "eggplant", "tomato", "rice", "soy", "soya", "tofu", "sesame", "coconut",
+  "corn", "maize", "chilli", "chili", "spice", "spicy", "oil", "fried", "sweet", "dessert", "banana", "mango", "jackfruit", "pumpkin", "cauliflower",
+  "cabbage", "pea", "rajma", "chana", "chickpea", "dal", "lentil", "bean", "carrot", "beetroot", "radish", "okra", "bhindi", "spinach", "palak", "maida",
+  "fruit", "caffeine", "coffee", "tea", "chocolate", "alcohol", "wine", "beer", "mustard", "fenugreek", "methi", "yeast", "vinegar", "sprout", "root",
+  "vegetable", "red meat", "white rice", "refined flour", "processed food", "junk food", "fried food", "deep fried"].map((w) => words(w).join(" ")));
+/** Words that make a meal kind, by what a slot is called; a slot's own name never reaches the search. */
+const MEAL_KINDS: [RegExp, string][] = [[/\bbreakfast|\bbrunch|\bnashta\b/, "breakfast"], [/\blunch|\btiffin|\bbox\b|\bdabba/, "lunch"],
+  [/\bdinner|\bsupper/, "dinner"], [/\bsnack|\btea\b|\bchai\b|\bshake|\bsmoothie/, "snack"]];
+/** The kind of a slot (breakfast, lunch, dinner, snack): by its name's words, else by when it is eaten. */
+export function mealKind(h: Pick<Household, "routine">, slot: string): string {
+  const k = slot.toLowerCase();
+  const named = MEAL_KINDS.find(([re]) => re.test(k))?.[1];
+  if (named) return named;
+  const at = mealMinutes(h.routine.meals, slot);
+  return at < 11 * 60 ? "breakfast" : at < 15 * 60 + 30 ? "lunch" : at < 18 * 60 + 30 ? "snack" : "dinner";
+}
+
+/** The search, built by code from household facts only (never a name, an age, a health reason, a faith or a slot's own name):
+ *  the cuisine the family's words name (else Indian), vegetarian, vegan or eggless when a hard rule says so, up to four foods
+ *  their hard "no X" rules keep off (food words only), the kind of meal, and the nutrient's way. */
 export function searchFor(h: Household, gap: Gap, meals: readonly string[]): { objective: string; search_queries: string[] } {
-  const said = [...h.routine.meals.map((m) => m.usual ?? ""), ...h.tree.flatMap((n) => n.about ?? []), ...h.routine.words].map(lc).join(" ");
+  const said = [...h.routine.meals.map((m) => m.usual ?? ""), ...h.routine.words].map(lc).join(" ");
   const cuisine = CUISINES.find((c) => said.includes(c)) ?? "";
   const hard = hardNeedsOf(h, gap.who);
   const text = hard.map((x) => lc(x.text)).join(" ");
-  const no = [...new Set(hard.flatMap((x) => forbiddenBy(x.text).map((f) => f.join(" "))))];
-  const diet = /\bvegan\b/.test(text) ? "vegan" : /\bjain\b/.test(text) ? "jain" : /\bvegetarian\b/.test(text) && !/\bnon[- ]vegetarian\b/.test(text) ? "vegetarian"
-    : no.some((f) => /^eggs?$/.test(f)) ? "eggless" : "";
+  const no = [...new Set(hard.flatMap((x) => forbiddenBy(x.text).map((f) => f.join(" "))))].filter((f) => SEARCH_FOODS.has(f));
+  const diet = /\bvegan\b/.test(text) ? "vegan" : /\bvegetarian\b/.test(text) && !/\bnon[- ]vegetarian\b/.test(text) ? "vegetarian"
+    : no.some((f) => f === "egg") ? "eggless" : "";
   const way = gap.target.min != null && gap.have < gap.target.min ? WAY[gap.target.nutrient].up : WAY[gap.target.nutrient].down;
-  const without = no.filter((f) => !(diet === "vegetarian" && ["meat", "seafood", "fish", "chicken", "mutton"].includes(f)) && !(diet === "eggless" && /^eggs?$/.test(f))).slice(0, 4);
+  const without = no.filter((f) => !(["vegetarian", "vegan"].includes(diet) && ["meat", "seafood", "fish", "chicken", "mutton", "pork", "beef"].includes(f)) && !(diet === "eggless" && f === "egg")).slice(0, 4);
   const kind = [diet, cuisine || "indian"].filter(Boolean).join(" ");
-  const ms = [...new Set(meals.map(lc))].slice(0, 3);
+  const ms = [...new Set(meals.map((m) => mealKind(h, m)))].slice(0, 3);
   return {
     objective: `Home-cooked ${kind} ${ms.join(" or ")} dishes that are ${way}${without.length ? `, without ${without.join(", ")}` : ""}.`,
     search_queries: ms.map((m) => `${way} ${kind} ${m} recipes${without.length ? ` without ${without.join(" ")}` : ""}`),
