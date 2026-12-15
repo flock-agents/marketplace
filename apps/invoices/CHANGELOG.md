@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0-beta.3
+
+- Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.2
 - Tables stay tables on phones and edit in place (component library 1.14.0). The Invoices table scrolls sideways with the number pinned; a draft's Issued and Due dates edit in the cell (an issued invoice's are refused with the reason, by the same guard as before); the number, customer, total, balance and status are read-only. A row opens only through Open; "+ New" opens New invoice. `phone: "hide"` and the `due_text` column are gone (Due is the date itself).
 - Customers is a `DataView` block (`all_customers`, declared in `flock.app.json` `customize.views`) laid out as a list: the name, with the phone and GSTIN under it. Open shows the customer in a RecordView (a modal, a full page on phones) where each field edits in place, with Delete. `CustomerPanel` and its Edit form are gone; the Add form stays. Search, Filter and the "⋯" view settings come with the block, so a person can filter or sort just for themselves and someone with the "customise" level can change the view for everyone or show it as a new page.

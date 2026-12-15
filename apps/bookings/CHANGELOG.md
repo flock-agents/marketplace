@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0-beta.3
+
+- Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.2
 - The Services page is a `DataView` block (`all_services`, declared in `flock.app.json` `customize.views` on the `services` page): a table at every width (phones scroll sideways, Service pinned) that edits in place, with "+ New" at the bottom (a new service takes 30 minutes until its time is changed), search and Filter. Open shows the service in a `RecordView` (a modal on desktop, a full page on phones) with every field, a note that a new time applies only to new bookings, and Delete, which asks first. The Add button and form, the Edit form and the panel under a row are gone, and `SERVICE_FIELDS` in `shared.ts` (the form fields) is now the column list in `ServicesPage.tsx`, named once with `defineTableFields("services", ...)`. `ServicesPage` takes only `onSelect`: opening a service still points the app chat at it. Viewers without the "data" level see it read-only. Bookings and their pages are unchanged.
 - A customized copy: take the component library 1.14.0 (`DataView`); replace the Services page's Table, panel and Add form with the block as in `ServicesPage.tsx` (your own service columns go in `SERVICE_FIELDS`; owner fields need nothing), drop `selected` from its props in `App.tsx`, and add `customize.views.all_services`.
