@@ -255,6 +255,8 @@ describe("the family's dish a correction names (dishSaid)", () => {
     expect(dishSaid("rajma", plan, [], stapleWords)).toEqual({ dish: "Rajma" });
     expect(dishSaid("dal", ["Dal", "Moong dal"], [], stapleWords)).toEqual({ dish: "Dal" });
     expect(dishSaid("dal makhani", plan, ["Dal makhani"], stapleWords)).toEqual({ dish: "Dal makhani" });
+    // A generic book row of the very name never beats the plan's one dish holding the words.
+    expect(dishSaid("our dal", ["Moong dal", "Phulka"], ["Dal"], stapleWords)).toEqual({ dish: "Moong dal" });
   });
   it("a staple's other words count: dal finds a daal", () => {
     expect(dishSaid("dal", ["Moong daal", "Phulka"], [], stapleWords)).toEqual({ dish: "Moong daal" });

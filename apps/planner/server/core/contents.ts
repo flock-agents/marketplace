@@ -107,10 +107,12 @@ export function dishSaid(said: string, planned: readonly string[], book: readonl
   if (!asSaid.length) return { none: true };
   const key = (d: string) => words(d).join(" ");
   const uniq = (xs: readonly string[]) => [...new Map(xs.filter((x) => x.trim()).map((x) => [key(x), x.trim()])).values()];
-  const exact = uniq([...planned, ...book]).find((d) => key(d) === asSaid.join(" "));
-  if (exact) return { dish: exact };
+  // The plan the family sees comes first: its dish of that very name, then its one dish holding the words ("our dal" is the
+  // plan's Moong dal even when the book keeps an old generic "Dal" row), then the book the same way.
   const fits = (d: string) => asSaid.every((w) => synonyms(w).some((s) => dishHas(d, words(s))));
   for (const list of [uniq(planned), uniq(book)]) {
+    const exact = list.find((d) => key(d) === asSaid.join(" "));
+    if (exact) return { dish: exact };
     const found = list.filter(fits);
     if (found.length === 1) return { dish: found[0] };
     if (found.length > 1) return { several: found };
