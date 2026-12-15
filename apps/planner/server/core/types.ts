@@ -5,6 +5,8 @@
 /** The family's words behind a fact: what was said, by whom, on which day. */
 export type Said = { quote: string; by?: string | null; on?: string | null };
 
+import type { NutritionTarget, PersonNutrition, Portion } from "./nutrition";
+
 /** A stay (visitors) or a time away, with explicit inclusive dates as the model resolved them; meals: [] for every meal. */
 export type DatedPresence = { from: string; to: string; meals?: string[]; words?: string | null };
 
@@ -46,6 +48,10 @@ export type TreeNode = {
   needs: Need[];
   presence: Presence;
   said: Said[];
+  /** Nutrition tracking for a person, what they usually have of each dish or kind, and their targets (core/nutrition.ts). */
+  nutrition?: PersonNutrition;
+  portions?: Portion[];
+  targets?: NutritionTarget[];
 };
 
 /** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */

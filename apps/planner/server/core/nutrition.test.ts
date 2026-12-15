@@ -1,0 +1,115 @@
+import { describe, expect, test } from "bun:test";
+import { convert, dayNumbers, plateNumbers, servingsOf, tracked, type DishNumbers, type Portion } from "./nutrition";
+import type { Household, Need, PlannedMeal, TreeNode } from "./types";
+
+const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
+const book: Record<string, DishNumbers> = {
+  phulka: { kind: "bread", unit: "piece", per: n(70, 2.5, 15, 0.4, 2), from: "model" },
+  roti: { kind: "bread", unit: "piece", per: n(80, 3, 16, 1, 2), from: "model" },
+  "toor dal": { kind: "dal_curry", unit: "bowl", per: n(150, 9, 22, 3, 4), from: "model" },
+  poha: { kind: "one_dish", unit: "bowl", per: n(250, 5, 45, 6, 3), from: "model" },
+  idli: { kind: "pieces", unit: "piece", per: n(40, 2, 8, 0.2, 1), from: "model" },
+  tea: { kind: "drink", unit: "cup", per: n(30, 1, 4, 1, 0), from: "model" },
+  sugar: { kind: "side", unit: "tsp", per: n(20, 0, 5, 0, 0), from: "model" },
+  "boiled eggs": { kind: "pieces", unit: "piece", per: n(70, 6, 0.5, 5, 0), from: "model" },
+};
+const numbersOf = (d: string) => book[d.toLowerCase().replace(/^(four|\d+)\s+/, "")] ?? null;
+
+const person = (id: string, extra: Partial<TreeNode> = {}): TreeNode => ({ id, kind: "person", name: id, parent: null, about: [], needs: [], said: [], presence: { usuallyHome: true }, ...extra });
+const portions: Portion[] = [
+  { kind: "bread", count: 3, by: "model" }, { kind: "dal_curry", count: 1, by: "model" }, { kind: "rice", count: 1, by: "model" },
+  { dish: "Roti", meal: "Dinner", count: 3, by: "family" },
+];
+const house = (dad: Partial<TreeNode> = {}, where: Household["routine"]["where"] = []): Household => ({
+  tree: [
+    { id: "hh", kind: "household", name: "Home", parent: null, about: [], needs: [], said: [], presence: { usuallyHome: true } },
+    person("dad", { nutrition: { on: true }, portions, ...dad }),
+    person("appa", { portions: [{ dish: "Paratha", count: 2, by: "family" }] }),
+    person("mom"),
+    { id: "parents", kind: "group", name: "Parents", parent: null, about: [], needs: [], said: [], presence: { usuallyHome: true } },
+  ],
+  routine: { meals: [], where, cooks: [], words: [] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] },
+});
+const meal = (date: string, m: string, plates: Record<string, string[]>, status: PlannedMeal["status"] = "cook"): PlannedMeal =>
+  ({ date, meal: m, status, dishes: [...new Set(Object.values(plates).flat())], plates: Object.entries(plates).map(([who, dishes]) => ({ who, dishes })) });
+const dad = (h: Household) => h.tree.find((x) => x.id === "dad")!;
+const nums = (d: string): DishNumbers => book[d];
+
+describe("nutrition math", () => {
+  test("plateNumbers counts only tracked people", () => {
+    const h = house();
+    const r = plateNumbers([meal("2026-12-15", "Lunch", { dad: ["Phulka", "Toor dal"], appa: ["Paratha"], mom: ["Phulka"] })], h, numbersOf);
+    expect(r).toHaveLength(1);
+    expect(r[0].who).toBe("dad");
+    expect(r[0].numbers.kcal).toBeCloseTo(360);
+    expect(r[0].numbers.protein_g).toBeCloseTo(16.5);
+    expect(tracked(h).map((p) => p.id)).toEqual(["dad"]);
+  });
+  test("servings: dish name count wins", () => {
+    const h = house({ portions: [{ kind: "pieces", count: 2, by: "family" }] });
+    expect(servingsOf("Four boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [])).toBe(4);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [])).toBe(2);
+    expect(servingsOf("half Idli", nums("idli"), "Lunch", dad(h), [])).toBe(0.5);
+    expect(servingsOf("1.5 Idli", nums("idli"), "Lunch", dad(h), [])).toBe(1.5);
+  });
+  test("servings: dish+meal beats dish beats kind", () => {
+    const h = house();
+    expect(servingsOf("Roti", nums("roti"), "Dinner", dad(h), [])).toBe(3);
+    expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h), [])).toBe(3);
+    const h2 = house({ portions: [...portions, { dish: "Roti", count: 2, by: "family" }] });
+    expect(servingsOf("Roti", nums("roti"), "Lunch", dad(h2), [])).toBe(2);
+    expect(servingsOf("Roti", nums("roti"), "Dinner", dad(h2), [])).toBe(3);
+  });
+  test("servings: family beats model at the same level", () => {
+    const h = house({ portions: [{ kind: "bread", count: 3, by: "model" }, { kind: "bread", count: 4, by: "family" }] });
+    expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h), [])).toBe(4);
+  });
+  test("servings: volume converts", () => {
+    const h = house({ portions: [{ dish: "Toor dal", count: 1, unit: "cup", by: "family" }] });
+    expect(servingsOf("Toor dal", nums("toor dal"), "Lunch", dad(h), [])).toBeCloseTo(1.333, 3);
+    const h2 = house({ portions: [{ dish: "Phulka", count: 1, unit: "cup", by: "family" }, { kind: "bread", count: 3, by: "model" }] });
+    expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h2), [])).toBe(3);
+    expect(convert(2, "piece", "cup")).toBeNull();
+    expect(convert(3, "tsp", "tbsp")).toBe(1);
+  });
+  test("extras add to the plate", () => {
+    const h = house({ portions: [{ dish: "Tea", extra: "Sugar", meal: "Breakfast", count: 2, unit: "tsp", by: "family" }] });
+    h.tree.find((x) => x.id === "mom")!.nutrition = { on: true };
+    const r = plateNumbers([meal("2026-12-15", "Breakfast", { dad: ["Tea"], mom: ["Tea"] })], h, numbersOf);
+    const d = r.find((x) => x.who === "dad")!, m = r.find((x) => x.who === "mom")!;
+    expect(d.numbers.kcal).toBeCloseTo(30 + 40);
+    expect(d.numbers.carbs_g).toBeCloseTo(4 + 10);
+    expect(m.numbers.kcal).toBeCloseTo(30);
+  });
+  test("untracked person with counts gets no numbers", () => {
+    expect(plateNumbers([meal("2026-12-15", "Lunch", { appa: ["Paratha"] })], house(), numbersOf)).toEqual([]);
+  });
+  test("servings: portion need beats default", () => {
+    const need: Need = { id: "n1", text: "3 idli", meals: [], hard: false, said: { quote: "" }, shape: { include: [{ dish: "Idli" }], count: 3 } };
+    expect(servingsOf("Idli", nums("idli"), "Breakfast", person("x"), [need])).toBe(3);
+    expect(servingsOf("Idli", nums("idli"), "Breakfast", person("x"), [])).toBe(1);
+  });
+  test("unknown dish is listed, not zero", () => {
+    const r = plateNumbers([meal("2026-12-15", "Lunch", { dad: ["Phulka", "Mystery curry"] })], house(), numbersOf);
+    expect(r[0].unknown).toEqual(["Mystery curry"]);
+    expect(dayNumbers(r)[0].partial).toBe(true);
+  });
+  test("away meals are not counted and not partial", () => {
+    const h = house({}, [{ who: "dad", meal: "Lunch", weekdays: ["Tue"], where: "out" }]);
+    const plan = [meal("2026-12-15", "Breakfast", { dad: ["Poha"] }), meal("2026-12-15", "Lunch", { dad: ["Phulka"] }), meal("2026-12-15", "Dinner", { dad: ["Poha"] })];
+    const days = dayNumbers(plateNumbers(plan, h, numbersOf));
+    expect(days).toHaveLength(1);
+    expect(Object.keys(days[0].meals).sort()).toEqual(["Breakfast", "Dinner"]);
+    expect(days[0].partial).toBe(false);
+    expect(plateNumbers([meal("2026-12-15", "Lunch", { dad: ["Mystery"] }, "eat_out")], house(), numbersOf)).toEqual([]);
+  });
+  test("group plate never tracked", () => {
+    expect(plateNumbers([meal("2026-12-15", "Lunch", { parents: ["Poha"] })], house(), numbersOf)).toEqual([]);
+  });
+  test("absent all day", () => {
+    const h = house({ presence: { usuallyHome: true, away: [{ from: "2026-12-16", to: "2026-12-16" }] } });
+    const plan = [meal("2026-12-16", "Breakfast", { dad: ["Poha"] }), meal("2026-12-16", "Dinner", { dad: ["Poha"] })];
+    expect(dayNumbers(plateNumbers(plan, h, numbersOf))).toEqual([]);
+  });
+});

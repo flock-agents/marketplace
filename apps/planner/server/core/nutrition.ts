@@ -1,0 +1,140 @@
+// Nutrition math, pure: what a person's plate holds in numbers, per meal and per day. Code only adds up the numbers the model or
+// the family gave; it never changes a plan. A dish with no numbers is unknown (never 0) and makes that person's day partial.
+import { dishKey, matches } from "./shapes";
+import { platesFor, presentAt } from "./presence";
+import type { Household, Need, PlannedMeal, Said, TreeNode } from "./types";
+
+export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
+export type Nutrient = (typeof NUTRIENTS)[number];
+export type Numbers = Record<Nutrient, number>;
+
+export const PORTION_KINDS = ["bread", "rice", "dal_curry", "dry_sabzi", "side", "one_dish", "pieces", "drink", "sweet"] as const;
+export type PortionKind = (typeof PORTION_KINDS)[number];
+
+export const MEASURES = ["piece", "bowl", "cup", "tbsp", "tsp"] as const;
+export type Measure = (typeof MEASURES)[number];
+/** Millilitres in a volume measure; a piece has none. */
+export const ML: Partial<Record<Measure, number>> = { bowl: 150, cup: 200, tbsp: 15, tsp: 5 };
+
+/** A count in one measure as a count in another; null when a piece would have to become a volume or back. */
+export function convert(count: number, from: Measure, to: Measure): number | null {
+  if (from === to) return count;
+  const a = ML[from], b = ML[to];
+  return a === undefined || b === undefined ? null : (count * a) / b;
+}
+
+/** A dish's numbers per one unit. */
+export type DishNumbers = { kind: PortionKind; unit: Measure; per: Numbers; from: "model" | "family" };
+export type PersonNutrition = { on: boolean };
+/** What a person has of a dish or a kind (or of an extra on a dish): `dish` or `kind`, never both; `extra` only with `dish`.
+ *  `meal`: null or none for any meal. `unit`: none means the dish's own unit. */
+export type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said };
+export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; level: "guidance" | "firm"; said: Said };
+
+/** One dish's numbers as read from a source, for the book to keep. */
+export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers };
+export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void };
+
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, half: 0.5 };
+/** The count a dish's name starts with ("Four boiled eggs", "2 phulka", "1.5 cups ..."), else null. */
+const nameCount = (dish: string): number | null => {
+  const w = dish.trim().toLowerCase().match(/^(\d+(?:\.\d+)?|[a-z]+)(?=\s|$)/)?.[1];
+  if (!w) return null;
+  if (/^\d/.test(w)) return Number(w);
+  return WORDS[w] ?? null;
+};
+
+const sameMeal = (a: string | null | undefined, b: string) => !a || a.trim().toLowerCase() === b.trim().toLowerCase();
+const exactMeal = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The people whose numbers are tracked. */
+export const tracked = (h: Household): TreeNode[] => h.tree.filter((n) => n.kind === "person" && n.nutrition?.on);
+
+/** How many of a dish's own unit this person has, most specific first: the count in its name, their row for the dish at this meal,
+ *  for the dish at any meal, a plate need naming it with a count, their row for its kind at this meal, for its kind at any meal,
+ *  else 1. At one level a family row beats a model row; a row in a measure that will not convert is skipped; extras never count. */
+export function servingsOf(dish: string, numbers: DishNumbers, meal: string, person: TreeNode, needs: Need[]): number {
+  const named = nameCount(dish);
+  if (named !== null && named > 0) return named;
+  const rows = (person.portions ?? []).filter((r) => !r.extra);
+  const pick = (level: Portion[]): number | null => {
+    const ok = level
+      .map((r) => ({ r, n: convert(r.count, r.unit ?? numbers.unit, numbers.unit) }))
+      .filter((x): x is { r: Portion; n: number } => x.n !== null);
+    const best = ok.find((x) => x.r.by === "family") ?? ok[0];
+    return best ? best.n : null;
+  };
+  const key = dishKey(dish);
+  const ofDish = rows.filter((r) => r.dish && dishKey(r.dish) === key);
+  const ofKind = rows.filter((r) => !r.dish && r.kind === numbers.kind);
+  const fromDish = pick(ofDish.filter((r) => exactMeal(r.meal, meal)));
+  if (fromDish !== null) return fromDish;
+  const anyDish = pick(ofDish.filter((r) => !r.meal));
+  if (anyDish !== null) return anyDish;
+  for (const n of needs) {
+    if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;
+    const s = n.shape;
+    if (!s || !("include" in s)) continue;
+    const t = s.include.find((x) => "dish" in x && matches(dish, x, undefined, { exact: true }));
+    const count = t && "dish" in t ? t.count ?? s.count : undefined;
+    if (count) return count;
+  }
+  const atKind = pick(ofKind.filter((r) => exactMeal(r.meal, meal)));
+  if (atKind !== null) return atKind;
+  return pick(ofKind.filter((r) => !r.meal)) ?? 1;
+}
+
+const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
+const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const k of NUTRIENTS) to[k] += per[k] * times; };
+
+export type PlateNumbers = { who: string; date: string; meal: string; numbers: Numbers; unknown: string[] };
+
+/** Each tracked person's numbers for each cooked meal at home: their plate's dishes by servings, plus the extras on those dishes.
+ *  A dish (or extra) with no numbers is listed in `unknown`, never counted as 0. */
+export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[] {
+  const people = new Map(tracked(h).map((p) => [p.id, p]));
+  const out: PlateNumbers[] = [];
+  for (const m of plan) {
+    if (m.status !== "cook") continue;
+    const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
+    for (const plate of platesFor(m, present, h.tree)) {
+      const person = people.get(plate.who);
+      if (!person) continue;
+      const numbers = zero();
+      const unknown: string[] = [];
+      for (const dish of plate.dishes) {
+        const n = numbersOf(dish);
+        if (!n) { unknown.push(dish); continue; }
+        addInto(numbers, n.per, servingsOf(dish, n, m.meal, person, person.needs ?? []));
+      }
+      const keys = plate.dishes.map(dishKey);
+      for (const r of (person.portions ?? []).filter((x) => x.extra && x.dish)) {
+        if (!keys.includes(dishKey(r.dish!)) || !sameMeal(r.meal, m.meal)) continue;
+        const n = numbersOf(r.extra!);
+        const count = n ? convert(r.count, r.unit ?? n.unit, n.unit) : null;
+        if (!n || count === null) { if (!unknown.includes(r.extra!)) unknown.push(r.extra!); continue; }
+        addInto(numbers, n.per, count);
+      }
+      out.push({ who: plate.who, date: m.date, meal: m.meal, numbers, unknown });
+    }
+  }
+  return out;
+}
+
+export type DayNumbers = { who: string; date: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean };
+
+/** A person's day: their meals' numbers added up; partial when any dish in any of their meals has no numbers. */
+export function dayNumbers(plates: PlateNumbers[]): DayNumbers[] {
+  const days = new Map<string, DayNumbers>();
+  for (const p of plates) {
+    const id = `${p.who}\n${p.date}`;
+    const d = days.get(id) ?? { who: p.who, date: p.date, numbers: zero(), meals: {}, partial: false };
+    days.set(id, d);
+    addInto(d.numbers, p.numbers, 1);
+    const meal = d.meals[p.meal] ?? zero();
+    addInto(meal, p.numbers, 1);
+    d.meals[p.meal] = meal;
+    if (p.unknown.length) d.partial = true;
+  }
+  return [...days.values()];
+}
