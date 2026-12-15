@@ -10,7 +10,8 @@ import { isObject, refuse, writeRoutes, type Db } from "./family";
 import { nameOf } from "./core/context";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
-import { dishesFor, notesFor } from "./core/render";
+import { dishesFor, namedTree, notesFor, ownerName } from "./core/render";
+import { dayNumbers, NUTRIENTS, plateNumbers, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
 import { inSlotOrder } from "./core/slots";
 import { prepWhat } from "./core/catalog";
 import type { TreeNode } from "./core/types";
@@ -31,7 +32,9 @@ export type MealView = { id: string; date: string; slot: string; ordered_in: boo
   /** Its people's variations, who is off it, its packed plates: the lines the chat says too (mealNotes.ts). */ notes?: string[] };
 /** A week as the pages and the agent read it. `status` is null while the week has no slot-days, else "final" (a plan is a
  *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
-export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[] }[] };
+export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[]; nutrition?: DayNutrition[] }[] };
+/** A tracked person's day on the Week page: each meal's numbers and the day's, `partial` when a dish had no numbers, their targets. Absent when nobody is tracked. */
+export type DayNutrition = { who: string; name: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean; targets: NutritionTarget[] };
 
 const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
 
@@ -51,16 +54,27 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
 }
 
 /** Reads the week: the plan store and the tree (for names). */
-export type WeekDeps = { plans: PlanStore; households: HouseholdStore };
+export type WeekDeps = { plans: PlanStore; households: HouseholdStore; /** The dish book's numbers: with them, a tracked house's days carry its people's nutrition. */ numbers?: NumbersBook };
 
 export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const meals = d.plans.list(weekStart, addDays(weekStart, 6));
-  const { tree, routine } = d.households.load().household;
+  const stored = d.households.load();
+  const { tree, routine } = stored.household;
   const views = mealViews(db, meals, tree);
   const planned = meals.map((m) => m.created_at).sort()[0] ?? null;
+  const numbers = d.numbers;
+  const people = numbers ? tracked(stored.household) : [];
+  const names = namedTree(tree, ownerName(tree, stored.setup.chat));
+  const dayNumbersOf = people.length ? dayNumbers(plateNumbers(meals, stored.household, (dish) => numbers!.of(dish))) : [];
+  /** A tracked person's day, when anything of it is known (a day with no numbers at all has no row). */
+  const nutritionOf = (date: string): DayNutrition[] => people.flatMap((p) => {
+    const day = dayNumbersOf.find((x) => x.who === p.id && x.date === date);
+    if (!day || NUTRIENTS.every((k) => day.numbers[k] === 0)) return [];
+    return [{ who: p.id, name: names.find((n) => n.id === p.id)?.name ?? p.name, numbers: day.numbers, meals: day.meals, partial: day.partial, targets: p.targets ?? [] }];
+  });
   // A day's meals in the family's slot order (Lunch before Dinner), not the order they were saved in.
   return { week_start: weekStart, status: meals.length ? "final" : null, planned_at: planned,
-    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot) })) };
+    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot), ...(people.length ? { nutrition: nutritionOf(date) } : {}) })) };
 }
 
 // ── What was sent, checked ──

@@ -10,6 +10,7 @@ import type { Cycle, MessageResult } from "./cycle";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
+import { dayNumbers, plateNumbers, type NumbersBook } from "./nutrition";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
 import { prepOpenOf } from "./prepBook";
@@ -30,6 +31,8 @@ export const MESSAGE_GAP = "\n\n";
 export type RouteDeps = {
   db: Db; cycle: Cycle; households: HouseholdStore; plans: PlanStore;
   household: () => Promise<unknown>; now: () => Date;
+  /** The dish book's numbers, for the nutrition read. */
+  numbers?: NumbersBook;
   /** The planner's paired agent as a caller (`agent:<id>`): the agent of the chat it is attached to; null when unpaired. */
   attached?: () => string | null;
 };
@@ -165,6 +168,18 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   // status: where the setup is and what to ask next.
+  /** The tracked people's numbers for a range of days (read only): each person's day and each meal's plate. Nobody tracked: empty. */
+  hono.get("/api/plan/nutrition", (c) => {
+    const date = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v ? v : null);
+    const from = date(c.req.query("from")), to = date(c.req.query("to"));
+    if (!from || !to) return c.json({ ok: false, reason: "from and to must be dates as YYYY-MM-DD" }, 400);
+    if (to < from || addDays(from, 92) < to) return c.json({ ok: false, reason: "to must be on or after from, within 92 days" }, 400);
+    const numbers = d.numbers;
+    const household = d.households.load().household;
+    const plates = numbers ? plateNumbers(d.plans.list(from, to), household, (dish) => numbers.of(dish)) : [];
+    return c.json({ days: dayNumbers(plates), plates });
+  });
+
   hono.post("/api/setup/status", async (c) => {
     const b = await c.req.json().catch(() => null) as { person?: unknown } | null;
     // A joiner (Flock's x-flock-setup-role: joiner) hears their own setup only; no role is the owner's, as before.

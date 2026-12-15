@@ -1,8 +1,9 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { linkLast, MAX_CHAT_DAYS, mealText, messageText, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
-import type { PlannedMeal, TreeNode } from "./types";
+import { daysText, linkLast, MAX_CHAT_DAYS, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
+import type { DishNumbers } from "./nutrition";
+import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const node = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
 const TREE = [node("yogesh", "Yogesh"), node("kritika", "Kritika"), node("evani", "Evani"), node("appa", "Appa")];
@@ -187,5 +188,43 @@ describe("linkLast", () => {
     expect(linkLast("PLAN\n\n[Week page](/w)\n\nSaved: no egg for Asha.")).toBe("PLAN\n\nSaved: no egg for Asha.\n\n[Week page](/w)");
     expect(linkLast("PLAN\n\n[Week page](/w)")).toBe("PLAN\n\n[Week page](/w)");
     expect(linkLast("Saved: no egg.")).toBe("Saved: no egg.");
+  });
+});
+
+describe("nutrition lines in the plan message", () => {
+  const per = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
+  const book: Record<string, DishNumbers> = {
+    phulka: { kind: "bread", unit: "piece", per: per(70, 2.5, 15, 0.4, 2), from: "model" },
+    dal: { kind: "dal_curry", unit: "bowl", per: per(150, 9, 22, 3, 4), from: "model" },
+  };
+  const numbersOf = (d: string) => book[d.toLowerCase()] ?? null;
+  const house = (appa: Partial<TreeNode> = {}): Household => ({ tree: [{ ...node("household", "Household"), kind: "household" }, node("yogesh", "Yogesh"), { ...node("appa", "Appa"), ...appa }],
+    routine: { meals: [], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] } });
+  const dinner = (dishes: string[]): PlannedMeal => ({ date: "2026-12-03", meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
+  const tracked = { nutrition: { on: true }, portions: [{ kind: "bread" as const, count: 2, by: "family" as const }] };
+  const lines = (h: Household, plan: PlannedMeal[]) => nutritionLines(h, h.tree, numbersOf, () => plan);
+
+  it("daysText adds a line per tracked person, after the day's meals, fat left to the page, targets beside their nutrient", () => {
+    const plan = [dinner(["Phulka", "Dal"])];
+    const h = house({ ...tracked, targets: [{ id: "t1", nutrient: "protein_g", min: 60, level: "firm", said: { by: "x", quote: "q" } as never }, { id: "t2", nutrient: "carbs_g", max: 150, level: "guidance", said: { by: "x", quote: "q" } as never },
+      { id: "t3", nutrient: "kcal", min: 1800, max: 2000, level: "guidance", said: { by: "x", quote: "q" } as never }] });
+    const text = daysText(plan, h.tree, undefined, lines(h, plan));
+    expect(text).toBe(`*Thursday*\n• Dinner: Phulka, Dal\nAppa: 290 kcal (aim 1800–2000 kcal) · 14 g protein (aim ≥60 g protein) · 52 g carbs (aim ≤150 g carbs) · 8 g fibre`);
+    expect(text).not.toMatch(/fat|✓|✗|over|under|missed/i);
+  });
+
+  it("a partial day says so and sums what is known; a day with nothing known shows no line", () => {
+    const h = house(tracked);
+    const some = [dinner(["Phulka", "Mystery stew"])];
+    expect(daysText(some, h.tree, undefined, lines(h, some))).toContain("Appa (partial): 140 kcal · 5 g protein · 30 g carbs · 4 g fibre");
+    const none = [dinner(["Mystery stew"])];
+    expect(daysText(none, h.tree, undefined, lines(h, none))).toBe("*Thursday*\n• Dinner: Mystery stew");
+  });
+
+  it("daysText unchanged when nobody tracked", () => {
+    const plan = [dinner(["Phulka", "Dal"])];
+    const h = house();
+    expect(daysText(plan, h.tree, undefined, lines(h, plan))).toBe(daysText(plan, h.tree));
+    expect(messageText({ title: "t", meals: plan, tree: h.tree, nutrition: lines(h, plan) })).toBe(messageText({ title: "t", meals: plan, tree: h.tree }));
   });
 });

@@ -21,7 +21,7 @@ import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
-import { daysText, inDayOrder, linkLast, messageText, namedTree, ownerName, rangeTitle } from "./render";
+import { daysText, inDayOrder, linkLast, messageText, namedTree, nutritionLines, ownerName, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal } from "./types";
@@ -411,7 +411,13 @@ export function cycle(d: CycleDeps) {
     return restOfWeek(firstPlan.from, today, planned, stored.household.routine.meals);
   };
   /** How the chat names people and orders a day (render.ts): the owner by their name, never "self"; the family's slots. */
-  const view = (stored: Stored) => ({ tree: namedTree(stored.household.tree, ownerName(stored.household.tree, stored.setup.chat)), slots: stored.household.routine.meals });
+  const view = (stored: Stored) => {
+    const tree = namedTree(stored.household.tree, ownerName(stored.household.tree, stored.setup.chat));
+    // Each tracked person's day under the days a message shows (none, and no key, with nobody tracked).
+    const numbers = d.numbers;
+    const nutrition = numbers && tracked(stored.household).length ? nutritionLines(stored.household, tree, (dish) => numbers.of(dish), (date) => d.plans.list(date, date)) : undefined;
+    return { tree, slots: stored.household.routine.meals, ...(nutrition ? { nutrition } : {}) };
+  };
   /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
   const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, `words` (code's
@@ -617,8 +623,8 @@ export function cycle(d: CycleDeps) {
     // Nothing changed: what is still on a plate they asked off is said (from the rows), else the plan already fits.
     if (!days.size) { const w = words.join("\n\n"); return { ok: true, message: w ? savedFirst(w) : savedFirst("") ? `${savedFirst("")} ${PLAN_FITS}` : PLAN_FITS, changed: [] }; }
     const shown = wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days);
-    const { tree, slots } = view(stored);
-    const message = messageText({ title: "Updated the plan:", meals: wholePlanShown(shown, all) ? weekFrom(shown, today) : shown, tree, slots, words: words.join("\n\n"),
+    const { tree, slots, nutrition } = view(stored);
+    const message = messageText({ title: "Updated the plan:", meals: wholePlanShown(shown, all) ? weekFrom(shown, today) : shown, tree, slots, ...(nutrition ? { nutrition } : {}), words: words.join("\n\n"),
       question: null, link: wholePlanShown(shown, all) ? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
     return { ok: true, message: linkLast(savedFirst(message)), changed: changed.map(mealLine) };
   }
@@ -983,10 +989,10 @@ export function cycle(d: CycleDeps) {
     }
     const toPlan = !restart && !owing && (r.touches.some((t) => t.keep !== "option") || optionTargets.length > 0 || changesAnything(r.changes, known));
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
-    const { tree, slots } = view(next);
+    const { tree, slots, nutrition } = view(next);
     /** `whole`: the whole plan is shown, so the Week page link goes with it (owner, 8 Dec); else no link. */
     const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }, whole: boolean) =>
-      messageText({ title, meals: whole ? weekFrom(meals, today) : meals, tree, slots, words: words.message, question: words.question, link: whole && !pageLink ? d.link(mondayOf(today)) : null, weekLink: pageLink ? null : d.link(mondayOf(today)) }).replace(/^\n+/, "");
+      messageText({ title, meals: whole ? weekFrom(meals, today) : meals, tree, slots, ...(nutrition ? { nutrition } : {}), words: words.message, question: words.question, link: whole && !pageLink ? d.link(mondayOf(today)) : null, weekLink: pageLink ? null : d.link(mondayOf(today)) }).replace(/^\n+/, "");
     /** Set when this turn plans the rest of the setup week: the Week page link then goes as its own message after this one. */
     let pageLink: string | null = null;
     type Words = { message: string; question: string | null };
