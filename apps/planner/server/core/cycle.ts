@@ -484,7 +484,7 @@ export function cycle(d: CycleDeps) {
     const targets = withOptions(o.targets, o.range);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
       locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
-      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}) }, d.log);
+      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers } : {}) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { convert, dayNumbers, plateNumbers, servingsOf, tracked, type DishNumbers, type Portion } from "./nutrition";
+import { convert, dayNumbers, gapText, nutritionFindings, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
 import type { Household, Need, PlannedMeal, TreeNode } from "./types";
 
 const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
@@ -111,5 +111,48 @@ describe("nutrition math", () => {
     const h = house({ presence: { usuallyHome: true, away: [{ from: "2026-12-16", to: "2026-12-16" }] } });
     const plan = [meal("2026-12-16", "Breakfast", { dad: ["Poha"] }), meal("2026-12-16", "Dinner", { dad: ["Poha"] })];
     expect(dayNumbers(plateNumbers(plan, h, numbersOf))).toEqual([]);
+  });
+});
+
+describe("target gaps", () => {
+  const side = (protein_g: number, carbs_g: number): DishNumbers => ({ kind: "side", unit: "bowl", per: n(100, protein_g, carbs_g, 1, 1), from: "model" });
+  const gbook: Record<string, DishNumbers> = { a: side(7, 50), b: side(19, 70), c: side(13, 65) };
+  const gof = (d: string) => gbook[d.toLowerCase()] ?? null;
+  const target = (t: Partial<NutritionTarget>): NutritionTarget => ({ id: "t1", nutrient: "protein_g", level: "guidance", said: { quote: "more protein" }, ...t });
+  const day = [meal("2026-12-15", "Breakfast", { dad: ["A"] }), meal("2026-12-15", "Lunch", { dad: ["B"] }), meal("2026-12-15", "Dinner", { dad: ["C"] })];
+  const hh = (t: NutritionTarget) => { const h = house({ name: "Dad", targets: [t] }); return h; };
+
+  test("targetGaps min", () => {
+    const h = hh(target({ min: 60 }));
+    const gaps = targetGaps(dayNumbers(plateNumbers(day, h, gof)), h, day);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].have).toBe(39);
+    expect(gaps[0].meals).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
+    expect(gapText(gaps[0], h, dayNumbers(plateNumbers(day, h, gof)))).toBe("Dad, Tue 15 Dec: 39 g protein of their 60 g a day (Breakfast 7, Lunch 19, Dinner 13)");
+  });
+
+  test("targetGaps skips partial days", () => {
+    const h = hh(target({ min: 60 }));
+    const partial = [...day, meal("2026-12-15", "Snack", { dad: ["Unknown dish"] })];
+    expect(targetGaps(dayNumbers(plateNumbers(partial, h, gof)), h, partial)).toEqual([]);
+  });
+
+  test("targetGaps max", () => {
+    const h = hh(target({ nutrient: "carbs_g", max: 150 }));
+    const gaps = targetGaps(dayNumbers(plateNumbers(day, h, gof)), h, day);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].have).toBe(185);
+    expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ nutrient: "carbs_g", max: 200 })), gof)), hh(target({ nutrient: "carbs_g", max: 200 })), day)).toEqual([]);
+  });
+
+  test("firm findings name each meal of the day", () => {
+    const firm = nutritionFindings(day, hh(target({ min: 60, level: "firm" })), gof);
+    expect(firm.guidance).toEqual([]);
+    expect(firm.firm.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
+    for (const f of firm.firm) expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
+    const soft = nutritionFindings(day, hh(target({ min: 60 })), gof);
+    expect(soft.firm).toEqual([]);
+    expect(soft.guidance).toHaveLength(1);
+    expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60, level: "firm" })] }), gof)).toEqual({ guidance: [], firm: [] });
   });
 });

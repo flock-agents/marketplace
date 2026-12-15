@@ -2,7 +2,8 @@
 // the family gave; it never changes a plan. A dish with no numbers is unknown (never 0) and makes that person's day partial.
 import { dishKey, matches } from "./shapes";
 import { platesFor, presentAt } from "./presence";
-import type { Household, Need, PlannedMeal, Said, TreeNode } from "./types";
+import { mealKey, type Household, type Need, type PlannedMeal, type Said, type TreeNode } from "./types";
+import { dayLabel } from "../dates";
 
 export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
 export type Nutrient = (typeof NUTRIENTS)[number];
@@ -137,4 +138,52 @@ export function dayNumbers(plates: PlateNumbers[]): DayNumbers[] {
     if (p.unknown.length) d.partial = true;
   }
   return [...days.values()];
+}
+
+/** A full day of a tracked person outside one of their targets: `meals` are the mealKeys of that day's home meals. */
+export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[] };
+
+/** Each full day's gap to its person's targets: below a `min`, above a `max`. A partial day (a dish with no numbers) has none. */
+export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]): Gap[] {
+  const out: Gap[] = [];
+  for (const d of days) {
+    if (d.partial) continue;
+    const person = h.tree.find((n) => n.id === d.who);
+    const meals = plan.filter((m) => m.date === d.date && m.meal in d.meals).map(mealKey);
+    for (const t of person?.targets ?? []) {
+      const have = d.numbers[t.nutrient];
+      const low = t.min !== null && t.min !== undefined && have < t.min;
+      const high = t.max !== null && t.max !== undefined && have > t.max;
+      if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals });
+    }
+  }
+  return out;
+}
+
+const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
+const amount = (n: number, k: Nutrient, named: boolean) => `${Math.round(n)} ${named ? LABEL[k] : k === "kcal" ? "kcal" : "g"}`;
+
+/** A gap in one line, code's observation from the numbers it has: "Dad, Tue 16 Dec: 39 g protein of their 60 g a day
+ *  (Breakfast 7, Lunch 19, Dinner 13)". */
+export function gapText(g: Gap, h: Household, days: DayNumbers[] = []): string {
+  const name = h.tree.find((n) => n.id === g.who)?.name ?? g.who;
+  const k = g.target.nutrient;
+  const low = g.target.min !== null && g.target.min !== undefined && g.have < g.target.min;
+  const of = low ? `of their ${amount(g.target.min!, k, false)} a day` : `over their ${amount(g.target.max!, k, false)} a day`;
+  const day = days.find((d) => d.who === g.who && d.date === g.date);
+  const meals = day ? Object.entries(day.meals).map(([m, n]) => `${m} ${Math.round(n[k])}`).join(", ") : "";
+  return `${name}, ${dayLabel(g.date)}: ${amount(g.have, k, true)}${low ? "" : ","} ${of}${meals ? ` (${meals})` : ""}`;
+}
+
+/** Code's findings on tracked people's targets: a guidance gap is a line for the plan step and the scorer only; a firm gap names
+ *  each meal of its day (`key` its mealKey, `text` "<key>: <gap>") to be handled like a hard-rule finding. Nobody tracked: none. */
+export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { guidance: string[]; firm: { key: string; text: string }[] } {
+  if (!tracked(h).length) return { guidance: [], firm: [] };
+  const days = dayNumbers(plateNumbers(plan, h, numbersOf));
+  const gaps = targetGaps(days, h, plan);
+  const guidance = gaps.filter((g) => g.target.level !== "firm")
+    .map((g) => `${gapText(g, h, days)}. A guidance target: lean dishes toward it where the family's usual food allows; it never fails a meal.`);
+  const firm = gaps.filter((g) => g.target.level === "firm")
+    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. A firm target: change dishes on this day toward it; never the person's portions.` })));
+  return { guidance, firm };
 }

@@ -5,6 +5,7 @@ import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import { withoutCodeChecked, type Scorer, type Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
+import type { DishNumbers, NumbersBook, NumbersRead } from "./nutrition";
 
 const household = {
   tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
@@ -405,5 +406,101 @@ describe("what a household change is about (the generic re-check)", () => {
     expect([...changeScope(base, away, plan).meals].sort()).toEqual(["2026-12-12 Dinner", "2026-12-12 Lunch"]);
     const about = applyChanges(base, { tree: { upsert: [{ id: "son", about: ["in class 2"] }] } } as any, "2026-12-10");
     expect(changeScope(base, about, plan).meals.size).toBe(0);
+  });
+});
+
+describe("nutrition targets in the plan loop", () => {
+  const fam = (on: boolean, level: "guidance" | "firm" = "guidance") => ({
+    tree: [
+      { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } },
+      { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true },
+        nutrition: { on }, targets: [{ id: "protein", nutrient: "protein_g", min: 60, level, said: { quote: "Dad needs 60 g protein" } }] },
+    ],
+    routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
+    weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
+  } as unknown as Household);
+  const PROTEIN: Record<string, number> = { "plain rice": 5, "paneer curry": 70, "soya chunks curry": 70 };
+  const per = (p: number) => ({ kcal: 300, protein_g: p, carbs_g: 40, fat_g: 5, fibre_g: 3 });
+  const bookOf = (known: string[]) => {
+    const kept = new Map<string, NumbersRead>();
+    const of = (d: string): DishNumbers | null => {
+      const k = d.toLowerCase();
+      const r = kept.get(k);
+      if (r) return { kind: r.kind, unit: r.unit, per: r.per, from: "model" };
+      return known.includes(k) ? { kind: "one_dish", unit: "bowl", per: per(PROTEIN[k]), from: "model" } : null;
+    };
+    return { of, keep: (rows: NumbersRead[]) => rows.forEach((r) => kept.set(r.dish.toLowerCase(), r)) } satisfies NumbersBook;
+  };
+  const ids = (user: string) => [...user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
+  const lunch = (id: string, dish: string) => ({ id, status: "cook", dishes: [dish], plates: [{ who: "dad", dishes: [dish] }] });
+  const days = [{ date: "2026-12-15", meal: "Lunch" }, { date: "2026-12-16", meal: "Lunch" }];
+  /** Plan: day one plain rice, day two paneer; revise: `revised`. Every call and every scoring in order in `events`. */
+  const rig = (revised = "Plain rice") => {
+    const events: string[] = [], revisedIds: string[][] = [], seen: string[][] = [], returned = new Set<string>();
+    const ask: Ask = async (purpose, prompt) => {
+      events.push(purpose);
+      if (purpose === "numbers") {
+        const dishes = JSON.parse(prompt.user.slice(prompt.user.indexOf("["))) as string[];
+        return { ok: true, json: { dishes: dishes.map((dish) => ({ dish, kind: "one_dish", unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) })) } as any };
+      }
+      const want = ids(prompt.user);
+      if (purpose === "revise") revisedIds.push(want);
+      const meals = want.map((id) => lunch(id, purpose === "revise" ? revised : id.startsWith("2026-12-15") ? "Plain rice" : "Paneer curry"));
+      meals.forEach((m) => m.dishes.forEach((d) => returned.add(d)));
+      return { ok: true, json: { meals } as any };
+    };
+    const scorer: Scorer = async (input) => {
+      events.push("score");
+      seen.push([...input.findings]);
+      return { ok: true, json: { meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores };
+    };
+    return { ask, scorer, events, revisedIds, seen, returned };
+  };
+  const run = (r: ReturnType<typeof rig>, h: Household, numbers?: NumbersBook) =>
+    planLoop(r.ask, r.scorer, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, ...(numbers ? { numbers } : {}) });
+
+  it("untracked household: no numbers call, same calls as before", async () => {
+    const a = rig(), b = rig();
+    await run(a, fam(false, "firm"), bookOf([]));
+    await run(b, fam(false, "firm"));
+    expect(a.events).not.toContain("numbers");
+    expect(a.events).toEqual(b.events);
+    expect(a.seen).toEqual(b.seen);
+  });
+
+  it("guidance gap never starts a revise round", async () => {
+    const r = rig();
+    const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.trace).not.toContain("revise");
+    expect(r.seen[0].some((f) => f.startsWith("Dad, Tue 15 Dec: 5 g protein of their 60 g a day"))).toBe(true);
+  });
+
+  it("firm gap sends its day's meals to revise", async () => {
+    const r = rig();
+    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.trace).toContain("revise");
+    expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
+  });
+
+  it("revise-round dishes get numbers before scoring", async () => {
+    const r = rig("Soya chunks curry");
+    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    const at = r.events.indexOf("revise");
+    expect(r.events.slice(at, at + 3)).toEqual(["revise", "numbers", "score"]);
+    // The gap is computed from the read numbers: the round fixed it, so it is kept.
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Soya chunks curry"]);
+    expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
+  });
+
+  it("code never edits the plan", async () => {
+    for (const revised of ["Plain rice", "Soya chunks curry"]) {
+      const r = rig(revised);
+      const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+      if (!out.ok) throw new Error("loop failed");
+      for (const m of out.plan) for (const d of [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]) expect(r.returned.has(d)).toBe(true);
+    }
   });
 });

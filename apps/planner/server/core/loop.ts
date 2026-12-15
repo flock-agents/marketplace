@@ -29,6 +29,8 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
+import { dayNumbers, nutritionFindings, plateNumbers, targetGaps, tracked, type DishNumbers, type NumbersBook } from "./nutrition";
+import { readNumbers } from "./numbers";
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -53,6 +55,9 @@ export type LoopInput = {
    *  range that is not locked is checked against the household as it is now, and may change where it now fails (a plate, a need,
    *  a cooking session, code's check); variety alone never re-plans a meal here. */
   recheck?: { meals: ReadonlySet<string>; who: ReadonlySet<string> };
+  /** Dishes' numbers (the dish book): tracked people's days are checked against their targets, and a dish on a tracked plate
+   *  with no numbers is read once, batched, before each scoring. Left out, or nobody tracked: nothing is checked or read. */
+  numbers?: NumbersBook;
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
@@ -189,7 +194,18 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
   const asked = new Set(i.targets.map(mealKey).filter((k) => !i.locked.has(k)));
-  const findings = (current: PlannedMeal[]) => varietyFindings([...i.history, ...current]);
+  // Tracked people's numbers (nutrition.ts): read through the book once a dish, again after a read keeps new ones.
+  const numbersBook = tracked(i.household).length ? i.numbers : undefined;
+  const numbersKnown = new Map<string, DishNumbers | null>();
+  const numbersOf = (dish: string): DishNumbers | null => {
+    const k = norm(dish);
+    if (!numbersKnown.has(k)) numbersKnown.set(k, numbersBook?.of(dish) ?? null);
+    return numbersKnown.get(k) ?? null;
+  };
+  /** Code's target gaps (owner: a judgement call): guidance only informs the plan step and the scorer; a firm gap is handled
+   *  like a hard-rule finding on its day's meals this message may change. */
+  const nutrition = (current: PlannedMeal[]) => numbersBook ? nutritionFindings(current, i.household, numbersOf) : { guidance: [], firm: [] };
+  const findings = (current: PlannedMeal[]) => [...varietyFindings([...i.history, ...current]), ...nutrition(current).guidance];
   /** What the family asked for at each meal: every scoring judges those meals by it. */
   // Every ask on a meal holds, this message's last (owner 8 Dec: "no spinach for Navi" must not undo "Thursday, something with paneer").
   const allAsks: Record<string, string[]> = Object.fromEntries(Object.entries(i.asked ?? {}).map(([k, v]) => [k, [...v]]));
@@ -232,6 +248,25 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     for (const k of unknown.keys()) known.delete(k);
     log(`loop: contents read for ${r.json.map((x) => `${x.dish} (${x.contains.join(", ")})`).join("; ") || "none"}${r.json.length < names.length ? `; not answered: ${names.filter((n) => !r.json.some((x) => x.dish === n)).join(", ")}` : ""}`);
   };
+  /** One batched call for the dishes on tracked people's plates (and their extras) with no numbers: kept through the book, never
+   *  asked again. A failed call keeps nothing; those days stay partial. Nobody tracked: no call. */
+  const learnNumbers = async (current: PlannedMeal[]) => {
+    if (!numbersBook) return;
+    const unknown = new Map<string, { dish: string; meal: string }>();
+    for (const p of plateNumbers(current, i.household, numbersOf)) for (const d of p.unknown) {
+      const k = norm(d);
+      if (k && !unknown.has(k)) unknown.set(k, { dish: d.trim(), meal: p.meal });
+    }
+    if (!unknown.size) return;
+    const names = [...unknown.values()].map((x) => x.dish);
+    const r = await readNumbers(ask, names);
+    if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return; }
+    numbersBook.keep(r.json.map((x) => ({ ...x, meal: unknown.get(norm(x.dish))!.meal })));
+    for (const k of unknown.keys()) numbersKnown.delete(k);
+    log(`loop: numbers read for ${r.json.map((x) => x.dish).join(", ") || "none"}`);
+  };
+  /** Firm target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
+  const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).firm.filter((f) => ours.has(f.key)); };
   const hardBroken = (current: PlannedMeal[]) => hardNeedBreaks(askedOnly(current), i.household, logOnce, has);
   // Code's check of shapes and slot lists (spec 5.3) over the whole range the loop holds; a "no X" without a shape stays
   // hardBroken's. A plate the family asked for in this message is never flagged (their one-off ask wins there).
@@ -267,7 +302,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const toScore = current.filter((m) => m.status === "cook" && !plateCache.has(mealLine(m)));
     const missing = wanted.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
     const unused = current.flatMap((m) => m.status !== "cook" || !m.plates.length ? [] : m.dishes.filter((d) => !m.plates.some((p) => p.dishes.includes(d))).map((d) => `${mealKey(m)}: ${d} is cooked but on nobody's plate.`));
-    const observed = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused, ...stillOn(current), ...hardBroken(current), ...findings(current)];
+    const observed = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused, ...stillOn(current), ...hardBroken(current), ...firmGaps(current).map((f) => f.text), ...findings(current)];
     const changeable = i.recheck ? current.filter((m) => m.status === "cook" && !i.locked.has(mealKey(m)) && i.recheck!.meals.has(mealKey(m))).map(mealKey) : [...asked];
     const r = await scoreWith({ household: i.household, plan: current, history: i.history, toScore, changeable, findings: observed, wants: wantsAt(current), removed: removes });
     if (!r.ok) return r;
@@ -299,6 +334,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     best = merge(i.range, kept);
     await learnContents(best);
   }
+  await learnNumbers(best);
   for (const f of hardNeedBreaks(best.filter((m) => !askedOnly([m]).length), i.household, undefined, has)) log(`loop: hard need broken on a meal not asked, not planned again: ${f}`);
   const scored = await score(best, i.targets);
   if (!scored.ok) return { ok: false, code: scored.code, message: scored.message, trace };
@@ -309,9 +345,16 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const hardIds = new Set(allNeeds(i.household).filter((x) => x.hard).map((x) => x.id));
   /** How many hard needs fail: those a scoring says are not met, and those code finds broken on a plate (hardNeedBreaks). */
   /** And code's problems on meals that count (`already`: the round's targets), each once. */
+  /** A firm target gap on a day with a meal this message may change counts once, as `who|date|nutrient`. */
+  const firmFailed = (current: PlannedMeal[]): string[] => {
+    if (!numbersBook) return [];
+    const ours = new Set(askedOnly(current).map(mealKey));
+    return targetGaps(dayNumbers(plateNumbers(current, i.household, numbersOf)), i.household, current)
+      .filter((g) => g.target.level === "firm" && g.meals.some((k) => ours.has(k))).map((g) => `firm|${g.who}|${g.date}|${g.target.nutrient}`);
+  };
   const hardFailed = (s: Scores, current: PlannedMeal[], already: ReadonlySet<string> = new Set()): number =>
     new Set([...s.needs.filter((r) => !r.met && hardIds.has(r.id)).map((r) => r.id), ...textBreakList(askedOnly(current), i.household, undefined, has).map((b) => b.need.id),
-      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`)]).size;
+      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`), ...firmFailed(current)]).size;
   /** The people a scoring's hard failures at meal `k` are on: a hard need not met there (its node), and a failed plate of someone
    *  a hard need holds for (theirs or a group's they are in). Null when a hard failure there is tied to no one in the household. */
   const needNode = new Map(allNeeds(i.household).map((x) => [x.id, x.node]));
@@ -342,7 +385,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       : [...failing(s)].filter(([k]) => mayChange(k)
         && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
     // A dish the family took off, or one a hard need keeps off that plate, still on a plate fails its meal, whatever the scorer said.
-    for (const f of [...stillOn(current), ...hardBroken(current)]) {
+    for (const f of [...stillOn(current), ...hardBroken(current), ...firmGaps(current).map((g) => g.text)]) {
       const k = f.slice(0, f.indexOf(":"));
       if (!mayChange(k)) continue;
       const at = out.find(([x]) => x === k);
@@ -387,6 +430,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A shape problem on someone's plate is a code-found break too; one on the meal as a whole (a slot's list, a household rule)
     // lets the whole meal change.
     const wholeMeal = new Set<string>();
+    // A firm target gap is its person's: at a meal the plate guard holds, their plate may change too.
+    const firmWho = new Map<string, Set<string>>();
+    if (numbersBook) for (const g of targetGaps(dayNumbers(plateNumbers(best, i.household, numbersOf)), i.household, best))
+      if (g.target.level === "firm") for (const k of g.meals) firmWho.set(k, new Set([...(firmWho.get(k) ?? []), g.who]));
     for (const p of problems(best)) if (fails.has(p.key) && fails.get(p.key)!.includes(p.text)) {
       if (p.who === null) wholeMeal.add(p.key); else brokenBy.set(p.key, new Set([...(brokenBy.get(p.key) ?? []), p.who]));
     }
@@ -400,7 +447,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       // may change too, and a hard failure tied to no one there drops the guard for the meal.
       const scorerHard = [bestScores, ...(dropped ? [dropped] : [])].map((s) => hardFailedBy(s, mealKey(m)));
       if (scorerHard.some((x) => x === null)) { log(`loop: ${mealKey(m)} has a hard failure tied to no one; the whole meal may change`); return m; }
-      const named = new Set([...who, ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
+      const named = new Set([...who, ...(firmWho.get(mealKey(m)) ?? []), ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
       const kept = perPerson(keepPlatesBut(now, m, named, i.household.tree, removes[mealKey(m)] ?? []), i.household);
       // The meal as it was reads first: a dish kept for the others is not listed after one changed for someone.
       const out = { ...kept, dishes: [...now.dishes.filter((d) => kept.dishes.includes(d)), ...kept.dishes.filter((d) => !now.dishes.includes(d))] };
@@ -408,6 +455,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       return out;
     });
     const candidate = merge(best, revised);
+    await learnNumbers(candidate);
     const s = await score(candidate, targets);
     if (!s.ok) { log(`loop: score failed (${s.code}), the last plan is kept`); break; }
     // Rank: fewer hard needs failed (allergy, diet, health, a fast) first, whatever else; then fewer removed dishes left on
@@ -436,6 +484,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     ...textBreakList(best, i.household, undefined, has).filter((b) => !i.locked.has(b.key)).map((b) => sayBreak(b, best, i.household)),
   ])];
   for (const l of unfixed) log(`loop: still not as the rule says after the last round: ${l}`);
+  // A firm target gap left is logged only, never said or marked (owner: the numbers speak).
+  for (const g of new Set(firmGaps(best).map((f) => f.text.slice(f.text.indexOf(": ") + 2)))) log(`loop: firm target still not met after the last round: ${g}`);
   const before = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
   const changed = best.filter((m) => before.get(mealKey(m)) !== mealLine(m));
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: [...newToFamily], trace, unfixed };
