@@ -492,8 +492,29 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { protein_g: 30 }, quote: "our sambar has paneer in it" }] } }], numbers: [richer] });
       const k = await tracked(model);
       sambarKept(k);
-      await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
+      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
       expect(dishNumbers(k.kit.db, "Drumstick sambar")!.per.protein_g).toBe(12);
+      // Its contents are kept too, said in code's words.
+      expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
+      expect(r.message).toContain("Drumstick sambar");
+    });
+
+    it("no number in their words and nobody tracked: no numbers call, and the read's guess is never kept as the family's", async () => {
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }], numbers: [richer] });
+      const k = await withPlan(model);
+      await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
+      expect(model.purposes()).not.toContain("numbers");
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toBeNull();
+      expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
+    });
+
+    it("the re-estimate fails: the read's guess is not kept either", async () => {
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }] });
+      const k = await tracked(model);
+      sambarKept(k);
+      await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")!.per.protein_g).toBe(7);
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")!.from).toBe("model");
     });
 
     it("several dishes fit: nothing is kept, they are asked which, and the read's saved line is not passed on", async () => {

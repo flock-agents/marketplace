@@ -424,6 +424,17 @@ export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touc
   return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
 }
 
+/** What a dish has, or has not, in the family's own words about it ("our dal has paneer in it", "made with ghee", "no onion in
+ *  it"): the foods, lowercase; code's reading only, for a numbers entry that carries no number. */
+export function contentsInWords(quote: string): { has: string[]; not: string[] } {
+  const t = quote.toLowerCase().replace(/[.!?]+/g, " ");
+  const list = (x: string | undefined) => [...new Set((x ?? "").replace(/\b(?:in it|in them|too|also|as well|now|these days)\b/g, " ").split(/\s*(?:,|\band\b|&)\s*/)
+    .map((f) => f.replace(/^(?:some|a little|a lot of|lots of|a|an|the)\s+/, "").trim()).filter((f) => f && f.split(/\s+/).length <= 3))];
+  const not = list(/\b(?:no|without|never any)\s+([a-z ,&]+?)(?:\s+in it|$)/.exec(t)?.[1]);
+  const has = list(/\b(?:has|have|with|contains?|made with|add(?:s|ed)?)\s+([a-z ,&]+?)(?:\s+in it|$)/.exec(t.replace(/\b(?:no|without)\s+[a-z ,&]+/, " "))?.[1]);
+  return { has, not };
+}
+
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
@@ -1004,6 +1015,8 @@ export function cycle(d: CycleDeps) {
     /** The dishes whose numbers were estimated again this turn from what the family said of them: a numbers entry for the same
      *  dish adds nothing more. */
     const reestimated = new Set<string>();
+    /** The dishes whose contents were kept this turn. */
+    const keptContents = new Set<string>();
     /** One numbers call for a dish with the family's words about it, kept as theirs (from "family", so no later read writes over
      *  it). Only when its numbers are kept already or anyone is tracked (no call nobody would see). */
     const estimateAgain = async (dish: string, note: string): Promise<void> => {
@@ -1029,6 +1042,7 @@ export function cycle(d: CycleDeps) {
         : theirs.length === 1 ? { quote: theirs[0].text, by: theirs[0].who === "Family" ? null : theirs[0].who } : { quote: "", by: c.by };
       const saved = d.setContents?.({ ...c, ...own }, opts.by) ?? null;
       if (!saved) { d.log(`contents of ${c.dish} not kept`); notKept.push(c0.dish); continue; }
+      keptContents.add(dishKey(saved.name));
       d.log(`contents of ${saved.name}: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)} (${JSON.stringify(own.quote)})`);
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
@@ -1043,7 +1057,25 @@ export function cycle(d: CycleDeps) {
       if (!("dish" in at)) { if (!notKept.includes(x0.dish)) unresolved(x0.dish, at, "numbers"); continue; }
       const x = { ...x0, dish: at.dish };
       if (reestimated.has(dishKey(x.dish))) { d.log(`numbers of ${x.dish}: estimated again this turn already`); continue; }
-      if (!/\d/.test(x.quote ?? "")) { await estimateAgain(x.dish, x.quote ?? ""); if (reestimated.has(dishKey(x.dish))) continue; }
+      if (!/\d/.test(x.quote ?? "")) {
+        // No number in their words: the read's numbers are its own guess, never kept as the family's. What the words say the
+        // dish has, or has not, is kept as its contents (as on the dish_contents path, unless that path kept them this turn),
+        // and its numbers are estimated again with the words when anyone would see them.
+        const said = contentsInWords(x.quote ?? "");
+        if ((said.has.length || said.not.length) && !keptContents.has(dishKey(x.dish))) {
+          const one = theirs.length === 1 ? theirs[0] : null;
+          const saved = d.setContents?.({ dish: x.dish, meal: null, has: said.has, not: said.not, quote: one?.text ?? x.quote ?? "", by: one && one.who !== "Family" ? one.who : null }, opts.by) ?? null;
+          if (saved) {
+            keptContents.add(dishKey(saved.name));
+            d.log(`contents of ${saved.name} from a numbers entry: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)}`);
+            const line = contentsLine(saved.name, saved.has, saved.not);
+            if (line && !contentsLines.includes(line)) contentsLines.push(line);
+          }
+        }
+        await estimateAgain(x.dish, x.quote ?? "");
+        if (!reestimated.has(dishKey(x.dish))) d.log(`numbers of ${x.dish}: no number in their words, the read's guess is not kept`);
+        continue;
+      }
       let had = d.numbers?.of(x.dish) ?? null;
       if (!had && d.numbers) {
         const got = await readNumbers(d.ask, [x.dish]);
