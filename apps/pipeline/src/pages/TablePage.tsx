@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Callout, Empty, FilterPill, Form, InlinePanel, Page, Row, Search, StatStrip, Table, useTable, label } from "../flock/ui";
+import { Button, Callout, Empty, FilterPill, Form, InlinePanel, Page, Row, Search, StatStrip, Table, useTable, label, customColumns, type ColumnSpec } from "../flock/ui";
 import { DealPanel } from "./DealPanel";
 import { anyValue, cap, dueLast, fields, many, one, stageLabel, stageLabels, STAGES, STAGE_TONES, valueByStage, type Deal, type Selected } from "./shared";
 
@@ -16,7 +16,7 @@ export function TablePage({ selected, onSelect }: { selected: Selected; onSelect
     <Page title={allTitle} subtitle={`${all.rows.length}${all.hasMore ? "+" : ""} ${all.rows.length === 1 && !all.hasMore ? one() : many()}`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>}>
       {adding ? (
         <InlinePanel label={`New ${one()}`} onClose={() => setAdding(false)}>
-          <Form fields={[...fields()]} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
+          <Form fields={fields()} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       {all.error ? <Callout tone="danger" title="Couldn't load the totals">{all.error}</Callout> : anyValue(all.rows) ? <StatStrip stats={valueByStage(all.rows)} /> : null}
@@ -36,14 +36,14 @@ export function TablePage({ selected, onSelect }: { selected: Selected; onSelect
         selectedId={selected?.table === "deals" ? selected.id : undefined}
         onRowClick={(d) => onSelect(selected?.id === d.id ? null : { table: "deals", id: d.id, label: d.title })}
         empty={<Empty title={`No ${many()}`} hint={q || stage ? "Nothing matches. Clear the search or the filter." : "Add one, or ask the assistant to."} object="briefcase" action={<Button onClick={() => setAdding(true)}>{`Add a ${one()}`}</Button>} />}
-        columns={[
+        columns={customColumns<ColumnSpec<Deal>>("deals", [
           { key: "title", label: cap(one()), width: "wide" },
           { key: "stage", label: "Stage", kind: "select", tones: STAGE_TONES, labels: stageLabels() },
           { key: "owner", label: "Owner", kind: "person" },
           ...(anyValue(all.rows) ? [{ key: "value" as const, label: "Value", kind: "money" as const, align: "end" as const }] : []),
           { key: "next_step", label: "Next step", width: "wide", phone: "hide" },
           { key: "due", label: "Due", kind: "date" },
-        ]}
+        ])}
       />
     </Page>
   );

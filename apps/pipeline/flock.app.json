@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
-  "version": "1.1.3-beta.1",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0-beta.1",
+  "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -65,5 +65,42 @@
       "A one-off list to tick off (use checklist)",
       "Invoicing a deal once it is won (use invoices)"
     ]
+  },
+  "customize": {
+    "pages": {
+      "board": {
+        "label": "Board",
+        "locked": true
+      },
+      "table": {
+        "label": "Table"
+      }
+    },
+    "tables": {
+      "deals": {
+        "label": "Deals",
+        "addFields": true,
+        "fields": {
+          "title": {
+            "label": "Deal",
+            "locked": true
+          },
+          "stage": {
+            "label": "Stage",
+            "locked": true
+          },
+          "owner": "Owner",
+          "value": {
+            "label": "Value",
+            "locked": true
+          },
+          "next_step": "Next step",
+          "due": {
+            "label": "Due",
+            "locked": true
+          }
+        }
+      }
+    }
   }
 }

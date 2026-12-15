@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast } from "../flock/ui";
+import { Button, Card, Confirm, Detail, ErrorCard, Form, Skeleton, kitFetch, useRecord, useTable, useToast, customDetail } from "../flock/ui";
 import { cap, fields, one, stageLabels, STAGE_TONES, type Deal, type Selected } from "./shared";
 
 type Props = { id: string; onClose: () => void; onSelect: (s: Selected) => void };
@@ -39,15 +39,15 @@ function DealBody({ id, onClose, onSelect, retry }: Props & { retry: () => void 
       </>}
     >
       {editing ? (
-        <Form fields={[...fields()]} initial={{ ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(v as Partial<Deal>); setEditing(false); }} />
+        <Form fields={fields()} initial={{ ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(v as Partial<Deal>); setEditing(false); }} />
       ) : (
-        <Detail fields={[
-          { label: "Stage", value: row.stage, kind: "select", tones: STAGE_TONES, labels: stageLabels() },
-          { label: "Owner", value: row.owner, kind: "person" },
-          ...(row.value !== null && row.value !== undefined ? [{ label: "Value", value: row.value, kind: "money" as const }] : []),
-          { label: "Next step", value: row.next_step },
-          { label: "Due", value: row.due, kind: "date" },
-        ]} />
+        <Detail fields={customDetail("deals", row as unknown as Record<string, unknown>, [
+          { label: "Stage", value: row.stage, kind: "select" as const, tones: STAGE_TONES, labels: stageLabels(), field: "stage" },
+          { label: "Owner", value: row.owner, kind: "person" as const, field: "owner" },
+          ...(row.value !== null && row.value !== undefined ? [{ label: "Value", value: row.value, kind: "money" as const, field: "value" }] : []),
+          { label: "Next step", value: row.next_step, field: "next_step" },
+          { label: "Due", value: row.due, kind: "date" as const, field: "due" },
+        ])} />
       )}
       <Confirm open={asking} title={`Delete this ${one()}?`} body="You can undo it for a few seconds." confirmLabel="Delete" tone="danger" onConfirm={remove} onCancel={() => setAsking(false)} />
     </Card>

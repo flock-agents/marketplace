@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { Board, Button, Callout, Empty, Form, InlinePanel, Page, Row, Skeleton, Stack, StatStrip, Value, useTable, label } from "../flock/ui";
 import { DealPanel } from "./DealPanel";
-import { anyValue, cap, fields, many, one, stageLabel, STAGES, STAGE_TONES, valueByStage, type Deal, type Selected } from "./shared";
+import { anyValue, fields, shownFields, many, one, stageLabel, STAGES, STAGE_TONES, valueByStage, type Deal, type Selected } from "./shared";
 
 export function BoardPage({ selected, onSelect }: { selected: Selected; onSelect: (s: Selected) => void }) {
   const list = useTable<Deal>("deals", { limit: 500 });
   const [adding, setAdding] = useState(false);
   const onBoard = list.rows.filter((d) => STAGES.includes(d.stage));   // a deal with an unknown stage has no lane
+  const shown = shownFields();
   const add = async (values: Record<string, any>) => { await list.create(values as Partial<Deal>); setAdding(false); };
   return (
     <Page title={label("title.board", "Deals")} subtitle={`${onBoard.length}${list.hasMore ? "+" : ""} ${onBoard.length === 1 && !list.hasMore ? one() : many()}`} actions={<Button variant="app" icon="plus" onClick={() => setAdding(true)}>Add</Button>} width="full">
       {adding ? (
         <InlinePanel label={`New ${one()}`} onClose={() => setAdding(false)}>
-          <Form fields={[...fields()]} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
+          <Form fields={fields()} initial={{ stage: "Lead" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
         </InlinePanel>
       ) : null}
       {anyValue(list.rows) ? <StatStrip stats={valueByStage(list.rows)} /> : null}
@@ -38,9 +39,9 @@ export function BoardPage({ selected, onSelect }: { selected: Selected; onSelect
             <Stack gap="xs">
               <b>{d.title}</b>
               {d.value !== null && d.value !== undefined ? <Value kind="compact" value={d.value} /> : null}
-              {d.next_step ? <span>{d.next_step}</span> : null}
+              {d.next_step && shown.has("next_step") ? <span>{d.next_step}</span> : null}
               <Row>
-                <Value kind="person" value={d.owner} />
+                {shown.has("owner") ? <Value kind="person" value={d.owner} /> : null}
                 <Value kind="date" value={d.due} />
               </Row>
             </Stack>

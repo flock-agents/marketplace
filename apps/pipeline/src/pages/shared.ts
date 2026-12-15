@@ -1,4 +1,4 @@
-import { label } from "../flock/ui";
+import { label, customFields } from "../flock/ui";
 import { STAGES as STAGE_LIST } from "../../server/db/constants";
 
 export interface Deal {
@@ -34,8 +34,11 @@ export const stageLabels = (): Record<string, string> => Object.fromEntries(STAG
 /** Any row with a value? A pipeline that does not track money shows no value strip, card value or column. */
 export const anyValue = (rows: Pick<Deal, "value">[]): boolean => rows.some((r) => r.value !== null && r.value !== undefined);
 
-/** The form fields for one deal. */
-export const fields = () => [
+/** The form fields for one deal, as the owner shaped them (renamed, hidden, their own fields added). */
+export const fields = () => customFields("deals", [...baseFields()]);
+/** Fields the owner has not hidden: the board's cards leave out the rest. */
+export const shownFields = () => new Set(fields().map((f) => f.name as string));
+const baseFields = () => [
   { type: "text", name: "title", label: cap(one()), required: true },
   { type: "select", name: "stage", label: "Stage", options: STAGES, optionLabels: stageLabels() },
   { type: "person", name: "owner", label: "Owner" },
