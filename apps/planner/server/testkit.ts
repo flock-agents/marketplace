@@ -67,9 +67,6 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   /** The planner's paired agent (the agent of the chat it is attached to); "meal-agent", the default caller, unless given. */ agent?: string | null;
   /** The connector calls and wakes Flock gives the shop reads (shopReads.ts): a stub; none unless given. */ shop?: import("./shopReads").ShopPlatform;
   /** The SDK's busy hold, for the shop reads and the order jobs. */ holdBusy?: () => () => void;
-  /** The new dishes a week allowed: 7 (the most there is) unless given (null: the app's default), so a fixture family's ordinary dishes,
-   *  never in their words or dish book, are not over it (owner, 15 Dec: new means new to this family). Tests of the allowance set it. */
-  newDishes?: number | null;
   /** Flock's platform.jobs for the order jobs (orderJobs.ts): a fresh fakeJobs() unless given; `k.jobs`. */ jobs?: FakeJobs;
  } = {}) {
   const now = opts.now ?? (() => new Date());
@@ -84,7 +81,6 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
     learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}),
     attached: () => (opts.agent === null ? null : `agent:${opts.agent ?? "meal-agent"}`) });
-  if (opts.newDishes !== null) kit.settings.learn("new_dishes_per_week", opts.newDishes ?? 7);
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
   mountProductRoutes(hono, kit.db, kit.emitChange);

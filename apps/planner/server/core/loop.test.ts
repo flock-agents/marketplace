@@ -733,6 +733,25 @@ describe("every new dish counts against the week's allowance (owner, 15 Dec)", (
     expect(r.newToFamily).toEqual(["Corn chaat"]);
   });
 
+  it("the first 14 days from the first plan are not held to the allowance; after them they are (owner, 15 Dec)", async () => {
+    const run = async (newFrom: string) => {
+      const revised: string[][] = [];
+      const ask: Ask = async (purpose, prompt) => {
+        const want = ids(prompt.user);
+        if (purpose === "revise") revised.push(want);
+        return { ok: true, json: { meals: want.map((id) => meal(id, purpose === "revise" ? own[id.slice(0, 10)] : inventive[id.slice(0, 10)])), new_to_family: [] } as any };
+      };
+      const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+        changedNeeds: null, familyDishes: ["Rajma", "Moong dal", "Aloo gobi"], newFrom, weekNew: { "2026-12-14": { outside: [], inRange: [] } } });
+      if (!r.ok) throw new Error("loop failed");
+      return revised;
+    };
+    // First plan on 10 Dec: the week of 15 Dec is inside its 14 days, three new dishes stand.
+    expect(await run("2026-12-24")).toEqual([]);
+    // First plan long before: over the allowance, the extra ones go to revise.
+    expect((await run("2026-11-15"))[0]).toEqual(["2026-12-16|Lunch", "2026-12-17|Lunch"]);
+  });
+
   it("earlier messages' dishes in the week count first; a dish in the history is not new", async () => {
     const revised: string[][] = [];
     const ask: Ask = async (purpose, prompt) => {

@@ -19,7 +19,7 @@
 // target is firm (owner, 15 Dec: any number is), so it ranks like a hard break, then by how far it is left.
 import type { Ask } from "./ask";
 import { codeChecked, mealLine } from "./context";
-import { catalogKinds, norm } from "./catalog";
+import { norm } from "./catalog";
 import { mondayOf, weekdayLong } from "../dates";
 import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shapes";
 export { dishKey };
@@ -31,7 +31,7 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, stapleWords, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
 import { readNumbers } from "./numbers";
 import { foundLine, type FoundDish } from "./suggest";
 
@@ -72,6 +72,8 @@ export type LoopInput = {
    *  against the week's allowance (owner, 15 Dec), never one of these, and a week over it is a code finding on the meals that
    *  brought the extra ones, revised like a hard-rule finding. Not given: only found dishes are held to the allowance, as before. */
   familyDishes?: readonly string[];
+  /** The first date the new-dish allowance holds: 14 days after the first plan's first day; meals before it are not counted. */
+  newFrom?: string;
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
@@ -340,17 +342,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const theirsWordsCommon = (ws: string[]) => ws.every((x) => x.length < 3);
   /** One word away from a dish of theirs of two words or more ("Toor dal tadka" for their "Toor dal"): their dish, as they make it. */
   const nearTheirs = (d: string) => { const w = dishKey(d).split(" "); return w.length > 2 && w.some((_, n) => { const k = w.filter((__, m) => m !== n).join(" "); return theirs!.has(k) || said.includes(` ${k} `); }); };
-  /** A dish of a kind they named in their own words ("Bhindi sabzi" for their "roti, sabzi and dal"): a kind or staple word of the
-   *  dish's name that they said. Never matched to the catalog alone (owner, 15 Dec: a catalog dish they never had is new). */
-  const saidKind = (k: string) => said.includes(` ${k} `) || said.includes(` ${k.length > 3 ? k.replace(/s$/, "") : k} `);
-  const ofTheirKind = (d: string) => catalogKinds(d).some(saidKind)
-    || dishKey(d).split(" ").some((w) => { const k = stapleKind(w); return !!k && stapleWords(w).some((x) => saidKind(norm(x))); });
-  const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variation(d) || nearTheirs(d) || ofTheirKind(d) || !!stapleKind(d));
+  const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variation(d) || nearTheirs(d) || !!stapleKind(d));
   const isNewDish = (week: string) => {
     const isNew = new Set([...newToFamily, ...namedNew, ...found.map((f) => f.dish), ...(i.weekNew?.[week]?.inRange ?? [])].map(norm));
         // New to this family (owner, 15 Dec): with their dishes known, any dish that is not theirs, labelled or not, catalog or not.
     return (d: string) => (theirs ? !isTheirs(d) : isNew.has(norm(d)));
   };
+  /** The first 14 days from the household's first plan are not held to the allowance (owner, 15 Dec). */
+  const held = (m: PlannedMeal) => !i.newFrom || m.date >= i.newFrom;
   const dishesOf = (m: PlannedMeal) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)];
   /** The week's new dishes in the order they came, each once: those on meals this run does not hold first (earlier messages), then
    *  those on meals it may not change, then the rest by date. */
@@ -358,7 +357,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const saved = i.weekNew?.[week];
     const test = isNewDish(week);
     const ours = new Set(askedOnly(current).map(mealKey));
-    const inWeek = current.filter((m) => mondayOf(m.date) === week && m.status === "cook");
+    const inWeek = current.filter((m) => mondayOf(m.date) === week && m.status === "cook" && held(m));
     const byDate = (ms: PlannedMeal[]) => [...ms].sort((a, b) => a.date.localeCompare(b.date));
     const outside = theirs ? (saved?.outsideDishes ?? saved?.outside ?? []).filter((d) => !isTheirs(d)) : (saved?.outside ?? []);
     const seen = new Map<string, string>();
@@ -377,7 +376,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       if (all.length <= i.newDishesPerWeek) continue;
       const extra = new Set(all.slice(i.newDishesPerWeek).map(norm));
       for (const m of askedOnly(current)) {
-        if (mondayOf(m.date) !== week || m.status !== "cook") continue;
+        if (mondayOf(m.date) !== week || m.status !== "cook" || !held(m)) continue;
         const here = [...new Set(dishesOf(m).filter((d) => extra.has(norm(d))))];
         if (here.length) out.push({ key: mealKey(m), ids: here.map((d) => `new|${mealKey(m)}|${norm(d)}`),
           text: `${mealKey(m)}: too many new dishes this week (${all.length}, the family's allowance is ${i.newDishesPerWeek}): ${here.join(", ")}; use the family's own dishes` });

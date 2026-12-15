@@ -29,16 +29,6 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm(dish))?.prep);
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
-const KIND_NAMES = new Set(KINDS.flatMap((k) => [k.name, ...(k.aka ?? [])]).map(norm));
-const ITEM_KIND = new Map<string, string[]>();
-for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(it.aka ?? [])]) if (!ITEM_KIND.has(norm(n))) ITEM_KIND.set(norm(n), [k.name, ...(k.aka ?? [])].map(norm));
-/** The catalog kinds a dish is of, by their names and akas: the kind of the item it is ("Aloo gobi": sabzi), and any kind named by
- *  a word of its name ("Corn chaat": chaat). For matching a planned dish to the kinds a family said they eat, never to the
- *  catalog alone. */
-export const catalogKinds = (dish: string): string[] => {
-  const w = norm(dish).split(" ").filter(Boolean);
-  return [...new Set([...(ITEM_KIND.get(w.join(" ")) ?? []), ...w.flatMap((x) => (KIND_NAMES.has(x) ? [x] : KIND_NAMES.has(x.replace(/s$/, "")) ? [x.replace(/s$/, "")] : []))])];
-};
 /** What a planned dish needs the night before: the catalog's word when it knows the dish (its "nothing" included), else what
  *  the plan step marked (`tagged`, plan.ts prep_ahead), else nothing. */
 export const prepFor = (dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] => {
