@@ -219,6 +219,26 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
   return out;
 }
 
+/** The words a nutrient goes by. */
+export const NUTRIENT_WORDS: Record<Nutrient, RegExp> = { kcal: /\b(kcal|calories?|cals?)\b/, protein_g: /\bproteins?\b/, carbs_g: /\bcarb(s|ohydrates?)?\b/,
+  fat_g: /\bfats?\b/, fibre_g: /\bfib(re|er)s?\b/ };
+/** Whether a need's own words repeat a number target (owner, 15 Dec): they name a nutrient the person has a target for, and a number. */
+export const repeatsTarget = (text: string, targets: readonly Pick<NutritionTarget, "nutrient">[]): boolean => {
+  const t = text.toLowerCase();
+  return /\d/.test(t) && targets.some((x) => !!x.nutrient && NUTRIENT_WORDS[x.nutrient].test(t));
+};
+/** The household with each person's needs that repeat one of their own number targets taken off (owner, 15 Dec: the old text
+ *  twin of a target was still graded): such a need is never scored, and is gone at the next save. Needs about anything else stay. */
+export function withoutNumberTwins(h: Household): Household {
+  let changed = false;
+  const tree = h.tree.map((n) => {
+    if (!n.targets?.length || !n.needs?.some((x) => repeatsTarget(x.text, n.targets!))) return n;
+    changed = true;
+    return { ...n, needs: n.needs.filter((x) => !repeatsTarget(x.text, n.targets!)) };
+  });
+  return changed ? { ...h, tree } : h;
+}
+
 const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
 const amount = (n: number, k: Nutrient, named: boolean) => `${Math.round(n)} ${named ? LABEL[k] : k === "kcal" ? "kcal" : "g"}`;
 

@@ -202,3 +202,22 @@ describe("the read-back's words (final review I4)", () => {
     expect([...kindsOnPlates(plan, house(), "dad", numbersOf)]).toEqual([["pieces", "Boiled eggs"], ["drink", "Tea"]]);
   });
 });
+
+describe("a need that repeats a number target (owner, 15 Dec)", () => {
+  test("is never scored and goes at the next save; needs about other things stay", async () => {
+    const { withoutNumberTwins } = await import("./nutrition");
+    const { applyChanges } = await import("./edits");
+    const target: NutritionTarget = { id: "dad:protein_g", nutrient: "protein_g", min: 70, said: { quote: "at least 70 g protein" } };
+    const needs: Need[] = [
+      { id: "wants-more-protein-at-least-70-g-a-day", text: "wants more protein, at least 70 g a day", meals: [], hard: false, said: { quote: "70 g protein" } } as Need,
+      { id: "protein-60", text: "60 g protein most days", meals: [], hard: false, said: { quote: "60 g protein" } } as Need,
+      { id: "more-paneer", text: "more paneer at lunch", meals: [], hard: false, said: { quote: "more paneer" } } as Need,
+      { id: "carbs-100", text: "under 100 g carbs", meals: [], hard: false, said: { quote: "under 100 g carbs" } } as Need,
+    ];
+    const h = house({ targets: [target], needs });
+    expect(dad(withoutNumberTwins(h)).needs.map((x) => x.id)).toEqual(["more-paneer", "carbs-100"]);
+    expect(dad(applyChanges(h, {}, "2026-12-15")).needs.map((x) => x.id)).toEqual(["more-paneer", "carbs-100"]);
+    // Nobody with a target: nothing goes.
+    expect(dad(withoutNumberTwins(house({ needs }))).needs).toHaveLength(4);
+  });
+});

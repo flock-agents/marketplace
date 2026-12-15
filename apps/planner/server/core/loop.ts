@@ -31,7 +31,7 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
 import { readNumbers } from "./numbers";
 import { foundLine, type FoundDish } from "./suggest";
 
@@ -223,6 +223,8 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
 }
 
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
+  // A need repeating a number target is never scored beside it (owner, 15 Dec), also one saved before that rule.
+  i = { ...i, household: withoutNumberTwins(i.household) };
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
