@@ -9,7 +9,7 @@ import manifest from "../flock.app.json" with { type: "json" };
 const flock = createFlockApp();
 let db: Awaited<ReturnType<typeof mountKit>>["db"] | null = null;
 let kitSettings: Awaited<ReturnType<typeof mountKit>>["settings"] | null = null;
-guardInvoiceWrites(flock.hono, () => db, () => kitSettings);   // before the kit's routes: only drafts can be deleted; bill_to and seller are the server's own (serverColumns)
+guardInvoiceWrites(flock.hono, () => db, () => kitSettings);   // before the kit's routes: only drafts can be deleted, a customer's GSTIN is checked; bill_to and seller are the server's own (serverColumns)
 // The business, its GST state code and the number prefix are settings (also listed in flock.app.json), each with its own check.
 // customize: what the owner (or their agent) may change without code: kept as the app's data, through every update.
 const kit = await mountKit(flock, { schema, seed, serverColumns: SERVER_COLUMNS, settings: SETTINGS, customize: manifest.customize });

@@ -107,10 +107,10 @@ An import (or a planned app) whose rows include a sent, paid, overdue or void in
 
 ### Pages
 
-- `Invoices`: money strip (outstanding, overdue, paid this month), search, a Status filter and the list with load more. Opening a row shows the invoice.
+- `Invoices`: money strip (outstanding, overdue, paid this month), search, a Status filter and the invoice table with load more (from `GET /api/invoice-list`, not a DataView: the totals, balance and status are worked out by the server). Issued and Due edit in place for a draft (saved with `PATCH /api/_data/invoices/<id>`, so the issued-invoice guard still decides: an issued invoice's date is refused and the reason shows); the number, customer, total, balance and status are read-only. A row opens the invoice only through its Open control; "+ New" at the bottom opens New invoice. Without the app level "data" the table is read-only and New invoice is hidden.
 - Invoice: the printable document (your details, the customer, lines, CGST/SGST or IGST, total, received, balance due), then Payments. Buttons: Edit (drafts only), Mark as sent, Record payment, Void, Delete (drafts only, asks first, with Undo; an issued invoice is voided so its number is never reused), Print / Save as PDF.
 - New invoice and Edit use the `LineItems` component: add, change and remove lines with live totals. Saving an edit that removed lines offers Undo, which brings them back.
-- `Customers` (its name and the word customer follow the labels `noun.one` / `noun.many`, so a tuition app can say student / students; set both, and the nav and title follow unless `nav.customers` / `title.customers` are set): search, add, edit, delete (asks first, with Undo). A GSTIN is checked for shape only, not against the GST portal.
+- `Customers` (its name and the word customer follow the labels `noun.one` / `noun.many`, so a tuition app can say student / students; set both, and the nav and title follow unless `nav.customers` / `title.customers` are set): one `DataView` block, `all_customers` (declared in `flock.app.json` `customize.views`), as a list: the name with the phone and GSTIN under it, search and Filter, and the view's "⋯". Open shows the customer (a modal, a full page on phones) where every field edits in place, with Delete (asks first). Add opens the New form, hidden without the app level "data". The fields are named once in `src/pages/shared.ts` (`defineTableFields`). A GSTIN is checked for shape on every write by the server (`PATCH`/`POST /api/_data/customers` answer 400 `field: "gstin"`), not against the GST portal.
 - Print / Save as PDF uses the browser's print dialog; the stylesheet in src/App.css prints only the invoice sheet on A4. Choose "Save as PDF" as the printer.
 - The agent chat sits beside the page; the invoice or customer last opened is sent as its context.
 
@@ -129,7 +129,7 @@ Create an invoice by POSTing the `invoices` row (status `draft`, a fresh number 
 
 ### Writing rows directly
 
-`/api/_data` checks types, not business rules: it does not check that `gst_rate` is one of 0, 5, 18, 40 (or a deliberate custom rate) or that `status` is one of the listed values. An invoice with another rate is taxed at that rate; an unknown status is treated as `sent`. Agents must use exactly the listed values, and a custom GST rate only when the owner names it. A duplicate invoice `number` answers 409 with `field: "number"`.
+`/api/_data` checks types, not business rules: it does not check that `gst_rate` is one of 0, 5, 18, 40 (or a deliberate custom rate) or that `status` is one of the listed values. An invoice with another rate is taxed at that rate; an unknown status is treated as `sent`. Agents must use exactly the listed values, and a custom GST rate only when the owner names it. A duplicate invoice `number` answers 409 with `field: "number"`. A customer's `gstin` that is not empty and not 15 letters and digits answers 400 with `field: "gstin"`.
 
 ### What to change first
 

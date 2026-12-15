@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nounsFrom } from "./nouns";
-import { kitFetch, label, subscribeEvents } from "../flock/ui";
+import { defineTableFields, kitFetch, label, subscribeEvents } from "../flock/ui";
 import { DEFAULT_SETTINGS, STATUSES as STATUS_LIST, invoiceSettings, type InvoiceSettings } from "../../server/db/constants";
 
 /** What a customer is called (label noun.one / noun.many, default customer / customers): a tuition app bills students. */
@@ -129,3 +129,22 @@ export function useInvoiceSettings(): InvoiceSettings {
   }, []);
   return s;
 }
+
+// The customers' fields, named once: the Customers block (DataView), the opened customer (RecordView) and the owner's own pages
+// read them. Labels match flock.app.json customize; the first field is the title.
+defineTableFields<Customer>("customers", () => [
+  { key: "name", label: cap(one()), width: "wide" },
+  { key: "phone", label: "Phone" },
+  { key: "gstin", label: "GSTIN" },
+  { key: "email", label: "Email" },
+  { key: "address", label: "Address", wrap: true },
+]);
+// The invoices table as the kit stores it, for an owner's own page over it. The Invoices page reads the app's own list instead
+// (totals and balance are worked out by the server); an issued invoice's fields other than status and notes are refused there.
+defineTableFields<InvoiceDetail["invoice"]>("invoices", () => [
+  { key: "number", label: "Invoice", editable: false },
+  { key: "issue_date", label: "Issued", kind: "date" },
+  { key: "due_date", label: "Due", kind: "date" },
+  { key: "status", label: "Status", kind: "select", labels: STATUS_LABEL, tones: STATUS_TONES, options: STATUSES },
+  { key: "notes", label: "Notes", wrap: true },
+]);

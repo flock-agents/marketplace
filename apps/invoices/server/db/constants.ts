@@ -52,6 +52,11 @@ export const sellerStateProblem = (v: unknown): string | null => {
 export const gstinProblem = (v: unknown): string | null =>
   typeof v === "string" && (v === "" || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v)) ? null
     : "business.gstin must be 15 characters like 29AAEPB4172K1ZB (capitals), or empty when not registered";
+/** A customer's GSTIN is optional, but when given it must be 15 letters and digits (the first two are the state code). */
+export const customerGstinProblem = (v: unknown): string | null => {
+  const g = String(v ?? "").trim();
+  return g === "" || /^\d{2}[A-Z0-9]{13}$/i.test(g) ? null : "A GSTIN has 15 characters, starting with the 2-digit state code";
+};
 /** "KS-" and "KS " are how people write the prefix of KS-2026-0042: a trailing dash or space is dropped, so they mean "KS". */
 export const normalPrefix = (v: string): string => v.replace(/[-\s]+$/, "");
 /** Why `v` is not a usable number prefix, or null when it is. GST Rule 46(b) allows letters, digits, "-" and "/" in a serial; the
