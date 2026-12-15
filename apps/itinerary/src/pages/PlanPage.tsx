@@ -17,7 +17,7 @@ export function PlanPage({ onSelect }: { onSelect: (s: Selected) => void }) {
         </InlinePanel>
       ) : null}
       <DataView<PlanItem> id="plan_by_day" table="plan" name={label("title.plan", "Plan")}
-        view={{ layout: "list", properties: ["title", "time", "kind", "detail"], groupBy: "day", sort: "day,time" }}
+        view={{ layout: "list", properties: ["title", "time", "kind", "detail"], groupBy: "day", sort: "time" }}
         onOpen={(r) => onSelect(r ? { table: "plan", id: r.id, label: r.title } : null)} onAdd={() => setAdding(true)}
         empty={<Empty title="Nothing planned yet" hint="Add a flight, a stay or a dinner, or ask the assistant to." object="plane" />} />
     </Page>
