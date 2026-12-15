@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0-beta.3
+
+- `flock.app.json` lists All deals before Pipeline, as the app shows them; nothing else changes.
+- Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
+
 ## 1.2.0-beta.2
 
 - Two pages over the one deals table, each one saved view: All deals (a table, first) and Pipeline (the board by stage). Both are `DataView` blocks (`all_deals`, `pipeline`, declared in `flock.app.json` `customize.views`), so the owner, or the app chat, can change each view for everyone (fields shown, filter, sort, layout) or make a new page from it, and anyone can search, filter, sort and hide columns just for themselves. Needs the Flock component library 1.14.0.

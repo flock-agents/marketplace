@@ -20,7 +20,7 @@ describe("pipeline package", () => {
       buildCommand: "bun run app:build", buildDir: "dist", deployDir: ".flock-out",
       processConfig: { command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" },
       config: { requires: { agent: { required: true } } },
-      pages: ["board", "table"], tables: ["deals"], objects: ["briefcase"], nav: "auto", chat: "side",
+      pages: ["table", "board"], tables: ["deals"], objects: ["briefcase"], nav: "auto", chat: "side",
     });
     expect(typeof manifest.icon).toBe("string");
     expect(manifest.description).toMatch(/stages/);
