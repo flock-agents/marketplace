@@ -103,6 +103,40 @@ when it is one of the slot's meals, holds a whole meal of theirs, or is as full 
 `shape` (dish count per slot-day within ±1 of the mean parts of the slot's meals).
 Facts: hard_breaks, new_dishes, family_dish_share, unmet, flagged.
 
+## Eval 3: nutrition
+
+How tracking, portions and targets run for each family (spec `docs/specs/2026-12-15-planner-nutrition-design.md`), on the prod
+tier models (`appModel({ prodTiers: true })`, `live-families.ts` UPSTREAM). **Costs real money** (OpenRouter): a full run is
+6 families × 3 runs × (4 plans + a portions call), plus a replay of each recorded conversation every run. The plan's executor
+runs `--labels` and one family once; the full run is the owner's.
+
+```
+bun evals/eval-nutrition.ts --labels                      # numbers read on 15 labelled dishes (~$0.01)
+bun evals/eval-nutrition.ts --only family-a --runs 1      # one family once
+bun evals/eval-nutrition.ts [--runs 3] [--only a,b] [--concurrency 4]   # every family, 3 runs (the owner's run)
+```
+
+- **Families**: every `families/*.json` (seeded with `seedFamily`), `server/core/fixtures/owner-v5-11-home.json` (tree and
+  routine, default weights and bars), and the recorded conversations `museglow-2dec` and `shiva-v5-5` (chats, not homes:
+  replayed through tell with `scripts/replay-v5.ts` each run, and the home it saved seeded like the others). Each plans the 7
+  days after its fixture's last planned day with make_plan, four times on fresh homes: **baseline** (nobody tracked),
+  **inform** (every adult tracked: stage adult, elder, or none; no targets), **guidance** (and the first adult `protein_g min 60`,
+  guidance), **firm** (and an elder, else the first adult, `carbs_g max 150`, firm). Tracking, portions and targets are written
+  on the person nodes directly; the read is not under test. Default portions: one call a run on everyone usually home.
+- **Reported**: each person's stage and default portions; per scenario the revise rounds and model calls by purpose next to the
+  baseline's, per-person day totals, the target gaps on the first plan (the plan answer before any revise, with the numbers the
+  run read) and on the saved plan, and the usual-dish share (planned dishes found in the plans before the window, the routine's
+  fixed dishes, or the routine's own words for the slot).
+- **Bars** (exit 1): inform and guidance use the baseline's revise rounds ±0 on ≥ 2 of 3 runs (every run when fewer); no
+  planned dish that no plan or revise answer of the run named (code never adds or renames a dish); firm closes or shrinks
+  ≥ 50% of its first plans' day gaps across families; each child's and toddler's default bread and rice below every adult's,
+  where a family has both. `--labels`: median % error ≤ 20% for kcal and protein.
+- **Labels** (`lib/nutrition-labels.ts`, unit test `lib/nutrition-labels.test.ts`): per-serving references from INDB (the
+  IFCT 2017-based recipe databank) and IFCT 2017, each row citing its code, the serving it was scaled to and the density
+  assumed for a volume; `verified: false` rows (paneer bhurji, curd) are reported apart. The test runs outside bunfig's
+  `evals/**` ignore: `bun --config=<an empty bunfig.toml> test ./evals/lib/nutrition-labels.test.ts`.
+- Out: `results/nutrition-<timestamp>/` (`nutrition-labels-<timestamp>/` for `--labels`), `report.md` + `results.json`.
+
 ## Guards (`bun test server/`)
 
 `server/evalGuards.test.ts`: (a) no eval household person/family name in model-facing text (server strings and templates,

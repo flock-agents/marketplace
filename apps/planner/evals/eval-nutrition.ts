@@ -1,0 +1,305 @@
+// Eval 3: nutrition, how it runs for each family (spec docs/specs/2026-12-15-planner-nutrition-design.md). Real families on the
+// prod tier models over OpenRouter (key from ~/Developer/flock/flock-web-services/.env, never printed). Costs real money.
+//
+//   bun evals/eval-nutrition.ts --labels                       the numbers read on 15 labelled dishes (lib/nutrition-labels.ts):
+//                                                              % error per nutrient; bar: median error ≤ 20% for kcal and protein
+//   bun evals/eval-nutrition.ts [--only family-a,...] [--runs 3] [--concurrency 4]
+//
+// Families: every evals/families/*.json (seedFamily), server/core/fixtures/owner-v5-11-home.json (tree and routine, default
+// weights and bars) and the two recorded conversations server/core/fixtures/{museglow-2dec,shiva-v5-5}.json (replayed once a run
+// through tell, scripts/replay-v5.ts, and the home it saved seeded like the others). Each run, on its own fresh homes, plans the
+// next 7 days with make_plan (the plan op) four times: a baseline with nobody tracked, then
+//   inform:   every adult (adult, elder, or no stage) tracked, no targets
+//   guidance: the same, and one adult protein_g min 60, guidance
+//   firm:     the same, and one elder (else an adult) carbs_g max 150, firm
+// Tracking, portions and targets are written on the person nodes directly (the read is not under test). Portions: one default-
+// portions call a run on everyone usually home (reported per person with their stage), its rows kept for the tracked people.
+// Bars (exit 1 when one breaks): inform and guidance use the baseline's revise rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no
+// planned dish that no plan/revise answer of the run named; firm closes or shrinks ≥ 50% of its first plans' day gaps across
+// families; every child's and toddler's default bread and rice below every adult's, where a family has both.
+// Out: evals/results/nutrition-<timestamp>/report.md + results.json.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { boot } from "../server/testkit";
+import type { ModelCall, ModelRequest } from "../server/model";
+import { askWith } from "../server/core/ask";
+import { norm } from "../server/core/catalog";
+import { defaultPortions, portionPeople, readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
+import { convert, dayNumbers, plateNumbers, NUTRIENTS, targetGaps, type DayNumbers, type Gap, type Nutrient, type NutritionTarget, type Portion } from "../server/core/nutrition";
+import { perPerson } from "../server/core/plan";
+import { dishKey } from "../server/core/shapes";
+import { numbersBook } from "../server/dishBook";
+import { addDays } from "../server/dates";
+import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type PlannedMeal, type TreeNode } from "../server/core/types";
+import { appModel, arg, flag, pool, spend, type CallRow } from "./lib/model";
+import { NUMBERS_LABELS } from "./lib/nutrition-labels";
+import { seedFamily, UPSTREAM, type Booted, type FamilyFixture } from "./live-families";
+
+const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
+const log0 = console.log;
+if (!flag("verbose")) console.log = (...a: unknown[]) => { if (!String(a[0] ?? "").startsWith("[planner]")) log0(...a); };
+const OUT = arg("out") ?? join(import.meta.dir, "results", `nutrition-${flag("labels") ? "labels-" : ""}${stamp}`);
+const r1 = (x: number) => Math.round(x * 10) / 10;
+const median = (xs: number[]) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const model = (sink?: CallRow[], capture?: (req: ModelRequest, json: unknown) => void): ModelCall => {
+  const base = appModel({ upstream: UPSTREAM, prodTiers: true, ...(sink ? { sink } : {}) });
+  return async (req) => { const r = await base(req); if (r.ok) capture?.(req, r.json); return r; };
+};
+const done = (lines: string[], json: unknown, pass: boolean) => {
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, "report.md"), lines.join("\n"));
+  writeFileSync(join(OUT, "results.json"), JSON.stringify(json, null, 1));
+  log0(`${lines.join("\n")}\nsaved ${OUT}/report.md and results.json`);
+  process.exit(pass ? 0 : 1);
+};
+
+// ── --labels: the numbers read on the labelled dishes ──
+if (flag("labels")) {
+  const calls: CallRow[] = [];
+  const r = await readNumbers(askWith(model(calls)), NUMBERS_LABELS.map((l) => l.dish));
+  if (!r.ok) { log0(`numbers read failed: ${r.code} ${r.message}`); process.exit(2); }
+  const rows = NUMBERS_LABELS.map((l) => {
+    const got = r.json.find((x) => norm(x.dish) === norm(l.dish));
+    if (!got) return { dish: l.dish, verified: l.verified, missing: true as const };
+    // The model's numbers per one of the label's units: through ml for volumes; a piece never converts.
+    const per = convert(1, l.unit, got.unit);
+    if (per === null) return { dish: l.dish, verified: l.verified, unitMismatch: `${got.unit} vs ${l.unit}`, got };
+    const err = Object.fromEntries(NUTRIENTS.map((k) => [k, l.per[k] === 0 ? null : r1((Math.abs(got.per[k] * per - l.per[k]) / l.per[k]) * 100)])) as Record<Nutrient, number | null>;
+    return { dish: l.dish, verified: l.verified, ref: l.per, unit: l.unit, model: { unit: got.unit, kind: got.kind, per: got.per }, scaled: Object.fromEntries(NUTRIENTS.map((k) => [k, r1(got.per[k] * per)])), err };
+  });
+  const scored = rows.filter((x): x is Extract<typeof x, { err: unknown }> => "err" in x);
+  const med = (k: Nutrient, only?: boolean) => r1(median(scored.filter((x) => !only || x.verified).map((x) => x.err[k]).filter((e): e is number => e !== null)));
+  const pass = med("kcal") <= 20 && med("protein_g") <= 20;
+  const lines = [`# Eval 3 (nutrition, labels) — ${new Date().toISOString().slice(0, 16)}`, "",
+    `numbers read on ${NUMBERS_LABELS.length} labelled dishes (lib/nutrition-labels.ts), tier fast (${UPSTREAM.fast}); spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`, "",
+    `**Bar (median error ≤ 20% for kcal and protein, all rows): ${pass ? "PASS" : "FAIL"}**`, "",
+    "| median % error | " + NUTRIENTS.join(" | ") + " |", "|---|" + NUTRIENTS.map(() => "---").join("|") + "|",
+    `| all rows (${scored.length}) | ${NUTRIENTS.map((k) => med(k)).join(" | ")} |`,
+    `| verified rows (${scored.filter((x) => x.verified).length}) | ${NUTRIENTS.map((k) => med(k, true)).join(" | ")} |`, "",
+    "| dish | verified | ref unit | model unit, kind | kcal ref / model | protein | carbs | fat | fibre | % error kcal, P, C, F, Fi |", "|---|---|---|---|---|---|---|---|---|---|",
+    ...rows.map((x) => "err" in x
+      ? `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${x.unit} | ${x.model.unit}, ${x.model.kind} | ${NUTRIENTS.map((k) => `${x.ref[k]} / ${x.scaled[k]}`).join(" | ")} | ${NUTRIENTS.map((k) => x.err[k] ?? "–").join(", ")} |`
+      : `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${"missing" in x ? "not answered" : `unit mismatch (${x.unitMismatch})`} ||||||||`), ""];
+  done(lines, { kind: "eval3-labels", model: UPSTREAM.fast, spend, medians: Object.fromEntries(NUTRIENTS.map((k) => [k, { all: med(k), verified: med(k, true) }])), pass, rows, calls }, pass);
+}
+
+// ── Families ──
+type Family = { id: string; load: () => Promise<{ fixture: FamilyFixture; now0: string }> };
+const FAMILIES_DIR = join(import.meta.dir, "families"), FIXTURES_DIR = join(import.meta.dir, "..", "server", "core", "fixtures");
+const fromStored = (k: Booted): FamilyFixture => {
+  const s = k.planner.week.households.load();
+  const plans = k.planner.week.plans.list("2000-01-01", "2100-01-01").filter((m) => m.status === "cook")
+    .map((m) => ({ date: m.date, meal: m.meal, status: "cook" as const, dishes: m.dishes, plates: m.plates.map((p) => ({ who: p.who, dishes: p.dishes })), cook: m.cook ?? null, note: m.note ?? null }));
+  return { family: "replayed", tree: s.household.tree, routine: s.household.routine, weights: s.household.weights, bars: s.household.bars, setup: s.setup, plans } as unknown as FamilyFixture;
+};
+const FAMILIES: Family[] = [
+  ...readdirSync(FAMILIES_DIR).filter((f) => f.endsWith(".json")).sort().map((f): Family => ({ id: f.replace(/\.json$/, ""),
+    load: async () => ({ fixture: JSON.parse(readFileSync(join(FAMILIES_DIR, f), "utf8")), now0: "2026-12-08" }) })),
+  { id: "owner-v5-11-home", load: async () => {
+    // Tree and routine only: default weights and bars, and a fresh setup marked past its first plan so make_plan plans a range.
+    const home = JSON.parse(readFileSync(join(FIXTURES_DIR, "owner-v5-11-home.json"), "utf8"));
+    const dir = mkdtempSync(join(tmpdir(), "flock-test-eval-nutrition-"));
+    try {
+      const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db") });
+      const setup = { ...k.planner.week.households.load().setup, firstPlan: { from: "2026-12-01", to: "2026-12-03" } };
+      return { fixture: { family: "owner-v5-11-home", tree: home.tree, routine: home.routine, weights: { ...DEFAULT_WEIGHTS }, bars: { ...DEFAULT_BARS }, setup, plans: [] } as unknown as FamilyFixture, now0: "2026-12-04" };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  } },
+  ...["museglow-2dec", "shiva-v5-5"].map((name): Family => ({ id: name, load: async () => {
+    // A recorded conversation is a chat, not a home: it is replayed through tell on the same models, and the home it saved is
+    // the family's seed (the replay's own calls are counted in the run's spend, not in any scenario's).
+    const { replay } = await import("../scripts/replay-v5");
+    let fixture: FamilyFixture | null = null;
+    await replay(name, { model: model(), rows: [], now: new Date("2026-12-01T10:00:00"), label: "eval-nutrition seed", inspect: async (k) => { fixture = fromStored(k); } });
+    if (!fixture) throw new Error(`the replay of ${name} saved no home`);
+    return { fixture, now0: "2026-12-01" };
+  } })),
+];
+
+// ── One family, one run ──
+const STAGE_ADULT = new Set<Stage | null>(["adult", "elder", null]);
+type Person = PortionPerson & { portions: Portion[] };
+type Scenario = "baseline" | "inform" | "guidance" | "firm";
+const SCENARIOS: Scenario[] = ["baseline", "inform", "guidance", "firm"];
+const home = (n: TreeNode) => n.kind === "person" && n.presence?.usuallyHome !== false;
+
+/** The days planned: from the day after the fixture's last planned or first-plan day (and its start date), 7 days. */
+function window(f: FamilyFixture, now0: string): { from: string; now: string } {
+  const last = [now0, ...f.plans.map((p) => p.date), ...((f.setup as any)?.firstPlan?.to ? [(f.setup as any).firstPlan.to] : [])].sort().pop()!;
+  const from = addDays(last, 1);
+  return { from, now: `${addDays(from, -1)}T12:00:00+05:30` };
+}
+
+/** The household of a scenario: the adults tracked with their default portions, and the scenario's one target. */
+function scenarioTree(tree: TreeNode[], s: Scenario, people: Person[], targetWho: { guidance: string | null; firm: string | null }, on: string): TreeNode[] {
+  if (s === "baseline") return tree;
+  const adults = new Set(people.filter((p) => STAGE_ADULT.has(p.stage)).map((p) => p.id));
+  return tree.map((n) => {
+    if (!adults.has(n.id)) return n;
+    const p = people.find((x) => x.id === n.id)!;
+    const targets: NutritionTarget[] = [];
+    if (s === "guidance" && n.id === targetWho.guidance) targets.push({ id: `${n.id}-protein_g`, nutrient: "protein_g", min: 60, max: null, level: "guidance", said: { quote: "at least 60 g protein a day", by: null, on } });
+    if (s === "firm" && n.id === targetWho.firm) targets.push({ id: `${n.id}-carbs_g`, nutrient: "carbs_g", min: null, max: 150, level: "firm", said: { quote: "at most 150 g carbs a day, firmly", by: null, on } });
+    return { ...n, nutrition: { on: true }, portions: [...(n.portions ?? []), ...p.portions], ...(targets.length ? { targets } : {}) };
+  });
+}
+
+/** A model plan/revise answer's meals as the loop takes them (planStep's reading, simply): each plate, the meal's dishes. */
+function answerMeals(json: any, h: Household, keys: Set<string>): PlannedMeal[] {
+  const out = new Map<string, PlannedMeal>();
+  for (const r of Array.isArray(json?.meals) ? json.meals : []) {
+    const [idDate, idMeal] = String(r?.id ?? "").split("|");
+    const date = String(r?.date ?? idDate ?? "").trim(), meal = String(r?.meal ?? idMeal ?? "").trim();
+    const key = [...keys].find((k) => k.toLowerCase() === `${date}|${meal}`.toLowerCase());
+    if (!key || out.has(key)) continue;
+    const status = typeof r.status === "string" && r.status ? r.status : "cook";
+    const plates = (Array.isArray(r.plates) ? r.plates : []).filter((p: any) => p?.who).map((p: any) => ({ who: String(p.who), dishes: (Array.isArray(p.dishes) ? p.dishes : []).map(String) }));
+    const dishes = status === "cook" ? [...new Set([...(Array.isArray(r.dishes) ? r.dishes.map(String) : []), ...plates.flatMap((p: any) => p.dishes)])] : [];
+    const [d, m] = key.split("|");
+    out.set(key, perPerson({ date: d, meal: m, status, dishes, plates: status === "cook" ? plates : [], cook: null, note: null } as PlannedMeal, h));
+  }
+  return [...out.values()];
+}
+const dishesOf = (json: any): string[] => (Array.isArray(json?.meals) ? json.meals : []).flatMap((m: any) => [...(Array.isArray(m?.dishes) ? m.dishes : []), ...(Array.isArray(m?.plates) ? m.plates.flatMap((p: any) => (Array.isArray(p?.dishes) ? p.dishes : [])) : [])]).map(String);
+const gapId = (g: Gap) => `${g.who}|${g.date}|${g.target.nutrient}`;
+const distance = (g: Gap) => (g.target.min !== null && g.target.min !== undefined && g.have < g.target.min ? g.target.min - g.have : g.have - (g.target.max ?? g.have));
+
+type ScenarioResult = { scenario: Scenario; ok: boolean; error?: string; rounds: number; calls: Record<string, number>; cost: number;
+  days: (DayNumbers & { name: string })[]; gapsBefore: { id: string; have: number; distance: number }[]; gapsAfter: { id: string; have: number; distance: number }[];
+  firmClosed: number; firmShrunk: number; notFromModel: string[]; usualShare: number | null; loop: string[] };
+
+async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targetWho: { guidance: string | null; firm: string | null }, w: { from: string; now: string }): Promise<ScenarioResult> {
+  const dir = mkdtempSync(join(tmpdir(), "flock-test-eval-nutrition-"));
+  const calls: CallRow[] = [], answers: { purpose: string; json: unknown }[] = [], logs: string[] = [];
+  try {
+    const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), now: () => new Date(w.now), log: (l) => logs.push(l),
+      model: model(calls, (req, json) => { if (req.purpose === "plan" || req.purpose === "revise") answers.push({ purpose: req.purpose, json }); }) });
+    seedFamily(k, { ...f, tree: scenarioTree(f.tree, s, people, targetWho, w.now.slice(0, 10)) });
+    const to = addDays(w.from, 6);
+    const r = await k.op("plan", { from: w.from, days: 7 });
+    const h = k.planner.week.households.load().household;
+    const plan = k.planner.week.plans.list(w.from, to).map((m) => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook ?? null, note: m.note ?? null } as PlannedMeal));
+    const byPurpose: Record<string, number> = {};
+    for (const c of calls) byPurpose[c.purpose] = (byPurpose[c.purpose] ?? 0) + 1;
+    const rounds = logs.filter((l) => /^loop: (round \d+ |revise failed|score failed)/.test(l)).length;
+    // No planned dish that no plan or revise answer of this run named (code never inserts or renames a dish).
+    const said = new Set(answers.flatMap((a) => dishesOf(a.json)).map(norm));
+    const notFromModel = [...new Set(plan.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).filter((d) => !said.has(norm(d))))];
+    // The family's usual dishes: every plan before the window, the routine's fixed dishes, and the routine's own words.
+    const history = new Set(k.planner.week.plans.list("2000-01-01", addDays(w.from, -1)).flatMap((m) => m.dishes).map(dishKey));
+    const fixed = new Set(h.routine.meals.flatMap((m) => [...(m.fill?.own ?? []), ...(m.fill?.always ?? [])]).flatMap((t) => ("dish" in t ? [dishKey(t.dish)] : [])));
+    const usualWords = h.routine.meals.map((m) => ` ${norm(m.usual ?? "")} `).join(" ");
+    const planned = plan.filter((m) => m.status === "cook").flatMap((m) => m.dishes);
+    const usual = planned.filter((d) => history.has(dishKey(d)) || fixed.has(dishKey(d)) || usualWords.includes(` ${dishKey(d)} `));
+    const book = numbersBook(k.kit.db), of = (d: string) => book.of(d);
+    const names = new Map(h.tree.map((n) => [n.id, n.name]));
+    const days = dayNumbers(plateNumbers(plan, h, of)).map((d) => ({ ...d, name: names.get(d.who) ?? d.who }));
+    // Gaps on the first plan (the plan answer before any revise round), with the numbers the run read, and on the plan saved.
+    const keys = new Set(plan.map((m) => `${m.date}|${m.meal}`));
+    const first = answers.filter((a) => a.purpose === "plan").flatMap((a) => answerMeals(a.json, h, keys));
+    const before = targetGaps(dayNumbers(plateNumbers(first, h, of)), h, first), after = targetGaps(dayNumbers(plateNumbers(plan, h, of)), h, plan);
+    const afterDays = dayNumbers(plateNumbers(plan, h, of));
+    let firmClosed = 0, firmShrunk = 0;
+    for (const g of before.filter((x) => x.target.level === "firm")) {
+      const a = after.find((x) => gapId(x) === gapId(g));
+      const partial = afterDays.find((d) => d.who === g.who && d.date === g.date)?.partial ?? true;
+      if (!a && !partial) firmClosed++; else if (a && distance(a) < distance(g)) firmShrunk++;
+    }
+    const gapRow = (g: Gap) => ({ id: gapId(g), have: r1(g.have), distance: r1(distance(g)) });
+    const ok = r?.ok === true;
+    return { scenario: s, ok, ...(ok ? {} : { error: JSON.stringify(r).slice(0, 300) }), rounds, calls: byPurpose, cost: calls.reduce((a, c) => a + c.cost, 0), days,
+      gapsBefore: before.map(gapRow), gapsAfter: after.map(gapRow), firmClosed, firmShrunk, notFromModel, usualShare: planned.length ? r1((usual.length / planned.length) * 100) : null,
+      loop: logs.filter((l) => /^loop: /.test(l)) };
+  } catch (e) {
+    return { scenario: s, ok: false, error: String((e as Error)?.stack ?? e).slice(0, 500), rounds: 0, calls: {}, cost: 0, days: [], gapsBefore: [], gapsAfter: [], firmClosed: 0, firmShrunk: 0, notFromModel: [], usualShare: null, loop: [] };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** Each child's and toddler's default bread and rice below every adult's (a kind no adult has is not compared). */
+function portionsBar(people: Person[]): { applies: boolean; pass: boolean; why: string[] } {
+  const young = people.filter((p) => p.stage === "child" || p.stage === "toddler"), adults = people.filter((p) => STAGE_ADULT.has(p.stage));
+  if (!young.length || !adults.length) return { applies: false, pass: true, why: [] };
+  const count = (p: Person, kind: string) => p.portions.filter((x) => x.kind === kind).reduce((a, x) => a + x.count, 0);
+  const why: string[] = [];
+  for (const kind of ["bread", "rice"]) for (const a of adults.filter((x) => count(x, kind) > 0)) for (const y of young)
+    if (count(y, kind) >= count(a, kind)) why.push(`${y.name} (${y.stage}) ${kind} ${count(y, kind)} ≥ ${a.name} ${count(a, kind)}`);
+  return { applies: true, pass: !why.length, why };
+}
+
+async function runFamily(fam: Family, run: number) {
+  const { fixture: f, now0 } = await fam.load();
+  const w = window(f, now0);
+  // Stages and default portions for everyone usually home (tracking on, for portionPeople's read only).
+  const everyone = { tree: f.tree.map((n) => (home(n) ? { ...n, nutrition: { on: true } } : n)), routine: f.routine, weights: f.weights, bars: f.bars } as Household;
+  const pp = portionPeople(everyone, null);
+  const portionCalls: CallRow[] = [];
+  const got = await defaultPortions(askWith(model(portionCalls)), pp);
+  const people: Person[] = pp.map((p) => {
+    const given = new Set(p.said.filter((x) => x.by === "family" && x.kind).map((x) => x.kind));
+    return { ...p, portions: got.ok ? (got.json[p.id] ?? []).filter((x) => !given.has(x.kind)) : [] };
+  });
+  const adults = people.filter((p) => STAGE_ADULT.has(p.stage));
+  const targetWho = { guidance: adults[0]?.id ?? null, firm: (people.find((p) => p.stage === "elder") ?? adults[0])?.id ?? null };
+  const scenarios = await pool(SCENARIOS, Number(arg("concurrency") ?? 4), (s) => runScenario(f, s, people, targetWho, w));
+  return { family: fam.id, run, from: w.from, portionsOk: got.ok, people: people.map((p) => ({ id: p.id, name: p.name, stage: p.stage, age: p.age, portions: p.portions.map((x) => `${x.kind} ${x.count} ${x.unit}`) })),
+    portionsBar: portionsBar(people), targetWho, scenarios };
+}
+
+const RUNS = Number(arg("runs") ?? 3);
+const only = arg("only")?.split(",").filter(Boolean);
+const chosen = only ? only.map((id) => FAMILIES.find((x) => x.id === id) ?? (() => { log0(`no family ${id}; families: ${FAMILIES.map((x) => x.id).join(", ")}`); return process.exit(2); })()) : FAMILIES;
+log0(`Eval 3 (nutrition): ${chosen.map((x) => x.id).join(", ")}, ${RUNS} run(s), models ${JSON.stringify(UPSTREAM)}, out ${OUT}`);
+const t0 = Date.now();
+const results: Awaited<ReturnType<typeof runFamily>>[] = [];
+const errors: string[] = [];
+for (const fam of chosen) for (let run = 1; run <= RUNS; run++) {
+  try {
+    const r = await runFamily(fam, run);
+    results.push(r);
+    log0(`  ${fam.id} run ${run}: ${r.scenarios.map((s) => `${s.scenario} ${s.ok ? `${s.rounds} rounds` : "FAILED"}`).join(", ")} ($${spend.cost.toFixed(3)} so far)`);
+  } catch (e) { errors.push(`${fam.id} run ${run}: ${String((e as Error)?.message ?? e)}`); log0(`  ${fam.id} run ${run}: ERROR ${String((e as Error)?.message ?? e)}`); }
+}
+
+// ── Bars ──
+const need = Math.ceil((RUNS * 2) / 3);
+const roundsBar = chosen.flatMap((fam) => (["inform", "guidance"] as const).map((s) => {
+  const runs = results.filter((r) => r.family === fam.id);
+  const same = runs.filter((r) => { const b = r.scenarios.find((x) => x.scenario === "baseline")!, x = r.scenarios.find((y) => y.scenario === s)!; return b.ok && x.ok && b.rounds === x.rounds; }).length;
+  return { family: fam.id, scenario: s, same, runs: runs.length, pass: same >= need && runs.length > 0 };
+}));
+const notFromModel = results.flatMap((r) => r.scenarios.flatMap((s) => s.notFromModel.map((d) => `${r.family} run ${r.run} ${s.scenario}: ${d}`)));
+const firmRuns = results.map((r) => r.scenarios.find((s) => s.scenario === "firm")!);
+const firmBefore = firmRuns.reduce((a, s) => a + s.gapsBefore.filter((g) => g.id.endsWith("|carbs_g")).length, 0);
+const firmFixed = firmRuns.reduce((a, s) => a + s.firmClosed + s.firmShrunk, 0);
+const firmPass = firmBefore === 0 || firmFixed / firmBefore >= 0.5;
+const youngBar = results.filter((r) => r.portionsBar.applies);
+const bars = [
+  { name: "inform and guidance revise rounds = baseline on ≥ 2 of 3 runs", pass: roundsBar.every((b) => b.pass), detail: roundsBar.map((b) => `${b.family} ${b.scenario} ${b.same}/${b.runs}`).join("; ") },
+  { name: "no planned dish the model didn't return", pass: !notFromModel.length && !errors.length, detail: notFromModel.length ? notFromModel.join("; ") : "none" },
+  { name: "firm closes or shrinks ≥ 50% of its day gaps", pass: firmPass, detail: firmBefore ? `${firmFixed}/${firmBefore} (${r1((firmFixed / firmBefore) * 100)}%)` : "no firm gap on any first plan" },
+  { name: "children's and toddlers' bread and rice below every adult's", pass: youngBar.every((r) => r.portionsBar.pass), detail: youngBar.length ? youngBar.map((r) => `${r.family} run ${r.run} ${r.portionsBar.pass ? "ok" : r.portionsBar.why.join(", ")}`).join("; ") : "no family with both" },
+];
+const pass = bars.every((b) => b.pass) && !errors.length;
+
+// ── Report ──
+const num = (x: number) => String(Math.round(x));
+const lines = [`# Eval 3 (nutrition, families) — ${new Date().toISOString().slice(0, 16)}`, "",
+  `families ${chosen.map((x) => x.id).join(", ")}; ${RUNS} run(s); models ${Object.entries(UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); ${((Date.now() - t0) / 60000).toFixed(1)} min; spend $${spend.cost.toFixed(3)} (${spend.calls} calls)`, "",
+  "## Bars", "", ...bars.map((b) => `- **${b.pass ? "PASS" : "FAIL"}** ${b.name}: ${b.detail}`), ...errors.map((e) => `- ERROR ${e}`), ""];
+for (const r of results) {
+  lines.push(`## ${r.family}, run ${r.run} (planned ${r.from} + 7 days)`, "", `Default portions${r.portionsOk ? "" : " (the call failed: none assumed)"}; guidance target on ${r.targetWho.guidance ?? "nobody"}, firm on ${r.targetWho.firm ?? "nobody"}:`, "",
+    "| person | stage | age | default portions |", "|---|---|---|---|", ...r.people.map((p) => `| ${p.name} | ${p.stage ?? "–"} | ${p.age ?? "–"} | ${p.portions.join(", ") || "none"} |`), "",
+    `Young below adults: ${r.portionsBar.applies ? (r.portionsBar.pass ? "yes" : `NO: ${r.portionsBar.why.join("; ")}`) : "n/a"}`, "");
+  const base = r.scenarios.find((s) => s.scenario === "baseline")!;
+  const purposes = [...new Set(r.scenarios.flatMap((s) => Object.keys(s.calls)))].sort();
+  lines.push("| scenario | ok | revise rounds | " + purposes.map((p) => `${p} calls`).join(" | ") + " | cost | usual-dish share | gaps first plan → saved |", "|---|---|---|" + purposes.map(() => "---").join("|") + "|---|---|---|",
+    ...r.scenarios.map((s) => `| ${s.scenario} | ${s.ok ? "yes" : `NO ${s.error ?? ""}`} | ${s.rounds}${s.scenario === "baseline" ? "" : ` (baseline ${base.rounds})`} | ${purposes.map((p) => s.calls[p] ?? 0).join(" | ")} | $${s.cost.toFixed(3)} | ${s.usualShare ?? "–"}% | ${s.scenario === "guidance" || s.scenario === "firm" ? `${s.gapsBefore.length} → ${s.gapsAfter.length}` : "–"} |`), "");
+  for (const s of r.scenarios.filter((x) => x.scenario !== "baseline")) {
+    lines.push(`### ${s.scenario}: per-person day totals`, "", "| person | date | kcal | protein g | carbs g | fat g | fibre g | partial |", "|---|---|---|---|---|---|---|---|",
+      ...s.days.map((d) => `| ${d.name} | ${d.date} | ${num(d.numbers.kcal)} | ${num(d.numbers.protein_g)} | ${num(d.numbers.carbs_g)} | ${num(d.numbers.fat_g)} | ${num(d.numbers.fibre_g)} | ${d.partial ? "yes" : ""} |`), "");
+    if (s.scenario !== "inform") lines.push(`Gaps on the first plan: ${s.gapsBefore.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`,
+      `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, ...(s.scenario === "firm" ? [`Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`] : []), "");
+  }
+}
+done(lines, { kind: "eval3-families", runs: RUNS, models: UPSTREAM, spend, bars, errors, results }, pass);

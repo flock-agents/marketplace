@@ -21,7 +21,7 @@ export function seedFamily(k: Booted, f: FamilyFixture): void {
   if (f.plans.length) k.planner.week.plans.save(f.plans as any, "fixture");
 }
 
-const UPSTREAM = { fast: "google/gemini-3.1-flash-lite", balanced: "google/gemini-3.5-flash-lite", "balanced-reasoning": "google/gemini-3.5-flash-lite", best: "google/gemini-3.5-flash-lite" };
+export const UPSTREAM = { fast: "google/gemini-3.1-flash-lite", balanced: "google/gemini-3.5-flash-lite", "balanced-reasoning": "google/gemini-3.5-flash-lite", best: "google/gemini-3.5-flash-lite" };
 
 /** One run of a case on its own temp home: seed, send the line (or ask for the week), check. Returns the failures. */
 async function runOnce(c: LiveCase): Promise<string[]> {
