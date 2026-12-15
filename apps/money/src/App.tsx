@@ -38,9 +38,9 @@ export default function App() {
         ),
       }}
     >
-      {shown === "transactions" ? <TransactionsPage selected={selected} onSelect={setSelected} />
+      {shown === "transactions" ? <TransactionsPage onSelect={setSelected} />
         : shown === "budgets" ? <BudgetsPage />
-        : shown === "investments" ? <InvestmentsPage selected={selected} onSelect={setSelected} />
+        : shown === "investments" ? <InvestmentsPage onSelect={setSelected} />
         : shown === "goals" ? <GoalsPage selected={selected} onSelect={setSelected} />
         : <OverviewPage selected={selected} onSelect={setSelected} />}
     </AppShell>
