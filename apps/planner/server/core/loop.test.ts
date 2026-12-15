@@ -419,7 +419,7 @@ describe("nutrition targets in the plan loop", () => {
     routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
     weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
   } as unknown as Household);
-  const PROTEIN: Record<string, number> = { "plain rice": 5, "paneer curry": 70, "soya chunks curry": 70 };
+  const PROTEIN: Record<string, number> = { "plain rice": 5, "paneer curry": 70, "soya chunks curry": 70, "dal rice": 30 };
   const per = (p: number) => ({ kcal: 300, protein_g: p, carbs_g: 40, fat_g: 5, fibre_g: 3 });
   const bookOf = (known: string[]) => {
     const kept = new Map<string, NumbersRead>();
@@ -441,7 +441,7 @@ describe("nutrition targets in the plan loop", () => {
       events.push(purpose);
       if (purpose === "numbers") {
         const dishes = JSON.parse(prompt.user.slice(prompt.user.indexOf("["))) as string[];
-        return { ok: true, json: { dishes: dishes.map((dish) => ({ dish, kind: "one_dish", unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) })) } as any };
+        return { ok: true, json: { dishes: dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, kind: "one_dish", unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) })) } as any };
       }
       const want = ids(prompt.user);
       if (purpose === "revise") revisedIds.push(want);
@@ -493,6 +493,21 @@ describe("nutrition targets in the plan loop", () => {
     // The gap is computed from the read numbers: the round fixed it, so it is kept.
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Soya chunks curry"]);
     expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
+  });
+
+  it("a round that shrinks a firm gap without closing it is kept", async () => {
+    const r = rig("Dal rice");
+    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
+  });
+
+  it("a round that makes a gap day partial is not counted as a fix", async () => {
+    const r = rig("Mystery stew");
+    const out = await run(r, fam(true, "firm"), bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.trace).toContain("revise");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
   });
 
   it("code never edits the plan", async () => {

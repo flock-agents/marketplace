@@ -29,7 +29,7 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, targetGaps, tracked, type DishNumbers, type NumbersBook } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
 import { readNumbers } from "./numbers";
 
 /** At most this many revise rounds after the first plan. */
@@ -346,15 +346,22 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   /** How many hard needs fail: those a scoring says are not met, and those code finds broken on a plate (hardNeedBreaks). */
   /** And code's problems on meals that count (`already`: the round's targets), each once. */
   /** A firm target gap on a day with a meal this message may change counts once, as `who|date|nutrient`. */
-  const firmFailed = (current: PlannedMeal[]): string[] => {
+  /** The firm gaps of a plan on days with a meal this message may change. `before`: the gaps of the plan it replaces; a day that
+   *  had one and is partial now (a dish with no numbers) keeps it, so a dish no one has numbers for never reads as a fix. */
+  const firmOf = (current: PlannedMeal[], before: readonly Gap[] = []): Gap[] => {
     if (!numbersBook) return [];
     const ours = new Set(askedOnly(current).map(mealKey));
-    return targetGaps(dayNumbers(plateNumbers(current, i.household, numbersOf)), i.household, current)
-      .filter((g) => g.target.level === "firm" && g.meals.some((k) => ours.has(k))).map((g) => `firm|${g.who}|${g.date}|${g.target.nutrient}`);
+    const days = dayNumbers(plateNumbers(current, i.household, numbersOf));
+    const partial = new Set(days.filter((d) => d.partial).map((d) => `${d.who}|${d.date}`));
+    return [...targetGaps(days, i.household, current).filter((g) => g.target.level === "firm" && g.meals.some((k) => ours.has(k))),
+      ...before.filter((g) => partial.has(`${g.who}|${g.date}`))];
   };
-  const hardFailed = (s: Scores, current: PlannedMeal[], already: ReadonlySet<string> = new Set()): number =>
+  const firmFailed = (current: PlannedMeal[], before?: readonly Gap[]): string[] => firmOf(current, before).map((g) => `firm|${g.who}|${g.date}|${g.target.nutrient}`);
+  /** How far firm gaps are from their bounds, summed in each target's units. */
+  const shortfall = (gaps: readonly Gap[]): number => gaps.reduce((a, g) => a + (g.target.min != null && g.have < g.target.min ? g.target.min - g.have : g.target.max != null ? g.have - g.target.max : 0), 0);
+  const hardFailed = (s: Scores, current: PlannedMeal[], already: ReadonlySet<string> = new Set(), firmBefore?: readonly Gap[]): number =>
     new Set([...s.needs.filter((r) => !r.met && hardIds.has(r.id)).map((r) => r.id), ...textBreakList(askedOnly(current), i.household, undefined, has).map((b) => b.need.id),
-      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`), ...firmFailed(current)]).size;
+      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`), ...firmFailed(current, firmBefore)]).size;
   /** The people a scoring's hard failures at meal `k` are on: a hard need not met there (its node), and a failed plate of someone
    *  a hard need holds for (theirs or a group's they are in). Null when a hard failure there is tied to no one in the household. */
   const needNode = new Map(allNeeds(i.household).map((x) => [x.id, x.node]));
@@ -462,13 +469,16 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // plates; then the higher household-weighted score.
     const roundKeys = new Set(targets.map(mealKey));
     targets.forEach((t) => everTried.add(mealKey(t)));
-    const hardNow = hardFailed(s.json, candidate, roundKeys), hardBefore = hardFailed(bestScores, best, roundKeys);
+    const firmBefore = firmOf(best), firmNow = firmOf(candidate, firmBefore);
+    const hardNow = hardFailed(s.json, candidate, roundKeys, firmBefore), hardBefore = hardFailed(bestScores, best, roundKeys);
+    // Then a firm gap that shrinks (owner: the round is kept when the firm gap shrinks or other scores improve).
+    const shortNow = shortfall(firmNow), shortBefore = shortfall(firmBefore);
     const left = stillOn(candidate).length, had = stillOn(best).length;
     // A re-check is judged on the change only (owner, 10 Dec): fewer of the meals it is about failing on it, before the total,
     // whose noise on meals the change is not about must never drop a round that fixed it.
     const inScope = i.recheck ? [revisable(s.json, candidate).length, revisable(bestScores, best).length] : [0, 0];
     const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had
-      : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : total(s.json, i.household.weights) > total(bestScores, i.household.weights);
+      : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : shortNow !== shortBefore ? shortNow < shortBefore : total(s.json, i.household.weights) > total(bestScores, i.household.weights);
     log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
     next.json.newToFamily.forEach((d) => newToFamily.add(d));
