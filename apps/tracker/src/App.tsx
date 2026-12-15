@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
+import { AppShell, AgentChat, useApp, useHashRoute, label, customPages, type AppShellProps } from "./flock/ui";
 import { ListPage } from "./pages/ListPage";
 import { DetailPage } from "./pages/DetailPage";
 
@@ -12,7 +12,7 @@ export default function App() {
   const [selected, setSelected] = useState<{ id: string; title: string } | null>(null);
   const detailId = page.startsWith("item/") ? page.slice(5) : null;
   useEffect(() => { if (!detailId) setSelected(null); }, [detailId]);   // the chat only knows the row that is open
-  const pages = [{ id: "list", label: label("nav.list", "All"), icon: "list" }];
+  const pages = customPages([{ id: "list", label: label("nav.list", "All"), icon: "list" }]);
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "clipboard"} accent={app.display.accent as AppShellProps["accent"]}

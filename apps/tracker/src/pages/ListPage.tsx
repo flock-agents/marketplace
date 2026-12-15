@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Empty, FilterPill, Form, Heading, InlinePanel, Page, Row, Search, Stack, StatStrip, Table, label, useTable } from "../flock/ui";
+import { Button, Empty, FilterPill, Form, Heading, InlinePanel, Page, Row, Search, Stack, StatStrip, Table, label, useTable, customColumns, customFields, type ColumnSpec } from "../flock/ui";
 import { FIELDS, STATUSES, STATUS_TONES, PRIORITY_TONES, today, type Item } from "./shared";
 
 export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string }) => void }) {
@@ -27,7 +27,7 @@ export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string
         <InlinePanel label="New row" onClose={() => setAdding(false)}>
           <Stack gap="md">
             <Heading level={3}>New row</Heading>
-            <Form fields={[...FIELDS]} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
+            <Form fields={customFields("items", [...FIELDS])} initial={{ status: "New", priority: "Normal" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)} />
           </Stack>
         </InlinePanel>
       ) : null}
@@ -40,13 +40,13 @@ export function ListPage({ onOpen }: { onOpen: (row: { id: string; title: string
         rows={rows} loading={list.loading} error={list.error} hasMore={list.hasMore} onLoadMore={list.loadMore}
         onRowClick={(row) => onOpen(row as Item)}
         empty={<Empty title="Nothing here yet" hint={q || status ? "Nothing matches. Clear the search or the filter." : "Add the first row, or ask the assistant to."} object="clipboard" action={<Button onClick={() => setAdding(true)}>Add a row</Button>} />}
-        columns={[
+        columns={customColumns<ColumnSpec<Item>>("items", [
           { key: "title", label: "Title", width: "wide" },
           { key: "status", label: "Status", kind: "select", tones: STATUS_TONES },
           { key: "owner", label: "Owner", kind: "person" },
           { key: "due", label: "Due", kind: "date" },
           { key: "priority", label: "Priority", kind: "select", tones: PRIORITY_TONES },
-        ]}
+        ])}
       />
     </Page>
   );

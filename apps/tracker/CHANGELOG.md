@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.1
+
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the list page (it is the only page, so it stays), rename or hide Owner, Priority and Notes, and add their own fields to the rows. Title, Status and Due are locked (rename only): the counts, the status filter, the open-first order and the due-date sort read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.3-beta.2
 
 - `ARCHITECTURE.md`: the app's own schema decides about its data; a removed or renamed table or column goes at the next start (no approval step any more), so settle the shape before real rows exist.
