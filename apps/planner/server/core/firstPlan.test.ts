@@ -459,6 +459,16 @@ describe("the nutrition offer and the read-back", () => {
       expect(libraryNames(k.kit.db)).not.toContain("Moong chilla");
       expect(k.planner.week.households.load().setup.dishOffer!.dishes).toEqual(["Moong chilla", "Sprouts usal"]);
     });
+    it("a planned range says the gap after the plan, and the message is kept as sent with it", async () => {
+      const model = fakeModel({ ...answers(), revise: [{ meals: rest }], suggest: [found] });
+      const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
+      const r = await k.op("plan", { from: "2026-12-05", days: 2 });
+      expect(r.message).toMatch(/Appa is at about \d+ g protein on most days \(aim ≥200 g\)\./);
+      const sent = k.planner.week.households.load().setup.chat.filter((l) => l.who === "Assistant").at(-1)!.text;
+      expect(sent).toContain("Appa is at about");
+      expect(sent).toContain("Want me to add Moong chilla and Sprouts usal to Appa's breakfasts?");
+    });
+
     it("a yes adds them to the family's dishes, said in code's line; the offer is closed and never made again", async () => {
       const { k } = await run();
       const r = await tellAndUpdate(k, { lines: [{ id: "y", text: "yes", who: "Manish" }] });

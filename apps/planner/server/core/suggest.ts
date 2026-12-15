@@ -164,7 +164,9 @@ const nameOf = (h: Household, id: string): string => h.tree.find((n) => n.id ===
 
 /** The plain line for the target gaps left (messages.ts gapLine), one per person and nutrient, the two furthest off: where they
  *  are on the gap's days (the middle day's amount) and the family's own bound. `speaker`: the person told, said as "you". */
-export function gapsSaid(h: Household, gaps: readonly Gap[], speaker: string | null = null): string {
+export function gapsSaid(h: Household, gaps: readonly Gap[], speaker: string | null = null, plan: readonly PlannedMeal[] = []): string {
+  // The days in range: the dates planned (home-cooked), else the gaps' own.
+  const inRange = new Set(plan.filter((m) => m.status === "cook").map((m) => m.date));
   const by = new Map<string, Gap[]>();
   for (const g of gaps) by.set(`${g.who}|${g.target.nutrient}`, [...(by.get(`${g.who}|${g.target.nutrient}`) ?? []), g]);
   const groups = [...by.values()].sort((a, b) => b.length - a.length).slice(0, 2);
@@ -172,7 +174,8 @@ export function gapsSaid(h: Household, gaps: readonly Gap[], speaker: string | n
     const g = gs[0], kcal = g.target.nutrient === "kcal";
     const have = median(gs.map((x) => x.have));
     return gapLine({ name: nameOf(h, g.who), you: !!speaker && speaker === g.who, have: kcal ? Math.round(have / 10) * 10 : Math.round(have), nutrient: NAME[g.target.nutrient], kcal,
-      min: g.target.min ?? null, max: g.target.max ?? null, days: [...new Set(gs.map((x) => x.date))].sort().map(weekdayLong) });
+      min: g.target.min ?? null, max: g.target.max ?? null, days: [...new Set(gs.map((x) => x.date))].sort().map(weekdayLong),
+      most: new Set(gs.map((x) => x.date)).size * 2 > Math.max(inRange.size, new Set(gs.map((x) => x.date)).size) && new Set(gs.map((x) => x.date)).size >= 2 });
   }).join(" ");
 }
 

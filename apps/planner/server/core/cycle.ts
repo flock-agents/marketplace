@@ -508,7 +508,7 @@ export function cycle(d: CycleDeps) {
       if (cur.setup.firstPlan) keepQuestion(offer.line, at);
       d.log(`suggest: offered ${andList(offer.dishes)}`);
     }
-    return { line: gapsSaid(h, gaps, speaker), offer: offer?.line ?? null };
+    return { line: gapsSaid(h, gaps, speaker, plan), offer: offer?.line ?? null };
   };
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, `words` (code's
    *  own lines only) after them, no question and no link. FIRST_PLAN_CLOSE is added last, after what was kept. */
@@ -1539,7 +1539,7 @@ export function cycle(d: CycleDeps) {
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
    *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; talk?: Talk; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean; sayGaps?: boolean } = {}): Promise<(RangeResult & { ok: true; words: { message: string; question: string | null }; planned: PlannedMeal[] }) | Extract<RangeResult, { ok: false }>> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
@@ -1574,7 +1574,13 @@ export function cycle(d: CycleDeps) {
       // A planned range is a week plan (the first, the weekly) and carries the Week page link; a quick plan during the setup
       // questions does not (owner, 8 Dec).
       link: opts.quick || opts.noLink ? null : opts.first ? null : d.link(mondayOf(from)) });
-    const message = firstPlanMessage(plan, !!opts.first, !!stored.setup.firstPlan);
+    let message = firstPlanMessage(plan, !!opts.first, !!stored.setup.firstPlan);
+    // A target the plan still misses, said after the plan with the one offer of dishes found for it (owner, 15 Dec), before the
+    // message is kept as sent; never on the setup's first plan, which is the plan and its one closing line only.
+    if (opts.sayGaps && !opts.first && lastRun.gaps.length) {
+      const gap = gapWords(stored.household, lastRun.gaps, lastRun.found, shown);
+      message = linkLast([message, gap.line, gap.offer].filter(Boolean).join("\n\n"));
+    }
     // A plan sent during the setup (the first plan, before their feedback), as sent, is kept in the read's chat (owner, 11 Dec: an "OK" right after it was read with no plan before
     // it, so the rest of the week never came): the family's next line is read as the reply to it.
     if ((firstNow || !stored.setup.feedbackAt) && message) {
@@ -1601,14 +1607,7 @@ export function cycle(d: CycleDeps) {
    *  its message ends with the offer to go on with them (SETUP_OFFER). `fromMinute`: the first day only from the meals eaten at or after it. */
   async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null }): Promise<RangeResult> {
     lastRun = { gaps: [], found: [] };
-    const r = await rangeRun(from, days, opts);
-    // A target the plan still misses, said after the plan with the one offer of dishes found for it (owner, 15 Dec); never on the
-    // setup's first plan, which is the plan and its one closing line only.
-    if (r.ok && !opts?.first && lastRun.gaps.length) {
-      const stored = d.households.load();
-      const gap = gapWords(stored.household, lastRun.gaps, lastRun.found, inOrder(stored, d.plans.list(r.from, r.to)));
-      r.message = linkLast([r.message, gap.line, gap.offer].filter(Boolean).join("\n\n"));
-    }
+    const r = await rangeRun(from, days, { ...opts, sayGaps: true });
     if (!r.ok) {
       // A first plan whose days were all planned already (a quick plan before it covered them) is still the first plan.
       if (opts?.first && r.code === "nothing_to_fill") markFirst(from, addDays(from, days - 1));

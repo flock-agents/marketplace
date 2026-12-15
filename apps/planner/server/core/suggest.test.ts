@@ -87,6 +87,11 @@ describe("what the family is told", () => {
     expect(gapsSaid(h, gaps)).toBe("Asha is at about 50 g protein on most days (aim ≥60 g).");
     expect(gapsSaid(h, gaps, "p1")).toBe("You are at about 50 g protein on most days (aim ≥60 g).");
     expect(gapsSaid(h, [gap("p1", "2026-12-17", 52)])).toBe("Asha is at about 52 g protein on Thursday (aim ≥60 g).");
+    // "On most days" only when more than half the days planned have the gap; else the days are named.
+    const week: PlannedMeal[] = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]
+      .map((date) => ({ date, meal: "Lunch", status: "cook", dishes: ["Rice"], plates: [], cook: null, note: null }));
+    expect(gapsSaid(h, gaps, null, week)).toBe("Asha is at about 50 g protein on Wednesday, Thursday and Friday (aim ≥60 g).");
+    expect(gapsSaid(h, [...gaps, gap("p1", "2026-12-19", 50)], null, week)).toBe("Asha is at about 50 g protein on most days (aim ≥60 g).");
   });
   it("the offer names found dishes the plan did not use, at their meal, never one offered before", () => {
     const f = (dish: string) => ({ dish, meal: "Breakfast", kind: "pieces" as const, unit: "piece" as const, per: { kcal: 1, protein_g: 1, carbs_g: 1, fat_g: 1, fibre_g: 1 }, contains: [] });

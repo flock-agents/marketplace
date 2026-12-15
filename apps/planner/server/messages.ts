@@ -188,10 +188,10 @@ export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calor
 
 /** A target still missed after the last round (owner, 15 Dec): never "The plan already fits that.", but where the person is,
  *  plainly: "Asha is at about 52 g protein on most days (aim ≥70 g)." `you`: said to that person themselves. `days`: the
- *  weekdays the gap is on, "most days" for three or more. */
-export function gapLine(g: { name: string; you?: boolean; have: number; nutrient: string; kcal: boolean; min?: number | null; max?: number | null; days: string[] }): string {
+ *  weekdays the gap is on; `most`: more than half the days planned have it ("on most days"), else the days are named. */
+export function gapLine(g: { name: string; you?: boolean; have: number; nutrient: string; kcal: boolean; min?: number | null; max?: number | null; days: string[]; most?: boolean }): string {
   const amount = (n: number) => (g.kcal ? `${n} kcal` : `${n} g`);
-  const when = g.days.length >= 3 ? "on most days" : `on ${andList(g.days)}`;
+  const when = g.most ? "on most days" : `on ${andList(g.days)}`;
   const aim = g.min != null ? `≥${amount(g.min)}` : `≤${amount(g.max ?? 0)}`;
   return `${g.you ? "You are" : `${g.name} is`} at about ${amount(g.have)}${g.kcal ? "" : ` ${g.nutrient}`} ${when} (aim ${aim}).`;
 }

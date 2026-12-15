@@ -174,3 +174,28 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect([...lockedSoon(meals, "2026-12-01", undefined, slots)]).toContain("2026-12-01 Dinner");
   });
 });
+
+// update_plan with a target still missed after the last round (owner, 15 Dec): nothing changed, and the reply says where the
+// person is, never "The plan already fits that."
+describe("update_plan with a target still missed", () => {
+  it("nothing changed: the gap line in place of the fits line", async () => {
+    const numbers = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
+      ({ dish, kind: "one_dish", unit: "bowl", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 })) });
+    const read = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text: "Less oil in his food", hard: false, said: { quote: "less oil for dad" } }] } };
+    const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])], revise: [{ meals: WEEK, new_to_family: [] }], numbers: [numbers] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const stored = k.planner.week.households.load();
+    const dad = { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, nutrition: { on: true },
+      targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Dad needs 200 g protein" } }],
+      portions: [{ kind: "one_dish", count: 1, unit: "bowl", by: "model" }] };
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [...stored.household.tree, dad] } as never }, "test");
+    const told = await k.op("tell", { lines: [{ text: "less oil for dad", who: "Yogesh" }] });
+    expect(told.plan_update).toBeTruthy();
+    const r = await k.op("update_plan", { meals: told.plan_update.meals });
+    expect(r.changed).toEqual([]);
+    expect(r.message).not.toContain("Updated the plan");
+    expect(r.message).not.toContain(PLAN_FITS);
+    expect(r.message).toMatch(/Dad is at about \d+ g protein on (most days|[A-Z][a-z]+day)/);
+    expect(r.message).toContain("(aim ≥200 g)");
+  });
+});
