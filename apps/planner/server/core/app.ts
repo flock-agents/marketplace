@@ -4,6 +4,7 @@ import type { Hono } from "hono";
 import { householdClock, localStamp, todayStr } from "../dates";
 import { addOption, contentsBook, libraryNames, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents, setFamilyNumbers } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
+import { SETTINGS } from "../db/constants";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
 import { NO_DECIDE, type Decide, type ModelCall } from "../model";
@@ -17,6 +18,14 @@ import { planStore } from "./planStore";
 import { prepHabits, prepOpenOf, setPrepHabit } from "./prepBook";
 import { mountCoreRoutes } from "./routes";
 import { householdFacts, interviewOpen, openSetupQuestions, setupStatus } from "./setup";
+
+/** New dishes a week as saved: a number of 0 or more as it is (a saved 0 stays 0); unset or unreadable is the setting's own
+ *  default, 2 (db/constants.ts; owner, 15 Dec: the 5.0 core fell back to 0). */
+export function newDishesAllowance(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : NEW_DISHES_DEFAULT;
+}
+const NEW_DISHES_DEFAULT = Number(SETTINGS.find((x) => x.key === "new_dishes_per_week")!.default);
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
@@ -36,7 +45,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const numbers = numbersBook(d.db, d.emit);
   const run = cycle({
     households, plans, ask, score, today: () => todayStr(householdClock(d.now())), time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
-    newDishesPerWeek: () => Number(setting(d.db, "new_dishes_per_week")) || 0, dishNotes: () => dishNotes(d.db),
+    newDishesPerWeek: () => newDishesAllowance(setting(d.db, "new_dishes_per_week")), dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
     facts: async () => householdFacts(await d.household().catch(() => null)),
     // The grocery apps are asked only after the first plan, so the status before it needs none.

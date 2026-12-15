@@ -242,6 +242,31 @@ describe("shapes and slot lists in the first plan", () => {
   });
 });
 
+// New dishes a week (owner, 15 Dec: the 5.0 core read an unset setting as 0, the old default is 2): unset is 2; a saved 0 stays 0.
+describe("new dishes a week", () => {
+  const allowance = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "plan")!.user.match(/New dishes allowed this week: about (\d+)\./)?.[1];
+  it("unset: the plan is told about 2", async () => {
+    const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+    const k = await setup(model);
+    await k.op("plan", { from: "2026-12-02", days: 3 });
+    expect(allowance(model)).toBe("2");
+  });
+  it("the allowance read: unset, null or unreadable is 2; a number of 0 or more as it is", async () => {
+    const { newDishesAllowance } = await import("./app");
+    for (const v of [undefined, null, "", "x", NaN, -1, {}]) expect(newDishesAllowance(v), String(v)).toBe(2);
+    for (const [v, n] of [[0, 0], [4, 4], ["7", 7], [2, 2]] as const) expect(newDishesAllowance(v)).toBe(n);
+  });
+  it("a saved 0 stays 0, a saved 4 is 4", async () => {
+    for (const n of [0, 4]) {
+      const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
+      const k = await setup(model);
+      k.kit.settings.learn("new_dishes_per_week", n);
+      await k.op("plan", { from: "2026-12-02", days: 3 });
+      expect(allowance(model)).toBe(String(n));
+    }
+  });
+});
+
 // Nutrition tracking is offered once, after the family OKs the first plan; turning it on fills in the model's usual portions, says
 // them back, and reads the numbers of the shown plan's dishes. The plan itself is never changed by it.
 describe("the nutrition offer and the read-back", () => {
