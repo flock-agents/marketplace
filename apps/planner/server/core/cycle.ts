@@ -10,7 +10,7 @@ import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
 import { kindsOnPlates, PORTION_KINDS, stapleWords, tracked, type DishNumbers, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, noDishLine, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, choiceFor, contentsLine, noDishLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
@@ -474,13 +474,13 @@ export function cycle(d: CycleDeps) {
   }
   /** What was assumed, said back one line a person: only the kinds on their plates in the plan ahead, each other than the everyday
    *  four named by its dish there ("3 idlis"); when no kind on their plates is known, the everyday four (final review I4). */
-  const readBacksOf = (h: Household, added: Map<string, { name: string; rows: Portion[] }>, plan: PlannedMeal[]): string[] =>
+  const readBacksOf = (h: Household, added: Map<string, { name: string; rows: Portion[] }>, plan: PlannedMeal[], speaker: string | null = null): string[] =>
     [...added].flatMap(([id, { name, rows }]) => {
       const book = d.numbers;
       const kinds = book ? kindsOnPlates(plan, h, id, (dish) => book.of(dish)) : new Map<PortionKind, string>();
       const shown = rows.filter((r) => (kinds.size ? kinds.has(r.kind!) : EVERYDAY_KINDS.includes(r.kind!)));
       const text = portionsText(shown, Object.fromEntries(kinds));
-      return text ? [readBack(name, text)] : [];
+      return text ? [readBack(name, text, id === speaker)] : [];
     });
   /** The reply's words, from what was understood and what was actually saved, given only the meals they are shown (`shown`, out
    *  of `all` planned). When those are only some of the planned meals, words that name another meal's dish are asked again once,
@@ -1006,7 +1006,8 @@ export function cycle(d: CycleDeps) {
       const book = d.numbers;
       await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), book, (dish) => book.of(dish), d.log);
     }
-    const readBacks = readBacksOf(household, added, ahead.map(asPlanned));
+    // To the person speaking, "you" (owner, 15 Dec); anyone else by name.
+    const readBacks = readBacksOf(household, added, ahead.map(asPlanned), speakerId(household.tree, theirs));
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
     const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text.includes(PREP_LINE_START);

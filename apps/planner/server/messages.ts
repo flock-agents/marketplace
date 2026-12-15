@@ -187,7 +187,8 @@ export function youtubeThumb(url: string): string | null {
 export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
 
 /** What the model assumed a person has, said back so the family can correct it. */
-export const readBack = (name: string, portions: string): string => `I've assumed ${name} has ${portions}. Tell me if that's off.`;
+/** `you`: the read-back goes to that person themselves (owner, 15 Dec): "I've assumed you have …"; anyone else by name. */
+export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}. Tell me if that's off.`;
 
 /** The everyday kinds, said in their general word; any other kind is said by the dish on the person's plates (`names`), else not. */
 const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi" };

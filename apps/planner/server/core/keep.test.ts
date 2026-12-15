@@ -8,7 +8,7 @@ import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
-import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice } from "./keep";
+import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice, speakerId } from "./keep";
 import { PLAN_FITS } from "./cycle";
 import { READ_SCHEMA } from "./read";
 import { library } from "../db/schema";
@@ -925,5 +925,19 @@ describe("said back from what was stored", () => {
     expect(FIRST_PLAN_CLOSE).toContain("rest of the week");
     expect(firstPlanMessage("PLAN", true, true)).toBe("PLAN");
     expect(firstPlanMessage("PLAN", false, false)).toBe("PLAN");
+  });
+});
+
+describe("speakerId: the person a message's lines are from (owner, 15 Dec: a read-back says \"you\" to them)", () => {
+  const p = (id: string, name: string) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
+  const tree = [p("self", "Asha"), p("wife", "Nila"), p("son", "Kavi")] as never;
+  it("by name, by relation, the owner with no relation; null for two speakers or no one", () => {
+    expect(speakerId(tree, [{ who: "Asha" }])).toBe("self");
+    expect(speakerId(tree, [{ who: "Nila", relation: "wife" }, { who: "nila" }])).toBe("wife");
+    expect(speakerId(tree, [{ who: "Someone", relation: "wife" }])).toBe("wife");
+    expect(speakerId(tree, [{ who: "Owner name" }])).toBe("self");
+    expect(speakerId(tree, [{ who: "Asha" }, { who: "Nila" }])).toBeNull();
+    expect(speakerId(tree, [{ who: "Guest", relation: "friend" }])).toBeNull();
+    expect(speakerId(tree, [])).toBeNull();
   });
 });

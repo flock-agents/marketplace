@@ -330,6 +330,19 @@ describe("the nutrition offer and the read-back", () => {
     expect(appa.portions!.filter((p) => p.by === "model").map((p) => p.kind)).toEqual(["side", "one_dish", "pieces", "drink", "sweet"]);
   });
 
+  it("the read-back speaks to the speaker: \"you\" for the person talking, anyone else by name (owner, 15 Dec)", async () => {
+    const both = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }, { node: "appa", on: true }] } };
+    const portions = { people: ["manish", "appa"].map((id) => ({ id, portions: PORTIONS.people[0].portions })) };
+    const model = fakeModel({ read: [both], ...answers(), portions: [portions] });
+    const k = await withPlan(model);
+    const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Manish" }] });
+    const lines = (r.message as string).split("\n").filter((l) => l.startsWith("I've assumed"));
+    expect(lines).toHaveLength(2);
+    expect(lines.find((l) => l.startsWith("I've assumed you have "))).toBeTruthy();
+    expect(lines.find((l) => l.startsWith("I've assumed Appa has "))).toBeTruthy();
+    expect(r.message).not.toContain("I've assumed Manish");
+  });
+
   /** A scorer that fails every plate of Appa's: a recheck that ran would send his meals to revise. */
   const failAppa = (meals: PlannedMeal[]) => ({ ...allPass(meals, NEEDS), meals: meals.map((m) => ({ date: m.date, meal: m.meal,
     plates: m.plates.map((p) => (p.who === "appa" ? { who: p.who, score: 2, ok: false, why: "too many carbs for his aim" } : { who: p.who, score: 9, ok: true, why: "fine" })) })) });
