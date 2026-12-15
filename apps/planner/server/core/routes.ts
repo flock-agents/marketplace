@@ -26,6 +26,9 @@ export const SEND_PLAN = "Send message to the family word for word as one messag
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, then send its message word for word. Say nothing before it.";
 /** Between the plan's answer and the planner's own question in one message: Flock posts `message` as one bubble. */
 export const MESSAGE_GAP = "\n\n";
+/** In tell's answer when they asked for something the Meal Planner does not have (owner, 15 Dec: "give nutrition info" was saved
+ *  as a routine word and answered "The plan already fits that."). */
+export const CANNOT_SAY = "They asked for something the Meal Planner does not have (cannot). Tell them plainly, in your own words and in one short line, that you can't give it yet, e.g. \"I don't have exact nutrition info for these meals yet.\" Never say it is saved, done or coming.";
 
 export type RouteDeps = {
   db: Db; cycle: Cycle; households: HouseholdStore; plans: PlanStore;
@@ -152,7 +155,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       // First, so it is read before the focus: owed meals are planned in this same turn (the live failure: the Butler answered
       // NO_REPLY on a stale focus and never called update_plan).
       ...(r.planUpdate ? { next: UPDATE_PLAN_NEXT } : {}),
-      applied: r.applied, saved: r.saved,
+      applied: r.applied, saved: r.saved, ...(r.ok && r.cannot?.length ? { cannot: r.cannot, cannot_say: CANNOT_SAY } : {}),
       // What the plan still owes for what was saved (owed.ts): null, or the meals and what they are about; the Butler calls
       // update_plan next with those meals (owner, 10 Dec).
       plan_update: r.planUpdate ?? null, confirm: setupDone && r.question && !r.options ? [r.question] : [], changed: r.changed,

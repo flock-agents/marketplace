@@ -174,6 +174,8 @@ export type CycleDeps = {
 
 export type MessageResult = {
   ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null;
+  /** What they asked for that the Meal Planner does not have (read.ts cannot): nothing of it saved; the Butler says so. */
+  cannot?: string[];
   /** The two options of a pending this-time-or-every-week question (`question` is it). */
   options?: [string, string];
   /** The lines were about the plan out (planFeedback): only then may the planner's own grocery question follow the reply. */
@@ -886,11 +888,11 @@ export function cycle(d: CycleDeps) {
       const line = prepHabitLine(h.kind, h.item, h.value);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     }
-    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
+    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion, cannot: r.cannot })}`);
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const asking = !!choice && choice !== pending;
-    const base = { ok: true as const, saved: r.saved, feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
+    const base = { ok: true as const, saved: r.saved, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback: hadPlan && aboutPlan, ...(asking ? { options: choice!.options } : {}), question: asking ? choice!.question : r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, then: undefined as string[] | undefined, applied, trace };
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
     const changedNeeds = changedNeedIds(known, household, r.changes);
     // The household as saved differs from before this message (tree, needs, routine, slots, cooks, words): the generic path below.
