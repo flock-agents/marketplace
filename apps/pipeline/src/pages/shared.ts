@@ -1,4 +1,4 @@
-import { label, customFields } from "../flock/ui";
+import { label, customFields, defineTableFields, type ColumnSpec } from "../flock/ui";
 import { STAGES as STAGE_LIST } from "../../server/db/constants";
 
 export interface Deal {
@@ -52,3 +52,16 @@ export const dueLast = (rows: Deal[]): Deal[] => [...rows.filter((r) => r.due), 
 
 /** Total value per stage, in stage order. */
 export const valueByStage = (rows: Deal[]) => STAGES.map((s) => ({ label: stageLabel(s).toLowerCase(), value: rows.filter((r) => r.stage === s).reduce((n, r) => n + (r.value ?? 0), 0), kind: "compact" as const }));
+
+/** Every field of a deal, named once for the whole app: the table, the board, the opened deal and any page the owner makes. */
+export const DEAL_FIELDS = (): ColumnSpec<Deal>[] => [
+  { key: "title", label: cap(one()), width: "wide" },
+  { key: "stage", label: "Stage", kind: "select", options: STAGES, tones: STAGE_TONES, labels: stageLabels() },
+  { key: "owner", label: "Owner", kind: "person" },
+  { key: "value", label: "Value", kind: "money", align: "end" },
+  { key: "next_step", label: "Next step", width: "wide" },
+  { key: "due", label: "Due", kind: "date" },
+];
+defineTableFields("deals", DEAL_FIELDS);
+/** The chat follows the deal opened. */
+export const selectedOf = (d: Deal | null): Selected => (d ? { table: "deals", id: d.id, label: d.title } : null);

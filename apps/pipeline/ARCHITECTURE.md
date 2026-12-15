@@ -88,10 +88,11 @@ One table (server/db/schema.ts) with the kit's `id`, `created_at`, `updated_at`,
 
 ### Pages
 
-- `board`: one lane per stage with the deals as cards. Dragging a card (or the Move to menu on a focused card) changes its stage. The strip above shows the value in each stage.
-- Clicking a card or row opens the deal above the page: Edit, Delete (asks first, with Undo) and Close.
-- `table`: every deal (soonest due first, no due date last), with search, a Stage filter, load more and an Add form.
-- Two pages put the nav on top. The agent chat sits beside the page; the deal last clicked is sent as its context.
+Each page is one `DataView` block over `deals` (one saved view; declared in `flock.app.json` `customize.views`). The deal's fields are named once in `DEAL_FIELDS` (src/pages/shared.ts, `defineTableFields`).
+- `table` (All deals, first): a table, soonest due first (no due date last). Cells edit in place; "+ New" adds a deal; the Open button (a small icon on phones) opens the deal with every field and Delete. The strip above shows the value in each stage.
+- `board` (Pipeline): one lane per stage. Dragging a card (or the Move to menu on a focused card) changes its stage; a card opens the deal. Add opens the full New deal form.
+- Each block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new page" adds the owner's own page, which the app shell draws. The agent chat sits beside the page; the deal last opened is its context.
+- A viewer without the "data" level sees everything read-only.
 
 ### What to change first
 
@@ -103,4 +104,4 @@ One table (server/db/schema.ts) with the kit's `id`, `created_at`, `updated_at`,
 
 ### Words the owner can change (labels)
 
-`noun.one` / `noun.many` (default deal / deals) rename what a row is across the pages. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values. The value strip, card value and Value column appear only once some row has a value.
+`noun.one` / `noun.many` (default deal / deals) rename what a row is across the pages. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values. The value strip and card value appear only once some row has a value.

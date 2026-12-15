@@ -9,14 +9,14 @@ const STARTERS = ["What has gone quiet?", "What is due this week?", "What should
 
 export default function App() {
   const app = useApp();
-  const [page, go] = useHashRoute("board");
+  const [page, go] = useHashRoute("table");
   const [selected, setSelected] = useState<Selected>(null);
   useEffect(() => setSelected(null), [page]);   // the chat follows the page: a deal picked elsewhere is not what the viewer is looking at now
   const pages = customPages([
-    { id: "board", label: label("nav.board", "Board"), icon: "kanban" },
-    { id: "table", label: label("nav.table", "Table"), icon: "table" },
+    { id: "table", label: label("nav.table", "All deals"), icon: "table" },
+    { id: "board", label: label("nav.board", "Pipeline"), icon: "kanban" },
   ]);
-  const shown = pages.some((p) => p.id === page) ? page : "board";   // a page the owner hid opens the board instead
+  const shown = pages.some((p) => p.id === page) ? page : pages[0]?.id ?? "board";   // a page the owner hid opens the first one shown
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "briefcase"} accent={app.display.accent as AppShellProps["accent"]}
@@ -32,7 +32,7 @@ export default function App() {
         ),
       }}
     >
-      {shown === "table" ? <TablePage selected={selected} onSelect={setSelected} /> : <BoardPage selected={selected} onSelect={setSelected} />}
+      {shown === "board" ? <BoardPage onSelect={setSelected} /> : <TablePage onSelect={setSelected} />}
     </AppShell>
   );
 }

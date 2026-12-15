@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
-  "version": "1.2.0-beta.1",
+  "version": "1.2.0-beta.2",
   "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
@@ -41,9 +41,9 @@
   "chat": "side",
   "titleFromName": "title.board",
   "labels": {
-    "nav.board": "Board",
-    "nav.table": "Table",
-    "title.board": "Deals",
+    "nav.board": "Pipeline",
+    "nav.table": "All deals",
+    "title.board": "Pipeline",
     "title.table": "All deals",
     "noun.one": "deal",
     "noun.many": "deals",
@@ -69,11 +69,11 @@
   "customize": {
     "pages": {
       "board": {
-        "label": "Board",
+        "label": "Pipeline",
         "locked": true
       },
       "table": {
-        "label": "Table"
+        "label": "All deals"
       }
     },
     "tables": {
@@ -100,6 +100,16 @@
             "locked": true
           }
         }
+      }
+    },
+    "views": {
+      "all_deals": {
+        "table": "deals",
+        "page": "table"
+      },
+      "pipeline": {
+        "table": "deals",
+        "page": "board"
       }
     }
   },

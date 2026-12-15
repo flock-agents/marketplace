@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- Two pages over the one deals table, each one saved view: All deals (a table, first) and Pipeline (the board by stage). Both are `DataView` blocks (`all_deals`, `pipeline`, declared in `flock.app.json` `customize.views`), so the owner, or the app chat, can change each view for everyone (fields shown, filter, sort, layout) or make a new page from it, and anyone can search, filter, sort and hide columns just for themselves. Needs the Flock component library 1.14.0.
+- All deals edits in place: click a cell to change it, "+ New" at the bottom adds a deal, and the Open button (the small icon on phones) opens the deal with every field. On phones it stays a table that scrolls sideways with the name pinned. The Board's card opens the same way. `DealPanel` (the panel under a row or card) is gone, and so are the table page's own search, stage filter and Add form.
+- People who may only look at the app (no "data" level) see no editing, no "+ New" and no Add.
+- A customized copy: take `src/pages/shared.ts` (`DEAL_FIELDS`, `defineTableFields`, `selectedOf`), `TablePage.tsx` and `BoardPage.tsx`, the page order in `App.tsx`, and `customize.views` and the new `nav.*` labels in `flock.app.json`; delete `DealPanel.tsx`. Keep your own card or columns by passing them to the `DataView` (`card`, `view.properties`).
+
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Table page (Board is locked), rename or hide the Owner and Next step fields of deals (the board's cards leave a hidden one out), and add their own fields to deals. Deal, Stage, Value and Due are locked (rename only): the board's lanes, the value strip and the due-date order read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
