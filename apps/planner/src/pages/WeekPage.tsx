@@ -5,8 +5,7 @@ import { DishPanel } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { lastTimeText } from "../../server/dishText";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
-import type { DayNutrition } from "../../server/meals";
-import { numbersRun } from "../../server/core/nutritionText";
+import { dayTotalLines, firstMealIds, mealNumberLines, trackedNames, type NutritionAnswer } from "./nutritionLines";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 /** What is open in the schedule: a meal by its id (with one of its dishes, or a new one, being edited), or an add spot (a day,
@@ -14,15 +13,18 @@ import { send, useLive, why, type DishView, type Family, type MealView, type Rec
 type Open = { meal: string; dish?: string } | { date: string; tapped?: string; slot?: string } | null;
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const numbersLine = (n: DayNutrition["numbers"], targets: DayNutrition["targets"] = []): string => numbersRun(n, targets, true);
-
-/** A tracked person's day, quietly: the day's numbers with their aims beside them, then each meal's. */
-function NutritionRow({ day }: { day: DayNutrition }) {
+/** A meal's lines under its dishes (owner, 15 Dec: the numbers in front of the meal, never a footnote): on the day's first meal
+ *  the day's totals with their aims first, then what differs from everyone eating it, then each tracked person's plate, one quiet
+ *  line each. The day's totals are not a row of their own: the Schedule makes every row open on a tap, and a "Day total" slot
+ *  would put an add spot on every day. */
+function MealSecondary({ totals, text, plates }: { totals: string[]; text: string | undefined; plates: string[] }) {
+  const line = (l: string) => <span className="pl-quiet" style={{ display: "block" }} key={l}>{l}</span>;
   return (
-    <Stack gap="xs">
-      <Row><b>{day.partial ? `${day.name} (partial)` : day.name}</b><span className="pl-quiet">{numbersLine(day.numbers, day.targets)}</span></Row>
-      {Object.entries(day.meals).map(([meal, n]) => <span className="pl-quiet" key={meal}>{`${meal}: ${numbersLine(n)}`}</span>)}
-    </Stack>
+    <>
+      {totals.map(line)}
+      {text ? <span style={{ display: "block" }}>{text}</span> : null}
+      {plates.map(line)}
+    </>
   );
 }
 
@@ -37,6 +39,8 @@ export function WeekPage() {
   const [weekStart, setWeekStart] = useState(thisWeek);
   const [chosen, setChosen] = useState(false);
   const week = useLive<WeekView>(`weeks/${weekStart}`, ["slot_days", "slot_dishes", "dish_ingredients", "library"]);
+  // Each tracked person's plate at each meal (GET /api/plan/nutrition; nobody tracked: none).
+  const plates = useLive<NutritionAnswer>(`plan/nutrition?from=${weekStart}&to=${addDays(weekStart, 6)}`, ["slot_days", "slot_dishes", "library", "house", "people"]);
   const other = useLive<WeekView>(`weeks/${planned}`, ["slot_days"]);
   const family = useLive<Family>("family", ["house", "people", "slots"]);
   const recipes = useTable<RecipeRow>("saved_recipes", { limit: 500 });
@@ -76,8 +80,6 @@ export function WeekPage() {
     return shown.length ? <Row>{shown.map(({ d, link }) => <PlayLink key={d.id} href={link!.href} thumbnail={link!.thumbnail} label={`Watch the ${d.name} video`} />)}</Row> : null;
   };
 
-  // Tracked people's numbers, by day (absent when nobody is tracked).
-  const numbered = (week.data?.days ?? []).filter((d) => d.nutrition?.length);
   const everyone = (family.data?.people ?? []).map((p) => p.name);
   const today = todayStr();
   const meals = (week.data?.days ?? []).flatMap((d) => d.meals).filter((m) => m.ordered_in || m.dishes.length);
@@ -86,6 +88,12 @@ export function WeekPage() {
   const slots = saved.length ? saved : ["Breakfast", "Lunch", "Dinner"];
   for (const m of meals) if (!slots.some((s) => sameSlot(s, m.slot))) slots.push(m.slot);
   const slotOf = (m: MealView) => slots.find((s) => sameSlot(s, m.slot)) ?? m.slot;
+  // Tracked people's numbers on the meals: each day's totals on its first meal, each person's plate on every meal.
+  const days = week.data?.days ?? [];
+  const names = trackedNames(days);
+  const firsts = firstMealIds(meals, slots);
+  const totalsOf = (m: MealView) => (firsts.has(m.id) ? dayTotalLines(days.find((d) => d.date === m.date)?.nutrition) : []);
+  const platesOf = (m: MealView) => (m.ordered_in ? [] : mealNumberLines(plates.data?.plates ?? [], m.date, m.slot, names));
   const status = week.data?.status ?? null;
   const subtitle = status === null ? `Not planned yet · ask ${agent} to plan it`
     : `${week.data?.planned_at ? plannedText(week.data.planned_at) : "Planned"} · tell ${agent} to change anything`;
@@ -162,25 +170,16 @@ export function WeekPage() {
           <>
             <Schedule rows={meals} today={today} from={weekStart} days={7} date={(m) => m.date} slot={slotOf} slots={slots}
               title={(m) => mealLines(m, everyone).title}
-              secondary={(m) => mealLines(m, everyone).secondary}
+              secondary={(m) => {
+                const text = mealLines(m, everyone).secondary, totals = totalsOf(m), mine = platesOf(m);
+                return totals.length || mine.length ? <MealSecondary totals={totals} text={text} plates={mine} /> : text;
+              }}
               tone={(m) => (m.ordered_in ? "muted" : "neutral")}
               trailing={videos}
               selectedId={opened?.id}
               onSelect={(m) => setOpen(opened?.id === m.id ? null : { meal: m.id })}
               onAdd={(date, slot) => setOpen({ date, tapped: slot, slot })}
               expanded={expanded} />
-            {numbered.length ? (
-              <Card title="Numbers">
-                <Stack gap="md">
-                  {numbered.map((d) => (
-                    <Stack gap="xs" key={d.date}>
-                      <b>{dayLabel(d.date)}</b>
-                      {d.nutrition!.map((n) => <NutritionRow key={n.who} day={n} />)}
-                    </Stack>
-                  ))}
-                </Stack>
-              </Card>
-            ) : null}
           </>
         )}
       <Confirm
