@@ -234,13 +234,18 @@ function amountText(count0: number, unit: string | undefined, name: string): str
 
 /** Portion rows in plain words: "3 rotis, 1 cup rice, half a bowl of dal and 3 idlis". An everyday kind by its general word, any
  *  other by the dish named for it in `names` ("pieces": "Idli"); a row with no name is left out. */
-export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>> = {}): string {
-  return andJoin(portionParts(rows, names));
+/** `general(kind, dish)`: whether an everyday kind's dish is said in the kind's general word ("Phulka" as "roti"); by default it
+ *  always is. A read-back by meal says a bread other than a roti by its own name: a paratha is never "roti" (round 4). */
+export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>> = {},
+  general: (kind: string, dish: string) => boolean = () => true): string {
+  return andJoin(portionParts(rows, names, general));
 }
 const andJoin = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
-function portionParts(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>>): string[] {
+function portionParts(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>>,
+  general: (kind: string, dish: string) => boolean): string[] {
   const parts = rows.flatMap((r) => {
-    const name = KIND_NAME[r.kind ?? ""] ?? names[r.kind ?? ""]?.trim().toLowerCase();
+    const dish = names[r.kind ?? ""]?.trim();
+    const name = (dish && !general(r.kind ?? "", dish) ? dish.toLowerCase() : undefined) ?? KIND_NAME[r.kind ?? ""] ?? dish?.toLowerCase();
     return name ? [amountText(r.count, r.unit, name)] : [];
   });
   return parts;

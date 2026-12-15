@@ -7,7 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
-import { dayNumbers, kindsByMeal, needBaselines, plateNumbers, PORTION_KINDS, stapleWords, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
+import { dayNumbers, kindsByMeal, needBaselines, plateNumbers, PORTION_KINDS, stapleKind, stapleWords, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
@@ -553,7 +553,8 @@ export function cycle(d: CycleDeps) {
   }
   /** What was assumed, said back one line a person, grouped by meal (owner, 15 Dec): at each of their home meals in the plan ahead
    *  (the routine's order), only the kinds on their plate there, each other than the everyday four named by its dish there ("2
-   *  idlis"), their row for that meal first, else their row for any meal. When no kind on their plates is known: the everyday four,
+   *  idlis"; a bread other than a roti by its own name, round 4), their row for that meal first, else their row for no
+   *  meal in particular, never another meal's (as the plate counts it). When no kind on their plates is known: the everyday four,
    *  in one list. Never a gap line (the read-back is its own message). */
   const readBacksOf = (h: Household, added: Map<string, { name: string; rows: Portion[] }>, plan: PlannedMeal[], speaker: string | null = null): string[] =>
     [...added].flatMap(([id, { name, rows }]) => {
@@ -565,14 +566,19 @@ export function cycle(d: CycleDeps) {
       }
       const order = slotsToRead(h.routine.meals).map((m) => m.name.toLowerCase());
       const meals = [...byMeal].sort(([a], [b]) => (order.indexOf(a.toLowerCase()) + 1 || 99) - (order.indexOf(b.toLowerCase()) + 1 || 99));
+      const sameMeal = (x: Portion, meal: string) => !!x.meal && x.meal.trim().toLowerCase() === meal.toLowerCase();
       const said = meals.flatMap(([meal, kinds]) => {
         const at = [...kinds.keys()].flatMap((k) => {
-          // Their row for this meal, else for any meal, else (review M1) one they have at another meal: never dropped silently.
-          const r = rows.find((x) => x.kind === k && !!x.meal && x.meal.trim().toLowerCase() === meal.toLowerCase()) ?? rows.find((x) => x.kind === k && !x.meal)
-            ?? rows.find((x) => x.kind === k);
+          // As the plate counts it (nutrition.ts servingsOf): their row for this meal, else their row for no meal in particular;
+          // never a row of another meal (round 4, live: "3 rotis at dinner" was read back at breakfast; this replaces review M1's
+          // fallback to any meal's row). With neither, the plate counts one serving by default: nothing assumed to say back.
+          const r = rows.find((x) => x.kind === k && sameMeal(x, meal)) ?? rows.find((x) => x.kind === k && !x.meal);
           return r ? [r] : [];
         });
-        const text = portionsText(at, Object.fromEntries(kinds));
+        // The everyday kinds in their general word ("dal", "sabzi", "rice" name what the dish is), except bread: "roti" is one
+        // bread, so another (a paratha, a chilla counted as bread) is said by its own name (round 4, live: "breakfast 2 rotis"
+        // with no roti on the plate).
+        const text = portionsText(at, Object.fromEntries(kinds), (k, dish) => k !== "bread" || stapleKind(dish) === "bread");
         return text ? [{ meal, portions: text }] : [];
       });
       return said.length ? [readBackByMeal(name, said, id === speaker)] : [];

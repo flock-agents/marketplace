@@ -26,6 +26,7 @@ Nutrition for the people who want it.
 - Turning tracking on or off for someone is its own quick step (`planner_set_tracking`): nothing is planned again. Turned on, their assumed portions are read back; a tracking ask with a target ("track my protein, at least 75 g") still goes to the planner's usual read.
 - A wish said again ("Mum needs a bit more protein too" when it is already saved), or tracking turned off in a message, no longer plans the whole week again: nothing changes and nothing is owed.
 - Only dishes on the plan you get are kept in your dish book: the dishes of a try the planner threw away no longer are. A dish you named yourself ("breakfast is dhokla or poha") is kept as yours, never as one the planner made up; on upgrade, such dishes already kept as the planner's become yours.
+- The read-back of someone's portions puts each portion under the meal it is for: "3 rotis at dinner" is no longer said at breakfast, and a paratha is said as a paratha, never as rotis.
 
 ## 5.6.1-beta.3
 

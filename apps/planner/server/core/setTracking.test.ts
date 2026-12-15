@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { joinOwed } from "./owed";
+import { keepReadNumbers } from "../dishBook";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -78,5 +79,30 @@ describe("set_tracking (round 4 C)", () => {
     expect(nobody.notes).toEqual(["No one called Asha is in the family."]);
     const bad = await k.owner("POST", "/api/tracking", { person: "Ravi" });
     expect(bad.status).toBe(400);
+  });
+
+  // Round 4 F (live: "3 rotis at dinner" read back at breakfast, a paratha read back as "2 rotis"): the read-back says only the
+  // person's own rows that the plate counts at that meal (that meal's row, else a row for no meal), a bread by its own name
+  // unless it is a roti.
+  it("the read-back puts each portion under its own meal, and says a paratha as a paratha", async () => {
+    const model = fakeModel({});
+    const k = await boot({ model, now: NOW });
+    const rows = (bread: object) => [{ kind: "bread", count: 3, unit: "piece", meal: "Dinner", by: "model" }, { kind: "one_dish", count: 1, unit: "bowl", by: "model" }, bread];
+    const house = { ...HOUSE, routine: { ...HOUSE.routine, meals: [{ name: "Breakfast" }, { name: "Dinner" }] }, tree: [HOUSE.tree[0],
+      person("self", "Ravi", { nutrition: { on: false }, portions: rows({ kind: "rice", count: 1, unit: "cup", by: "model" }) }),
+      person("son", "Kabir", { nutrition: { on: false }, portions: rows({ kind: "bread", count: 2, unit: "piece", by: "model" }) })] };
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: house as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
+    const per = { kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 6, fibre_g: 3 };
+    keepReadNumbers(k.kit.db, [{ dish: "Aloo paratha", meal: "Breakfast", kind: "bread", unit: "piece", per }, { dish: "Phulka", meal: "Dinner", kind: "bread", unit: "piece", per },
+      { dish: "Soy chunk soup", meal: "Dinner", kind: "one_dish", unit: "bowl", per }], "test");
+    k.planner.week.plans.save(["2026-12-03", "2026-12-04"].flatMap((date) => [
+      { date, meal: "Breakfast", status: "cook" as const, dishes: ["Aloo paratha"], plates: [{ who: "household", dishes: ["Aloo paratha"] }] },
+      { date, meal: "Dinner", status: "cook" as const, dishes: ["Phulka", "Soy chunk soup"], plates: [{ who: "household", dishes: ["Phulka", "Soy chunk soup"] }] }]), "app");
+    // Ravi's only bread row is for dinner: nothing is said at breakfast, where the paratha counts a serving by default.
+    expect((await k.op("set_tracking", { person: "Ravi", on: true })).view).toBe("I've assumed Ravi has: dinner 3 rotis and a bowl of soy chunk soup.");
+    // Kabir has a bread row for no meal in particular too: at breakfast it is his aloo parathas; at dinner his dinner row wins.
+    expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I've assumed Kabir has: breakfast 2 aloo parathas; dinner 3 rotis and a bowl of soy chunk soup.");
+    expect(model.calls).toHaveLength(0);
   });
 });
