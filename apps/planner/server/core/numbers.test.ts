@@ -53,7 +53,14 @@ describe("defaultPortions", () => {
   it("defaultPortions drops a missing or zero kind", async () => {
     const { rice: _r, ...rest } = KIND_COUNTS;
     const ask: Ask = async () => ({ ok: true, json: { people: [{ id: "dad", portions: { ...rest, sweet: 0 } }] } as any });
-    const r = await defaultPortions(ask, [dad]);
+    const warn = console.warn;
+    const warned: string[] = [];
+    console.warn = (...a: unknown[]) => { warned.push(a.join(" ")); };
+    let r: Awaited<ReturnType<typeof defaultPortions>>;
+    try { r = await defaultPortions(ask, [dad]); } finally { console.warn = warn; }
+    expect(warned.length).toBe(1);
+    expect(warned[0]).toContain("rice");
+    expect(warned[0]).toContain("sweet");
     const kinds = r.ok ? r.json.dad.map((x) => x.kind) : [];
     expect(kinds).not.toContain("rice");
     expect(kinds).not.toContain("sweet");
