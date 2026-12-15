@@ -5,6 +5,20 @@ import { tellLines } from "./routes";
 import { ASSISTANT } from "./householdStore";
 
 describe("tell's lines", () => {
+  test("a line from: butler is the Butler's own note, whoever it names, kept beside Flock's chat (owner, 15 Dec)", () => {
+    const lines = tellLines({ chat: [{ id: "a2", who: "Ravi", text: "track me again" }],
+      lines: [{ who: "Ravi", from: "butler", text: "The numbers for Ravi look wrong to me" }] });
+    expect(lines).toEqual([{ id: "a2", who: "Ravi", text: "track me again" }, { who: ASSISTANT, text: "The numbers for Ravi look wrong to me", note: true }]);
+  });
+
+  test("the read shows a Butler's note as context only and says never to save it", async () => {
+    const { readPrompt } = await import("./read");
+    const { emptyHousehold } = await import("./householdStore");
+    const p = readPrompt({ household: emptyHousehold(), today: "2026-12-15", lines: [{ who: "Ravi", text: "yes" }, { who: ASSISTANT, text: "Numbers look off", note: true }], recent: [], planned: [], open: [] });
+    expect(p.user).toContain("Butler's note (context only): Numbers look off");
+    expect(p.system).toContain("A \"Butler's note\" line is the assistant's own concern, for context only: never save anything from it");
+  });
+
   test("Flock's chat alone is read, its Butler lines as the assistant's", () => {
     const lines = tellLines({ chat: [{ id: "a1", who: "Butler", text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }] });
     expect(lines).toEqual([{ id: "a1", who: ASSISTANT, text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }]);

@@ -202,6 +202,8 @@ saves exactly what you write; what you leave out stays as it is.
 
 How to read:
 - Only the family's lines are their words. The assistant's lines are questions, never facts of theirs.
+- A "Butler's note" line is the assistant's own concern, for context only: never save anything from it (no need, portion, target,
+  tracking or dish correction for anyone), never quote it, and never read it as the family's answer to anything.
 - One rule for all you save (needs, routine, presence, about): first ask what the words change, and for how long.
   - How this house eats from now on (a habit, who eats where, a rule, what someone eats): saved to the household.
   - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a school trip
@@ -604,7 +606,7 @@ export type ReadInput = { household: Household; today: string; time?: string; li
   log?: (l: string) => void };
 
 export function readPrompt(i: ReadInput): { system: string; user: string; schema: object } {
-  const line = (l: ChatLine) => `${l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
+  const line = (l: ChatLine) => `${l.note ? "Butler's note (context only)" : l.who}${l.relation ? ` (${l.relation})` : ""}: ${l.text}`;
   const user = [
     `Today: ${i.today}${i.time ? `, now ${i.time}` : ""}`, "", "Calendar:", calendarText(i.today), "",
     "Household model now:", householdText(i.household), "",
