@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
+import { AppShell, AgentChat, useApp, useHashRoute, label, customPages, type AppShellProps } from "./flock/ui";
 import { GalleryPage } from "./pages/GalleryPage";
 import { DetailPage } from "./pages/DetailPage";
 
@@ -12,7 +12,7 @@ export default function App() {
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const detailId = page.startsWith("entry/") ? page.slice(6) : null;
   useEffect(() => { if (!detailId) setSelected(null); }, [detailId]);   // the chat only knows the entry that is open
-  const pages = [{ id: "gallery", label: label("nav.gallery", "All"), icon: "layout-grid" }];
+  const pages = customPages([{ id: "gallery", label: label("nav.gallery", "All"), icon: "layout-grid" }]);
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "phone"} accent={app.display.accent as AppShellProps["accent"]}

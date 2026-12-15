@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button, Confirm, Detail, ErrorCard, Form, Image, Page, Skeleton, kitFetch, useRecord, useTable, useToast } from "../flock/ui";
-import { fieldsFor, kindsIn, objectFor, type Entry } from "./shared";
+import { Button, Confirm, Detail, ErrorCard, Form, Image, Page, Skeleton, kitFetch, useRecord, useTable, useToast, customDetail, customFields } from "../flock/ui";
+import { fieldsFor, FIELDS, kindsIn, objectFor, type Entry } from "./shared";
 
 interface Props { id: string; onBack: () => void; onSelect: (row: { id: string; name: string } | null) => void }
 
@@ -20,6 +20,7 @@ function DetailBody({ id, onBack, onSelect, retry }: Props & { retry: () => void
   useEffect(() => { if (row) onSelect({ id: row.id, name: row.name }); }, [row?.id, row?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   if (loading) return <Page title="Loading"><Skeleton variant="card" lines={5} /></Page>;
   if (error || !row) return <Page title="Not found" actions={<Button variant="ghost" icon="arrow-left" onClick={onBack}>Back</Button>}><ErrorCard title="Couldn't open this entry" message={error ?? "It may have been deleted."} onRetry={retry} /></Page>;
+  const picture = customFields("entries", [...FIELDS]).some((f) => f.name === "image");   // a hidden picture shows the kind's object
   const remove = async () => {
     setAsking(false);
     let changeId: string | undefined;
@@ -38,17 +39,17 @@ function DetailBody({ id, onBack, onSelect, retry }: Props & { retry: () => void
       </>}
     >
       {editing ? (
-        <Form fields={[...fieldsFor(kindsIn([...all.rows, row]))]} initial={{ ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(v as Partial<Entry>); setEditing(false); }} />
+        <Form fields={customFields("entries", [...fieldsFor(kindsIn([...all.rows, row]))])} initial={{ ...row }} onCancel={() => setEditing(false)} onSubmit={async (v) => { await update(v as Partial<Entry>); setEditing(false); }} />
       ) : (<>
         <div style={{ maxWidth: 373 }}>{/* 4:3 at 373px wide is 280px tall, so wide screens do not get a 600px block */}
-          <Image src={row.image} alt={row.name} ratio="4:3" object={objectFor(row.kind)} />
+          <Image src={picture ? row.image : null} alt={row.name} ratio="4:3" object={objectFor(row.kind)} />
         </div>
-        <Detail fields={[
-          { label: "Kind", value: row.kind, kind: "select", tones: { [row.kind]: "accent" } },
-          { label: "Phone", value: row.phone },
-          { label: "Website", value: row.url, kind: "url" },
-          { label: "Notes", value: row.notes },
-        ]} />
+        <Detail fields={customDetail("entries", row as unknown as Record<string, unknown>, [
+          { label: "Kind", value: row.kind, kind: "select" as const, tones: { [row.kind]: "accent" as const }, field: "kind" },
+          { label: "Phone", value: row.phone, field: "phone" },
+          { label: "Website", value: row.url, kind: "url" as const, field: "url" },
+          { label: "Notes", value: row.notes, field: "notes" },
+        ])} />
       </>)}
       <Confirm open={asking} title="Delete this entry?" body="You can undo it for a few seconds." confirmLabel="Delete" tone="danger" onConfirm={remove} onCancel={() => setAsking(false)} />
     </Page>

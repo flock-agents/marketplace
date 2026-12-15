@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.1
+
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Phone, Website, Picture link and Notes fields of entries (a hidden picture shows the kind's object instead), and add their own fields to entries. The All and entry pages, Name and Kind are locked (rename only): the gallery, search, the kind filter and the entry page read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.3-beta.2
 
 - The Directory page follows the kit's layout rules: no box inside a box (a New form sits in its panel without a second card), and spacing comes from `Row` and `Stack` instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row` and `Stack`).
