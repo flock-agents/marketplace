@@ -20,7 +20,7 @@ export const HOW_TO_ASK = [
 
 /** A plan asked for before the questions are done never ends the setup (owner, 7 Dec: a "what should we make today?" was
  *  planned and the rest of the questions were never asked). */
-export const PLAN_DURING_SETUP = "Setup ends only when this focus says so: you ask the Meal Planner's questions, and planning never takes their place. When they ask for a plan or for today's meals before then, call planner_plan { from, days } for just the days they asked for: its message answers them and asks whether to go on with the questions. Send it as it is, then wait for their answer.";
+export const PLAN_DURING_SETUP = "Setup ends only when this focus says so: you ask the Meal Planner's questions, and planning never takes their place. When they ask for a plan or for today's meals before then, call planner_plan { from, days } for just the days they asked for: its `view` answers them and its `ask` asks whether to go on with the questions. Send the view as it is and ask that, then wait for their answer.";
 
 /** After a quick plan with the offer to go on: nothing is asked until they answer it. */
 export const OFFERED = "The plan you sent them asks whether to go on with the setup questions. Ask nothing more until they answer: pass their reply to planner_tell { lines } and do what its focus says. Setup is not finished: never say it is.";
@@ -28,14 +28,14 @@ export const OFFERED = "The plan you sent them asks whether to go on with the se
 /** They said not now to the questions: none is asked, nothing is offered by you. */
 export const PAUSED = [
   "The setup questions are paused: they said not now. Ask none of them, and never offer them yourself. Help with what they ask; food and plan messages still go to planner_tell { lines }.",
-  "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its message offers the questions again; send it as it is. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
+  "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its `ask` offers the questions again: send its `view` as it is and ask that. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
   "Setup is not finished: never say it is.",
 ].join("\n");
 
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
   "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
-  "When planner_tell answers with a message, send that message first, word for word; then do what its focus says (it carries the next step).",
+  "When planner_tell answers with a `view`, send it as it is, as its own message; ask its `ask` in your words; then do what its focus says (it carries the next step).",
   "Grocery apps they name now are only saved; connecting them is offered in its own step.",
   PLAN_DURING_SETUP,
 ].join("\n");
@@ -69,6 +69,10 @@ export function connectRules(interview = false, reoffer = false): string {
  *  as asked: final review C1), and the keeper has the Butler act on it now (act_now). Once sent, it reaches planner_tell with
  *  the turn's lines (the Butler's own, or Flock's forward at the turn's end) and is kept as asked. */
 export const GROCERY_SEND = `Send this question now, word for word, as its own message: "${GROCERY_ASK}" Nothing else in the message. Then pass it to planner_tell { lines, butler: your name } as your own line (who: your name), so it is kept as asked. When they answer, save the apps they name with set_shopping_apps first, then pass the reply to planner_tell; the offer to connect them follows.`;
+
+/** The grocery question in a tell's own answer (its `ask`, grocery_apps; round 4: the planner no longer posts it): the Butler asks it
+ *  in this turn, as worded; from then on it was asked (GROCERY_ASKED). */
+export const GROCERY_IN_ANSWER = "Ask the grocery_apps question in this answer's `ask` now, in this turn, word for word, as its own message (a line with only --- between it and your words); it is kept as asked, so never ask it again after this, and ask nothing else about grocery apps. When they answer, save the apps they name with set_shopping_apps first, then pass the reply to planner_tell; the offer to connect them follows.";
 
 /** After a confirmed send: it was asked, and is never asked again (final review I1). */
 export const GROCERY_ASKED = "The Meal Planner has already asked them which apps they order groceries on: never ask it again, and ask nothing else about grocery apps. When they answer, save the apps they name with set_shopping_apps first, then pass the reply to planner_tell; the offer to connect them follows.";
@@ -122,7 +126,7 @@ function connectOwnPart(step: Extract<Step, { do: "connect_own" }>, interview = 
   ].join("\n");
 }
 
-export const SEND_PLAN_RULE = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
+export const SEND_PLAN_RULE = "send its `view` as it is, only to the people in send_to, then ask its `ask` (whether the plan looks right) in one short line of your own, and nothing else";
 
 /** Each planner_ tool is one of the app's operations, also reachable by its route when the tool is not there (a run where
  *  planner_plan was missing ended with no plan and the family told it was all set). */
@@ -162,13 +166,13 @@ function confirmPart(asks: OpenAsk[]): string {
  *  (does it look right, the rest of the week follows), so nothing more is asked. The rest of the setup week is planned by
  *  planner_tell once they OK or change it (cycle.ts), never by a plan call. */
 function feedbackPart(pending: PendingPlan | undefined): string {
-  const next = "Send what they say (an OK or what to swap, in one message or several) to planner_tell { lines } and send its message as it is: once they OK or change the plan, that message carries the rest of the week. Then do what its focus says.";
-  if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
-  return `The plan is with them, and its message already asked whether it looks right: ask nothing more about it. ${next} Never call planner_plan for the rest of the week.`;
+  const next = "Send what they say (an OK or what to swap, in one message or several) to planner_tell { lines } and send its `view` as it is: once they OK or change the plan, that view carries the rest of the week. Then do what its focus says.";
+  if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with its ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
+  return `The plan is with them, and you already asked whether it looks right: ask nothing more about it. ${next} Never call planner_plan for the rest of the week.`;
 }
 
 /** The rest of the setup week is planned by planner_tell itself once they OK or change the plan: never a plan call of its own. */
-export const REST_BY_TELL = "They are answering the first plan; the rest of the week comes with planner_tell, once they OK it. Send what they say next to planner_tell { lines } and send its message as it is. Never call planner_plan for the rest of the week.";
+export const REST_BY_TELL = "They are answering the first plan; the rest of the week comes with planner_tell, once they OK it. Send what they say next to planner_tell { lines } and send its `view` as it is. Never call planner_plan for the rest of the week.";
 
 /** They asked to do the setup again: one message with what is saved, in a short outline, and one ask. Never "already saved". */
 function reviewPart(known: string[]): string {

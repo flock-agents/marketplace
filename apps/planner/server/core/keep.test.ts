@@ -7,9 +7,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, said as factsOf } from "./fakeModel.fixture";
 import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice, speakerId } from "./keep";
-import { PLAN_FITS } from "./cycle";
 import { READ_SCHEMA } from "./read";
 import { library } from "../db/schema";
 import { addOption, listOptions } from "../dishBook";
@@ -74,8 +73,8 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "father-in-law").length).toBe(before);
     // Saved, not "Changed" (tell no longer changes it), said once, at the top of the plan update (live cosmic-grove 11 Dec).
-    expect(String(r.message)).toStartWith("Saved for this Saturday only.");
-    expect(String(r.message).split("Saved for this Saturday only.").length).toBe(2);
+    expect(r.saved).toEqual(["Saved for this Saturday only."]);
+    expect(factsOf(r).split("Saved for this Saturday only.").length).toBe(2);
   });
 
   it("the model saves a need for a this_time touch (the live failure): code drops it, nothing standing saved", async () => {
@@ -84,7 +83,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const before = JSON.stringify(k.planner.week.households.load().household.tree.map((n) => n.needs));
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(JSON.stringify(k.planner.week.households.load().household.tree.map((n) => n.needs))).toBe(before);
-    expect(String(r.message)).not.toContain("from now on");
+    expect(factsOf(r)).not.toContain("from now on");
   });
 
   it("\"Fridays are always rolls\" is from now on: the need is saved and the line says so", async () => {
@@ -93,7 +92,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const k = await familyB(m, tuesday(), true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Fridays are always rolls", who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "household").some((n) => /rolls/i.test(n.text) && /fri/i.test(n.days ?? ""))).toBe(true);
-    expect(String(r.message).trim().endsWith("Saved: every Friday from now on.")).toBe(true);
+    expect(factsOf(r).trim().endsWith("Saved: every Friday from now on.")).toBe(true);
   });
 
   it("unclear asks with two options; the meal changes now; \"Every Saturday\" saves the need", async () => {
@@ -111,7 +110,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every Saturday", who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "father-in-law").some((n) => /steamed rice/i.test(n.text))).toBe(true);
     expect(k.planner.week.households.load().setup.choice ?? null).toBeNull();
-    expect(String(r2.message ?? "")).toContain("Saved: every Saturday from now on.");
+    expect(factsOf(r2)).toContain("Saved: every Saturday from now on.");
   });
 
   it("unclear, then a reply that is no choice: this time only, nothing saved", async () => {
@@ -147,7 +146,7 @@ describe("a standing need saved with no touch is still said", () => {
     const k = await familyB(m, tuesday(), true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Fridays are always rolls", who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "household").some((n) => /rolls/i.test(n.text))).toBe(true);
-    expect(String(r.message ?? "")).toContain("Saved: every Friday from now on.");
+    expect(factsOf(r)).toContain("Saved: every Friday from now on.");
   });
 });
 
@@ -182,8 +181,8 @@ describe("fix round 1", () => {
     const m = model([readOf("from_now", [need], { date: SAT, meal: "Lunch", want: "rolls", remove: [] })]);
     const k = await familyB(m, tuesday(), true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Fridays are always rolls", who: "Manish", relation: "husband" }] });
-    expect(String(r.message ?? "")).toContain("Saved: every Friday from now on.");
-    expect(String(r.message ?? "")).not.toContain("every Saturday");
+    expect(factsOf(r)).toContain("Saved: every Friday from now on.");
+    expect(factsOf(r)).not.toContain("every Saturday");
   });
 });
 
@@ -212,7 +211,7 @@ describe("an option goes on the dish list", () => {
     expect(row(k)).toMatchObject({ slot: "Lunch", frequency: "every:14d", said: ADD });
     expect(JSON.parse(row(k)!.days!)).toEqual(["Sat"]);
     expect(allNeedTexts(k)).toEqual(before);
-    expect(String(r.message ?? "")).toContain("Added to your Saturday lunch options.");
+    expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
   });
 
   it("the read also writes the option as a need (the live failure): code drops it, the read's check cannot add it back", async () => {
@@ -234,8 +233,8 @@ describe("an option goes on the dish list", () => {
     const before = allNeedTexts(k);
     const r: any = await tellAndUpdate(k, { lines: [{ text: ADD, who: "Manish", relation: "husband" }] });
     expect(allNeedTexts(k)).toEqual(before);
-    expect(String(r.message ?? "")).toContain("Added to your Saturday lunch options.");
-    expect(String(r.message ?? "")).not.toContain("Changed this Saturday only.");
+    expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
+    expect(factsOf(r)).not.toContain("Changed this Saturday only.");
   });
 
   it("an option touch with no option the read gave: nothing saved, nothing claimed", async () => {
@@ -245,7 +244,7 @@ describe("an option goes on the dish list", () => {
     withoutOption(k);
     const r: any = await tellAndUpdate(k, { lines: [{ text: ADD, who: "Manish", relation: "husband" }] });
     expect(row(k)?.frequency ?? null).toBeNull();
-    expect(String(r.message ?? "")).not.toContain("options.");
+    expect(factsOf(r)).not.toContain("options.");
   });
 
   it("\"khichdi sometimes on Sundays\" is an option for Sunday", async () => {
@@ -258,7 +257,7 @@ describe("an option goes on the dish list", () => {
     expect(kh).toMatchObject({ slot: "Dinner", frequency: "every:14d", said });
     expect(JSON.parse(kh!.days!)).toEqual(["Sun"]);
     expect(allNeedTexts(k)).toEqual(before);
-    expect(String(r.message ?? "")).toContain("Added to your Sunday dinner options.");
+    expect(factsOf(r)).toContain("Added to your Sunday dinner options.");
   });
 
   it("a due option is shown on its meal in the week's plan, and only there", async () => {
@@ -317,22 +316,22 @@ describe("fix round 1: options", () => {
     addOption(k.kit.db, { dish: "Egg Satti Soru", meal: "Lunch", weekdays: [], everyDays: null, said: "satti soru at lunch now and then" }, "Manish");
     const r: any = await tell(k, ADD);
     expect(row(k)?.days ?? null).toBeNull();
-    expect(String(r.message ?? "")).toContain("Added to your lunch options.");
-    expect(String(r.message ?? "")).not.toContain("Saturday lunch options");
+    expect(factsOf(r)).toContain("Added to your lunch options.");
+    expect(factsOf(r)).not.toContain("Saturday lunch options");
   });
 
   it("an option for a meal the household does not have is not saved and not claimed", async () => {
     const k = await familyB(model([read([satti({ meal: "Brunch" })])]), tuesday());
     const r: any = await tell(k, ADD);
     expect(row(k)).toBeUndefined();
-    expect(String(r.message ?? "")).not.toContain("options.");
+    expect(factsOf(r)).not.toContain("options.");
   });
 
   it("the meal is saved under the household's own name for it", async () => {
     const k = await familyB(model([read([satti({ meal: "lunch" })])]), tuesday());
     const r: any = await tell(k, ADD);
     expect(row(k)?.slot).toBe("Lunch");
-    expect(String(r.message ?? "")).toContain("Added to your Saturday lunch options.");
+    expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
   });
 });
 
@@ -351,11 +350,11 @@ describe("what goes with a dish travels with it", () => {
     expect(pairings(k)).toEqual([]);
     expect(r.question).toBe("Just this Saturday, or every time Egg Satti Soru is made?");
     expect(r.options).toEqual(["Just this Saturday", "Every time"]);
-    expect(String(r.message ?? "")).not.toContain("Changed this Saturday only.");
+    expect(factsOf(r)).not.toContain("Changed this Saturday only.");
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Manish", relation: "husband" }] });
     expect(pairings(k).map((n) => n.text)).toEqual([PAIRING.text]);
     expect(k.planner.week.households.load().setup.choice ?? null).toBeNull();
-    expect(String(r2.message ?? "")).toContain("Saved: whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad.");
+    expect(factsOf(r2)).toContain("Saved: whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad.");
   });
 
   it("a pairing read with a this-time touch is never saved silently: it is asked", async () => {
@@ -422,7 +421,7 @@ describe("saved rules can be seen and undone", () => {
   const REPLY = "Here is what I remember for Saturdays: lots of eggs.";
   const rulesModel = (more: object[] = []) => fakeModel({ read: [RULES_READ, ...more], plan: [planned], revise: [planned], score: [allPass([])], reply: [{ message: REPLY, question: "" }] });
 
-  it("savedRulesText lists the day's options and rules, each with the family's words, numbered, ending \"Say which to remove.\"", async () => {
+  it("savedRulesText lists the day's options and rules, each with the family's words, numbered (the ask to remove one is beside it)", async () => {
     const k = await afterPart6(rulesModel());
     const h = k.planner.week.households.load().household;
     const text = savedRulesText(h, listOptions(k.kit.db), { weekday: "Saturday", meal: null });
@@ -432,8 +431,8 @@ describe("saved rules can be seen and undone", () => {
     expect(text).toContain(`. ${PAIRING.text}: "${PAIRING.said.quote}"`);
     expect(text).toContain('Egg curry for lunch on weekends: "You can suggest egg curry for lunch on weekends too"');
     expect(text).not.toContain("Dal about once a week");
-    expect(lines.at(-1)).toBe("Say which to remove.");
-    lines.slice(1, -1).forEach((l, n) => expect(l.startsWith(`${n + 1}. `)).toBe(true));
+    expect(text).not.toContain("Say which to remove.");
+    lines.slice(1).forEach((l, n) => expect(l.startsWith(`${n + 1}. `)).toBe(true));
     // A meal asked narrows it; nothing saved says so.
     expect(savedRulesText(h, listOptions(k.kit.db), { weekday: "Saturday", meal: "Dinner" })).not.toContain("Satti Soru");
     expect(savedRulesText(h, [], { weekday: "Tuesday", meal: "Dinner" })).toBe("Nothing is saved for Tuesday dinner.");
@@ -445,8 +444,8 @@ describe("saved rules can be seen and undone", () => {
     const before = JSON.stringify(k.planner.week.households.load().household);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "what have you saved for Saturdays?", who: "Manish", relation: "husband" }] });
     const h = k.planner.week.households.load().household;
-    expect(String(r.message)).toContain(savedRulesText(h, listOptions(k.kit.db), { weekday: "Saturday", meal: null }));
-    expect(String(r.message)).not.toContain(REPLY);
+    expect(factsOf(r)).toContain(savedRulesText(h, listOptions(k.kit.db), { weekday: "Saturday", meal: null }));
+    expect(factsOf(r)).not.toContain(REPLY);
     expect(m.purposes()).not.toContain("reply");
     expect(JSON.stringify(h)).toBe(before);
     expect(k.planner.week.households.load().setup.rules?.items.length).toBe(savedRules(h, listOptions(k.kit.db), { weekday: "Saturday", meal: null }).length);
@@ -460,7 +459,7 @@ describe("saved rules can be seen and undone", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove 1", who: "Manish", relation: "husband" }] });
     expect(m.purposes().filter((p) => p === "read").length).toBe(reads);
     expect(listOptions(k.kit.db)).toEqual([]);
-    expect(String(r.message)).toBe("Removed Egg Satti Soru from your Saturday lunch options.");
+    expect(factsOf(r)).toBe("Removed Egg Satti Soru from your Saturday lunch options.");
     expect(k.planner.week.households.load().setup.rules ?? null).toBeNull();
   });
 
@@ -470,7 +469,7 @@ describe("saved rules can be seen and undone", () => {
     await tellAndUpdate(k, { lines: [{ text: "what have you saved for Saturdays?", who: "Manish", relation: "husband" }] });
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove the aloo fry one", who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "household").some((n) => n.id === "aloo-fry-is-usually-made-on-saturday-for-lunch")).toBe(false);
-    expect(String(r.message)).toBe("Removed: Aloo fry is usually made on Saturday for lunch.");
+    expect(factsOf(r)).toBe("Removed: Aloo fry is usually made on Saturday for lunch.");
     // The same words again are a line already read: asked in other words.
     await tellAndUpdate(k, { lines: [{ text: "and what is saved for Saturdays now?", who: "Manish", relation: "husband" }] });
     const n = savedRules(k.planner.week.households.load().household, listOptions(k.kit.db), { weekday: "Saturday", meal: null }).findIndex((x) => x.kind === "need" && x.id === PAIRING.id) + 1;
@@ -483,7 +482,7 @@ describe("saved rules can be seen and undone", () => {
     const k = await afterPart6(m);
     await tellAndUpdate(k, { lines: [{ text: "what have you saved for Saturdays?", who: "Manish", relation: "husband" }] });
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove the satti soru one", who: "Manish", relation: "husband" }] });
-    expect(String(r.message)).toBe("Which one? Say its number.");
+    expect(factsOf(r)).toBe("Which one? Say its number.");
     expect(listOptions(k.kit.db).length).toBe(1);
     expect(k.planner.week.households.load().setup.rules?.items.length).toBeGreaterThan(1);
     const reads = m.purposes().filter((p) => p === "read").length;
@@ -524,7 +523,7 @@ describe("fix round 1", () => {
       expect(reads(m)).toBe(before + 1);
       expect(allNeedIds(k)).toEqual(needs);
       expect(listOptions(k.kit.db).length).toBe(1);
-      expect(String(r.message ?? "")).not.toContain("Which one?");
+      expect(factsOf(r)).not.toContain("Which one?");
       expect(k.planner.week.households.load().setup.rules ?? null).toBeNull();
     });
   }
@@ -538,7 +537,7 @@ describe("fix round 1", () => {
       const r: any = await tellAndUpdate(k, { lines: [{ text: line, who: "Manish", relation: "husband" }] });
       expect(reads(m)).toBe(before);
       expect(allNeedIds(k)).not.toContain((two as { id: string }).id);
-      expect(String(r.message)).toStartWith("Removed: ");
+      expect(factsOf(r)).toStartWith("Removed: ");
     }
   });
 
@@ -568,7 +567,7 @@ describe("fix round 1", () => {
     const k = await familyB(m, tuesday());
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Lata" }] });
-    expect(String(r.message ?? "")).toContain("Saved: whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad.");
+    expect(factsOf(r)).toContain("Saved: whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad.");
   });
 
   it("a pairing choice has no weekday of its own, and a read that writes it again saves it once", async () => {
@@ -606,7 +605,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     expect(r.question).toBe("Just this Friday, or every Friday?");
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "Just this Friday", who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
-    expect(String(r2.message)).toBe(`Saved for this Friday only. ${PLAN_FITS}`);
+    expect(factsOf(r2)).toBe("Saved for this Friday only.");
   });
 
   it("a pending Friday choice answered by an unrelated line is this time only, even when the check writes every Friday again", async () => {
@@ -616,16 +615,16 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "also four eggs for me at lunch", who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
     // Settled "this time" by an unrelated line: kept for that Friday, and no line (fix round 2 ruling).
-    expect(String(r2.message ?? "")).not.toContain("Saved for this Friday only.");
-    expect(String(r2.message ?? "")).not.toContain("Saved: every Friday from now on.");
+    expect(factsOf(r2)).not.toContain("Saved for this Friday only.");
+    expect(factsOf(r2)).not.toContain("Saved: every Friday from now on.");
   });
 
   it("the voice note read as from now on: both lines, the exact Friday one and the dislike", async () => {
     const m = withReads([voiceRead("from_now", [GOURD, PANEER])]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    expect(String(r.message)).toContain("Saved: every Friday from now on.");
-    expect(String(r.message)).toContain("Saved: no bottle gourd for Yash.");
+    expect(factsOf(r)).toContain("Saved: every Friday from now on.");
+    expect(factsOf(r)).toContain("Saved: no bottle gourd for Yash.");
     expect(r.question ?? null).toBeNull();
   });
 
@@ -635,19 +634,19 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
       const k = await familyB(withReads([{ ...nothing, options: [{ ...SATTI, quote }] }]), tuesday());
       const r: any = await tellAndUpdate(k, { lines: [{ text, who: "Manish", relation: "husband" }] });
       expect(listOptions(k.kit.db as any).map((o) => o.name)).toEqual([]);
-      expect(String(r.message ?? "")).not.toContain("options.");
+      expect(factsOf(r)).not.toContain("options.");
     }
     // Asked as one, it is kept.
     const k = await familyB(withReads([{ ...nothing, options: [{ ...SATTI, quote: "Add this rice for Saturday lunch option" }] }]), tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: "Add this rice for Saturday lunch option", who: "Manish", relation: "husband" }] });
-    expect(String(r.message)).toContain("Added to your Saturday lunch options.");
+    expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
   });
 
   it("a removed need is said too, worded from what was saved", async () => {
     const m = withReads([{ ...nothing, needs: { upsert: [], remove: ["keep-her-meals-healthy"] } }]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: "forget the healthy meals thing for me", who: "Lata" }] });
-    expect(String(r.message)).toContain("Removed: Keep her meals healthy.");
+    expect(factsOf(r)).toContain("Removed: Keep her meals healthy.");
   });
 
   describe("the pairing turn: asked once, \"Every time\" saves it, never both lines", () => {
@@ -662,7 +661,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
       await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
       const r2: any = await tellAndUpdate(k, { lines: [{ text: "Just this Saturday", who: "Manish", relation: "husband" }] });
       expect(pairingsOf(k)).toEqual([]);
-      expect(String(r2.message ?? "")).not.toContain("Saved: whenever");
+      expect(factsOf(r2)).not.toContain("Saved: whenever");
     });
 
     it("a pairing saved at once (said for every time) never comes with \"Changed this Saturday only.\"", async () => {
@@ -672,8 +671,8 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
       await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
       const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time, and steamed rice for dad this saturday", who: "Manish", relation: "husband" }] });
       expect(pairingsOf(k)).toHaveLength(1);
-      expect(String(r2.message)).toContain("Saved: whenever Egg Satti Soru is made");
-      expect(String(r2.message)).not.toContain("Changed this Saturday only.");
+      expect(factsOf(r2)).toContain("Saved: whenever Egg Satti Soru is made");
+      expect(factsOf(r2)).not.toContain("Changed this Saturday only.");
     });
   });
 
@@ -715,8 +714,8 @@ describe("Task 9 fix round 2", () => {
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k)).toHaveLength(1);
-    expect(String(r.message)).toContain("Saved: every Friday from now on.");
-    expect(String(r.message)).not.toContain("options.");
+    expect(factsOf(r)).toContain("Saved: every Friday from now on.");
+    expect(factsOf(r)).not.toContain("options.");
   });
 
   it("the check sending back an old need as it is (legacy shape) is no Saved line", async () => {
@@ -730,8 +729,8 @@ describe("Task 9 fix round 2", () => {
     const h = k.planner.week.households.load();
     k.planner.week.households.save({ ...h, household: { ...h.household, tree: h.household.tree.map((n) => (n.id === "household" ? { ...n, needs: [...n.needs, legacy as any] } : n)) } }, "fixture");
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    expect(String(r.message)).toContain("Saved: no bottle gourd for Yash.");
-    expect(String(r.message)).not.toMatch(/rasam|Wednesday/i);
+    expect(factsOf(r)).toContain("Saved: no bottle gourd for Yash.");
+    expect(factsOf(r)).not.toMatch(/rasam|Wednesday/i);
   });
 
   it("a Friday choice settled by an unrelated line keeps it that Friday and says nothing; \"Just this Friday\" says it", async () => {
@@ -740,11 +739,11 @@ describe("Task 9 fix round 2", () => {
     await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     const r2: any = await tellAndUpdate(k, { lines: [{ text: "what time is the cook coming", who: "Manish", relation: "husband" }] });
     expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
-    expect(String(r2.message ?? "")).not.toContain("Saved for this Friday only.");
+    expect(factsOf(r2)).not.toContain("Saved for this Friday only.");
     const k2 = await familyB(withReads([read, nothing]), tuesday());
     await k2.op("tell", { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
     const r3: any = await k2.op("tell", { lines: [{ text: "Just this Friday", who: "Manish", relation: "husband" }] });
-    expect(String(r3.message)).toBe(`Saved for this Friday only. ${PLAN_FITS}`);
+    expect(factsOf(r3)).toBe("Saved for this Friday only.");
   });
 
   it("\"Add this rice for Saturday lunch option\" is the option line only: no meal changes, no Changed line", async () => {
@@ -755,7 +754,7 @@ describe("Task 9 fix round 2", () => {
     const k = await familyB(m, tuesday());
     const before = JSON.stringify(k.planner.week.plans.list(SAT, SAT));
     const r: any = await tellAndUpdate(k, { lines: [{ text: ADD, who: "Manish", relation: "husband" }] });
-    expect(r.message).toBe("Added to your Saturday lunch options.");
+    expect(factsOf(r)).toBe("Added to your Saturday lunch options.");
     expect(m.purposes()).not.toContain("plan");
     expect(JSON.stringify(k.planner.week.plans.list(SAT, SAT))).toBe(before);
   });
@@ -773,13 +772,13 @@ describe("Task 9 fix round 2", () => {
     k.planner.week.plans.save([...fixture().plans, tueDinner] as any, "fixture");
     const satLunch = JSON.stringify(k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")?.dishes);
     const r: any = await tellAndUpdate(k, { lines: [{ text: MIXED, who: "Manish", relation: "husband" }] });
-    expect(String(r.message)).toContain("Added to your Saturday lunch options.");
+    expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
     // tell's own words say it is saved (owner, 10 Dec); update_plan's message, joined before them, shows what tonight became.
-    expect(String(r.message)).toContain("Saved for this Tuesday only.");
+    expect(factsOf(r)).toContain("Saved for this Tuesday only.");
     const tue = k.planner.week.plans.list(TUE, TUE).find((x: any) => x.meal === "Dinner");
     expect(tue?.dishes).not.toContain("Paneer butter masala");
     expect(JSON.stringify(k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")?.dishes)).toBe(satLunch);
-    expect(String(r.message)).not.toContain("Changed this Saturday only.");
+    expect(factsOf(r)).not.toContain("Changed this Saturday only.");
   });
 
   it("a new need is said even when its quote is their words paraphrased", async () => {
@@ -788,7 +787,7 @@ describe("Task 9 fix round 2", () => {
     const k = await familyB(withReads([{ ...nothing, needs: { upsert: [needAsRead] } }]), tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "son").some((n) => /mushroom/i.test(n.text))).toBe(true);
-    expect(String(r.message)).toContain("Saved: no mushrooms for Yash.");
+    expect(factsOf(r)).toContain("Saved: no mushrooms for Yash.");
   });
 
   // Fix round 4, e2e turn 2: "Aarav doesn't like the bottle gourd" was read as a pairing on bottle gourd and said as "Saved:
@@ -804,8 +803,8 @@ describe("Task 9 fix round 2", () => {
     const saved = needsOf(k, "son").find((n) => /bottle gourd/i.test(n.text));
     expect(saved?.text).toBe("No bottle gourd for Aarav");
     expect(saved?.when ?? []).toEqual([]);
-    expect(String(r.message)).toContain("Saved: no bottle gourd for Aarav.");
-    expect(String(r.message)).not.toContain("whenever");
+    expect(factsOf(r)).toContain("Saved: no bottle gourd for Aarav.");
+    expect(factsOf(r)).not.toContain("whenever");
   });
 
   // Fix round 3, e2e turn 4: a hard-need break found on dad's plate was revised as the whole meal, and the family's Egg Satti Soru

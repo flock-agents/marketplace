@@ -358,8 +358,9 @@ export function savedRules(h: Household, options: readonly LibraryDish[], q: Rul
   return items;
 }
 
-/** The saved rules and options for a day and meal, numbered, each with the family's own words, ending "Say which to remove."; one
- *  plain line when nothing is saved. Worded here from what is saved, never by the model. */
+/** The saved rules and options for a day and meal, numbered, each with the family's own words (the answer's view; its ask
+ *  RULES_REMOVE_ASK is beside it, round 4); one plain line when nothing is saved. Worded here from what is saved, never by the
+ *  model. */
 export function savedRulesText(h: Household, options: readonly LibraryDish[], q: RulesAsked): string {
   return rulesText(savedRules(h, options, q), q);
 }
@@ -368,8 +369,10 @@ export function rulesText(items: readonly RuleItem[], q: RulesAsked): string {
   const meal = q.meal?.trim().toLowerCase() ?? "";
   const what = day && meal ? `${day} ${meal}` : day ? `${day}s` : meal;
   if (!items.length) return what ? `Nothing is saved for ${what}.` : "Nothing is saved yet.";
-  return [what ? `Saved for ${what}:` : "Saved rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`), "Say which to remove."].join("\n");
+  return [what ? `Saved for ${what}:` : "Saved rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`)].join("\n");
 }
+/** The ask beside a listed set of saved rules: their next line can pick one to remove. */
+export const RULES_REMOVE_ASK = "Say which to remove.";
 
 /** A line that is only a pick from a listed set of rules (fix round 1: "drop 2 rotis from dinner" deleted rule 2, and "cancel
  *  saturday lunch, we're eating out" was asked "which one?", neither read): the whole line is a number ("2", "no. 2", "number 2",

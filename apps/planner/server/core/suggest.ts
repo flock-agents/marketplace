@@ -13,8 +13,7 @@ import { MEASURES, NUTRIENTS, PORTION_KINDS, type Gap, type Measure, type Nutrie
 import { NATURAL_UNIT } from "./numbers";
 import { allNeeds, type Household, type Need, type PlannedMeal } from "./types";
 import type { WebSearch } from "../model";
-import { dishOfferLine, gapLine } from "../messages";
-import { weekdayLong } from "../dates";
+import { dishOfferLine } from "../messages";
 
 /** A dish found for a gap, in the dish book's shape, with what it contains (for the hard-need check). */
 export type FoundDish = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers; contains: string[] };
@@ -158,26 +157,7 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
 export const foundLine = (f: FoundDish): string =>
   `- ${f.dish} (${f.meal}; per ${f.unit}: ${NUTRIENTS.map((n) => `${Math.round(f.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")})`;
 
-const NAME: Record<Nutrient, string> = { kcal: "kcal", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
-const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : 0; };
 const nameOf = (h: Household, id: string): string => h.tree.find((n) => n.id === id)?.name?.trim() || "Someone";
-
-/** The plain line for the target gaps left (messages.ts gapLine), one per person and nutrient, the two furthest off: where they
- *  are on the gap's days (the middle day's amount) and the family's own bound. `speaker`: the person told, said as "you". */
-export function gapsSaid(h: Household, gaps: readonly Gap[], speaker: string | null = null, plan: readonly PlannedMeal[] = []): string {
-  // The days in range: the dates planned (home-cooked), else the gaps' own.
-  const inRange = new Set(plan.filter((m) => m.status === "cook").map((m) => m.date));
-  const by = new Map<string, Gap[]>();
-  for (const g of gaps) by.set(`${g.who}|${g.target.nutrient}`, [...(by.get(`${g.who}|${g.target.nutrient}`) ?? []), g]);
-  const groups = [...by.values()].sort((a, b) => b.length - a.length).slice(0, 2);
-  return groups.map((gs) => {
-    const g = gs[0], kcal = g.target.nutrient === "kcal";
-    const have = median(gs.map((x) => x.have));
-    return gapLine({ name: nameOf(h, g.who), you: !!speaker && speaker === g.who, have: kcal ? Math.round(have / 10) * 10 : Math.round(have), nutrient: NAME[g.target.nutrient], kcal,
-      min: g.target.min ?? null, max: g.target.max ?? null, days: [...new Set(gs.map((x) => x.date))].sort().map(weekdayLong),
-      most: new Set(gs.map((x) => x.date)).size * 2 > Math.max(inRange.size, new Set(gs.map((x) => x.date)).size) && new Set(gs.map((x) => x.date)).size >= 2 });
-  }).join(" ");
-}
 
 /** The offer of found dishes the plan did not use (over the new-dish allowance, or no meal reached): at the meal most of them were
  *  found for, up to three, none offered before. Null when there is none. */

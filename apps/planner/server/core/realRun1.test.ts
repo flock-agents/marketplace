@@ -3,8 +3,8 @@
 // quote was kept twice. Each is held here with fake answers shaped like that run's.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, conversation, fakeModel } from "./fakeModel.fixture";
-import { PLAN_LATER } from "./cycle";
+import { allPass, conversation, fakeModel, said as factsOf } from "./fakeModel.fixture";
+import { PLAN_NOT_READY } from "./cycle";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -19,11 +19,11 @@ describe("the first real run's plan", () => {
     const model = fakeModel({ plan: [plan], score: [(req: ModelRequest) => allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score"]);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-04");
     expect(saved).toHaveLength(9);
     expect(saved.map((m) => m.meal).slice(0, 3)).toEqual(["Breakfast", "Lunch", "Dinner"]);
-    expect(r.message).toContain("Breakfast: Phulka, Bhindi sabzi");
+    expect(factsOf(r)).toContain("Breakfast: Phulka, Bhindi sabzi");
   });
 
   it("meals answered by their ids are matched on the id", async () => {
@@ -41,7 +41,7 @@ describe("the first real run's plan", () => {
     const model = fakeModel({ plan: [first, second], score: [allPass([])], reply: [REPLY] });
     const k = await boot({ model, now: NOW });
     await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(model.purposes()).toEqual(["plan", "plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "plan", "score"]);
     expect(model.calls[1].user).toContain("it used ids that are not in the list: 2026-12-09 Brunch");
     expect(model.calls[1].user).toContain("2026-12-04|Dinner");
     expect(model.calls[1].user).not.toContain("- 2026-12-02|Breakfast");
@@ -53,8 +53,7 @@ describe("the first real run's plan", () => {
     const k = await boot({ model, now: NOW });
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "plan"]);
-    expect(r).toMatchObject({ ok: false, say: PLAN_LATER });
-    expect(r.message).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, reason: "empty_plan", view: null, notes: [PLAN_NOT_READY] });
     expect(JSON.stringify(r)).not.toContain("is planned");
     expect(k.rows("slot_days")).toHaveLength(0);
   });

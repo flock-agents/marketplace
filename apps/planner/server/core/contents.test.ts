@@ -16,7 +16,7 @@ import { addOption, contentsBook, dishContents, setFamilyContents } from "../dis
 import { dishSaid } from "./contents";
 import { stapleWords } from "./nutrition";
 import type { Ask } from "./ask";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { CONTENTS_SCHEMA, containsFood, FOOD_GROUPS } from "./contents";
 import { contentsLine } from "./keep";
 import { hardNeedBreakList, hardNeedBreaks, planLoop } from "./loop";
@@ -236,7 +236,7 @@ describe("the read keeps a family's words about a dish's contents", () => {
     k.planner.week.households.save({ ...s, household: H }, "test");
     k.planner.week.plans.save([lunch({ appa: ["Steamed rice"], me: ["Satti Soru"] })], "test");
     const r = await k.op("tell", { lines: [{ who: "Manish", text: "satti soru has egg in it" }] });
-    expect(String(r.body?.message ?? r.message)).toContain("Saved: Satti Soru has egg in it.");
+    expect(String(r.body?.message ?? said(r))).toContain("Saved: Satti Soru has egg in it.");
     const row = rowsOf(k.kit.db, "satti soru")[0];
     expect(JSON.parse(row.contains_read)).toMatchObject({ from: "family", quote: "satti soru has egg in it", by: "Manish" });
     expect(model.purposes()).not.toContain("plan");

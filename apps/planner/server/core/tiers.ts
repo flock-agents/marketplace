@@ -2,14 +2,14 @@
 // logged, never failed. Scoring is the LLM's on its tier, or Flock's decision model with one small text call (reasons) for what
 // failed: SCORER, or PLANNER_SCORER on the host (an eval's), picks it. The eval build (owner, 1 Dec) scores on the decision model
 // and plans and revises on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low thinking matched best's plans at a fraction of its
-// cost); read and verify are on fast (they held up without thinking, and balanced's long thinking was the slowest part), reply
-// balanced, reasons fast. What a new dish contains (contents.ts, once a dish, batched a plan run) is on fast.
+// cost); read and verify are on fast (they held up without thinking, and balanced's long thinking was the slowest part), reasons
+// fast. The planner writes no reply words (round 4: the Butler writes the reply from its facts), so there is no reply purpose. What a new dish contains (contents.ts, once a dish, batched a plan run) is on fast.
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "reply" | "contents" | "numbers" | "portions" | "suggest";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "portions" | "suggest";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", reply: "balanced", contents: "fast", numbers: "fast", portions: "fast",
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", contents: "fast", numbers: "fast", portions: "fast",
   // New dishes for a target the family's dishes cannot meet (suggest.ts): at most one call a message, real dishes and their numbers.
   suggest: "balanced" };
 export const DEFAULT_TIER: Tier = "balanced";

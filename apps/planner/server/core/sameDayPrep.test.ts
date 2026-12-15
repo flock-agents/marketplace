@@ -4,7 +4,6 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
 import { NEXT_DAY_LINE, PLAN_SYSTEM, SAME_DAY_LINE } from "./plan";
-import { REPLY_SYSTEM } from "./reply";
 import { addDays } from "../dates";
 import type { ModelRequest } from "../model";
 
@@ -72,9 +71,7 @@ describe("the same-day rule is guidance only (owner, 11 Dec: chole suggested at 
     expect(String(model.calls[0].user)).not.toContain(NEXT_DAY_LINE);
   });
 
-  it("the reply says why a dish asked for tonight is not there and offers the next day; the variety rule covers lunch then dinner", () => {
-    expect(REPLY_SYSTEM).toContain('message "Rajma needs soaking overnight, so not tonight."');
-    expect(REPLY_SYSTEM).toContain('question "Put it\non tomorrow\'s dinner instead?"'.replace("\\n", "\n"));
+  it("the variety rule covers lunch then dinner", () => {
     expect(PLAN_SYSTEM).toContain("rajma at Saturday lunch and again at Sunday dinner is two days\n  running");
   });
 });

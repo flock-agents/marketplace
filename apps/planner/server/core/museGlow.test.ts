@@ -1,7 +1,7 @@
 // The Muse Glow run's live-run fixes (docs/2026-12-02-v5-live-run-fixes.md), each held with fake answers shaped like that run's.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { changedNeedIds } from "./cycle";
 import type { Household, PlannedMeal } from "./types";
 import { GROCERY_ASK } from "./grocery";
@@ -22,7 +22,7 @@ describe("a stored quote alone is not a change", () => {
     k.planner.week.plans.save(["2026-12-04", "2026-12-05", "2026-12-06"].map(dinner), "app");
     const r = await k.op("tell", { lines: [{ text: words, who: "Manish" }] });
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.message ?? null).toBeNull();
+    expect(said(r)).toBe("");
     const h = k.planner.week.households.load().household;
     expect(h.tree.find((n) => n.id === "household")!.said.map((s) => s.quote)).toContain(words);
   });
@@ -46,11 +46,11 @@ describe("approval, more days, one message", () => {
     const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
     const r = await k.op("tell", { lines: [{ text: "The meal plan is good. Can I share this with my wife", who: "Manish" }] });
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
-    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
-    expect(r.message).toContain("Here is the rest of the week.");
+    expect(said(r)).not.toContain("Here is the rest of the week.");
     // No grocery question: the grocery apps were the setup's first question (owner, 9 Dec).
-    expect(r.message).not.toContain(GROCERY_ASK);
+    expect(said(r)).not.toContain(GROCERY_ASK);
   });
 
   it("a settled household with an open setup day plans it on a later 'thanks'", async () => {
@@ -60,9 +60,9 @@ describe("approval, more days, one message", () => {
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: "2026-12-02T09:00:00Z" } }, "test");
     const r = await k.op("tell", { lines: [{ text: "thanks", who: "Manish" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
-    expect(r.message).toContain("Rest of the week is in.");
+    expect(said(r)).not.toContain("Rest of the week is in.");
   });
 
   // Owner, 10 Dec: a change to the first plan is no OK; only the OK plans the rest of the week.
@@ -76,8 +76,8 @@ describe("approval, more days, one message", () => {
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(0);
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("family wants: something lighter");
-    expect(r.message).toStartWith("Friday to Sunday is planned.");
-    expect(r.message).toEndWith(FIRST_PLAN_CLOSE);
+    expect(said(r)).toStartWith("Friday to Sunday is planned.");
+    expect(said(r)).toEndWith(FIRST_PLAN_CLOSE);
   });
 
   it("plan_range fills gaps only, in one message showing the whole plan", async () => {
@@ -92,13 +92,13 @@ describe("approval, more days, one message", () => {
     expect(plan.user).not.toMatch(/2026-12-0[345]\|Dinner/);
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-05").map((m) => m.dishes.join())).toEqual(before.map(() => "Phulka,Aloo methi"));
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
-    expect(model.purposes().filter((p) => p === "reply")).toHaveLength(1);
-    expect(r.message).toContain("Planned till the 12th.");
+    expect(model.purposes().filter((p) => p === "reply")).toHaveLength(0);
+    expect(said(r)).not.toContain("Planned till the 12th.");
     // The message is the whole plan from today: the days already planned and the new ones.
-    expect(r.message).toContain("Aloo methi");
+    expect(said(r)).toContain("Aloo methi");
     // Ten days planned; the chat lists five (owner, 10 Dec), the rest are on the Week page.
-    expect((r.message.match(/Dinner:/g) ?? []).length).toBe(5);
-    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
+    expect((said(r).match(/Dinner:/g) ?? []).length).toBe(5);
+    expect(said(r)).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
   });
 
   it("a plan_range alone shows the whole plan, old days with the new", async () => {
@@ -108,9 +108,9 @@ describe("approval, more days, one message", () => {
     const k = await settled(model, []);
     k.planner.week.plans.save(old, "app");
     const r = await k.op("tell", { lines: [{ text: "plan Sunday and Monday too", who: "Manish" }] });
-    expect(r.message).toContain("Old khichdi");
-    expect(r.message).toContain("Aloo methi");
-    expect(r.message).toContain("Added two days.");
+    expect(said(r)).toContain("Old khichdi");
+    expect(said(r)).toContain("Aloo methi");
+    expect(said(r)).not.toContain("Added two days.");
   });
 
   it("a touch change and a range in one turn: one message, the touched meal stays touched", async () => {
@@ -125,8 +125,8 @@ describe("approval, more days, one message", () => {
     expect(model.purposes().filter((p) => p === "plan")).toHaveLength(2);
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-08")).toHaveLength(2);
-    expect(r.message).toContain("Light khichdi");
-    expect(r.message).toContain("Lighter Saturday, and two more days.");
+    expect(said(r)).toContain("Light khichdi");
+    expect(said(r)).not.toContain("Lighter Saturday, and two more days.");
     expect(JSON.stringify(r)).toContain("Light khichdi");
   });
 
@@ -139,8 +139,8 @@ describe("approval, more days, one message", () => {
     const r = await k.op("tell", { lines: [{ text: "looks good, just make Saturday lighter", who: "Manish" }] });
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
-    expect(model.purposes().filter((p) => p === "reply")).toHaveLength(2);
-    expect(r.message).toContain("Light khichdi");
+    expect(model.purposes().filter((p) => p === "reply")).toHaveLength(0);
+    expect(said(r)).toContain("Light khichdi");
   });
 
   it("approval and a range in one turn: one message", async () => {
@@ -151,8 +151,8 @@ describe("approval, more days, one message", () => {
     const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
     const r = await k.op("tell", { lines: [{ text: "looks good, and plan till Saturday", who: "Manish" }] });
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(6);
-    expect(r.message).toContain("All planned.");
-    expect(r.message).toContain("Aloo methi");
+    expect(said(r)).not.toContain("All planned.");
+    expect(said(r)).toContain("Aloo methi");
   });
 
   it("a question about the plan and a range: the answer stays in the one message", async () => {
@@ -161,8 +161,8 @@ describe("approval, more days, one message", () => {
       reply: [{ message: "ANSWER-ABOUT-RICE", question: "" }, { message: "Rest of the week is in.", question: "" }] });
     const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
     const r = await k.op("tell", { lines: [{ text: "looks good, but why so much rice?", who: "Manish" }] });
-    expect(r.message).toContain("ANSWER-ABOUT-RICE");
-    expect(r.message).toContain("Rest of the week is in.");
+    expect(said(r)).not.toContain("ANSWER-ABOUT-RICE");
+    expect(said(r)).not.toContain("Rest of the week is in.");
   });
 
   it("a range over an eating-out row keeps it", async () => {

@@ -7,7 +7,7 @@ import { setupStatus, type StatusInput } from "./setup";
 import { setupFocus } from "../setupFocus";
 import { REOFFER_ASK } from "./grocery";
 import { boot } from "../testkit";
-import { fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const PLAN = { from: "2026-12-02", to: "2026-12-08" };
@@ -87,7 +87,7 @@ describe("the connect offer once more with the first plan", () => {
     expect(first.focus).not.toContain(REOFFER_ASK);
     const second = await k.op("tell", { lines: [{ id: `${NOW.getTime() + 60_000}-b`, text: "ok", who: "Owner" }] });
     // Its own message (owner, 9 Dec): never inside the plan's message, once in all.
-    expect([first, second].filter((r) => String(r.message ?? "").includes(REOFFER_ASK)).length).toBe(0);
+    expect([first, second].filter((r) => said(r).includes(REOFFER_ASK)).length).toBe(0);
     expect([first, second].filter((r) => r.then_send === REOFFER_ASK).length).toBe(1);
     expect(k.planner.week.households.load().setup.grocery?.reofferedAt).toBeTruthy();
     const after = await k.op("status");
@@ -101,7 +101,7 @@ describe("the connect offer once more with the first plan", () => {
     k.planner.week.households.save({ ...cur, setup: { ...cur.setup, ...LATER, firstPlan: PAST } }, "app");
     await k.op("status");
     const r = await k.op("tell", { chat: [{ id: `${NOW.getTime() - 60_000}-q`, who: "Butler", text: REOFFER_ASK }] });
-    expect(String(r.message ?? "")).not.toContain(REOFFER_ASK);
+    expect(said(r)).not.toContain(REOFFER_ASK);
     expect(k.planner.week.households.load().setup.grocery?.reofferedAt).toBeTruthy();
     expect((await k.op("status")).focus).not.toContain(REOFFER_ASK);
   });
@@ -129,15 +129,14 @@ describe("the connect offer once more with the first plan", () => {
     const r = await k.op("plan", {});
     expect(r.ok).toBe(true);
     expect(k.planner.week.households.load().setup.firstPlan).toBeTruthy();
-    expect(r.post_message).toBe(true);
-    expect(String(r.message)).not.toContain(REOFFER_ASK);
+    expect(r.post_message).toBeUndefined();
+    expect(r.view).toContain("is planned.");
+    expect(said(r)).not.toContain(REOFFER_ASK);
     expect(r.then_send).toBeUndefined();
     expect(k.planner.week.households.load().setup.grocery?.reofferedAt ?? null).toBeNull();
     const yes = await k.op("tell", { lines: [{ id: `${new Date("2026-12-03T05:00:00").getTime() + 60_000}-a`, text: "ok", who: "Owner" }] });
-    const msgs = yes.messages as string[];
-    expect(msgs).toHaveLength(2);
-    expect(msgs[1]).toMatch(/\[Week page\]\(\S*\)$/);
-    expect(String(yes.message)).not.toContain(REOFFER_ASK);
+    expect(yes.view).toMatch(/\[Week page\]\(\S*\)$/);
+    expect(said(yes)).not.toContain(REOFFER_ASK);
     expect(yes.then_send).toBe(REOFFER_ASK);
     expect(k.planner.week.households.load().setup.grocery?.reofferedAt).toBeTruthy();
   });

@@ -12,7 +12,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { applyChanges } from "./edits";
 import { ONE_MEAL_LABEL, ONE_MEAL_OFF_LINE, ONE_MEAL_ON_LINE, ONE_MEAL_REMOVED_LINE, savedRules } from "./keep";
 import { hardNeedBreaks } from "./loop";
@@ -101,8 +101,8 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(h.routine.oneMeal?.said.by).toBe("Lata");
     expect(allNeedTexts(h)).toEqual(before);
-    expect(String(r.message)).toContain(ONE_MEAL_ON_LINE);
-    expect(String(r.message)).not.toContain(ONE_MEAL_OFF_LINE);
+    expect(said(r)).toContain(ONE_MEAL_ON_LINE);
+    expect(said(r)).not.toContain(ONE_MEAL_OFF_LINE);
   });
   it("the read writes it as a household need too (the same words): code keeps it once, on the routine", async () => {
     const need = { node: "household", text: "Everyone eats the same food; no separate dish for anyone", meals: [], hard: false, scope: "plate", said: { quote: ONE, by: "Lata" } };
@@ -114,8 +114,8 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(allNeedTexts(h)).toEqual(before);
     expect(h.routine.words).not.toContain(ONE);
-    expect(String(r.message)).toContain(ONE_MEAL_ON_LINE);
-    expect(String(r.message)).not.toContain("Saved: everyone eats");
+    expect(said(r)).toContain(ONE_MEAL_ON_LINE);
+    expect(said(r)).not.toContain("Saved: everyone eats");
   });
   it("a quote that is not the family's words gives way to their line", async () => {
     const m = model([{ ...nothing, one_meal: { on: true, quote: "The family prefers one shared meal", by: "Lata" } }]);
@@ -128,7 +128,7 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     const k = await familyB(m, true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "we all eat the same thing", who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal?.said.quote).toBe(ONE);
-    expect(String(r.message ?? "")).not.toContain(ONE_MEAL_ON_LINE);
+    expect(said(r)).not.toContain(ONE_MEAL_ON_LINE);
   });
 });
 
@@ -138,14 +138,14 @@ describe("\"a separate dish for dad is fine\"", () => {
     const k = await familyB(m, true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
-    expect(String(r.message)).toContain(ONE_MEAL_OFF_LINE);
+    expect(said(r)).toContain(ONE_MEAL_OFF_LINE);
   });
   it("with nothing saved: nothing changes, nothing is said", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);
     const k = await familyB(m);
     const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
-    expect(String(r.message ?? "")).not.toContain(ONE_MEAL_OFF_LINE);
+    expect(said(r)).not.toContain(ONE_MEAL_OFF_LINE);
   });
 });
 
@@ -163,11 +163,11 @@ describe("the saved rules list shows it, and removing it restores the default", 
     const m = model([{ ...nothing, rules_asked: { weekday: null, meal: null } }]);
     const k = await familyB(m, true);
     const shown: any = await tellAndUpdate(k, { lines: [{ text: "what rules have you saved?", who: "Manish", relation: "husband" }] });
-    expect(String(shown.message)).toContain(`1. ${ONE_MEAL_LABEL}: "${ONE}"`);
+    expect(said(shown)).toContain(`1. ${ONE_MEAL_LABEL}: "${ONE}"`);
     const reads = m.purposes().filter((p) => p === "read").length;
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove 1", who: "Manish", relation: "husband" }] });
     expect(m.purposes().filter((p) => p === "read").length).toBe(reads);
-    expect(String(r.message)).toBe(ONE_MEAL_REMOVED_LINE);
+    expect(said(r)).toBe(ONE_MEAL_REMOVED_LINE);
     expect(household(k).routine.oneMeal ?? null).toBeNull();
   });
 });

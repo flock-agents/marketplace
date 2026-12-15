@@ -3,7 +3,7 @@
 // holds a plate's who to the tree's ids, and a meal with a plate under an unknown id is asked again, never saved under nobody.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { mealText } from "./render";
 import type { PlannedMeal, TreeNode } from "./types";
 
@@ -42,7 +42,7 @@ describe("plates are stored under tree ids", () => {
     const model = fakeModel({ plan: [{ meals: [FIRST] }], score: [SON_FAILS, allPass([BY_ID], ["rolls"])], revise: [{ meals: [BY_NAME] }, { meals: [BY_ID] }], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "revise", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "revise", "score"]);
     const [revise, again] = model.calls.filter((c) => c.purpose === "revise");
     // The revise prompt names who eats by id, and the schema allows only the tree's ids.
     expect(revise.user).toContain("  eating: dad (dad), son (Augustu, packed); not at this meal: Ankita");
@@ -52,8 +52,8 @@ describe("plates are stored under tree ids", () => {
     const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03")[0];
     expect(saved.plates.map((p) => p.who)).toEqual(["dad", "son"]);
     expect(JSON.parse(k.rows("slot_days")[0].people)).toEqual(["dad", "son"]);
-    expect(r.message).toContain("Two bhindi sabzi and cheese paratha rolls for Augustu, Banana for Augustu");
-    expect(r.message).not.toMatch(/for (,|\n|$)/m);
+    expect(said(r)).toContain("Two bhindi sabzi and cheese paratha rolls for Augustu, Banana for Augustu");
+    expect(said(r)).not.toMatch(/for (,|\n|$)/m);
   });
 
   it("a meal still under unknown ids after the second ask is not taken: the plan before it stays, nothing reads 'for ' with no one", async () => {
@@ -63,7 +63,7 @@ describe("plates are stored under tree ids", () => {
     const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03")[0];
     expect(saved.plates.map((p) => p.who)).toEqual(["dad", "son"]);
     expect(saved.dishes).toEqual(["Steamed rice", "Tomato sambar"]);
-    expect(r.message).not.toMatch(/for (,|\n|$)/m);
+    expect(said(r)).not.toMatch(/for (,|\n|$)/m);
   });
 
   it("the revise sees the family's routine words (the cook's day off), not only each meal's usual", async () => {

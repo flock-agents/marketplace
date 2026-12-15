@@ -1,0 +1,105 @@
+// What a chat turn's answer says (round 4, owner 15 Dec: the planner no longer writes the chat reply): plain facts the Butler words
+// in its own voice, and one code-made template view of the plan (or of a person's portions) that it sends unchanged. Everything
+// here is built from saved rows in code; no model call writes any of it.
+import { weekdayLong } from "../dates";
+import { dishesFor, mealText } from "./render";
+import type { Gap } from "./nutrition";
+import type { Household, PlannedMeal, TreeNode } from "./types";
+
+/** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for Anay" for a dish of one
+ *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now. */
+export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[] };
+/** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the
+ *  nutrient in plain words; `have` and `aim` with their unit ("58 g", "at least 75 g"). */
+export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string };
+/** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
+ *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */
+export type AskFact = { id: string; text: string; options?: string[]; exact?: true };
+
+/** The facts a chat turn answers with. `saved`: what this message stored, short plain phrases worded in code from the saved rows;
+ *  `changed`: the meals changed; `still_short`: targets still missed that bear on this turn; `ask`: the open questions; `view`:
+ *  the template text the Butler sends unchanged (the plan's days, a person's portions, a numbered list of saved rules), null when
+ *  there is nothing to show; `notes`: anything else that is so ("nothing was kept: no dish of yours fits 'our dal'"). */
+export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Short[]; ask: AskFact[]; view: string | null; notes: string[];
+  /** Days planned this turn (the rest of the setup week, days they asked for): their first and last date. */
+  planned?: { from: string; to: string };
+  /** Who said each rule the plan follows, for "why is this in the plan?" (context.ts sourcesText). */
+  sources?: string };
+
+export const noFacts = (): Facts => ({ saved: [], changed: [], still_short: [], ask: [], view: null, notes: [] });
+
+const key = (m: { date: string; meal: string }) => `${m.date}|${m.meal.trim().toLowerCase()}`;
+/** A meal's dishes as the family reads them (render.ts dishesFor): a dish of some people's own "for" them. */
+const dishesOf = (m: PlannedMeal | undefined, tree: readonly TreeNode[]): string[] => {
+  if (!m) return [];
+  if (m.status !== "cook") return [mealText(m, tree).replace(/^[^:]*:\s*/, "")];
+  return dishesFor(m, tree).map((d) => (d.for ? `${d.dish} for ${d.for.join(" and ")}` : d.dish));
+};
+
+/** The meals that differ from `before` to `after` (as saved), among `only` when given (keys date|meal): a meal planned now that had
+ *  no row before is a new day planned, not a change, and is left out. In date order, then the order of `after`. */
+export function changedMeals(before: readonly PlannedMeal[], after: readonly PlannedMeal[], tree: readonly TreeNode[], only?: ReadonlySet<string>): ChangedMeal[] {
+  const was = new Map(before.map((m) => [key(m), m]));
+  const now = new Map(after.map((m) => [key(m), m]));
+  const out: ChangedMeal[] = [];
+  const shape = (m: PlannedMeal | undefined) => (m ? `${m.status}|${dishesOf(m, tree).join("|")}` : "");
+  for (const m of [...after, ...before.filter((b) => !now.has(key(b)))]) {
+    const k = key(m);
+    if ((only && !only.has(k)) || !was.has(k) || out.some((x) => key(x) === k)) continue;
+    if (shape(was.get(k)) === shape(now.get(k))) continue;
+    out.push({ day: weekdayLong(m.date), date: m.date, meal: m.meal, from: dishesOf(was.get(k), tree), to: dishesOf(now.get(k), tree) });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const NUTRIENT_WORD: Record<string, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
+const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10} kcal` : `${Math.round(n)} g`);
+
+/** The gaps as still_short facts, one a person, nutrient and day, in date order: "you" for `speaker` (a node id), else the person's
+ *  name as the chat names them (`tree`: render.ts namedTree, so the owner is never "self"). */
+export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker: string | null): Short[] {
+  const seen = new Set<string>();
+  const out: Short[] = [];
+  for (const g of [...gaps].sort((a, b) => a.date.localeCompare(b.date))) {
+    const k = `${g.who}|${g.date}|${g.target.nutrient}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const kcal = g.target.nutrient === "kcal";
+    const low = typeof g.target.min === "number" && g.have < g.target.min;
+    out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
+      day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}` });
+  }
+  return out;
+}
+
+const said = (id: string, speaker: string | null, tree: readonly TreeNode[]) => (speaker === id ? "you" : tree.find((n) => n.id === id)?.name?.trim() || id);
+const aimText = (t: { nutrient: string; min?: number | null; max?: number | null }) => {
+  const kcal = t.nutrient === "kcal", unit = (n: number) => (kcal ? `${n} kcal` : `${n} g ${NUTRIENT_WORD[t.nutrient] ?? t.nutrient}`);
+  return [typeof t.min === "number" ? `at least ${unit(t.min)}` : "", typeof t.max === "number" ? `at most ${unit(t.max)}` : ""].filter(Boolean).join(" and ");
+};
+const portionWords = (p: { dish?: string; kind?: string; extra?: string; meal?: string | null; count: number; unit?: string }) =>
+  `${p.count}${p.unit && p.unit !== "piece" ? ` ${p.unit}` : ""} ${p.extra ? `${p.extra} with ${p.dish}` : p.dish ?? p.kind ?? "serving"}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
+
+/** What a message saved about nutrition, in code's plain words from the tree before and after (`names`: the tree as the chat
+ *  names people): tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
+export function nutritionSaved(before: Household, after: Household, speaker: string | null, names: readonly TreeNode[]): string[] {
+  const out: string[] = [];
+  for (const n of after.tree) {
+    if (n.kind !== "person") continue;
+    const was = before.tree.find((x) => x.id === n.id);
+    const who = said(n.id, speaker, names);
+    const on = !!n.nutrition?.on, wasOn = !!was?.nutrition?.on;
+    if (on !== wasOn) out.push(`Tracking ${on ? "on" : "off"} for ${who}.`);
+    const t0 = new Map((was?.targets ?? []).map((t) => [t.nutrient, t]));
+    for (const t of n.targets ?? []) {
+      const had = t0.get(t.nutrient);
+      if (!had || aimText(had) !== aimText(t)) out.push(`Daily target for ${who}: ${aimText(t)}.`);
+    }
+    for (const t of was?.targets ?? []) if (!(n.targets ?? []).some((x) => x.nutrient === t.nutrient)) out.push(`Daily target removed for ${who}: ${aimText(t)}.`);
+    const mine = (h?: TreeNode) => (h?.portions ?? []).filter((p) => p.by === "family");
+    const had = new Set(mine(was).map((p) => portionWords(p)));
+    const now = mine(n).map((p) => portionWords(p)).filter((p) => !had.has(p));
+    if (now.length) out.push(`Portion for ${who}: ${now.join(", ")}.`);
+  }
+  return out;
+}

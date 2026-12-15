@@ -5,12 +5,11 @@
 // (owner, 11 Dec: no longer asked; the prep question takes its place).
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said as factsOf } from "./fakeModel.fixture";
 import { emptySetup } from "./householdStore";
 import { PLAN_SYSTEM, planPrompt, REVISE_SYSTEM } from "./plan";
 import { PLAN_LATER } from "./cycle";
 import { READ_SYSTEM } from "./read";
-import { REPLY_SYSTEM } from "./reply";
 import { mealText } from "./render";
 import { platesText, SCORE_SYSTEM, scorePrompt } from "./score";
 import { setupStatus } from "./setup";
@@ -108,7 +107,7 @@ describe("b: a person's usual dish is theirs, beside the family's meal", () => {
     const r = await k.op("tell", { lines: [{ text: "where is appa's ragi dosa or oats in the mornings?", who: "Shiva" }] });
     expect(model.calls[1].user).toContain("- 2026-12-02|Breakfast\n  now: Idli, Coconut chutney | plates:");
     expect(model.calls[1].user).toContain("  family wants: Appa's own ragi dosa or oats");
-    expect(r.message).toContain("Breakfast: Idli, Coconut chutney, Oats porridge for Appa");
+    expect(factsOf(r)).toContain("Breakfast: Idli, Coconut chutney, Oats porridge for Appa");
   });
 });
 
@@ -184,10 +183,10 @@ describe("d: the cook's time is not asked; the one prep question takes its place
   });
 });
 
-describe("can-do: failures left after the loop become one question about what they prefer", () => {
+describe("can-do: failures left after the loop never become can't-do words (round 4: no reply call, no clash question)", () => {
   const CANT = /couldn|could not|not able|unable|didn.t fit|doesn.t fit|not done yet|not possible|taking a bit longer|can.t be done/i;
 
-  it("the plan goes out with its best version and one question; no can't-do words anywhere", async () => {
+  it("the plan goes out with its best version; no can't-do words anywhere", async () => {
     const plan = { meals: WEEK.slice(0, 3).map((m) => ({ id: `${m.date}|${m.meal}`, status: "cook", dishes: m.dishes, plates: m.plates })) };
     const fails = { ...allPass(plan.meals.map((m, n) => ({ ...WEEK[n], plates: m.plates })), ["veg"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "light-dinner", met: false, why: "Appa's dinner after the fast is not light", meals: [] }] };
@@ -198,18 +197,13 @@ describe("can-do: failures left after the loop become one question about what th
     // Past the setup questions: a plan asked for during them asks nothing of its own (interview.test.ts).
     k.planner.week.households.save({ ...stored, household: HOUSE, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-08" } } }, "test");
     const r = await k.op("plan", { from: "2026-12-02", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
-    expect(model.calls[2].user).toContain("Still not working (for you only):\n- Appa's dinner after the fast is not light");
-    expect(r.message).toContain("Breakfast: Idli, Coconut chutney, Ragi dosa for Appa");
-    expect(r.message.split(question)).toHaveLength(2);
-    expect(r.message).not.toMatch(CANT);
+    expect(model.purposes()).toEqual(["plan", "score"]);
+    expect(factsOf(r)).toContain("Breakfast: Idli, Coconut chutney, Ragi dosa for Appa");
+    expect(factsOf(r)).not.toContain(question);
+    expect(factsOf(r)).not.toMatch(CANT);
   });
 
-  it("the reply asks only about a clash of their own rules, as a lasting preference, never a dish or day pick, and never says something does not fit; a failed call only says the plan is on its way", () => {
-    expect(REPLY_SYSTEM).toContain("two of their own rules or needs pulling against each other");
-    expect(REPLY_SYSTEM).toContain("never ask them to pick a dish, a day or a meal");
-    expect(REPLY_SYSTEM).toContain("Never say something did not fit, could not be done, is not done yet or is not possible.");
-    expect(REPLY_SYSTEM).not.toContain("say\n  plainly it is not done yet");
+  it("the Sunday routine's failed plan only says the plan is on its way", () => {
     expect(PLAN_LATER).toBe("Your plan is on its way.");
   });
 });

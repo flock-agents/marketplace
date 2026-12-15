@@ -3,7 +3,7 @@
 // once every question is asked the first plan is the whole week.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { carriesAsk, closeHandedOut, offerAnswer } from "./cycle";
 import { emptySetup } from "./householdStore";
 import { SETUP_OFFER } from "./setup";
@@ -32,8 +32,8 @@ describe("a plan asked for during the setup questions", () => {
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07"]);
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Anything else today?");
+    expect(said(r).endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(r)).not.toContain("Anything else today?");
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
     const status = await k.op("status", {});
@@ -61,7 +61,7 @@ describe("a plan asked for during the setup questions", () => {
     expect(r.focus).toContain("The setup questions are paused");
     expect(r.focus).not.toContain("(id whoCooks)");
     const again = await k.op("plan", { from: "2026-12-08", days: 1 });
-    expect(again.message.endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(again).endsWith(SETUP_OFFER)).toBe(true);
     expect(setup(k).paused).toBe(false);
     expect(setup(k).offer).toBeTruthy();
     expect(setup(k).firstPlan ?? null).toBeNull();
@@ -87,8 +87,8 @@ describe("a plan asked for during the setup questions", () => {
     const model = fakeModel({ read: [read({ plan_range: { from: "2026-12-07", to: "2026-12-07" } })], plan: [asked], score: [allPass([])], reply: [{ message: "Today: light khichdi.", question: "Shall I add a sweet?" }] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "Tell me what should we make today. Keep it light", who: "Jaya" }] });
-    expect(r.message.endsWith(SETUP_OFFER)).toBe(true);
-    expect(r.message).not.toContain("Shall I add a sweet?");
+    expect(said(r).endsWith(SETUP_OFFER)).toBe(true);
+    expect(said(r)).not.toContain("Shall I add a sweet?");
     expect(setup(k).firstPlan ?? null).toBeNull();
     expect(setup(k).offer).toBeTruthy();
   });
@@ -106,13 +106,13 @@ describe("the first plan once every question is asked", () => {
     const r = await k.op("plan", { from: "2026-12-07", days: 1 });
     expect(r.ok).toBe(true);
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
-    expect(r.message).not.toContain(SETUP_OFFER);
+    expect(said(r)).not.toContain(SETUP_OFFER);
     // The plan only, closed by code's one short line: no reply words, no saved lines before it.
-    expect(r.message).toStartWith("Monday to Wednesday is planned.");
-    expect(r.message).not.toContain("Your week.");
+    expect(said(r)).toStartWith("Monday to Wednesday is planned.");
+    expect(said(r)).not.toContain("Your week.");
     // No Week page link on the first plan (owner, 10 Dec): it goes with the rest of the week.
-    expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
-    expect(r.message).not.toContain("Week page");
+    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
+    expect(said(r)).not.toContain("Week page");
     expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-09" });
   });
 
@@ -242,8 +242,8 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
     const r = await tellAndUpdate(k, { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
-    expect(r.message).toContain("Updated the plan:");
-    expect(r.message).not.toMatch(/breakfast/i);
+    expect(r.view).toContain("*Monday*");
+    expect(said(r)).not.toMatch(/breakfast/i);
     expect(plans.list("2026-12-07", "2026-12-31").some((m) => m.meal === "Breakfast")).toBe(false);
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal).sort()).toEqual(["Dinner", "Lunch"]);
     expect(plans.list("2026-12-06", "2026-12-06").map((m) => m.dishes)).toEqual([["Upma"]]);

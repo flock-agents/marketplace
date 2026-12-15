@@ -2,7 +2,7 @@
 // the family's order and names; a meal eaten out or ordered in on set days is saved as that, not planned.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { inSlotOrder, slotDays, slotsOf, slotsToRead } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
@@ -124,7 +124,7 @@ describe("a plan over the family's slots", () => {
     const r = await k.op("plan", { from: "2026-12-05", days: 2 });
     const targets = [...model.calls[0].user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
     expect(targets).toEqual(["2026-12-05|breakfast", "2026-12-05|lunch", "2026-12-06|Sunday Brunch", "2026-12-06|Dinner"]);
-    expect(r.message).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
+    expect(said(r)).toContain("*Saturday*\n• breakfast: Poha\n• lunch: Poha\n• Dinner: ordering in\n\n*Sunday*\n• Sunday Brunch: Poha\n• Dinner: Poha");
   });
 });
 

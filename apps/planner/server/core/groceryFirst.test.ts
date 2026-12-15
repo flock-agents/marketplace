@@ -5,7 +5,7 @@ import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { setupStatus, type StatusInput } from "./setup";
 import { setupFocus } from "../setupFocus";
 import { boot } from "../testkit";
-import { fakeModel } from "./fakeModel.fixture";
+import { fakeModel, said } from "./fakeModel.fixture";
 import { GROCERY_ASK } from "./grocery";
 import { NAMED_ONLY } from "../family";
 
@@ -30,7 +30,7 @@ describe("grocery apps are the first setup question", () => {
     const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
     const k = await boot({ model: fakeModel({ read: [quiet, quiet] }), now: () => NOW });
     const first = await k.op("tell", { lines: [{ id: `${NOW.getTime() - 60_000}-a`, text: "hi", who: "Owner" }] });
-    expect(String(first.message)).toContain(GROCERY_ASK);
+    expect(said(first)).toContain(GROCERY_ASK);
     await k.op("tell", { lines: [{ id: `${NOW.getTime() + 60_000}-b`, text: "we don't order online", who: "Owner" }] });
     expect(k.planner.week.households.load().setup.answered).toContain("apps");
     expect((await k.op("status")).focus).toContain("(id whoCooks)");
@@ -84,7 +84,7 @@ describe("grocery apps are the first setup question", () => {
     }
     const first = await k.op("tell", { lines: [{ id: `${NOW.getTime() - 60_000}-a`, text: "hi", who: "Owner" }] });
     const second = await k.op("tell", { lines: [{ id: `${NOW.getTime() + 60_000}-b`, text: "ok", who: "Owner" }] });
-    const sent = [first, second].filter((r) => String(r.message ?? "").includes(GROCERY_ASK));
+    const sent = [first, second].filter((r) => said(r).includes(GROCERY_ASK));
     expect(sent.length).toBe(1);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
     const after = await k.op("status");
@@ -98,14 +98,14 @@ describe("grocery apps are the first setup question", () => {
     await k.op("status");
     // Flock forwards the turn's lines at its end: the Butler's own question, word for word.
     const r = await k.op("tell", { chat: [{ id: `${NOW.getTime() - 60_000}-q`, who: "Butler", text: GROCERY_ASK }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(r)).not.toContain(GROCERY_ASK);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
     const read = await k.op("status");
     expect(read.focus).not.toContain(`"${GROCERY_ASK}"`);
     expect(read.act_now).toBeUndefined();
     // Their reply, whatever it says, answers it: who cooks follows.
     const again = await k.op("tell", { chat: [{ id: `${NOW.getTime() + 60_000}-r`, who: "Owner", text: "we don't order online" }] });
-    expect(String(again.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(again)).not.toContain(GROCERY_ASK);
     expect((await k.op("status")).focus).toContain("(id whoCooks)");
   });
 
@@ -114,7 +114,7 @@ describe("grocery apps are the first setup question", () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const r = await k.op("tell", { chat: [{ id: `${NOW.getTime() - 60_000}-q`, who: "Butler", text: GROCERY_ASK },
       { id: `${NOW.getTime() - 30_000}-r`, who: "Owner", text: "we don't order online" }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(r)).not.toContain(GROCERY_ASK);
     expect(k.planner.week.households.load().setup.answered).toContain("apps");
     expect((await k.op("status")).focus).toContain("(id whoCooks)");
   });
@@ -124,13 +124,13 @@ describe("grocery apps are the first setup question", () => {
     const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
     const k = await boot({ model: fakeModel({ read: [quiet, quiet] }), now: () => NOW });
     const r = await k.op("tell", { lines: [{ id: `${NOW.getTime() - 60_000}-a`, text: "we order on Zepto", who: "Owner" }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(r)).not.toContain(GROCERY_ASK);
     expect(r.focus).not.toContain(`"${GROCERY_ASK}"`);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
     expect((await k.op("status")).focus).not.toContain(`"${GROCERY_ASK}"`);
     // Never asked later either.
     const later = await k.op("tell", { lines: [{ id: `${NOW.getTime() + 60_000}-b`, text: "ok", who: "Owner" }] });
-    expect(String(later.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(later)).not.toContain(GROCERY_ASK);
     // The Butler saves the app: the one connect offer comes.
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] });
     const offer = await k.op("status");
@@ -144,7 +144,7 @@ describe("grocery apps are the first setup question", () => {
     const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const r = await k.op("tell", { lines: [{ id: `${NOW.getTime() - 60_000}-q`, text: GROCERY_ASK, who: "Family Butler" }] });
-    expect(String(r.message ?? "")).not.toContain(GROCERY_ASK);
+    expect(said(r)).not.toContain(GROCERY_ASK);
     const setup = k.planner.week.households.load().setup;
     expect(setup.grocery?.askedAt).toBeTruthy();
     expect(setup.answered).not.toContain("apps");
@@ -161,7 +161,7 @@ describe("grocery apps are the first setup question", () => {
     const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
     const r = await k.op("tell", { lines: [{ id: `${NOW.getTime() - 60_000}-a`, text: "We order dinner on Zomato or Swiggy, sometimes Amazon", who: "Owner" }] });
-    expect(String(r.message ?? "")).toContain(GROCERY_ASK);
+    expect(said(r)).toContain(GROCERY_ASK);
     expect(k.planner.week.households.load().setup.answered).not.toContain("apps");
   });
 

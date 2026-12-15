@@ -483,7 +483,7 @@
       "background": true,
       "result": true,
       "fixedSay": "Give me a few minutes, I'm putting your week together.",
-      "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the message, word for word. Nothing is ordered now."
+      "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the plan's view and facts. Nothing is ordered now."
     }
   ],
   "routines": [
@@ -607,7 +607,7 @@
       },
       {
         "name": "tell",
-        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who?, from? }] (several messages in a row in one call; your own question before them too, who: your name; your own note or concern: from: \"butler\"; a line in a person's name is only what that person actually wrote), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, plan_update, message?, send_to?, done, focus, act_now?, not_read_yet?, say?, cannot?, cannot_say? }: send its message first, word for word, as its own message (a line with only --- between it and anything you add), then do what its focus says.",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who?, from? }] (several messages in a row in one call; your own question before them too, who: your name; your own note or concern: from: \"butler\"; a line in a person's name is only what that person actually wrote), butler?: your name }. The app's own agent reads them together and saves what they mean; lines already read change nothing. It no longer re-plans for a saved change: it answers plan_update: null when no plan update is needed, else { meals: [{ date, meal }], about: what they are in plain words } (call update_plan next with those meals). A question about the plan or days asked for are still answered from the plan. Answers facts, never a message to send: { applied: the lines it read, saved: what it stored, changed: [{ day, meal, from, to }], still_short: [{ person, what, day, have, aim }], ask: its open questions [{ id, text, options?, exact? }], view: the plan's days or someone's portions as laid out by the planner, or null, notes?, confirm, plan_update, send_to?, done, focus, act_now?, not_read_yet?, cannot?, cannot_say? }. Reply in your own words from these; send view unchanged as its own message (a line with only --- between it and your words); then do what its focus says.",
         "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
@@ -673,7 +673,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, send_to, instructions } (send message word for word, only to the people in send_to) or { ok: false, say } (send say).",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, planned, view, send_to, saved, changed, still_short, ask } (send view unchanged, only to the people in send_to; your words from the rest) or { ok: false, reason, notes }.",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
@@ -699,7 +699,7 @@
       },
       {
         "name": "update_plan",
-        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Answers { ok, message, changed } (send message word for word) or { ok: false, say }.",
+        "description": "Re-plans the meals the family's last messages changed (tell's plan_update). { meals?: tell's plan_update.meals, [{ date: YYYY-MM-DD, meal }] }: only those meals; none given, everything still owed. Answers facts as tell does { ok, saved, changed, still_short, ask, view, notes? } (reply from them in your own words, view unchanged) or { ok: false, notes }.",
         "use": "tell answered a plan_update; call it next with its meals, as soon as tell finishes.",
         "input": {
           "type": "object",
@@ -1805,6 +1805,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, and send its message word for word; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes. Their answers are facts: reply in your own words from them and send a view unchanged; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

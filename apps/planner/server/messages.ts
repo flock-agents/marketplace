@@ -184,17 +184,8 @@ export function youtubeThumb(url: string): string | null {
 }
 
 /** The one offer of nutrition tracking, said once after the family OKs the first plan (owner, 15 Dec). */
-export const NUTRITION_OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
+export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for anyone?";
 
-/** A target still missed after the last round (owner, 15 Dec): never "The plan already fits that.", but where the person is,
- *  plainly: "Asha is at about 52 g protein on most days (aim ≥70 g)." `you`: said to that person themselves. `days`: the
- *  weekdays the gap is on; `most`: more than half the days planned have it ("on most days"), else the days are named. */
-export function gapLine(g: { name: string; you?: boolean; have: number; nutrient: string; kcal: boolean; min?: number | null; max?: number | null; days: string[]; most?: boolean }): string {
-  const amount = (n: number) => (g.kcal ? `${n} kcal` : `${n} g`);
-  const when = g.most ? "on most days" : `on ${andList(g.days)}`;
-  const aim = g.min != null ? `≥${amount(g.min)}` : `≤${amount(g.max ?? 0)}`;
-  return `${g.you ? "You are" : `${g.name} is`} at about ${amount(g.have)}${g.kcal ? "" : ` ${g.nutrient}`} ${when} (aim ${aim}).`;
-}
 /** The one offer of dishes found for a target the family's own could not meet (owner, 15 Dec): "Want me to add moong chilla and
  *  sprouts to Asha's breakfasts?" A yes adds them to the family's dishes for later plans. */
 export const dishOfferLine = (dishes: string[], name: string, meal: string, you = false): string =>
@@ -204,13 +195,14 @@ const mealsWord = (meal: string): string => { const m = meal.trim().toLowerCase(
 /** Said when the family says yes to the dishes offered: they are theirs from now on. */
 export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(dishes)} to your dishes.`;
 
-/** What the model assumed a person has, said back so the family can correct it. */
-/** `you`: the read-back goes to that person themselves (owner, 15 Dec): "I've assumed you have …"; anyone else by name. */
-export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}. Tell me if that's off.`;
+/** What the model assumed a person has, said back so the family can correct it: part of the answer's view (round 4), the ask to
+ *  say what is off beside it (cycle.ts PORTIONS_ASK). `you`: the read-back goes to that person themselves (owner, 15 Dec):
+ *  "I've assumed you have …"; anyone else by name. */
+export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}.`;
 /** The read-back by meal (owner, 15 Dec): "I've assumed you have: breakfast 2 idlis and half a bowl of sambar; lunch 2 rotis, a
- *  bowl of dal and a bowl of sabzi; dinner a bowl of soup. Tell me if that's off." `meals`: each meal's name and its portions in words. */
+ *  bowl of dal and a bowl of sabzi; dinner a bowl of soup." `meals`: each meal's name and its portions in words. */
 export const readBackByMeal = (name: string, meals: readonly { meal: string; portions: string }[], you = false): string =>
-  `I've assumed ${you ? "you have" : `${name} has`}: ${meals.map((m) => `${m.meal.toLowerCase()} ${m.portions}`).join("; ")}. Tell me if that's off.`;
+  `I've assumed ${you ? "you have" : `${name} has`}: ${meals.map((m) => `${m.meal.toLowerCase()} ${m.portions}`).join("; ")}.`;
 
 /** The everyday kinds, said in their general word; any other kind is said by the dish on the person's plates (`names`), else not. */
 const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi" };

@@ -44,14 +44,25 @@ export const allPass = (meals: { date: string; meal: string; plates: { who: stri
   needs: needIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
 });
 
-/** tell, then update_plan with tell's plan_update meals when it answered one, as the Butler does in one turn (owner, 10 Dec): one answer,
- *  tell's with update_plan's message joined before its own (the order the old tell's one reply had, which these tests check;
- *  the family sees tell's first) and update_plan's `changed`. For the tests written before tell stopped
- *  re-planning for a saved change. */
+/** An answer's facts as one text (round 4: the planner answers facts, the Butler writes the reply), for the tests that check
+ *  what the family is told: the view, then what was saved, the notes, what is still short and the asks, each on its own. */
+export function said(a: any): string {
+  if (!a) return "";
+  const short = (a.still_short ?? []).map((s: { person: string; what: string; day: string; have: string; aim: string }) =>
+    `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
+  return [a.view, ...(a.saved ?? []), ...(a.notes ?? []), ...short, ...(a.ask ?? []).map((x: { text: string }) => x.text), a.sources]
+    .filter(Boolean).join("\n\n");
+}
+
+/** tell, then update_plan with tell's plan_update meals when it answered one, as the Butler does in one turn (owner, 10 Dec): one
+ *  answer, both answers' facts together (update_plan's first) and update_plan's view when it has one. For the tests written
+ *  before tell stopped re-planning for a saved change. */
 export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
   const done = await k.op("update_plan", { meals: told.plan_update.meals });
   if (!done?.ok) return { ...told, update: done };
-  return { ...told, message: [done.message, told.message].filter(Boolean).join("\n\n"), changed: done.changed, update: done };
+  const both = (f: string) => [...(done[f] ?? []), ...(told[f] ?? [])];
+  return { ...told, view: done.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
+    changed: done.changed, update: done };
 }

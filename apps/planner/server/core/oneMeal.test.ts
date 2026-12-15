@@ -8,10 +8,10 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { hardNeedBreaks, planLoop, removedStill } from "./loop";
 import type { Scorer, Scores } from "./score";
-import { groundedRemovals, rowsWords, unsavedClaims } from "./cycle";
+import { groundedRemovals, stillOnLines } from "./cycle";
 import { READ_SCHEMA, READ_SYSTEM } from "./read";
 import { scorePrompt, wantText } from "./score";
 import { planPrompt } from "./plan";
@@ -101,27 +101,24 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
   });
 });
 
-describe("the reply never claims what was not saved", () => {
-  it("names a removed dish still on a plate: unsavedClaims finds it", () => {
+describe("the answer never claims what was not saved", () => {
+  it("a removed dish still on a plate is a note from the rows; one taken off is not", () => {
     const after: PlannedMeal[] = [{ date: SAT, meal: "Lunch", status: "cook", dishes: [], plates: [{ who: "father-in-law", dishes: ["Steamed rice", "Egg curry"] }, { who: "self", dishes: ["Egg Satti Soru"] }] }];
     const removed = [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }];
-    expect(unsavedClaims("Removed the egg curry and boiled eggs", removed, after)).toEqual(["Egg curry"]);
-    expect(unsavedClaims("Steamed rice for dad on Saturday.", removed, after)).toEqual([]);
-    const words = rowsWords(after, removed);
-    expect(words).toMatch(/egg curry/i);
-    expect(words).not.toMatch(/removed the egg curry/i);
+    expect(stillOnLines(after, removed)).toEqual(["Egg curry is still on Saturday lunch: it could not be taken off this time."]);
+    expect(stillOnLines([], removed)).toEqual([]);
   });
 
-  it("egg curry stays through every revise round: the message is worded from the rows, not the model's words", async () => {
+  it("egg curry stays through every revise round: the answer says so from the rows", async () => {
     const model = fakeModel({ read: [read()], plan: [saturday(["Egg curry"])], revise: [saturday(["Egg curry"])], score: [allPass([])],
       reply: [{ message: "Removed the egg curry and boiled eggs", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    const message = String(r?.body?.message ?? r?.message ?? "");
+    const message = said(r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(message).not.toContain("Removed the egg curry and boiled eggs");
     const lunch = meal(k, SAT, "Lunch")!;
-    expect(message).toContain(rowsWords([lunch], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }]));
+    expect(message).toContain(stillOnLines([lunch], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }])[0]);
     // Code never takes a dish off a plate (owner, 10 Dec): dad's hard "No eggs" still broken stays, logged only, never said.
     expect(lunch.plates.find((p) => p.who === "father")!.dishes).toContain("Egg curry");
     expect(message).not.toContain("Took Egg curry off");
@@ -157,11 +154,11 @@ describe("no failure when the removed dish is not there", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
     expect(removedStill([meal(k, SAT, "Dinner")!], [{ date: SAT, meal: "Dinner", remove: ["Egg curry"] }])).toEqual([]);
     expect(model.purposes()).not.toContain("revise");
-    const message = String(r?.body?.message ?? r?.message ?? "");
-    expect(message).toContain("Saturday dinner is phulka and paneer bhurji.");
-    // Saturday is shown in full (owner, 10 Dec): its lunch's own egg curry is listed; the dinner and the words claim none.
+    // Saturday is shown in full (owner, 10 Dec): its lunch's own egg curry is listed; the dinner and the facts claim none.
+    const message = String(r.view);
     expect(message).toContain("• Dinner: Phulka, Paneer bhurji\n");
     expect(message.slice(message.indexOf("• Dinner:"))).not.toMatch(/egg curry/i);
+    expect(said(r)).not.toMatch(/still on Saturday dinner/i);
   });
 });
 
@@ -184,7 +181,7 @@ describe("a removal for one named person stays on that plate only (fix round 1)"
   });
 });
 
-describe("the honest words reach the family when nothing changed", () => {
+describe("the honest facts reach the Butler when nothing changed", () => {
   it("the planner gives the meal back as it was (egg curry stays, nothing changed): the family is told it is still there", async () => {
     const asIs = (req: ModelRequest) => {
       const sat = fixture().plans.find((p: any) => p.date === SAT && p.meal === "Lunch");
@@ -194,10 +191,10 @@ describe("the honest words reach the family when nothing changed", () => {
       reply: [{ message: "Removed the egg curry.", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
-    const message = String(r?.body?.message ?? r?.message ?? "");
+    const message = said(r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(r?.body?.changed ?? r?.changed).toEqual([]);
-    expect(message).toContain(rowsWords([], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }]));
+    expect(message).toContain("Egg curry is still on Saturday lunch: it could not be taken off this time.");
     expect(message).not.toContain("Removed the egg curry.");
   });
 });

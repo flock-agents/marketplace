@@ -3,7 +3,7 @@
 // one person (missi roti for a child from the adults' roti dough) is cheap for the cook. Scores are logged and kept per meal.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { SCORE_SCHEMA } from "./score";
 import { planPrompt } from "./plan";
 import type { PlannedMeal } from "./types";
@@ -65,14 +65,14 @@ describe("plates per person", () => {
     const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
     const k = await home(model);
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
-    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.purposes()).toEqual(["plan", "score"]);
     expect(model.calls[0].system).toContain("missi roti or paratha for the child from the same dough");
     expect(model.calls[1].system).toContain("variations from the same dough, batter, pan or pot in the same session add little");
     const score = model.calls[1].user;
     for (const line of ["  - yogesh (Yogesh): Phulka, Moong dal | needs:", "  - kritika (Kritika): Phulka, Moong dal | needs:",
       "  - evani (Evani): Missi roti, Moong dal | needs: vegetarian, eggs are fine; a little extra ghee on her chapati"]) expect(score).toContain(line);
-    expect(r.message).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
-    expect(r.message).not.toMatch(/plate|not for/i);
+    expect(said(r)).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
+    expect(said(r)).not.toMatch(/plate|not for/i);
   });
 
   it("a household plate is never saved when people's plates differ: each person gets their own", async () => {
@@ -101,7 +101,7 @@ describe("plates per person", () => {
     const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
     expect(kept[0].plates.map((p: { who: string }) => p.who)).toEqual(ADULTS);
     expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["yogesh", 9], ["kritika", 9], ["evani", 9]]);
-    expect(r.message).not.toMatch(/\b9\b|score/i);
+    expect(said(r)).not.toMatch(/\b9\b|score/i);
     void lines;
   });
 });

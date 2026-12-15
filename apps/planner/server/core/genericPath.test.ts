@@ -4,10 +4,10 @@
 // open, else "Updated the plan:" with the changed days; nothing to change says so in one line. No reply call.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
-import { PLAN_FITS, lockedSoon } from "./cycle";
+import { lockedSoon } from "./cycle";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const plate = (dishes: string[]) => [{ who: "household", dishes }];
@@ -70,13 +70,13 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
-    expect(r.post_message).toBe(true);
-    expect(r.message).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Poha\n");
-    expect(r.message).toContain("*Friday*\n• Breakfast: Poha\n• Lunch: Rice, Masoor dal\n• Dinner: Airfryer veg pasta");
-    expect(r.message).toContain(`Saved for dinner: ${FANCY}.`);
-    expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
-    expect(r.message).not.toContain("Week page");
-    expect(r.message).not.toContain("Updated the plan:");
+    expect(r.post_message).toBeUndefined();
+    expect(said(r)).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Poha\n");
+    expect(said(r)).toContain("*Friday*\n• Breakfast: Poha\n• Lunch: Rice, Masoor dal\n• Dinner: Airfryer veg pasta");
+    expect(said(r)).toContain(`Saved for dinner: ${FANCY}.`);
+    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
+    expect(said(r)).not.toContain("Week page");
+    expect(said(r)).not.toContain("Updated the plan:");
     expect(r.then ?? null).toBeNull();
     expect(r.messages ?? null).toBeNull();
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
@@ -101,16 +101,17 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
-    expect(String(r.message).match(/Saved/g)).toHaveLength(1);
+    expect(said(r).match(/Saved/g)).toHaveLength(1);
   });
 
-  it("the same change when the plan already fits it: no revise, no reply; the saved line, the fits line, the first plan's close", async () => {
+  it("the same change when the plan already fits it: no revise, no reply; the saved line and the first plan's ask, no view", async () => {
     const model = fakeModel({ read: [READ], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "score"]);
-    expect(r.message).toBe(`Saved for dinner: ${FANCY}. ${PLAN_FITS}\n\n${FIRST_PLAN_CLOSE}`);
-    expect(r.post_message).toBe(true);
+    expect(said(r)).toBe(`Saved for dinner: ${FANCY}.\n\n${FIRST_PLAN_CLOSE}`);
+    expect(r.view).toBeNull();
+    expect(r.post_message).toBeUndefined();
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
   });
 
@@ -126,12 +127,12 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(model.calls[2].user).not.toContain("- 2026-12-02|Dinner");
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Paneer kathi roll"]);
-    expect(r.message).toStartWith("Updated the plan:");
-    expect(r.message).toContain("*Thursday*\n• Breakfast: Upma\n• Lunch: Rice, Moong dal\n• Dinner: Paneer kathi roll");
-    expect(r.message).not.toContain("*Friday*");
-    expect(r.message).toContain(`Saved for dinner: ${FANCY}.`);
-    expect(r.message).not.toContain(PLAN_FITS);
-    expect(r.message).not.toContain(FIRST_PLAN_CLOSE);
+    expect(r.changed.map((c: { date: string }) => c.date)).toEqual(["2026-12-03"]);
+    expect(said(r)).toContain("*Thursday*\n• Breakfast: Upma\n• Lunch: Rice, Moong dal\n• Dinner: Paneer kathi roll");
+    expect(said(r)).not.toContain("*Friday*");
+    expect(said(r)).toContain(`Saved for dinner: ${FANCY}.`);
+    expect(said(r)).not.toContain("already fits");
+    expect(said(r)).not.toContain(FIRST_PLAN_CLOSE);
   });
 
   it("no plan ahead: the change is saved only, nothing is scored", async () => {
@@ -147,7 +148,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const r = await tellAndUpdate(k, { lines: [{ text: "thanks, see you later", who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.message ?? null).toBeNull();
+    expect(said(r)).toBe("");
   });
 
   it("a meal less than four hours away today is never planned again", async () => {
@@ -193,9 +194,10 @@ describe("update_plan with a target still missed", () => {
     expect(told.plan_update).toBeTruthy();
     const r = await k.op("update_plan", { meals: told.plan_update.meals });
     expect(r.changed).toEqual([]);
-    expect(r.message).not.toContain("Updated the plan");
-    expect(r.message).not.toContain(PLAN_FITS);
-    expect(r.message).toMatch(/Dad is at about \d+ g protein on (most days|[A-Z][a-z]+day)/);
-    expect(r.message).toContain("(aim ≥200 g)");
+    expect(said(r)).not.toContain("Updated the plan");
+    expect(said(r)).not.toContain("already fits");
+    // Dad's own target is what this change is about: his gap is said as data, though nothing changed (round 4: no view then).
+    expect(r.still_short.length).toBeGreaterThan(0);
+    expect(r.still_short[0]).toMatchObject({ person: "Dad", what: "protein", aim: "at least 200 g" });
   });
 });

@@ -6,7 +6,6 @@ import { join } from "path";
 import { FIELDS, OPERATION_NAMES, ROUTES } from "./agentOps";
 import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
-import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
@@ -414,25 +413,32 @@ describe("the agent's interface", () => {
     expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in.");
     // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
     for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
-    // A5: tell's message is sent first, word for word, then the Butler goes on.
-    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word, as its own");
+    // Round 4: tell answers facts; the reply is the Butler's own words, a view is sent unchanged, then the Butler goes on.
+    expect(skill).toContain("Its answer is facts (`saved`, `changed`, `still_short`, `ask`, `view`): your reply is your own words from them.");
+    expect(skill).not.toContain("word for word, as its own");
     // Owner 15 Dec: the focus's next question is never dropped for a later topic, and the Butler's own lines are only what it sent.
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("send its message first, word for word");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("Answers facts, never a message to send");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("send view unchanged as its own message");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
-  it("the Butler sends every tell message as written, asks tell about the plan in any chat, and never reads the planner's data", () => {
+  it("the Butler writes the reply from tell's facts and sends its view unchanged, asks tell about the plan in any chat, and never reads the planner's data", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
     const g = guide.replace(/\s+/g, " ");
-    for (const text of [g, setupSkill]) {
-      expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
-    }
-    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
+    // Round 4 (owner, 15 Dec): the planner no longer writes the chat reply; no "send its message word for word" for a chat turn.
+    for (const text of [g, setupSkill]) expect(text).not.toContain("answers with a `message`, send it");
+    expect(g).toContain("**Its answer is facts; the reply is yours.**");
+    expect(g).toContain("Send `view` unchanged as its own message (a line with only `---` between your words and it): you may send fewer WHOLE days");
+    expect(g).toContain("never change, add or drop a dish or a number inside a day you send. Dish names and numbers only from the answer.");
+    expect(g).toContain("Nothing changed and nothing short: say so in your own words.");
+    expect(g).toContain("never stay silent on a question.");
+    expect(setupSkill).toContain("A `view` is sent unchanged, as its own message (a line with only `---` between it and your words), in that turn, even when the turn is about something else.");
+    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
     expect(g).toContain("(only the household read below is allowed), and never write a plan in your own words; operations are fine.");
     expect(g).not.toContain("api/_data");
     expect(setupSkill).not.toMatch(/who else eats/i);
@@ -494,7 +500,7 @@ describe("the agent's interface", () => {
   // Owner, 23 Nov: the test family's names and lines (the simulated runs' family) are in no text a model reads, so a model
   // copying an example cannot pass as having read the family. Tests may keep them; every model-facing string may not.
   it("no model-facing text names the test family or its lines", () => {
-    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, REPLY_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
+    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
       REMINDER_PROMPT("afternoon"), REMINDER_PROMPT("evening")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);
