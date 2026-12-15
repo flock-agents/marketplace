@@ -16,8 +16,8 @@
 // upma) at the cooked-rice density, 0.67 g/ml (assumed: no source gives these per volume). The density is the reference's
 // largest uncertainty and is said on every row.
 //
-// `verified`: the composition values were read at the source named. false: no source we could reach has this dish (the row says
-// how its numbers were made); it stays for the owner to see and is reported apart from the verified rows.
+// `verified`: the composition values were read at the source named, for this dish. false: no source we could reach has this dish
+// (a proxy recipe or numbers made here; the row's note says which); it stays for the owner to see and is reported apart.
 import type { Measure, Numbers, PortionKind } from "../../server/core/nutrition";
 
 export type NumbersLabel = { dish: string; kind: PortionKind; unit: Measure; /** The serving the reference was scaled to. */ serving: string;
@@ -32,8 +32,8 @@ export const NUMBERS_LABELS: NumbersLabel[] = [
   { dish: "Plain rice", kind: "rice", unit: "cup", serving: "200 ml cup = 132 g cooked (USDA FDC 168878: 158 g per 240 ml)", per: n(154.7, 3.4, 34.0, 0.2, 1.6),
     source: `${INDB} ASC113 Boiled rice (Uble chawal), per 100 g × 1.32`, verified: true },
   { dish: "Toor dal", kind: "dal_curry", unit: "bowl", serving: "150 ml bowl = 150 g (1 g/ml, assumed)", per: n(79.3, 3.1, 7.1, 4.1, 1.9),
-    source: `${INDB} BFP172 Arhar with spinach (Arhar dal aur palak), per 100 g × 1.5`, verified: true,
-    note: "INDB has no plain toor dal recipe: the nearest, toor dal with spinach" },
+    source: `${INDB} BFP172 Arhar with spinach (Arhar dal aur palak), per 100 g × 1.5`, verified: false,
+    note: "a proxy: neither INDB (searched arhar, toor, tuvar, red gram, pigeon; only Arhar with spinach, Sambar, Khatti dal) nor IFCT 2017 (raw B021 Red gram dal only) has a plain cooked toor dal; these are toor dal with spinach" },
   { dish: "Moong dal", kind: "dal_curry", unit: "bowl", serving: "150 ml bowl = 150 g (1 g/ml, assumed)", per: n(75.0, 4.0, 8.9, 2.5, 1.8),
     source: `${INDB} ASC151 Washed moong dal (Dhuli moong ki dal), per 100 g × 1.5`, verified: true },
   { dish: "Rajma", kind: "dal_curry", unit: "bowl", serving: "150 ml bowl = 150 g (1 g/ml, assumed)", per: n(215.6, 8.9, 24.6, 8.7, 8.7),
