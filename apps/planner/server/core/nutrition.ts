@@ -219,18 +219,22 @@ export function gapText(g: Gap, h: Household, days: DayNumbers[] = []): string {
   return `${name}, ${dayLabel(g.date)}: ${amount(g.have, k, true)}${low ? "" : ","} ${of}${meals ? ` (${meals})` : ""}`;
 }
 
-/** Code's findings on tracked people's targets: a guidance gap is a line for the plan step and the scorer only; a firm gap names
- *  each meal of its day (`key` its mealKey, `text` "<key>: <gap>") to be handled like a hard-rule finding. Nobody tracked: none. */
-export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { guidance: string[]; firm: { key: string; text: string }[] } {
+/** Code's findings on tracked people's targets: each gap names each meal of its day (`key` its mealKey, `text` "<key>: <gap>"),
+ *  for the revise round of a meal this message may change. A firm gap is handled like a hard-rule finding; a guidance gap is a
+ *  preference (owner, 15 Dec: it is feedback to replan, kept only where the scores hold). Nobody tracked: none. */
+export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { guidance: { key: string; text: string }[]; firm: { key: string; text: string }[] } {
   if (!tracked(h).length) return { guidance: [], firm: [] };
   const days = dayNumbers(plateNumbers(plan, h, numbersOf));
   const gaps = targetGaps(days, h, plan);
   const guidance = gaps.filter((g) => g.target.level !== "firm")
-    .map((g) => `${gapText(g, h, days)}. A guidance target: lean dishes toward it where the family's usual food allows; it never fails a meal.`);
+    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${AIM_LINE}` })));
   const firm = gaps.filter((g) => g.target.level === "firm")
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. A firm target: change dishes on this day toward it; never the person's portions.` })));
   return { guidance, firm };
 }
+/** How a guidance gap reads to the revise round: a preference, never a rule. */
+export const AIM_LINE = "A guidance target, a preference rather than a rule: where it fits, swap a dish on this day to come closer to it; "
+  + "never at the cost of any rule or need, never by dropping the family's usual dishes (their rice, idlis, staples), never the person's portions.";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */

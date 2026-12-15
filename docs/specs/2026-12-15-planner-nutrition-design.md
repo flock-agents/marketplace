@@ -59,9 +59,12 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 - **Only home meals count.** A day is that person's planned home meals (packed boxes cooked at home count).
 - **Targets: three levels** (owner: it's a judgement call; protein and rice-and-idli food can't always both be had):
   1. **Inform (default, no target words).** Totals shown. Nothing checked, nothing revised.
-  2. **Guidance** ("try to keep it within 150 g carbs", "have more protein"). A soft target. Code reports the day's gap
-     to the plan step and the scorer as guidance; the model may lean dishes toward it. It **never makes a meal fail** or
-     triggers a revise round on its own, and never outweighs the family's usual food.
+  2. **Guidance** ("try to keep it within 150 g carbs", "have more protein"). A soft target, fed back as a preference (owner,
+     15 Dec: "try to have more protein" is feedback to replan, not information only). Code's finding on the day's gap sends
+     that day's changeable meals to revise, within the same 4 rounds, told it is a preference: come closer by swapping
+     dishes, never break a hard rule or need, never drop the family's usual dishes to chase it. A round that shrinks the gap
+     is kept only if its weighted score total is not lower than the best so far, so it never outweighs the family's usual
+     food. A gap left after the loop is logged only; nothing is marked failed.
   3. **Firm** ("must stay under 150 g carbs, doctor's orders"). A hard preference, handled exactly like a hard rule today:
      code's finding sends that day's changeable meals to a revise round with why, and the model may compromise on usual
      dishes. Still guidance to the model: code never changes the plan, and a day the model can't fix is just shown with its
@@ -120,11 +123,11 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 | Step | Added |
 |---|---|
 | Read (model) | saves targets with their level from the family's words; "track X" / portion changes / dish corrections update the stores |
-| Plan (model) | input shows everyone's family-said counts ("Appa: 2 parathas"), tracked people's targets, and code's day findings ("Dad, Tue: 39 g protein, his guidance is 60 g") |
+| Plan (model) | input shows everyone's family-said counts ("Appa: 2 parathas"), tracked people's targets; on revise, code's day findings as the meal's reasons ("Dad, Tue: 39 g protein of their 60 g a day", a preference for a guidance target) |
 | Numbers read | per-serving numbers for dishes without them (above) |
-| Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals (firm: handled like a hard-rule finding, sends those meals to revise; guidance: shown to plan and scorer only) |
+| Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals, which sends those meals to revise (firm: handled like a hard-rule finding; guidance: as a preference) |
 | Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |
-| Revise | a firm gap goes to revise like a hard-rule finding; a round is kept only if hard findings don't grow and the firm gap shrinks or other scores improve. Guidance never starts a round |
+| Revise | a firm gap goes to revise like a hard-rule finding; a round is kept only if hard findings don't grow and the firm gap shrinks or other scores improve. A guidance gap goes to revise as a preference and ranks last: a round that shrinks it is kept only if the weighted score total is not lower; with no shrink, the higher total wins. Scorer prompts still say numbers and aims never lower a plate's score |
 | Unfixed | logged only, nothing said or marked (owner: no day is marked failed; the numbers speak) |
 | Save | nothing new on plates: numbers are derived on read, so a portion or dish correction updates every page |
 
@@ -147,8 +150,8 @@ A change to someone's portions or targets re-checks that person's upcoming days,
 
 ## Testing
 
-- Unit: plate and day sums, kind counts and precedence, unknown dishes, away meals excluded, guidance never starting a revise,
-  firm gaps sent to revise, family corrections winning.
+- Unit: plate and day sums, kind counts and precedence, unknown dishes, away meals excluded, guidance gaps sent to revise
+  and kept only where the score total holds, firm gaps sent to revise, family corrections winning.
 - Evals (apps/planner/evals, `flock-balanced`): households with inform-only, guidance and firm targets (high-protein
   vegetarian with rice-and-idli food, a diabetic elder with a firm carb cap, an untracked child). Expectations written from
   the family's words before reading any prompt. Score: firm gaps closed after the loop; guidance households' usual food kept.

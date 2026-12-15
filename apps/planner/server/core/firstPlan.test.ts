@@ -351,12 +351,14 @@ describe("the nutrition offer and the read-back", () => {
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
   });
 
-  it("a guidance target for a tracked person checks no meal again; a firm one re-checks his meals (final review I1)", async () => {
+  it("a guidance target and a firm one for a tracked person both re-check his meals (owner, 15 Dec)", async () => {
     const aim = (level: string) => ({ touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "carbs_g", max: 150, level, said: { quote: "Appa: at most 150 g carbs" } }] } } });
     const soft = fakeModel({ read: [aim("guidance")], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
     const k1 = await tracked(soft);
     await tellAndUpdate(k1, { lines: [{ id: "g", text: "Appa should aim for at most 150 g carbs", who: "Manish" }] });
-    expect(soft.purposes()).not.toContain("revise");
+    const softRevise = soft.calls.find((c) => c.purpose === "revise");
+    expect(softRevise).toBeTruthy();
+    expect(softRevise!.user).toContain("2026-12-02");
     const hard = fakeModel({ read: [aim("firm")], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
     const k2 = await tracked(hard);
     await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });

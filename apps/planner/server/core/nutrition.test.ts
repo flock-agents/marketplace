@@ -152,7 +152,12 @@ describe("target gaps", () => {
     for (const f of firm.firm) expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
     const soft = nutritionFindings(day, hh(target({ min: 60 })), gof);
     expect(soft.firm).toEqual([]);
-    expect(soft.guidance).toHaveLength(1);
+    expect(soft.guidance.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
+    for (const f of soft.guidance) {
+      expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
+      expect(f.text).toContain("a preference rather than a rule");
+      for (const w of ["must", "hard"]) expect(f.text.toLowerCase()).not.toContain(w);
+    }
     expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60, level: "firm" })] }), gof)).toEqual({ guidance: [], firm: [] });
   });
 });
