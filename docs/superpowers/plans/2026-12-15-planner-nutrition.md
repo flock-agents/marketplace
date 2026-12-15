@@ -24,7 +24,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - A dish with no numbers is `unknown` (never 0) and makes that person's day `partial`; a partial day gets no target finding.
 - Nutrients, exactly: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`.
 - Portion kinds, exactly: `bread`, `rice`, `dal_curry`, `dry_sabzi`, `side`, `one_dish`, `pieces`, `drink`, `sweet`.
-- Measures, exactly, with fixed sizes: `piece`, `plate`, `katori` 150 ml, `cup` 200 ml, `glass` 250 ml, `tbsp` 15 ml, `tsp` 5 ml. Volume measures convert through ml in code; `piece`/`plate` never convert.
+- Measures, exactly: `piece` (countable items only, no size), `bowl` 150 ml, `cup` 200 ml, `tbsp` 15 ml, `tsp` 5 ml. No plate, no glass (drinks are cups). Volume measures convert through ml in code; `piece` never converts.
 - Target levels, exactly: `guidance` (default) and `firm`. Nothing is ever marked failed to the family; unfixed gaps are logged only.
 - Fixed texts (messages.ts), word for word: offer `Great. Want me to track protein, carbs and calories for anyone?`; read-back `I've assumed {name} has {portions}. Tell me if that's off.`
 - Tests: run only the named test files (`bun test server/core/nutrition.test.ts ...`). NEVER run the full test suite and NEVER run whole-project `tsc --noEmit` (it crashed the laptop); `tsc` on single files is fine.
@@ -51,7 +51,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - Produces (in `nutrition.ts`):
   - `NUTRIENTS = ["kcal","protein_g","carbs_g","fat_g","fibre_g"] as const`; `type Nutrient`; `type Numbers = Record<Nutrient, number>`
   - `PORTION_KINDS` (the 9 kinds) ; `type PortionKind`
-  - `MEASURES` + `type Measure`; `ML: Partial<Record<Measure, number>>` (katori 150, cup 200, glass 250, tbsp 15, tsp 5); `convert(count: number, from: Measure, to: Measure): number | null` (null when either is piece/plate and they differ)
+  - `MEASURES` + `type Measure`; `ML: Partial<Record<Measure, number>>` (bowl 150, cup 200, tbsp 15, tsp 5); `convert(count: number, from: Measure, to: Measure): number | null` (null when one is piece and they differ)
   - `type DishNumbers = { kind: PortionKind; unit: Measure; per: Numbers /* per one unit */; from: "model" | "family" }`
   - `type PersonNutrition = { on: boolean }`
   - `type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said }` (dish or kind, never both; `extra` only with `dish`)
@@ -69,7 +69,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
   - `servings: dish name count wins`: "Four boiled eggs" with a pieces row 2 → 4 servings.
   - `servings: dish+meal beats dish beats kind`: Dad Roti at Dinner → 3; Dad Phulka at Lunch → 3 (kind bread); add family row Roti · any · 2 → Roti at Lunch 2, Roti at Dinner 3.
   - `servings: family beats model at the same level`: kind bread model 3 + family 4 → 4.
-  - `servings: volume converts`: Toor dal (per katori 150 ml) with family row "1 cup" (200 ml) → 1.333 servings; Poha (per plate) with a row in cups → skipped, falls to the next level.
+  - `servings: volume converts`: Toor dal (per bowl 150 ml) with family row "1 cup" (200 ml) → 1.333 servings; Phulka (per piece) with a row in cups → skipped, falls to the next level.
   - `extras add to the plate`: Dad row extra Sugar on Tea, 2 tsp; Sugar numbers per tsp 20 kcal/5 g carbs → Dad's breakfast with Tea gains 40 kcal, 10 g carbs; Mom's tea unchanged.
   - `untracked person with counts gets no numbers`: Appa's paratha plate → no PlateNumbers row.
   - `servings: portion need beats default`: need include Idli count 3 → 3.
@@ -115,7 +115,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Interfaces:**
 - Produces:
-  - `NUMBERS_SYSTEM` prompt: Indian home cooking, per ONE unit of the household measure that fits the dish, from the fixed list with its sizes (piece: a phulka, an idli; katori 150 ml: dal, sabzi; cup 200 ml: cooked rice, tea; glass 250 ml; plate: a one-dish meal; tbsp/tsp: sugar, ghee, honey, oil added at the table), returns the unit with the numbers (a phulka; of cooked rice; one plate of a one-dish meal; one idli/dosa), the 5 numbers as plain estimates; returns `{ dishes: [{ dish, kind, kcal, protein_g, carbs_g, fat_g, fibre_g }] }`.
+  - `NUMBERS_SYSTEM` prompt: Indian home cooking, per ONE unit of the household measure that fits the dish, from the fixed list with its sizes (piece: only countable items, a phulka, an idli, an egg; bowl 150 ml: dal, sabzi, curd; cup 200 ml: cooked rice, poha, biryani, tea, milk; tbsp/tsp: sugar, ghee, honey, oil added at the table; never a plate), returns the unit with the numbers (a phulka; of cooked rice; one plate of a one-dish meal; one idli/dosa), the 5 numbers as plain estimates; returns `{ dishes: [{ dish, kind, kcal, protein_g, carbs_g, fat_g, fibre_g }] }`.
   - `readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<{ dish: string; kind: PortionKind; unit: Measure; per: Numbers }[]>>` (extras' items are read the same way) — one call for all dishes; drops an answer with an unknown kind or a negative/NaN number; at most 40 dishes a call, more split into calls asked at once.
   - `PORTIONS_SYSTEM` + `defaultPortions(ask: Ask, people: PortionPerson[]): Promise<Asked<Record<string, Portion[]>>>` (kind rows only, `by: "model"`, no meal) — usual home portions per person, given the person's family-said rows so it doesn't contradict them from what is known (adult/child/elder, needs); never asks the family.
   - `type PortionPerson = { id: string; name: string; relation: string /* the node id: "father-in-law", "daughter" */; stage: "toddler" | "child" | "teen" | "adult" | "elder" | null; age: number | null; about: string[]; needs: string[]; said: Portion[] }`.
@@ -195,7 +195,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Interfaces:**
 - Offer: on the turn where `settledAt` is newly set (it was null, `r.planOk` true), append `NUTRITION_OFFER` as the message's last line before the link, once ever (`setup.nutritionOffered` = now); recorded in `setup.questions` so the next read sees it as asked.
-- Turning tracking on for people without portions: one `defaultPortions` call (Task 3), stored as `by: "model"` rows (family rows kept), then one `readBack(name, portions)` line per person appended to the reply (`I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.`); a numbers read over every dish in the shown plan (`learnNumbers` on the plan from today) in the same turn.
+- Turning tracking on for people without portions: one `defaultPortions` call (Task 3), stored as `by: "model"` rows (family rows kept), then one `readBack(name, portions)` line per person appended to the reply (`I've assumed Dad has 3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi. Tell me if that's off.`); a numbers read over every dish in the shown plan (`learnNumbers` on the plan from today) in the same turn.
 - [ ] **Step 1: Failing tests:** `offer comes once, after the first-plan OK` (OK turn message ends with the offer; a second OK turn has none); `first plan message unchanged` (no offer before OK); `yes turns tracking on and reads portions back` (fake read returns track dad; reply has the read-back line; one "portions" call, one "numbers" call).
 - [ ] **Step 2: Run** `bun test server/core/firstPlan.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
@@ -233,7 +233,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - Report per family: each person's stage and default portions (so the owner can eyeball them); bar: every child's and toddler's bread and rice counts are below every adult's in the same family.
 - Report per family × scenario: per-person day totals; revise rounds and model calls by purpose vs a no-tracking baseline run; for guidance and firm, gap per day before the loop (first plan) and after; usual-dish share (share of planned dishes already in the family's history/library).
 - Pass bars (exit non-zero if broken): inform and guidance use the same revise rounds as baseline ±0 on ≥ 2 of 3 runs; no run has a plan dish the model didn't return; firm closes or shrinks ≥ 50% of its day gaps across families. Everything else is reported for the owner.
-- `nutrition-labels.ts`: 15 common dishes (phulka, plain rice cup, toor dal katori, moong dal, rajma, chole, paneer bhurji, aloo gobi, bhindi sabzi, poha, upma, idli, plain dosa, curd katori, boiled egg) with reference per-serving numbers taken from IFCT 2017 / NIN (cite the table per row); `--labels` mode runs `readNumbers` on them and reports % error per nutrient; bar: median error ≤ 20% for kcal and protein.
+- `nutrition-labels.ts`: 15 common dishes (phulka, plain rice cup, toor dal bowl, moong dal, rajma, chole, paneer bhurji, aloo gobi, bhindi sabzi, poha, upma, idli, plain dosa, curd bowl, boiled egg) with reference per-serving numbers taken from IFCT 2017 / NIN (cite the table per row); `--labels` mode runs `readNumbers` on them and reports % error per nutrient; bar: median error ≤ 20% for kcal and protein.
 - Flags: `--only <family>`, `--runs 3`, `--labels`. Costs money: README says so; the plan's executor runs `--labels` and ONE family `--runs 1` to prove it works, and leaves the full run to the owner.
 
 - [ ] **Step 1:** Write `nutrition-labels.ts` (values from IFCT 2017, cited) and a unit test `evals/lib/nutrition-labels.test.ts` that every row has the 5 numbers and a known kind.

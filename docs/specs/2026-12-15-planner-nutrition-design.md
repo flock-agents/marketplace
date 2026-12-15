@@ -54,7 +54,7 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
   portions by life stage: toddler, child, teen, adult, elder. The stage comes from Flock's household people (age, child
   group), else an age in what we know about them, else their relation (father-in-law → elder), else they're sized as an
   adult. Their needs and any family-said counts go in too. No weight or height. The message that turns tracking on reads them
-  back in one line ("I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.").
+  back in one line ("I've assumed Dad has 3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi. Tell me if that's off.").
   Changed in chat any time ("Dad eats 4 rotis").
 - **Only home meals count.** A day is that person's planned home meals (packed boxes cooked at home count).
 - **Targets: three levels** (owner: it's a judgement call; protein and rice-and-idli food can't always both be had):
@@ -75,15 +75,16 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
   `nutrition_kind` (the portion kind, below), its `unit` (a household measure, below), and per one unit: `kcal`, `protein_g`, `carbs_g`, `fat_g`, `fibre_g`,
   `nutrition_by` (`model` | `family`). A family correction is never overwritten by the model.
 - **Portion kinds** (closed list): `bread` (per piece: roti, phulka, paratha), `rice` (per cup cooked), `dal_curry` (per
-  katori: dal, sambar, rasam, any gravy), `dry_sabzi` (per katori), `side` (per katori: raita, salad, chutney portion),
-  `one_dish` (per plate: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
-  glass/cup), `sweet` (per piece or katori). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
+  bowl: dal, sambar, rasam, any gravy), `dry_sabzi` (per bowl), `side` (per bowl: raita, salad, chutney portion),
+  `one_dish` (per cup: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
+  glass/cup), `sweet` (per piece or bowl). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
   also mean 3 idlis and 3 laddoos).
-- **Household measures** (owner, 15 Dec: estimate what isn't countable in cups, bowls, spoons). Closed list with fixed
-  sizes so every estimate means the same amount: `piece`, `plate`, `katori` (a bowl, 150 ml), `cup` (200 ml), `glass` (250
-  ml), `tbsp` (15 ml), `tsp` (5 ml). Every dish's numbers are per one of its measure: Phulka per piece, Toor dal per katori,
-  rice per cup, tea per cup, sugar per tsp, ghee per tsp. A count said in another volume measure ("half a cup of dal") is
-  converted by code through ml; a piece or plate never converts to a volume (that count is skipped, the next one used).
+- **Household measures** (owner, 15 Dec: estimate what isn't countable in bowls, cups and spoons; no plates; only
+  countable pieces have no size). Closed list with fixed sizes: `piece` (countable: roti, idli, dosa, egg; no size),
+  `bowl` (a bowl, 150 ml), `cup` (200 ml), `tbsp` (15 ml), `tsp` (5 ml). Every dish's numbers are per one of its measure:
+  Phulka per piece, Toor dal per bowl, rice per cup, poha per cup, tea per cup, sugar per tsp, ghee per tsp. A count said
+  in another volume measure ("half a cup of dal") is converted by code through ml; a piece never converts to a volume
+  (that count is skipped, the next one used).
 - **Extras on a dish** ("2 tsp sugar in his tea", "1 tsp ghee on Appa's rotis", "a tbsp of honey on her oats"): a portion
   row with `extra` (the item) on a dish, at a meal or any meal, counted as the total at that meal. Code adds the item's
   numbers (read like any dish: sugar per tsp) to that person's plate whenever that dish is on it. Saved for everyone like
