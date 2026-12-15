@@ -274,7 +274,7 @@ describe("new dishes a week", () => {
 describe("the nutrition offer and the read-back", () => {
   const OFFER = "Great. Want me to track protein, carbs and calories for anyone?";
   // Only the kinds on Appa's plates, the others by their dish there, in words (final review I4).
-  const READ_BACK = "I've assumed Appa has 3 rotis, 1 cup rice, 1 bowl dal, 1 bowl sabzi, half a bowl of coconut chutney and 3 ragi dosas. Tell me if that's off.";
+  const READ_BACK = "I've assumed Appa has: breakfast 3 ragi dosas and half a bowl of coconut chutney; lunch a cup of rice, a bowl of dal, a bowl of sabzi and half a bowl of curd; dinner 3 rotis, a bowl of dal and a bowl of sabzi. Tell me if that's off.";
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
   const OK = { touches: [], answered: [], saved: [], plan_ok: true };
   const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "appa", on: true }] } };
@@ -351,7 +351,7 @@ describe("the nutrition offer and the read-back", () => {
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
     // Only what the model assumed is said back: the family's four kinds are not.
-    expect(r.message).toContain("I've assumed Appa has half a bowl of coconut chutney and 3 ragi dosas. Tell me if that's off.");
+    expect(r.message).toContain("I've assumed Appa has: breakfast 3 ragi dosas and half a bowl of coconut chutney; lunch half a bowl of curd. Tell me if that's off.");
     const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
     expect(appa.portions!.filter((p) => p.by === "family").map((p) => p.kind)).toEqual(["bread", "rice", "dal_curry", "dry_sabzi"]);
     expect(appa.portions!.filter((p) => p.by === "model").map((p) => p.kind)).toEqual(["side", "one_dish", "pieces", "drink", "sweet"]);
@@ -365,8 +365,8 @@ describe("the nutrition offer and the read-back", () => {
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Manish" }] });
     const lines = (r.message as string).split("\n").filter((l) => l.startsWith("I've assumed"));
     expect(lines).toHaveLength(2);
-    expect(lines.find((l) => l.startsWith("I've assumed you have "))).toBeTruthy();
-    expect(lines.find((l) => l.startsWith("I've assumed Appa has "))).toBeTruthy();
+    expect(lines.find((l) => l.startsWith("I've assumed you have: "))).toBeTruthy();
+    expect(lines.find((l) => l.startsWith("I've assumed Appa has: "))).toBeTruthy();
     expect(r.message).not.toContain("I've assumed Manish");
   });
 
@@ -385,7 +385,7 @@ describe("the nutrition offer and the read-back", () => {
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
     const calls = model.purposes().length;
     const r = await tellAndUpdate(k, { lines: [{ id: "t3", text: "actually, track me again", who: "Manish" }] });
-    expect((r.message as string).split("\n").filter((l) => l.startsWith("I've assumed you have "))).toHaveLength(1);
+    expect((r.message as string).split("\n").filter((l) => l.startsWith("I've assumed you have: "))).toHaveLength(1);
     const after = model.purposes().slice(calls);
     expect(after.filter((p) => p === "portions")).toHaveLength(0);
     expect(after.filter((p) => p === "revise" || p === "plan")).toHaveLength(0);
@@ -504,6 +504,26 @@ describe("the nutrition offer and the read-back", () => {
       const sent = k.planner.week.households.load().setup.chat.filter((l) => l.who === "Assistant").at(-1)!.text;
       expect(sent).toContain("Appa is at about");
       expect(sent).toContain("Want me to add Moong chilla and Sprouts usal to Appa's breakfasts?");
+    });
+
+    it("the gap and the offer in a plan message say \"you\" to the person who spoke last (owner, 15 Dec)", async () => {
+      const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }], revise: [{ meals: rest }], suggest: [found] });
+      const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
+      await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
+      const r = await k.op("plan", { from: "2026-12-05", days: 2 });
+      expect(r.message).toMatch(/You are at about \d+ g protein on most days \(aim ≥200 g\)\./);
+      expect(r.message).toContain("Want me to add Moong chilla and Sprouts usal to your breakfasts?");
+    });
+
+    it("a gap line goes only on the reply to the message that caused it: a later line about something else has none (owner, 15 Dec)", async () => {
+      // Tracking turned on for someone else: the reply is that person's read-back alone, never Appa's standing gap.
+      const track = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }] } };
+      const portions = { people: [{ id: "manish", portions: PORTIONS.people[0].portions }] };
+      const model = fakeModel({ ...answers(), read: [track], portions: [portions], suggest: [found] });
+      const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
+      const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "please also track Manish", who: "Lata" }] });
+      expect(String(r.message ?? "")).toContain("I've assumed Manish has: ");
+      expect(String(r.message ?? "")).not.toContain("is at about");
     });
 
     it("a yes adds them to the family's dishes, said in code's line; the offer is closed and never made again", async () => {
@@ -646,7 +666,7 @@ describe("the nutrition offer and the read-back", () => {
     const model = fakeModel({ read: [TRACK], portions: [PORTIONS], plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY] });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.message).toContain("I've assumed Appa has 3 rotis, 1 cup rice, 1 bowl dal and 1 bowl sabzi. Tell me if that's off.");
+    expect(r.message).toContain("I've assumed Appa has 3 rotis, a cup of rice, a bowl of dal and a bowl of sabzi. Tell me if that's off.");
   });
 
   it("the read-back still reaches the reply when the plan check after it cannot run", async () => {

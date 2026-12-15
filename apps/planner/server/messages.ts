@@ -207,6 +207,10 @@ export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(di
 /** What the model assumed a person has, said back so the family can correct it. */
 /** `you`: the read-back goes to that person themselves (owner, 15 Dec): "I've assumed you have …"; anyone else by name. */
 export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}. Tell me if that's off.`;
+/** The read-back by meal (owner, 15 Dec): "I've assumed you have: breakfast 2 idlis and half a bowl of sambar; lunch 2 rotis, a
+ *  bowl of dal and a bowl of sabzi; dinner a bowl of soup. Tell me if that's off." `meals`: each meal's name and its portions in words. */
+export const readBackByMeal = (name: string, meals: readonly { meal: string; portions: string }[], you = false): string =>
+  `I've assumed ${you ? "you have" : `${name} has`}: ${meals.map((m) => `${m.meal.toLowerCase()} ${m.portions}`).join("; ")}. Tell me if that's off.`;
 
 /** The everyday kinds, said in their general word; any other kind is said by the dish on the person's plates (`names`), else not. */
 const KIND_NAME: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi" };
@@ -214,28 +218,36 @@ const plural = (word: string, n: number): string => (n === 1 || /s$/.test(word) 
 const UNIT_SHORT = new Set(["tbsp", "tsp"]);
 const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-9;
 
-/** A count of something in words a family reads: "3 rotis", "half a roti", "1 cup rice", "half a bowl of dal", "one and a half
- *  cups of rice"; a tbsp or tsp keeps its short form. */
-function amountText(count: number, unit: string | undefined, name: string): string {
-  const half = !whole(count) && whole(count * 2);
+const article = (w: string) => (/^[aeiou]/i.test(w) ? "an" : "a");
+const FRACTION: Record<number, string> = { 0.25: "a quarter", 0.5: "half", 0.75: "three-quarters" };
+/** A count of something in one style a family reads (owner, 15 Dec): fractions in words, whole numbers as digits ("one and a
+ *  half" for 1.5): "2 rotis", "a roti", "half a roti", "a bowl of dal", "half a bowl of dal", "three-quarters of a cup of rice",
+ *  "2 bowls of dal", "one and a half cups of rice"; a tbsp or tsp keeps its short form. Counts are said to the nearest quarter. */
+function amountText(count0: number, unit: string | undefined, name: string): string {
+  const count = Math.max(0.25, Math.round(count0 * 4) / 4);
+  const n = Math.floor(count), f = count - n;
+  const lead = n === 1 ? "one" : String(n);
   if (!unit || unit === "piece") {
-    if (count === 0.5) return `half a ${name}`;
-    if (half) return `${Math.floor(count) === 1 ? "one" : Math.floor(count)} and a half ${plural(name, 2)}`;
-    return `${count} ${plural(name, count)}`;
+    if (!f) return n === 1 ? `${article(name)} ${name}` : `${n} ${plural(name, n)}`;
+    if (!n) return f === 0.5 ? `half ${article(name)} ${name}` : `${FRACTION[f]} of ${article(name)} ${name}`;
+    return `${lead} and ${f === 0.5 ? "a half" : FRACTION[f]} ${plural(name, 2)}`;
   }
-  const u = (n: number) => (UNIT_SHORT.has(unit) ? unit : plural(unit, n));
-  if (count === 0.5) return `half a ${unit} of ${name}`;
-  if (count === 0.25) return `a quarter ${unit} of ${name}`;
-  if (half) return `${Math.floor(count) === 1 ? "one" : Math.floor(count)} and a half ${u(2)} of ${name}`;
-  return `${count} ${u(count)} ${name}`;
+  const u = (k: number) => (UNIT_SHORT.has(unit) ? unit : plural(unit, k));
+  if (!f) return n === 1 ? `${article(unit)} ${unit} of ${name}` : `${n} ${u(n)} of ${name}`;
+  if (!n) return f === 0.5 ? `half ${article(unit)} ${unit} of ${name}` : f === 0.25 ? `a quarter ${unit} of ${name}` : `three-quarters of ${article(unit)} ${unit} of ${name}`;
+  return `${lead} and ${f === 0.5 ? "a half" : FRACTION[f]} ${u(2)} of ${name}`;
 }
 
 /** Portion rows in plain words: "3 rotis, 1 cup rice, half a bowl of dal and 3 idlis". An everyday kind by its general word, any
  *  other by the dish named for it in `names` ("pieces": "Idli"); a row with no name is left out. */
 export function portionsText(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>> = {}): string {
+  return andJoin(portionParts(rows, names));
+}
+const andJoin = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
+function portionParts(rows: readonly { kind?: string; count: number; unit?: string }[], names: Readonly<Record<string, string>>): string[] {
   const parts = rows.flatMap((r) => {
     const name = KIND_NAME[r.kind ?? ""] ?? names[r.kind ?? ""]?.trim().toLowerCase();
     return name ? [amountText(r.count, r.unit, name)] : [];
   });
-  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return parts;
 }

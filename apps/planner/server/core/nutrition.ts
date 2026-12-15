@@ -134,6 +134,16 @@ export function kindsOnPlates(plan: readonly PlannedMeal[], h: Household, who: s
   return new Map([...seen].map(([k, by]) => [k, [...by].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]));
 }
 
+/** The kinds on a person's plates at each home meal of a plan, in the plan's meal order, each with the dish of it they have most
+ *  there: what a read-back by meal is about (owner, 15 Dec). A dish with no numbers has no known kind and is left out. */
+export function kindsByMeal(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<string, Map<PortionKind, string>> {
+  const meals = new Map<string, PlannedMeal[]>();
+  for (const m of plan) meals.set(m.meal, [...(meals.get(m.meal) ?? []), m]);
+  const out = new Map<string, Map<PortionKind, string>>();
+  for (const [meal, ms] of meals) { const k = kindsOnPlates(ms, h, who, numbersOf); if (k.size) out.set(meal, k); }
+  return out;
+}
+
 const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const k of NUTRIENTS) to[k] += per[k] * times; };
 
