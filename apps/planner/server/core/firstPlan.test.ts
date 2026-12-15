@@ -7,6 +7,7 @@ import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
 import { library } from "../db/schema";
+import { contentsInWords } from "./cycle";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -459,6 +460,17 @@ describe("the nutrition offer and the read-back", () => {
       expect(libraryNames(k.kit.db)).not.toContain("Moong chilla");
       expect(k.planner.week.households.load().setup.dishOffer!.dishes).toEqual(["Moong chilla", "Sprouts usal"]);
     });
+    it("the week's new dishes saved earlier count against the allowance: with none left, found dishes are only offered", async () => {
+      const model = fakeModel({ read: [aim], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
+      const k = await tracked(model);
+      // Two new dishes already planned this week by an earlier message (the default allowance is 2).
+      k.planner.week.plans.save([{ date: "2026-12-05", meal: "Dinner", status: "cook", dishes: ["Veg pasta", "Garlic bread"], plates: [{ who: "household", dishes: ["Veg pasta", "Garlic bread"] }] }], "app", new Set(["Veg pasta", "Garlic bread"]));
+      const r = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
+      expect(model.purposes()).toContain("suggest");
+      expect(model.calls.filter((c) => c.purpose === "revise").some((c) => c.user.includes("Dishes found for this gap"))).toBe(false);
+      expect(r.message).toMatch(/Want me to add Moong chilla and Sprouts usal to Appa's \w+\?/);
+    });
+
     it("a planned range says the gap after the plan, and the message is kept as sent with it", async () => {
       const model = fakeModel({ ...answers(), revise: [{ meals: rest }], suggest: [found] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
@@ -521,6 +533,26 @@ describe("the nutrition offer and the read-back", () => {
       expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
     });
 
+    it("nothing read from their words and nobody tracked: nothing kept, the read's saved line dropped, code says so", async () => {
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: ["Dal goes well with roti (dish fact)."], nutrition: { dishes: [{ dish: "dal", per: { kcal: 300, protein_g: 9, carbs_g: 30, fat_g: 9, fibre_g: 4 }, quote: "our dal goes well with roti" }] } }] });
+      const k = await withPlan(model);
+      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our dal goes well with roti", who: "Manish" }] });
+      expect(r.saved).toEqual([]);
+      expect(r.message).toContain("I couldn't tell what's in Dal from that, so nothing is changed.");
+      expect(r.message.toLowerCase()).not.toContain("noted");
+      expect(dishContents(k.kit.db, "Dal")?.from ?? null).not.toBe("family");
+      expect(dishNumbers(k.kit.db, "Dal")).toBeNull();
+    });
+
+    it("contents are read only from words that say the dish holds a food, and only known foods", () => {
+      expect(contentsInWords("our dal goes well with roti")).toEqual({ has: [], not: [] });
+      expect(contentsInWords("our dal has paneer and is richer now")).toEqual({ has: ["paneer"], not: [] });
+      expect(contentsInWords("we put cashews in our pulao")).toEqual({ has: ["cashew"], not: [] });
+      expect(contentsInWords("made with ghee")).toEqual({ has: ["ghee"], not: [] });
+      expect(contentsInWords("no onion and no garlic in it")).toEqual({ has: [], not: ["onion", "garlic"] });
+      expect(contentsInWords("the dal is too watery")).toEqual({ has: [], not: [] });
+    });
+
     it("the re-estimate fails: the read's guess is not kept either", async () => {
       const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }] });
       const k = await tracked(model);
@@ -543,7 +575,7 @@ describe("the nutrition offer and the read-back", () => {
 
     it("the which-dish question is the next read's open question, and \"the lemon one\" answers it", async () => {
       const answer = (req: { user: string }) => /^- which_dish: Which rice do you mean: .+\(asked about their words "our rice has ghee in it"/m.test(req.user)
-        ? { touches: [], answered: [], saved: [], dish_contents: [{ dish: "lemon", has: ["ghee"], not: [], quote: "the lemon one", by: "Manish" }] }
+        ? { touches: [], answered: [], saved: [], dish_contents: [{ dish: "the lemon one", has: ["ghee"], not: [], quote: "the lemon one", by: "Manish" }] }
         : { touches: [], answered: [], saved: [] };
       const model = fakeModel({ read: [fact("rice", ["ghee"], "our rice has ghee in it"), answer], numbers: [richer] });
       const k = await tracked(model);

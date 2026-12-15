@@ -453,6 +453,8 @@ export function whichDishLine(said: string, dishes: readonly string[]): string {
   return `Which ${plainSaid(said)} do you mean: ${list}? Nothing is changed until you say.`;
 }
 /** A correction that fits none of the family's dishes: nothing is kept, said plainly. */
+/** A correction about a dish the planner could not read anything from ("our dal is too watery"): nothing is kept, said so. */
+export const notReadLine = (dish: string): string => `I couldn't tell what's in ${dish} from that, so nothing is changed.`;
 export const noDishLine = (said: string): string => `I couldn't find ${plainSaid(said)} in your plan or your dishes, so nothing is changed.`;
 /** The dish as they said it, without "our" or "the": "our dal" is "dal". */
 const plainSaid = (said: string): string => said.trim().replace(/^(?:our|the|my|your|this|that)\s+/i, "").toLowerCase();

@@ -64,6 +64,9 @@ export type LoopInput = {
   /** New dishes for a target gap left (suggest.ts; owner, 15 Dec): asked once a run, after a revise round, only when a target gap
    *  is still left on meals this message may change; the next revise may use what it finds. Left out: never asked. */
   suggest?: (gaps: Gap[], plan: PlannedMeal[]) => Promise<FoundDish[]>;
+  /** The week's new dishes already saved (planStore's new flag, earlier messages included): `outside` on the week's meals this
+   *  run does not hold, `inRange` on the ones it does (counted while still on the plan). For the new-dish allowance. */
+  weekNew?: { outside: string[]; inRange: string[] };
 };
 /** `unfixed`: one plain line per problem code still finds after the last round (spec 5.3: "Tuesday lunch has one plain paratha
  *  for the child, not two."): on a meal this message could change, and every hard "no X" or shape's exclude still broken on a
@@ -316,10 +319,12 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.map(foundLine), foundLeft: left } : {}) }, purpose, log);
   };
-  /** The new dishes on a plan: those a plan or revise round named new to the family, and found dishes, each once. */
+  /** The new dishes of the week: on the plan, those a plan or revise round named new, found dishes and those saved new earlier;
+   *  and the week's new dishes on meals this run does not hold. Each once. */
   const newOn = (current: PlannedMeal[]): number => {
-    const isNew = new Set([...newToFamily, ...found.map((f) => f.dish)].map(norm));
-    return new Set(current.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(norm).filter((d) => isNew.has(d))).size;
+    const isNew = new Set([...newToFamily, ...found.map((f) => f.dish), ...(i.weekNew?.inRange ?? [])].map(norm));
+    const here = current.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(norm).filter((d) => isNew.has(d));
+    return new Set([...here, ...(i.weekNew?.outside ?? []).map(norm)]).size;
   };
   const score = async (current: PlannedMeal[], wanted: Target[]) => {
     trace.push("score");

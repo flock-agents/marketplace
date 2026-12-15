@@ -6,11 +6,11 @@ import { andList, dishesAddedLine, NUTRITION_OFFER, portionsText, readBack, WEEK
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
-import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
+import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
 import { dayNumbers, kindsOnPlates, plateNumbers, PORTION_KINDS, stapleWords, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion, PortionKind } from "./nutrition";
 import { defaultPortions, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, noDishLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
@@ -424,15 +424,22 @@ export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touc
   return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
 }
 
-/** What a dish has, or has not, in the family's own words about it ("our dal has paneer in it", "made with ghee", "no onion in
- *  it"): the foods, lowercase; code's reading only, for a numbers entry that carries no number. */
+/** What a dish has, or has not, in the family's own words about it ("our dal has paneer in it", "made with ghee", "we put
+ *  cashews in it", "no onion in it"): only words that say the dish holds a food, and only foods code knows (contents.ts
+ *  KNOWN_FOODS): "goes well with roti" or "is richer now" is no ingredient. Code's reading only, for a numbers entry that
+ *  carries no number. */
 export function contentsInWords(quote: string): { has: string[]; not: string[] } {
-  const t = quote.toLowerCase().replace(/[.!?]+/g, " ");
-  const list = (x: string | undefined) => [...new Set((x ?? "").replace(/\b(?:in it|in them|too|also|as well|now|these days)\b/g, " ").split(/\s*(?:,|\band\b|&)\s*/)
-    .map((f) => f.replace(/^(?:some|a little|a lot of|lots of|a|an|the)\s+/, "").trim()).filter((f) => f && f.split(/\s+/).length <= 3))];
-  const not = list(/\b(?:no|without|never any)\s+([a-z ,&]+?)(?:\s+in it|$)/.exec(t)?.[1]);
-  const has = list(/\b(?:has|have|with|contains?|made with|add(?:s|ed)?)\s+([a-z ,&]+?)(?:\s+in it|$)/.exec(t.replace(/\b(?:no|without)\s+[a-z ,&]+/, " "))?.[1]);
-  return { has, not };
+  const t = ` ${quote.toLowerCase().replace(/[.!?;:]+/g, " ").replace(/\s+/g, " ")} `;
+  const list = (x: string | undefined) => [...new Set((x ?? "").split(/\s*(?:,|\band\b|&)\s*/)
+    .map((f) => wordsOf(f.replace(/^(?:no|some|a little|a lot of|lots of|extra|a|an|the)\s+/, "")).join(" ")).filter((f) => f && KNOWN_FOODS.has(f)))];
+  const FOODS = "([a-z ,&]+?)";
+  const not = list(new RegExp(`\\b(?:no|without|never any)\\s+${FOODS}(?=\\s+in it\\b|\\s*$|\\s+but\\s)`).exec(t)?.[1]);
+  const rest = t.replace(/\b(?:no|without|never any)\s+[a-z ,&]+?(?=\s+in it\b|\s*$)/, " ");
+  const has = [
+    new RegExp(`\\b(?:has|have|contains?|made with|cooked with)\\s+${FOODS}(?=\\s+in it\\b|\\s*$|\\s+(?:and is|but|now|too|also)\\b)`).exec(rest)?.[1],
+    /\b(?:put|puts|add|adds|added)\s+([a-z ,&]+?)\s+in(?:to)?\b/.exec(rest)?.[1],
+  ].flatMap((x) => list(x));
+  return { has: [...new Set(has)], not };
 }
 
 /** The planner's own open questions the next read must see to read a bare answer ("yes", "the moong one"): the offer of found
@@ -480,6 +487,15 @@ export function cycle(d: CycleDeps) {
   let searchedFor: string | null = null;
   /** What the last plan run left: its target gaps and the dishes found for them. Reset by each call that may say it. */
   let lastRun: { gaps: Gap[]; found: FoundDish[] } = { gaps: [], found: [] };
+  /** The new dishes already saved for the week the plan run is in (Monday to Sunday of its first meal), earlier messages included:
+   *  on meals the run does not hold, and on those it does. For the new-dish allowance (owner, 15 Dec). */
+  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): { outside: string[]; inRange: string[] } => {
+    const first = [...targets.map((t) => t.date), ...range.map((m) => m.date), start].sort()[0];
+    const from = mondayOf(first), held = new Set(range.map(mealKey));
+    const week = d.plans.list(from, addDays(from, 6));
+    const newOf = (ms: StoredMeal[]) => [...new Set(ms.flatMap((m) => m.dishRows.filter((r) => r.new).map((r) => r.name)))];
+    return { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))) };
+  };
   /** The loop's suggest (suggest.ts): one search a message, for the gap furthest off, at the meals it is on; what it finds is kept in
    *  the dish book as suggestions before the next revise reads them. */
   const suggestFor = (h: Household) => async (gaps: Gap[], plan: PlannedMeal[]): Promise<FoundDish[]> => {
@@ -613,7 +629,7 @@ export function cycle(d: CycleDeps) {
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
       locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers } : {}),
-      ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household) }) }, d.log);
+      ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household), weekNew: weekNewOf(o.range, targets, o.start) }) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     if (!o.quiet) lastRun = { gaps: [...lastRun.gaps, ...loop.gaps], found: [...lastRun.found, ...loop.found] };
@@ -1099,6 +1115,14 @@ export function cycle(d: CycleDeps) {
         }
         await estimateAgain(x.dish, x.quote ?? "");
         if (!reestimated.has(dishKey(x.dish))) d.log(`numbers of ${x.dish}: no number in their words, the read's guess is not kept`);
+        // Nothing kept at all (no contents read from their words, no numbers estimated again): the read's own "saved" line for it
+        // never reaches the reply, and code says nothing changed (never "Noted" for what was not kept; owner, 15 Dec).
+        if (!keptContents.has(dishKey(x.dish)) && !reestimated.has(dishKey(x.dish))) {
+          notKept.push(x0.dish);
+          if (dishKey(x0.dish) !== dishKey(x.dish)) notKept.push(x.dish);
+          const line = notReadLine(x.dish);
+          if (!contentsLines.includes(line)) contentsLines.push(line);
+        }
         continue;
       }
       let had = d.numbers?.of(x.dish) ?? null;
