@@ -13,6 +13,7 @@ import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
 import { ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
+import type { DishNumbers, NumbersBook, NumbersRead, PortionKind, Measure } from "./core/nutrition";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
 
 type LibraryRow = typeof library.$inferSelect;
@@ -357,4 +358,68 @@ export function setFamilyContents(db: Db, c: { dish: string; meal?: string | nul
 export const contentsBook = (db: Db, emit?: Emit, by = "app"): ContentsBook => ({
   of: (dish) => dishContents(db, dish)?.contains ?? null,
   keep: (read) => keepReadContents(db, read, by, emit),
+});
+
+// What a dish's portion has in it (core/nutrition.ts), on its library rows: `nutrition` is JSON DishNumbers, null = none known.
+// `from: "family"` (what they told the planner) is never written over by a model's read.
+const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
+  try {
+    const v = JSON.parse(r.nutrition ?? "null");
+    return v && typeof v === "object" && v.per && v.kind && v.unit ? v : null;
+  } catch { return null; }
+};
+
+/** A dish's numbers, the family's first, then a model's; null when none are kept. */
+export function dishNumbers(db: Db, dish: string): DishNumbers | null {
+  const all = rowsByKey(db, dish).map(numbersOfRow).filter((n): n is DishNumbers => !!n);
+  return all.find((n) => n.from === "family") ?? all[0] ?? null;
+}
+
+/** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family
+ *  gave numbers for is never written over. */
+export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string, emit?: Emit): void {
+  const changes: Change[] = [];
+  db.transaction((t) => {
+    const tx = t as unknown as Db;
+    for (const x of read) {
+      if (!x.dish.trim() || !x.meal.trim()) continue;
+      const rows = rowsByKey(tx, x.dish);
+      if (rows.some((r) => numbersOfRow(r)?.from === "family")) continue;
+      const set = { nutrition: JSON.stringify({ kind: x.kind, unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
+      if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+    }
+  });
+  if (emit) for (const c of changes) emit(...c);
+}
+
+/** The family's numbers for a dish, kept on all its rows over a model's. The kind and unit stay as they were unless given; a
+ *  dish with no numbers yet needs both (null, nothing kept, without). A dish with no row gets one at the meal it was last
+ *  planned at, else the meal given; with neither it is not kept (null). */
+export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; kind?: PortionKind; unit?: Measure }, by: string, emit?: Emit): DishNumbers | null {
+  if (!x.dish.trim()) return null;
+  const changes: Change[] = [];
+  const out = db.transaction((t) => {
+    const tx = t as unknown as Db;
+    const before = dishNumbers(tx, x.dish);
+    const kind = x.kind ?? before?.kind, unit = x.unit ?? before?.unit;
+    if (!kind || !unit) return null;
+    if (!rowsByKey(tx, x.dish).length) {
+      const planned = lastPlanned(tx, x.dish);
+      const meal = planned?.slot ?? x.meal?.trim();
+      if (!meal) return null;
+      addLibrary(tx, planned?.dish ?? x.dish, meal, by, changes);
+    }
+    const kept: DishNumbers = { kind, unit, per: x.numbers, from: "family" };
+    updateLibraryByName(tx, x.dish, { nutrition: JSON.stringify(kept) }, by, changes);
+    return kept;
+  });
+  if (emit) for (const ch of changes) emit(...ch);
+  return out;
+}
+
+/** The dish book as the planner's loop reads and keeps what dishes' portions have in them. */
+export const numbersBook = (db: Db, emit?: Emit, by = "app"): NumbersBook => ({
+  of: (dish) => dishNumbers(db, dish),
+  keep: (read) => keepReadNumbers(db, read, by, emit),
 });

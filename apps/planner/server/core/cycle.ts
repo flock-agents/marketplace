@@ -7,6 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import type { ContentsBook } from "./contents";
+import type { NumbersBook } from "./nutrition";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
@@ -163,6 +164,8 @@ export type CycleDeps = {
   interviewOpen?: (s: Stored) => Promise<boolean>;
   /** What dishes contain (dishBook.ts contentsBook): a plan run checks hard needs against it and has a new dish read once. */
   contents?: ContentsBook;
+  /** What dishes' portions have in them (dishBook.ts numbersBook). */
+  numbers?: NumbersBook;
   /** Keep what the family said a dish has in it, or not (dishBook.ts setFamilyContents): the dish as kept and the foods, null
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;

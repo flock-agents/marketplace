@@ -2,7 +2,7 @@
 // handed in (database, model, clock, household facts), so a test builds the same app with fakes.
 import type { Hono } from "hono";
 import { householdClock, localStamp, todayStr } from "../dates";
-import { addOption, contentsBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents } from "../dishBook";
+import { addOption, contentsBook, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
@@ -52,6 +52,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     setNewDishesPerWeek: (n) => d.learn("new_dishes_per_week", n),
     // What dishes contain, on their library rows: the family's words, the catalog's, or a model's list read once a dish.
     contents: contentsBook(d.db, d.emit),
+    numbers: numbersBook(d.db, d.emit),
     setContents: (c, by) => {
       try { return setFamilyContents(d.db, { dish: c.dish, meal: c.meal, has: c.has, not: c.not, quote: c.quote, who: c.by }, by, d.emit); }
       catch (e) { log(`contents of ${c.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }

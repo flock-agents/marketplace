@@ -3,7 +3,7 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dueOptions, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption } from "./dishBook";
+import { addOption, bookFor, bookView, dishNumbers, dueOptions, keepReadNumbers, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
 const MON = "2026-11-23", TUE = "2026-11-24", NEXT_MON = "2026-11-30";
@@ -209,5 +209,39 @@ describe("options on the dish list", () => {
     expect(dueOptions(k.kit.db, SAT1, "Lunch", [])).toEqual([]);
     expect(bookFor(k.kit.db, "Egg Satti Soru")?.name).toBe("Egg Satti Soru");
     expect(removeOption(k.kit.db, "egg satti soru", "Manish")).toBe(false);
+  });
+});
+
+describe("dish numbers on the dish book", () => {
+  const per = (protein_g: number) => ({ kcal: 150, protein_g, carbs_g: 20, fat_g: 4, fibre_g: 3 });
+  const read = (dish: string, protein_g: number, kind: "dal_curry" | "bread" = "dal_curry", unit: "bowl" | "piece" = "bowl") => ({ dish, meal: "Lunch", kind, unit, per: per(protein_g) });
+
+  it("keepReadNumbers stores and dishNumbers reads back", async () => {
+    const k = await start();
+    expect(dishNumbers(k.kit.db, "Toor dal")).toBeNull();
+    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test", k.kit.emitChange);
+    expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ kind: "dal_curry", unit: "bowl", per: per(9), from: "model" });
+  });
+
+  it("family numbers survive a later model read", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Toor dal", 7)], "test");
+    setFamilyNumbers(k.kit.db, { dish: "Toor dal", numbers: per(14) }, "test");
+    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
+    expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ kind: "dal_curry", unit: "bowl", per: per(14), from: "family" });
+  });
+
+  it("setFamilyNumbers needs kind and unit when the dish has no numbers, and does nothing without them", async () => {
+    const k = await start();
+    expect(setFamilyNumbers(k.kit.db, { dish: "Toor dal", meal: "Lunch", numbers: per(14) }, "test")).toBeNull();
+    expect(dishNumbers(k.kit.db, "Toor dal")).toBeNull();
+    setFamilyNumbers(k.kit.db, { dish: "Toor dal", meal: "Lunch", numbers: per(14), kind: "dal_curry", unit: "bowl" }, "test");
+    expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ kind: "dal_curry", unit: "bowl", from: "family" });
+  });
+
+  it("catalog dishes get numbers too", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [read("Phulka", 3, "bread", "piece")], "test");
+    expect(dishNumbers(k.kit.db, "Phulka")).not.toBeNull();
   });
 });
