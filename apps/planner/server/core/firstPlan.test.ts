@@ -460,7 +460,7 @@ describe("the nutrition offer and the read-back", () => {
       expect(libraryNames(k.kit.db)).not.toContain("Moong chilla");
       expect(k.planner.week.households.load().setup.dishOffer!.dishes).toEqual(["Moong chilla", "Sprouts usal"]);
     });
-    it("the week's new dishes saved earlier count against the allowance: with none left, found dishes are only offered", async () => {
+    it("the week's new dishes saved earlier count against the allowance: with none left, no found dish reaches the revise", async () => {
       const model = fakeModel({ read: [aim], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
       const k = await tracked(model);
       // Two new dishes already planned this week by an earlier message (the default allowance is 2).
@@ -468,7 +468,9 @@ describe("the nutrition offer and the read-back", () => {
       const r = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
       expect(model.purposes()).toContain("suggest");
       expect(model.calls.filter((c) => c.purpose === "revise").some((c) => c.user.includes("Dishes found for this gap"))).toBe(false);
-      expect(r.message).toMatch(/Want me to add Moong chilla and Sprouts usal to Appa's \w+\?/);
+      // The dishes were found for breakfast; the gap is on meals that are not breakfast: never offered for another meal.
+      expect(r.message).not.toContain("Appa's dinners");
+      expect(r.message).not.toContain("Want me to add Moong chilla");
     });
 
     it("a planned range says the gap after the plan, and the message is kept as sent with it", async () => {

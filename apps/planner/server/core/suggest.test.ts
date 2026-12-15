@@ -69,6 +69,11 @@ describe("dishes found for a gap", () => {
     expect(found.map((f) => f.dish)).toEqual(["Moong chilla", "Paneer dosa"]);
     expect(found[0]).toMatchObject({ meal: "Breakfast", kind: "pieces", unit: "piece", per: { protein_g: 12 } });
   });
+  it("a dish found for a meal the gap is not on is dropped, never moved to the gap's meal", async () => {
+    const a = answer([row("Moong chilla", ["moong dal"]), { ...row("Paneer tikka", ["paneer"]), meal: "Dinner" }]);
+    const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Dinner"], plan, familyDishes: [] });
+    expect(found.map((f) => [f.dish, f.meal])).toEqual([["Paneer tikka", "Dinner"]]);
+  });
   it("no search on this Flock: the call answers from its own knowledge", async () => {
     const a = answer([row("Sprouts usal", ["moong sprouts"])]);
     const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Breakfast"], plan, familyDishes: [] });

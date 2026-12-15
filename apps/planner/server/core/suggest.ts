@@ -126,10 +126,12 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
   const out: FoundDish[] = [];
   for (const x of Array.isArray(r.json?.dishes) ? r.json.dishes : []) {
     const dish = String(x?.dish ?? "").trim(), key = words(dish).join(" ");
-    const meal = i.meals.find((m) => lc(m) === lc(x?.meal)) ?? i.meals[0];
+    // A dish found for a meal the gap is not on is dropped, never moved to another meal (a breakfast dish is no dinner).
+    const meal = i.meals.find((m) => lc(m) === lc(x?.meal));
     const kind = PORTION_KINDS.find((k) => k === x?.kind);
     const vals = NUTRIENTS.map((n) => (typeof x?.[n] === "number" && Number.isFinite(x[n] as number) && (x[n] as number) >= 0 ? (x[n] as number) : null));
-    if (!dish || !kind || have.has(key) || out.some((o) => words(o.dish).join(" ") === key) || vals.some((v) => v === null)) continue;
+    if (dish && !meal) log(`suggest: ${dish} dropped: found for ${String(x?.meal ?? "no meal")}, which the gap is not on`);
+    if (!dish || !meal || !kind || have.has(key) || out.some((o) => words(o.dish).join(" ") === key) || vals.some((v) => v === null)) continue;
     const unit = MEASURES.find((u) => u === x.unit) ?? NATURAL_UNIT[kind];
     const contains = (Array.isArray(x.contains) ? x.contains : []).map((c) => String(c).trim().toLowerCase()).filter(Boolean);
     out.push({ dish, meal, kind, unit, per: Object.fromEntries(NUTRIENTS.map((n, k) => [n, vals[k]!])) as Numbers, contains });
