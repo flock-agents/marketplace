@@ -226,6 +226,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
   1. **inform**: every adult tracked, no targets.
   2. **guidance**: one adult `protein_g min 60, guidance`.
   3. **firm**: one elder (else an adult) `carbs_g max 150, firm`.
+- Report per family: each person's stage and default portions (so the owner can eyeball them); bar: every child's and toddler's bread and rice counts are below every adult's in the same family.
 - Report per family × scenario: per-person day totals; revise rounds and model calls by purpose vs a no-tracking baseline run; for guidance and firm, gap per day before the loop (first plan) and after; usual-dish share (share of planned dishes already in the family's history/library).
 - Pass bars (exit non-zero if broken): inform and guidance use the same revise rounds as baseline ±0 on ≥ 2 of 3 runs; no run has a plan dish the model didn't return; firm closes or shrinks ≥ 50% of its day gaps across families. Everything else is reported for the owner.
 - `nutrition-labels.ts`: 15 common dishes (phulka, plain rice cup, toor dal katori, moong dal, rajma, chole, paneer bhurji, aloo gobi, bhindi sabzi, poha, upma, idli, plain dosa, curd katori, boiled egg) with reference per-serving numbers taken from IFCT 2017 / NIN (cite the table per row); `--labels` mode runs `readNumbers` on them and reports % error per nutrient; bar: median error ≤ 20% for kcal and protein.
