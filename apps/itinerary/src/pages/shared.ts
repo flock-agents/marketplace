@@ -42,6 +42,10 @@ export const PLAN_FIELDS: FieldDef[] = [
   { type: "text", name: "title", label: "What", required: true },
   { type: "text", name: "detail", label: "Detail" },
 ];
+export const PACK_FIELDS: FieldDef[] = [
+  { type: "text", name: "item", label: "Item", required: true },
+  { type: "select", name: "who", label: "Who", options: PEOPLE },
+];
 export const BOOKING_FIELDS: FieldDef[] = [
   { type: "text", name: "what", label: "What", required: true },
   { type: "text", name: "ref", label: "Reference" },
