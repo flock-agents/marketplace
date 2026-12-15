@@ -233,7 +233,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 ### Task 10: Docs, guide and version
 
 **Files:**
-- Modify: `ARCHITECTURE.md` ("This app" section: nutrition files and the `library.nutrition` column), `skills/planner/SKILL.md` (what the Meal Planner can do: track macros per person, targets; the Butler answers from this), `CHANGELOG.md`, `flock.app.json` (`5.7.0-beta.1`), catalog version line if the repo's catalog lists the planner version
+- Modify: `ARCHITECTURE.md` ("This app" section: nutrition files and the `library.nutrition` column), `skills/planner/instructions.md` (what the Meal Planner can do: track macros per person, targets; the Butler answers from this), `CHANGELOG.md`, `flock.app.json` (`5.7.0-beta.1`), catalog version line if the repo's catalog lists the planner version
 - [ ] **Step 1:** Edit the docs.
 - [ ] **Step 2:** `bun test server/manifest.test.ts` → PASS.
 - [ ] **Step 3: Commit** `docs(planner): nutrition per person, 5.7.0-beta.1`.
