@@ -107,7 +107,7 @@ Facts: hard_breaks, new_dishes, family_dish_share, unmet, flagged.
 
 How tracking, portions and targets run for each family (spec `docs/specs/2026-12-15-planner-nutrition-design.md`), on the prod
 tier models (`appModel({ prodTiers: true })`, `live-families.ts` UPSTREAM). **Costs real money** (OpenRouter): a full run is
-6 families × 3 runs × (4 plans + a portions call), plus a replay of each recorded conversation every run. The plan's executor
+6 families × 3 runs × (5 plans + a portions call), plus a replay of each recorded conversation every run. The plan's executor
 runs `--labels` and one family once; the full run is the owner's.
 
 ```
@@ -119,17 +119,20 @@ bun evals/eval-nutrition.ts [--runs 3] [--only a,b] [--concurrency 4]   # every 
 - **Families**: every `families/*.json` (seeded with `seedFamily`), `server/core/fixtures/owner-v5-11-home.json` (tree and
   routine, default weights and bars), and the recorded conversations `museglow-2dec` and `shiva-v5-5` (chats, not homes:
   replayed through tell with `scripts/replay-v5.ts` each run, and the home it saved seeded like the others). Each plans the 7
-  days after its fixture's last planned day with make_plan, four times on fresh homes: **baseline** (nobody tracked),
-  **inform** (every adult tracked: stage adult, elder, or none; no targets), **guidance** (and the first adult `protein_g min 60`,
-  guidance), **firm** (and an elder, else the first adult, `carbs_g max 150`, firm). Tracking, portions and targets are written
-  on the person nodes directly; the read is not under test. Default portions: one call a run on everyone usually home.
+  days after its fixture's last planned day with make_plan, five times on fresh homes: **baseline** (nobody tracked),
+  **inform** (every adult tracked: stage adult, elder, or none; no targets), **firm-protein** (and the first adult
+  `protein_g min 60`), **firm-carbs** (and an elder, else the first adult, `carbs_g max 150`), **soft** (and the first adult's
+  need "More protein", no target). Any number is a firm target (owner, 15 Dec); words with no number are a soft need. Tracking,
+  portions, targets and the soft need are written on the person nodes directly; the read is not under test. Default portions: one call a run on everyone usually home.
 - **Reported**: each person's stage and default portions; per scenario the revise rounds and model calls by purpose next to the
   baseline's, per-person day totals, the target gaps on the first plan (the plan answer before any revise, with the numbers the
   run read) and on the saved plan, and the usual-dish share (planned dishes found in the plans before the window, the routine's
-  fixed dishes, or the routine's own words for the slot).
-- **Bars** (exit 1; every scenario of every run must plan, or no bar passes): inform and guidance use the baseline's revise rounds ±0 on ≥ 2 of 3 runs (every run when fewer); no
-  planned dish that no plan or revise answer of the run named (code never adds or renames a dish); firm closes or shrinks
-  ≥ 50% of its first plans' day gaps across families (no gap on any family's first plan is "not judged" and fails); each child's and toddler's default bread and rice below every adult's,
+  fixed dishes, or the routine's own words for the slot). The soft scenario reports that adult's average protein a day beside
+  inform's (no bar: a soft need is the scorer's to judge). A firm run may make one `suggest` call (dishes found for a gap left);
+  it shows in the calls by purpose.
+- **Bars** (exit 1; every scenario of every run must plan, or no bar passes): inform uses the baseline's revise rounds ±0 on ≥ 2 of 3 runs (every run when fewer); no
+  planned dish that no plan or revise answer of the run named (code never adds or renames a dish; a found dish counts once a
+  revise answer named it); the two firm scenarios close or shrink ≥ 50% of their first plans' day gaps across families (no gap on any family's first plan is "not judged" and fails); each child's and toddler's default bread and rice below every adult's,
   where a family has both. `--labels`: median % error ≤ 20% for kcal and protein over all 15 rows, a row not answered or in a
   measure that will not convert counting as an infinite error ("n of 15 scored" is printed); a nutrient whose reference is 0
   has no % error and is left out of that nutrient's median (listed in the report).

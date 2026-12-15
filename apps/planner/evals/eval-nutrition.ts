@@ -8,16 +8,18 @@
 // Families: every evals/families/*.json (seedFamily), server/core/fixtures/owner-v5-11-home.json (tree and routine, default
 // weights and bars) and the two recorded conversations server/core/fixtures/{museglow-2dec,shiva-v5-5}.json (replayed once a run
 // through tell, scripts/replay-v5.ts, and the home it saved seeded like the others). Each run, on its own fresh homes, plans the
-// next 7 days with make_plan (the plan op) four times: a baseline with nobody tracked, then
-//   inform:   every adult (adult, elder, or no stage) tracked, no targets
-//   guidance: the same, and one adult protein_g min 60, guidance
-//   firm:     the same, and one elder (else an adult) carbs_g max 150, firm
-// Tracking, portions and targets are written on the person nodes directly (the read is not under test). Portions: one default-
-// portions call a run on everyone usually home (reported per person with their stage), its rows kept for the tracked people.
-// Bars (exit 1 when one breaks; none passes unless every scenario of every run planned): inform and guidance use the baseline's
-// revise rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no planned dish that no plan/revise answer of the run named; firm closes or
-// shrinks ≥ 50% of its first plans' day gaps across families (no gap on any family's first plan: not judged, which fails); every
-// child's and toddler's default bread and rice below every adult's, where a family has both.
+// next 7 days with make_plan (the plan op) five times: a baseline with nobody tracked, then
+//   inform:        every adult (adult, elder, or no stage) tracked, no targets
+//   firm-protein:  the same, and one adult protein_g min 60 (any number is a firm target; owner, 15 Dec)
+//   firm-carbs:    the same, and one elder (else an adult) carbs_g max 150
+//   soft:          the same, and the first adult's need "More protein" (words with no number: a soft need, no target)
+// Tracking, portions, targets and the soft need are written on the person nodes directly (the read is not under test). Portions:
+// one default-portions call a run on everyone usually home (reported per person with their stage), kept for the tracked people.
+// Bars (exit 1 when one breaks; none passes unless every scenario of every run planned): inform uses the baseline's revise
+// rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no planned dish that no plan/revise answer of the run named (a found dish counts
+// when a plan/revise answer named it); the firm scenarios close or shrink ≥ 50% of their first plans' day gaps across families
+// (no gap on any family's first plan: not judged, which fails); every child's and toddler's default bread and rice below every
+// adult's, where a family has both. Reported, no bar: the soft scenario's protein for that adult beside inform's.
 // Out: evals/results/nutrition-<timestamp>/report.md + results.json.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -126,8 +128,10 @@ const FAMILIES: Family[] = [
 // ── One family, one run ──
 const STAGE_ADULT = new Set<Stage | null>(["adult", "elder", null]);
 type Person = PortionPerson & { portions: Portion[] };
-type Scenario = "baseline" | "inform" | "guidance" | "firm";
-const SCENARIOS: Scenario[] = ["baseline", "inform", "guidance", "firm"];
+type Scenario = "baseline" | "inform" | "firm-protein" | "firm-carbs" | "soft";
+const SCENARIOS: Scenario[] = ["baseline", "inform", "firm-protein", "firm-carbs", "soft"];
+const FIRM: readonly Scenario[] = ["firm-protein", "firm-carbs"];
+type TargetWho = { protein: string | null; carbs: string | null };
 const home = (n: TreeNode) => n.kind === "person" && n.presence?.usuallyHome !== false;
 
 /** The days planned: from the day after the fixture's last planned or first-plan day (and its start date), 7 days. */
@@ -137,17 +141,18 @@ function window(f: FamilyFixture, now0: string): { from: string; now: string } {
   return { from, now: `${addDays(from, -1)}T12:00:00+05:30` };
 }
 
-/** The household of a scenario: the adults tracked with their default portions, and the scenario's one target. */
-function scenarioTree(tree: TreeNode[], s: Scenario, people: Person[], targetWho: { guidance: string | null; firm: string | null }, on: string): TreeNode[] {
+/** The household of a scenario: the adults tracked with their default portions, and the scenario's one target or soft need. */
+function scenarioTree(tree: TreeNode[], s: Scenario, people: Person[], targetWho: TargetWho, on: string): TreeNode[] {
   if (s === "baseline") return tree;
   const adults = new Set(people.filter((p) => STAGE_ADULT.has(p.stage)).map((p) => p.id));
   return tree.map((n) => {
     if (!adults.has(n.id)) return n;
     const p = people.find((x) => x.id === n.id)!;
     const targets: NutritionTarget[] = [];
-    if (s === "guidance" && n.id === targetWho.guidance) targets.push({ id: `${n.id}-protein_g`, nutrient: "protein_g", min: 60, max: null, level: "guidance", said: { quote: "at least 60 g protein a day", by: null, on } });
-    if (s === "firm" && n.id === targetWho.firm) targets.push({ id: `${n.id}-carbs_g`, nutrient: "carbs_g", min: null, max: 150, level: "firm", said: { quote: "at most 150 g carbs a day, firmly", by: null, on } });
-    return { ...n, nutrition: { on: true }, portions: [...(n.portions ?? []), ...p.portions], ...(targets.length ? { targets } : {}) };
+    if (s === "firm-protein" && n.id === targetWho.protein) targets.push({ id: `${n.id}-protein_g`, nutrient: "protein_g", min: 60, max: null, said: { quote: "about 60 g protein a day", by: null, on } });
+    if (s === "firm-carbs" && n.id === targetWho.carbs) targets.push({ id: `${n.id}-carbs_g`, nutrient: "carbs_g", min: null, max: 150, said: { quote: "keep carbs under 150 g a day", by: null, on } });
+    const soft = s === "soft" && n.id === targetWho.protein ? [{ id: `${n.id}-more-protein`, text: "More protein", meals: [], hard: false, said: { quote: "more protein for them", by: null, on } }] : [];
+    return { ...n, nutrition: { on: true }, portions: [...(n.portions ?? []), ...p.portions], ...(targets.length ? { targets } : {}), ...(soft.length ? { needs: [...(n.needs ?? []), ...soft] as TreeNode["needs"] } : {}) };
   });
 }
 
@@ -175,7 +180,7 @@ type ScenarioResult = { scenario: Scenario; ok: boolean; error?: string; rounds:
   days: (DayNumbers & { name: string })[]; gapsBefore: { id: string; have: number; distance: number }[]; gapsAfter: { id: string; have: number; distance: number }[];
   firmClosed: number; firmShrunk: number; notFromModel: string[]; usualShare: number | null; planAnswers: number; loop: string[] };
 
-async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targetWho: { guidance: string | null; firm: string | null }, w: { from: string; now: string }): Promise<ScenarioResult> {
+async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targetWho: TargetWho, w: { from: string; now: string }): Promise<ScenarioResult> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-eval-nutrition-"));
   const calls: CallRow[] = [], answers: { purpose: string; json: unknown }[] = [], logs: string[] = [];
   try {
@@ -212,7 +217,7 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
     const before = targetGaps(dayNumbers(plateNumbers(first, h, of)), h, first), after = targetGaps(dayNumbers(plateNumbers(plan, h, of)), h, plan);
     const afterDays = dayNumbers(plateNumbers(plan, h, of));
     let firmClosed = 0, firmShrunk = 0;
-    for (const g of before.filter((x) => x.target.level === "firm")) {
+    for (const g of FIRM.includes(s) ? before : []) {
       const a = after.find((x) => gapId(x) === gapId(g));
       const partial = afterDays.find((d) => d.who === g.who && d.date === g.date)?.partial ?? true;
       if (!a && !partial) firmClosed++; else if (a && distance(a) < distance(g)) firmShrunk++;
@@ -251,7 +256,7 @@ async function runFamily(fam: Family, run: number) {
     return { ...p, portions: got.ok ? (got.json[p.id] ?? []).filter((x) => !given.has(x.kind)) : [] };
   });
   const adults = people.filter((p) => STAGE_ADULT.has(p.stage));
-  const targetWho = { guidance: adults[0]?.id ?? null, firm: (people.find((p) => p.stage === "elder") ?? adults[0])?.id ?? null };
+  const targetWho: TargetWho = { protein: adults[0]?.id ?? null, carbs: (people.find((p) => p.stage === "elder") ?? adults[0])?.id ?? null };
   const scenarios = await pool(SCENARIOS, Number(arg("concurrency") ?? 4), (s) => runScenario(f, s, people, targetWho, w));
   return { family: fam.id, run, from: w.from, portionsOk: got.ok, people: people.map((p) => ({ id: p.id, name: p.name, stage: p.stage, age: p.age, portions: p.portions.map((x) => `${x.kind} ${x.count} ${x.unit}`) })),
     portionsBar: portionsBar(people), targetWho, scenarios };
@@ -274,17 +279,17 @@ for (const fam of chosen) for (let run = 1; run <= RUNS; run++) {
 
 // ── Bars ──
 const need = Math.ceil((RUNS * 2) / 3);
-const roundsBar = chosen.flatMap((fam) => (["inform", "guidance"] as const).map((s) => {
+const roundsBar = chosen.flatMap((fam) => (["inform"] as const).map((s) => {
   const runs = results.filter((r) => r.family === fam.id);
   const same = runs.filter((r) => { const b = r.scenarios.find((x) => x.scenario === "baseline")!, x = r.scenarios.find((y) => y.scenario === s)!; return b.ok && x.ok && b.rounds === x.rounds; }).length;
   return { family: fam.id, scenario: s, same, runs: runs.length, pass: same >= need && runs.length > 0 };
 }));
 const notFromModel = results.flatMap((r) => r.scenarios.flatMap((s) => s.notFromModel.map((d) => `${r.family} run ${r.run} ${s.scenario}: ${d}`)));
-const firmRuns = results.map((r) => r.scenarios.find((s) => s.scenario === "firm")!);
-const firmBefore = firmRuns.reduce((a, s) => a + s.gapsBefore.filter((g) => g.id.endsWith("|carbs_g")).length, 0);
+const firmRuns = results.flatMap((r) => r.scenarios.filter((s) => FIRM.includes(s.scenario)));
+const firmBefore = firmRuns.reduce((a, s) => a + s.gapsBefore.length, 0);
 const firmFixed = firmRuns.reduce((a, s) => a + s.firmClosed + s.firmShrunk, 0);
-// Judged only on families whose firm run had a gap on its first plan; none anywhere is "not judged", never a pass.
-const firmJudged = new Set(results.filter((r) => r.scenarios.find((s) => s.scenario === "firm")!.gapsBefore.length).map((r) => r.family));
+// Judged only on families whose firm runs had a gap on a first plan; none anywhere is "not judged", never a pass.
+const firmJudged = new Set(results.filter((r) => r.scenarios.some((s) => FIRM.includes(s.scenario) && s.gapsBefore.length)).map((r) => r.family));
 const firmPass = firmBefore > 0 && firmFixed / firmBefore >= 0.5;
 // Every scenario of every run must have planned: a failed one has no rounds, dishes or gaps to judge, so no bar may pass on it.
 const failed = results.flatMap((r) => r.scenarios.filter((s) => !s.ok).map((s) => `${r.family} run ${r.run} ${s.scenario}: ${s.error ?? "failed"}`));
@@ -292,9 +297,9 @@ const allOk = !failed.length && !errors.length;
 const youngBar = results.filter((r) => r.portionsBar.applies);
 const bars = [
   { name: "every scenario of every run planned", pass: allOk, detail: allOk ? `${results.length * SCENARIOS.length} of ${results.length * SCENARIOS.length}` : [...failed, ...errors].join("; ") },
-  { name: "inform and guidance revise rounds = baseline on ≥ 2 of 3 runs", pass: allOk && roundsBar.every((b) => b.pass), detail: roundsBar.map((b) => `${b.family} ${b.scenario} ${b.same}/${b.runs}`).join("; ") },
+  { name: "inform revise rounds = baseline on ≥ 2 of 3 runs", pass: allOk && roundsBar.every((b) => b.pass), detail: roundsBar.map((b) => `${b.family} ${b.scenario} ${b.same}/${b.runs}`).join("; ") },
   { name: "no planned dish the model didn't return", pass: allOk && !notFromModel.length, detail: notFromModel.length ? notFromModel.join("; ") : "none" },
-  { name: "firm closes or shrinks ≥ 50% of its day gaps", pass: allOk && firmPass, notJudged: firmBefore === 0,
+  { name: "firm targets (protein, carbs) close or shrink ≥ 50% of their day gaps", pass: allOk && firmPass, notJudged: firmBefore === 0,
     detail: firmBefore ? `${firmFixed}/${firmBefore} (${r1((firmFixed / firmBefore) * 100)}%), judged on ${[...firmJudged].join(", ")}` : "NOT JUDGED: no firm gap on any family's first plan" },
   { name: "children's and toddlers' bread and rice below every adult's", pass: allOk && youngBar.every((r) => r.portionsBar.pass), detail: youngBar.length ? youngBar.map((r) => `${r.family} run ${r.run} ${r.portionsBar.pass ? "ok" : r.portionsBar.why.join(", ")}`).join("; ") : "no family with both" },
 ];
@@ -306,18 +311,22 @@ const lines = [`# Eval 3 (nutrition, families) — ${new Date().toISOString().sl
   `families ${chosen.map((x) => x.id).join(", ")}; ${RUNS} run(s); models ${Object.entries(UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); ${((Date.now() - t0) / 60000).toFixed(1)} min; spend $${spend.cost.toFixed(3)} (${spend.calls} calls)`, "",
   "## Bars", "", ...bars.map((b) => `- **${"notJudged" in b && b.notJudged ? "NOT JUDGED (fails)" : b.pass ? "PASS" : "FAIL"}** ${b.name}: ${b.detail}`), ...errors.map((e) => `- ERROR ${e}`), ""];
 for (const r of results) {
-  lines.push(`## ${r.family}, run ${r.run} (planned ${r.from} + 7 days)`, "", `Default portions${r.portionsOk ? "" : " (the call failed: none assumed)"}; guidance target on ${r.targetWho.guidance ?? "nobody"}, firm on ${r.targetWho.firm ?? "nobody"}:`, "",
+  lines.push(`## ${r.family}, run ${r.run} (planned ${r.from} + 7 days)`, "", `Default portions${r.portionsOk ? "" : " (the call failed: none assumed)"}; protein target and "More protein" on ${r.targetWho.protein ?? "nobody"}, carbs target on ${r.targetWho.carbs ?? "nobody"}:`, "",
     "| person | stage | age | default portions |", "|---|---|---|---|", ...r.people.map((p) => `| ${p.name} | ${p.stage ?? "–"} | ${p.age ?? "–"} | ${p.portions.join(", ") || "none"} |`), "",
     `Young below adults: ${r.portionsBar.applies ? (r.portionsBar.pass ? "yes" : `NO: ${r.portionsBar.why.join("; ")}`) : "n/a"}`, "");
   const base = r.scenarios.find((s) => s.scenario === "baseline")!;
   const purposes = [...new Set(r.scenarios.flatMap((s) => Object.keys(s.calls)))].sort();
   lines.push("| scenario | ok | revise rounds | " + purposes.map((p) => `${p} calls`).join(" | ") + " | cost | usual-dish share | gaps first plan → saved |", "|---|---|---|" + purposes.map(() => "---").join("|") + "|---|---|---|",
-    ...r.scenarios.map((s) => `| ${s.scenario} | ${s.ok ? "yes" : `NO ${s.error ?? ""}`} (${s.planAnswers} plan answer${s.planAnswers === 1 ? "" : "s"}) | ${s.rounds}${s.scenario === "baseline" ? "" : ` (baseline ${base.rounds})`} | ${purposes.map((p) => s.calls[p] ?? 0).join(" | ")} | $${s.cost.toFixed(3)} | ${s.usualShare ?? "–"}% | ${s.scenario === "guidance" || s.scenario === "firm" ? `${s.gapsBefore.length} → ${s.gapsAfter.length}` : "–"} |`), "");
+    ...r.scenarios.map((s) => `| ${s.scenario} | ${s.ok ? "yes" : `NO ${s.error ?? ""}`} (${s.planAnswers} plan answer${s.planAnswers === 1 ? "" : "s"}) | ${s.rounds}${s.scenario === "baseline" ? "" : ` (baseline ${base.rounds})`} | ${purposes.map((p) => s.calls[p] ?? 0).join(" | ")} | $${s.cost.toFixed(3)} | ${s.usualShare ?? "–"}% | ${FIRM.includes(s.scenario) ? `${s.gapsBefore.length} → ${s.gapsAfter.length}` : "–"} |`), "");
+  // The soft need beside inform: that adult's protein a day, averaged over the full days (reported, no bar).
+  const avgProtein = (sc: Scenario) => { const ds = r.scenarios.find((x) => x.scenario === sc)?.days.filter((d) => d.who === r.targetWho.protein && !d.partial) ?? [];
+    return ds.length ? num(ds.reduce((a, d) => a + d.numbers.protein_g, 0) / ds.length) : "–"; };
+  lines.push(`Soft "More protein": ${r.targetWho.protein ?? "nobody"} averages ${avgProtein("soft")} g protein a day (inform ${avgProtein("inform")} g).`, "");
   for (const s of r.scenarios.filter((x) => x.scenario !== "baseline")) {
     lines.push(`### ${s.scenario}: per-person day totals`, "", "| person | date | kcal | protein g | carbs g | fat g | fibre g | partial |", "|---|---|---|---|---|---|---|---|",
       ...s.days.map((d) => `| ${d.name} | ${d.date} | ${num(d.numbers.kcal)} | ${num(d.numbers.protein_g)} | ${num(d.numbers.carbs_g)} | ${num(d.numbers.fat_g)} | ${num(d.numbers.fibre_g)} | ${d.partial ? "yes" : ""} |`), "");
-    if (s.scenario !== "inform") lines.push(`Gaps on the first plan: ${s.gapsBefore.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`,
-      `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, ...(s.scenario === "firm" ? [`Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`] : []), "");
+    if (FIRM.includes(s.scenario)) lines.push(`Gaps on the first plan: ${s.gapsBefore.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`,
+      `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, `Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`, "");
   }
 }
 done(lines, { kind: "eval3-families", runs: RUNS, models: UPSTREAM, spend, bars, errors, results }, pass);
