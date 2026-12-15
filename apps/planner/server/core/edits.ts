@@ -335,7 +335,7 @@ function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string
     const min = num(u.min), max = num(u.max);
     if (min === undefined && max === undefined) continue;
     for (const p of peopleOf(out, u.node)) {
-      const id = str(u.id) || `${p.id}:${u.nutrient}`;
+      const id = `${p.id}:${u.nutrient}`; // a person has one target per nutrient: a restatement replaces it, whatever id came with it
       const row: NutritionTarget = { id, nutrient: u.nutrient as Nutrient, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}),
         level: u.level === "firm" ? "firm" : "guidance", said: saidOf(u.said, today) };
       out = out.map((n) => (n.id === p.id ? { ...n, targets: [...(n.targets ?? []).filter((t) => t.id !== id), row] } : n));
@@ -478,7 +478,17 @@ const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): bool
  *  still stored, and used by the next real re-plan). Without it every upsert counts. */
 export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
-    || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
+    || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length || nutritionChanges(c.nutrition, h));
+
+/** Tracking, targets or counts that change what a tracked person's plates add up to (counts of someone not tracked only reach
+ *  the next plan). Without the household every such change counts. Dish numbers alone change no plan. */
+const nutritionChanges = (n: Changes["nutrition"], h?: Household): boolean => {
+  if (!n) return false;
+  if (n.track?.length) return true;
+  const refs = [...arr<{ node: string }>(n.portions?.upsert), ...arr<{ node: string }>(n.portions?.remove), ...arr<{ node: string }>(n.targets?.upsert)];
+  if (!refs.length && !n.targets?.remove?.length) return false;
+  return !h || !!n.targets?.remove?.length || refs.some((r) => peopleOf(h.tree, r.node).some((p) => p.nutrition?.on));
+};
 
 /** The changes with every removal taken out (people, needs, meals, where rules, cook visits, routine words): what a restart
  *  ("lets start the meal planning from start") may change. Upserts stay; `dropped` counts what was taken out. */

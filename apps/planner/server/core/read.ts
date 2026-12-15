@@ -531,7 +531,7 @@ export const READ_SCHEMA = {
           unit: { type: "string", enum: [...MEASURES] }, said: SAID }, required: ["node", "count"] } },
         remove: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, extra: S_, meal: NS }, required: ["node"] } } } },
       targets: { type: "object", properties: {
-        upsert: { type: "array", items: { type: "object", properties: { node: S_, id: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
+        upsert: { type: "array", items: { type: "object", properties: { node: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
           level: { type: "string", enum: ["guidance", "firm"] }, said: SAID }, required: ["node", "nutrient"] } },
         remove: STRS } },
       dishes: { type: "array", items: { type: "object", properties: { dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] },
@@ -667,7 +667,7 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
     const nutrient = isIn(NUTRIENTS, u.nutrient), min = numOf(u.min), max = numOf(u.max);
     if (!str(u.node) || !nutrient || (min === null && max === null)) return [];
     const q = said(u.said);
-    return [{ node: str(u.node), ...(str(u.id) ? { id: str(u.id) } : {}), nutrient: nutrient as Nutrient, ...(min !== null ? { min } : {}), ...(max !== null ? { max } : {}),
+    return [{ node: str(u.node), nutrient: nutrient as Nutrient, ...(min !== null ? { min } : {}), ...(max !== null ? { max } : {}),
       level: u.level === "firm" ? "firm" as const : "guidance" as const, ...(q ? { said: q } : {}) }];
   });
   const targetsGone = (Array.isArray(t.remove) ? t.remove : []).map(str).filter(Boolean);

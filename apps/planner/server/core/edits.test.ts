@@ -388,3 +388,23 @@ describe("nutrition: tracking, targets and counts", () => {
     expect(dad(h).portions).toBeUndefined();
   });
 });
+
+describe("nutrition: one target per person and nutrient", () => {
+  const people = () => applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "a", kind: "person", name: "A" }, { id: "b", kind: "person", name: "B" }] } }, TODAY);
+  it("a model-supplied id then a restatement leaves exactly one target", () => {
+    let h = applyChanges(people(), { nutrition: { targets: { upsert: [{ node: "a", id: "made-up", nutrient: "kcal", max: 2000 }] } } }, TODAY);
+    h = applyChanges(h, { nutrition: { targets: { upsert: [{ node: "a", nutrient: "kcal", max: 1800 }] } } }, TODAY);
+    expect(h.tree.find((n) => n.id === "a")!.targets).toMatchObject([{ id: "a:kcal", max: 1800 }]);
+  });
+  it("a group upsert gives each person their own id", () => {
+    const h = applyChanges(people(), { nutrition: { targets: { upsert: [{ node: "household", id: "same", nutrient: "protein_g", min: 50 }] } } }, TODAY);
+    expect(h.tree.filter((n) => n.kind === "person").map((n) => n.targets!.map((t) => t.id))).toEqual([["a:protein_g"], ["b:protein_g"]]);
+  });
+  it("a change to a tracked person's target counts as a change; an untracked person's count does not", () => {
+    const h = applyChanges(people(), { nutrition: { track: [{ node: "a", on: true }] } }, TODAY);
+    expect(changesAnything({ nutrition: { targets: { upsert: [{ node: "a", nutrient: "kcal", max: 1800 }] } } }, h)).toBe(true);
+    expect(changesAnything({ nutrition: { portions: { upsert: [{ node: "a", dish: "roti", count: 2 }] } } }, h)).toBe(true);
+    expect(changesAnything({ nutrition: { portions: { upsert: [{ node: "b", dish: "roti", count: 2 }] } } }, h)).toBe(false);
+    expect(changesAnything({ nutrition: { dishes: [{ dish: "dal", per: { kcal: 1 }, quote: "q" }] } }, h)).toBe(false);
+  });
+});
