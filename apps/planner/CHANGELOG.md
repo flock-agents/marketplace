@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.6.1-beta.3
+
+- A complaint about the plan you were shown ("why is there X?", "so many X") changes every planned meal that has it, also when it names no day. A plain question about the plan still changes nothing.
+- A dish someone gets only when something else is made (pancakes on upma days) stays their own; it is never what their box always holds.
+
 ## 5.6.1-beta.2
 
 - Each setup question of the planner's own is asked, and counts as asked only once it was sent.
