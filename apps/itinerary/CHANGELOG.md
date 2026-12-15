@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- Each page's data is a `DataView` block, one saved view of one table (declared in `flock.app.json` `customize.views`): Plan is a list grouped by day (`plan_by_day`), Bookings a table of every booking (`all_bookings`), Packing a table grouped by who with Packed ticked in place (`packing_list`), and Budget holds two blocks: the budget by category (`budget_by_category`) and the bookings that cost something, most expensive first (`bookings_with_cost`). The owner, or the app chat, can change each view for everyone or make a new page from it; anyone can search, filter, sort and hide columns just for themselves. Needs the Flock component library 1.14.0.
+- Bookings and the budget edit in place: click a cell, "+ New" adds a row, Open (a small icon on phones) shows every field with Delete. Phones keep a real table that scrolls sideways with the name pinned. `RowPanel` (the panel under a row) is gone; Plan's Add keeps the full form, since a plan item needs its day, kind and what.
+- People who may only look at the app (no "data" level) see no editing and no Add.
+- A customized copy: take `src/pages/*` (the `*_COLUMNS` field lists and `defineTableFields` in `shared.ts`) and `src/App.tsx`, add `customize.views` to `flock.app.json`, and delete `RowPanel.tsx` and `plan.css`.
+
 ## 1.2.0-beta.1
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Bookings, Packing and Budget pages (Plan is locked), rename or hide the optional fields of Plan and Bookings, and add their own fields to both. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
 - Home widgets, declared in `flock.app.json` `widgets` with no app code: the bookings still to book, how many things are left to pack, and the trip spend so far.

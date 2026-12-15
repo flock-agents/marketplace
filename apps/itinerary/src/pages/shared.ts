@@ -1,3 +1,4 @@
+import { defineTableFields, type ColumnSpec } from "../flock/ui";
 import { KINDS as KIND_LIST, PEOPLE as PEOPLE_LIST, STATUSES as STATUS_LIST } from "../../server/db/constants";
 
 export interface PlanItem { id: string; day: string; time: string | null; kind: string; title: string; detail: string | null }
@@ -48,3 +49,34 @@ export const BOOKING_FIELDS: FieldDef[] = [
   { type: "select", name: "status", label: "Status", options: STATUSES },
   { type: "money", name: "cost", label: "Cost" },
 ];
+
+/** Every field of each table, named once for the whole app: the pages' blocks, an opened row and any page the owner makes. */
+const KIND_LABELS = Object.fromEntries(Object.entries(KIND_LOOK).map(([k, v]) => [k, v.label]));
+export const PLAN_COLUMNS = (): ColumnSpec<PlanItem>[] => [
+  { key: "title", label: "What", width: "wide" },
+  { key: "day", label: "Day", kind: "date" },
+  { key: "time", label: "Time" },
+  { key: "kind", label: "Kind", kind: "select", options: KINDS, labels: KIND_LABELS, tones: Object.fromEntries(Object.entries(KIND_LOOK).map(([k, v]) => [k, v.tone])) },
+  { key: "detail", label: "Detail", width: "wide" },
+];
+export const BOOKING_COLUMNS = (): ColumnSpec<Booking>[] => [
+  { key: "what", label: "What", width: "wide" },
+  { key: "status", label: "Status", kind: "select", options: STATUSES, tones: STATUS_TONES },
+  { key: "when", label: "Date", kind: "date" },
+  { key: "cost", label: "Cost", kind: "money", align: "end" },
+  { key: "ref", label: "Reference" },
+];
+export const PACK_COLUMNS = (): ColumnSpec<PackItem>[] => [
+  { key: "item", label: "Item", width: "wide" },
+  { key: "who", label: "Who", kind: "select", options: PEOPLE },
+  { key: "packed", label: "Packed", kind: "checkbox" },
+];
+export const BUDGET_COLUMNS = (): ColumnSpec<BudgetRow>[] => [
+  { key: "category", label: "Category", width: "wide" },
+  { key: "spent", label: "Spent", kind: "money", align: "end" },
+  { key: "limit_amount", label: "Limit", kind: "money", align: "end" },
+];
+defineTableFields("plan", PLAN_COLUMNS);
+defineTableFields("bookings", BOOKING_COLUMNS);
+defineTableFields("packing", PACK_COLUMNS);
+defineTableFields("trip_budget", BUDGET_COLUMNS);

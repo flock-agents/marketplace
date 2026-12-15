@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.2.0-beta.1",
+  "version": "1.2.0-beta.2",
   "minFlockVersion": "0.33.0",
   "type": "fullstack",
   "access": "private",
@@ -126,6 +126,28 @@
           "cost": "Cost",
           "ref": "Reference"
         }
+      }
+    },
+    "views": {
+      "plan_by_day": {
+        "table": "plan",
+        "page": "plan"
+      },
+      "all_bookings": {
+        "table": "bookings",
+        "page": "bookings"
+      },
+      "packing_list": {
+        "table": "packing",
+        "page": "packing"
+      },
+      "budget_by_category": {
+        "table": "trip_budget",
+        "page": "budget"
+      },
+      "bookings_with_cost": {
+        "table": "bookings",
+        "page": "budget"
       }
     }
   },

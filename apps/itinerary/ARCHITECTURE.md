@@ -92,10 +92,12 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
 
 ### Pages
 
-- `plan`: a timeline grouped by day; picking a row points the chat at it and opens it above the timeline to edit or delete (with Undo).
-- `bookings`: a table with a status colour per row; click a row to edit or delete it (with Undo).
-- `packing`: a checklist grouped by who is packing, with progress.
-- `budget`: totals, then a bar per category, red when over.
+Each page's data is a `DataView` block (one saved view of one table, declared in `flock.app.json` `customize.views`); the fields of each table are named once in `src/pages/shared.ts` (`*_COLUMNS`, `defineTableFields`).
+- `plan`: a list grouped by day (`plan_by_day`), each thing with its time, kind and detail. Add opens the full form; a row opens with every field and points the chat at it.
+- `bookings`: every booking, every field (`all_bookings`), edited in place; "+ New" adds one; Open shows it all with Delete.
+- `packing`: items grouped by who carries them (`packing_list`); tick Packed in place; "+ New" under a person adds to their list.
+- `budget`: totals, then two blocks: the budget by category (`budget_by_category`) and the bookings with a cost, most expensive first (`bookings_with_cost`).
+- Each block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new page" adds the owner's own page. A viewer without the "data" level sees everything read-only.
 - Four pages mean the nav is on top. The agent chat sits beside the page.
 
 ### What to change first

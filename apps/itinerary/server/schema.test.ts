@@ -53,10 +53,10 @@ describe("itinerary data", () => {
     const hono = await boot();
     const plan = (await (await hono.request("/api/_data/plan?limit=100")).json() as any).rows as { id: string; title: string }[];
     const fort = plan.find((p) => p.title === "Sunset at Chapora Fort")!;
-    const made = await hono.request("/api/_data/bookings", { method: "POST", headers: { "Content-Type": "application/json", "X-Flock-User": "owner" },
+    const made = await hono.request("/api/_data/bookings", { method: "POST", headers: { "Content-Type": "application/json", "X-Flock-User": "owner", "X-Flock-App-Level": "customise" },
       body: JSON.stringify({ what: "Fort guide", status: "Pending", plan_id: fort.id }) });
     expect(made.status).toBe(201);
-    const cleared = await (await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "owner" } })).json() as any;
+    const cleared = await (await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "owner", "X-Flock-App-Level": "customise" } })).json() as any;
     expect(cleared.kept).toEqual([expect.objectContaining({ table: "plan", count: 1 })]);
     const left = (await (await hono.request("/api/_data/plan?limit=100")).json() as any).rows as { id: string }[];
     expect(left.map((p) => p.id)).toEqual([fort.id]);

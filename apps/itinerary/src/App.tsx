@@ -36,10 +36,10 @@ export default function App() {
         ),
       }}
     >
-      {shown === "bookings" ? <BookingsPage selected={selected} onSelect={setSelected} />
+      {shown === "bookings" ? <BookingsPage onSelect={setSelected} />
         : shown === "packing" ? <PackingPage />
         : shown === "budget" ? <BudgetPage />
-        : <PlanPage selected={selected} onSelect={setSelected} />}
+        : <PlanPage onSelect={setSelected} />}
     </AppShell>
   );
 }
