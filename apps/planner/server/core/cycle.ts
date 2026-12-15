@@ -758,7 +758,9 @@ export function cycle(d: CycleDeps) {
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: the plan already fits");
     // A target still missed after the last round (owner, 15 Dec): where the person is, never that the plan fits, then the one
     // offer of dishes found for it.
-    const gapsLeft = lastRun.gaps.length ? lastRun.gaps : days.size ? [] : gapsNow(stored.household, all);
+    // Code's own check only for the people the owed change is about (review I2): an unrelated change that fits re-says no gap.
+    const owedWho = new Set(want.who);
+    const gapsLeft = lastRun.gaps.length ? lastRun.gaps : days.size ? [] : gapsNow(stored.household, all).filter((g) => owedWho.has("*") || owedWho.has(g.who));
     const gap = gapWords(stored.household, gapsLeft, lastRun.found, all, lastSpeaker(stored));
     const gapText = [gap.line, gap.offer].filter(Boolean).join("\n\n");
     // Nothing changed: what is still on a plate they asked off is said (from the rows), else the plan already fits.

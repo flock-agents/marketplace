@@ -19,7 +19,7 @@
 // target is firm (owner, 15 Dec: any number is), so it ranks like a hard break, then by how far it is left.
 import type { Ask } from "./ask";
 import { codeChecked, mealLine } from "./context";
-import { norm } from "./catalog";
+import { catalogLike, norm } from "./catalog";
 import { mondayOf, weekdayLong } from "../dates";
 import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shapes";
 export { dishKey };
@@ -330,15 +330,20 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.map(foundLine), foundLeft: left } : {}) }, purpose, log);
   };
   /** The dishes counted as new (owner, 15 Dec: every new dish counts, not only found ones): those any plan or revise round named
-   *  new (a dropped round's too), found dishes and those saved new earlier; with the family's dishes known, never one that is
+   *  new (a dropped round's too), found dishes and those saved new earlier, and (family's dishes known) any dish not in the catalog,
+   *  labelled or not; with the family's dishes known, never one that is
    *  theirs (in their dish book, the history or their own words) or a plain staple. */
   const theirs = i.familyDishes ? new Set([...i.familyDishes, ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])].map(dishKey)) : null;
   // The family's own words (their tree, routine and what they said about dishes), in dishKey's form: a dish they named is theirs.
   const said = ` ${norm(JSON.stringify([i.household.tree, i.household.routine, i.dishNotes])).split(" ").map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).join(" ")} `;
-  const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || !!stapleKind(d));
+  /** A variation of a dish they named with two words or more ("Vegetable Satti Soru" for their "satti soru") is theirs too. */
+  const variation = (d: string) => { const w = dishKey(d).split(" "); for (let a = 0; a < w.length; a++) for (let b = a + 2; b <= w.length; b++) if (b - a < w.length && said.includes(` ${w.slice(a, b).join(" ")} `) && !theirsWordsCommon(w.slice(a, b))) return true; return false; };
+  const theirsWordsCommon = (ws: string[]) => ws.every((x) => x.length < 3);
+  const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variation(d) || !!stapleKind(d));
   const isNewDish = (week: string) => {
     const isNew = new Set([...newToFamily, ...namedNew, ...found.map((f) => f.dish), ...(i.weekNew?.[week]?.inRange ?? [])].map(norm));
-    return (d: string) => isNew.has(norm(d)) && !isTheirs(d);
+    // Labelled or not (review C1): a dish neither theirs nor in the catalog is new; a catalog dish counts only when labelled.
+    return (d: string) => !isTheirs(d) && (isNew.has(norm(d)) || (!!theirs && !catalogLike(d)));
   };
   const dishesOf = (m: PlannedMeal) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)];
   /** The week's new dishes in the order they came, each once: those on meals this run does not hold first (earlier messages), then
@@ -596,7 +601,15 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   for (const f of tooNew(best)) log(`loop: still over the new-dish allowance after the last round: ${f.text}`);
   // With the family's dishes known, a dish of theirs the model named new is not saved as new.
   const newSaved = theirs ? [...new Set(best.flatMap((m) => m.status === "cook" ? dishesOf(m).filter(isNewDish(mondayOf(m.date))) : []))] : [...newToFamily];
-  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, gaps: firmOf(best), found };
+  // The gaps this run says (review I2): only those new or worse than before it; a standing gap on a day re-planned for something
+  // else is not this message's to say.
+  const short = (g: Gap) => (typeof g.target.min === "number" && g.have < g.target.min ? g.target.min - g.have : g.have - (g.target.max ?? g.have));
+  const entry = numbersBook ? targetGaps(dayNumbers(plateNumbers(i.range, i.household, numbersOf)), i.household, i.range) : [];
+  const gapKey = (g: Gap) => `${g.who}|${g.date}|${g.target.nutrient}`;
+  // A gap of someone this run's change is about (a target or portions re-check) is always said.
+  const about = (g: Gap) => !!i.recheck && (i.recheck.who.has("*") || i.recheck.who.has(g.who));
+  const gapsSaid = firmOf(best).filter((g) => { const was = entry.find((e) => gapKey(e) === gapKey(g)); return about(g) || !was || short(g) > short(was) + 0.5; });
+  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, gaps: gapsSaid, found };
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

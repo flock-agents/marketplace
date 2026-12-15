@@ -29,6 +29,14 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm(dish))?.prep);
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
+const KIND_NAMES = new Set(KINDS.flatMap((k) => [k.name, ...(k.aka ?? [])]).map(norm));
+/** A catalog dish or an everyday variation of one, for counting new dishes (loop.ts): an item, a kind's own name ("Kheer"), or a
+ *  name one word away from an item ("Toor dal tadka": "Dal tadka"; "Curd rice": "Curd"). */
+export const catalogLike = (dish: string): boolean => {
+  const w = norm(dish).split(" ").filter(Boolean);
+  if (ITEMS.has(w.join(" ")) || KIND_NAMES.has(w.join(" "))) return true;
+  return w.length > 1 && w.some((_, n) => ITEMS.has(w.filter((__, m) => m !== n).join(" ")));
+};
 /** What a planned dish needs the night before: the catalog's word when it knows the dish (its "nothing" included), else what
  *  the plan step marked (`tagged`, plan.ts prep_ahead), else nothing. */
 export const prepFor = (dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] => {

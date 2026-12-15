@@ -1,3 +1,4 @@
+import { addOwed } from "./owed";
 // M2, the first plan: plan, score and revise with fake model answers. A category ("Dal") or a plate that breaks someone's needs
 // (a vegetarian's chicken, a child's box that leaks) fails at the scorer and is replaced in a revise round; a round that is no
 // better is not kept; the reply never carries the scorer's internal reasons.
@@ -515,14 +516,25 @@ describe("the nutrition offer and the read-back", () => {
       expect(r.message).toContain("Want me to add Moong chilla and Sprouts usal to your breakfasts?");
     });
 
-    it("a gap line goes only on the reply to the message that caused it: a later line about something else has none (owner, 15 Dec)", async () => {
-      // Tracking turned on for someone else: the reply is that person's read-back alone, never Appa's standing gap.
-      const track = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }] } };
-      const portions = { people: [{ id: "manish", portions: PORTIONS.people[0].portions }] };
-      const model = fakeModel({ ...answers(), read: [track], portions: [portions], suggest: [found] });
-      const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
-      const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "please also track Manish", who: "Lata" }] });
-      expect(String(r.message ?? "")).toContain("I've assumed Manish has: ");
+    it("a standing gap is not said again on the reply to a re-plan for something else (review I2a)", async () => {
+      const paneer = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "something with paneer" }], answered: [], saved: [], plan_ok: false };
+      const dinner = { meals: day("2026-12-03", ["Lemon rice"], ["Phulka", "Paneer bhurji", "Aloo gobi"]).filter((m) => m.meal === "Dinner") };
+      const model = fakeModel({ read: [aim, paneer], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED, dinner], plan: [dinner], numbers: [numbersFor], suggest: [found] });
+      const k = await tracked(model);
+      const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
+      expect(first.message).toContain("Appa is at about");
+      const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "make Wednesday dinner something with paneer", who: "Lata" }] });
+      expect(String(r.message ?? "")).not.toContain("is at about");
+    });
+
+    it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {
+      const model = fakeModel({ read: [aim], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found], reply: [REPLY] });
+      const k = await tracked(model);
+      expect((await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] })).message).toContain("Appa is at about");
+      // A later message about Lata left a meal owed; it already fits.
+      const w = k.planner.week.households;
+      w.setOwed(addOwed(w.owed(), { targets: [], meals: ["2026-12-03|Dinner"], who: ["lata"], needs: [] }), "test");
+      const r = await k.op("update_plan", {});
       expect(String(r.message ?? "")).not.toContain("is at about");
     });
 
