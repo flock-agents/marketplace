@@ -289,13 +289,17 @@ export function changeShown(all: PlannedMeal[], changed: readonly { date: string
   return hit.length ? hit : all;
 }
 
-/** The days the chat's whole-plan view covers (owner, 10 Dec): today and the six after it, by date (Thursday to next
- *  Wednesday), never a calendar week. The message lists at most MAX_CHAT_DAYS of them (render.ts). */
+/** The days the chat's whole-plan view covers (owner, 10 Dec): the first planned day from today and the six after it, by date
+ *  (Thursday to next Wednesday), never a calendar week. The message lists at most MAX_CHAT_DAYS of them and names the rest
+ *  (render.ts). */
 export const CHAT_PLAN_DAYS = 7;
-/** The meals of `meals` from `today` for CHAT_PLAN_DAYS days; all of them when none falls there. */
+/** The meals of `meals` for CHAT_PLAN_DAYS days from the first planned day on or after `today`; all of them when none falls
+ *  there. From the first planned day, not from today (live run 15 Dec: planned Wednesday to Tuesday on a Tuesday with nothing
+ *  left today, the window ended on Monday and Tuesday was in no line of the message). */
 export function weekFrom(meals: readonly PlannedMeal[], today: string): PlannedMeal[] {
-  const last = addDays(today, CHAT_PLAN_DAYS - 1);
-  const hit = meals.filter((m) => m.date >= today && m.date <= last);
+  const start = meals.map((m) => m.date).filter((d) => d >= today).sort()[0] ?? today;
+  const last = addDays(start, CHAT_PLAN_DAYS - 1);
+  const hit = meals.filter((m) => m.date >= start && m.date <= last);
   return hit.length ? hit : [...meals];
 }
 

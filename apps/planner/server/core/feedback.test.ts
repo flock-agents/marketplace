@@ -422,6 +422,15 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     expect([...text.matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1])).toEqual(["Thursday", "Friday", "Saturday", "Sunday", "Monday"]);
   });
 
+  it("every planned day is in the message: a week planned from tomorrow runs to its seventh day (live run 15 Dec: Tuesday left out)", () => {
+    const plan = ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"].map((d) => meal(d, "Dinner", ["Dal"]));
+    const shown = weekFrom(plan, "2026-12-15");
+    expect([...new Set(shown.map((m) => m.date))].sort()).toEqual(["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"]);
+    const text = messageText({ title: "", meals: shown, tree: [] });
+    expect([...text.matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1])).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+    expect(text).toContain("Monday and Tuesday are on the Week page.");
+  });
+
   it("meals the read names that are not planned fall back to the whole plan, never an empty list", async () => {
     const model = ask([{ date: "2026-12-20", meal: "Dinner" }]);
     const k = await owner(model);

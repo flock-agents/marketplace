@@ -10,6 +10,7 @@ Nutrition for the people who want it.
 - Measures are a piece, a bowl (150 ml), a cup (200 ml), a tablespoon or a teaspoon.
 - Targets only as you state them. Any number is a target the planner works to meet by changing dishes, never portions: "at least 70 g protein", "try to keep carbs under 120" and "about 1800 kcal" all count the same. Words with no number ("more protein", "lighter dinners") are a wish like any other ("more paneer"), and the planner may use the numbers to judge it. A number is saved once, as the target. Nothing is ever marked as failed.
 - Meals away from home are not counted.
+- Every planned day is in the plan message. A week planned from tomorrow lost its last day (a Tuesday) when the message was sent on a Tuesday with nothing left planned that day.
 - Shown as one line per tracked person per day in the plan message, on the Week page, and at `GET /api/plan/nutrition`.
 
 ## 5.6.1-beta.3
