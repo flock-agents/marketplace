@@ -25,13 +25,13 @@ import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shap
 export { dishKey };
 import { checkPlan, dishCount, forbiddenBy, hardNeedBreakList, isPairing, namedIn, pairingParts, type HardBreak, type Problem } from "./check";
 export { forbiddenBy, hardNeedBreakList, pairingParts, type HardBreak };
-import { readContents, type ContentsBook } from "./contents";
+import { readContents, type ContentsBook, type ContentsRead } from "./contents";
 import { perPerson, planStep, type Target } from "./plan";
 import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, stapleKind, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead } from "./nutrition";
 import { readNumbers } from "./numbers";
 import { foundLine, type FoundDish } from "./suggest";
 
@@ -224,6 +224,26 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
   return [...unknown.keys()];
 }
 
+/** The family's own words (their tree, routine and what they said about dishes), in dishKey's form, words over three letters
+ *  without a plural s. */
+const familyWords = (h: Household, dishNotes: readonly string[]): string =>
+  ` ${norm(JSON.stringify([h.tree, h.routine, dishNotes])).split(" ").map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).join(" ")} `;
+/** A variation of a dish they named with two words or more ("Vegetable Satti Soru" for their "satti soru"). */
+const variationIn = (said: string, d: string): boolean => {
+  const w = dishKey(d).split(" ");
+  for (let a = 0; a < w.length; a++) for (let b = a + 2; b <= w.length; b++)
+    if (b - a < w.length && said.includes(` ${w.slice(a, b).join(" ")} `) && !w.slice(a, b).every((x) => x.length < 3)) return true;
+  return false;
+};
+/** Whether a dish is the family's by their own words or meals (round 4, live: "Dhokla" and "Poha", named by them, were kept as the
+ *  planner's): named in their words (or a variation of a dish they named), or had in their history. Such a dish's first dish book
+ *  row is theirs (`family_added`), not `planner_made`. */
+export function familyWorded(h: Household, dishNotes: readonly string[], history: readonly PlannedMeal[]): (d: string) => boolean {
+  const said = familyWords(h, dishNotes);
+  const had = new Set(history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(dishKey));
+  return (d) => had.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variationIn(said, d);
+}
+
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   // A need repeating a number target is never scored beside it (owner, 15 Dec), also one saved before that rule.
   i = { ...i, household: withoutNumberTwins(i.household) };
@@ -234,7 +254,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const namedNew = new Set<string>();
   const asked = new Set(i.targets.map(mealKey).filter((k) => !i.locked.has(k)));
   // Tracked people's numbers (nutrition.ts): read through the book once a dish, again after a read keeps new ones.
-  const numbersBook = tracked(i.household).length ? i.numbers : undefined;
+  // What a round reads (numbers, contents) is held until the run ends: only the kept plan's dishes reach the dish book (round 4,
+  // live: dishes of dropped revise rounds were written to the library and counted). Held reads answer `of` meanwhile.
+  const heldNumbers = new Map<string, NumbersRead>(), heldContents = new Map<string, ContentsRead>();
+  const numbersBase = tracked(i.household).length ? i.numbers : undefined;
+  const numbersBook: NumbersBook | undefined = numbersBase ? {
+    of: (dish) => { const h = heldNumbers.get(norm(dish)); return h ? { kind: h.kind, unit: h.unit, per: h.per, from: "model" } : numbersBase.of(dish); },
+    keep: (read) => { for (const x of read) heldNumbers.set(norm(x.dish), x); },
+  } : undefined;
   const numbersKnown = new Map<string, DishNumbers | null>();
   const numbersOf = (dish: string): DishNumbers | null => {
     const k = norm(dish);
@@ -267,7 +294,11 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const logOnce = (l: string) => { if (!seen.has(l)) { seen.add(l); log(`loop: ${l}`); } };
   // What a dish contains (the dish book), read once a dish this run; a dish none knows is read by the model after the first plan.
   const known = new Map<string, string[] | null>();
-  const book = i.contents;
+  const bookBase = i.contents;
+  const book: ContentsBook | undefined = bookBase ? {
+    of: (dish) => heldContents.get(norm(dish))?.contains ?? bookBase.of(dish),
+    keep: (read) => { for (const x of read) heldContents.set(norm(x.dish), x); },
+  } : undefined;
   const has = book ? (dish: string): string[] | null => { const k = norm(dish); if (!known.has(k)) known.set(k, book.of(dish)); return known.get(k) ?? null; } : undefined;
   /** One batched call for the dishes of the asked meals that no one knows the contents of: kept on their rows, never asked
    *  again. A failed call keeps nothing (they are asked again next run); their names are still checked. */
@@ -336,10 +367,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  included; else those a plan or revise round named new, found dishes and those saved new earlier. */
   const theirs = i.familyDishes ? new Set([...i.familyDishes, ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])].map(dishKey)) : null;
   // The family's own words (their tree, routine and what they said about dishes), in dishKey's form: a dish they named is theirs.
-  const said = ` ${norm(JSON.stringify([i.household.tree, i.household.routine, i.dishNotes])).split(" ").map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).join(" ")} `;
+  const said = familyWords(i.household, i.dishNotes);
   /** A variation of a dish they named with two words or more ("Vegetable Satti Soru" for their "satti soru") is theirs too. */
-  const variation = (d: string) => { const w = dishKey(d).split(" "); for (let a = 0; a < w.length; a++) for (let b = a + 2; b <= w.length; b++) if (b - a < w.length && said.includes(` ${w.slice(a, b).join(" ")} `) && !theirsWordsCommon(w.slice(a, b))) return true; return false; };
-  const theirsWordsCommon = (ws: string[]) => ws.every((x) => x.length < 3);
+  const variation = (d: string) => variationIn(said, d);
   /** One word away from a dish of theirs of two words or more ("Toor dal tadka" for their "Toor dal"): their dish, as they make it. */
   const nearTheirs = (d: string) => { const w = dishKey(d).split(" "); return w.length > 2 && w.some((_, n) => { const k = w.filter((__, m) => m !== n).join(" "); return theirs!.has(k) || said.includes(` ${k} `); }); };
   const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variation(d) || nearTheirs(d) || !!stapleKind(d));
@@ -614,6 +644,17 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   // A gap of someone this run's change is about (a target or portions re-check) is always said.
   const about = (g: Gap) => !!i.recheck && (i.recheck.who.has("*") || i.recheck.who.has(g.who));
   const gapsSaid = firmOf(best).filter((g) => { const was = entry.find((e) => gapKey(e) === gapKey(g)); return about(g) || !was || short(g) > short(was) + 0.5; });
+  // The reads held this run reach the dish book now, only for the dishes on the plan kept; a dish in the family's words is theirs.
+  const onPlan = new Set(best.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(norm));
+  const worded = familyWorded(i.household, i.dishNotes, i.history);
+  const flush = <T extends { dish: string }>(held: Map<string, T>, keep: ((read: T[]) => void) | undefined, what: string) => {
+    const kept = [...held.values()].filter((x) => onPlan.has(norm(x.dish))).map((x) => (worded(x.dish) ? { ...x, theirs: true } : x));
+    const left = [...held.values()].filter((x) => !onPlan.has(norm(x.dish))).map((x) => x.dish);
+    if (keep && kept.length) keep(kept);
+    if (left.length) log(`loop: ${what} of dropped rounds not kept: ${left.join(", ")}`);
+  };
+  flush(heldNumbers, numbersBase?.keep, "numbers");
+  flush(heldContents, bookBase?.keep, "contents");
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, gaps: gapsSaid, found };
 }
 

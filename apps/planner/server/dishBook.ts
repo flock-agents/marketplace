@@ -358,8 +358,8 @@ export function dishContents(db: Db, dish: string): DishContents | null {
 const lastPlanned = (db: Db, dish: string) => db.select({ dish: slot_dishes.dish, slot: slot_days.slot }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
   .where(sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`).orderBy(desc(slot_dishes.created_at)).limit(1).get() ?? null;
 
-/** Keep a model's lists on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family has
- *  said what it contains is never written over. */
+/** Keep a model's lists on the dishes' rows (a row made at the meal it was planned at when it has none: the family's when the
+ *  dish is in their words, `theirs`, else the planner's). A dish the family has said what it contains is never written over. */
 export function keepReadContents(db: Db, read: readonly ContentsRead[], by: string, emit?: Emit): void {
   const changes: Change[] = [];
   db.transaction((t) => {
@@ -370,7 +370,7 @@ export function keepReadContents(db: Db, read: readonly ContentsRead[], by: stri
       if (rows.some((r) => markOf(r)?.from === "family")) continue;
       const set = { contains: JSON.stringify(uniq(x.contains)), contains_read: JSON.stringify({ from: "model" }) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
-      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, x.theirs ? "family_added" : PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
   });
   if (emit) for (const c of changes) emit(...c);
@@ -429,8 +429,8 @@ export function dishNumbers(db: Db, dish: string): DishNumbers | null {
   return all.find((n) => n.from === "family") ?? all[0] ?? null;
 }
 
-/** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family
- *  gave numbers for is never written over. */
+/** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none: the family's when the
+ *  dish is in their words, `theirs`, else the planner's). A dish the family gave numbers for is never written over. */
 export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string, emit?: Emit): void {
   const changes: Change[] = [];
   db.transaction((t) => {
@@ -441,7 +441,7 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
       if (rows.some((r) => numbersOfRow(r)?.from === "family")) continue;
       const set = { nutrition: JSON.stringify({ kind: x.kind, unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
-      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
+      else { const row = addLibrary(tx, x.dish, x.meal, by, changes, x.theirs ? "family_added" : PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
   });
   if (emit) for (const c of changes) emit(...c);

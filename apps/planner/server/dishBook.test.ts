@@ -223,6 +223,13 @@ describe("dish numbers on the dish book", () => {
     expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ kind: "dal_curry", unit: "bowl", per: per(9), from: "model" });
   });
 
+  it("a row made for a dish in the family's own words is theirs (round 4: Dhokla, named by them, was kept as the planner's)", async () => {
+    const k = await start();
+    keepReadNumbers(k.kit.db, [{ ...read("Dhokla", 6), theirs: true }, read("Soy flour chilla", 15)], "test", k.kit.emitChange);
+    expect(libraryNames(k.kit.db)).toContain("Dhokla");
+    expect(libraryNames(k.kit.db)).not.toContain("Soy flour chilla");
+  });
+
   it("a dish the planner made up is not the family's until they keep it (owner, 15 Dec)", async () => {
     const k = await start();
     keepReadNumbers(k.kit.db, [read("Soy paneer dosa", 20)], "test", k.kit.emitChange);

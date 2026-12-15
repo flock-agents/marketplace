@@ -25,6 +25,7 @@ Nutrition for the people who want it.
 - A message said again is read again: a second "yes" or "show me this week's plan" was dropped as already read because lines were known by their words. Lines are now known by their message id; only a line with no id is known by its words, for 10 minutes (a retried call).
 - Turning tracking on or off for someone is its own quick step (`planner_set_tracking`): nothing is planned again. Turned on, their assumed portions are read back; a tracking ask with a target ("track my protein, at least 75 g") still goes to the planner's usual read.
 - A wish said again ("Mum needs a bit more protein too" when it is already saved), or tracking turned off in a message, no longer plans the whole week again: nothing changes and nothing is owed.
+- Only dishes on the plan you get are kept in your dish book: the dishes of a try the planner threw away no longer are. A dish you named yourself ("breakfast is dhokla or poha") is kept as yours, never as one the planner made up; on upgrade, such dishes already kept as the planner's become yours.
 
 ## 5.6.1-beta.3
 

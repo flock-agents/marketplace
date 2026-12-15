@@ -542,6 +542,25 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
   });
 
+  // Round 4 E (live: the dishes of dropped revise rounds were written to the dish book, and a dish the family named was kept as the
+  // planner's): reads are held until the run ends; only the kept plan's dishes reach the book, theirs when in their words.
+  it("a dropped round's dishes never reach the dish book; a dish in the family's words is kept as theirs", async () => {
+    PROTEIN["thin soup"] = 2;
+    const r = rig("Thin soup"), logs: string[] = [];
+    const inner = bookOf([]), kept: string[] = [];
+    const book: NumbersBook = { of: inner.of, keep: (rows) => { kept.push(...rows.map((x) => `${x.dish}${x.theirs ? " (theirs)" : ""}`)); inner.keep(rows); } };
+    const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [],
+      dishNotes: ["Paneer curry: last time \"lovely\""], newDishesPerWeek: 1, changedNeeds: null, numbers: book }, (l) => logs.push(l));
+    if (!out.ok) throw new Error("loop failed");
+    // The round with thin soup made the gap worse: dropped, and its numbers read was never kept.
+    expect(r.events).toContain("revise");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
+    expect(kept.sort()).toEqual(["Paneer curry (theirs)", "Plain rice"]);
+    expect(logs).toContain("loop: numbers of dropped rounds not kept: Thin soup");
+    // Meanwhile the held read answered the scorer: the round was judged on its numbers.
+    expect(r.events.slice(r.events.indexOf("revise"), r.events.indexOf("revise") + 3)).toEqual(["revise", "numbers", "score"]);
+  });
+
   describe("dishes found for a gap the family's dishes cannot meet (owner, 15 Dec)", () => {
     const chilla = { dish: "Moong chilla", meal: "Lunch", kind: "pieces" as const, unit: "piece" as const, per: per(70), contains: ["moong"] };
     /** Revise answers plain rice until the found dishes reach its prompt, then the first of them. */
