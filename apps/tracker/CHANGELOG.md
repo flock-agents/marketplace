@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- The list is a `DataView` block (`all_items`, declared in `flock.app.json` `customize.views` on the `list` page): a table at every width (phones scroll sideways, Title pinned), cells edit in place, "+ New" at the bottom adds a row, and Open shows the row in a `RecordView` (a modal on desktop, a full page on phones) with every field, Notes included, and Delete. The block draws its own search and Filter, so the page's Search, Status `FilterPill`, Add button and New row form are gone. The numbers above the list stay as they were. The view sorts by due date (Done rows no longer sit last: filter or sort them in the view instead). Viewers without the "data" level see it read-only; someone with "customise" can change the view or show it as a new page.
+- The item page (`DetailPage.tsx`, route `#/item/<id>`) is gone: Open replaces it, and `detail` left `pages`. Opening a row still points the app chat at it (`onOpen`).
+- The fields are named once with `defineTableFields("items", ...)` in `ListPage.tsx`; the form `FIELDS` in `shared.ts` went with the forms.
+- A customized copy: take the component library 1.14.0 (`DataView`); replace the page's Search, FilterPill, Table and Add form with the block as in `ListPage.tsx`, keep your own extra columns as fields in `ITEM_FIELDS` (owner fields need nothing), delete `DetailPage.tsx` and its route in `App.tsx`, and add `customize.views.all_items`.
+
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the list page (it is the only page, so it stays), rename or hide Owner, Priority and Notes, and add their own fields to the rows. Title, Status and Due are locked (rename only): the counts, the status filter, the open-first order and the due-date sort read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
