@@ -721,12 +721,14 @@ export function ownNutrition(c: Changes, lines: readonly Said1[], tree: readonly
 const NUTRIENT_WORDS: Record<Nutrient, RegExp> = { kcal: /\b(kcal|calories?|cals?)\b/, protein_g: /\bproteins?\b/, carbs_g: /\bcarb(s|ohydrates?)?\b/,
   fat_g: /\bfats?\b/, fibre_g: /\bfib(re|er)s?\b/ };
 /** A number is saved once, as the target only (owner, 15 Dec: "at least 70 g protein" was also saved as a text need, and the
- *  scorer graded it twice): a need this read saves that names a target's nutrient and its number is dropped and logged. */
+ *  scorer graded it twice): a need this read saves whose own text names a target's nutrient and its number is dropped and logged. */
 export function numberOnce(c: Changes, log: (l: string) => void = () => {}): Changes {
   const targets = c.nutrition?.targets?.upsert ?? [];
   if (!targets.length || !c.needs?.upsert?.length) return c;
   const upsert = c.needs.upsert.filter((u) => {
-    const text = `${str(u.text)} ${str(u.said?.quote)}`.toLowerCase();
+    // The need's own words only: a quote is often the family's whole line, which may carry the target beside another need
+    // ("70 g protein, and more paneer at lunch": the paneer need stays).
+    const text = str(u.text).toLowerCase();
     const twice = targets.some((t) => !!t.nutrient && NUTRIENT_WORDS[t.nutrient].test(text)
       && [t.min, t.max].some((v) => typeof v === "number" && new RegExp(`(^|[^\\d.])${String(v).replace(".", "\\.")}(?![\\d.]*\\d)`).test(text)));
     if (twice) log(`need ${JSON.stringify(str(u.text))} is a target's number said again: kept as the target only`);

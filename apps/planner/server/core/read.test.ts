@@ -200,6 +200,13 @@ describe("nutrition in the read", () => {
     expect(r.json.changes.nutrition!.targets!.upsert).toHaveLength(1);
     expect(logs).toContain('need "Wants more protein, at least 60 g a day" is a target\'s number said again: kept as the target only');
   });
+  it("a need about something else from the same line is kept, though its quote names the target's number", async () => {
+    const line = "Dad needs 70 g protein, and add more paneer to his lunches";
+    const r = await readStep(fake({ needs: { upsert: [{ node: "dad", text: "More paneer at lunch", hard: false, said: { quote: line } }] },
+      nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 70, said: { quote: line } }] } } }), withDad());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.changes.needs!.upsert!.map((u) => u.text)).toEqual(["More paneer at lunch"]);
+  });
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
     expect(t).toContain("A number is saved once, here only: never also a need.");
