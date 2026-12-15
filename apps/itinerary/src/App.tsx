@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
+import { AppShell, AgentChat, useApp, useHashRoute, label, customPages, type AppShellProps } from "./flock/ui";
 import { PlanPage } from "./pages/PlanPage";
 import { BookingsPage } from "./pages/BookingsPage";
 import { PackingPage } from "./pages/PackingPage";
@@ -14,16 +14,17 @@ export default function App() {
   const [page, go] = useHashRoute("plan");
   const [selected, setSelected] = useState<Selected>(null);
   useEffect(() => setSelected(null), [page]);   // the chat follows the page: a row picked elsewhere is not what the viewer is looking at now
-  const pages = [
+  const pages = customPages([
     { id: "plan", label: label("nav.plan", "Plan"), icon: "calendar-days" },
     { id: "bookings", label: label("nav.bookings", "Bookings"), icon: "ticket" },
     { id: "packing", label: label("nav.packing", "Packing"), icon: "luggage" },
     { id: "budget", label: label("nav.budget", "Budget"), icon: "wallet" },
-  ];
+  ]);
+  const shown = pages.some((p) => p.id === page) ? page : "plan";   // a page the owner hid opens the plan instead
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "plane"} accent={(app.display.accent ?? "blue") as AppShellProps["accent"]}
-      nav="auto" pages={pages} current={page} onNavigate={go}
+      nav="auto" pages={pages} current={shown} onNavigate={go}
       chat={{
         placement: "side",
         render: () => (
@@ -35,9 +36,9 @@ export default function App() {
         ),
       }}
     >
-      {page === "bookings" ? <BookingsPage selected={selected} onSelect={setSelected} />
-        : page === "packing" ? <PackingPage />
-        : page === "budget" ? <BudgetPage />
+      {shown === "bookings" ? <BookingsPage selected={selected} onSelect={setSelected} />
+        : shown === "packing" ? <PackingPage />
+        : shown === "budget" ? <BudgetPage />
         : <PlanPage selected={selected} onSelect={setSelected} />}
     </AppShell>
   );

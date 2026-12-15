@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0-beta.1
+- The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Bookings, Packing and Budget pages (Plan is locked), rename or hide the optional fields of Plan and Bookings, and add their own fields to both. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
+
 ## 1.1.4-beta.2
 
 - The Plan, Bookings and Budget pages and the row panel follow the kit's layout rules: no box inside a box (a New form sits in its panel without a second card), and spacing comes from `Row`, `Stack` and the app's own CSS on the spacing scale (`src/pages/plan.css`) instead of inline styles. Needs Flock 0.22.0 or later (the library with `Row` and `Stack`).

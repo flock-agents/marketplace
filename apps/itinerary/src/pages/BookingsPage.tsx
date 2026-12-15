@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Empty, Form, InlinePanel, Page, Table, useTable, label } from "../flock/ui";
+import { Button, Empty, Form, InlinePanel, Page, Table, useTable, label, customColumns, customFields, type ColumnSpec } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { BOOKING_FIELDS, STATUS_TONES, type Booking, type Selected } from "./shared";
 
@@ -13,7 +13,7 @@ export function BookingsPage({ selected, onSelect }: { selected: Selected; onSel
       {adding ? (
         <InlinePanel label="New booking" onClose={() => setAdding(false)}>
           <Form
-            fields={BOOKING_FIELDS}
+            fields={customFields("bookings", BOOKING_FIELDS)}
             initial={{ status: "Pending" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
           />
         </InlinePanel>
@@ -27,8 +27,8 @@ export function BookingsPage({ selected, onSelect }: { selected: Selected; onSel
               key={selected.id} table="bookings" id={selected.id} noun="Booking" onClose={() => onSelect(null)}
               heading={(b) => b.what}
               detail={(b) => [
-                { label: "Status", value: b.status, kind: "select", tones: STATUS_TONES }, { label: "Date", value: b.when, kind: "date" },
-                { label: "Cost", value: b.cost, kind: "money" }, { label: "Reference", value: b.ref },
+                { label: "Status", value: b.status, kind: "select", tones: STATUS_TONES, field: "status" }, { label: "Date", value: b.when, kind: "date", field: "when" },
+                { label: "Cost", value: b.cost, kind: "money", field: "cost" }, { label: "Reference", value: b.ref, field: "ref" },
               ]}
               fields={BOOKING_FIELDS}
             />
@@ -38,13 +38,13 @@ export function BookingsPage({ selected, onSelect }: { selected: Selected; onSel
         selectedId={selected?.table === "bookings" ? selected.id : undefined}
         onRowClick={(b) => onSelect(selected?.id === b.id ? null : { table: "bookings", id: b.id, label: b.what })}
         empty={<Empty title="No bookings yet" hint="Add a flight or a stay, or ask the assistant to." object="plane" />}
-        columns={[
+        columns={customColumns<ColumnSpec<Booking>>("bookings", [
           { key: "what", label: "Booking", width: "wide" },
           { key: "status", label: "Status", kind: "select", tones: STATUS_TONES },
           { key: "cost", label: "Cost", kind: "money", align: "end" },
           { key: "when", label: "Date", kind: "date" },
           { key: "ref", label: "Reference" },
-        ]}
+        ])}
       />
     </Page>
   );

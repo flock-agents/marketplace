@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Calendar, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label } from "../flock/ui";
+import { Button, Calendar, Empty, Form, InlinePanel, Icon, Page, Skeleton, ErrorCard, useTable, label, customFields } from "../flock/ui";
 import { RowPanel } from "./RowPanel";
 import { KIND_LOOK, PLAN_FIELDS, normaliseTime, today, type PlanItem, type Selected } from "./shared";
 import "./plan.css";
@@ -13,7 +13,7 @@ export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect:
       {adding ? (
         <InlinePanel label="New plan item" onClose={() => setAdding(false)}>
           <Form
-            fields={PLAN_FIELDS}
+            fields={customFields("plan", PLAN_FIELDS)}
             initial={{ kind: "do" }} submitLabel="Add" onSubmit={add} onCancel={() => setAdding(false)}
           />
         </InlinePanel>
@@ -31,7 +31,7 @@ export function PlanPage({ selected, onSelect }: { selected: Selected; onSelect:
                   key={selected.id} table="plan" id={selected.id} noun="Plan item" onClose={() => onSelect(null)}
                   heading={(r) => r.title}
                   detail={(r) => [
-                    { label: "Day", value: r.day, kind: "date" }, { label: "Time", value: r.time }, { label: "Kind", value: KIND_LOOK[r.kind]?.label ?? r.kind }, { label: "Detail", value: r.detail },
+                    { label: "Day", value: r.day, kind: "date", field: "day" }, { label: "Time", value: r.time, field: "time" }, { label: "Kind", value: KIND_LOOK[r.kind]?.label ?? r.kind, field: "kind" }, { label: "Detail", value: r.detail, field: "detail" },
                   ]}
                   fields={PLAN_FIELDS}
                   fromForm={(v) => ({ ...v, time: normaliseTime(v.time) }) as Partial<PlanItem>}
