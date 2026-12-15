@@ -13,6 +13,7 @@ import { allNeeds, holdsFor, mealKey, type Household, type Need, type Plate, typ
 import { namedParents, speakerRelation } from "./keep";
 import { sayFill, shapeBody } from "./shapes";
 import { codeChecked } from "./check";
+import { targetsText, tracked } from "./nutrition";
 
 /** A meal to plan: its date and name, the meal as it is now (feedback, revise), what the family wants there (feedback), and why
  *  the last round failed (revise). */
@@ -231,6 +232,14 @@ export function countsSection(h: Household): string[] {
   return lines.length ? ["What they say they have (their own counts, for the servings on their plates):", ...lines, ""] : [];
 }
 
+/** Each tracked person's targets in plain words (nutrition.ts targetsText: an aim, or firm), one line each, so the first plan
+ *  leans toward them and revise handles only what is left: "- Dad: aim: at least 60 g protein". Nothing at all when no tracked
+ *  person has a target. */
+export function targetsSection(h: Household): string[] {
+  const lines = tracked(h).flatMap((n) => { const t = targetsText(h, n.id); return t ? [`- ${n.name}: ${t}`] : []; });
+  return lines.length ? ["Their nutrition targets (an aim is a preference: lean dishes toward it, keeping their usual food; code checks the day):", ...lines, ""] : [];
+}
+
 /** The plan prompt; a revise gets the small, focused one. */
 export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): { system: string; user: string; schema: object } {
   const schema = planSchema(i.household);
@@ -246,6 +255,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     `Today: ${i.today}. New dishes allowed this week: about ${i.newDishesPerWeek}.`, "", ...sameDay,
     "Household:", planningText(i.household), "",
     ...countsSection(i.household),
+    ...targetsSection(i.household),
     "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t, false)), "",
     ...rulesSection(i.household),
     "Other meals in this range (fixed, dishes only, do not return them):", dishesText(i.fixed), "",

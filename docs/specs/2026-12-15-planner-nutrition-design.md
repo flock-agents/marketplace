@@ -123,7 +123,7 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 | Step | Added |
 |---|---|
 | Read (model) | saves targets with their level from the family's words; "track X" / portion changes / dish corrections update the stores |
-| Plan (model) | input shows everyone's family-said counts ("Appa: 2 parathas"), tracked people's targets; on revise, code's day findings as the meal's reasons ("Dad, Tue: 39 g protein of their 60 g a day", a preference for a guidance target) |
+| Plan (model) | input shows everyone's family-said counts ("Appa: 2 parathas") and, only when a tracked person has one, their targets in plain words ("Dad: aim: at least 60 g protein; firm: at most 150 g carbs", an aim read as a preference), so the first plan leans toward them; on revise, code's day findings are the meal's reasons ("Dad, Tue: 39 g protein of their 60 g a day", a preference for a guidance target) |
 | Numbers read | per-serving numbers for dishes without them (above) |
 | Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals, which sends those meals to revise (firm: handled like a hard-rule finding; guidance: as a preference) |
 | Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |

@@ -125,3 +125,30 @@ describe("plan input lists family counts", () => {
     expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "bowl", by: "model" }] }))).user).toBe(base);
   });
 });
+
+describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
+  const input = (h: unknown) => ({ household: h, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner" }], fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] }) as unknown as Parameters<typeof planPrompt>[0];
+  const tree = (extra: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra } : n)) });
+  const targets = [
+    { id: "t1", nutrient: "protein_g", min: 60, level: "guidance", said: { quote: "more protein" } },
+    { id: "t2", nutrient: "carbs_g", max: 150, level: "firm", said: { quote: "less carbs" } },
+  ];
+  it("a tracked person's targets read as an aim or firm, after the counts", () => {
+    const user = planPrompt(input(tree({ nutrition: { on: true }, targets }))).user;
+    expect(user).toContain("Their nutrition targets (an aim is a preference: lean dishes toward it, keeping their usual food; code checks the day):\n- Yogesh: aim: at least 60 g protein; firm: at most 150 g carbs\n\nMeals to plan:");
+  });
+  it("the plan input is byte-identical when no tracked person has a target", () => {
+    const strip = (h: typeof HOME) => JSON.parse(JSON.stringify(h, (k, v) => (k === "targets" || k === "nutrition" ? undefined : v)));
+    const line = "Their nutrition targets";
+    // Untracked with targets, tracked with none, nobody tracked: no targets line, and nothing else moves.
+    for (const extra of [{ nutrition: { on: false }, targets }, { nutrition: { on: true } }, { nutrition: { on: true }, targets: [] }]) {
+      const h = tree(extra);
+      const user = planPrompt(input(h)).user;
+      expect(user).not.toContain(line);
+      const plain = planPrompt(input(strip(h))).user;
+      // Only the household JSON (which already carried these fields) differs from the stripped one.
+      expect(user.replace(/Household:\n.*\n/, "")).toBe(plain.replace(/Household:\n.*\n/, ""));
+    }
+    expect(planPrompt(input(HOME)).user).not.toContain(line);
+  });
+});
