@@ -716,6 +716,23 @@ describe("every new dish counts against the week's allowance (owner, 15 Dec)", (
     expect(logs.some((l) => l.startsWith("loop: still over the new-dish allowance after the last round:"))).toBe(true);
   });
 
+  it("new means new to this family (owner, 15 Dec): a catalog dish they never had counts, labelled or not; their own dish as they make it does not", async () => {
+    const revised: string[][] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      const want = ids(prompt.user);
+      if (purpose === "revise") revised.push(want);
+      // "Corn chaat" (a catalog chaat, two words) and "Kheer" (a catalog kind) are unlabelled; "Toor dal tadka" is their Toor dal.
+      const made: Record<string, string> = purpose === "revise" ? own : { "2026-12-15": "Toor dal tadka", "2026-12-16": "Corn chaat", "2026-12-17": "Kheer" };
+      return { ok: true, json: { meals: want.map((id) => meal(id, made[id.slice(0, 10)])), new_to_family: [] } as any };
+    };
+    const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: null, familyDishes: ["Toor dal", "Moong dal", "Aloo gobi"], weekNew: { "2026-12-14": { outside: [], inRange: [] } } });
+    if (!r.ok) throw new Error("loop failed");
+    // Corn chaat is the week's one new dish; Kheer is over the allowance and goes back; Toor dal tadka was never new.
+    expect(revised[0]).toEqual(["2026-12-17|Lunch"]);
+    expect(r.newToFamily).toEqual(["Corn chaat"]);
+  });
+
   it("earlier messages' dishes in the week count first; a dish in the history is not new", async () => {
     const revised: string[][] = [];
     const ask: Ask = async (purpose, prompt) => {

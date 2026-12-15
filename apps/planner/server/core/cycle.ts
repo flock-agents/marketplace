@@ -490,13 +490,14 @@ export function cycle(d: CycleDeps) {
   /** The new dishes already saved for each calendar week the plan run touches (Monday to Sunday of every meal it holds or plans),
    *  earlier messages included: on meals the run does not hold, and on those it does. Each week counts against its own
    *  new-dish allowance (owner, 15 Dec). */
-  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): Record<string, { outside: string[]; inRange: string[] }> => {
+  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): Record<string, { outside: string[]; inRange: string[]; outsideDishes: string[] }> => {
     const held = new Set(range.map(mealKey));
     const newOf = (ms: StoredMeal[]) => [...new Set(ms.flatMap((m) => m.dishRows.filter((r) => r.new).map((r) => r.name)))];
-    const out: Record<string, { outside: string[]; inRange: string[] }> = {};
+    const allOf = (ms: StoredMeal[]) => [...new Set(ms.filter((m) => m.status === "cook").flatMap((m) => m.dishRows.map((r) => r.name)))];
+    const out: Record<string, { outside: string[]; inRange: string[]; outsideDishes: string[] }> = {};
     for (const from of new Set([...targets.map((t) => t.date), ...range.map((m) => m.date), start].map(mondayOf))) {
       const week = d.plans.list(from, addDays(from, 6));
-      out[from] = { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))) };
+      out[from] = { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))), outsideDishes: allOf(week.filter((m) => !held.has(mealKey(m)))) };
     }
     return out;
   };

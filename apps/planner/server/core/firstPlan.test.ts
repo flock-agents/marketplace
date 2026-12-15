@@ -61,8 +61,8 @@ const REVISED = { meals: [
 ], new_to_family: ["Drumstick sambar"] };
 const REPLY = { message: "Here's a start for the next three days. Tell me what to swap.", question: "" };
 
-async function setup(model: ReturnType<typeof fakeModel>) {
-  const k = await boot({ model, now: NOW });
+async function setup(model: ReturnType<typeof fakeModel>, newDishes?: number | null) {
+  const k = await boot({ model, now: NOW, ...(newDishes !== undefined ? { newDishes } : {}) });
   const stored = k.planner.week.households.load();
   // The grocery apps were asked first (groceryFirst.test.ts).
   k.planner.week.households.save({ ...stored, household: MANISH as never, setup: { ...stored.setup, answered: [...stored.setup.answered, "apps"] } }, "test");
@@ -95,8 +95,8 @@ describe("M2: the first plan", () => {
     expect(saved.flatMap((m) => m.dishes)).not.toContain("Dal");
     const wedLunch = saved.find((m) => m.date === "2026-12-02" && m.meal === "Lunch")!;
     expect(wedLunch.plates.find((p) => p.who === "yash")).toEqual({ who: "yash", dishes: ["Curd rice"], packed: true });
-    // The new dish is marked for the reminder's question.
-    expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(true);
+    // Labelled new by the plan step, but new means new to this family (owner, 15 Dec): their sambar, so not saved as new.
+    expect(wedLunch.dishRows.find((d) => d.name === "Drumstick sambar")!.new).toBe(false);
     // The message: the plain list, the reply's words; nothing internal. A quick plan during the setup questions is no week
     // plan: no Week page link (owner, 8 Dec).
     expect(r.message).toContain("Wednesday to Friday is planned.");
@@ -250,7 +250,7 @@ describe("new dishes a week", () => {
   const allowance = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "plan")!.user.match(/New dishes allowed this week: about (\d+)\./)?.[1];
   it("unset: the plan is told about 2", async () => {
     const model = fakeModel({ plan: [FIRST], score: [allPass(FIRST.meals, NEEDS)], reply: [REPLY] });
-    const k = await setup(model);
+    const k = await setup(model, null);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(allowance(model)).toBe("2");
   });
