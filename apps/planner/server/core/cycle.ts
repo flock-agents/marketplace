@@ -187,6 +187,9 @@ export type MessageResult = {
 } | { ok: false; notRead: true; trace: string[] };
 
 export const WEEK_PAGE_LINE = "The whole week is up on this page. Add it to your home screen and it works like an app.";
+/** The first line of the reply to the first plan's OK when the rolling top-up planned the rest of the week already (owner,
+ *  15 Dec): then the saved days, then the Week page line. */
+export const REST_ALREADY_PLANNED = "Great, here's the rest of the week";
 
 /** The rolling top-up's answer (cycle.ts topUp): the dates it planned; `skipped` when it planned nothing by rule. */
 export type TopUpResult = { ok: true; filled: string[]; skipped?: "setup" | "nothing_missing" } | { ok: false; code: string; filled: string[] };
@@ -1093,7 +1096,7 @@ export function cycle(d: CycleDeps) {
         const dates = restDays.map((m) => m.date);
         pageLink = d.link(mondayOf(fp.from));
         steps++;
-        out = { ...out, message: messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals: restDays, ...view(next), words: null, link: null }) };
+        out = { ...out, message: `${REST_ALREADY_PLANNED}\n\n${messageText({ title: rangeTitle(dates[0], dates[dates.length - 1]), meals: restDays, ...view(next), words: null, link: null })}` };
         d.log(`first plan OK'd: the rest of its week was planned already (${dates[0]} to ${dates[dates.length - 1]}), shown`);
       }
     }

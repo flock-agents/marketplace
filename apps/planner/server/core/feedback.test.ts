@@ -7,7 +7,7 @@ import { allPass, conversation, fakeModel, tellAndUpdate, familyLines } from "./
 import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
 import { GROCERY_ASK } from "./grocery";
-import { CHAT_PLAN_DAYS, changedDates, PLAN_FITS, WEEK_PAGE_LINE, weekFrom, wholeDays } from "./cycle";
+import { CHAT_PLAN_DAYS, changedDates, PLAN_FITS, REST_ALREADY_PLANNED, WEEK_PAGE_LINE, weekFrom, wholeDays } from "./cycle";
 import { messageText, REST_ON_WEEK_PAGE } from "./render";
 import { FIRST_PLAN_CLOSE } from "./keep";
 import { MESSAGE_GAP } from "./routes";
@@ -127,7 +127,8 @@ describe("M3: feedback", () => {
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
     const msgs = r.messages as string[];
     expect(msgs).toHaveLength(2);
-    expect(msgs[0]).toStartWith("Saturday to Tuesday is planned.\n\n*Saturday*\n• Breakfast: Poha\n");
+    expect(REST_ALREADY_PLANNED).toBe("Great, here's the rest of the week");
+    expect(msgs[0]).toStartWith(`${REST_ALREADY_PLANNED}\n\nSaturday to Tuesday is planned.\n\n*Saturday*\n• Breakfast: Poha\n`);
     expect(msgs[0]).toContain("*Tuesday*");
     expect(msgs[0]).not.toContain("*Friday*");
     expect(msgs[0]).not.toContain("[Week page](");
@@ -162,6 +163,28 @@ describe("M3: feedback", () => {
     k.planner.week.plans.save(TOPPED, "app");
     const r = await tellAndUpdate(k, { lines: [{ text: "we don't eat rajma", who: "Yogesh" }] });
     expect(k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Chole"]);
+    expect(r.message).toEndWith(FIRST_PLAN_CLOSE);
+  });
+
+  it("one message that swaps a first-plan dish and saves a lasting hard need: a top-up day that breaks the need is re-planned too", async () => {
+    // Paneer on a top-up day (Sun 6 Dec dinner), and a swap on the first plan's Friday lunch in the same message.
+    const topped = TOPPED.map((m) => (m.date === "2026-12-06" && m.meal === "Dinner" ? meal(m.date, m.meal, ["Chapati", "Paneer butter masala"]) : m));
+    const swap = meal("2026-12-04", "Lunch", ["Chapati", "Bhindi sabzi"]);
+    const fixed = meal("2026-12-06", "Dinner", ["Chapati", "Chana masala"]);
+    const after = [...WEEK, ...topped].map((m) => (m.date === "2026-12-04" && m.meal === "Lunch" ? swap : m));
+    const read = { needs: { upsert: [{ node: "household", everyone: true, text: "no paneer", meals: [], hard: true, said: { quote: "no paneer for anyone from now on" } }] },
+      touches: [{ date: "2026-12-04", meal: "Lunch", want: "bhindi instead of mixed veg" }], answered: [], saved: [] };
+    const fails = { ...allPass(after, ["veg", "no-paneer"]),
+      needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "no-paneer", met: false, why: "Sunday dinner has paneer", meals: ["2026-12-06 Dinner"] }] };
+    const model = fakeModel({ read: [read], plan: [{ meals: [swap] }], score: [fails, allPass(after.map((m) => (m.date === "2026-12-06" && m.meal === "Dinner" ? fixed : m)), ["veg", "no-paneer"])],
+      revise: [{ meals: [fixed] }], reply: [{ message: "Done.", question: "" }] });
+    const k = await owner(model, THIS_WEEK);
+    k.planner.week.plans.save(topped, "app");
+    const r = await tellAndUpdate(k, { lines: [{ text: "no paneer for anyone from now on, and bhindi instead of mixed veg on friday lunch", who: "Yogesh" }] });
+    const dinner = k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Dinner")!;
+    expect(dinner.dishes.some((x) => /paneer/i.test(x))).toBe(false);
+    expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi"]);
+    // Still the open first plan: shown again with its close.
     expect(r.message).toEndWith(FIRST_PLAN_CLOSE);
   });
 
