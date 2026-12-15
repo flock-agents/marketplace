@@ -89,23 +89,27 @@ export function portionPeople(h: Household, facts: HouseholdFacts | null): Porti
   });
 }
 
-export const PORTIONS_SYSTEM = `You say how much of each kind of food a person usually has at an Indian home meal, for a meal planner's nutrition
-numbers. For each person give counts by kind (${PORTION_KINDS.join(", ")}), in the kind's usual measure: bread and pieces and sweet in pieces,
-rice, one_dish and drink in cups (200 ml), dal_curry, dry_sabzi and side in bowls (150 ml). Size by stage: a toddler (up to 3) has about a
-quarter to a third of an adult, a child (4 to 12) about half, a teen and an adult the full amount, an elder a little less than an adult;
-a person with no stage is sized as an adult. Take what the person's needs and notes say into account, and never contradict what they
-(or the family) already said: their said portions are given, keep to them and fill in only what is not said. Only kinds the person
-usually has. Never ask for weight or height.`;
+export const PORTIONS_SYSTEM = `You say how much of each kind of food a person has at an Indian home meal, for a meal planner's nutrition
+numbers. For each person give a count for EVERY kind (${PORTION_KINDS.join(", ")}): the amount they would have if that kind were served
+(it is used only when the plan has that kind). Counts are in the kind's usual measure: bread and pieces and sweet in pieces, rice, one_dish
+and drink in cups (200 ml), dal_curry, dry_sabzi and side in bowls (150 ml). An adult has about: 3 rotis or phulkas (bread, in pieces),
+1 cup rice, 1 bowl dal or curry, 1 bowl dry sabzi, half a bowl side, 1.5 cups one_dish, 2 to 4 pieces (idli and the like), 1 cup drink,
+1 piece sweet. Scale from that by stage: a toddler (up to 3) has about a quarter to a third of an adult, a child (4 to 12) about half,
+a teen and an adult the full amount, an elder a little less than an adult; a person with no stage is an adult. Take what the person's
+needs and notes say into account (a person who takes no sugar in drinks still gets a drink count), and never contradict what they (or
+the family) already said: their said portions are given, keep to them and fill in only what is not said. Never ask for weight or height.`;
 
+const kindCount = { type: "number", exclusiveMinimum: 0 };
 export const PORTIONS_SCHEMA = { type: "object", properties: { people: { type: "array", items: { type: "object", properties: {
-  id: { type: "string" }, portions: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: [...PORTION_KINDS] }, count: { type: "number" } }, required: ["kind", "count"] } } },
+  id: { type: "string" },
+  portions: { type: "object", properties: Object.fromEntries(PORTION_KINDS.map((k) => [k, kindCount])), required: [...PORTION_KINDS] } },
   required: ["id", "portions"] } } }, required: ["people"] };
 
-/** Usual home portions per person, kind rows only (`by: "model"`, no meal); a row with an unknown kind or a count that is not
- *  positive is dropped. Never asks the family. */
+/** Usual home portions per person, kind rows only (`by: "model"`, no meal); a kind the answer misses or gives a count that is not
+ *  positive is dropped (and logged). Never asks the family. */
 export async function defaultPortions(ask: Ask, people: PortionPerson[]): Promise<Asked<Record<string, Portion[]>>> {
   if (!people.length) return { ok: true, json: {} };
-  const r = await ask<{ people?: { id?: unknown; portions?: { kind?: unknown; count?: unknown }[] }[] }>("portions",
+  const r = await ask<{ people?: { id?: unknown; portions?: Record<string, unknown> }[] }>("portions",
     { system: PORTIONS_SYSTEM, user: `People (JSON):\n${JSON.stringify(people)}`, schema: PORTIONS_SCHEMA });
   if (!r.ok) return r;
   const ids = new Set(people.map((p) => p.id));
@@ -113,9 +117,15 @@ export async function defaultPortions(ask: Ask, people: PortionPerson[]): Promis
   for (const x of Array.isArray(r.json?.people) ? r.json.people : []) {
     const id = String(x?.id ?? "");
     if (!ids.has(id)) continue;
-    out[id] = (Array.isArray(x.portions) ? x.portions : []).flatMap((p): Portion[] =>
-      isKind(p?.kind) && typeof p.count === "number" && Number.isFinite(p.count) && p.count > 0
-        ? [{ kind: p.kind, count: p.count, unit: NATURAL_UNIT[p.kind], by: "model" }] : []);
+    const got = x.portions && typeof x.portions === "object" ? x.portions : {};
+    const rows: Portion[] = [], dropped: string[] = [];
+    for (const kind of PORTION_KINDS) {
+      const c = got[kind];
+      if (typeof c === "number" && Number.isFinite(c) && c > 0) rows.push({ kind, count: c, unit: NATURAL_UNIT[kind], by: "model" });
+      else dropped.push(kind);
+    }
+    if (dropped.length) console.warn(`default portions: no usable count for ${id}: ${dropped.join(", ")}`);
+    out[id] = rows;
   }
   return { ok: true, json: out };
 }

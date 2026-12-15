@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { defaultPortions, portionPeople, readNumbers } from "./numbers";
+import { PORTION_KINDS } from "./nutrition";
+import { PORTIONS_SCHEMA, PORTIONS_SYSTEM, defaultPortions, portionPeople, readNumbers } from "./numbers";
 import { householdFacts } from "./setup";
 
 const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } });
@@ -35,10 +36,32 @@ describe("readNumbers", () => {
   });
 });
 
+const KIND_COUNTS = { bread: 3, rice: 1, dal_curry: 1, dry_sabzi: 1, side: 0.5, one_dish: 1.5, pieces: 3, drink: 1, sweet: 1 };
+const dad = { id: "dad", name: "Dad", relation: "father", stage: "adult" as const, age: null, about: [], needs: [], said: [] };
+
 describe("defaultPortions", () => {
-  it("returns per person", async () => {
-    const ask: Ask = async () => ({ ok: true, json: { people: [{ id: "dad", portions: [{ kind: "bread", count: 3 }, { kind: "nope", count: 1 }, { kind: "rice", count: 0 }] }] } as any });
-    const r = await defaultPortions(ask, [{ id: "dad", name: "Dad", relation: "father", stage: "adult", age: null, about: [], needs: [], said: [] }]);
-    expect(r.ok && r.json).toEqual({ dad: [{ kind: "bread", count: 3, unit: "piece", by: "model" }] });
+  it("defaultPortions keeps a row for every kind", async () => {
+    const ask: Ask = async () => ({ ok: true, json: { people: [{ id: "dad", portions: KIND_COUNTS }, { id: "ghost", portions: KIND_COUNTS }] } as any });
+    const r = await defaultPortions(ask, [dad]);
+    expect(r.ok && r.json).toEqual({ dad: [
+      { kind: "bread", count: 3, unit: "piece", by: "model" }, { kind: "rice", count: 1, unit: "cup", by: "model" },
+      { kind: "dal_curry", count: 1, unit: "bowl", by: "model" }, { kind: "dry_sabzi", count: 1, unit: "bowl", by: "model" },
+      { kind: "side", count: 0.5, unit: "bowl", by: "model" }, { kind: "one_dish", count: 1.5, unit: "cup", by: "model" },
+      { kind: "pieces", count: 3, unit: "piece", by: "model" }, { kind: "drink", count: 1, unit: "cup", by: "model" },
+      { kind: "sweet", count: 1, unit: "piece", by: "model" }] });
+  });
+  it("defaultPortions drops a missing or zero kind", async () => {
+    const { rice: _r, ...rest } = KIND_COUNTS;
+    const ask: Ask = async () => ({ ok: true, json: { people: [{ id: "dad", portions: { ...rest, sweet: 0 } }] } as any });
+    const r = await defaultPortions(ask, [dad]);
+    const kinds = r.ok ? r.json.dad.map((x) => x.kind) : [];
+    expect(kinds).not.toContain("rice");
+    expect(kinds).not.toContain("sweet");
+    expect(kinds.length).toBe(7);
+  });
+  it("portions prompt has no 'only kinds' rule and names the adult anchor", () => {
+    expect(PORTIONS_SYSTEM).not.toContain("Only kinds");
+    expect(PORTIONS_SYSTEM).toMatch(/3 rotis/);
+    expect((PORTIONS_SCHEMA.properties.people.items.properties.portions as any).required).toEqual([...PORTION_KINDS]);
   });
 });

@@ -249,7 +249,7 @@ describe("the nutrition offer and the read-back", () => {
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
   const OK = { touches: [], answered: [], saved: [], plan_ok: true };
   const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "appa", on: true }] } };
-  const PORTIONS = { people: [{ id: "appa", portions: [{ kind: "bread", count: 3 }, { kind: "rice", count: 1 }, { kind: "dal_curry", count: 1 }, { kind: "dry_sabzi", count: 1 }] }] };
+  const PORTIONS = { people: [{ id: "appa", portions: { bread: 3, rice: 1, dal_curry: 1, dry_sabzi: 1 } }] };
   const numbersFor = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
     ({ dish, kind: "dal_curry", unit: "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 })) });
   const withPlan = async (model: ReturnType<typeof fakeModel>) => {
