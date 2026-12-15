@@ -15,15 +15,6 @@ export function formatDue(due: string | null, done: boolean, today = todayIso())
   return `${!done && due < today ? "overdue" : "due"} ${d} ${MONTHS[m - 1]}`;
 }
 
-/** The form fields for one item. */
-export const FIELDS = [
-  { type: "text", name: "label", label: "Item", required: true },
-  { type: "text", name: "group_name", label: "Group" },
-  { type: "person", name: "who", label: "Who" },
-  { type: "date", name: "due", label: "Due" },
-  { type: "checkbox", name: "done", label: "Done" },
-] as const;
-
 /** Open items before done ones; within each, by due date with undated last. Stable, so equal items keep the order they were added in. */
 export function orderTasks<T extends { due: string | null; done: boolean | null }>(rows: T[]): T[] {
   return rows.map((r, i) => ({ r, i })).sort((a, b) =>

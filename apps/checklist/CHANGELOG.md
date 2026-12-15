@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- Edit items is a `DataView` block (`all_items`, declared in `flock.app.json` `customize.views` on the `list` page): every item in a table at every width (phones scroll sideways, Item pinned), edited in place, Done included, with "+ New" at the bottom, its own search and Filter. Open shows the item in a `RecordView` (a modal on desktop, a full page on phones) with every field and Delete, which asks first. The Edit and Delete button column and the edit form under a row are gone, and `ManageItems` takes no props. The Who filter belongs to the list now; the table has its own Filter.
+- Viewers without the "data" level see the list read-only: no Edit items, no add row, and ticking does nothing. Someone with "customise" can change the table's view or show it as a new page, so `nav` is now `auto` with the list as the one page (`customPages` in `App.tsx`): the navigation appears once an owner page exists.
+- The fields are named once with `defineTableFields("tasks", ...)` in `ManageItems.tsx`; the form `FIELDS` in `shared.ts` went with the form.
+- A customized copy: take the component library 1.14.0 (`DataView`); replace `ManageItems` with the block as in `ManageItems.tsx` (add your own columns to `TASK_FIELDS`; owner fields need nothing), wrap the list's writes in `useAccess().mayEdit` as in `ListPage.tsx`, switch `App.tsx` to `nav="auto"` with `customPages`, and add `customize.views.all_items`.
+
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the list page and its fields, and add their own fields to the items (shown in Edit items, its table and its form). Every template field is locked (rename only): the list groups by Group, ticks and counts Done, orders and flags overdue by Due, filters by Who and shows Item as the line itself. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
