@@ -61,11 +61,18 @@ export function stapleKind(word: string): PortionKind | null {
 }
 
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, half: 0.5 };
-/** The count a dish's name starts with ("Four boiled eggs", "2 phulka", "1.5 cups ..."), else null. */
+/** A weight or volume word after a number: "100 g", "2 cups", "half a bowl" are an amount, never a count of servings. */
+const AMOUNT_WORD = /^(?:(?:a|an|of)\s+)*(?:g|gm|gms|gram|grams|gramme|grammes|kg|kgs|kilo|kilos|mg|ml|mls|l|ltr|litre|litres|liter|liters|oz|ounce|ounces|lb|lbs|cup|cups|bowl|bowls|katori|katoris|glass|glasses|tbsp|tbsps|tablespoon|tablespoons|tsp|tsps|teaspoon|teaspoons|spoon|spoons|spoonful|spoonfuls|ladle|ladles|plate|plates|serving|servings|portion|portions|handful|handfuls|scoop|scoops|mug|mugs|pinch)\b/;
+/** The count a dish's name starts with ("Four boiled eggs", "2 phulka"), else null. A weight or volume ("100 g roasted soybeans",
+ *  "200g paneer bhurji", "2 cups poha", "half a bowl of dal") is never a count (owner, 15 Dec): null, the portion rows decide. */
 const nameCount = (dish: string): number | null => {
-  const w = dish.trim().toLowerCase().match(/^(\d+(?:\.\d+)?|[a-z]+)(?=\s|$)/)?.[1];
+  const name = dish.trim().toLowerCase();
+  const m = name.match(/^(\d+(?:\.\d+)?|[a-z]+)(?=\s|$|[a-z])/);
+  const w = m?.[1];
   if (!w) return null;
-  if (/^\d/.test(w)) return Number(w);
+  const rest = name.slice(w.length).trim();
+  if (AMOUNT_WORD.test(rest)) return null;
+  if (/^\d/.test(w)) return name[w.length] === undefined || /\s/.test(name[w.length]) ? Number(w) : null;
   return WORDS[w] ?? null;
 };
 

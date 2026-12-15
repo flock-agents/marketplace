@@ -53,6 +53,25 @@ describe("nutrition math", () => {
     expect(servingsOf("half Idli", nums("idli"), "Lunch", dad(h), [])).toBe(0.5);
     expect(servingsOf("1.5 Idli", nums("idli"), "Lunch", dad(h), [])).toBe(1.5);
   });
+  test("servings: a weight or volume in a dish name is never a count (owner, 15 Dec)", () => {
+    const h = house({ portions: [{ kind: "one_dish", count: 1, by: "model" }, { kind: "dal_curry", count: 1, by: "model" }] });
+    const soy: DishNumbers = { kind: "side", unit: "bowl", per: n(450, 38, 30, 20, 10), from: "model" };
+    expect(servingsOf("100 g roasted soybeans", soy, "Lunch", dad(h), [])).toBe(1);
+    expect(servingsOf("200g paneer bhurji", soy, "Lunch", dad(h), [])).toBe(1);
+    expect(servingsOf("2 cups poha", nums("poha"), "Breakfast", dad(h), [])).toBe(1);
+    expect(servingsOf("Half a bowl of toor dal", nums("toor dal"), "Lunch", dad(h), [])).toBe(1);
+    expect(servingsOf("250 ml lassi", nums("tea"), "Lunch", dad(h), [])).toBe(1);
+    // a bare count still counts
+    expect(servingsOf("2 phulka", nums("phulka"), "Lunch", dad(h), [])).toBe(2);
+    expect(servingsOf("Two gulab jamun", nums("idli"), "Lunch", dad(h), [])).toBe(2);
+    // and the plan's numbers stay sane: one bowl, not 100
+    const r = plateNumbers([meal("2026-12-16", "Lunch", { dad: ["100 g roasted soybeans"] })], h, () => soy);
+    expect(r[0].numbers.kcal).toBe(450);
+  });
+  test("the plan and revise prompts keep amounts out of dish names", async () => {
+    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
+    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(s).toContain("never a weight or volume in a dish name");
+  });
   test("servings: dish+meal beats dish beats kind", () => {
     const h = house();
     expect(servingsOf("Roti", nums("roti"), "Dinner", dad(h), [])).toBe(3);

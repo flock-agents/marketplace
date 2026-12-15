@@ -74,8 +74,10 @@ const MEAL_RULES = `How a meal is planned:
   are never written as notes, also on a plate that differs: the cook knows them. A note goes on a person's plate only for a one-off
   instruction for this meal only ("no rice" where the others have rice). No other notes: no reminders, no prep notes
   ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text, reasons or scores.
-- A person's own dish carries its amount in the dish name ("Four boiled eggs", "Two plain parathas");
-  a dish with a count in a rule is written with that count ("2 plain parathas" for a rule of 2 plain parathas). A plate's note is only for an
+- A person's own dish carries its count in the dish name ("Four boiled eggs", "Two plain parathas");
+  a dish with a count in a rule is written with that count ("2 plain parathas" for a rule of 2 plain parathas). Only a count of pieces:
+  never a weight or volume in a dish name ("Paneer bhurji", not "200 g paneer bhurji"; "Poha", not "2 cups poha"): how much someone
+  eats is their portion, which the family says and code keeps. A plate's note is only for an
   instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
   on that plate.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
