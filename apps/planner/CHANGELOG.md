@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.6.1-beta.2
+
+- Each setup question of the planner's own is asked, and counts as asked only once it was sent.
+- Something the planner cannot do is said plainly; it is never saved or promised.
+- The Butler sends the planner's message as its own message, word for word, then says anything else it has to add.
+
 ## 5.6.1-beta.1
 
 - Meals are planned 7 days ahead as soon as your first plan is made, even before you answer it. Before, nothing after the first plan was planned until you answered it, or until its week was over.

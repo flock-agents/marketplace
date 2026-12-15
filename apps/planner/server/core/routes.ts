@@ -26,6 +26,9 @@ export const SEND_PLAN = "Send message to the family word for word as one messag
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, then send its message word for word. Say nothing before it.";
 /** Between the plan's answer and the planner's own question in one message: Flock posts `message` as one bubble. */
 export const MESSAGE_GAP = "\n\n";
+/** In tell's answer when they asked for something the Meal Planner does not have (owner, 15 Dec: "give nutrition info" was saved
+ *  as a routine word and answered "The plan already fits that."). */
+export const CANNOT_SAY = "They asked for something the Meal Planner does not have (cannot). Tell them plainly, in your own words and in one short line, that you can't give it yet, e.g. \"I don't have exact nutrition info for these meals yet.\" Never say it is saved, done or coming.";
 
 export type RouteDeps = {
   db: Db; cycle: Cycle; households: HouseholdStore; plans: PlanStore;
@@ -45,16 +48,20 @@ export function whoOf(c: { req: { header(name: string): string | undefined } }, 
     privateSetup: ps === "email" || ps === "whatsapp" ? ps : null, name: typeof person === "string" && person.trim() ? person.trim() : null };
 }
 
-/** tell's lines: Flock's `chat` first, then the Butler's `lines`, each line once (by id or words), the Butler's own as ASSISTANT. */
+/** tell's lines: Flock's `chat` first, then the Butler's `lines`, each line once (by id or words), the Butler's own as ASSISTANT.
+ *  When Flock's chat is there it is the record of what the Butler really sent: the Butler's own lines in `lines` are left out
+ *  (owner, 15 Dec: live 14 Dec the Butler passed on a follow-up as asked that never went out, and the next reply closed it). */
 export function tellLines(b: Record<string, unknown>): ChatLine[] {
   const butler = str(b.butler);
+  const isButler = (who: string) => who === "Butler" || (!!butler && who.toLowerCase() === butler.toLowerCase());
   const linesIn = (v: unknown): ChatLine[] => Array.isArray(v) ? v.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
     ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text), ...(str(l.relation) ? { relation: str(l.relation) } : {}) })) : [];
+  const chat = linesIn(b.chat);
+  const given = linesIn(b.lines).filter((l) => !chat.length || !isButler(l.who));
   const lines: ChatLine[] = [];
-  for (const l of [...linesIn(b.chat), ...linesIn(b.lines)]) {
+  for (const l of [...chat, ...given]) {
     if (!lines.some((x) => (!!l.id && x.id === l.id) || x.text === l.text)) lines.push(l);
   }
-  const isButler = (who: string) => who === "Butler" || (!!butler && who.toLowerCase() === butler.toLowerCase());
   return lines.map((l) => (isButler(l.who) ? { ...l, who: ASSISTANT } : l));
 }
 
@@ -148,7 +155,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       // First, so it is read before the focus: owed meals are planned in this same turn (the live failure: the Butler answered
       // NO_REPLY on a stale focus and never called update_plan).
       ...(r.planUpdate ? { next: UPDATE_PLAN_NEXT } : {}),
-      applied: r.applied, saved: r.saved,
+      applied: r.applied, saved: r.saved, ...(r.ok && r.cannot?.length ? { cannot: r.cannot, cannot_say: CANNOT_SAY } : {}),
       // What the plan still owes for what was saved (owed.ts): null, or the meals and what they are about; the Butler calls
       // update_plan next with those meals (owner, 10 Dec).
       plan_update: r.planUpdate ?? null, confirm: setupDone && r.question && !r.options ? [r.question] : [], changed: r.changed,
