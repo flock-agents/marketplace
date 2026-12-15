@@ -6,7 +6,7 @@
 preference the planner's revise loop works toward through findings, without code ever changing the plan.
 
 **Architecture:** Each dish's per-serving numbers are read once by a batched model call and kept on its `library` rows.
-Each tracked person has default portions by dish kind on their tree node. Code (`core/nutrition.ts`) multiplies and adds up,
+Every person has portion counts on their tree node (what the family said, for anyone; model defaults per kind for tracked people). Code (`core/nutrition.ts`) multiplies and adds up,
 and turns target gaps into findings: guidance gaps go to the plan step and scorer only, firm gaps are handled like hard-rule
 findings (sent to revise, counted when ranking rounds).
 
@@ -51,19 +51,23 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
   - `NUTRIENTS = ["kcal","protein_g","carbs_g","fat_g","fibre_g"] as const`; `type Nutrient`; `type Numbers = Record<Nutrient, number>`
   - `PORTION_KINDS` (the 9 kinds) ; `type PortionKind`
   - `type DishNumbers = { kind: PortionKind; per: Numbers; from: "model" | "family" }`
-  - `type PersonNutrition = { on: boolean; portions: Partial<Record<PortionKind, number>>; portions_by: "model" | "family" }`
+  - `type PersonNutrition = { on: boolean }`
+  - `type Portion = { dish?: string; kind?: PortionKind; meal?: string | null; count: number; by: "model" | "family"; said?: Said }` (dish or kind, never both)
   - `type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; level: "guidance" | "firm"; said: Said }`
-  - `servingsOf(dish: string, kind: PortionKind, person: TreeNode, needs: Need[]): number` — precedence: count in the dish name ("Four boiled eggs", "2 phulka": number word or digit at the start) → a plate need with `shape.include` naming this dish and a `count` → `person.nutrition.portions[kind]` → 1.
+  - `servingsOf(dish: string, kind: PortionKind, meal: string, person: TreeNode, needs: Need[]): number` — most specific first: count in the dish name ("Four boiled eggs", "2 phulka": number word or digit at the start) → `portions` row for this dish (dishKey match) at this meal → this dish any meal → a plate need with `shape.include` naming this dish and a `count` → row for this kind at this meal → this kind any meal → 1. At the same level a `by: "family"` row beats `by: "model"`.
   - `type PlateNumbers = { who: string; date: string; meal: string; numbers: Numbers; unknown: string[] }`
   - `plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[]` — only tracked person nodes, only `status: "cook"`, plates from `presentAt` + `platesFor` (as `decide.ts mealItems` does).
   - `type DayNumbers = { who: string; date: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean }`
   - `dayNumbers(plates: PlateNumbers[]): DayNumbers[]`
   - `tracked(h: Household): TreeNode[]` (person nodes with `nutrition?.on`)
-- Produces (in `types.ts`): `TreeNode` gains `nutrition?: PersonNutrition` and `targets?: NutritionTarget[]` (import types from `nutrition.ts` with `import type`).
+- Produces (in `types.ts`): `TreeNode` gains `nutrition?: PersonNutrition`, `portions?: Portion[]` and `targets?: NutritionTarget[]` (import types from `nutrition.ts` with `import type`).
 
-- [ ] **Step 1: Write failing tests** in `nutrition.test.ts`, on a hand-built household (Dad tracked with portions `{ bread: 3, dal_curry: 1, rice: 1 }`, Mom untracked, a group node "Parents" with no children) and a `numbersOf` map (Phulka `bread` 70/2.5/15/0.4/2; Toor dal `dal_curry` 150/9/22/3/4; Poha `one_dish` 250/5/45/6/3):
+- [ ] **Step 1: Write failing tests** in `nutrition.test.ts`, on a hand-built household (Dad tracked with model portions kind bread 3, dal_curry 1, rice 1 and a family row Roti · Dinner · 3; Appa untracked with family row Paratha · 2; Mom untracked, a group node "Parents" with no children) and a `numbersOf` map (Phulka `bread` 70/2.5/15/0.4/2; Toor dal `dal_curry` 150/9/22/3/4; Poha `one_dish` 250/5/45/6/3):
   - `plateNumbers counts only tracked people`: Lunch plate [Phulka, Toor dal] → one row, who "dad", kcal 360, protein_g 16.5.
-  - `servings: dish name count wins`: "Four boiled eggs" with portions `pieces: 2` → 4 servings.
+  - `servings: dish name count wins`: "Four boiled eggs" with a pieces row 2 → 4 servings.
+  - `servings: dish+meal beats dish beats kind`: Dad Roti at Dinner → 3; Dad Phulka at Lunch → 3 (kind bread); add family row Roti · any · 2 → Roti at Lunch 2, Roti at Dinner 3.
+  - `servings: family beats model at the same level`: kind bread model 3 + family 4 → 4.
+  - `untracked person with counts gets no numbers`: Appa's paratha plate → no PlateNumbers row.
   - `servings: portion need beats default`: need include Idli count 3 → 3.
   - `unknown dish is listed, not zero`: plate with "Mystery curry" → `unknown: ["Mystery curry"]`, and its day `partial: true`.
   - `away meals are not counted and not partial`: Dad with `where` lunch out on Tue → Tue day has breakfast+dinner only, `partial: false`.
@@ -109,7 +113,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 - Produces:
   - `NUMBERS_SYSTEM` prompt: Indian home cooking, one serving in the dish's own kind (a phulka; a katori ≈ 150 ml of dal or sabzi; a cup of cooked rice; one plate of a one-dish meal; one idli/dosa), the 5 numbers as plain estimates; returns `{ dishes: [{ dish, kind, kcal, protein_g, carbs_g, fat_g, fibre_g }] }`.
   - `readNumbers(ask: Ask, dishes: readonly string[]): Promise<Asked<{ dish: string; kind: PortionKind; per: Numbers }[]>>` — one call for all dishes; drops an answer with an unknown kind or a negative/NaN number; at most 40 dishes a call, more split into calls asked at once.
-  - `PORTIONS_SYSTEM` + `defaultPortions(ask: Ask, people: { id: string; name: string; about: string[]; needs: string[] }[]): Promise<Asked<Record<string, Partial<Record<PortionKind, number>>>>>` — usual home portions per person from what is known (adult/child/elder, needs); never asks the family.
+  - `PORTIONS_SYSTEM` + `defaultPortions(ask: Ask, people: { id: string; name: string; about: string[]; needs: string[] }[]): Promise<Asked<Record<string, Portion[]>>>` (kind rows only, `by: "model"`, no meal) — usual home portions per person, given the person's family-said rows so it doesn't contradict them from what is known (adult/child/elder, needs); never asks the family.
 - [ ] **Step 1: Write failing tests** with a fake `Ask` (pattern: `loop.test.ts`): `readNumbers keeps valid rows` (2 dishes back, 1 with kind "bucket" → 1 kept); `readNumbers splits past 40` (45 dishes → 2 calls); `defaultPortions returns per person` (fake answer for "dad" → `{ bread: 3 }`).
 - [ ] **Step 2: Run** `bun test server/core/numbers.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
@@ -162,16 +166,17 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 ### Task 6: The read: tracking, targets, portions, corrections
 
 **Files:**
-- Modify: `server/core/read.ts` (prompt section + JSON schema), `server/core/edits.ts` (apply), `server/core/loop.ts` `changeScope`
+- Modify: `server/core/read.ts` (prompt section + JSON schema), `server/core/edits.ts` (apply), `server/core/loop.ts` `changeScope`, `server/core/plan.ts` (household section: family-said counts)
 - Test: `server/core/read.test.ts`, `server/core/edits.test.ts`, `server/core/loop.test.ts`
 
 **Interfaces:**
-- `Changes` gains `nutrition?: { track?: { node: string; on: boolean }[]; portions?: { node: string; portions: Partial<Record<PortionKind, number>> }[]; targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] }; dishes?: { dish: string; kind?: PortionKind; per: Partial<Numbers>; quote: string }[] }`.
-- Read prompt (new section, generic, no family-echo examples per the planner prompt rule): "track X / for everyone" → track; a stated number → a target, `level` firm only when the words are firm (a doctor, "must", "strictly"), else guidance; "Dad eats 4 rotis" → portions (`portions_by: "family"`); a dish's numbers or what changes them ("our dal has paneer") → `dishes` with the read's own estimate of the new numbers (no extra call). Words without a number ("high protein") stay a need as today.
+- `Changes` gains `nutrition?: { track?: { node: string; on: boolean }[]; portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: { node: string; dish?: string; kind?: PortionKind; meal?: string | null }[] }; targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] }; dishes?: { dish: string; kind?: PortionKind; per: Partial<Numbers>; quote: string }[] }`.
+- Read prompt (new section, generic, no family-echo examples per the planner prompt rule): "track X / for everyone" → track; a stated number → a target, `level` firm only when the words are firm (a doctor, "must", "strictly"), else guidance; any count anyone says, tracked or not ("I eat 3 rotis for dinner", "Appa has 2 parathas") → a portions upsert (`by: "family"`, with `said`), replacing the same person+dish/kind+meal row; a dish's numbers or what changes them ("our dal has paneer") → `dishes` with the read's own estimate of the new numbers (no extra call). Words without a number ("high protein") stay a need as today.
 - `applyChanges` writes `nutrition`/`targets` on the node; `dishes` go to `setFamilyNumbers` (cycle, after apply).
-- `changeScope`: a node whose `nutrition.portions` or `targets` changed adds that person's upcoming meals and `who`.
-- [ ] **Step 1: Failing tests:** `edits: track on sets nutrition.on`; `edits: target upsert keeps level`; `edits: portions from family set portions_by family`; `changeScope: a new target re-checks that person's meals only`; `read: parses a firm and a guidance target` (fake Ask returning the JSON; asserts shape validation keeps both and drops a target with an unknown nutrient).
-- [ ] **Step 2: Run** `bun test server/core/edits.test.ts server/core/loop.test.ts server/core/read.test.ts` → FAIL.
+- `changeScope`: a tracked node whose `portions` or `targets` changed adds that person's upcoming meals and `who`; an untracked node's portions re-check nothing.
+- Plan input (`plan.ts`, the household section): a line per person with family-said counts (`Appa: 2 parathas; Shiva: 3 rotis at dinner`), for everyone, only when any exist; model rows are not shown.
+- [ ] **Step 1: Failing tests:** `edits: track on sets nutrition.on`; `edits: target upsert keeps level`; `edits: a said count is saved for an untracked person`; `edits: a family count replaces the same row`; `plan input lists family counts, not model rows` (in `plates.test.ts`); `changeScope: a new target re-checks that person's meals only`; `read: parses a firm and a guidance target` (fake Ask returning the JSON; asserts shape validation keeps both and drops a target with an unknown nutrient).
+- [ ] **Step 2: Run** `bun test server/core/edits.test.ts server/core/loop.test.ts server/core/read.test.ts server/core/plates.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(planner): read tracking, targets, portions and dish corrections`.
@@ -184,7 +189,7 @@ All paths below are under `apps/planner/` unless they start with `docs/`.
 
 **Interfaces:**
 - Offer: on the turn where `settledAt` is newly set (it was null, `r.planOk` true), append `NUTRITION_OFFER` as the message's last line before the link, once ever (`setup.nutritionOffered` = now); recorded in `setup.questions` so the next read sees it as asked.
-- Turning tracking on for people without portions: one `defaultPortions` call (Task 3), stored with `portions_by: "model"`, then one `readBack(name, portions)` line per person appended to the reply (`I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.`); a numbers read over every dish in the shown plan (`learnNumbers` on the plan from today) in the same turn.
+- Turning tracking on for people without portions: one `defaultPortions` call (Task 3), stored as `by: "model"` rows (family rows kept), then one `readBack(name, portions)` line per person appended to the reply (`I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.`); a numbers read over every dish in the shown plan (`learnNumbers` on the plan from today) in the same turn.
 - [ ] **Step 1: Failing tests:** `offer comes once, after the first-plan OK` (OK turn message ends with the offer; a second OK turn has none); `first plan message unchanged` (no offer before OK); `yes turns tracking on and reads portions back` (fake read returns track dad; reply has the read-back line; one "portions" call, one "numbers" call).
 - [ ] **Step 2: Run** `bun test server/core/firstPlan.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**

@@ -47,7 +47,10 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 - **Opt-in per person.** Offered in the message after the family OKs the first plan: "Great. Want me to track protein,
   carbs and calories for anyone?" (the first-plan message stays the plan plus "say OK", 10 Dec rule). Also turned on later
   in chat ("track my protein"). Nobody tracked: no extra model calls and nothing new anywhere.
-- **Portions: a sensible default per person, editable.** When tracking turns on for someone, the model sets their usual
+- **Portions are saved for everyone, tracking or not** (owner, 15 Dec: families mention them anyway, and they help the
+  planning). Whatever a family says ("I eat 3 rotis for dinner", "Ankita eats 2", "Appa has 2 parathas") is saved on that
+  person as a specific count, at any time, and the plan step sees these counts for everyone.
+- **Default portions only for tracked people.** When tracking turns on for someone, the model sets their usual per-kind
   portions from what the household already knows (adult, child, elder, needs). The message that turns tracking on reads them
   back in one line ("I've assumed Dad has 3 rotis, 1 cup rice, 1 katori dal and 1 katori sabzi. Tell me if that's off.").
   Changed in chat any time ("Dad eats 4 rotis").
@@ -74,8 +77,14 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
   `one_dish` (per plate: biryani, poha, upma, pulao, pasta), `pieces` (per piece: idli, dosa, egg, cutlet), `drink` (per
   glass/cup), `sweet` (per piece or katori). *Builder-check call:* one count per serving unit was wrong ("3 rotis" would
   also mean 3 idlis and 3 laddoos).
-- **Person tracking** (on the person's tree node, `householdStore`): `nutrition: { on: boolean; portions:
-  Record<PortionKind, number>; portions_by: "model" | "family" }`. Groups with no person nodes can't be tracked.
+- **Portions** (on every person's tree node, `householdStore`): `portions: Portion[]`, `Portion = { dish?: string; kind?:
+  PortionKind; meal?: string | null; count: number; by: "model" | "family"; said?: Said }` (a dish or a kind, never both).
+  Family rows come from what anyone says, tracked or not; model rows are the defaults for tracked people, per kind, no meal,
+  replaced when the family gives a count for the same thing.
+- **Tracking** (on the person's tree node): `nutrition: { on: boolean }`. Groups with no person nodes can't be tracked.
+- **Which count a dish on a plate gets** (most specific first): an amount in the dish's name ("Four boiled eggs") → the
+  person's count for that dish at that meal → for that dish → a saved include-with-count need (older homes: "Kabir has
+  three idlis") → for that kind at that meal → for that kind → 1. A family row always beats a model row at the same level.
 - **Targets** are new: `{ id; who; nutrient: "kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g"; min?: number;
   max?: number; level: "guidance" | "firm"; said }`, kept beside the tree's needs but with their **own check path** (the
   existing `codeChecked` / `validShape` / `shapeBreak` only handle hard per-plate food rules, and must not see these).
@@ -98,7 +107,7 @@ The planner is a kitchen manager, not a fitness app (owner). It counts what come
 | Step | Added |
 |---|---|
 | Read (model) | saves targets with their level from the family's words; "track X" / portion changes / dish corrections update the stores |
-| Plan (model) | input shows tracked people's targets, portions, and code's day findings ("Dad, Tue: 39 g protein, his guidance is 60 g") |
+| Plan (model) | input shows everyone's family-said counts ("Appa: 2 parathas"), tracked people's targets, and code's day findings ("Dad, Tue: 39 g protein, his guidance is 60 g") |
 | Numbers read | per-serving numbers for dishes without them (above) |
 | Code checks | sums per person per home meal and day; a gap to a target is a finding naming that day's changeable meals (firm: handled like a hard-rule finding, sends those meals to revise; guidance: shown to plan and scorer only) |
 | Score | **the live scorer is the decision model (`decide.ts`)**: each tracked person's plate question shows its numbers; firm targets are not asked of it (code checks them). The LLM scorer (`score.ts`) gets the same lines for parity |
