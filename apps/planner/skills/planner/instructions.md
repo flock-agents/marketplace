@@ -62,9 +62,9 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 
 - **The weekly run:** the app keeps the week planned itself and on Sunday wakes you only to send the family next week's
   `message` word for word: plan nothing then.
-- **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
-  `plan { from, days }` for some days ("next 3 days"). It answers `view` and facts, as tell does (send the view
-  unchanged, only to `send_to`), or `ok: false` with `notes`.
+- **A week planned on request** ("plan next week"): `plan { week_start }`, or `{ from, days }` ("next 3 days"). It plans only
+  days not planned yet (`already_planned`: all were); a change to planned days ("redo the week") goes through `tell`. It
+  answers `view` and facts, as tell does (send the view unchanged, only to `send_to`), or `ok: false` with `notes`.
 - **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
   fixes what fails before it answers; a daily target still missed is in `still_short`. Dish and day picks are theirs to change
   after they see the plan.

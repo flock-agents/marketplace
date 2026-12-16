@@ -219,3 +219,29 @@ describe("the routines on the real cycle", () => {
     expect(r.messages[0]).toContain(`Tonight's dinner: Phulka, Dinner sabzi of ${TODAY}`);
   });
 });
+
+// Live run 6: "Plan next week." re-planned Mon to Wed, which the setup had already planned. Owner, 16 Dec: plan only the days not
+// planned yet; planned days stay unless the family asks to change them.
+describe("plan { week_start } or { from, days } plans only the days not planned yet", () => {
+  it("next week with Mon to Wed planned: only Thu to Sun are asked for, Mon to Wed stay as they were", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-14", 3), SUN_11AM);
+    const before = JSON.stringify(k.rows("slot_dishes").filter((d: any) => d.dish === "Old dish"));
+    const r = await k.op("plan", { week_start: "2026-12-14" });
+    expect(r.ok).toBe(true);
+    expect([...new Set(askedIds(model.calls.find((c) => c.purpose === "plan")!).map((x) => x.date))]).toEqual(days("2026-12-17", 4));
+    expect(JSON.stringify(k.rows("slot_dishes").filter((d: any) => d.dish === "Old dish"))).toBe(before);
+    expect(k.dates()).toEqual(days("2026-12-14", 7));
+  });
+
+  it("some days with a gap in the middle: only the gap; every day planned already: nothing planned, no model call", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, [...days("2026-12-14", 2), ...days("2026-12-17", 4)], SUN_11AM);
+    await k.op("plan", { from: "2026-12-14", days: 7 });
+    expect(askedIds(model.calls.find((c) => c.purpose === "plan")!)).toEqual([{ date: "2026-12-16", meal: "Lunch" }, { date: "2026-12-16", meal: "Dinner" }]);
+    const calls = model.calls.length;
+    const again = await k.op("plan", { week_start: "2026-12-14" });
+    expect(again).toMatchObject({ ok: true, already_planned: true });
+    expect(model.calls.length).toBe(calls);
+  });
+});

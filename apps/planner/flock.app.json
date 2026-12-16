@@ -673,7 +673,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, planned, view, send_to, saved, changed, still_short, ask } (send view unchanged, only to the people in send_to; your words from the rest) or { ok: false, reason, notes }.",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. Only the days not planned yet are planned: planned days stay as they are (changing them is tell's), and with every day planned it answers { ok: true, already_planned: true }. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, planned, view, send_to, saved, changed, still_short, ask } (send view unchanged, only to the people in send_to; your words from the rest) or { ok: false, reason, notes }.",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",

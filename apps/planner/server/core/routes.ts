@@ -8,7 +8,6 @@ import { GROCERY_ASKED, GROCERY_IN_ANSWER, joinerFocus, setupFocus } from "../se
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import type { Cycle, MessageResult } from "./cycle";
 import type { AskFact, Facts } from "./facts";
-import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
 import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
@@ -387,10 +386,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const reoffer = ok ? await reofferAsk([]) : null;
       return { body: { ...body, ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}) } };
     }
-    if (b.week_start !== undefined) return { body: await range(from, days, { quick }) };
-    const planned = new Set(plannedDates());
-    const open = datesFrom(from, days).filter((x) => !planned.has(x));
-    if (!open.length) return { body: { ok: true, already_planned: true, from, to: addDays(from, days - 1), view: null } };
-    return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0]), { quick }) };
+    // A week or some days plan only what is not planned yet (live run 6: "Plan next week" re-planned the days the setup had
+    // planned). Planned days stay as they are; a change to them is the family's to ask, through tell.
+    const body = await range(from, days, { quick, fillOnly: true });
+    if ((body as { reason?: unknown }).reason === "nothing_to_fill") return { body: { ok: true, already_planned: true, from, to: addDays(from, days - 1), view: null } };
+    return { body };
   });
 }
