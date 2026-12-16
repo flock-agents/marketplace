@@ -2,7 +2,7 @@
 // in its own voice, and one code-made template view of the plan (or of a person's portions) that it sends unchanged. Everything
 // here is built from saved rows in code; no model call writes any of it.
 import { weekdayLong } from "../dates";
-import { amountText } from "../messages";
+import { amountText, KIND_WORD } from "../messages";
 import { dishesFor, mealText } from "./render";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
@@ -78,9 +78,6 @@ const aimText = (t: { nutrient: string; min?: number | null; max?: number | null
   const kcal = t.nutrient === "kcal", unit = (n: number) => (kcal ? `${n} kcal` : `${n} g ${NUTRIENT_WORD[t.nutrient] ?? t.nutrient}`);
   return [typeof t.min === "number" ? `at least ${unit(t.min)}` : "", typeof t.max === "number" ? `at most ${unit(t.max)}` : ""].filter(Boolean).join(" and ");
 };
-/** A kind in the family's words, never its id (review M2: "3 bread", "1 bowl dal_curry"). */
-const KIND_WORD: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi", one_dish: "one-dish meal", side: "side",
-  pieces: "piece", drink: "drink", sweet: "sweet" };
 const portionWords = (p: { dish?: string; kind?: string; extra?: string; meal?: string | null; count: number; unit?: string }) =>
   `${amountText(p.count, p.unit, (p.extra ? `${p.extra} with ${p.dish}` : p.dish ?? KIND_WORD[p.kind ?? ""] ?? "serving").toLowerCase())}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
 

@@ -275,8 +275,8 @@ describe("new dishes a week", () => {
 // them back, and reads the numbers of the shown plan's dishes. The plan itself is never changed by it.
 describe("the nutrition offer and the read-back", () => {
   const OFFER = "Want me to track protein, carbs and calories for anyone?";
-  // Only the kinds on Appa's plates, the others by their dish there, in words (final review I4).
-  const READ_BACK = "I've assumed Appa has: breakfast 3 ragi dosas and half a bowl of coconut chutney; lunch a cup of rice, a bowl of dal, a bowl of sabzi and half a bowl of curd; dinner 3 rotis, a bowl of dal and a bowl of sabzi.";
+  // Only the kinds on Appa's plates, each by its kind's word (final review I4; round 5: never a dish).
+  const READ_BACK = "I've assumed Appa has: breakfast 3 pieces and half a bowl of side dish; lunch a cup of rice, a bowl of dal, a bowl of sabzi and half a bowl of side dish; dinner 3 rotis, a bowl of dal and a bowl of sabzi.";
   // The read-back is a view of its own; its ask to say what is off is an `ask` (round 4).
   const PORTIONS_ASK = { id: "portions", text: "Tell me if that's off." };
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
@@ -356,7 +356,7 @@ describe("the nutrition offer and the read-back", () => {
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
     // Only what the model assumed is said back: the family's four kinds are not.
-    expect(r.view).toContain("I've assumed Appa has: breakfast 3 ragi dosas and half a bowl of coconut chutney; lunch half a bowl of curd.");
+    expect(r.view).toContain("I've assumed Appa has: breakfast 3 pieces and half a bowl of side dish; lunch half a bowl of side dish.");
     const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
     expect(appa.portions!.filter((p) => p.by === "family").map((p) => p.kind)).toEqual(["bread", "rice", "dal_curry", "dry_sabzi"]);
     expect(appa.portions!.filter((p) => p.by === "model").map((p) => p.kind)).toEqual(["side", "one_dish", "pieces", "drink", "sweet"]);

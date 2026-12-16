@@ -13,7 +13,7 @@ Nutrition for the people who want it.
 - An amount in a dish's name ("100 g roasted soybeans", "2 cups poha") is never a number of servings; only a plain count is ("2 phulkas", "Four boiled eggs"). The planner no longer puts amounts in dish names: how much someone eats is their portion.
 - Every new dish counts against your new dishes a week, not only the ones found for a target. New means new to your family: a dish you have not named or had, even a well-known one. The first two weeks from your first plan are not held to it. A week with too many is planned again with your own dishes. A dish the planner made up is not one of yours until you keep it (rate it, or have it); on upgrade, dishes it made up earlier that you never kept are marked so too.
 - Turning tracking back on ("track me again") reads your portions back again, and changes no meals when your target and portions are the same.
-- The read-back goes by meal, in one style: "I've assumed you have: breakfast 2 idlis and half a bowl of sambar; lunch 2 rotis, a bowl of dal and a bowl of sabzi; dinner a bowl of soup. Tell me if that's off."
+- The read-back goes by meal, in one style: "I've assumed you have: breakfast 2 rotis and a bowl of sabzi; lunch 2 rotis, a bowl of dal and a bowl of sabzi; dinner half a cup of rice and a bowl of dal. Tell me if that's off."
 - A number said once is kept once: an older wish that repeats a target's own number ("70 g protein") is no longer checked beside the target, and is removed. A rule for one meal ("20 g protein at breakfast") or a strict one stays.
 - A wish with no number ("more protein") is judged against where the person was when they said it.
 - Where someone is on a target is said to them as "you", and only in the reply to the message that caused it.
@@ -26,7 +26,7 @@ Nutrition for the people who want it.
 - Turning tracking on or off for someone is its own quick step (`planner_set_tracking`): nothing is planned again. Turned on, their usual portions are assumed for their age (the first time) and read back at once; a tracking ask with a target ("track my protein, at least 75 g") still goes to the planner's usual read.
 - A wish said again ("Mum needs a bit more protein too" when it is already saved), or tracking turned off in a message, no longer plans the whole week again: nothing changes and nothing is owed.
 - Only dishes on the plan you get are kept in your dish book: the dishes of a try the planner threw away no longer are. A dish you named yourself ("breakfast is dhokla or poha") is kept as yours, never as one the planner made up; on upgrade, such dishes already kept as the planner's become yours.
-- The read-back of someone's portions puts each portion under the meal it is for: "3 rotis at dinner" is no longer said at breakfast, and a paratha is said as a paratha, never as rotis.
+- The read-back of someone's portions puts each portion under the meal it is for: "3 rotis at dinner" is no longer said at breakfast. It names each kind of food on their own plate at that meal ("dinner 2 rotis, half a cup of rice and a bowl of dal"), never a dish, so a meal no longer reads like dishes from different nights.
 
 ## 5.6.1-beta.3
 

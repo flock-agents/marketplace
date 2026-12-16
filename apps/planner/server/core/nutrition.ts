@@ -117,31 +117,18 @@ export function servingsOf(dish: string, numbers: DishNumbers, meal: string, per
   return pick(ofKind.filter((r) => !r.meal)) ?? 1;
 }
 
-/** The kinds on a person's plates at the home meals of a plan, each with the dish of it they have most often (the first such on a
- *  tie): what a read-back of their portions is about. A dish with no numbers has no known kind and is left out. */
-export function kindsOnPlates(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<PortionKind, string> {
-  const seen = new Map<PortionKind, Map<string, number>>();
+/** The kinds on a person's own plates at each home meal of a plan, by meal in the plan's order: what a read-back of their portions
+ *  is about (round 5: kinds only, never a dish picked from the week). A dish with no numbers has no known kind and is left out. */
+export function kindsByMeal(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<string, Set<PortionKind>> {
+  const out = new Map<string, Set<PortionKind>>();
   for (const m of plan) {
     if (m.status !== "cook") continue;
     const plate = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who);
     for (const dish of plate?.dishes ?? []) {
       const kind = numbersOf(dish)?.kind;
-      if (!kind) continue;
-      const by = seen.get(kind) ?? new Map<string, number>();
-      by.set(dish, (by.get(dish) ?? 0) + 1);
-      seen.set(kind, by);
+      if (kind) out.set(m.meal, (out.get(m.meal) ?? new Set<PortionKind>()).add(kind));
     }
   }
-  return new Map([...seen].map(([k, by]) => [k, [...by].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]));
-}
-
-/** The kinds on a person's plates at each home meal of a plan, in the plan's meal order, each with the dish of it they have most
- *  there: what a read-back by meal is about (owner, 15 Dec). A dish with no numbers has no known kind and is left out. */
-export function kindsByMeal(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<string, Map<PortionKind, string>> {
-  const meals = new Map<string, PlannedMeal[]>();
-  for (const m of plan) meals.set(m.meal, [...(meals.get(m.meal) ?? []), m]);
-  const out = new Map<string, Map<PortionKind, string>>();
-  for (const [meal, ms] of meals) { const k = kindsOnPlates(ms, h, who, numbersOf); if (k.size) out.set(meal, k); }
   return out;
 }
 

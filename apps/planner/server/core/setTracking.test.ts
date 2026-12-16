@@ -106,10 +106,9 @@ describe("set_tracking (round 4 C)", () => {
     expect(bad.status).toBe(400);
   });
 
-  // Round 4 F (live: "3 rotis at dinner" read back at breakfast, a paratha read back as "2 rotis"): the read-back says only the
-  // person's own rows that the plate counts at that meal (that meal's row, else a row for no meal), a bread by its own name
-  // unless it is a roti.
-  it("the read-back puts each portion under its own meal, and says a paratha as a paratha", async () => {
+  // Round 4 F (live: "3 rotis at dinner" read back at breakfast): the read-back says only the person's own rows that the plate
+  // counts at that meal (that meal's row, else a row for no meal). Round 5: each by its kind's word, never a dish's name.
+  it("the read-back puts each portion under its own meal, by its kind", async () => {
     const model = fakeModel({});
     const k = await boot({ model, now: NOW });
     const rows = (bread: object) => [{ kind: "bread", count: 3, unit: "piece", meal: "Dinner", by: "model" }, { kind: "one_dish", count: 1, unit: "bowl", by: "model" }, bread];
@@ -125,9 +124,9 @@ describe("set_tracking (round 4 C)", () => {
       { date, meal: "Breakfast", status: "cook" as const, dishes: ["Aloo paratha"], plates: [{ who: "household", dishes: ["Aloo paratha"] }] },
       { date, meal: "Dinner", status: "cook" as const, dishes: ["Phulka", "Soy chunk soup"], plates: [{ who: "household", dishes: ["Phulka", "Soy chunk soup"] }] }]), "app");
     // Ravi's only bread row is for dinner: nothing is said at breakfast, where the paratha counts a serving by default.
-    expect((await k.op("set_tracking", { person: "Ravi", on: true })).view).toBe("I've assumed Ravi has: dinner 3 rotis and a bowl of soy chunk soup.");
-    // Kabir has a bread row for no meal in particular too: at breakfast it is his aloo parathas; at dinner his dinner row wins.
-    expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I've assumed Kabir has: breakfast 2 aloo parathas; dinner 3 rotis and a bowl of soy chunk soup.");
+    expect((await k.op("set_tracking", { person: "Ravi", on: true })).view).toBe("I've assumed Ravi has: dinner 3 rotis and a bowl of one-dish meal.");
+    // Kabir has a bread row for no meal in particular too: it is said at breakfast; at dinner his dinner row wins.
+    expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I've assumed Kabir has: breakfast 2 rotis; dinner 3 rotis and a bowl of one-dish meal.");
     expect(model.calls).toHaveLength(0);
   });
 });
