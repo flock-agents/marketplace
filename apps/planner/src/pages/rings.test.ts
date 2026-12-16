@@ -102,15 +102,15 @@ describe("a tracked person's day", () => {
   it("a skipped meal or one not planned is not 'home meals only'; a dish with no numbers is partial", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped")], [plate("Breakfast", 500, 20)]);
     expect([d.homeOnly, d.meals.map((m) => m.note)]).toEqual([false, [null, "Skipped", "Not planned"]]);
-    // Dinner not planned yet: the day is not the whole day, so it is not judged.
-    expect([d.unplanned, d.empty, d.kcal.state, d.protein.state, d.protein.missingRed]).toEqual([true, false, "calm", "calm", false]);
+    // Dinner not planned (a slot the family may rarely plan): the day is still judged on what is planned.
+    expect([d.empty, d.kcal.state, d.protein.state, d.protein.missingRed]).toEqual([false, "good", "bad", true]);
     // A skipped meal alone is nothing eaten: the day is still judged.
     const s = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped"), meal("Dinner")], [plate("Breakfast", 500, 20), plate("Dinner", 900, 45)]);
-    expect([s.unplanned, s.homeOnly, s.kcal.state, s.protein.status]).toEqual([false, false, "good", "Met"]);
+    expect([s.homeOnly, s.kcal.state, s.protein.status]).toEqual([false, "good", "Met"]);
     const p = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20, ["Chutney"]), plate("Lunch", 500, 20), plate("Dinner", 500, 20)]);
     expect([p.partial, p.homeOnly, p.kcal.state]).toEqual([true, false, "calm"]);
   });
-  it("an empty or unplanned day is never judged: no red, no green, no \"2,000 left\", only Nothing planned", () => {
+  it("a day with no meal planned is never judged: no red, no green, no \"2,000 left\", only Nothing planned", () => {
     for (const meals of [[], [meal("Breakfast", null), meal("Lunch", null)].map((m) => ({ ...m, dishes: [] }))]) {
       const d = personDay(arjun, "2026-12-19", SLOTS, meals, []);
       expect([d.empty, d.homeOnly, d.kcal.state, d.kcal.status, d.protein.state, d.protein.status, d.protein.missingRed, d.kcal.lapRed])

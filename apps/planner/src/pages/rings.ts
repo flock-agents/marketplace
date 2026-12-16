@@ -100,7 +100,6 @@ export type MealCell = { slot: string; numbers: Numbers | null; note: string | n
 /** A tracked person's picked day: the total, each meal, whether only home meals are counted, both rings. */
 export type PersonDay = { person: NutritionPerson; total: Numbers; meals: MealCell[];
   /** Nothing of theirs is planned that day (no plate, and no meal away from home): no rings' verdict, only "Nothing planned". */ empty: boolean;
-  /** A meal of the day is not planned yet: the day is not the whole day, so it is not judged. */ unplanned: boolean;
   homeOnly: boolean; partial: boolean; kcal: Ring; protein: Ring };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -113,7 +112,7 @@ const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibr
  *  cooked at home, they are away from it, or nothing planned). "Home meals only" when any meal they would eat is not counted;
  *  `partial` when a dish on a plate has no numbers. A person away from a meal eats away from home, so that is "home meals only"
  *  too (owner: meals away from home are not tracked). A day with nothing of theirs planned is `empty`; one with a meal not planned
- *  yet is `unplanned`. Any of these: the rings are not judged (no red, no green, no status). */
+ *  yet is still judged. Any of these: the rings are not judged (no red, no green, no status). */
 export function personDay(person: NutritionPerson, date: string, slots: readonly string[], meals: readonly DayMeal[], plates: readonly PlateNumbers[]): PersonDay {
   const mine = plates.filter((p) => p.who === person.who && p.date === date);
   const total = zero();
@@ -131,9 +130,8 @@ export function personDay(person: NutritionPerson, date: string, slots: readonly
   const homeOnly = cells.some((c) => c.note !== null && NOT_ALL_COUNTED.has(c.note));
   const partial = mine.some((p) => p.unknown.length > 0);
   const empty = !mine.length && !homeOnly;
-  const unplanned = !empty && cells.some((c) => c.note === "Not planned");
-  const judged = !homeOnly && !partial && !empty && !unplanned;
-  return { person, total, meals: cells, empty, unplanned, homeOnly, partial,
+  const judged = !homeOnly && !partial && !empty;
+  return { person, total, meals: cells, empty, homeOnly, partial,
     kcal: ringOf("kcal", total.kcal, person.targets, judged), protein: ringOf("protein_g", total.protein_g, person.targets, judged) };
 }
 
@@ -142,7 +140,7 @@ export function ringsLabel(d: PersonDay): string {
   const words = (r: Ring, what: string) => !r.aim ? `${what} ${r.valueText}${unitOf(r.nutrient)}, no aim`
     : r.state === "calm" ? `${what} ${r.valueText} of ${r.aimText}` : r.over ? `${what} over aim` : r.short ? `${what} short of aim` : `${what} within aim`;
   if (d.empty) return `${d.person.name}: nothing planned this day.`;
-  const lead = d.homeOnly ? "home meals only, " : d.partial ? "some dishes not counted, " : d.unplanned ? "not every meal planned, " : "";
+  const lead = d.homeOnly ? "home meals only, " : d.partial ? "some dishes not counted, " : "";
   return `${d.person.name}: ${lead}${words(d.kcal, "calories")}, ${words(d.protein, "protein")}. Tap for the meal split.`;
 }
 

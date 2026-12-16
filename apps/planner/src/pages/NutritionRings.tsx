@@ -62,8 +62,7 @@ export function RingReadout({ day }: { day: PersonDay }) {
   return (
     <div className="pl-readout">
       <span className="pl-readout-name"><span>{day.person.name}</span>
-        {day.homeOnly ? <span className="pl-pill">Home meals only</span> : day.partial ? <span className="pl-pill">Some dishes not counted</span>
-          : day.unplanned ? <span className="pl-pill">Not every meal planned</span> : null}</span>
+        {day.homeOnly ? <span className="pl-pill">Home meals only</span> : day.partial ? <span className="pl-pill">Some dishes not counted</span> : null}</span>
       {day.empty ? <span className="pl-quiet">Nothing planned</span> : <>
         {line(day.kcal, "flame", "Calories")}
         {line(day.protein, "dumbbell", "Protein")}
