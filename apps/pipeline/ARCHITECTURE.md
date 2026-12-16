@@ -90,6 +90,8 @@ One table (server/db/schema.ts) with the kit's `id`, `created_at`, `updated_at`,
 
 Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code. The deal's fields are
 named once in `src/fields.ts` (`defineTableFields`), stage words and tones included.
+Both pages say how many deals there are under their title ("12 deals", `customize.pages.<id>.subtitle`), and their value
+strips stay hidden while no deal has a value (`hideZero`).
 - `table` (All deals, first, `pages/table.json`): `value_by_stage`, the value in each stage in compact rupees (tap a number to see those
   deals), and `all_deals`, a table soonest due first (no due date last). Cells edit in place; "+ New" adds a deal from the
   "New lead" row template.

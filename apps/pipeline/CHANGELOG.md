@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- Both pages say how many deals there are again, under their title ("12 deals").
+- The value in each stage stays hidden until a deal has a value, as before (blocks `value_by_stage` and `stage_values`).
+- Built with Flock's component library 1.18.0 (page subtitles, `hideZero`). Needs Flock 0.34.0 or later. A customized
+  copy: take `pages/` and the `customize` block of `flock.app.json`.
+
 ## 1.2.0-beta.7
 
 - The value in each stage reads in compact rupees (₹2.75L) on All deals, and shows above the board again (block
