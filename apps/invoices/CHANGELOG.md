@@ -2,6 +2,9 @@
 
 ## 1.2.0-beta.8
 
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- The Customers page is titled by what you call the people you bill (`noun.many`, "Clients" once you rename them), and its count says it in the same word, as in 1.1.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
 - A customer's GSTIN is kept trimmed and in capitals whoever writes it (the page, the chat or an agent), as the Add and
   Edit forms did in 1.1: `beforeWrite` (`server/gstin.ts`).
 - The Customers list shows each one's GSTIN, phone and email again, and says how many customers there are under its title.

@@ -196,7 +196,16 @@
         "subtitle": {
           "table": "customers",
           "one": "customer",
-          "many": "customers"
+          "many": "customers",
+          "label": "noun"
+        },
+        "empty": {
+          "title": "No one to bill yet",
+          "hint": "Add the people you bill, or ask the assistant to."
+        },
+        "heading": {
+          "label": "noun.many",
+          "text": "Customers"
         }
       },
       "settings": {
@@ -231,7 +240,8 @@
           }
         },
         "body": true,
-        "rowBody": "templates/customer-body.json"
+        "rowBody": "templates/customer-body.json",
+        "confirmDelete": "Issued invoices keep the name, address and GSTIN they were billed to; drafts lose the customer. Undo is there briefly."
       },
       "invoices": {
         "label": "Invoices",
@@ -260,7 +270,8 @@
               "void": "done"
             }
           }
-        }
+        },
+        "confirmDelete": "Its lines and payments stay with it, so Undo brings everything back for a few seconds."
       }
     },
     "views": {
