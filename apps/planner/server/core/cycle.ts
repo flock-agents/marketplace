@@ -22,7 +22,7 @@ import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, firstPlanUnanswered, isOwnQuestionId, ownQuestionId, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
-import { inDayOrder, linkLast, MAX_CHAT_DAYS, messageText, namedTree, nutritionLines, ownerName, rangeTitle } from "./render";
+import { inDayOrder, linkLast, messageText, namedTree, nutritionLines, ownerName, rangeTitle } from "./render";
 import { changedMeals, noFacts, nutritionSaved, shortOf, withPortionChanges, type AskFact, type Facts, type PortionChanged, type Short } from "./facts";
 import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
@@ -241,8 +241,13 @@ export const PLAN_NOT_READY = "The plan could not be made just now; it is on its
 export const PLAN_NOT_CHANGED = "What they said is saved, but the plan could not be checked against it just now: no meal changed.";
 /** The ids of the planner's own asks (facts.ts AskFact), beside DISH_OFFER_ID and WHICH_DISH_ID. */
 export const FIRST_PLAN_ID = "first_plan", NUTRITION_OFFER_ID = "nutrition_offer", SETUP_OFFER_ID = "setup_offer", RULES_PICK_ID = "rules_pick";
-/** The dates a view shows: at most MAX_CHAT_DAYS (render.ts messageText names the rest as on the Week page). */
-const shownDates = (meals: readonly PlannedMeal[]): string[] => [...new Set(meals.map((m) => m.date))].sort().slice(0, MAX_CHAT_DAYS);
+/** The days a view's plan covers, for its still_short (round 8, owner: the whole week when the plan is shown): the view's dates
+ *  within CHAT_PLAN_DAYS of its first, though the message lists at most MAX_CHAT_DAYS of them; one meal's day for a one-meal
+ *  answer. Never the whole plan ahead. */
+const shownDates = (meals: readonly PlannedMeal[]): string[] => {
+  const dates = [...new Set(meals.map((m) => m.date))].sort();
+  return dates.length ? dates.filter((x) => x <= addDays(dates[0]!, CHAT_PLAN_DAYS - 1)) : [];
+};
 /** What tell says the plan update needs (owner, 10 Dec): update_plan's input. */
 export type PlanUpdate = { meals: { date: string; meal: string }[]; about: string };
 
@@ -646,11 +651,12 @@ export function cycle(d: CycleDeps) {
     const text = messageText({ title, meals: shown, ...view(stored), link: whole ? link ?? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
     return { text, days: new Set(shownDates(shown)) };
   };
-  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): when the turn shows the
-   *  plan, every tracked person's gaps on the whole plan given (round 8: the planned week, not only the days the view shows); else
-   *  the gaps of the people whose own numbers were this turn's topic (`topic`: tracking, targets or portions changed). */
+  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): every tracked person's
+   *  gaps on the days the turn's plan covers (`shownDays`, shownDates: the planned week when the plan is shown, a one-meal answer's
+   *  one day, none when no plan is shown), and the gaps of the people whose own numbers were this turn's topic (`topic`:
+   *  tracking, targets or portions changed), on any day ahead. */
   const gapsToSay = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string>, topic: ReadonlySet<string>): Gap[] =>
-    gapsNow(h, plan).filter((g) => shownDays.size > 0 || topic.has(g.who));
+    gapsNow(h, plan).filter((g) => shownDays.has(g.date) || topic.has(g.who));
 
   /** set_tracking { on, who? } (round 4 C; owner 16 Dec: one family-level switch): nutrition tracking on or off for the whole
    *  family: no read of the family's words, no plan, score or search, nothing owed. `who`: the sender, for "you" (else the person
@@ -770,7 +776,7 @@ export function cycle(d: CycleDeps) {
     const topic = new Set(owedWho.has("*") ? tracked(stored.household).map((p) => p.id) : [...owedWho]);
     // The household as the run left it (the default portions it filled count).
     const now = d.households.load().household;
-    const gap = gapFacts(now, gapsToSay(now, all, new Set((whole ? weekFrom(shown, today) : shown).map((m) => m.date)), topic), lastRun.found, all, lastSpeaker(stored));
+    const gap = gapFacts(now, gapsToSay(now, all, new Set(shownDates(whole ? weekFrom(shown, today) : shown)), topic), lastRun.found, all, lastSpeaker(stored));
     facts.still_short = gap.short;
     if (gap.offer) facts.ask.push(gap.offer);
     return { ok: true, facts };

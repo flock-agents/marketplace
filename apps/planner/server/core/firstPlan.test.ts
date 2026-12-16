@@ -561,6 +561,19 @@ describe("the nutrition offer and the read-back", () => {
       expect(r.ask.some((a: { id: string }) => a.id === "dish_offer")).toBe(false);
     });
 
+    // Review I1 (round 8): still_short covers the days the answer's plan shows, never every day ahead: a one-meal question shows
+    // that meal's day's gaps only.
+    it("a one-meal question: the gaps of that meal's day only, never the rest of the plan's", async () => {
+      const question = { touches: [], answered: [], saved: [], plan_question: "what's for dinner on Thursday", plan_meals: [{ date: "2026-12-03", meal: "Dinner" }] };
+      const model = fakeModel({ read: [aim, question], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
+      const k = await tracked(model);
+      const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
+      expect(new Set(first.still_short.map((x: { date: string }) => x.date)).size).toBeGreaterThan(1);
+      const r = await tellAndUpdate(k, { lines: [{ id: "q", text: "what's for dinner on Thursday?", who: "Lata" }] });
+      expect(r.still_short.length).toBeGreaterThan(0);
+      expect([...new Set(r.still_short.map((x: { date: string }) => x.date))]).toEqual(["2026-12-03"]);
+    });
+
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {
       const model = fakeModel({ read: [aim], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found], reply: [REPLY] });
       const k = await tracked(model);
