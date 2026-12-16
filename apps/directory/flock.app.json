@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A browsable set of people, places or things with a picture and contact details.",
-  "version": "1.2.0-beta.3",
+  "version": "1.2.0-beta.4",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -66,7 +66,17 @@
     "pages": {
       "gallery": {
         "label": "All",
-        "open": true
+        "open": true,
+        "subtitle": {
+          "table": "entries",
+          "one": "entry",
+          "many": "entries"
+        },
+        "heading": "$app",
+        "empty": {
+          "title": "Nothing here yet",
+          "hint": "Add the first entry, or ask the assistant to."
+        }
       }
     },
     "tables": {
@@ -90,7 +100,8 @@
           "url": "Website",
           "image": "Picture link",
           "notes": "Notes"
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       }
     },
     "views": {

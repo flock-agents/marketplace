@@ -92,7 +92,7 @@ own page's notes and lists), kept by the kit.
 
 ### Pages
 
-- `gallery` is the page file `pages/gallery.json`, drawn by `AppShell` with no page code: `all_entries`, a gallery by
+- `gallery` is the page file `pages/gallery.json`, drawn by `AppShell` with no page code, titled by the app's name (`heading: "$app"`) with "N entries" under it: `all_entries`, a gallery by
   name with `image` as each card's picture, its own search and filter, "+ New" to add. A card with no picture shows its
   kind's drawing (`placeholder`: a toolbox for a plumber, a plant for a nursery; a phone for any other kind). The
   drawings are the manifest's `objects`.
