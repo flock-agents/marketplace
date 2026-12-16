@@ -32,7 +32,9 @@ export function OverviewPage() {
             {latest.length > 1 ? <Tabs tabs={latest.map((m) => ({ id: m.label, label: m.label }))} value={shown!} onChange={setPicked} /> : null}
             <Chart type="line" kind={k === "number" ? undefined : k} data={trend.map((m) => ({ label: pointLabel(m), [shown!]: m.value }))} series={[{ key: shown!, label: shown!, tone: "accent" }]} />
           </Section>
+          {/* The value in the label's own format: rupees as money (₹34,600), a % as a share, minutes. */}
           <View key={shown} id="overview_readings" table="metrics" heading={`${shown} readings`} chrome="none" limit={5}
+            {...(k === "number" ? {} : { kinds: { value: k } })}
             view={{ layout: "list", properties: ["value", "created_at"], sort: "-created_at", filter: [{ field: "label", op: "eq", value: shown }] }} />
         </>
       )}

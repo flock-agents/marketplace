@@ -106,7 +106,8 @@ Set up a routine that posts one reading per label each time the source changes (
 ### Pages
 
 - `overview` (src/pages/OverviewPage.tsx, code, locked): the numbers (StatStrip, the newest reading of the first five labels,
-  with the change from the one before) and a trend for one label (Chart, picked with tabs when there are several). It stays
+  with the change from the one before), a trend for one label (Chart, picked with tabs when there are several) and its last
+  five readings in the label's own format (a View with `kinds`: ₹ as money, % as a share, min as minutes). It stays
   code: no page block works out the newest reading per label or a trend per label yet.
 - `recent` (`pages/recent.json`, drawn by AppShell): how many events of each kind (a StatStrip bound to events; tap a number
   for those events) and every event newest first (the `all_events` View). "+ New" starts from the "Note" row template

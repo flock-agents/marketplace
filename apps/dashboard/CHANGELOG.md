@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.3
+
+- The chosen number's last five readings show in its own format again: a reading in rupees as money (₹34,600), a % as a
+  share, minutes as minutes.
+- Built with Flock's component library 1.18.0 (a View's `kinds`). Needs Flock 0.34.0 or later. A customized copy: take
+  `src/pages/OverviewPage.tsx`.
+
 ## 1.2.0-beta.2
 
 - Overview shows again what it showed before the page files: under the trend, the chosen number's last five readings, and
