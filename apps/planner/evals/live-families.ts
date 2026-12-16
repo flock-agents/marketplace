@@ -8,6 +8,7 @@ import { boot } from "../server/testkit";
 import { appModel, arg, spend } from "./lib/model";
 import { CASES, type LiveCase } from "./families/cases";
 import { tellTurn } from "./lib/answer";
+import { PROD_UPSTREAM } from "./lib/prod";
 
 export type Booted = Awaited<ReturnType<typeof boot>>;
 export type FamilyFixture = { family: string; tree: any[]; routine: any; weights: any; bars: any; setup: any;
@@ -22,7 +23,8 @@ export function seedFamily(k: Booted, f: FamilyFixture): void {
   if (f.plans.length) k.planner.week.plans.save(f.plans as any, "fixture");
 }
 
-export const UPSTREAM = { fast: "google/gemini-3.1-flash-lite", balanced: "google/gemini-3.5-flash-lite", "balanced-reasoning": "google/gemini-3.5-flash-lite", best: "google/gemini-3.5-flash-lite" };
+/** Prod's models per tier (lib/prod.ts; the 8 Dec Gemini map was corrected by the owner on 10 Dec). */
+export const UPSTREAM = PROD_UPSTREAM;
 
 /** One run of a case on its own temp home: seed, send the line (or ask for the week), check. Returns the failures. */
 async function runOnce(c: LiveCase): Promise<string[]> {

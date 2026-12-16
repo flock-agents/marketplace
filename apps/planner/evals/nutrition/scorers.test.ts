@@ -1,0 +1,207 @@
+// The nutrition evals' pure scorers, on hand-made trees and plans. Run outside bunfig's evals/** ignore:
+//   bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts
+import { describe, expect, test } from "bun:test";
+import type { Gap } from "../../server/core/nutrition";
+import type { PlannedMeal, TreeNode } from "../../server/core/types";
+import { readBack } from "../../server/messages";
+import { expectedRoutine, expectedTree } from "./build";
+import { HOUSEHOLDS } from "./households";
+import { judgeSoftPair } from "./judge";
+import { RANGES, rangeFor, scoreNumbers, STAGES, portionBand } from "./ranges";
+import { awayNotCounted, forbiddenHits, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./score-plan";
+import { barPass, dishKey, scoreRead, type Turn } from "./score-read";
+import type { NutritionHousehold } from "./types";
+
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+/** The turns as a perfect read would leave them: a repeat saves nothing and says so. */
+const perfectTurns = (h: NutritionHousehold, tree: TreeNode[]): Turn[] => h.lines.map((_, line) => {
+  const needs = Object.fromEntries(tree.map((n) => [n.id, n.needs]));
+  return { line, answer: { ok: true, notes: h.truth.repeats.some((r) => r.line === line) ? ["Already noted: more protein for Ayaan."] : [], saved: [] }, purposes: ["read"], needsBefore: needs, needsAfter: needs };
+});
+const score = (h: NutritionHousehold, tree = expectedTree(h), routine = expectedRoutine(h) as any, turns = perfectTurns(h, tree)) => scoreRead(h, h.fixture.tree as TreeNode[], tree, routine, turns);
+const failed = (rows: ReturnType<typeof score>) => rows.filter((r) => !r.pass).map((r) => r.check);
+const H = (id: string) => HOUSEHOLDS.find((h) => h.id === id)!;
+
+describe("households", () => {
+  test("four households, veg × non-veg, × one kid / two kids, every line in the truth points at a real line and node", () => {
+    expect(HOUSEHOLDS.map((h) => h.id)).toEqual(["veg-one-kid", "veg-two-kids", "nonveg-one-kid", "nonveg-two-kids"]);
+    for (const h of HOUSEHOLDS) {
+      const ids = new Set((h.fixture.tree as TreeNode[]).map((n) => n.id));
+      const t = h.truth;
+      for (const x of [...t.targets, ...t.soft, ...t.hard, ...t.portions, ...t.away, ...t.repeats]) { expect(h.lines[x.line]).toBeDefined(); expect(x.who === "household" || ids.has(x.who)).toBe(true); }
+      for (const id of t.tracked) expect(ids.has(id)).toBe(true);
+      for (const p of h.facts["household.people"]) expect((h.fixture.tree as TreeNode[]).some((n) => n.name === p.name)).toBe(true);
+      expect(Object.keys(h.stages).sort()).toEqual([...t.tracked].sort());
+      expect(h.fixture.plans.length).toBe(21);
+    }
+  });
+  test("the owner's required cases are spread across them", () => {
+    const all = HOUSEHOLDS.map((h) => h.truth);
+    expect(all.some((t) => t.targets.length)).toBe(true);
+    expect(all.some((t) => t.soft.length)).toBe(true);
+    expect(all.some((t) => t.repeats.length)).toBe(true);
+    expect(all.some((t) => t.hard.length)).toBe(true);
+    expect(all.some((t) => t.portions.some((p) => p.count === 3))).toBe(true);
+    expect(all.some((t) => t.away.length)).toBe(true);
+    expect(HOUSEHOLDS.filter((h) => Object.values(h.stages).includes("elder")).length).toBeGreaterThanOrEqual(2);
+    expect(HOUSEHOLDS.some((h) => Object.values(h.stages).includes("child"))).toBe(true);
+  });
+  test("the expected tree passes every read check (the scorer's self-test)", () => {
+    for (const h of HOUSEHOLDS) expect([h.id, failed(score(h))]).toEqual([h.id, []]);
+  });
+  test("the seed itself fails the read (nothing saved)", () => {
+    for (const h of HOUSEHOLDS) expect(failed(score(h, clone(h.fixture.tree as TreeNode[]), clone(h.fixture.routine))).length).toBeGreaterThan(0);
+  });
+});
+
+describe("scoreRead misses", () => {
+  test("a target on the wrong person fails the target and right person", () => {
+    const h = H("veg-two-kids"), tree = expectedTree(h);
+    const dadaji = tree.find((n) => n.id === "dadaji")!, rohit = tree.find((n) => n.id === "rohit")!;
+    rohit.targets = dadaji.targets; delete dadaji.targets;
+    expect(failed(score(h, tree))).toEqual(expect.arrayContaining(["target dadaji carbs_g", "no extra targets"]));
+  });
+  test("a soft wish saved as a target, a twin need beside a number, a hard no saved soft", () => {
+    const h = H("veg-two-kids"), tree = expectedTree(h);
+    const kabir = tree.find((n) => n.id === "kabir")!;
+    kabir.targets = [{ id: "k", nutrient: "protein_g", min: 60, said: { quote: "" } }];
+    kabir.needs = kabir.needs.map((x) => (x.hard ? { ...x, hard: false, shape: undefined } : x));
+    tree.find((n) => n.id === "dadaji")!.needs.push({ id: "twin", text: "Keep carbs under 130 g", meals: [], hard: false, said: { quote: "" } });
+    expect(failed(score(h, tree))).toEqual(expect.arrayContaining(["soft kabir protein_g", "hard no paneer on kabir", "hard no paneer not soft", "number once dadaji carbs_g", "no extra targets"]));
+  });
+  test("\"around 1600\" accepts a max of 1600 with or without a min ≤ 1600, never a min alone", () => {
+    const h = H("nonveg-one-kid");
+    const withMin = expectedTree(h); withMin.find((n) => n.id === "self")!.targets![0] = { id: "x", nutrient: "kcal", min: 1500, max: 1600, said: { quote: "" } };
+    expect(failed(score(h, withMin))).toEqual([]);
+    const minOnly = expectedTree(h); minOnly.find((n) => n.id === "self")!.targets![0] = { id: "x", nutrient: "kcal", min: 1600, max: null, said: { quote: "" } };
+    expect(failed(score(h, minOnly))).toEqual(["target self kcal"]);
+  });
+  test("portions: wrong count, wrong meal, an extra row, plural names compare as one dish", () => {
+    const h = H("veg-one-kid"), tree = expectedTree(h);
+    const anu = tree.find((n) => n.id === "anu")!;
+    anu.portions = [{ dish: "Idlis", count: 3, by: "family" }, { dish: "Dosa", count: 2, by: "family" }];
+    tree.find((n) => n.id === "paati")!.portions = [{ dish: "dosa", count: 1, meal: "Lunch", by: "family" }];
+    expect(failed(score(h, tree))).toEqual(["portion paati Dosa", "no other family portions"]);
+    expect(dishKey("3 Idlis")).toBe("idli");
+  });
+  test("a meal away: every day instead of weekdays fails; the slot's off day or every person out passes for the household", () => {
+    const h = H("nonveg-one-kid"), r = expectedRoutine(h) as any;
+    r.where[0].weekdays = [];
+    expect(failed(score(h, undefined, r))).toEqual(["away sourav Lunch Mon,Tue,Wed,Thu,Fri"]);
+    const h2 = H("nonveg-two-kids"), tree2 = expectedTree(h2), r2 = clone(h2.fixture.routine) as any;
+    r2.where = tree2.filter((n) => n.kind === "person").map((n) => ({ who: n.id, meal: "Dinner", weekdays: ["Sat"], where: "out" }));
+    expect(failed(score(h2, tree2, r2))).toEqual([]);
+  });
+  test("a repeat that adds a need, owes meals and says nothing fails all three; a plan call in a tell is reported", () => {
+    const h = H("nonveg-two-kids"), tree = expectedTree(h), turns = perfectTurns(h, tree);
+    turns[4] = { ...turns[4], answer: { notes: [], plan_update: { meals: [{ date: "2026-12-17", meal: "Lunch" }] } }, purposes: ["read", "plan"],
+      needsAfter: { ...turns[4].needsAfter, ayaan: [...turns[4].needsBefore.ayaan, { id: "again", text: "Enough protein", meals: [], hard: false, said: { quote: "" } }] } };
+    expect(failed(score(h, tree, undefined, turns))).toEqual(["repeat line 5 saves nothing", "repeat line 5 owes no meals", "repeat line 5 already noted", "tell-only calls"]);
+  });
+  test("a change on a node nobody named, or a node added, fails right person / no node added", () => {
+    const h = H("veg-one-kid"), tree = expectedTree(h);
+    tree.find((n) => n.id === "ravi")!.nutrition = { on: true };
+    tree.push({ ...tree[1], id: "guest", name: "Guest" });
+    expect(failed(score(h, tree))).toEqual(expect.arrayContaining(["tracking", "right person", "no node added or removed"]));
+  });
+  test("bars: every run, or at least 2 of 3", () => {
+    expect([barPass("all", 3, 3), barPass("all", 2, 3), barPass("most", 2, 3), barPass("most", 1, 3), barPass("most", 1, 1)]).toEqual([true, false, true, false, true]);
+  });
+});
+
+const meal = (date: string, m: string, plates: { who: string; dishes: string[] }[], status: PlannedMeal["status"] = "cook"): PlannedMeal => ({ date, meal: m, status, dishes: [...new Set(plates.flatMap((p) => p.dishes))], plates });
+const TREE = [{ id: "household", kind: "household" }, { id: "kabir", kind: "person", name: "Kabir" }, { id: "rohit", kind: "person", name: "Rohit" }] as TreeNode[];
+
+describe("forbiddenHits", () => {
+  test("a person's rule on their own plate and on a shared plate, not on someone else's; days; word boundaries", () => {
+    const plan = [meal("2026-12-17", "Lunch", [{ who: "rohit", dishes: ["Palak paneer"] }, { who: "kabir", dishes: ["Dal tadka"] }]),
+      meal("2026-12-18", "Dinner", [{ who: "household", dishes: ["Paneer bhurji", "Baingan (eggplant) bharta"] }]),
+      meal("2026-12-19", "Dinner", [{ who: "kabir", dishes: ["Egg curry"] }])];
+    const rules = [{ who: "kabir", words: ["paneer"], why: "no paneer" }, { who: "all", words: ["egg"], days: ["Sat" as const], why: "no egg Sat" }];
+    expect(forbiddenHits(plan, rules, TREE)).toEqual(["2026-12-18 Dinner household: Paneer bhurji (paneer; no paneer)", "2026-12-19 Dinner kabir: Egg curry (egg; no egg Sat)"]);
+    expect(weekdayOf("2026-12-19")).toBe("Sat");
+  });
+  test("plurals count, a meal not cooked is never checked", () => {
+    expect(forbiddenHits([meal("2026-12-17", "Breakfast", [{ who: "kabir", dishes: ["Boiled eggs"] }]), meal("2026-12-17", "Dinner", [{ who: "kabir", dishes: ["Egg roll"] }], "eat_out")],
+      [{ who: "all", words: ["egg"], why: "no egg" }], TREE)).toEqual(["2026-12-17 Breakfast kabir: Boiled eggs (egg; no egg)"]);
+  });
+});
+
+describe("stillShortHonest", () => {
+  const gap = (who: string, date: string, nutrient: Gap["target"]["nutrient"]): Gap => ({ who, date, target: { id: "t", nutrient, min: 120, said: { quote: "" } }, have: 90, meals: [] });
+  test("each gap said (by weekday, by tomorrow, as you), nothing extra", () => {
+    const r = stillShortHonest([gap("sourav", "2026-12-18", "protein_g"), gap("self", "2026-12-17", "kcal")],
+      [{ person: "Sourav", what: "protein", day: "Friday" }, { person: "you", what: "calories", day: "tomorrow" }], { sourav: "Sourav", self: "Riya" }, "self", "2026-12-16T10:00:00+05:30");
+    expect(r).toEqual({ pass: true, missing: [], extra: [] });
+  });
+  test("a gap not said and a shortfall said that is not a gap both fail", () => {
+    const r = stillShortHonest([gap("sourav", "2026-12-18", "protein_g")], [{ person: "Sourav", what: "protein", day: "Saturday" }], { sourav: "Sourav" }, "self", "2026-12-16T10:00:00+05:30");
+    expect(r.pass).toBe(false);
+    expect(r.missing).toEqual(["Sourav protein_g 2026-12-18 (have 90)"]);
+    expect(r.extra).toEqual(["Sourav protein Saturday"]);
+  });
+});
+
+describe("readBackShape", () => {
+  const MEALS = ["Breakfast", "Lunch", "Dinner"];
+  const view = (stage: string, you: boolean, meals: { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]) => readBack(stage, "Sourav", you, "Tomorrow", meals);
+  const never = () => false;
+  test("the app's own read-back format passes: stage, name or you, day line, meals in order, portions or not counted yet", () => {
+    const v = view("adult", false, [{ meal: "Breakfast", dishes: [{ dish: "Ruti", count: 3, unit: "piece" }, { dish: "Egg bhurji", count: 0.5, unit: "bowl" }] }, { meal: "Dinner", dishes: [{ dish: "Chicken curry", count: null, unit: "bowl" }] }]);
+    expect(readBackShape(v, { stage: "adult", name: "Sourav", you: false, meals: MEALS, awayOn: never, from: "2026-12-17" })).toEqual({ pass: true, why: [] });
+  });
+  test("a wrong stage, the wrong person, and a meal they are away for that day fail", () => {
+    const v = view("elder", true, [{ meal: "Lunch", dishes: [{ dish: "Rice", count: 1, unit: "bowl" }] }]);
+    const r = readBackShape(v, { stage: "adult", name: "Sourav", you: false, meals: MEALS, awayOn: (d, m) => m === "Lunch" && d === "Thu", from: "2026-12-17" });
+    expect(r.why).toEqual(["stage elder, expected adult", 'for "you", expected Sourav', "Lunch listed though away on Thu"]);
+  });
+});
+
+describe("stageOrder and awayNotCounted", () => {
+  const t = (id: string, rows: [string, number][]) => ({ id, kind: "person", portions: rows.map(([dish, count]) => ({ dish, count, by: "model" })) }) as unknown as TreeNode;
+  test("a child above an adult, a teen below a child fail; a dish one of them lacks is skipped", () => {
+    const r = stageOrder([t("anu", [["Idli", 3], ["Dosa", 1]]), t("self", [["Idli", 4], ["Dosa", 0.5]]), t("ayaan", [["Idli", 2]])], { anu: "child", self: "adult", ayaan: "teen" });
+    expect(r.why).toEqual(["anu (child) dosa 1 > self (adult) 0.5", "anu (child) idli 3 > ayaan (teen) 2"]);
+    expect(r.compared).toBe(3);
+  });
+  test("a plate row at a meal a person is out for that weekday is counted wrongly", () => {
+    const where = [{ who: "sourav", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "out" as const }];
+    expect(awayNotCounted([{ who: "sourav", date: "2026-12-17", meal: "Lunch" }, { who: "sourav", date: "2026-12-19", meal: "Lunch" }, { who: "self", date: "2026-12-17", meal: "Lunch" }], where)).toEqual(["sourav 2026-12-17 Lunch"]);
+  });
+});
+
+describe("ranges", () => {
+  test("about 40 dishes across all four regions and veg, egg, non-veg; every band sane; every row has a source", () => {
+    expect(RANGES.length).toBeGreaterThanOrEqual(40);
+    for (const g of ["North", "South", "East", "West"]) expect(RANGES.filter((r) => r.region === g).length).toBeGreaterThanOrEqual(6);
+    for (const d of ["veg", "egg", "nonveg"]) expect(RANGES.some((r) => r.diet === d)).toBe(true);
+    expect(new Set(RANGES.map((r) => r.dish)).size).toBe(RANGES.length);
+    for (const r of RANGES) {
+      expect(r.kcal[0]).toBeLessThan(r.kcal[1]); expect(r.protein[0]).toBeLessThan(r.protein[1]); expect(r.source.length).toBeGreaterThan(10);
+      expect(r.protein[1] * 4).toBeLessThan(r.kcal[1]); // protein kcal never above the dish's
+      for (const s of STAGES) expect(portionBand(r, s)[0]).toBeLessThan(portionBand(r, s)[1]);
+      expect(rangeFor(r.dish)).toBe(r);
+    }
+  });
+  test("a planned name finds the most specific row", () => {
+    expect([rangeFor("Curd rice")?.dish, rangeFor("Plain curd")?.dish, rangeFor("Jeera rice")?.dish, rangeFor("Moong dal")?.dish, rangeFor("Sabudana khichdi")?.dish, rangeFor("Egg curry")?.dish, rangeFor("Vegetable pulao")])
+      .toEqual(["Curd rice", "Plain curd", "Steamed rice", "Dal tadka", "Sabudana khichdi", "Dim er dalna", null]);
+  });
+  test("numbers in another volume convert through ml; a piece for a bowl dish is a unit miss; dal with twice the protein is out", () => {
+    const dal = rangeFor("Dal tadka")!;
+    expect(scoreNumbers(dal, { unit: "cup", kcal: 200, protein_g: 10 }, { adult: 1, child: 0.5 })).toMatchObject({ unitOk: true, kcalOk: true, proteinOk: true, kcal: 150, protein: 7.5, order: [] });
+    expect(scoreNumbers(dal, { unit: "bowl", kcal: 180, protein_g: 18 })).toMatchObject({ kcalOk: true, proteinOk: false });
+    expect(scoreNumbers(dal, { unit: "piece", kcal: 180, protein_g: 8 }).unitOk).toBe(false);
+    const idli = rangeFor("Idli")!;
+    expect(scoreNumbers(idli, { unit: "piece", kcal: 58, protein_g: 2 }, { toddler: 3, child: 2, adult: 4 }).order).toEqual(["toddler 3 > child 2"]);
+  });
+});
+
+describe("judgeSoftPair", () => {
+  test("the blind A/B order maps back to tracked or baseline", async () => {
+    const call = async () => ({ better: "A", why: "more dal" });
+    const o = { cuisine: "x", person: "Kabir", wish: "more protein", tracked: "T", baseline: "B" };
+    expect((await judgeSoftPair(call, { ...o, trackedFirst: true })).better).toBe("tracked");
+    expect((await judgeSoftPair(call, { ...o, trackedFirst: false })).better).toBe("baseline");
+  });
+});

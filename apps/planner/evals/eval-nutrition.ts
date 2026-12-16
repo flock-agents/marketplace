@@ -32,7 +32,6 @@ import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
 import { portionPeople, readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
 import { convert, dayNumbers, plateNumbers, NUTRIENTS, targetGaps, type DayNumbers, type Gap, type Nutrient, type NutritionTarget, type Portion } from "../server/core/nutrition";
-import { perPerson } from "../server/core/plan";
 import { dishKey } from "../server/core/shapes";
 import { numbersBook } from "../server/dishBook";
 import { addDays } from "../server/dates";
@@ -41,6 +40,15 @@ import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type PlannedMeal, type T
 import { appModel, arg, flag, pool, spend, type CallRow } from "./lib/model";
 import { NUMBERS_LABELS } from "./lib/nutrition-labels";
 import { seedFamily, UPSTREAM, type Booted, type FamilyFixture } from "./live-families";
+import { commitSha, PROD_DECIDE, stubSearch } from "./lib/prod";
+import { answerMeals, dishesOf, distance, gapId } from "./lib/plan-answers";
+import { openRouterDecide } from "../scripts/replay-v5";
+
+// Scored as prod scores (tiers.ts SCORER "decide"); the web search is a stub (no results: suggest answers from the model's own
+// knowledge), reported; the commit is recorded in every result.
+const SHA = commitSha();
+const decideRows: CallRow[] = [];
+const searches = stubSearch();
 
 const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 const log0 = console.log;
@@ -92,7 +100,7 @@ if (flag("labels")) {
     ...rows.map((x) => "err" in x
       ? `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${x.unit} | ${x.model.unit} | ${NUTRIENTS.map((k) => `${x.ref[k]} / ${x.scaled[k]}`).join(" | ")} | ${NUTRIENTS.map((k) => x.err[k] ?? "–").join(", ")} |`
       : `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${"missing" in x ? "not answered" : `unit mismatch (${x.unitMismatch})`} ||||||||`), ""];
-  done(lines, { kind: "eval3-labels", model: UPSTREAM.fast, spend, scored: scored.length, of: NUMBERS_LABELS.length, zeroRef, medians: Object.fromEntries(NUTRIENTS.map((k) => [k, { all: med(k), verified: med(k, true) }])), pass, rows, calls }, pass);
+  done(lines, { kind: "eval3-labels", commit: SHA, model: UPSTREAM.fast, spend, scored: scored.length, of: NUMBERS_LABELS.length, zeroRef, medians: Object.fromEntries(NUTRIENTS.map((k) => [k, { all: med(k), verified: med(k, true) }])), pass, rows, calls }, pass);
 }
 
 // ── Families ──
@@ -159,26 +167,6 @@ function scenarioTree(tree: TreeNode[], s: Scenario, people: Person[], targetWho
   });
 }
 
-/** A model plan/revise answer's meals as the loop takes them (planStep's reading, simply): each plate, the meal's dishes. */
-function answerMeals(json: any, h: Household, keys: Set<string>): PlannedMeal[] {
-  const out = new Map<string, PlannedMeal>();
-  for (const r of Array.isArray(json?.meals) ? json.meals : []) {
-    const [idDate, idMeal] = String(r?.id ?? "").split("|");
-    const date = String(r?.date ?? idDate ?? "").trim(), meal = String(r?.meal ?? idMeal ?? "").trim();
-    const key = [...keys].find((k) => k.toLowerCase() === `${date}|${meal}`.toLowerCase());
-    if (!key || out.has(key)) continue;
-    const status = typeof r.status === "string" && r.status ? r.status : "cook";
-    const plates = (Array.isArray(r.plates) ? r.plates : []).filter((p: any) => p?.who).map((p: any) => ({ who: String(p.who), dishes: (Array.isArray(p.dishes) ? p.dishes : []).map(String) }));
-    const dishes = status === "cook" ? [...new Set([...(Array.isArray(r.dishes) ? r.dishes.map(String) : []), ...plates.flatMap((p: any) => p.dishes)])] : [];
-    const [d, m] = key.split("|");
-    out.set(key, perPerson({ date: d, meal: m, status, dishes, plates: status === "cook" ? plates : [], cook: null, note: null } as PlannedMeal, h));
-  }
-  return [...out.values()];
-}
-const dishesOf = (json: any): string[] => (Array.isArray(json?.meals) ? json.meals : []).flatMap((m: any) => [...(Array.isArray(m?.dishes) ? m.dishes : []), ...(Array.isArray(m?.plates) ? m.plates.flatMap((p: any) => (Array.isArray(p?.dishes) ? p.dishes : [])) : [])]).map(String);
-const gapId = (g: Gap) => `${g.who}|${g.date}|${g.target.nutrient}`;
-const distance = (g: Gap) => (g.target.min !== null && g.target.min !== undefined && g.have < g.target.min ? g.target.min - g.have : g.have - (g.target.max ?? g.have));
-
 type ScenarioResult = { scenario: Scenario; ok: boolean; error?: string; rounds: number; calls: Record<string, number>; cost: number;
   days: (DayNumbers & { name: string })[]; gapsBefore: { id: string; have: number; distance: number }[]; gapsAfter: { id: string; have: number; distance: number }[];
   firmClosed: number; firmShrunk: number; notFromModel: string[]; usualShare: number | null; planAnswers: number; loop: string[];
@@ -190,6 +178,7 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
   const calls: CallRow[] = [], answers: { purpose: string; json: unknown }[] = [], logs: string[] = [];
   try {
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), now: () => new Date(w.now), log: (l) => logs.push(l),
+      scorer: "decide", decide: openRouterDecide(PROD_DECIDE, decideRows), search: searches, household: async () => (f as { facts?: unknown }).facts ?? null,
       model: model(calls, (req, json) => { if (req.purpose === "plan" || req.purpose === "revise") answers.push({ purpose: req.purpose, json }); }) });
     seedFamily(k, { ...f, tree: scenarioTree(f.tree, s, people, targetWho, w.now.slice(0, 10)) });
     const to = addDays(w.from, 6);
@@ -345,4 +334,5 @@ for (const r of results) {
       `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, `Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`, "");
   }
 }
-done(lines, { kind: "eval3-families", runs: RUNS, models: UPSTREAM, spend, bars, errors, results }, pass);
+lines.splice(3, 0, `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; scorer decide (${PROD_DECIDE}, ${decideRows.length} decisions, $${decideRows.reduce((a, r) => a + r.cost, 0).toFixed(3)}); web search STUBBED (${searches.asked.length} searches answered with no results)`, "");
+done(lines, { kind: "eval3-families", commit: SHA, runs: RUNS, models: UPSTREAM, scorer: { kind: "decide", model: PROD_DECIDE, decisions: decideRows.length }, searchStubbed: searches.asked.length, spend, bars, errors, results }, pass);
