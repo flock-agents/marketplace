@@ -1,5 +1,6 @@
 // The household model's one row (planner_household): load it, save it. Each part is JSON as the cycle gave it; code stores, never
 // reads meaning out of it. A household with no row (a fresh install, or one from before 5.0) starts empty and redoes setup.
+import type { NutritionAsk } from "./nutritionAsk";
 import { asc, eq } from "drizzle-orm";
 import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
@@ -55,6 +56,10 @@ export type SetupState = {
   settledAt?: string | null;
   /** When tracking was offered, once after the first plan's OK: never offered again, answered or not. */
   nutritionOffered?: string | null;
+  /** The planner's own nutrition question (nutritionAsk.ts), open until the family's next reply, and every key it ever asked
+   *  ("number:<need id>", "snack:<person id>"): each is asked once. */
+  nutritionAsk?: NutritionAsk | null;
+  nutritionAsked?: string[];
   /** Dishes found for a target the family's own could not meet, offered to add to their dishes (core/suggest.ts dishOffer): the
    *  family's next reply answers it (read: dishes_yes), a yes taking them up; any reply closes it. */
   dishOffer?: { dishes: string[]; at: string; line?: string } | null;

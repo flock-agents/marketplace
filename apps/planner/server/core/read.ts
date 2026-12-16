@@ -34,6 +34,8 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   setupContinue: boolean | null;
   /** The family's answer to the offer of dishes found for a target (cycle.ts): true yes, false no, null not answered. */
   dishesYes?: boolean | null;
+  /** Their answer to the planner's snack offer (nutrition_ask): true, false, or null when not answered. */
+  snackYes?: boolean | null;
   /** They said outright to stop the setup questions and do something else (never a "later" to the question just asked). */
   setupStop: boolean;
   /** They asked to do the setup or the meal planning over from the start. */
@@ -409,7 +411,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   stays in the target's quote, with the number, and is never a need of its own nor a need's nutrients: "she has a fatty liver,
   keep her fat below 45 g a day" is the one target, its quote the whole sentence, and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
-  carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
+  carbs_g, "lighter dinners" is kcal), [] when none; lose_weight: true for a wish to lose weight (its nutrients kcal), hungry: true
+  for a wish about being hungry (between meals, before a meal). A number given later for such a wish is a target as above. "Don't give X" or "no X" for a person, even with a reason ("don't give
   <person> X to build up their strength"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
   portions: any count anyone says of what a person has of a dish, tracked or not, also with "only" or "just" ("<person> has just
@@ -508,6 +511,9 @@ yes or no is never a fact of the household.
 answer it: true for a yes ("yes", "sure, add them", "ok"), false for a no ("no", "not those"); otherwise null. It is no fact of the
 household either. The open question which_dish is answered by the dish the new lines name ("the second one", "the one with
 lentils"): write the fact it was asked about for that dish, by its exact name.
+"snack_yes": when the open question nutrition_ask offers a light, healthy snack and the new lines answer that offer: true for a
+yes, false for a no; otherwise null. It is no fact of the household: code adds the snack. A daily number given in answer to the
+same question is a nutrition target as always; "no idea", "not sure" or no number writes no target and leaves the wish as saved.
 "setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
 asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
 dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
@@ -547,7 +553,9 @@ const FILL = { type: ["object", "null"], description: "What a box or slot holds:
 // days: a list the model may write for the string is read as its items (edits.ts).
 const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string", description: "The need in the family's words. Never a number a nutrition target holds: that number is the target's only." }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
   from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID,
-  nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } } }, required: ["node", "text", "hard", "scope"] };
+  nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } },
+  lose_weight: { type: "boolean", description: "A soft wish to lose weight, in any words." }, hungry: { type: "boolean", description: "A soft wish about being hungry (between meals, by a meal)." } },
+  required: ["node", "text", "hard", "scope"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
   why: { type: "string" } }, required: ["bar", "way", "why"] };
 const S = { type: "string" };
@@ -609,13 +617,14 @@ export const READ_SCHEMA = {
       kind: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] }, item: NS, value: { type: "string", enum: ["home", "buy"] }, quote: S }, required: ["kind", "value", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
     dishes_yes: { type: ["boolean", "null"] },
+    snack_yes: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
   },
 };
 
 type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; snack_yes?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; fits?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
@@ -777,6 +786,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
     setupContinue: typeof j.setup_continue === "boolean" ? j.setup_continue : null,
     dishesYes: typeof j.dishes_yes === "boolean" ? j.dishes_yes : null,
+    snackYes: typeof j.snack_yes === "boolean" ? j.snack_yes : null,
     setupStop: j.setup_stop === true,
     setupRestart: j.setup_restart === true,
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),

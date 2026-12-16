@@ -256,6 +256,12 @@ function oneMealOf(had: Routine["oneMeal"], c: NonNullable<Changes["routine"]>["
   return had ? { oneMeal: had } : {};
 }
 
+/** A need's yes/no tag from the read (its JSON name or the stored one); not given keeps the saved one. */
+const flag = (u: object, key: string, json: string, had: boolean | undefined): boolean => {
+  const v = (u as Record<string, unknown>)[key] ?? (u as Record<string, unknown>)[json];
+  return typeof v === "boolean" ? v : !!had;
+};
+
 function need(u: Partial<Need>, had: Need | undefined, id: string, today: string): Need {
   const hard = typeof u.hard === "boolean" ? u.hard : had?.hard ?? false;
   // A shape rides only on a hard need and only when valid; none given keeps the saved one, null clears it. (No log channel here:
@@ -275,6 +281,9 @@ function need(u: Partial<Need>, had: Need | undefined, id: string, today: string
     ...(hard && shape ? { shape } : {}),
     ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
     ...(!hard && nutrients.length ? { nutrients } : {}),
+    // A wish about weight or hunger, as the read tagged it (lose_weight, hungry); none given keeps the saved one.
+    ...(!hard && flag(u, "loseWeight", "lose_weight", had?.loseWeight) ? { loseWeight: true as const } : {}),
+    ...(!hard && flag(u, "hungry", "hungry", had?.hungry) ? { hungry: true as const } : {}),
     scope: u.scope === "range" || u.scope === "plate" ? u.scope : had?.scope ?? "plate",
     // when null is absent: the saved one stays.
     ...((u.when != null ? strs(u.when) : had?.when ?? []).length ? { when: u.when != null ? strs(u.when) : had!.when } : {}),

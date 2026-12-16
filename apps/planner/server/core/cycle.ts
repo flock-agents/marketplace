@@ -30,6 +30,7 @@ import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 import { PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { dishOffer, gapToSearch, suggestDishes, type FoundDish } from "./suggest";
+import { childWeightLoss, NUTRITION_ASK_ID, numberAnswered, nutritionAskOf, withSnackSlot } from "./nutritionAsk";
 import type { WebSearch } from "../model";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
 
@@ -423,6 +424,8 @@ export function plannerAsks(setup: Stored["setup"]): OpenSetupQuestion[] {
   if (o?.line) out.push({ id: DISH_OFFER_ID, ask: `${o.line} (the planner offered this; "dishes_yes" is their answer to it)` });
   const w = setup.whichDish;
   if (w) out.push({ id: WHICH_DISH_ID, ask: `${w.ask} (asked about their words "${w.quote}": an answer that names one of ${andList(w.dishes)} is that same fact about the dish it names: write it as dish_contents or nutrition.dishes for that dish)` });
+  const n = setup.nutritionAsk;
+  if (n?.text) out.push({ id: NUTRITION_ASK_ID, ask: `${n.text} (the planner asked this${n.number.length ? "; a daily number they give is a nutrition target" : ""}${n.snack.length ? `; "snack_yes" is their answer to the snack` : ""})` });
   return out;
 }
 
@@ -1011,6 +1014,16 @@ export function cycle(d: CycleDeps) {
     // A stage this message changed (an age, a sex, an elder word) sizes that person's model rows again (portions leftover B).
     const sized = restaged(known.tree, household.tree);
     if (sized !== household.tree) { d.log("a stage changed: model portions sized again"); household = { ...household, tree: [...sized] }; }
+    // The planner's nutrition question answered (owner, 17 Dec): a number given is a target and the soft wish it answers goes; a yes
+    // to the snack adds its slot. A child's wish to lose weight is never kept (told as a note below).
+    const openNutrition = stored.setup.nutritionAsk ?? null;
+    const answeredWish = numberAnswered(openNutrition, known, household);
+    if (answeredWish !== household) { d.log("nutrition ask: a number answered a soft wish, kept as the target"); household = answeredWish; }
+    const kidWeight = childWeightLoss(known, household);
+    if (kidWeight.notes.length) { d.log("nutrition ask: a child's wish to lose weight not kept"); household = kidWeight.household; }
+    const snackAdded = r.snackYes === true && openNutrition?.snack.length ? withSnackSlot(household, openNutrition.snack) : null;
+    if (snackAdded) { d.log(`nutrition ask: snack slot "${snackAdded.slot}" added`); household = snackAdded.household; }
+    else if (openNutrition?.snack.length) d.log(`nutrition ask: snack ${r.snackYes === false ? "declined" : "not answered, closed"}`);
     // Tracking just turned on: the numbers of every dish in the shown plan, and everyone's portions with none, are read now
     // (one call), so its plates show them. No other turn reads them (fix C1, I1): a plan run does. The plan is not changed here.
     if (turnedOn) household = await readPlanNumbers(household, ahead.map(asPlanned));
@@ -1043,7 +1056,7 @@ export function cycle(d: CycleDeps) {
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
         // the lines covered it: the first plan never goes before it is asked.
         // A meal skipped now ("leave breakfast") is no longer answered, so the skip holds (skippedMealsOf).
-        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID && id !== DISH_OFFER_ID && id !== WHICH_DISH_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID && id !== DISH_OFFER_ID && id !== WHICH_DISH_ID && id !== NUTRITION_ASK_ID), ...(r.setupRestart ? [] : handed.closed.filter((id) => !isOwnQuestionId(id)))])]
           .filter((id) => !(id in MEAL_QUESTIONS && r.skipped.includes(id) && !r.answered.includes(id))),
         handedOut: handed.open,
         handedAt: Object.fromEntries(handed.open.flatMap((id) => (stored.setup.handedAt?.[id] ? [[id, stored.setup.handedAt[id]]] : []))),
@@ -1066,6 +1079,7 @@ export function cycle(d: CycleDeps) {
         // The offer of found dishes is answered by this reply, whatever it says (taken up below on a yes).
         dishOffer: null,
         whichDish: null,
+        nutritionAsk: null,
         // The review handed out after a restart is closed by their reply, and is no answered question.
         review: handed.closed.includes(REVIEW_ID) ? null : stored.setup.review ?? null,
         choice,
@@ -1276,8 +1290,16 @@ export function cycle(d: CycleDeps) {
     let sources: string | null = null;
     /** The plain phrases of what was kept, worded here (keep.ts) from the saved rows, never by the model: the answer's `saved`. */
     const keepLines: string[] = [...new Set([...optionLines, ...contentsLines])];
-    const notes: string[] = [...contentsNotes];
+    const notes: string[] = [...contentsNotes, ...kidWeight.notes];
     const asks: AskFact[] = [];
+    // The snack slot said yes to: planned now on the days already planned, like any slot (only its own slot-days).
+    if (snackAdded) {
+      const days = planAhead(next, today).map((m) => m.date).sort();
+      if (days.length) {
+        const filled = await rangeRun(today, Math.round((Date.parse(days[days.length - 1]) - Date.parse(today)) / 86_400_000) + 1, { fillOnly: true, slots: [snackAdded.slot], quiet: true, noLink: true });
+        d.log(`nutrition ask: snack ${filled.ok ? `planned ${filled.from} to ${filled.to}` : `not planned (${filled.code})`}`);
+      }
+    }
     // A yes to the dishes found for a target: theirs from now on, for later plans (owner, 15 Dec).
     const dishOfferOpen = stored.setup.dishOffer ?? null;
     if (dishOfferOpen && r.dishesYes === true && d.takeUpDishes) {
@@ -1524,6 +1546,19 @@ export function cycle(d: CycleDeps) {
       ...(turnedOn ? tracked(household).map((n) => n.id) : [])]);
     const gap = gapFacts(next.household, gapsToSay(next.household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker);
     if (gap.offer) asks.push(gap.offer);
+    // The planner's own nutrition question (owner, 17 Dec): one follow-up for a number for a wish saved without one, and the offer of
+    // a light snack; in one ask, each asked once.
+    {
+      const cur = d.households.load();
+      const shortIds = cur.household.tree.filter((n) => gap.short.some((s) => s.person === n.name || (s.person === "you" && n.id === speaker))).map((n) => n.id);
+      const nAsk = nutritionAskOf(known, cur.household, cur.setup.nutritionAsked ?? [], shortIds, speaker, now);
+      if (nAsk) {
+        asks.push(nAsk.ask);
+        d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: nAsk.open, nutritionAsked: [...(cur.setup.nutritionAsked ?? []), ...nAsk.keys] } }, "app");
+        if (cur.setup.firstPlan) keepQuestion(nAsk.ask.text, now);
+        d.log(`nutrition ask: ${nAsk.keys.join(", ")}`);
+      }
+    }
     // What is saved, as they asked: listed and numbered from the saved rows (never the model's words), and kept so their next
     // line can pick one to remove.
     let rulesView: string | null = null;
@@ -1586,7 +1621,7 @@ export function cycle(d: CycleDeps) {
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
    *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean } = {}): Promise<{ ok: true; from: string; to: string; shown: { text: string; days: ReadonlySet<string> }; meals: PlannedMeal[]; trace: string[] } | { ok: false; code: string; trace: string[] }> {
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean; slots?: string[] } = {}): Promise<{ ok: true; from: string; to: string; shown: { text: string; days: ReadonlySet<string> }; meals: PlannedMeal[]; trace: string[] } | { ok: false; code: string; trace: string[] }> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
@@ -1599,7 +1634,7 @@ export function cycle(d: CycleDeps) {
     const skippedMeals = new Set(skippedMealsOf(stored.setup));
     // A first plan made today starts at the first meal still FIRST_PLAN_LEAD_HOURS away: nearer ones are already decided.
     const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)) && !(opts.fillOnly && savedKeys.has(mealKey(t)))
-      && !skippedMeals.has(t.meal.trim().toLowerCase()) && !(opts.fromMinute != null && t.date === from && mealMinutes(stored.household.routine.meals, t.meal) < opts.fromMinute));
+      && !skippedMeals.has(t.meal.trim().toLowerCase()) && !(opts.slots && !opts.slots.some((s) => s.toLowerCase() === t.meal.trim().toLowerCase())) && !(opts.fromMinute != null && t.date === from && mealMinutes(stored.household.routine.meals, t.meal) < opts.fromMinute));
     if (opts.fillOnly && !all.length) return { ok: false, code: "nothing_to_fill", trace };
     const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
     if (off.length) d.plans.save(off, "app");

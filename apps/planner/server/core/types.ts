@@ -36,7 +36,10 @@ export type Need = { id: string; text: string; meals: string[]; days?: string | 
    *  need was saved, so the scorer can judge "more than before" (owner, 15 Dec; nutrition.ts needBaselines). Never a code verdict. */
   baseline?: Partial<Record<"kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g", number>>;
   /** The nutrients a soft wish with no number is about, as the read tagged them: what its baseline is kept for. */
-  nutrients?: ("kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g")[] };
+  nutrients?: ("kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g")[];
+  /** A soft wish to lose weight, and one about being hungry (between meals, by dinner), as the read tagged them (owner, 17 Dec:
+   *  the number follow-up and the snack offer, nutritionAsk.ts). */
+  loseWeight?: true; hungry?: true };
 export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
 /** Does a need hold for these dishes: it names no dish words, or one of its words is in one of the dishes' names. */
 export const holdsFor = (x: Pick<Need, "when">, dishes: readonly string[]): boolean =>
