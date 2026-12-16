@@ -6,9 +6,9 @@
 // new-dish allowance. With no search on this Flock, or a failed one, the call answers from its own knowledge. Never a name, an
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
-import { catalogDishNumbers, ingredientsOf, type CatalogNumbers } from "./catalog";
+import { catalogDishNumbers, cuisinesOf, ingredientsOf, type CatalogNumbers } from "./catalog";
 import { nodeStage, stagePortion } from "./stages";
-import { forbiddenBy, hardNeedBreakList } from "./check";
+import { checkPlan, forbiddenBy, hardNeedBreakList } from "./check";
 import { KNOWN_FOODS, words } from "./contents";
 import { mealMinutes } from "./slots";
 import { densityText, MEASURES, NUTRIENTS, per100kcal, portionNumbersText, servingsOf, type Gap, type Measure, type Nutrient, type Numbers } from "./nutrition";
@@ -142,11 +142,13 @@ export const MAX_RICH = 8;
 /** The least a listed dish gives of a grams nutrient at the person's portion (else per unit): less does not move a daily target. */
 export const MIN_RICH_GRAMS = 3;
 /** Catalog dishes rich in the nutrient a person is short of (a `min` gap), per one unit (catalog-numbers.json), for the revise to
- *  choose from (owner, 16 Dec: the model chooses, never forced): the richest per unit first, at most two of a kind, none a hard
- *  need keeps off the person's plate (or anyone's when the family eats one meal), by its name or the catalog's ingredients
- *  (check.ts hardNeedBreakList, the loop's own check, as for found dishes). `meal` and the gap's date place the check. Each line
- *  as foundLine reads, with no meal: "- Chicken curry (per bowl: 210 kcal, …)". */
-export function richDishes(h: Household, gap: Gap, meal: string): string[] {
+ *  choose from (owner, 16 Dec: the model chooses, never forced): at most two of a kind, none the family's rules keep off the
+ *  person's plate (or anyone's when the family eats one meal), as the plan's own rule check reads them (check.ts checkPlan: a
+ *  rule's shape, or its plain "no X" by the dish's name or the catalog's ingredients; the person's needs and the household's).
+ *  Order (protein tune T4): the family's own dishes (`theirs`: their dish book, history and plan) first, then those of the regions
+ *  they cook (code counts the catalog regions of their own dishes: the main ones), then the rest; each by density. `meal` and
+ *  the gap's date place the check. Each line as foundLine reads, with no meal: "- Chicken curry (per bowl: 210 kcal, …)". */
+export function richDishes(h: Household, gap: Gap, meal: string, o: { theirs?: readonly string[] } = {}): string[] {
   const k = gap.target.nutrient;
   // The person's portion of each (their own row, else the catalog's for their stage), beside its numbers per unit and the nutrient
   // per 100 kcal; the options ranked by that density (owner, 17 Dec: swap before adding), by grams per unit for calories.
@@ -156,15 +158,26 @@ export function richDishes(h: Household, gap: Gap, meal: string): string[] {
     const own = person ? servingsOf(dish, { unit: c.unit, per: c.per, from: "model" }, meal, person, person.needs ?? []) : null;
     return own ?? (stage && c.man > 0 ? stagePortion(c.man, c.unit, stage) : null);
   };
-  const rank = (x: { numbers: CatalogNumbers }) => per100kcal(x.numbers.per, k) ?? x.numbers.per[k];
+  const density = (x: { numbers: CatalogNumbers }) => per100kcal(x.numbers.per, k) ?? x.numbers.per[k];
   const who = h.routine.oneMeal ? h.tree.filter((n) => n.kind === "person").map((n) => n.id) : [gap.who];
   const fits = (dish: string) => {
     const m: PlannedMeal = { date: gap.date, meal, status: "cook", dishes: [dish], plates: who.map((w) => ({ who: w, dishes: [dish] })), cook: null, note: null };
-    return !hardNeedBreakList([m], h, undefined, (d) => (d === dish ? ingredientsOf(d) : null)).some((b) => who.includes(b.who));
+    return !checkPlan([m], h, { locked: new Set(), has: (d) => (d === dish ? ingredientsOf(d) : null) })
+      .some((p) => p.exclude && (p.who === null || who.includes(p.who)));
   };
+  // The family's own dishes, and the regions they cook: each own dish the catalog knows shares one vote among its regions; the main
+  // ones are those with at least half the top region's votes.
+  const key = (d: string) => words(d).join(" ");
+  const own = new Set((o.theirs ?? []).map(key));
+  const votes = new Map<string, number>();
+  for (const d of new Set(o.theirs ?? [])) { const c = cuisinesOf(d); for (const r of c) votes.set(r, (votes.get(r) ?? 0) + 1 / c.length); }
+  const top = Math.max(0, ...votes.values());
+  const main = new Set([...votes].filter(([, v]) => top > 0 && v >= top / 2).map(([r]) => r));
+  const tier = (d: string) => (own.has(key(d)) ? 0 : main.size && cuisinesOf(d).some((r) => main.has(r)) ? 1 : 2);
+  const rank = (a: { dish: string; numbers: CatalogNumbers }, b: { dish: string; numbers: CatalogNumbers }) => tier(a.dish) - tier(b.dish) || density(b) - density(a);
   const perKind = new Map<string, number>();
   const out: string[] = [];
-  for (const x of catalogDishNumbers().sort((a, b) => rank(b) - rank(a))) {
+  for (const x of catalogDishNumbers().sort(rank)) {
     if (out.length >= MAX_RICH) break;
     if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0) continue;
     // Too little to move a day's target (protein tune, live eval: chutneys, dense only for being tiny, took two places): under

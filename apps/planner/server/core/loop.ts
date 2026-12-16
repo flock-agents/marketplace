@@ -384,12 +384,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // Someone short of a target on a day being revised: a short list of catalog dishes rich in that nutrient, fitting their hard
     // rules (owner, 16 Dec), for the model to choose from or not. The furthest gap's nutrient (suggest.ts gapToSearch).
     let rich: { nutrient: string; lines: string[] } | undefined;
+    // The family's own dishes, for the order of that list (T4): their dish book and their history (never this round's picks).
+    const ownDishes = (): string[] => [...new Set([...(i.familyDishes ?? []), ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])])];
     // A plan with someone holding a minimum target sees the same list for that nutrient (owner, 17 Dec: swap before adding).
     if (purpose === "plan" && numbersBook && targets.length) {
       const h = hh(current);
       const who = tracked(h).find((p) => p.targets?.some((t) => t.min != null));
       const target = who?.targets?.find((t) => t.min != null);
-      const lines = who && target ? richDishes(h, { who: who.id, date: targets[0].date, target, have: 0, meals: [] }, targets[0].meal) : [];
+      const lines = who && target ? richDishes(h, { who: who.id, date: targets[0].date, target, have: 0, meals: [] }, targets[0].meal, { theirs: ownDishes() }) : [];
       if (target && lines.length) { rich = { nutrient: NUTRIENT_WORD[target.nutrient], lines }; log(`loop: ${lines.length} catalog dishes dense in ${rich.nutrient} shown to the plan`); }
     }
     if (purpose === "revise" && numbersBook) {
@@ -398,7 +400,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
         .filter((g) => g.target.min != null && g.have < g.target.min && targets.some((t) => t.date === g.date));
       const g = gapToSearch(short);
       const meal = g && targets.find((t) => t.date === g.date)!.meal;
-      const lines = g && meal ? richDishes(h, g, meal) : [];
+      const lines = g && meal ? richDishes(h, g, meal, { theirs: ownDishes() }) : [];
       if (g && lines.length) { rich = { nutrient: NUTRIENT_WORD[g.target.nutrient], lines }; log(`loop: ${lines.length} catalog dishes rich in ${rich.nutrient} shown to the revise`); }
     }
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { dishOffer, gapToSearch, MAX_RICH, richDishes, searchFor, suggestDishes, suggestSchema } from "./suggest";
-import { catalogDishNumbers, kindOf } from "./catalog";
+import { catalogDishNumbers, cuisinesOf, kindOf } from "./catalog";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal } from "./types";
 import { sdkSearch } from "../model";
@@ -152,6 +152,32 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
     expect(lines.length).toBe(MAX_RICH);
     for (const l of lines) expect(Number(/Asha's portion [^:]+: ≈ \d+ kcal, (\d+(?:\.\d)?) g protein/.exec(l)?.[1] ?? 0)).toBeGreaterThanOrEqual(3);
     expect(lines.join(" ")).not.toMatch(/chutney/i);
+  });
+  // Protein tune T4: prawn dishes passed a "no meat, fish or eggs" need, and a diet rule kept as a shape was not read at all.
+  it("a diet rule filters the list as the plan's own rule check does: its words or its shape, the person's or the household's", () => {
+    const meatFishEggs = house([node("p1", "Asha", [need("n1", "No meat, fish or eggs")])]);
+    const a = richDishes(meatFishEggs, gap("p1", "2026-12-17", 30), "Lunch").map(dishOf);
+    expect(a.filter((d) => /prawn|royyala|fish|chicken|egg|mutton|pork/i.test(d) || ["prawn", "fish", "chicken", "egg", "mutton", "pork"].some((f) => (catalogDishNumbers().find((x) => x.dish === d)!.numbers.ingredients.map((i) => i.name).join(" ")).includes(f)))).toEqual([]);
+    const shaped = { ...need("veg2", "Vegetarian family"), shape: { exclude: [{ group: "meat" }, { group: "fish" }, { group: "egg" }] } };
+    const fam = house([node("p1", "Asha")]);
+    const byShape = { ...fam, tree: fam.tree.map((n) => (n.id === "household" ? { ...n, needs: [shaped] } : n)) } as Household;
+    const b = richDishes(byShape, gap("p1", "2026-12-17", 30), "Lunch").map(dishOf);
+    expect(b.length).toBeGreaterThan(0);
+    expect(b.filter((d) => ["prawn", "fish", "chicken", "egg", "mutton", "pork"].some((f) => (catalogDishNumbers().find((x) => x.dish === d)!.numbers.ingredients.map((i) => i.name).join(" ").toLowerCase()).includes(f)))).toEqual([]);
+  });
+  it("the family's own dense dishes first, then their cuisine's, then other regions', each by density", () => {
+    const veg = house([node("p1", "Asha", [need("n1", "No meat, fish, seafood or eggs")])]);
+    const plain = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch").map(dishOf);
+    // One of theirs low on the plain list comes first.
+    const own = plain[plain.length - 1];
+    const theirs = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch", { theirs: [own, "Idli", "Sambar", "Paruppu", "Rasam"] }).map(dishOf);
+    expect(theirs[0]).toBe(own);
+    // A family whose dishes are South Indian: a dish of the regions they cook is listed before one only of others.
+    const regions = (d: string) => cuisinesOf(d);
+    const rest = theirs.slice(1);
+    const south = rest.findIndex((d) => regions(d).some((c) => ["south", "tamil", "kerala", "karnataka", "andhra"].includes(c)));
+    const north = rest.findIndex((d) => !regions(d).some((c) => ["south", "tamil", "kerala", "karnataka", "andhra"].includes(c)));
+    if (south >= 0 && north >= 0) expect(south).toBeLessThan(north);
   });
   it("a person whose stage is known: each dish also at their portion (the catalog's for their stage)", () => {
     const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);

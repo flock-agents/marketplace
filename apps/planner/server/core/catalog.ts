@@ -8,8 +8,8 @@ import numbersJson from "../catalog-numbers.json";
 import { prepsOf, type PrepAhead } from "./types";
 import type { Measure, Numbers } from "./nutrition";
 
-type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[] };
-type JsonKind = { name: string; aka?: string[]; staple?: boolean; bare?: string; items: JsonItem[] };
+type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[]; sub?: string };
+type JsonKind = { name: string; aka?: string[]; staple?: boolean; bare?: string; cuisines?: string[]; subs?: { name: string; cuisines?: string[] }[]; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
 /** A name as dishes are compared: lowercase letters and digits, single spaces. */
@@ -17,6 +17,14 @@ export const norm = (s: string): string => s.toLowerCase().normalize("NFKD").rep
 
 const ITEMS = new Map<string, JsonItem>();
 for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(it.aka ?? [])]) if (!ITEMS.has(norm(n))) ITEMS.set(norm(n), it);
+
+/** The regions a catalog dish is cooked in (its sub-kind's, else its kind's: kinds.json `cuisines`); [] for a dish it does not know. */
+const CUISINES = new Map<string, string[]>();
+for (const k of KINDS) for (const it of k.items) {
+  const c = k.subs?.find((x) => x.name === it.sub)?.cuisines ?? k.cuisines ?? [];
+  for (const n of [it.name, ...(it.aka ?? [])]) if (!CUISINES.has(norm(n))) CUISINES.set(norm(n), c);
+}
+export const cuisinesOf = (dish: string): string[] => CUISINES.get(norm(dish)) ?? [];
 
 const STAPLES = new Set(KINDS.filter((k) => k.staple).flatMap((k) => [k.name, ...(k.aka ?? []), ...k.items.flatMap((it) => [it.name, ...(it.aka ?? [])])]).map(norm));
 /** An everyday staple the catalog knows (roti, rice, curd and their kinds): it comes every day and is never a repeat. */

@@ -26,6 +26,9 @@ export const dishHas = (dish: string, food: readonly string[]): boolean => {
 /** The food groups code owns, each with the words that put a dish in it (an ingredient word or the group's own). Small on
  *  purpose: no synonyms engine. A "no X" whose X is a group word or a member word matches. */
 const FISH = ["fish", "pomfret", "rohu", "hilsa", "bombil", "salmon", "tuna", "mackerel", "sardine", "surmai", "bangda", "seer", "katla", "tilapia", "anchovy"];
+/** Shellfish. A hard "no fish" keeps these off too (protein tune T4: prawn dishes passed "no meat, fish or eggs"), erring toward
+ *  keeping food off the plate as "no nuts" does with peanuts; "seafood" is the same group with its own word. */
+const SHELLFISH = ["prawn", "shrimp", "crab", "lobster", "squid", "clam", "mussel", "oyster"];
 export const FOOD_GROUPS: Readonly<Record<string, readonly string[]>> = {
   egg: ["egg", "omelette", "anda"],
   meat: ["meat", "chicken", "mutton", "lamb", "goat", "pork", "beef", "bacon", "ham", "sausage", "keema", "salami"],
@@ -33,8 +36,8 @@ export const FOOD_GROUPS: Readonly<Record<string, readonly string[]>> = {
   mutton: ["mutton", "lamb", "goat"],
   pork: ["pork", "bacon", "ham"],
   beef: ["beef"],
-  fish: FISH,
-  seafood: [...FISH, "seafood", "prawn", "shrimp", "crab", "lobster", "squid", "clam", "mussel", "oyster"],
+  fish: [...FISH, ...SHELLFISH],
+  seafood: [...FISH, "seafood", ...SHELLFISH],
   // A hard "no nuts" errs toward keeping food off the plate: peanuts count as nuts; "no peanuts" stays peanut only.
   nuts: ["nut", "cashew", "kaju", "almond", "badam", "walnut", "pistachio", "pista", "hazelnut", "pecan", "macadamia", "dry fruit", "peanut", "groundnut"],
   peanut: ["peanut", "groundnut"],
