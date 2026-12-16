@@ -810,7 +810,7 @@ export function cycle(d: CycleDeps) {
     const days = new Set([...changed.map((m) => m.date), ...changedDates(before, all)]);
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: nothing had to change");
     const { tree } = view(stored);
-    facts.changed = withPortionChanges(changedMeals(before, all, tree), lastRun.portions, all, tree);
+    facts.changed = withPortionChanges(changedMeals(before, all, tree, undefined, d.households.load().household), lastRun.portions, all, tree);
     // The view: each changed day in full, the whole plan when most of it changed. Nothing changed: no view.
     const shown = days.size ? wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days) : [];
     const whole = shown.length > 0 && wholePlanShown(shown, all);
@@ -1614,7 +1614,7 @@ export function cycle(d: CycleDeps) {
     }
     // What was kept: code's phrases; with none, the read's own lines, for the Butler only (never read back during the setup).
     const saved = keepLines.length ? keepLines : householdChanged && !alreadyNoted ? savedSaid : [];
-    const facts: Facts = { saved, changed: withPortionChanges(changedMeals(startPlan, planAhead(next, today), names), lastRun.portions, planAhead(next, today), names), still_short: gap.short, ask: asks,
+    const facts: Facts = { saved, changed: withPortionChanges(changedMeals(startPlan, planAhead(next, today), names, undefined, next.household), lastRun.portions, planAhead(next, today), names), still_short: gap.short, ask: asks,
       view: [planShown ? linkLast(planShown.text) : null, readBackView, rulesView].filter(Boolean).join("\n\n") || null, notes,
       ...(planned ? { planned } : {}), ...(sources ? { sources } : {}) };
     const out: MessageResult = { ok: true, facts, question, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback, ...(choice && choice !== pending ? { options: choice.options } : {}), applied, trace };

@@ -37,6 +37,9 @@ const MEAL_RULES = `How a meal is planned:
 - Someone's own dish is one more dish of that meal, on their plate only, while the others eat the family's dishes: a person's usual
   dish ("she mostly has oats in the morning"), a diabetic elder's millet roti, a light dinner after a fast. It never replaces the
   family's meal, also when the family asks where it went.
+- A change made for one person (their nutrition target or wish) goes on their plate only (a dish of their own, a swap or a side on
+  their plate), unless the dish suits everyone else at that meal as they are, by their own needs and what the family said about that
+  meal for them; the others' plates stay as they were.
 - Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.
 - When people at a meal need different things, prefer one shared base with small variations per person over separate dishes: a
   variation from the same dough, batter or pan costs the cook little (plain phulka for adults on low oil and high protein, and a

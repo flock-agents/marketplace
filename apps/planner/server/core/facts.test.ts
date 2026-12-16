@@ -20,6 +20,32 @@ describe("facts in code's words", () => {
     expect(changedMeals(before, after, TREE)).toEqual([{ day: "Wednesday", date: "2026-12-16", meal: "Dinner", from: ["Phulka", "Aloo methi"], to: ["Phulka", "Palak paneer", "Curd rice for Ravi"] }]);
   });
 
+  // Live run 8 bug 5: a re-plan for Ekta's target put family dishes on Viru's soup dinners, and the Butler said "Made Viru's portions
+  // a touch lighter". Each changed meal says, per person, what their own plate gained and lost.
+  it("changedMeals: with the routine, each person whose own plate changed, what it gained and lost; nobody else", () => {
+    const tree = [TREE[0], person("asha", "Asha"), person("ravi", "Ravi"), person("kid", "Kid")];
+    const h = { tree, routine: { meals: [{ name: "Dinner" }], where: [{ who: "kid", meal: "Dinner", weekdays: ["Wed"], where: "out" }], cooks: [], words: [] } } as never;
+    const before = [meal("2026-12-16", "Dinner", ["Soup", "Pulao"], [{ who: "ravi", dishes: ["Soup"] }, { who: "asha", dishes: ["Pulao"] }])];
+    const after = [meal("2026-12-16", "Dinner", ["Soup", "Chapati", "Dal"], [{ who: "ravi", dishes: ["Soup"] }, { who: "household", dishes: ["Chapati", "Dal"] }])];
+    expect(changedMeals(before, after, tree, undefined, h)[0].people).toEqual(["Asha: added Chapati, Dal; dropped Pulao"]);
+    const all = [meal("2026-12-16", "Dinner", ["Chapati", "Dal"], [{ who: "household", dishes: ["Chapati", "Dal"] }])];
+    expect(changedMeals(before, all, tree, undefined, h)[0].people).toEqual(["Asha: added Chapati, Dal; dropped Pulao", "Ravi: added Chapati, Dal; dropped Soup"]);
+    // No routine given: as before, no per-person lines.
+    expect(changedMeals(before, all, tree)[0].people).toBeUndefined();
+  });
+
+  // Live run 8 bug 5: a re-plan for one person's target added family dishes to everyone's plate. The model judges, with this rule.
+  it("the plan and revise prompts keep a change made for one person on that person's plate, unless the dish suits the others as they are", async () => {
+    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
+    const flat = (x: string) => x.replace(/\s+/g, " ");
+    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(flat(s)).toContain("A change made for one person (their nutrition target or wish) goes on their plate only");
+    // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).
+    const { readFileSync } = await import("fs");
+    const skill = readFileSync(new URL("../../skills/planner/instructions.md", import.meta.url), "utf8");
+    expect(skill).toContain("saying only what they list: a change, a portion or a person they do not name did not happen");
+    expect(skill).toContain("`people`: each person whose own plate changed there");
+  });
+
   it("shortOf: one entry a person, nutrient and day; \"you\" for the sender; amounts with their unit, the aim as at least / at most", () => {
     const target = { id: "p", nutrient: "protein_g", min: 75 } as never;
     const gaps = [{ who: "asha", date: "2026-12-17", target, have: 58.4, meals: [] }, { who: "asha", date: "2026-12-17", target, have: 58.4, meals: ["x"] },

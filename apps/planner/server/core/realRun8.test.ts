@@ -118,7 +118,7 @@ describe("C: the answer works from what was saved (round 4: no reply call, the B
       plan: [{ meals: [touched] }], score: [allPass(after([touched]), NEEDS)], reply: [{ message: "Every meal is in. Wednesday dinner now has plain phulka.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(r.changed).toEqual([{ day: "Wednesday", date: "2026-12-02", meal: "Dinner", from: expect.any(Array), to: ["Phulka", "Matar paneer"] }]);
+    expect(r.changed).toEqual([{ day: "Wednesday", date: "2026-12-02", meal: "Dinner", from: expect.any(Array), to: ["Phulka", "Matar paneer"], people: expect.any(Array) }]);
     // The changed day in full (owner, 10 Dec): every meal of Wednesday, no other day.
     expect(r.view).toStartWith("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer");
     expect(r.saved).toEqual(["Saved for this Wednesday only."]);

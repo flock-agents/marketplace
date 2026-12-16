@@ -4,13 +4,17 @@
 import { weekdayLong } from "../dates";
 import { amountText } from "../messages";
 import { dishesFor, mealText } from "./render";
+import { platesFor, presentAt } from "./presence";
 import { trackingOf, type Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 /** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
  *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now.
  *  `portions`: a person's portion this turn changed there, in plain words ("Ravi: 4 boiled eggs, usually 2"). */
-export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[]; portions?: string[] };
+export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[]; portions?: string[];
+  /** Each person whose own plate changed there, what it gained and lost ("Ravi: added Chapati, Dal; dropped Soup"; live run 8:
+   *  the reply claimed a change for someone the run never made). Nobody else's plate changed. */
+  people?: string[] };
 /** A portion a plan run changed at one meal (owner, 16 Dec), in plain words (cycle.ts planRun). */
 export type PortionChanged = { date: string; meal: string; text: string };
 /** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the
@@ -44,7 +48,8 @@ const dishesOf = (m: PlannedMeal | undefined, tree: readonly TreeNode[]): string
 
 /** The meals that differ from `before` to `after` (as saved), among `only` when given (keys date|meal): a meal planned now that had
  *  no row before is a new day planned, not a change, and is left out. In date order, then the order of `after`. */
-export function changedMeals(before: readonly PlannedMeal[], after: readonly PlannedMeal[], tree: readonly TreeNode[], only?: ReadonlySet<string>): ChangedMeal[] {
+export function changedMeals(before: readonly PlannedMeal[], after: readonly PlannedMeal[], tree: readonly TreeNode[], only?: ReadonlySet<string>,
+  h?: Pick<Household, "tree" | "routine">): ChangedMeal[] {
   const was = new Map(before.map((m) => [key(m), m]));
   const now = new Map(after.map((m) => [key(m), m]));
   const out: ChangedMeal[] = [];
@@ -53,9 +58,26 @@ export function changedMeals(before: readonly PlannedMeal[], after: readonly Pla
     const k = key(m);
     if ((only && !only.has(k)) || !was.has(k) || out.some((x) => key(x) === k)) continue;
     if (shape(was.get(k)) === shape(now.get(k))) continue;
-    out.push({ day: weekdayLong(m.date), date: m.date, meal: m.meal, from: dishesOf(was.get(k), tree), to: dishesOf(now.get(k), tree) });
+    const people = h ? platesChanged(was.get(k), now.get(k), h, tree) : [];
+    out.push({ day: weekdayLong(m.date), date: m.date, meal: m.meal, from: dishesOf(was.get(k), tree), to: dishesOf(now.get(k), tree), ...(people.length ? { people } : {}) });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Each person eating a meal whose own plate differs before and after, in plain words, in the household's order (named as `names`
+ *  names them). */
+function platesChanged(was: PlannedMeal | undefined, now: PlannedMeal | undefined, h: Pick<Household, "tree" | "routine">, names: readonly TreeNode[]): string[] {
+  const plate = (m: PlannedMeal | undefined, who: string): string[] => {
+    if (!m || m.status !== "cook") return [];
+    return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who)?.dishes ?? [];
+  };
+  return h.tree.filter((n) => n.kind === "person").flatMap((n) => {
+    const a = plate(was, n.id), b = plate(now, n.id);
+    const added = b.filter((d) => !a.includes(d)), dropped = a.filter((d) => !b.includes(d));
+    if (!added.length && !dropped.length) return [];
+    const name = names.find((x) => x.id === n.id)?.name || n.name;
+    return [`${name}: ${[added.length ? `added ${added.join(", ")}` : "", dropped.length ? `dropped ${dropped.join(", ")}` : ""].filter(Boolean).join("; ")}`];
+  });
 }
 
 /** The changed meals with each portion change said on its meal (owner, 16 Dec: the Butler can say it); a meal whose dishes stayed

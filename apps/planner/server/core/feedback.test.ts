@@ -226,8 +226,10 @@ describe("M3: feedback", () => {
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     // Round 4: what changed is data (day, meal, from, to); the Butler words it. No canned "Updated the plan:" and no reply words.
     expect(r.changed).toEqual([
-      { day: "Wednesday", date: "2026-12-02", meal: "Lunch", from: ["Chapati", "Aloo gobi", "Moong dal", "Steamed rice"], to: ["Chapati", "Aloo gobi"] },
-      { day: "Thursday", date: "2026-12-03", meal: "Lunch", from: ["Chapati", "Bhindi sabzi", "Masoor dal"], to: ["Chapati", "Bhindi sabzi"] }]);
+      { day: "Wednesday", date: "2026-12-02", meal: "Lunch", from: ["Chapati", "Aloo gobi", "Moong dal", "Steamed rice"], to: ["Chapati", "Aloo gobi"],
+        people: ["Yogesh: dropped Moong dal, Steamed rice", "Kritika: dropped Moong dal, Steamed rice"] },
+      { day: "Thursday", date: "2026-12-03", meal: "Lunch", from: ["Chapati", "Bhindi sabzi", "Masoor dal"], to: ["Chapati", "Bhindi sabzi"],
+        people: ["Yogesh: dropped Masoor dal", "Kritika: dropped Masoor dal"] }]);
     expect(said(r)).not.toContain("Updated the plan:");
     expect(said(r)).not.toContain("No more dal at lunch");
     expect(r.view).not.toContain("Masoor dal");
