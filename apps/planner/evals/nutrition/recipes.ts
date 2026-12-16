@@ -12,6 +12,20 @@
 // - Pieces: the card's count (else as noted). A volume measure (bowl 150 ml, tbsp 15 ml, as core/nutrition.ts ML): the finished
 //   dish's weight, read as millilitres as the app does (core/numbers.ts: a bowl weighs about as many grams as it holds), from the
 //   card's total when given, else summed from the raw ingredients, the water kept, and what simmering or frying takes off.
+// - Seven rules from the audit of the recipe-built catalog (16 Dec; server/core/recipes.ts RECIPE_METHOD carries the same text):
+//   1. Greens keep their weight. Boiled or braised leafy greens keep ~90% of their raw weight, and water on the card or in the
+//      method stays in the dish unless the card drains it or cooks it dry.
+//   2. Cooked to dry: idiyappam or fresh sevai is ~35% rice flour, cooked rice ~1/3 raw rice, cooked dal ~1/4 to 1/3 dry dal.
+//   3. Read the method for water: "no water" only after the method is read. Water to grind or "as needed" with no amount counts
+//      as 1/4 cup (60 ml); a sprinkle in a dry dish cooks off and counts 0.
+//   4. Frying oil: a pool of oil for frying is never eaten whole. Deep-fried battered or dough items take up 20% of their flour or
+//      batter weight; unbattered koftas, vegetable pieces and fish take up ~10% of their own weight (brinjal slices ~20%), and so
+//      does a drained shallow fry. An undrained tadka or stir-fry counts in full. Frying with no oil amount is counted at these
+//      rates, not left out.
+//   5. Bones: a bone-in dish's finished weight includes its bones, as served. The meat is taken at its edible share (above).
+//   6. Reduced milk dishes (phirni, kheer, basundi) cut the milk by ~30% to reach "thick but pourable".
+//   7. The card's serving weight wins over a weight summed from the ingredients when the card states one (WPRM "Amount per
+//      serving (125 g)"), unless the card's own ingredients cannot fill it; then the sum is kept and the yield says so.
 // - `median`: per ingredient across the dish's recipes (a recipe without it counts 0), substitutes summed first and named by the
 //   most used one: server/core/recipes.ts medianGrams (shared with the catalog build), which reproduces it.
 // - FOODS: the food each key name is valued with (server/core/recipe-foods.ts, KEY_FOODS there; shared with the catalog's recipes).
