@@ -1,8 +1,11 @@
 // The shared dish catalog (kinds.json), optional context only: the planner sees its dish names as ideas, and the pantry gets a
 // planned dish's ingredient names when the catalog knows the dish. Planning never depends on it: the plan holds the dish names the
-// model chose.
+// model chose. Each catalog dish's numbers per unit and default portions per life stage are read once ahead of time
+// (catalog-numbers.json, built by scripts/build-catalog-numbers.ts): the numbers read takes them with no model call.
 import catalogJson from "../kinds.json";
+import numbersJson from "../catalog-numbers.json";
 import { prepsOf, type PrepAhead } from "./types";
+import type { Measure, Numbers } from "./nutrition";
 
 type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[] };
 type JsonKind = { name: string; aka?: string[]; staple?: boolean; items: JsonItem[] };
@@ -29,6 +32,17 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm(dish))?.prep);
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
+
+/** A catalog dish's numbers (catalog-numbers.json): its unit, its numbers per unit, its main ingredients per unit in raw grams
+ *  with where each one's values are from, and the usual count of units at one home meal per life stage. */
+export type CatalogNumbers = { unit: Measure; per: Numbers; ingredients: { name: string; grams: number; source: string }[];
+  portions: Partial<Record<"toddler" | "child" | "teen" | "adult" | "elder", number>> };
+const NUMBERS = (numbersJson as unknown as { dishes: Record<string, CatalogNumbers> }).dishes;
+/** The numbers of the dish the catalog knows by this name (or aka); null for a dish it does not know or has no numbers for. */
+export const catalogNumbers = (dish: string): CatalogNumbers | null => { const it = ITEMS.get(norm(dish)); return (it && NUMBERS[it.name]) ?? null; };
+/** Every catalog dish with numbers, with its kind (for the revise's list of dishes rich in a nutrient). */
+export const catalogDishNumbers = (): { dish: string; kind: string; numbers: CatalogNumbers }[] =>
+  KINDS.flatMap((k) => k.items.filter((it) => NUMBERS[it.name]).map((it) => ({ dish: it.name, kind: k.name, numbers: NUMBERS[it.name] })));
 /** What a planned dish needs the night before: the catalog's word when it knows the dish (its "nothing" included), else what
  *  the plan step marked (`tagged`, plan.ts prep_ahead), else nothing. */
 export const prepFor = (dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] => {

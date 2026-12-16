@@ -11,7 +11,7 @@ import { dishKey, PLANNER_MADE, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
 import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
-import { ingredientsOf } from "./core/catalog";
+import { catalogNumbers, ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
 import type { DishNumbers, NumbersBook, NumbersRead, Measure } from "./core/nutrition";
 import { ingredientKey, type IngredientGrams, type IngredientStore, type IngredientValue } from "./core/ingredients";
@@ -497,9 +497,9 @@ export function ingredientStore(db: Db, by = "app"): IngredientStore {
 }
 
 /** The dish book as the planner's loop reads and keeps what dishes' portions have in them, with the ingredient table and Flock's
- *  web search the numbers read sums them from. */
+ *  web search the numbers read sums them from, and the catalog's numbers it takes first (catalog-numbers.json). */
 export const numbersBook = (db: Db, emit?: Emit, by = "app", search?: WebSearch, log?: (line: string) => void): NumbersBook => ({
   of: (dish) => dishNumbers(db, dish),
   keep: (read) => keepReadNumbers(db, read, by, emit),
-  ingredients: { store: ingredientStore(db, by), ...(search ? { search } : {}), ...(log ? { log } : {}) },
+  ingredients: { store: ingredientStore(db, by), catalog: catalogNumbers, ...(search ? { search } : {}), ...(log ? { log } : {}) },
 });

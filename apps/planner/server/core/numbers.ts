@@ -3,7 +3,7 @@
 // tracked person's usual portion of each dish on their plates the family has not told (round 6: per dish, no food kinds; fix I1:
 // no call of its own). Code only reads, sums and cleans the answers; it never asks the family and never changes a plan.
 import type { Ask, Asked } from "./ask";
-import { norm } from "./catalog";
+import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
@@ -115,27 +115,54 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
   return { ok: true, json: [...out.values()] };
 }
 
-/** The numbers of these dishes, by the names asked: one call for up to 25, more split into calls asked at once, each tried twice.
+/** The numbers of these dishes, by the names asked. A dish the catalog knows (`src.catalog`: by name or aka) and the family said
+ *  nothing about how they make: its numbers from the catalog's (catalog-numbers.json), with no call; a person's portion of it from the catalog's
+ *  usual count for their life stage (in their dish's unit), else asked with the rest. The rest: one call for up to 25, more split
+ *  into calls asked at once, each tried twice.
  *  A row with an unknown unit or no ingredients is dropped. A failed call leaves its dishes out (read again the next time); only
  *  when every call failed does the read fail. Then each ingredient's values (core/ingredients.ts ingredientValues: the table, then
  *  USDA, the web and the model, in one batch for the whole read), and each dish's numbers summed from them. `notes`: what the
  *  family said about how a dish is made ("our dal has paneer in it"), by the dish's name, for the read to take in. `people`:
  *  tracked people with the dishes (among these) to give their usual portion of, by life stage, in the same call (`counts` on each
- *  row). `src`: the ingredient table and search (none: a table in memory, no search). */
+ *  row). `src`: the ingredient table and search, and the catalog's numbers (none: a table in memory, no search, no catalog). */
 export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: Readonly<Record<string, string>>, people?: readonly PortionPerson[],
   src: IngredientSource = { store: memoryStore() }): Promise<Asked<NumbersRow[]>> {
+  const known = new Map<string, CatalogNumbers>();
+  for (const d of dishes) { const c = notes?.[d]?.trim() || !src.catalog ? null : src.catalog(d); if (c) known.set(norm(d), c); }
+  // The catalog's portion per stage, in the person's dish unit; a person with no stage, or a unit that will not convert, is asked.
+  const counts = new Map<string, NonNullable<NumbersRow["counts"]>>();
+  const askPeople = (people ?? []).map((p) => ({ ...p, dishes: (p.dishes ?? []).flatMap((x) => {
+    const c = known.get(norm(x.dish));
+    if (!c) return [x];
+    const n = p.stage ? c.portions[p.stage] : undefined;
+    const count = n ? convert(n, c.unit, x.unit ?? c.unit) : null;
+    if (!count) return [{ dish: x.dish, unit: x.unit ?? c.unit }];
+    counts.set(norm(x.dish), [...(counts.get(norm(x.dish)) ?? []), { who: p.id, count: Math.round(count * 100) / 100, stage: STAGE_KEPT[p.stage!] }]);
+    return [];
+  }) })).filter((p) => p.dishes?.length);
+  const asked = new Set(askPeople.flatMap((p) => p.dishes!.map((x) => norm(x.dish))));
+  const toAsk = dishes.filter((d) => !known.has(norm(d)) || asked.has(norm(d)));
+  if (known.size) src.log?.(`numbers: from the catalog ${dishes.filter((d) => known.has(norm(d))).join(", ")}${toAsk.some((d) => known.has(norm(d))) ? ` (asked only for portions: ${toAsk.filter((d) => known.has(norm(d))).join(", ")})` : ""}`);
+  const fromCatalog = (d: string, c: CatalogNumbers, more: NumbersRow["counts"] = []): NumbersRow => {
+    const all = [...(counts.get(norm(d)) ?? []), ...more];
+    return { dish: d, unit: c.unit, per: { ...c.per }, ingredients: c.ingredients.map((g) => ({ ...g })), ...(all.length ? { counts: all } : {}) };
+  };
+  if (!toAsk.length) return { ok: true, json: dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!)) };
   const chunks: string[][] = [];
-  for (let i = 0; i < dishes.length; i += NUMBERS_BATCH) chunks.push(dishes.slice(i, i + NUMBERS_BATCH));
-  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes, people)));
+  for (let i = 0; i < toAsk.length; i += NUMBERS_BATCH) chunks.push(toAsk.slice(i, i + NUMBERS_BATCH));
+  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes, askPeople)));
   const failed = rs.filter((r) => !r.ok);
-  if (failed.length && failed.length === rs.length) return failed[0] as Extract<Asked<never>, { ok: false }>;
+  if (failed.length && failed.length === rs.length && !known.size) return failed[0] as Extract<Asked<never>, { ok: false }>;
   if (failed.length) src.log?.(`numbers: ${failed.length} of ${rs.length} calls failed: their dishes are read again the next time`);
   const rows = rs.flatMap((r) => (r.ok ? r.json : []));
-  const values = await ingredientValues(ask, rows.flatMap((x) => x.ingredients.map((g) => g.name)), src);
-  return { ok: true, json: rows.map((x) => {
-    const per = dishPer(x.ingredients, values);
-    return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
-  }) };
+  const read = rows.filter((x) => !known.has(norm(x.dish)));
+  const values = read.length ? await ingredientValues(ask, read.flatMap((x) => x.ingredients.map((g) => g.name)), src) : new Map();
+  return { ok: true, json: [
+    ...dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!, rows.find((x) => norm(x.dish) === norm(d))?.counts)),
+    ...read.map((x) => {
+      const per = dishPer(x.ingredients, values);
+      return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
+    }) ] };
 }
 
 export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";

@@ -620,7 +620,12 @@ export function cycle(d: CycleDeps) {
     });
     const withRows = { ...cur.household, tree };
     const household = withMealPortions(withRows, loop.changed, { before: o.range.map(asPlanned), today });
-    if (household !== withRows || tree !== cur.household.tree) d.households.save({ ...cur, household }, "app");
+    if (household !== withRows || tree !== cur.household.tree) {
+      d.households.save({ ...cur, household }, "app");
+      // The run's caller shows the plan and its gaps from o.stored: its people's rows as saved now, so a dish the run brought in
+      // is counted on its day (never a partial day for a row just saved).
+      o.stored.household = { ...o.stored.household, tree: household.tree };
+    }
     if (!o.quiet) lastRun = { found: [...lastRun.found, ...loop.found], portions: [...lastRun.portions, ...(changedPortions ? portionsSaid(loop.changed, namedTree(o.stored.household.tree, ownerName(o.stored.household.tree, o.stored.setup.chat))) : [])] };
     const all = o.shown();
     const shown = o.pick ? o.pick(loop.changed, all) : all;
@@ -1498,7 +1503,7 @@ export function cycle(d: CycleDeps) {
     const nutritionOf = (n?: TreeNode) => JSON.stringify([n?.nutrition ?? null, n?.targets ?? [], (n?.portions ?? []).filter((r) => r.by === "family")]);
     const topic = new Set([...household.tree.filter((n) => nutritionOf(n) !== nutritionOf(known.tree.find((x) => x.id === n.id))).map((n) => n.id),
       ...(turnedOn ? tracked(household).map((n) => n.id) : [])]);
-    const gap = gapFacts(household, gapsToSay(household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker);
+    const gap = gapFacts(next.household, gapsToSay(next.household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker);
     if (gap.offer) asks.push(gap.offer);
     // What is saved, as they asked: listed and numbered from the saved rows (never the model's words), and kept so their next
     // line can pick one to remove.

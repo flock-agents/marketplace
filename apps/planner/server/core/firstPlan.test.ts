@@ -9,6 +9,7 @@ import type { PlannedMeal } from "./types";
 import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
 import { library } from "../db/schema";
 import { PLAN_NOT_READY } from "./cycle";
+import { catalogNumbers } from "./catalog";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -451,9 +452,11 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [said("Bhindi sabzi", "cup", { kcal: 240 })], numbers: [numbersFor] });
       const k = await withPlan(model);
       await tellAndUpdate(k, { lines: [{ id: "n", text: "our bhindi sabzi is about 240 kcal a cup", who: "Manish" }] });
+      // A catalog dish (owner, 16 Dec): its numbers come from catalog-numbers.json, no numbers call for it.
       const numbersAsked = model.calls.filter((c) => c.purpose === "numbers").map((c) => c.user);
-      expect(numbersAsked.some((u) => u.includes('["Bhindi sabzi"]'))).toBe(true);
-      expect(dishNumbers(k.kit.db, "Bhindi sabzi")).toEqual({ unit: "bowl", per: { kcal: 180, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }, from: "family" });
+      expect(numbersAsked.some((u) => u.includes("Bhindi sabzi"))).toBe(false);
+      const c = catalogNumbers("Bhindi sabzi")!;
+      expect(dishNumbers(k.kit.db, "Bhindi sabzi")).toEqual({ unit: c.unit, per: { ...c.per, kcal: 180 }, from: "family" });
     });
     it("a dish with numbers: theirs converted to its unit, no read", async () => {
       const model = fakeModel({ read: [said("Dal fry", "cup", { kcal: 200 })], numbers: [numbersFor] });

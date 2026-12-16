@@ -3,7 +3,8 @@
 // evening's one question about today's food. Today is Monday 23 Nov 2026, 19:00.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addOption, bookFor, bookView, dishNumbers, dueOptions, ingredientStore, keepReadNumbers, libraryNames, listOptions, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
+import { addOption, bookFor, bookView, dishNumbers, dueOptions, ingredientStore, keepReadNumbers, libraryNames, listOptions, numbersBook, OPTION_GAP_DAYS, rateDishes, removeOption, setFamilyNumbers } from "./dishBook";
+import { catalogNumbers } from "./core/catalog";
 import { staleNumbers } from "./core/nutrition";
 import { REMINDER_PROMPT } from "./routines/reminders";
 
@@ -247,6 +248,10 @@ describe("dish numbers on the dish book", () => {
     expect([...store.get(["SEMOLINA", "ghee"]).values()]).toEqual([{ name: "semolina", per: { kcal: 361, protein_g: 12.7, carbs_g: 72.8, fat_g: 1.1, fibre_g: 3.9 }, source: "usda:168933", food: "Semolina, unenriched", at: "2026-12-16T11:00:00.000Z" }]);
     expect(k.rows("ingredient_values")).toHaveLength(1);
     expect((await k.owner("GET", "/api/_data/ingredient_values")).status).not.toBe(200);
+  });
+
+  it("the planner's numbers book reads a catalog dish's numbers from the catalog first (owner, 16 Dec)", () => {
+    expect(numbersBook({} as never).ingredients!.catalog).toBe(catalogNumbers);
   });
 
   it("a dish the planner made up is not the family's until they keep it (owner, 15 Dec)", async () => {

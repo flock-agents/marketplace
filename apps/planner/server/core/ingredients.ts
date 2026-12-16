@@ -7,7 +7,7 @@
 import usdaText from "./usda-foods.tsv" with { type: "text" };
 import indbText from "./indb-foods.tsv" with { type: "text" };
 import type { Ask } from "./ask";
-import { norm } from "./catalog";
+import { norm, type CatalogNumbers } from "./catalog";
 import { NUTRIENTS, type Numbers } from "./nutrition";
 import type { WebSearch } from "../model";
 
@@ -16,8 +16,10 @@ import type { WebSearch } from "../model";
 export type IngredientValue = { name: string; per: Numbers; source: string; food?: string | null; at: string };
 /** The app's ingredient table (dishBook.ts ingredientStore), by normalised name. */
 export type IngredientStore = { get: (names: readonly string[]) => Map<string, IngredientValue>; put: (rows: readonly IngredientValue[]) => void };
-/** What the numbers read needs to turn ingredients into numbers: the table, Flock's web search (none on an older Flock), the time. */
-export type IngredientSource = { store: IngredientStore; search?: WebSearch; now?: () => Date; log?: (line: string) => void };
+/** What the numbers read needs to turn ingredients into numbers: the table, Flock's web search (none on an older Flock), the time;
+ *  and `catalog`, the numbers of a dish the catalog knows (catalog.ts catalogNumbers: read with no call; none: every dish read). */
+export type IngredientSource = { store: IngredientStore; search?: WebSearch; now?: () => Date; log?: (line: string) => void;
+  catalog?: (dish: string) => CatalogNumbers | null };
 /** One ingredient of one unit of a dish, in raw grams, with where its values came from once known. */
 export type IngredientGrams = { name: string; grams: number; source?: string };
 
