@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { defineTableFields, kitFetch, subscribeEvents } from "../flock/ui";
 import { leadSetting, type LeadSetting } from "./lead";
-import { CATEGORIES as CATS, KINDS as KINDS_ } from "../../server/db/constants";
+import { CATEGORIES as CATS, DIRECTIONS, KINDS as KINDS_ } from "../../server/db/constants";
 
-export interface Transaction { id: string; date: string; merchant: string; category: string; amount: number }
-export interface Holding { id: string; name: string; kind: string; value: number; invested: number }
-export interface Goal { id: string; goal: string; saved: number; target: number; by: string | null }
+export interface Transaction { id: string; date: string; merchant: string; category: string; amount: number; direction: string | null; receipt: string[] | null }
+export interface Holding { id: string; name: string; kind: string; value: number; invested: number; gain: number | null; change: number | null }
+export interface Goal { id: string; goal: string; saved: number; target: number; by: string | null; progress: number | null }
 export interface MonthTotals { month: string; income: number; expenses: number; invested: number }
 export interface BudgetLine { category: string; spent: number; limit: number }
 /** What the chat is pointed at: the row the viewer last picked. */
@@ -52,21 +52,28 @@ export function useOverviewLead(): LeadSetting {
 
 // Each table's fields, named once: the page blocks (View), a row's own page and the owner's own pages read them.
 // The first field is the row's title. Labels match flock.app.json customize, so a renamed field reads the same everywhere.
+// Receipt has no kind: it shows as the files field the kit serves. Gain, Change and Progress are worked out by the kit
+// (template formulas in flock.app.json) and never edited; Change is a signed percent, Progress a plain one.
 defineTableFields<Transaction>("transactions", () => [
   { key: "merchant", label: "Merchant", width: "wide" },
   { key: "date", label: "Date", kind: "date" },
   { key: "category", label: "Category", kind: "select", options: CATEGORIES },
+  { key: "direction", label: "Spent or received", kind: "select", tones: { Spent: "neutral", Received: "success" }, options: [...DIRECTIONS] },
   { key: "amount", label: "Amount", kind: "signed", align: "end" },
+  { key: "receipt", label: "Receipt" },
 ]);
 defineTableFields<Holding>("holdings", () => [
   { key: "name", label: "Holding", width: "wide" },
   { key: "kind", label: "Kind", kind: "select", options: KIND_LIST },
   { key: "invested", label: "Invested", kind: "money", align: "end" },
   { key: "value", label: "Worth today", kind: "money", align: "end" },
+  { key: "gain", label: "Gain", kind: "signed", align: "end", editable: false },
+  { key: "change", label: "Change", kind: "percent", align: "end", editable: false },
 ]);
 defineTableFields<Goal>("goals", () => [
   { key: "goal", label: "Goal", width: "wide" },
   { key: "saved", label: "Saved so far", kind: "money", align: "end" },
   { key: "target", label: "Target", kind: "money", align: "end" },
   { key: "by", label: "By", kind: "date" },
+  { key: "progress", label: "Progress", kind: "share", align: "end", editable: false },
 ]);

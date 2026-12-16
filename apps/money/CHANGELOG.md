@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- Spent or received, never a minus sign. A transaction has a "Spent or received" field, and its amount is typed as a
+  plain number: "Money spent" and "Money received" set it, and the app's own server gives the amount its sign before the
+  row is stored (`server/direction.ts`). Changing the field turns the sign round. An agent that writes a negative amount
+  still records money spent. Rows from before get the field from their sign at the next start; no amount changes.
+- Investments shows the gain again: worth today, invested and gain in one strip, in compact rupees (₹2.75L). Each holding
+  has a Gain and a Change (the gain as a percent of invested), worked out by the app at every read and shown in the table.
+  The strip is a new block, `summary`; the two numbers it replaces (`totals`, with `worth` and `invested`) are gone, so a
+  change the owner made to them is listed as off. The share by kind chart no longer names its series (the binding fills it).
+- Goals have a Progress field: saved over target, as a percent, worked out at every read. The Goals page keeps its bar
+  per goal.
+- A transaction has a Receipt: photos or files of the bill, on its page. A transaction's page and its links are named by
+  its merchant, not its date.
+- Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `server/direction.ts`,
+  `server/index.ts`, `server/db/schema.ts`, `server/db/constants.ts`, `src/pages/shared.ts`, `pages/investments.json` and
+  the `customize` block of `flock.app.json`.
+
 ## 1.2.0-beta.6
 
 - Transactions and Investments are page files, `pages/transactions.json` and `pages/investments.json`, drawn by AppShell.

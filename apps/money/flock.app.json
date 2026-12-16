@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.2.0-beta.6",
+  "version": "1.2.0-beta.7",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -101,6 +101,7 @@
     "tables": {
       "transactions": {
         "label": "Transactions",
+        "title": "merchant",
         "addFields": true,
         "fields": {
           "date": {
@@ -118,6 +119,14 @@
           "amount": {
             "label": "Amount",
             "locked": true
+          },
+          "direction": {
+            "label": "Spent or received",
+            "locked": true
+          },
+          "receipt": {
+            "label": "Receipt",
+            "type": "files"
           }
         },
         "body": true,
@@ -127,6 +136,7 @@
             "values": {
               "date": "$today",
               "category": "Groceries",
+              "direction": "Spent",
               "amount": 0
             },
             "default": true
@@ -136,6 +146,7 @@
             "values": {
               "date": "$today",
               "category": "Other income",
+              "direction": "Received",
               "amount": 0
             }
           }
@@ -177,6 +188,18 @@
           "value": {
             "label": "Worth today",
             "locked": true
+          },
+          "gain": {
+            "label": "Gain",
+            "type": "formula",
+            "expr": "{value} - {invested}",
+            "format": "money"
+          },
+          "change": {
+            "label": "Change",
+            "type": "formula",
+            "expr": "round(({value} - {invested}) * 100 / {invested}, 1)",
+            "format": "percent"
           }
         },
         "body": true,
@@ -211,6 +234,12 @@
           "by": {
             "label": "By",
             "locked": true
+          },
+          "progress": {
+            "label": "Progress",
+            "type": "formula",
+            "expr": "round({saved} * 100 / {target})",
+            "format": "percent"
           }
         },
         "body": true,

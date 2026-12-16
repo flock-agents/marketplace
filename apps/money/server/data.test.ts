@@ -5,8 +5,7 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
-import { changePct } from "./db/constants";
-import { sampleHoldings, sampleTransactions } from "./db/seed";
+import { seed, sampleHoldings, sampleTransactions } from "./db/seed";
 
 const columns = async (table: string) => {
   const hono = new Hono();
@@ -21,11 +20,17 @@ describe("money data", () => {
     for (const t of sampleTransactions()) expect(Object.keys(t)).not.toContain("account");
     expect(Object.keys(schema)).not.toContain("ACCOUNTS");
   });
-  it("holdings store worth and invested only; the change is worked out", async () => {
+  it("holdings store worth and invested only; the gain and change are worked out", async () => {
     expect(await columns("holdings")).not.toContain("change_pct");
     for (const h of sampleHoldings) expect(Object.keys(h)).not.toContain("change_pct");
-    expect(changePct(1240000, 960000)).toBe(29.2);
-    expect(changePct(800000, 800000)).toBe(0);
-    expect(changePct(5, 0)).toBeNull();
+    const hono = new Hono();
+    await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "money-data-")), apiUrl: null, token: null, agent: null } },
+      { schema, seed, dbFile: ":memory:", appName: "T", codeDir: join(import.meta.dir, "..") });
+    const rows = ((await (await hono.request("/api/_data/holdings?limit=50", { headers: { "X-Flock-User": "owner" } })).json()) as any).rows as any[];
+    const of = (name: string) => rows.find((r) => r.name.startsWith(name));
+    expect(of("Parag Parikh")).toMatchObject({ gain: 280000, change: 29.2 });
+    expect(of("SBI FD")).toMatchObject({ gain: 0, change: 0 });
+    const goals = ((await (await hono.request("/api/_data/goals?limit=50", { headers: { "X-Flock-User": "owner" } })).json()) as any).rows as any[];
+    expect(goals.find((g) => g.goal === "Goa trip").progress).toBe(82);
   });
 });

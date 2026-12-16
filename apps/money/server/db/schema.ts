@@ -1,6 +1,6 @@
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 import { kitColumns } from "@flock/app-kit";
-export { CATEGORIES, KINDS, INCOME_CATEGORIES, INVESTMENTS } from "./constants";
+export { CATEGORIES, DIRECTIONS, KINDS, INCOME_CATEGORIES, INVESTMENTS } from "./constants";
 
 
 /** Every money, transaction and holding amount is whole rupees. A negative transaction amount is money spent. */
@@ -10,6 +10,8 @@ export const transactions = sqliteTable("transactions", {
   merchant: text("merchant").notNull(),
   category: text("category").notNull(),
   amount: integer("amount").notNull(),                // negative = spend
+  direction: text("direction"),                       // Spent | Received: the amount's sign follows it (server/direction.ts)
+  receipt: text("receipt"),                           // files: a JSON list of _files ids (declared "files" in flock.app.json)
 });
 
 /** One spending limit per category per month. How much was spent is worked out from the transactions. */

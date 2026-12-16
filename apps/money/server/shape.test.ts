@@ -27,7 +27,7 @@ describe("the shape the template opens", () => {
     expect(c.pages.map((p: any) => [p.id, !!p.locked])).toEqual([["overview", true], ["transactions", false], ["budgets", false], ["investments", false], ["goals", false]]);
     expect(JSON.stringify(await get("/api/_app/pages/transactions"))).toContain("all_transactions");
     const inv = JSON.stringify(await get("/api/_app/pages/investments"));
-    for (const id of ["worth", "invested", "by_kind", "all_holdings"]) expect(inv).toContain(id);
+    for (const id of ["summary", "by_kind", "all_holdings"]) expect(inv).toContain(id);
   });
   it("a new transaction, holding or goal starts from its row template, so every required field is filled", async () => {
     const { post } = await boot();
