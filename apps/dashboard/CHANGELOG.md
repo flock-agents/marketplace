@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- Overview shows again what it showed before the page files: under the trend, the chosen number's last five readings, and
+  the five latest events as "Recent". Each is a fixed list (`View` with `chrome: "none"`, "Show all" past five) and a
+  row opens as its own page, where it can be edited or deleted with Undo. Recent and Readings keep every row.
+- The numbers at the top stay code: each is the newest reading of its label, with the change from the one before, which a
+  bound StatStrip cannot work out.
+- Built with Flock's component library 1.17.0. Needs Flock 0.34.0 or later. A customized copy: take
+  `src/pages/OverviewPage.tsx`.
+
 ## 1.2.0-beta.1
 
 - Recent and Readings are new pages, made of blocks: `pages/recent.json` (how many events of each kind, then every event)

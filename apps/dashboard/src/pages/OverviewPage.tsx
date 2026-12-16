@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Chart, Empty, ErrorCard, Page, Section, Skeleton, StatStrip, Tabs, useTable, label } from "../flock/ui";
+import { Chart, Empty, ErrorCard, Page, Section, Skeleton, StatStrip, Tabs, View, useTable, label } from "../flock/ui";
 import { deltaOf, kindOf, latestPerLabel, localDate, statValue, whenText, type Metric } from "./shared";
 
-/** The newest reading of each label and one label's trend. Stays code: "the newest reading of each label" and a trend per
- *  label are worked out here, which no page block does yet. Readings and events are the page files `readings` and `recent`. */
+/** The newest reading of each label, one label's trend with its last readings, and the latest events. Stays code: "the newest
+ *  reading of each label" and a trend per label are worked out here, which no page block does. Every reading and every event
+ *  are the page files `readings` and `recent`; the short lists here are fixed views of the same tables (a row opens as its page). */
 export function OverviewPage() {
   const [picked, setPicked] = useState<string | null>(null);
   // The page reads the newest 500 readings; a label with no reading among them drops off the strip, so agents post every label together.
@@ -26,11 +27,17 @@ export function OverviewPage() {
         <StatStrip stats={latest.map((m) => ({ label: m.label, ...statValue(m), delta: deltaOf(metrics.rows, m.label) ?? undefined, hint: m.unit ? `in ${m.unit}` : undefined }))} />
       ) : null}
       {latest.length === 0 ? <Empty title="No numbers yet" hint="Ask the assistant to start posting readings, or add a row to metrics." object="globe" /> : (
-        <Section title="Trend">
-          {latest.length > 1 ? <Tabs tabs={latest.map((m) => ({ id: m.label, label: m.label }))} value={shown!} onChange={setPicked} /> : null}
-          <Chart type="line" kind={k === "number" ? undefined : k} data={trend.map((m) => ({ label: pointLabel(m), [shown!]: m.value }))} series={[{ key: shown!, label: shown!, tone: "accent" }]} />
-        </Section>
+        <>
+          <Section title="Trend">
+            {latest.length > 1 ? <Tabs tabs={latest.map((m) => ({ id: m.label, label: m.label }))} value={shown!} onChange={setPicked} /> : null}
+            <Chart type="line" kind={k === "number" ? undefined : k} data={trend.map((m) => ({ label: pointLabel(m), [shown!]: m.value }))} series={[{ key: shown!, label: shown!, tone: "accent" }]} />
+          </Section>
+          <View key={shown} id="overview_readings" table="metrics" heading={`${shown} readings`} chrome="none" limit={5}
+            view={{ layout: "list", properties: ["value", "created_at"], sort: "-created_at", filter: [{ field: "label", op: "eq", value: shown }] }} />
+        </>
       )}
+      <View id="overview_recent" table="events" heading="Recent" chrome="none" limit={5}
+        view={{ layout: "list", properties: ["title", "at", "kind"], sort: "-at" }} />
     </Page>
   );
 }
