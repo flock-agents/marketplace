@@ -3,7 +3,7 @@
 // tomorrow, by life stage.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { fakeModel } from "./fakeModel.fixture";
+import { fakeModel, onePortionEach } from "./fakeModel.fixture";
 import { joinOwed } from "./owed";
 import { keepReadNumbers } from "../dishBook";
 import type { PlannedMeal } from "./types";
@@ -111,6 +111,19 @@ describe("set_tracking", () => {
   it("no planned home meal ahead at all: the life-stage line only", async () => {
     const { k } = await home(fakeModel({}), HOUSE, []);
     expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I have assumed child portion sizes for Kabir, correct me if I am wrong.");
+  });
+
+  // Round 6 fix C1: a model default filled quietly is never a change: an unrelated message owes nothing and says no one's gaps.
+  it("a dish with no portion yet and an unrelated tell: nothing owed, no plan update, no still_short, no plan call", async () => {
+    const house = { ...HOUSE, tree: HOUSE.tree.map((n) => (n.id === "self" ? { ...n, portions: [MODEL_ROWS[0]],
+      targets: [{ id: "self:protein_g", nutrient: "protein_g", min: 200, said: { quote: "200 g protein", by: "Ravi" } }] } : n)) };
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }], portions: [onePortionEach] });
+    const { k } = await home(model, house);
+    const r = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Meera" }] });
+    expect(r.plan_update ?? null).toBeNull();
+    expect(r.still_short).toEqual([]);
+    expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
+    expect(model.purposes().filter((p) => NO_CALLS.includes(p))).toEqual(["read"]);
   });
 
   it("already as asked: nothing saved, a note; no one by that name: ok false with a note; a bad call is refused", async () => {

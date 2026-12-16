@@ -109,6 +109,11 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
   return out;
 }
 
+/** The tree with only the family's own portion rows (round 6 fix C1): what a change is judged on, so a model default filled
+ *  quietly is never a change that owes meals or puts someone's gaps in a reply. */
+export const familyPortionsOnly = (tree: readonly TreeNode[]): TreeNode[] =>
+  tree.map((n) => (n.portions?.some((r) => r.by !== "family") ? { ...n, portions: n.portions.filter((r) => r.by === "family") } : n));
+
 const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const k of NUTRIENTS) to[k] += per[k] * times; };
 

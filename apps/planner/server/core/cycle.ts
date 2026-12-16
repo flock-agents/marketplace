@@ -7,7 +7,7 @@ import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
-import { dayNumbers, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
+import { dayNumbers, familyPortionsOnly, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
 import { familyNumbers, fillPortions, portionPeople, readNumbers } from "./numbers";
 import { platesFor, presentAt } from "./presence";
 import { keepWhatWasSaid } from "./guard";
@@ -1209,7 +1209,8 @@ export function cycle(d: CycleDeps) {
     // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
     const changedNeeds = changedNeedIds(known, household, r.changes);
     // The household as saved differs from before this message (tree, needs, routine, slots, cooks, words): the generic path below.
-    const householdChanged = JSON.stringify([known.tree, known.routine]) !== JSON.stringify([household.tree, household.routine]);
+    // A model portion filled quietly is not a change (round 6 fix C1).
+    const householdChanged = JSON.stringify([familyPortionsOnly(known.tree), known.routine]) !== JSON.stringify([familyPortionsOnly(household.tree), household.routine]);
     // An option touch plans its meal again only to bring in a due option it does not have yet (withOptions); otherwise the
     // option is on the dish list and the meal stays as it is.
     const has = (t: Target) => { const m = ahead.find((x) => mealKey(x) === mealKey(t)); return !!m && (t.options ?? []).some((o) => m.dishes.some((x) => dishKey(x) === dishKey(o))); };
@@ -1511,7 +1512,7 @@ export function cycle(d: CycleDeps) {
     // The targets still missed that bear on this turn (round 4): this turn's plan run's, the view's days', and those of the people
     // whose own tracking, targets or portions this message changed; then the one offer of dishes found for them.
     const plan = planAhead(next, today);
-    const nutritionOf = (n?: TreeNode) => JSON.stringify([n?.nutrition ?? null, n?.targets ?? [], n?.portions ?? []]);
+    const nutritionOf = (n?: TreeNode) => JSON.stringify([n?.nutrition ?? null, n?.targets ?? [], (n?.portions ?? []).filter((r) => r.by === "family")]);
     const topic = new Set(household.tree.filter((n) => nutritionOf(n) !== nutritionOf(known.tree.find((x) => x.id === n.id))).map((n) => n.id));
     const gap = gapFacts(household, gapsToSay(household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker);
     if (gap.offer) asks.push(gap.offer);
