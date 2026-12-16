@@ -83,28 +83,48 @@ describe("family-calendar against its released versions", () => {
     return workspace;
   };
 
-  /** A copy of the current family-calendar with one schema edit. */
-  const editedCopy = (from: string, to: string) => {
+  /** A copy of the current family-calendar with edits, each `[file under the app, from, to]`. */
+  const editedCopy = (...edits: [string, string, string][]) => {
     const dir = mkdtempSync(join(tmpdir(), "row-keeping-test-"));
     made.push(dir);
     const app = join(dir, "family-calendar");
     cpSync(join(REPO, "apps", "family-calendar"), app, { recursive: true, filter: (p) => !p.includes("node_modules") });
-    const schema = join(app, "server", "db", "schema.ts");
-    const text = readFileSync(schema, "utf8");
-    if (!text.includes(from)) throw new Error(`schema.ts has no ${from}`);
-    writeFileSync(schema, text.replace(from, to));
+    for (const [file, from, to] of edits) {
+      const path = join(app, file);
+      const text = readFileSync(path, "utf8");
+      if (!text.includes(from)) throw new Error(`${file} has no ${from}`);
+      writeFileSync(path, text.replace(from, to));
+    }
     return app;
   };
+  const SCHEMA = "server/db/schema.ts";
+  // The app's own step after the kit's sync: since the kit keeps every field and row it no longer serves (its schema sync never
+  // loses data), removing data is only ever the app's own explicit step, so that is where a loss is made here.
+  const MOUNTED = "ensureInternalTables(kit.sqlite);";
+  const ownStep = (sql: string): [string, string, string] => ["server/index.ts", MOUNTED, `${MOUNTED}\nkit.sqlite.exec(${JSON.stringify(sql)});`];
 
-  it("a new required field without a default fails, with the change named", async () => {
-    const app = editedCopy('  emoji: text("emoji"),', '  emoji: text("emoji"),\n  nickname: text("nickname").notNull(),');
+  it("a new required field without a default is refused at start, and the refusal fails the check", async () => {
+    const app = editedCopy([SCHEMA, '  emoji: text("emoji"),', '  emoji: text("emoji"),\n  nickname: text("nickname").notNull(),']);
+    const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v4.2.0"] });
+    expect(failures).toEqual([
+      'the new version\'s schema step said "error" on family-calendar-v4.2.0\'s data']);
+  }, 120_000);
+
+  it("rows the app's own step deletes are caught, with the table named", async () => {
+    const app = editedCopy(ownStep("DELETE FROM members"));
     const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v4.2.0"] });
     expect(failures).toEqual([
       'from family-calendar-v4.2.0: lost-rows members: deletes 3 of the 3 rows of "members"']);
   }, 120_000);
 
+  it("a field the code stops declaring is kept by the kit, so it is no loss", async () => {
+    const app = editedCopy([SCHEMA, '  emoji: text("emoji"),', ""]);
+    const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v2.0.3"] });
+    expect(failures).toEqual([]);
+  }, 120_000);
+
   it("a field dropped from a table with rows is caught against an old release", async () => {
-    const app = editedCopy('  emoji: text("emoji"),', "");
+    const app = editedCopy([SCHEMA, '  emoji: text("emoji"),', ""], ownStep("ALTER TABLE members DROP COLUMN emoji"));
     const { failures } = await checkApp("family-calendar", app, flockDir, { tags: ["family-calendar-v2.0.3"] });
     expect(failures).toEqual([
       'from family-calendar-v2.0.3: drop-column members.emoji: deletes the field "members.emoji" (3 rows have it)']);
