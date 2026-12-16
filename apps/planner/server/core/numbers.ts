@@ -25,8 +25,21 @@ its main ingredients that carry nutrition (grains and flours, dals and other pul
 sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each with its grams weighed raw, before cooking: the
 dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
 vegetables, meat and fish, the dairy as bought, and all the oil, ghee or butter one unit is cooked, fried or finished in. Leave out
-spices, salt, water and pinches of herbs. Name each ingredient in plain generic American English, the name the USDA food table gives
-it, translating any local or regional name. Every dish has at least one ingredient.
+spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes it, not a restaurant's richer, denser one:
+- a bowl of a dal or a bean or pea curry is mostly water: about 15-25 g of dry pulses; a thin lentil soup or a curry thickened with
+  gram flour, 5-15 g
+- cooked rice weighs about three times its raw grain: a bowl of plain rice is about 45 g raw; where rice shares the bowl with dal,
+  meat, yoghurt or vegetables, its grain and pulses together are about 25-30 g
+- a bowl of a meat or fish curry holds about 50-80 g of raw meat or fish weighed without bone; an egg curry or scramble 1 to 1.5
+  eggs. Name the meat as it is cooked, in the USDA table's words: the animal, the cut, "meat only" or "meat and skin" (chicken,
+  meat only; chicken thigh, meat and skin; goat; lamb shoulder)
+- count the onion, tomato, potato and other vegetables a curry or a mixed dish is cooked with, often 30-90 g raw in a bowl, each by
+  its own name, never just "vegetables"
+- oil, ghee or butter: about 3-8 g in a bowl of a home curry or dal, up to about 12 g in a dry fry or a slow-fried rich gravy
+- a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g; a deep-fried
+  piece soaks up about a fifth of its flour's weight in oil.
+Name each ingredient in plain generic American English, the name the USDA food table gives it, translating any local or regional
+name. Every dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
