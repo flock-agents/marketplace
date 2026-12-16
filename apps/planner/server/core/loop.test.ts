@@ -595,6 +595,26 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
+  // Live run 8 bug 4: the 80 g re-plan (a target change: the re-check path) dropped a round that cut the shortfall on a ranking key
+  // ahead of it. A round that shrinks the firm gap with no new hard break is kept, whatever else the re-check counts.
+  it("a re-check round that shrinks a firm gap is kept though the scorer now fails another of the person's meals", async () => {
+    const r = rig("Dal rice");
+    const failing: Scorer = async (input) => {
+      r.events.push("score");
+      const dal = has(input.plan, "Dal rice");
+      return { ok: true, json: { meals: [{ date: "2026-12-16", meal: "Lunch", plates: [{ who: "dad", score: dal ? 3 : 9, ok: !dal, why: dal ? "too much the same" : "fine" }] }],
+        sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores };
+    };
+    const range = [{ date: "2026-12-15", meal: "Lunch", ...lunch("x", "Plain rice") }, { date: "2026-12-16", meal: "Lunch", ...lunch("y", "Paneer curry") }]
+      .map(({ id: _id, ...m }) => m) as unknown as PlannedMeal[];
+    const logs: string[] = [];
+    const out = await planLoop(r.ask, failing, { household: fam(true), today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: null, numbers: bookOf(["plain rice", "paneer curry"]), recheck: { meals: new Set(["2026-12-15 Lunch", "2026-12-16 Lunch"]), who: new Set(["dad"]) } }, (l) => logs.push(l));
+    if (!out.ok) throw new Error("loop failed");
+    expect(r.events).toContain("revise");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
+  });
+
   it("a round that makes a gap day partial is not counted as a fix", async () => {
     const r = rig("Mystery stew");
     const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));

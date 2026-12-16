@@ -638,8 +638,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const s = await score(candidate, targets);
     if (!s.ok) { log(`loop: score failed (${s.code}), the last plan is kept`); break; }
     // Rank (owner, round 7): fewer hard rules broken (allergy, diet, faith, a "No X") first, whatever else; then fewer removed
-    // dishes left on plates; then fewer firm target gaps and dishes over the new-dish allowance; then the smaller shortfall;
-    // then the higher household-weighted score.
+    // dishes left on plates; then fewer firm target gaps and dishes over the new-dish allowance; then the smaller shortfall (live
+    // run 8: a round that shrinks a firm gap with no new hard break is kept, before a re-check's count of failing meals); then
+    // the higher household-weighted score.
     const roundKeys = new Set(targets.map(mealKey));
     targets.forEach((t) => everTried.add(mealKey(t)));
     const firmBefore = firmOf(best), firmNow = firmOf(candidate, firmBefore);
@@ -653,10 +654,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // whose noise on meals the change is not about must never drop a round that fixed it.
     const inScope = i.recheck ? [revisable(s.json, candidate).length, revisable(bestScores, best).length] : [0, 0];
     const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had
-      : firmCountNow !== firmCountBefore ? firmCountNow < firmCountBefore : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : shortNow !== shortBefore ? shortNow < shortBefore : totalNow > totalBefore;
+      : firmCountNow !== firmCountBefore ? firmCountNow < firmCountBefore : shortNow !== shortBefore ? shortNow < shortBefore : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : totalNow > totalBefore;
     log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
     // What decided it, in rank order (protein tune: a round with every small step was dropped and nothing said why).
-    if (!better) log(`loop: round ${round} compared: hard ${hardBefore}→${hardNow}, removed left ${had}→${left}, firm gaps and new dishes over the allowance ${firmCountBefore}→${firmCountNow}${tooNew(candidate).length ? ` (over the allowance: ${[...new Set(tooNew(candidate).flatMap((f) => f.ids.map((x) => x.split("|").pop())))].join(", ")})` : ""}, shortfall ${Math.round(shortBefore)}→${Math.round(shortNow)}, total ${totalBefore.toFixed(2)}→${totalNow.toFixed(2)}`);
+    if (!better) log(`loop: round ${round} compared: hard ${hardBefore}→${hardNow}, removed left ${had}→${left}, firm gaps and new dishes over the allowance ${firmCountBefore}→${firmCountNow}${tooNew(candidate).length ? ` (over the allowance: ${[...new Set(tooNew(candidate).flatMap((f) => f.ids.map((x) => x.split("|").pop())))].join(", ")})` : ""}, shortfall ${Math.round(shortBefore)}→${Math.round(shortNow)}${i.recheck ? `, meals failing on the change ${inScope[1]}→${inScope[0]}` : ""}, total ${totalBefore.toFixed(2)}→${totalNow.toFixed(2)}`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
     next.json.newToFamily.forEach((d) => newToFamily.add(d));
     best = candidate;
