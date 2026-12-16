@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0-beta.2
+
+- **Shape the trip without code.** An agent can now add the family's own fields to stops and things to do, write a page for any stop or thing to do (notes, a checklist, links), add whole lists of their own (a packing list, a budget) and pages beside the trip. All of it is the app's data, so later updates keep it and the copy stays updatable. Declared in `flock.app.json` `customize`.
+- The four pages stay as they are and are locked: they can be renamed, never hidden, because the route, search, bookings and map work lives in them. A new name and the owner's own pages show in the tabs (`customPages` in `src/App.tsx`).
+- Status on stops and things to do shows as a status with groups. New things to do start as a family idea, with a short "Before you go" page.
+- The sample trip has a page for Eravikulam National Park and the Tea Museum.
+- Tests send the viewer's app level when they edit a stop, as Flock does.
+- Needs Flock 0.34.0 or later (`minFlockVersion`).
+
 ## 0.13.0-beta.1
 
 - **One write per booking.** The trip writes its bookings and kept places to Flock's event store only; Family Calendar shows them from there (4.0.0 and later). The second copy it also sent to Family Calendar is gone, so a kept place with no booking reference no longer shows twice.
