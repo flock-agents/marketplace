@@ -12,7 +12,7 @@ import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
 
 type Kit = Awaited<ReturnType<typeof boot>>;
 const NOW = new Date("2026-12-08T12:00:00+05:30");
-const UPSTREAM = { fast: "google/gemini-3.1-flash-lite", balanced: "google/gemini-3.5-flash-lite", "balanced-reasoning": "google/gemini-3.5-flash-lite", best: "google/gemini-3.5-flash-lite" };
+import { PROD_UPSTREAM as UPSTREAM } from "./lib/prod";
 /** The fixture's real names out, neutral ones in. */
 const NAMES: [RegExp, string][] = [[/Lata/g, "Meera"], [/Yash/g, "Aarav"], [/Manish/g, "Arun"], [/Appa/g, "Dad"]];
 const neutral = (f: FamilyFixture): FamilyFixture => {
