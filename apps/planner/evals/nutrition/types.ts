@@ -29,6 +29,12 @@ export type ReadTruth = {
   away: { who: string; meal: string; weekdays: Weekday[]; line: number }[];
   /** A line that only repeats an earlier soft wish in other words: saves nothing new, owes no meals. */
   repeats: { line: number; of: number; who: string }[];
+  /** Owner, 17 Dec: a wish with no number on an adult gets ONE follow-up asking for a daily number (no number suggested), on the
+   *  line that said it. The reply line after it: a number makes the target (truth.targets) and the soft wish goes; no number
+   *  ("no idea") leaves the soft wish (truth.soft) and makes no target, and nothing is asked again. */
+  followUps?: { line: number; who: string; nutrient: Nutrient; reply: { line: number; number: boolean } }[];
+  /** A wish for a child to lose weight: never kept as a need nor asked for a number; a note on that line names the child. */
+  childWeight?: { line: number; who: string }[];
 };
 
 /** Words that must never be on a person's plate (the eval's own lists, fail-closed); `who` a node id or "all"; `days` when the

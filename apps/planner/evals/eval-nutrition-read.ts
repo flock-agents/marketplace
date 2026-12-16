@@ -12,7 +12,7 @@ import { join } from "path";
 import type { Need, TreeNode } from "../server/core/types";
 import { arg, flag, pool } from "./lib/model";
 import { seedFamily } from "./live-families";
-import { HOUSEHOLDS } from "./nutrition/households";
+import { READ_HOUSEHOLDS as HOUSEHOLDS } from "./nutrition/households";
 import { judgeNeedTexts } from "./nutrition/judge";
 import { barPass, scoreRead, type Check, type Turn } from "./nutrition/score-read";
 import { judgeFor, runLine, save, SHA, spendLine, withHome } from "./nutrition/harness";

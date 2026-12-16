@@ -92,7 +92,7 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
   }
 
   // Right person, nothing else: only the nodes the lines name change; no node added or removed.
-  const expected = new Set(["household", ...t.targets.map((x) => x.who), ...t.soft.map((x) => x.who), ...t.hard.map((x) => x.who), ...t.portions.map((x) => x.who)]);
+  const expected = new Set(["household", ...(t.childWeight ?? []).map((x) => x.who), ...t.targets.map((x) => x.who), ...t.soft.map((x) => x.who), ...t.hard.map((x) => x.who), ...t.portions.map((x) => x.who)]);
   const changed = tree.filter((n) => nutritionState(n) !== nutritionState(nodeOf(seed, n.id))).map((n) => n.id);
   const wrong = changed.filter((id) => !expected.has(id));
   add("right person", !wrong.length, wrong.length ? `changed: ${wrong.join(", ")}` : `changed ${changed.join(", ") || "nothing"}`, "all");
@@ -109,6 +109,29 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
     add(`repeat line ${rp.line + 1} saves nothing`, same, same ? "needs unchanged" : `needs changed: ${JSON.stringify((turn.needsAfter[rp.who] ?? []).map((x) => x.text))}`);
     add(`repeat line ${rp.line + 1} owes no meals`, owed === 0, `${owed} meals owed`);
     add(`repeat line ${rp.line + 1} already noted`, noted, `notes: ${JSON.stringify(turn.answer?.notes ?? [])}`);
+  }
+
+  // Owner, 17 Dec: one follow-up for a number on the wish's line (no number suggested); the reply settles it; never asked twice.
+  const askOn = (line: number) => (turns.find((x) => x.line === line)?.answer?.ask ?? []).find((a: { id?: string }) => a.id === "nutrition_ask") as { text: string } | undefined;
+  const nameOf = (id: string) => nodeOf(tree, id)?.name ?? id;
+  for (const f of t.followUps ?? []) {
+    const ask = askOn(f.line), word = NUTRIENT_WORDS[f.nutrient];
+    const who = f.who === h.lines[f.line].who ? /\byou\b/i : new RegExp(`\\b${nameOf(f.who)}\\b`, "i");
+    add(`follow-up asked ${f.who} ${f.nutrient}`, !!ask && word.test(ask.text) && who.test(ask.text) && !/\d/.test(ask.text), ask ? `"${ask.text}"` : "no nutrition ask on that line", "all");
+    const again = askOn(f.reply.line);
+    add(`follow-up not asked again ${f.who} ${f.nutrient}`, !again || !word.test(again.text), again ? `"${again.text}"` : "none");
+    const soft = (nodeOf(tree, f.who)?.needs ?? []).filter((x) => !x.hard && ((x.nutrients ?? []).includes(f.nutrient) || word.test(x.text)));
+    const target = (nodeOf(tree, f.who)?.targets ?? []).some((x) => x.nutrient === f.nutrient);
+    add(f.reply.number ? `number reply firm ${f.who} ${f.nutrient}` : `no-number reply stays soft ${f.who} ${f.nutrient}`,
+      f.reply.number ? target && !soft.length : !target && soft.length === 1,
+      `target ${target ? "saved" : "none"}; soft: ${soft.map((x) => `"${x.text}"`).join(" | ") || "none"}`, "all");
+  }
+  for (const c of t.childWeight ?? []) {
+    const turn = turns.find((x) => x.line === c.line);
+    const kept = newNeeds(seed, tree, c.who).filter((x) => !x.hard && (x.loseWeight || /weight/i.test(x.text)));
+    const ask = askOn(c.line), note = [...(turn?.answer?.notes ?? [])].some((x: string) => String(x).includes(nameOf(c.who)));
+    add(`child weight loss not kept ${c.who}`, !kept.length && !(ask && /number/i.test(ask.text) && ask.text.includes(nameOf(c.who))) && note,
+      `needs: ${kept.map((x) => x.text).join(" | ") || "none"}; ask: ${ask?.text ?? "none"}; notes: ${JSON.stringify(turn?.answer?.notes ?? [])}`, "all");
   }
 
   // Calls: a tell makes a read (and its verify), at most one numbers call; no plan, revise, score or suggest call.

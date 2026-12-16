@@ -19,7 +19,7 @@ export type Home = Awaited<ReturnType<typeof boot>> & { calls: CallRow[]; logs: 
 
 /** A fresh home for one household on its own temp dir; `fn` runs on it and the dir is removed after. Every planner call is in
  *  `calls` (purpose, tier, cost); `capture` sees each answer. */
-export async function withHome<T>(h: NutritionHousehold, o: { fake: boolean; now?: string; capture?: (purpose: string, json: unknown) => void }, fn: (k: Home) => Promise<T>): Promise<T> {
+export async function withHome<T>(h: NutritionHousehold, o: { fake: boolean; now?: string; capture?: (purpose: string, json: unknown, user?: string) => void }, fn: (k: Home) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "flock-test-nutrition-eval-"));
   const calls: CallRow[] = [], logs: string[] = [];
   try {
@@ -28,7 +28,7 @@ export async function withHome<T>(h: NutritionHousehold, o: { fake: boolean; now
       const t0 = Date.now();
       const r = await base(req);
       if (o.fake) calls.push({ purpose: req.purpose ?? "", tier: req.tier, ms: Date.now() - t0, ok: r.ok, attempts: 1, out: 0, think: 0, cost: 0 });
-      if (r.ok) o.capture?.(req.purpose ?? "", r.json);
+      if (r.ok) o.capture?.(req.purpose ?? "", r.json, req.user);
       return r;
     };
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model, now: () => new Date(o.now ?? h.now), log: (l) => logs.push(l), household: async () => h.facts,

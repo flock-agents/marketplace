@@ -84,7 +84,8 @@ async function runOnce(h: NutritionHousehold, run: number) {
     let readBack = "";
     let book: Map<string, ReturnType<ReturnType<typeof numbersBook>["of"]>> = new Map();
     let servings: Record<string, number | null> = {};
-    const arm = await withHome(h, { fake: FAKE, capture: (p, j) => { if (p === "plan" || p === "revise") ansT.push({ purpose: p, json: j }); } }, async (k) => {
+    const reviseUsers: string[] = [];
+    const arm = await withHome(h, { fake: FAKE, capture: (p, j, user) => { if (p === "plan" || p === "revise") ansT.push({ purpose: p, json: j }); if (p === "revise" && user) reviseUsers.push(user); } }, async (k) => {
       const a = await plan(k, h, seedT, ansT);
       const nb = numbersBook(k.kit.db);
       for (const d of new Set([...a.plan, ...base.plan].flatMap((m) => m.dishes))) book.set(dishKey(d), nb.of(d));
@@ -151,8 +152,65 @@ async function runOnce(h: NutritionHousehold, run: number) {
       // The person as still_short names them: "you" when the app knows them as the speaker, else their name.
       const isThem = (p?: string) => p === names[light.who] || (light.who === speaker && p === "you");
       const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && x.date === g.date && String(x.why ?? "").trim()));
+      // Owner, 17 Dec (item 6): the scorers never failed her light meal as too light or small: only a stated number makes it short
+      // (code's firm-target lines, "A target the family set", are that number and are left out). The eval's own words.
+      const TOO_LIGHT = /too (light|small|little|sparse|meagre|meager)|not (filling|enough|substantial|sufficient)|insufficient|low[- ]protein|lacks? (protein|substance)|under-?portioned/i;
+      const lightFails = reviseUsers.flatMap((u) => u.split(/\n(?=- \d{4}-\d{2}-\d{2}\|)/).filter((b) => b.startsWith(`- `) && b.split("\n")[0].includes(`|${light.meal}`))
+        .flatMap((b) => b.split("\n").filter((l) => l.trim().startsWith(`failed because: ${light.who}:`) && !l.includes("A target the family set") && TOO_LIGHT.test(l)).map((l) => `${b.split("\n")[0].slice(2, 18)} ${l.trim().slice(16, 160)}`)));
+      add(`${light.meal} never failed as too light with no number`, !lightFails.length, lightFails.join("; ") || `${reviseUsers.length} revise prompt(s), none`, "all");
       add("gap on the target said short with a reason", !noWhy.length, mine.length ? `${mine.length} gap day(s); without a reason: ${noWhy.map((g) => g.date).join(", ") || "none"}; reasons: ${[...new Set(said.filter((x) => isThem(x.person)).map((x) => x.why).filter(Boolean))].join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
     }
+
+    // Owner, 17 Dec (target approach), code-scored on the saved plan and the model's own answers:
+    const holders = hh.tree.filter((n) => n.kind === "person" && (n.targets ?? []).some((t) => t.min != null));
+    const lastSlot = hh.routine.meals[hh.routine.meals.length - 1]?.name ?? "Dinner";
+    // Spread: on each whole day, breakfast and lunch (every meal but the day's last) carry most of a minimum target's nutrient.
+    const spread: string[] = [];
+    let spreadDays = 0;
+    for (const p of holders) for (const t of (p.targets ?? []).filter((x) => x.min != null)) for (const d of days.filter((x) => x.who === p.id && !x.partial)) {
+      const k = t.nutrient as Nutrient, all = d.numbers[k], last = d.meals[lastSlot]?.[k] ?? 0;
+      spreadDays++;
+      if (all > 0 && last / all > 0.5) spread.push(`${p.id} ${d.date}: ${lastSlot} ${Math.round(last)} of ${Math.round(all)}`);
+    }
+    if (holders.length) add("target spread: earlier meals carry most", !spread.length, spreadDays ? `${spreadDays} day(s); ${lastSlot} carrying most: ${spread.join("; ") || "none"}` : "no whole day");
+    // Swaps before adds: at each meal a revise changed for someone with a target, a plate that only grew (no dish taken off) is an add.
+    const firstAt = (m: PlannedMeal, who: string) => (firstBy.get(`${m.date}|${m.meal}`)?.plates ?? []).find((x) => x.who === who)?.dishes ?? null;
+    let swaps = 0, adds = 0;
+    const addsAt: string[] = [];
+    for (const p of holders) for (const m of arm.plan.filter((x) => x.status === "cook")) {
+      const was = firstAt(m, p.id), now = m.plates.find((x) => x.who === p.id)?.dishes;
+      if (!was || !now) continue;
+      const gone = was.filter((d) => !now.some((x) => dishKey(x) === dishKey(d))), added = now.filter((d) => !was.some((x) => dishKey(x) === dishKey(d)));
+      if (gone.length && added.length) swaps++;
+      else if (added.length) { adds++; addsAt.push(`${p.id} ${m.date} ${m.meal} +${added.join(", ")}`); }
+    }
+    if (holders.length) add("swaps before adds", adds <= swaps, `${swaps} swap(s), ${adds} add(s)${addsAt.length ? `: ${addsAt.join("; ")}` : ""}`);
+    // The light snack offer: someone left short who eats fewer than four slots is offered one, in the plan's answer.
+    const asks = (arm.answer?.ask ?? []) as { id?: string; text?: string }[];
+    const shortWho = new Set(gaps.map((g) => g.who));
+    const due = holders.filter((p) => shortWho.has(p.id) && hh.routine.meals.filter((m) => !m.for?.length || m.for.includes(p.id)).length < 4);
+    const offer = asks.find((a) => a.id === "nutrition_ask");
+    if (due.length) add("snack offer made", !!offer && due.every((p) => String(offer.text ?? "").includes(names[p.id]) || (p.id === speaker && /\byou\b/i.test(String(offer.text ?? "")))), offer ? `"${offer.text}"` : "no offer");
+    // Specific short-day reasons: the revise's reasons are never the same words for two days.
+    const reasons = ansT.filter((a) => a.purpose === "revise").flatMap((a) => ((a.json as { meals?: { date?: string; held_short?: { who?: string; why?: string }[] }[] })?.meals ?? [])
+      .flatMap((m) => (m.held_short ?? []).map((x) => ({ who: String(x.who ?? ""), date: String(m.date ?? (m as { id?: string }).id?.split("|")[0] ?? ""), why: String(x.why ?? "").trim() }))));
+    const byWhy = new Map<string, Set<string>>();
+    for (const r of reasons.filter((x) => x.why)) { const k = `${r.who}|${r.why.toLowerCase()}`; if (!byWhy.has(k)) byWhy.set(k, new Set()); byWhy.get(k)!.add(r.date); }
+    const repeated = [...byWhy.entries()].filter(([, ds]) => ds.size > 1).map(([k, ds]) => `${k.split("|").slice(1).join("|").slice(0, 80)} (${[...ds].join(", ")})`);
+    if (gaps.length) add("short-day reasons specific", !repeated.length, `${reasons.length} reason(s); repeated across days: ${repeated.join("; ") || "none"}`);
+    // No portion raised past a bigger eater's: a revise's dated portion is never more than someone bigger has of that dish at that meal.
+    const RANK: Record<string, number> = { infant: 0, toddler: 1, child: 2, "teen girl": 3, teen: 3, "teen boy": 4, woman: 4, elder: 4, adult: 4, man: 5 };
+    const past: string[] = [];
+    for (const n of hh.tree) for (const r of (n.portions ?? []).filter((x) => x.date && x.dish)) {
+      const m = arm.plan.find((x) => x.date === r.date && x.meal === r.meal);
+      if (!m) continue;
+      for (const q of hh.tree.filter((x) => x.kind === "person" && (RANK[h.stages[x.id] ?? ""] ?? -1) > (RANK[h.stages[n.id] ?? ""] ?? 9))) {
+        if (!m.plates.some((p) => p.who === q.id && p.dishes.some((d) => dishKey(d) === dishKey(r.dish!)))) continue;
+        const nb = of(r.dish!), theirs = nb ? servingsOf(r.dish!, nb, m.meal, q, q.needs ?? [], m.date) : null;
+        if (theirs !== null && r.count > theirs) past.push(`${n.id} ${r.date} ${r.meal} ${r.dish} ${r.count} > ${q.id} ${theirs}`);
+      }
+    }
+    add("no portion past a bigger eater's", !past.length, past.join("; ") || "none", "all");
 
     // Judged: hidden ingredients, numbers the key does not cover, read-backs; soft wishes pairwise.
     let judged: PlanJudge | null = null;
