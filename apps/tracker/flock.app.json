@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Rows with a status: vendors, repairs, collections, anything to follow up. Not for hiring (use pipeline).",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -60,13 +60,15 @@
     "pages": {
       "list": {
         "label": "All",
-        "locked": true
+        "open": true
       }
     },
     "tables": {
       "items": {
         "label": "Items",
         "addFields": true,
+        "body": true,
+        "subItems": true,
         "fields": {
           "title": {
             "label": "Title",
@@ -74,7 +76,14 @@
           },
           "status": {
             "label": "Status",
-            "locked": true
+            "locked": true,
+            "type": "status",
+            "options": {
+              "New": "todo",
+              "In progress": "doing",
+              "Waiting": "doing",
+              "Done": "done"
+            }
           },
           "owner": "Owner",
           "due": {
@@ -83,6 +92,16 @@
           },
           "priority": "Priority",
           "notes": "Notes"
+        },
+        "rowTemplates": {
+          "vendor": {
+            "label": "Vendor quote",
+            "values": {
+              "status": "New",
+              "priority": "Normal"
+            },
+            "body": "templates/vendor.json"
+          }
         }
       }
     },
@@ -91,7 +110,9 @@
         "table": "items",
         "page": "list"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {

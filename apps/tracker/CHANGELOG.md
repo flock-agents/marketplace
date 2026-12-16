@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- The list is a page file, `pages/list.json`, made of blocks over the live list: how many rows are at each status (tap a
+  number to see those rows), what is overdue, and every row as a table. `src/pages/ListPage.tsx` and `src/pages/shared.ts`
+  are gone; the fields live in `src/fields.ts`. The "due this week" count is no longer shown.
+- A row opens as its own page: every field, its own notes, ticks and lists (its body), and what links to it. Two sample
+  rows come with a body.
+- More is open to reshape without code: blocks anywhere on the page, row bodies, sub-items, row templates ("Vendor
+  quote" ships with the app), the owner's own lists and pages. Status is a status field with groups (to do, doing, done).
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every change it had: a renamed page or field, hidden fields, its own fields and pages, and a
+  changed view of `all_items` all carry over. A copy whose code was changed: take `pages/`, `templates/`, `src/fields.ts`,
+  `src/App.tsx`, `server/index.ts`, `server/db/seed.ts` and the `customize` block of `flock.app.json`, and delete
+  `src/pages/`. Built with Flock's component library 1.16.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
