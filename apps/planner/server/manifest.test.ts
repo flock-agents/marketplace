@@ -434,7 +434,8 @@ describe("the agent's interface", () => {
     for (const text of [g, setupSkill]) expect(text).not.toContain("answers with a `message`, send it");
     expect(g).toContain("**Its answer is facts; the reply is yours.**");
     expect(g).toContain("Send `view` unchanged as its own message (a line with only `---` between your words and it): you may send fewer WHOLE days");
-    expect(g).toContain("never change, add or drop a dish or a number inside a day you send. Dish names and numbers only from the answer.");
+    expect(g).toContain("never change, add or drop a dish or a number inside a day you send. Dish names and numbers only from this answer, never from earlier in the chat");
+    expect(g).toContain("if it has no number for what was asked, say so rather than estimate");
     expect(g).toContain("Nothing changed and nothing short: say so in your own words.");
     expect(g).toContain("never stay silent on a question.");
     expect(setupSkill).toContain("A `view` is sent unchanged, as its own message (a line with only `---` between it and your words), in that turn, even when the turn is about something else.");

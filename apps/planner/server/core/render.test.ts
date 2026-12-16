@@ -209,14 +209,14 @@ describe("nutrition lines in the plan message", () => {
     const h = house({ ...tracked, targets: [{ id: "t1", nutrient: "protein_g", min: 60, level: "firm", said: { by: "x", quote: "q" } as never }, { id: "t2", nutrient: "carbs_g", max: 150, level: "guidance", said: { by: "x", quote: "q" } as never },
       { id: "t3", nutrient: "kcal", min: 1800, max: 2000, level: "guidance", said: { by: "x", quote: "q" } as never }] });
     const text = daysText(plan, h.tree, undefined, lines(h, plan));
-    expect(text).toBe(`*Thursday*\n• Dinner: Phulka, Dal\nAppa: 290 kcal (aim 1800–2000 kcal) · 14 g protein (aim ≥60 g protein) · 52 g carbs (aim ≤150 g carbs) · 8 g fibre`);
+    expect(text).toBe(`*Thursday*\n• Dinner: Phulka, Dal\nAppa's day: 290 kcal (aim 1800–2000 kcal) · 14 g protein (aim ≥60 g protein) · 52 g carbs (aim ≤150 g carbs) · 8 g fibre`);
     expect(text).not.toMatch(/fat|✓|✗|over|under|missed/i);
   });
 
   it("a partial day says so and sums what is known; a day with nothing known shows no line", () => {
     const h = house(tracked);
     const some = [dinner(["Phulka", "Mystery stew"])];
-    expect(daysText(some, h.tree, undefined, lines(h, some))).toContain("Appa (partial): 140 kcal · 5 g protein · 30 g carbs · 4 g fibre");
+    expect(daysText(some, h.tree, undefined, lines(h, some))).toContain("Appa's day (partial): 140 kcal · 5 g protein · 30 g carbs · 4 g fibre");
     const none = [dinner(["Mystery stew"])];
     expect(daysText(none, h.tree, undefined, lines(h, none))).toBe("*Thursday*\n• Dinner: Mystery stew");
   });

@@ -131,10 +131,11 @@ export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[
 /** A day's nutrition lines for the chat: one per tracked person, after that day's meals; none when nobody is tracked. */
 export type DayLines = (date: string) => string[];
 
-/** One person's day as the message's line: "Dad: 1850 kcal · 62 g protein (aim ≥60 g protein) · 240 g carbs · 31 g fibre"; fat is on the
- *  Week page only; "(partial)" after the name when a dish had no numbers. */
+/** One person's day as the message's line: "Dad's day: 1850 kcal · 62 g protein (aim ≥60 g protein) · 240 g carbs · 31 g fibre"; fat is
+ *  on the Week page only; "(partial)" when a dish had no numbers. Labelled the day's (round 5, live: under one meal it read as that
+ *  meal's numbers). */
 export function dayNumbersLine(name: string, day: DayNumbers, targets: readonly NutritionTarget[] = []): string {
-  return `${name}${day.partial ? " (partial)" : ""}: ${numbersRun(day.numbers, targets)}`;
+  return `${name}'s day${day.partial ? " (partial)" : ""}: ${numbersRun(day.numbers, targets)}`;
 }
 
 /** The nutrition lines of the days a message shows: each tracked person's day from the saved plan of that date (`planOf`), their

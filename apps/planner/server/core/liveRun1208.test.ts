@@ -135,7 +135,7 @@ describe("'whats dinner tomorrow': only the dinner asked about is shown", () => 
   });
 
   it("the guide tells the Butler dish names come only from the answer (round 4: the planner writes no reply)", () => {
-    expect(readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8")).toContain("Dish names and numbers only from the answer.");
+    expect(readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8")).toContain("Dish names and numbers only from this answer, never from earlier in the chat");
   });
 });
 
