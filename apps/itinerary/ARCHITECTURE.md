@@ -92,18 +92,32 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
 
 ### Pages
 
-Each page's data is a `DataView` block (one saved view of one table, declared in `flock.app.json` `customize.views`); the fields of each table are named once in `src/pages/shared.ts` (`*_COLUMNS`, `defineTableFields`).
-- `plan`: a list grouped by day (`plan_by_day`), each thing with its time, kind and detail. Add opens the full form; a row opens with every field and points the chat at it.
-- `bookings`: every booking, every field (`all_bookings`), edited in place; "+ New" adds one; Open shows it all with Delete.
-- `packing`: a list grouped by who carries them (`packing_list`); tick an item packed right in the list; Add opens a small form (item, who).
-- `budget`: totals, then two blocks: the budget by category (`budget_by_category`) and the bookings with a cost, most expensive first (`bookings_with_cost`).
-- Each block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new page" adds the owner's own page. A viewer without the "data" level sees everything read-only.
-- Four pages mean the nav is on top. The agent chat sits beside the page.
+Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code; the fields of each table
+are named once in `src/fields.ts` (`defineTableFields`).
+- `plan` (`pages/plan.json`): `plan_by_day`, a list grouped by day, each thing at its time with its kind and detail.
+- `bookings` (`pages/bookings.json`): `by_status`, how many bookings are at each status (tap one to see them), then
+  `all_bookings`, every booking as a table that edits in place; "+ New" adds one.
+- `packing` (`pages/packing.json`): `left_to_pack`, how many are not packed, then `packing_list`, a list grouped by who
+  carries each item, ticked in place.
+- `budget` (`pages/budget.json`): `spent`, the total spent so far, then `budget_by_category` and `bookings_with_cost`
+  (most expensive first).
+- A row opens as its own page with every field and its body. A booking's `plan_id` is a link to its plan item, and a plan
+  item's page lists the bookings for it ("Bookings", worked out from `plan_id`).
+- Each View block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new
+  page" adds the owner's own page. A viewer without the "data" level sees everything read-only.
+- Four pages mean the nav is on top. The agent chat sits beside the page; the open row is its context.
+
+### Open to the owner (flock.app.json `customize`)
+
+A trip is short-lived, so all of it is open: rename or hide any page and add blocks anywhere on it; rename or hide the
+unlocked fields of all four tables and add fields to each; row bodies on plan items and bookings, sub-items on plan
+items, row templates; the owner's own lists and pages. Fields the blocks read are locked (rename only). Status is a
+status field (Pending is to do, Confirmed and Cancelled are done).
 
 ### What to change first
 
 1. The travellers (`PEOPLE` in server/db/constants.ts) and the budget categories.
    Renaming a column or table drops its rows at the next start, so do it before the app has real rows.
 2. The sample trip in server/db/seed.ts: replace it with the owner's real dates, bookings and packing list.
-3. The page titles and nav names (each `label("title.<page>", …)` and `label("nav.<page>", …)`), the starter prompts in src/App.tsx and the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour).
+3. The pages' blocks in `pages/`, the nav names (each `label("nav.<page>", …)`), the starter prompts in src/App.tsx and the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour).
 4. The object is `plane` (find others with find-object.sh).

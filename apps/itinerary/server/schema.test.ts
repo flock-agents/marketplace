@@ -5,7 +5,7 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
-import { seed, sampleBookings, samplePlan } from "./db/seed";
+import { seed, sampleBookings, sampleBookingBodies, samplePlan, samplePlanBodies } from "./db/seed";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 
 const boot = async () => {
@@ -60,5 +60,16 @@ describe("itinerary data", () => {
     expect(cleared.kept).toEqual([expect.objectContaining({ table: "plan", count: 1 })]);
     const left = (await (await hono.request("/api/_data/plan?limit=100")).json() as any).rows as { id: string }[];
     expect(left.map((p) => p.id)).toEqual([fort.id]);
+  });
+  it("seeds a body on the sample rows that have one", async () => {
+    const hono = await boot();
+    for (const [table, key, bodies] of [["plan", "title", samplePlanBodies], ["bookings", "what", sampleBookingBodies]] as const) {
+      const rows = (await (await hono.request(`/api/_data/${table}?limit=100`)).json() as any).rows as Record<string, string>[];
+      for (const name of Object.keys(bodies)) {
+        const row = rows.find((r) => r[key] === name)!;
+        const body = await (await hono.request(`/api/_data/${table}/${row.id}/_body`)).json() as any;
+        expect(body.blocks.length, name).toBe(bodies[name]!.length);
+      }
+    }
   });
 });

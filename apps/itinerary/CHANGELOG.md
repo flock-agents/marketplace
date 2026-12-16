@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- Every page is a page file made of blocks over the live tables: Plan (`pages/plan.json`), Bookings (how many at each
+  status, then every booking), Packing (how many are left, then the list by who, ticked in place) and Budget (the total
+  spent, the budget by category, the bookings with a cost). `src/pages/` is gone; the fields live in `src/fields.ts`.
+  Plan and Packing add rows with "+ New" in the list, in place of their Add forms.
+- A row opens as its own page with every field and its body. A booking's plan item is a link, and a plan item's page
+  lists its bookings. Two plan items and a booking come with a sample body.
+- A trip is short-lived, so all of it is open to reshape without code: every page (Plan can now be hidden too), blocks
+  anywhere, fields on all four tables, row bodies, sub-items on the plan, row templates, the owner's own lists and pages.
+  Status is a status field with groups (to do, done).
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every change it had: renamed or hidden pages and fields, its own fields and pages, and changed
+  views of every block carry over. A copy whose code was changed: take `pages/`, `src/fields.ts`, `src/App.tsx`,
+  `server/index.ts`, `server/db/seed.ts` and the `customize` block of `flock.app.json`, and delete `src/pages/`. Built
+  with Flock's component library 1.16.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.6
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.

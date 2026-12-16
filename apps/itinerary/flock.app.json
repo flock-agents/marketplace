@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.2.0-beta.6",
+  "version": "1.2.0-beta.7",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -77,22 +77,27 @@
     "pages": {
       "plan": {
         "label": "Plan",
-        "locked": true
+        "open": true
       },
       "bookings": {
-        "label": "Bookings"
+        "label": "Bookings",
+        "open": true
       },
       "packing": {
-        "label": "Packing"
+        "label": "Packing",
+        "open": true
       },
       "budget": {
-        "label": "Budget"
+        "label": "Budget",
+        "open": true
       }
     },
     "tables": {
       "plan": {
         "label": "Plan",
         "addFields": true,
+        "body": true,
+        "subItems": true,
         "fields": {
           "day": {
             "label": "Day",
@@ -113,6 +118,7 @@
       "bookings": {
         "label": "Bookings",
         "addFields": true,
+        "body": true,
         "fields": {
           "what": {
             "label": "What",
@@ -120,11 +126,53 @@
           },
           "status": {
             "label": "Status",
-            "locked": true
+            "locked": true,
+            "type": "status",
+            "options": {
+              "Pending": "todo",
+              "Confirmed": "done",
+              "Cancelled": "done"
+            }
           },
           "when": "Date",
           "cost": "Cost",
-          "ref": "Reference"
+          "ref": "Reference",
+          "plan_id": {
+            "label": "Plan item",
+            "type": "relation",
+            "to": "plan",
+            "back": "Bookings"
+          }
+        }
+      },
+      "packing": {
+        "label": "Packing",
+        "addFields": true,
+        "fields": {
+          "item": {
+            "label": "Item",
+            "locked": true
+          },
+          "who": "Who",
+          "packed": {
+            "label": "Packed",
+            "locked": true
+          }
+        }
+      },
+      "trip_budget": {
+        "label": "Budget",
+        "addFields": true,
+        "fields": {
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "spent": {
+            "label": "Spent",
+            "locked": true
+          },
+          "limit_amount": "Limit"
         }
       }
     },
@@ -149,7 +197,9 @@
         "table": "bookings",
         "page": "budget"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {

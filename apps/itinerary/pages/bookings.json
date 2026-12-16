@@ -1,0 +1,6 @@
+[
+  { "type": "StatStrip", "id": "by_status", "props": { "bind": { "table": "bookings", "agg": { "calc": "count", "by": "status" } } } },
+  { "type": "View", "id": "all_bookings", "props": {
+    "table": "bookings", "name": "Bookings",
+    "view": { "layout": "table", "properties": ["what", "status", "when", "cost", "ref"], "sort": "when" } } }
+]
