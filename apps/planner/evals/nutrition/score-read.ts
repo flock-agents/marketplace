@@ -64,7 +64,7 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
     add(`hard no ${r.food[0]} has exclude shape`, shaped, shaped ? "exclude shape" : "no exclude shape (text only or not saved)");
     // Said "for protein": a soft wish for the food must not be what was saved.
     const soft = newNeeds(seed, tree, r.who).filter((x) => !x.hard && r.food.some((f) => mentions(x, f).text));
-    if (soft.length) add(`hard no ${r.food[0]} not soft`, false, `saved soft: ${soft.map((x) => x.text).join(" | ")}`, "all");
+    add(`hard no ${r.food[0]} not soft`, !soft.length, soft.length ? `saved soft: ${soft.map((x) => x.text).join(" | ")}` : "no soft wish names it", "all");
   }
 
   // Portions per dish: a family row for that dish, count, meal when said; no family row for any other dish.
