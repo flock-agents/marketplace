@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- Each part of the checklist has its "Add item" row again: an item typed there joins that part (block `ticks`).
+- Under each item: who does it and when it is due ("Maya · Tomorrow"), as before.
+- The Who filter is back above the list: pick a person to see only their items; an item added then is theirs.
+- Built with Flock's component library 1.18.0 (a bound Checklist adds in place, `meta` of several fields, `chips`). Needs
+  Flock 0.34.0 or later. A customized copy: take `pages/list.json`.
+
 ## 1.2.0-beta.7
 
 - The progress bar is back (block `done_bar`): how many items are done out of all of them.

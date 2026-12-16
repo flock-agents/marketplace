@@ -90,7 +90,8 @@ Each item also has a body (its own page's notes, ticks and lists), kept by the k
 
 - One page, `list`, is the page file `pages/list.json`, drawn by `AppShell` with no page code: `left` (how many are not
   done, live; tap it for those items), `done_bar` (a progress bar, done out of all), `ticks` (a bound Checklist in parts
-  by `group_name`, who under each item, ticked in place) and, folded away, `who_items` (the items grouped by who) and
+  by `group_name`, "who · due" under each item, ticked in place, an "Add item" row in each part, and a Who pick that
+  shows one person's items; an item added then is theirs) and, folded away, `who_items` (the items grouped by who) and
   `all_items` (every item as a table that edits in place, "+ New" adds one).
 - An item opens as its own page: every field, its body, and what links to it.
 - The fields are named once with `defineTableFields("tasks", ...)` in `src/fields.ts`.
