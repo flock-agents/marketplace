@@ -286,6 +286,42 @@ describe("tracked plates carry their numbers", () => {
   });
 });
 
+// Owner, 17 Dec (item 6; live run 7: Ekta's "maybe one roti at dinner" was a range need the scorer never saw, and plate numbers shown
+// with no target failed dinners as "low-protein"): the family's own words about that person's meal reach the scorer for that meal,
+// and a plate shows numbers only for someone with a number or a wish about a nutrient to judge them against.
+describe("the scorer reads the family's own words about a person's meal", () => {
+  const book: Record<string, { unit: string; per: object; from: string }> = {
+    phulka: { unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
+    "bhindi sabzi": { unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
+  };
+  const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
+  const words = { id: "w1", text: "Light dinner, maybe one roti", meals: ["Dinner"], hard: false, scope: "range", said: { quote: "she has a light dinner, maybe one roti", by: "Asha", on: "2026-12-01" } };
+  const withNeed = (extra: object[], on = true): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, needs: [...n.needs, ...extra], portions: ["Phulka", "Bhindi sabzi"].map((dish) => ({ dish, count: 1, by: "model" })) }
+    : n.kind === "household" ? { ...n, nutrition: { on } } : n)) }) as never;
+  const input = (h: Household, toScore: PlannedMeal[]) => ({ household: h, plan: toScore, history: [], toScore, changeable: [], findings: [], numbersOf }) as never;
+  const plateOf = (items: ReturnType<typeof decisionItems>, ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;
+
+  it("a range need naming this meal: its quote is on that person's plate question and in the LLM scorer's line, at that meal only", async () => {
+    const { platesText } = await import("./score");
+    const h = withNeed([words]);
+    const dinner = meal("2026-12-03", "Dinner", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
+    const lunch = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
+    const at = (m: PlannedMeal, who: string) => (plateOf(decisionItems(input(h, [m])), who).question as { instructions: string }).instructions;
+    expect(at(dinner, "asha")).toContain(`The family's own words about Asha's Dinner: "she has a light dinner, maybe one roti".`);
+    expect(at(lunch, "asha")).not.toContain("The family's own words");
+    expect(at(dinner, "ravi")).not.toContain("The family's own words");
+    expect(platesText(h, dinner, numbersOf)).toContain(`| the family's own words about this meal: "she has a light dinner, maybe one roti"`);
+    expect(platesText(h, lunch, numbersOf)).not.toContain("the family's own words");
+  });
+
+  it("tracked with no target and no wish about a nutrient: no numbers on the plate; a wish about one shows them", () => {
+    const lunch = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha"]);
+    expect(plateOf(decisionItems(input(withNeed([]), [lunch])), "asha").text).not.toContain("≈");
+    const wish = { id: "w2", text: "More protein", meals: [], hard: false, scope: "range", nutrients: ["protein_g"], said: { quote: "more protein", by: "Asha", on: "2026-12-01" } };
+    expect(plateOf(decisionItems(input(withNeed([wish]), [lunch])), "asha").text).toContain("(≈ 180 kcal");
+  });
+});
+
 // Live run 6: with no target set, the scorer failed a stated light dinner as "too light", pushing rounds toward heavier dinners.
 describe("a meal the family described is judged against their description", () => {
   it("the meal guides say so, and only a stated number makes a meal short", async () => {

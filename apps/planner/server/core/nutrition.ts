@@ -395,11 +395,20 @@ export const plateNumbersText = (n: Numbers): string =>
  *  with no numbers, or a plate with no dishes, shows none). */
 export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
   if (!numbersOf) return "";
+  // Only for someone with a number or a wish about a nutrient to judge them against (owner, 17 Dec; live run 7: numbers shown with
+  // no target failed dinners as "low-protein").
+  const person = h.tree.find((n) => n.id === who);
+  if (!(person?.targets ?? []).length && !(person?.needs ?? []).some((x) => !x.hard && x.nutrients?.length)) return "";
   const p = plateNumbers([m], h, numbersOf).find((x) => x.who === who);
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const dishes = platesFor(m, present, h.tree).find((x) => x.who === who)?.dishes ?? [];
   return p && !p.unknown.length && dishes.length ? ` (${plateNumbersText(p.numbers)})` : "";
 }
+
+/** The family's own words about a person's meal (owner, 17 Dec: what they said reaches the scorer for that meal): the quotes of
+ *  their needs, of any scope, that name this meal. [] when none. `needs`: the needs that hold for them there (presence.ts needsFor). */
+export const familyWordsAt = (needs: readonly Need[], meal: string): string[] =>
+  [...new Set(needs.filter((x) => x.meals.some((m) => m.trim().toLowerCase() === meal.trim().toLowerCase())).map((x) => (x.said?.quote || x.text).trim()).filter(Boolean))];
 
 /** Said on a plate question whose plate shows numbers or targets (owner, 15 Dec): the numbers never lower a plate's score on their
  *  own (code checks targets on the day), but a soft need about nutrition the family stated ("more protein") may be judged with them. */
