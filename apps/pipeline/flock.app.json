@@ -42,9 +42,7 @@
   "labels": {
     "nav.board": "Pipeline",
     "nav.table": "All deals",
-    "title.table": "All deals",
     "noun.one": "deal",
-    "noun.many": "deals",
     "stage.Lead": "Lead",
     "stage.Talking": "Talking",
     "stage.Proposal": "Proposal",

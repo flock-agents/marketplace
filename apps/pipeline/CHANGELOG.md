@@ -6,7 +6,7 @@
   `stage_values`).
 - A board card reads as before: the deal, its value, the next step, then who and when.
 - Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `pages/board.json`.
-- The `title.board` label and `titleFromName` are gone: a page file's title is the page's own name, renamed as data.
+- The `title.board` and `title.table` labels and `titleFromName` are gone: a page file's title is the page's own name, renamed as data. `noun.many` is gone too: nothing reads it.
 
 ## 1.2.0-beta.6
 
