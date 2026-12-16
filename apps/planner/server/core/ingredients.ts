@@ -132,7 +132,9 @@ export const PICK_SYSTEM = `You match recipe ingredients to foods in two food ta
 India's (IFCT 2017 and the foods the Indian Nutrient Databank adds). Each candidate shows its table.
 Each ingredient's grams are weighed raw: dry grains, flours and pulses, raw vegetables, fruit, meat and fish, dairy and fats as bought.
 For each ingredient, pick the candidate from either table that is the same food in that state, by its id: the closest in kind and
-state (a split, husked dal is not the whole seed). An India-table candidate's "also" are the names it goes by in Indian kitchens. A
+state (a split, husked dal is not the whole seed; a dried pulse is the dried seed, never the fresh vegetable of the same name;
+goat or mutton is domestic goat or lamb meat, never game meat or offal; soya chunks are defatted soy flour, not whole soybeans;
+black chickpeas (kala chana) are whole Bengal gram, not black gram; maize flour is the whole grain milled, not corn starch). An India-table candidate's "also" are the names it goes by in Indian kitchens. A
 plain name is the food as a home kitchen of the cuisine buys it: in an Indian kitchen plain "wheat flour" or "atta" is whole wheat
 flour (atta); only "maida", "refined flour" or "all-purpose flour" is the refined one. A candidate marked "no fibre value" has no
 fibre value: pick another candidate that is the same food in that state when there is one; when you pick it, also give fibre_g,

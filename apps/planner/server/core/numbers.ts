@@ -18,8 +18,9 @@ For each dish name given, pick the household measure by how the dish is served a
   filled bread or sandwich held in the hand, a chicken leg
 - bowl (150 ml): what is served by the ladle or spoon: a curry, stew, lentils, cooked vegetables, yoghurt, a salad, cooked rice
   and every rice dish (plain, mixed or layered rice, a rice and lentil one-pot), noodles, pasta, a porridge eaten with a spoon, a
-  snack eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a bowl of the curry with the
-  bread one person eats with it counted in
+  snack eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a bowl (never a piece) of
+  the curry with the bread counted in: the number of pieces actually served with one bowl, usually 2, so twice one piece's flour
+  and fat, never 1 by default
 - cup (200 ml): what is drunk: tea, coffee, milk, buttermilk, juice, a malt or a thin porridge drunk from a cup
 - tbsp (15 ml) or tsp (5 ml): a condiment eaten a little at a time beside a meal: a chutney, a pickle, a dry chutney powder, a
   sauce or a dip; and sugar, butter, ghee, honey or oil added at the table
@@ -27,32 +28,44 @@ Never a plate: a one-dish meal is a bowl of it. Dishes of the same sort take the
 weight_g: what ONE unit of the finished dish weighs as served, in grams (a bowl or a cup of a dish weighs about as many grams as it
 holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
 its main ingredients that carry nutrition (grains and flours, dals and other pulses, milk and other dairy, oil, ghee and butter,
-sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each with its grams weighed raw, before cooking: the
-dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
+sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each with its grams weighed raw, before cooking, as
+bought (raw rice, dry dal), never cooked, and never named as a cooked food (a dish made from cooked or leftover rice is weighed as
+the raw rice it was cooked from): the dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
 vegetables, meat and fish, the dairy as bought, and all the oil, ghee or butter one unit is cooked, fried or finished in. Leave out
 spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes it, not a restaurant's richer, denser one:
-- a bowl of a dal or a bean or pea curry is mostly water: about 15-25 g of dry pulses; a thin lentil soup or a curry thickened with
-  gram flour, 5-15 g
-- cooked rice weighs about three times its raw grain: a bowl of plain rice is about 45 g raw; where rice shares the bowl with dal,
-  meat, yoghurt or vegetables, its grain and pulses together are about 25-30 g
+- a 150 ml bowl of a dal or a legume curry takes about 25-30 g of dry pulse; of whole beans, chickpeas or dried peas about
+  30-35 g; a vegetable-and-lentil stew soured with tamarind about 15 g; a thin lentil soup or a curry thickened with gram flour,
+  5-15 g
+- cooked rice weighs about three times its raw grain: a bowl of plain rice is about 45 g raw, and of a flavoured, tempered or
+  fried rice with vegetables or seasoning stirred in about 40-45 g; where rice shares the bowl with dal or yoghurt, its grain
+  and pulses together are about 25-30 g, and so for a rice-and-lentil one-pot or a savoury porridge of semolina or broken grain
+  (25-30 g of grain and pulses together, not each); a bowl of a rice-and-meat dish cooked or layered together holds about
+  30-35 g of raw rice and 35-40 g of raw meat, not a full plate's worth
 - a bowl of a meat or fish curry holds about 50-80 g of raw meat or fish weighed without bone; an egg curry or scramble 1 to 1.5
   eggs. Name the meat as it is cooked, in the USDA table's words: the animal, the cut, "meat only" or "meat and skin" (chicken,
-  meat only; chicken thigh, meat and skin; goat; lamb shoulder)
+  meat only; chicken thigh, meat and skin; goat meat; lamb shoulder). Goat or mutton is domestic goat as cooked at home (goat
+  meat, or goat mince for a mince), never lean game meat; lamb where the dish says lamb. No beef or pork unless the dish's name or
+  its region clearly says so
 - count the onion, tomato, potato and other vegetables a curry or a mixed dish is cooked with, often 30-90 g raw in a bowl, each by
   its own name, never just "vegetables"
+- a tablespoon of a chutney ground with water holds about 5 g of its coconut, nuts or pulses
 - oil, ghee or butter: about 3-8 g in a bowl of a home curry or dal, up to about 12 g in a dry fry or a slow-fried rich gravy
-- a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g; a deep-fried
+- a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g, a soft bread
+  roll about 35 g of bread (named as a bread roll); a deep-fried
   piece soaks up about a fifth of its flour's weight in oil.
 Name each ingredient in plain generic American English, the name the USDA food table gives it, translating any local or regional
-name; a flour by its grain and milling (whole wheat flour for atta, all-purpose flour for maida or refined flour, rice flour). Every
-dish has at least one ingredient.
+name; a flour by its grain and milling (whole wheat flour for atta, all-purpose flour for maida or refined flour, rice flour; maize flour
+for a flatbread's corn flour, corn starch only for a thickener). A pulse cooked from dry is named as dried (dried peas, dried green
+peas), never as the fresh vegetable of the same name; fresh or frozen peas stay green peas. Soya chunks or nuggets are defatted soy
+flour. Name the specific pulse the dish implies (toor dal, moong dal, masoor dal, urad dal, chana dal, whole or
+split), never a generic "lentils". Every dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
 portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count of
-pieces is how many such pieces the person eats at one meal: several of a small one. A condiment is a small portion: a tablespoon
+pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
 or two. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
 (given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for (toddler, child, teen,
