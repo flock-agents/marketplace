@@ -128,6 +128,15 @@ export function slotsEaten(person: NutritionPerson, slots: readonly string[], we
   });
 }
 
+/** The slots a person's tab shows on one day (live run 8: Anay's tab said "Snack box · Not planned" on a Saturday the box never
+ *  happens): the slots the person eats at (slotsEaten), kept to those that happen that day (`daySlots`: the day's own slots, as
+ *  the week list shows them; null when the day says none), and any slot the person has a plate in that day. */
+export function personSlotsOn(person: NutritionPerson, date: string, slots: readonly string[], daySlots: readonly string[] | null, week: readonly WeekMeal[], plates: readonly PlateNumbers[]): string[] {
+  const eaten = slotsEaten(person, slots, week, plates);
+  if (!daySlots) return eaten;
+  return eaten.filter((s) => daySlots.some((x) => same(x, s)) || plates.some((p) => p.who === person.who && p.date === date && same(p.meal, s)));
+}
+
 /** A person's day from the plates: each of the day's slots with their plate (numbers, dishes), else why not (the meal not cooked
  *  at home, they are away from it, or nothing planned). "Home meals only" when any meal they would eat is not counted; `partial`
  *  when a dish on a plate has no numbers. A person away from a meal eats away from home, so that is "home meals only" too (owner:

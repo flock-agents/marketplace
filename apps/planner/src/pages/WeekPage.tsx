@@ -4,7 +4,7 @@ import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayO
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, slotsOnDay, textList, weekTitle, weekToOpen } from "./format";
-import { dayToOpen, personDay, slotsEaten, type NutritionAnswer, type PersonDay } from "./rings";
+import { dayToOpen, personDay, personSlotsOn, type NutritionAnswer, type PersonDay } from "./rings";
 import { BirdStack, PersonTab, PersonView, unitSent } from "./NutritionRings";
 import { changesLeft, ownLine, portionKey, savedText, stepPortion, withChanges } from "./portions";
 import { PlannerObject } from "./PlannerObject";
@@ -102,7 +102,9 @@ export function WeekPage() {
   const dayMeals = days.find((d) => d.date === day)?.meals ?? [];
   const read = nutrition.data?.plates;
   const plates = withChanges(read ?? [], changed);
-  const personDays = tracked.map((p) => personDay(p, day, slotsEaten(p, slots, allMeals, plates), dayMeals, plates));
+  // A person's tab shows only the slots that happen that day, as the week list does (no Saturday "Snack box · Not planned").
+  const daySlots = days.find((d) => d.date === day)?.slots ?? null;
+  const personDays = tracked.map((p) => personDay(p, day, personSlotsOn(p, day, slots, daySlots, allMeals, plates), dayMeals, plates));
   // A change the read has caught up with is the read's now.
   useEffect(() => { if (read) setChanged((c) => (Object.keys(c).length ? changesLeft(read, c) : c)); }, [read]);
   const shown = personDays.find((d) => d.person.who === tab) ?? personDays[0] ?? null;

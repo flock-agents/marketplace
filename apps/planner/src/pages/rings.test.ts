@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { aimOf, arcPath, assumedText, dayToOpen, NO_AIM, NOT_JUDGED, notCounted, personDay, pointAt, ringOf, ringsLabel, slotsEaten, toneOf, whole } from "./rings";
+import { aimOf, arcPath, assumedText, dayToOpen, NO_AIM, NOT_JUDGED, notCounted, personDay, personSlotsOn, pointAt, ringOf, ringsLabel, slotsEaten, toneOf, whole } from "./rings";
 import type { NutritionTarget } from "../../server/core/nutrition";
 
 const said = { quote: "" };
@@ -160,5 +160,21 @@ describe("the words around the rings", () => {
     const week = ["2026-12-14", "2026-12-15", "2026-12-16"];
     expect(dayToOpen("2026-12-14", week, "2026-12-16")).toBe("2026-12-16");
     expect(dayToOpen("2026-12-14", week, "2026-12-30")).toBe("2026-12-14");
+  });
+});
+
+// Live run 8 bug 11: Anay's tab showed "Snack box · Not planned" on Saturday, a day the box never happens.
+describe("a person's tab on one day", () => {
+  const anay = { who: "son", name: "Anay", tracked: true, targets: [] };
+  const SL = ["Breakfast", "Snack box", "Lunch", "Dinner"];
+  const wk = [{ slot: "Snack box", ordered_in: false, skip: null, dishes: ["Fruit"], people: ["Anay"] }];
+  const pl = (date: string, meal: string) => ({ who: "son", date, meal, numbers: n(100, 2), unknown: [] });
+  it("hides a slot on a day it does not happen; shows it where it does, or where the person has a plate that day", () => {
+    const plates = [pl("2026-12-18", "Snack box")];
+    expect(personSlotsOn(anay, "2026-12-19", SL, ["Breakfast", "Lunch", "Dinner"], wk, plates)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+    expect(personSlotsOn(anay, "2026-12-18", SL, SL, wk, plates)).toEqual(SL);
+    expect(personSlotsOn(anay, "2026-12-19", SL, ["Breakfast", "Lunch", "Dinner"], wk, [pl("2026-12-19", "Snack box")])).toEqual(SL);
+    // No routine yet (the day names no slots): every slot the person eats at.
+    expect(personSlotsOn(anay, "2026-12-19", SL, null, wk, plates)).toEqual(SL);
   });
 });
