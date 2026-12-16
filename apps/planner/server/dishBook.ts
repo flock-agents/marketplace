@@ -11,9 +11,9 @@ import { dishKey, PLANNER_MADE, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
 import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
-import { ingredientsOf } from "./core/catalog";
+import { catalogNumbers, ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
-import type { DishNumbers, NumbersBook, NumbersRead, Measure } from "./core/nutrition";
+import { staleNumbers, type DishNumbers, type NumbersBook, type NumbersRead, type Measure } from "./core/nutrition";
 import { ingredientKey, type IngredientGrams, type IngredientStore, type IngredientValue } from "./core/ingredients";
 import type { WebSearch } from "./model";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
@@ -426,10 +426,14 @@ const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
   } catch { return null; }
 };
 
-/** A dish's numbers, the family's first, then a model's; null when none are kept. */
+/** A dish's numbers, the family's first, then a model's; null when none are kept. A model's older whole-dish guess (staleNumbers)
+ *  of a dish the catalog knows reads as the catalog's numbers (catalog-numbers.json, summed from ingredients): the catalog over an
+ *  old guess (owner, 16 Dec). The family's numbers and portions are never touched. */
 export function dishNumbers(db: Db, dish: string): DishNumbers | null {
   const all = rowsByKey(db, dish).map(numbersOfRow).filter((n): n is DishNumbers => !!n);
-  return all.find((n) => n.from === "family") ?? all[0] ?? null;
+  const kept = all.find((n) => n.from === "family") ?? all[0] ?? null;
+  const c = staleNumbers(kept) ? catalogNumbers(dish) : null;
+  return c ? { unit: c.unit, per: { ...c.per }, from: "model", ingredients: c.ingredients.map((g) => ({ ...g })) } : kept;
 }
 
 /** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family
@@ -497,9 +501,9 @@ export function ingredientStore(db: Db, by = "app"): IngredientStore {
 }
 
 /** The dish book as the planner's loop reads and keeps what dishes' portions have in them, with the ingredient table and Flock's
- *  web search the numbers read sums them from. */
+ *  web search the numbers read sums them from, and the catalog's numbers it takes first (catalog-numbers.json). */
 export const numbersBook = (db: Db, emit?: Emit, by = "app", search?: WebSearch, log?: (line: string) => void): NumbersBook => ({
   of: (dish) => dishNumbers(db, dish),
   keep: (read) => keepReadNumbers(db, read, by, emit),
-  ingredients: { store: ingredientStore(db, by), ...(search ? { search } : {}), ...(log ? { log } : {}) },
+  ingredients: { store: ingredientStore(db, by), catalog: catalogNumbers, ...(search ? { search } : {}), ...(log ? { log } : {}) },
 });

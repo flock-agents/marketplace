@@ -37,7 +37,7 @@ import { dayNumbers, nutritionFindings, plateNumbers, portionLines, portionsMiss
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import { memoryStore } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
-import { foundLine, type FoundDish } from "./suggest";
+import { foundLine, gapToSearch, NUTRIENT_WORD, richDishes, type FoundDish } from "./suggest";
 
 /** At most this many revise rounds after the first plan. */
 export const MAX_REVISE_ROUNDS = 4;
@@ -381,8 +381,21 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const weeks = [...new Set(targets.map((t) => mondayOf(t.date)))];
     const left = Math.min(...weeks.map((w) => Math.max(0, i.newDishesPerWeek - newOn(current, w))));
     if (found.length && purpose === "revise" && !left) log(`suggest: the week's ${i.newDishesPerWeek} new dishes are planned already, found dishes kept for the offer only`);
+    // Someone short of a target on a day being revised: a short list of catalog dishes rich in that nutrient, fitting their hard
+    // rules (owner, 16 Dec), for the model to choose from or not. The furthest gap's nutrient (suggest.ts gapToSearch).
+    let rich: { nutrient: string; lines: string[] } | undefined;
+    if (purpose === "revise" && numbersBook) {
+      const h = hh(current);
+      const short = targetGaps(dayNumbers(plateNumbers(current, h, numbersOf)), h, current)
+        .filter((g) => g.target.min != null && g.have < g.target.min && targets.some((t) => t.date === g.date));
+      const g = gapToSearch(short);
+      const meal = g && targets.find((t) => t.date === g.date)!.meal;
+      const lines = g && meal ? richDishes(h, g, meal) : [];
+      if (g && lines.length) { rich = { nutrient: NUTRIENT_WORD[g.target.nutrient], lines }; log(`loop: ${lines.length} catalog dishes rich in ${rich.nutrient} shown to the revise`); }
+    }
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
-      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.slice(0, left).map(foundLine), foundLeft: left } : {}) }, purpose, log);
+      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.slice(0, left).map(foundLine), foundLeft: left } : {}),
+      ...(rich ? { rich } : {}) }, purpose, log);
   };
   /** The dishes counted as new (owner, 15 Dec: new to this family): those a plan or revise round named new, found dishes and those
    *  saved new earlier: the plan step judges what is new (round 7 S8, no word matching in code). A dish in their dish book or

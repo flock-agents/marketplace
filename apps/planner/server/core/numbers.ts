@@ -3,7 +3,7 @@
 // tracked person's usual portion of each dish on their plates the family has not told (round 6: per dish, no food kinds; fix I1:
 // no call of its own). Code only reads, sums and cleans the answers; it never asks the family and never changes a plan.
 import type { Ask, Asked } from "./ask";
-import { norm } from "./catalog";
+import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
@@ -13,12 +13,17 @@ import type { Household } from "./types";
 export const NUMBERS_BATCH = 25;
 
 export const NUMBERS_SYSTEM = `You read what home-cooked dishes are made of, for a meal planner, as the family's own cuisine makes them.
-For each dish name given, pick the household measure that fits the dish, from this fixed list:
-- piece: only countable items, a flatbread, a dumpling, an egg, a chicken thigh
-- bowl (150 ml): a curry, stew, lentils, cooked vegetables, yoghurt
-- cup (200 ml): cooked rice, pasta, porridge, a one-pot meal, tea, milk
-- tbsp (15 ml) or tsp (5 ml): sugar, butter, honey, oil added at the table
-Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
+For each dish name given, pick the household measure by how the dish is served and eaten, from this fixed list:
+- piece: only what is eaten one at a time and counted: a flatbread, a dumpling, a pancake, an egg, a fritter or a fried slice, a
+  filled bread or sandwich held in the hand, a chicken leg
+- bowl (150 ml): what is served by the ladle or spoon: a curry, stew, lentils, cooked vegetables, yoghurt, a salad, cooked rice
+  and every rice dish (plain, mixed or layered rice, a rice and lentil one-pot), noodles, pasta, a porridge eaten with a spoon, a
+  snack eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a bowl of the curry with the
+  bread one person eats with it counted in
+- cup (200 ml): what is drunk: tea, coffee, milk, buttermilk, juice, a malt or a thin porridge drunk from a cup
+- tbsp (15 ml) or tsp (5 ml): a condiment eaten a little at a time beside a meal: a chutney, a pickle, a dry chutney powder, a
+  sauce or a dip; and sugar, butter, ghee, honey or oil added at the table
+Never a plate: a one-dish meal is a bowl of it. Dishes of the same sort take the same measure. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
 weight_g: what ONE unit of the finished dish weighs as served, in grams (a bowl or a cup of a dish weighs about as many grams as it
 holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
 its main ingredients that carry nutrition (grains and flours, dals and other pulses, milk and other dairy, oil, ghee and butter,
@@ -39,13 +44,16 @@ spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes
 - a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g; a deep-fried
   piece soaks up about a fifth of its flour's weight in oil.
 Name each ingredient in plain generic American English, the name the USDA food table gives it, translating any local or regional
-name. Every dish has at least one ingredient.
+name; a flour by its grain and milling (whole wheat flour for atta, all-purpose flour for maida or refined flour, rice flour). Every
+dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
-portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count
+portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count of
+pieces is how many such pieces the person eats at one meal: several of a small one. A condiment is a small portion: a tablespoon
+or two. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
 (given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for (toddler, child, teen,
 adult or elder): the one given, else yours.`;
@@ -115,27 +123,54 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
   return { ok: true, json: [...out.values()] };
 }
 
-/** The numbers of these dishes, by the names asked: one call for up to 25, more split into calls asked at once, each tried twice.
+/** The numbers of these dishes, by the names asked. A dish the catalog knows (`src.catalog`: by name or aka) and the family said
+ *  nothing about how they make: its numbers from the catalog's (catalog-numbers.json), with no call; a person's portion of it from the catalog's
+ *  usual count for their life stage (in their dish's unit), else asked with the rest. The rest: one call for up to 25, more split
+ *  into calls asked at once, each tried twice.
  *  A row with an unknown unit or no ingredients is dropped. A failed call leaves its dishes out (read again the next time); only
  *  when every call failed does the read fail. Then each ingredient's values (core/ingredients.ts ingredientValues: the table, then
  *  USDA, the web and the model, in one batch for the whole read), and each dish's numbers summed from them. `notes`: what the
  *  family said about how a dish is made ("our dal has paneer in it"), by the dish's name, for the read to take in. `people`:
  *  tracked people with the dishes (among these) to give their usual portion of, by life stage, in the same call (`counts` on each
- *  row). `src`: the ingredient table and search (none: a table in memory, no search). */
+ *  row). `src`: the ingredient table and search, and the catalog's numbers (none: a table in memory, no search, no catalog). */
 export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: Readonly<Record<string, string>>, people?: readonly PortionPerson[],
   src: IngredientSource = { store: memoryStore() }): Promise<Asked<NumbersRow[]>> {
+  const known = new Map<string, CatalogNumbers>();
+  for (const d of dishes) { const c = notes?.[d]?.trim() || !src.catalog ? null : src.catalog(d); if (c) known.set(norm(d), c); }
+  // The catalog's portion per stage, in the person's dish unit; a person with no stage, or a unit that will not convert, is asked.
+  const counts = new Map<string, NonNullable<NumbersRow["counts"]>>();
+  const askPeople = (people ?? []).map((p) => ({ ...p, dishes: (p.dishes ?? []).flatMap((x) => {
+    const c = known.get(norm(x.dish));
+    if (!c) return [x];
+    const n = p.stage ? c.portions[p.stage] : undefined;
+    const count = n ? convert(n, c.unit, x.unit ?? c.unit) : null;
+    if (!count) return [{ dish: x.dish, unit: x.unit ?? c.unit }];
+    counts.set(norm(x.dish), [...(counts.get(norm(x.dish)) ?? []), { who: p.id, count: Math.round(count * 100) / 100, stage: STAGE_KEPT[p.stage!] }]);
+    return [];
+  }) })).filter((p) => p.dishes?.length);
+  const asked = new Set(askPeople.flatMap((p) => p.dishes!.map((x) => norm(x.dish))));
+  const toAsk = dishes.filter((d) => !known.has(norm(d)) || asked.has(norm(d)));
+  if (known.size) src.log?.(`numbers: from the catalog ${dishes.filter((d) => known.has(norm(d))).join(", ")}${toAsk.some((d) => known.has(norm(d))) ? ` (asked only for portions: ${toAsk.filter((d) => known.has(norm(d))).join(", ")})` : ""}`);
+  const fromCatalog = (d: string, c: CatalogNumbers, more: NumbersRow["counts"] = []): NumbersRow => {
+    const all = [...(counts.get(norm(d)) ?? []), ...more];
+    return { dish: d, unit: c.unit, per: { ...c.per }, ingredients: c.ingredients.map((g) => ({ ...g })), ...(all.length ? { counts: all } : {}) };
+  };
+  if (!toAsk.length) return { ok: true, json: dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!)) };
   const chunks: string[][] = [];
-  for (let i = 0; i < dishes.length; i += NUMBERS_BATCH) chunks.push(dishes.slice(i, i + NUMBERS_BATCH));
-  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes, people)));
+  for (let i = 0; i < toAsk.length; i += NUMBERS_BATCH) chunks.push(toAsk.slice(i, i + NUMBERS_BATCH));
+  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes, askPeople)));
   const failed = rs.filter((r) => !r.ok);
-  if (failed.length && failed.length === rs.length) return failed[0] as Extract<Asked<never>, { ok: false }>;
+  if (failed.length && failed.length === rs.length && !known.size) return failed[0] as Extract<Asked<never>, { ok: false }>;
   if (failed.length) src.log?.(`numbers: ${failed.length} of ${rs.length} calls failed: their dishes are read again the next time`);
   const rows = rs.flatMap((r) => (r.ok ? r.json : []));
-  const values = await ingredientValues(ask, rows.flatMap((x) => x.ingredients.map((g) => g.name)), src);
-  return { ok: true, json: rows.map((x) => {
-    const per = dishPer(x.ingredients, values);
-    return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
-  }) };
+  const read = rows.filter((x) => !known.has(norm(x.dish)));
+  const values = read.length ? await ingredientValues(ask, read.flatMap((x) => x.ingredients.map((g) => g.name)), src) : new Map();
+  return { ok: true, json: [
+    ...dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!, rows.find((x) => norm(x.dish) === norm(d))?.counts)),
+    ...read.map((x) => {
+      const per = dishPer(x.ingredients, values);
+      return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
+    }) ] };
 }
 
 export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";

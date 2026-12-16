@@ -4,6 +4,7 @@ import { NUMBERS_SCHEMA, NUMBERS_SYSTEM, familyNumbers, portionPeople, readNumbe
 import { readUnknownNumbers } from "./loop";
 import { householdFacts } from "./setup";
 import { memoryStore } from "./ingredients";
+import { catalogNumbers } from "./catalog";
 
 const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [] });
 // Tracking is the family's switch (owner, 16 Dec): on, on the household node.
@@ -104,6 +105,48 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     const failed = await readUnknownNumbers(async () => ({ ok: false, code: "down", message: "down" }) as any, h, plan, book, book.of);
     expect(failed.added.size).toBe(0);
     expect(failed.learned).toEqual([]);
+  });
+});
+
+describe("a dish the catalog knows (owner, 16 Dec: catalog-numbers.json, read with no call)", () => {
+  const withCatalog = () => ({ ...src(), catalog: catalogNumbers });
+  const rajma = catalogNumbers("Rajma")!;
+  const kid = { ...dad, id: "kid", name: "Kid", relation: "son", stage: "child" as const };
+  it("its numbers and each person's default portion for their life stage come from the catalog, with no call; by an aka too", async () => {
+    const asked: string[] = [];
+    const ask: Ask = async (purpose) => { asked.push(purpose); return { ok: false, code: "unavailable", message: "no call expected" }; };
+    const r = await readNumbers(ask, ["Rajma", "Idly"], undefined, [{ ...dad, dishes: [{ dish: "Rajma" }] }, { ...kid, dishes: [{ dish: "Rajma" }, { dish: "Idly" }] }], withCatalog());
+    expect(asked).toEqual([]);
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json[0]).toEqual({ dish: "Rajma", unit: rajma.unit, per: rajma.per, ingredients: rajma.ingredients,
+      counts: [{ who: "dad", count: rajma.portions.adult!, stage: "adult" }, { who: "kid", count: rajma.portions.child!, stage: "child" }] });
+    expect(r.json[1]).toMatchObject({ dish: "Idly", per: catalogNumbers("Idli")!.per, counts: [{ who: "kid", count: catalogNumbers("Idli")!.portions.child!, stage: "child" }] });
+  });
+  it("a person with no life stage is asked for their portion alone, in the catalog's unit; the dish keeps the catalog's numbers", async () => {
+    const asked: string[] = [];
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [{ ...row("Rajma", "cup"), portions: [{ id: "gran", count: 0.75 }] }] } as any }; };
+    const gran = { ...dad, id: "gran", name: "Gran", relation: "grandmother", stage: null, dishes: [{ dish: "Rajma" }] };
+    const r = await readNumbers(ask, ["Rajma"], undefined, [{ ...dad, dishes: [{ dish: "Rajma" }] }, gran], withCatalog());
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`"dishes":[{"dish":"Rajma","unit":"${rajma.unit}"}]`);
+    expect(asked[0]).not.toContain('"id":"dad"');
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json).toEqual([{ dish: "Rajma", unit: rajma.unit, per: rajma.per, ingredients: rajma.ingredients,
+      counts: [{ who: "dad", count: rajma.portions.adult!, stage: "adult" }, { who: "gran", count: 0.75 }] }]);
+  });
+  it("a dish the family said how they make, or one the catalog does not know, is read by the call as before", async () => {
+    const asked: string[] = [];
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [row("Rajma", "bowl"), row("Grandma's stew", "bowl")] } as any }; };
+    const r = await readNumbers(ask, ["Rajma", "Grandma's stew"], { Rajma: "ours has paneer in it" }, undefined, withCatalog());
+    expect(asked[0]).toContain('Dishes (JSON):\n["Rajma","Grandma\'s stew"]');
+    expect(r.ok && r.json.map((x) => [x.dish, x.per])).toEqual([["Rajma", per5], ["Grandma's stew", per5]]);
+  });
+  it("with no catalog given (a caller that does not pass one), every dish is read", async () => {
+    let calls = 0;
+    const ask: Ask = async () => { calls++; return { ok: true, json: { dishes: [row("Rajma", "bowl")] } as any }; };
+    const r = await readNumbers(ask, ["Rajma"], undefined, undefined, src());
+    expect(calls).toBe(1);
+    expect(r.ok && r.json[0].per).toEqual(per5);
   });
 });
 

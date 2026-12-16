@@ -1,8 +1,8 @@
 // Scoring the numbers read against the recipe key (recipes.ts): each dish's key numbers from its median grams, valued with the
-// bundled USDA foods through the app's own sum (core/ingredients.ts usdaFoods + dishPer); a dish total is right within ±25% of the
+// bundled USDA and INDB foods through the app's own sum (core/ingredients.ts usdaFoods + dishPer); a dish total is right within ±25% of the
 // key's kcal and protein; and, per kind of ingredient (fat, grain, pulse, dairy, meat/fish/egg, vegetables), the model's grams over
 // the key's, so a prompt line can say where the model writes lean or heavy. Code only, no model.
-import { dishPer, ingredientKey, usdaFoods, type IngredientValue } from "../../server/core/ingredients";
+import { dishPer, indbFoods, ingredientKey, usdaFoods, type IngredientValue } from "../../server/core/ingredients";
 import { convert, type Measure, type Numbers } from "../../server/core/nutrition";
 import { FOODS, RECIPE_KEY, type DishKey, type Kind } from "./recipes";
 
@@ -18,14 +18,14 @@ export const KEY_TOLERANCE = 0.25;
 export const KEY_BAR = { kcal: 0.65, protein: 0.55 } as const;
 
 let values: Map<string, IngredientValue> | null = null;
-/** The key names' values per 100 g, from their USDA foods (the bundled table the app reads). */
+/** The key names' values per 100 g, from their USDA or INDB foods (the bundled tables the app reads). */
 export function keyValues(): Map<string, IngredientValue> {
   if (values) return values;
-  const byId = new Map(usdaFoods().map((f) => [f.id, f]));
+  const usda = new Map(usdaFoods().map((f) => [f.id, f])), indb = new Map(indbFoods().map((f) => [f.id, f]));
   values = new Map(Object.entries(FOODS).map(([name, f]) => {
-    const u = byId.get(f.fdc);
-    if (!u) throw new Error(`recipe key: no USDA food ${f.fdc} for ${name}`);
-    return [ingredientKey(name), { name, per: u.per, source: `usda:${u.id}`, food: u.desc, at: "" }];
+    const u = f.indb ? indb.get(f.indb) : usda.get(f.fdc!);
+    if (!u) throw new Error(`recipe key: no ${f.indb ? `INDB food ${f.indb}` : `USDA food ${f.fdc}`} for ${name}`);
+    return [ingredientKey(name), { name, per: u.per, source: f.indb ? `indb:${u.id}` : `usda:${u.id}`, food: u.desc, at: "" }];
   }));
   return values;
 }

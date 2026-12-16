@@ -6,6 +6,7 @@
 // new-dish allowance. With no search on this Flock, or a failed one, the call answers from its own knowledge. Never a name, an
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
+import { catalogDishNumbers, ingredientsOf } from "./catalog";
 import { forbiddenBy, hardNeedBreakList } from "./check";
 import { KNOWN_FOODS, words } from "./contents";
 import { mealMinutes } from "./slots";
@@ -131,6 +132,33 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
   }).slice(0, MAX_FOUND);
   log(`suggest: found ${kept.map((f) => `${f.dish} (${f.meal})`).join(", ") || "none"}`);
   return kept;
+}
+
+/** A nutrient as the revise's list of rich dishes names it. */
+export const NUTRIENT_WORD: Record<Nutrient, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbohydrate", fat_g: "fat", fibre_g: "fibre" };
+/** The most catalog dishes a revise is shown for a nutrient someone is short of. */
+export const MAX_RICH = 8;
+/** Catalog dishes rich in the nutrient a person is short of (a `min` gap), per one unit (catalog-numbers.json), for the revise to
+ *  choose from (owner, 16 Dec: the model chooses, never forced): the richest per unit first, at most two of a kind, none a hard
+ *  need keeps off the person's plate (or anyone's when the family eats one meal), by its name or the catalog's ingredients
+ *  (check.ts hardNeedBreakList, the loop's own check, as for found dishes). `meal` and the gap's date place the check. Each line
+ *  as foundLine reads, with no meal: "- Chicken curry (per bowl: 210 kcal, …)". */
+export function richDishes(h: Household, gap: Gap, meal: string): string[] {
+  const k = gap.target.nutrient;
+  const who = h.routine.oneMeal ? h.tree.filter((n) => n.kind === "person").map((n) => n.id) : [gap.who];
+  const fits = (dish: string) => {
+    const m: PlannedMeal = { date: gap.date, meal, status: "cook", dishes: [dish], plates: who.map((w) => ({ who: w, dishes: [dish] })), cook: null, note: null };
+    return !hardNeedBreakList([m], h, undefined, (d) => (d === dish ? ingredientsOf(d) : null)).some((b) => who.includes(b.who));
+  };
+  const perKind = new Map<string, number>();
+  const out: string[] = [];
+  for (const x of catalogDishNumbers().sort((a, b) => b.numbers.per[k] - a.numbers.per[k])) {
+    if (out.length >= MAX_RICH) break;
+    if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0 || !fits(x.dish)) continue;
+    perKind.set(x.kind, (perKind.get(x.kind) ?? 0) + 1);
+    out.push(`- ${x.dish} (per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")})`);
+  }
+  return out;
 }
 
 /** A found dish as the revise round reads it: "- Moong chilla (Breakfast; per piece: 120 kcal, 8 g protein, 15 g carbs, 3 g fat, 2 g fibre)". */

@@ -153,6 +153,9 @@ export type PlanInput = {
   found?: string[];
   /** How many new dishes the week's allowance has left (loop.ts counts the new dishes already planned). */
   foundLeft?: number;
+  /** For a revise with someone short of a target: catalog dishes rich in that nutrient that fit their hard rules (suggest.ts
+   *  richDishes), ideas the model may choose from, never must. */
+  rich?: { nutrient: string; lines: string[] };
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -216,6 +219,7 @@ function reviseContext(i: PlanInput): string[] {
     "How they usually eat these meals:", ...meals.map((m) => routineAt(i.household, m)), ...(i.household.routine.words ?? []).map((w) => `- ${w}`), "",
     ...findingsSection(findings),
     ...(i.found?.length && (i.foundLeft ?? i.newDishesPerWeek) > 0 ? [`Dishes found for this gap (new to this family: use at most ${i.foundLeft ?? i.newDishesPerWeek} of them in all, only where they fit this family's food; numbers per one unit):`, ...i.found, ""] : []),
+    ...(i.rich?.lines.length ? [`Dishes rich in ${i.rich.nutrient} per unit, from the catalog (ideas you may use where one fits this family's food and the meal, never must; one new to them counts as a new dish; numbers per one unit):`, ...i.rich.lines, ""] : []),
   ];
 }
 
