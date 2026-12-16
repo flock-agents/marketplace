@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { SCORE_SCHEMA } from "./score";
-import { planPrompt } from "./plan";
+import { planPrompt, TARGET_HABIT_RULE } from "./plan";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -142,7 +142,8 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
     expect(user).not.toContain('"targets"');
     expect(user).not.toContain('"nutrition"');
     expect(user).not.toContain("aim");
-    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n\nMeals to plan:");
+    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n"
+      + `${TARGET_HABIT_RULE}\n\nMeals to plan:`);
   });
   it("the plan input is byte-identical when tracking is off or nobody has a target", () => {
     const strip = (h: typeof HOME) => JSON.parse(JSON.stringify(h, (k, v) => (k === "targets" || k === "nutrition" ? undefined : v)));

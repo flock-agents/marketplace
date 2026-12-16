@@ -454,7 +454,7 @@ export function cycle(d: CycleDeps) {
   let searchedFor: string | null = null;
   /** What the last plan run left: the dishes found for its target gaps and the portions it changed. Reset by each call that may
    *  say it. */
-  let lastRun: { found: FoundDish[]; portions: PortionChanged[] } = { found: [], portions: [] };
+  let lastRun: { found: FoundDish[]; portions: PortionChanged[]; why?: { who: string; date: string; why: string }[] } = { found: [], portions: [] };
   /** The new dishes already saved for each calendar week the plan run touches (Monday to Sunday of every meal it holds or plans),
    *  earlier messages included: on meals the run does not hold, and on those it does. Each week counts against its own
    *  new-dish allowance (owner, 15 Dec). */
@@ -508,7 +508,7 @@ export function cycle(d: CycleDeps) {
       d.log(`suggest: offered ${andList(offer.dishes)}`);
     }
     const names = namedTree(h.tree, ownerName(h.tree, cur.setup.chat));
-    return { short: shortOf(gaps, names, speaker), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
+    return { short: shortOf(gaps, names, speaker, lastRun.why), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
   };
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, no link. */
   const firstPlanAgain = (stored: Stored): { text: string; days: ReadonlySet<string> } | null => {
@@ -634,7 +634,8 @@ export function cycle(d: CycleDeps) {
       // is counted on its day (never a partial day for a row just saved).
       o.stored.household = { ...o.stored.household, tree: household.tree };
     }
-    if (!o.quiet) lastRun = { found: [...lastRun.found, ...loop.found], portions: [...lastRun.portions, ...(changedPortions ? portionsSaid(loop.changed, namedTree(o.stored.household.tree, ownerName(o.stored.household.tree, o.stored.setup.chat))) : [])] };
+    if (!o.quiet) lastRun = { found: [...lastRun.found, ...loop.found], portions: [...lastRun.portions, ...(changedPortions ? portionsSaid(loop.changed, namedTree(o.stored.household.tree, ownerName(o.stored.household.tree, o.stored.setup.chat))) : [])],
+      why: [...(lastRun.why ?? []), ...loop.changed.flatMap((m) => (m.heldShort ?? []).map((x) => ({ ...x, date: m.date })))] };
     const all = o.shown();
     const shown = o.pick ? o.pick(loop.changed, all) : all;
     // What code still finds wrong after the last round (loop.ts unfixed: a shape, a slot's list, a hard "no X") goes to the log

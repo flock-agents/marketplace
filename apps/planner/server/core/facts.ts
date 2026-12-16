@@ -15,7 +15,9 @@ export type ChangedMeal = { day: string; date: string; meal: string; from: strin
 export type PortionChanged = { date: string; meal: string; text: string };
 /** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the
  *  nutrient in plain words; `have` and `aim` with their unit ("58 g", "at least 75 g"). */
-export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string };
+export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string;
+  /** Why it stays short, as the revise said (live run 6: meeting it would break what the family said, such as a light dinner). */
+  why?: string };
 /** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
  *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */
 export type AskFact = { id: string; text: string; options?: string[]; exact?: true };
@@ -76,7 +78,9 @@ const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10}
 
 /** The gaps as still_short facts, one a person, nutrient and day, in date order: "you" for `speaker` (a node id), else the person's
  *  name as the chat names them (`tree`: render.ts namedTree, so the owner is never "self"). */
-export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker: string | null): Short[] {
+export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker: string | null,
+  /** The revise's reasons a person was left short, by person id and date (PlannedMeal.heldShort). */
+  why: readonly { who: string; date: string; why: string }[] = []): Short[] {
   const seen = new Set<string>();
   const out: Short[] = [];
   for (const g of [...gaps].sort((a, b) => a.date.localeCompare(b.date))) {
@@ -85,8 +89,10 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     seen.add(k);
     const kcal = g.target.nutrient === "kcal";
     const low = typeof g.target.min === "number" && g.have < g.target.min;
+    const because = [...new Set(why.filter((x) => x.who === g.who && x.date === g.date).map((x) => x.why))].join("; ");
     out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
-      day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}` });
+      day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,
+      ...(because ? { why: because } : {}) });
   }
   return out;
 }

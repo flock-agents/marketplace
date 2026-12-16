@@ -112,3 +112,43 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     expect(await shown()).toBe(3);
   });
 });
+
+// Live run 6 (owner, 16 Dec: "the light dinner v/s protein intake are conflicting choices. we need to suggest high protein but light
+// dishes. Or say I couldnt do it."): prompt instruction only; the revise says why a target stays short, and still_short carries it.
+describe("a target that pulls against what the family said", () => {
+  it("the plan and revise prompts say to serve both, swap before adding, never make a light meal heavy; the revise's reason reaches still_short", async () => {
+    const { setFamilyNumbers } = await import("../dishBook");
+    const { targetsSection, REVISE_SYSTEM } = await import("./plan");
+    const NOW = () => new Date("2026-12-02T10:00:00");
+    const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
+    const dishes = ["Phulka", "Boiled eggs"];
+    const WHY = "his dinner stays light, as the family said";
+    const appa = person("appa", "Appa", { targets: [{ id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }],
+      portions: [{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }] });
+    const HOUSE = { tree: [{ ...TREE[0], nutrition: { on: true } }, appa], routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] },
+      weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
+    const dinner = (extra: object = {}) => ({ ...meal("2026-12-04", "Dinner", dishes, [{ who: "appa", dishes }]), id: "2026-12-04|Dinner", ...extra });
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [], plan_ok: false }],
+      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 3 }], held_short: [{ who: "appa", why: WHY }] })] }], score: [allPass([dinner()])] });
+    const k = await boot({ model, now: NOW });
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Boiled eggs", meal: "Dinner", numbers: per(70, 6), unit: "piece" }, "test");
+    k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
+    const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter", who: "Shiva" }] });
+    const done = await k.op("update_plan", { meals: told.plan_update.meals });
+    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    const flat = (t: string) => t.replace(/\s+/g, " ");
+    for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {
+      expect(text).toContain("first choose dishes that serve both");
+      expect(text).toContain("Swap a dish before adding one");
+      expect(text).toContain("Never make a meal they said is light heavy to close a gap");
+    }
+    expect(flat(REVISE_SYSTEM)).toContain("held_short");
+    // The revise's schema offers held_short only for the people with a target.
+    const items = (revise.schema as any).properties.meals.items.properties;
+    expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
+    expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", aim: "at least 60 g", why: WHY }]);
+  });
+});

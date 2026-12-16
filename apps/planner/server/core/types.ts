@@ -118,6 +118,10 @@ export type PlannedMeal = {
    *  portion, guided by the prompt only): carried while the loop holds the plan, then kept as that person's model row for the dish
    *  at this date and meal (nutrition.ts withMealPortions). Never stored on the meal. */
   portions?: PortionChange[];
+  /** Who a revise round left short of a target at this meal, and why in its plain words (live run 6, owner: a target that would
+   *  break what the family said, such as a light dinner, stays short and says why): carried while the loop holds the plan, then
+   *  given with that person's still_short for the day. Never stored on the meal. */
+  heldShort?: { who: string; why: string }[];
 };
 /** One person's portion of one dish at one meal, in the dish's own unit, as a revise round set it. */
 export type PortionChange = { who: string; dish: string; count: number };
