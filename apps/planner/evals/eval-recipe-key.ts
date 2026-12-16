@@ -1,5 +1,5 @@
 // The recipe answer key against saved dish-numbers runs, side by side (code only, no model, no spend): each run's numbers per dish
-// against the key's (nutrition/recipes.ts, valued by nutrition/score-key.ts with the bundled USDA foods), within ±25% for kcal and
+// against the key's (nutrition/recipes.ts, valued by nutrition/score-key.ts with the bundled USDA and INDB foods), within ±25% for kcal and
 // for protein; the ingredient path's grams per kind against the key's (median model ÷ key: under 1 = the model writes less of that
 // kind than home recipes use); and the old range bands as a second column.
 //
@@ -54,7 +54,7 @@ for (const k of RECIPE_KEY) {
   lines.push(`| ${k.dish} | ${k.measure} | ${Math.round(key.kcal)} (${each.map((x) => Math.round(x.kcal)).join(", ")}) | ${key.protein_g.toFixed(1)} (${each.map((x) => x.protein_g.toFixed(1)).join(", ")}) | ` +
     scored.map((s) => cell(s.scores.find((x) => x?.dish === k.dish))).join(" | ") + " |");
 }
-lines.push("", "Key: the median recipe's grams valued with USDA foods (nutrition/recipes.ts FOODS); in brackets each recipe's own total.");
+lines.push("", "Key: the median recipe's grams valued with USDA and INDB foods (nutrition/recipes.ts FOODS); in brackets each recipe's own total.");
 
 const out = arg("out");
 if (out) save(out, lines, { kind: "recipe-key", sets, scored: scored.map((s) => ({ ...s, summary: keySummary(s.scores), bias: kindBias(s.scores) })) });
