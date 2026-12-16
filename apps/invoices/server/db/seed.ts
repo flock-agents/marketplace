@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { customers, invoices, invoice_lines, payments } from "./schema";
 import { SAMPLE_BUSINESS, SELLER_STATE } from "./constants";
 
@@ -56,9 +57,21 @@ export function sampleData(from = new Date()) {
 const staggered = <T extends object>(rows: T[], from: Date) => rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 
 /** `from` is the day the sample is told from (today by default); tests pass a fixed one. */
+/** Sample bodies, by the customer's name: what a customer's own page holds beyond its fields (their invoices show above). */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Third Wave Kitchens Pvt Ltd": [
+    { type: "Markdown", props: { text: "Accounts pays on the 5th and the 20th. Send invoices to the accounts address, with Priya in copy." } },
+    { type: "Callout", props: { tone: "info", title: "Purchase order", children: "Each milestone needs their PO number in the notes before they can pay." } },
+  ],
+  "Kanchi Looms (Chennai)": [
+    { type: "Markdown", props: { text: "Tamil Nadu, so invoices carry IGST. They prefer a bank transfer over UPI." } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>, from = new Date()) {
   const s = sampleData(from);
   await db.insert(customers).values(staggered(s.customers, from));
+  for (const c of s.customers) if (sampleBodies[c.name]) seedBody(db, "customers", c.id, sampleBodies[c.name]!);
   await db.insert(invoices).values(staggered(s.invoices, from));
   await db.insert(invoice_lines).values(staggered(s.invoice_lines, from));
   await db.insert(payments).values(staggered(s.payments, from));

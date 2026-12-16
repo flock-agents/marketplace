@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { inDays, sampleItems, staggered } from "./seed";
+import { inDays, sampleBodies, sampleItems, staggered } from "./seed";
 import { STATUSES, PRIORITIES } from "./schema";
 
 describe("tracker sample rows", () => {
@@ -30,5 +30,12 @@ describe("tracker sample rows", () => {
     expect(new Set(at).size).toBe(at.length);
     expect([...at].sort()).toEqual(at);
     expect(at.every((t) => t <= now.toISOString())).toBe(true);
+  });
+});
+
+describe("tracker sample bodies", () => {
+  it("belong to sample rows", () => {
+    const titles = new Set(sampleItems().map((r) => r.title));
+    for (const t of Object.keys(sampleBodies)) expect(titles.has(t)).toBe(true);
   });
 });

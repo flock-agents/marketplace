@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A live page of key numbers, a trend and recent events that an agent keeps current.",
-  "version": "1.1.3-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0-beta.4",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -28,7 +28,9 @@
   },
   "assemble": true,
   "pages": [
-    "overview"
+    "overview",
+    "recent",
+    "readings"
   ],
   "tables": [
     "metrics",
@@ -37,10 +39,13 @@
   "objects": [
     "globe"
   ],
-  "nav": "none",
+  "nav": "auto",
   "chat": "side",
   "titleFromName": "title.overview",
   "labels": {
+    "nav.overview": "Overview",
+    "nav.recent": "Recent",
+    "nav.readings": "Readings",
     "title.overview": "Dashboard"
   },
   "useCases": {
@@ -51,9 +56,101 @@
       "Keeping an eye on how a shop, a campaign or a project is going"
     ],
     "notFor": [
-      "Rows the owner edits by hand: here the agent writes and the page reads",
+      "Rows the owner keeps by hand: here the agent writes the numbers and the page reads them",
       "Things to follow up one by one (use tracker)",
       "A household's money (use money)"
     ]
+  },
+  "customize": {
+    "pages": {
+      "overview": {
+        "label": "Overview",
+        "locked": true
+      },
+      "recent": {
+        "label": "Recent",
+        "open": true,
+        "empty": {
+          "title": "Nothing has happened yet",
+          "hint": "Events the assistant posts show up here."
+        }
+      },
+      "readings": {
+        "label": "Readings",
+        "open": true,
+        "empty": {
+          "title": "No numbers yet",
+          "hint": "Ask the assistant to start posting readings."
+        }
+      }
+    },
+    "tables": {
+      "metrics": {
+        "label": "Readings",
+        "addFields": true,
+        "fields": {
+          "label": {
+            "label": "Number",
+            "locked": true
+          },
+          "value": {
+            "label": "Value",
+            "locked": true
+          },
+          "unit": {
+            "label": "Unit",
+            "locked": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "events": {
+        "label": "Events",
+        "addFields": true,
+        "body": true,
+        "fields": {
+          "title": {
+            "label": "What happened",
+            "locked": true
+          },
+          "at": {
+            "label": "When",
+            "locked": true
+          },
+          "kind": "Kind"
+        },
+        "rowTemplates": {
+          "note": {
+            "label": "Note",
+            "values": {
+              "at": "$today",
+              "kind": "Note"
+            },
+            "default": true
+          },
+          "alert": {
+            "label": "Alert",
+            "values": {
+              "at": "$today",
+              "kind": "Alert"
+            },
+            "body": "templates/alert.json"
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "all_events": {
+        "table": "events",
+        "page": "recent"
+      },
+      "all_readings": {
+        "table": "metrics",
+        "page": "readings"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   }
 }

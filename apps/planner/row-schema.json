@@ -956,6 +956,7 @@
             "enum": [
               "purchase",
               "removed",
+              "out",
               "answer",
               "ask",
               "unanswered"

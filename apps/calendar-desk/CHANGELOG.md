@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.2-beta.1
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 3.1.1-beta.1
 
 - Uses less of your computer when nothing is happening. Each meeting's prep note is set for just before it, and moves or goes when the meeting does. Your calendar is still read at 06:00, 13:00 and every 2 hours or so during the day.

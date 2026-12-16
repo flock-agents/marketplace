@@ -5,7 +5,7 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
-import { seed, sampleBookings, samplePlan } from "./db/seed";
+import { seed, sampleBookings, sampleBookingBodies, samplePlan, samplePlanBodies } from "./db/seed";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 
 const boot = async () => {
@@ -53,12 +53,40 @@ describe("itinerary data", () => {
     const hono = await boot();
     const plan = (await (await hono.request("/api/_data/plan?limit=100")).json() as any).rows as { id: string; title: string }[];
     const fort = plan.find((p) => p.title === "Sunset at Chapora Fort")!;
-    const made = await hono.request("/api/_data/bookings", { method: "POST", headers: { "Content-Type": "application/json", "X-Flock-User": "owner" },
+    const made = await hono.request("/api/_data/bookings", { method: "POST", headers: { "Content-Type": "application/json", "X-Flock-User": "owner", "X-Flock-App-Level": "customise" },
       body: JSON.stringify({ what: "Fort guide", status: "Pending", plan_id: fort.id }) });
     expect(made.status).toBe(201);
-    const cleared = await (await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "owner" } })).json() as any;
+    const cleared = await (await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "owner", "X-Flock-App-Level": "customise" } })).json() as any;
     expect(cleared.kept).toEqual([expect.objectContaining({ table: "plan", count: 1 })]);
     const left = (await (await hono.request("/api/_data/plan?limit=100")).json() as any).rows as { id: string }[];
     expect(left.map((p) => p.id)).toEqual([fort.id]);
+  });
+  it("seeds a body on the sample rows that have one", async () => {
+    const hono = await boot();
+    for (const [table, key, bodies] of [["plan", "title", samplePlanBodies], ["bookings", "what", sampleBookingBodies]] as const) {
+      const rows = (await (await hono.request(`/api/_data/${table}?limit=100`)).json() as any).rows as Record<string, string>[];
+      for (const name of Object.keys(bodies)) {
+        const row = rows.find((r) => r[key] === name)!;
+        const body = await (await hono.request(`/api/_data/${table}/${row.id}/_body`)).json() as any;
+        expect(body.blocks.length, name).toBe(bodies[name]!.length);
+      }
+    }
+  });
+});
+
+describe("itinerary page files", () => {
+  const read = (p: string) => Bun.file(new URL(p, import.meta.url)).json();
+  it("the budget's numbers read declared fields, and its lists are fixed", async () => {
+    const [page, manifest] = await Promise.all([read("../pages/budget.json"), read("../flock.app.json")]);
+    const fields = manifest.customize.tables.trip_budget.fields;
+    expect(fields.left.type).toBe("formula");
+    expect(fields.used.format).toBe("percent");
+    const strip = page.find((b: { id: string }) => b.id === "planned_left");
+    for (const s of strip.props.bind.stats) expect(["limit_amount", "left"]).toContain(s.field);
+    for (const b of page.filter((x: { type: string }) => x.type === "View")) expect(b.props.chrome).toBe("none");
+  });
+  it("packing shows packed out of all", async () => {
+    const page = await read("../pages/packing.json");
+    expect(page.find((b: { id: string }) => b.id === "packed_bar").props.bind.done).toEqual([{ field: "packed", op: "eq", value: true }]);
   });
 });

@@ -1,0 +1,7 @@
+[
+  { "type": "StatStrip", "id": "stage_values", "props": {
+    "bind": { "table": "deals", "agg": { "calc": "sum", "field": "value", "by": "stage" }, "hideZero": true } } },
+  { "type": "View", "id": "pipeline", "props": {
+    "table": "deals", "name": "Pipeline", "kinds": { "value": "compact" },
+    "view": { "layout": "board", "groupBy": "stage", "properties": ["title", "value", "next_step", "owner", "due"] } } }
+]

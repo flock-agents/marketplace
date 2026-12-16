@@ -78,25 +78,36 @@ An installed copy that nobody edited follows its package and the component libra
 ## This app: Tracker
 
 For rows with a status that move through stages: vendors, repairs, collections, follow-ups. Not for hiring: candidates moving through stages belong in `pipeline`.
-Start here when the owner says "keep track of…". It has a list with filters and search, and a page per row.
+Start here when the owner says "keep track of…". It has one list: how many rows are at each status, what is overdue, then the rows as a table you edit in place.
 
 ### Data
 
 One table, `items` (server/db/schema.ts), plus the kit's `id`, `created_at`, `updated_at`, `updated_by`.
 `title` (required), `status` (New, In progress, Waiting, Done), `owner`, `due` (ISO date), `priority` (Low, Normal, High),
-and `notes`.
+and `notes`. Each row also has a body (its own page's notes, ticks and lists), kept by the kit.
 
 ### Pages
 
-- `list` (src/pages/ListPage.tsx): the numbers (open, waiting, overdue, due this week), search, a status filter, open rows first,
-  the table with load-more, and an Add form.
-- `detail` (src/pages/DetailPage.tsx, route `#/item/<id>`): every field, an inline edit form, and Delete with a confirm and an Undo that restores the very same row (through the kit's change log).
+- `list` is the page file `pages/list.json`, drawn by `AppShell` with no page code, titled by the app's name (`heading: "$app"`) with "N in the list" under it: `counts` (a StatStrip of open, waiting,
+  overdue and due in the next 7 days, live; tap a number for those rows), `overdue` (open rows past their due date, a fixed list
+  with no search or filter of its own) and `all_items` (every row as a table: every open item by due date, whatever its status, and Done last (`sort: ["status.group", "due"]`); cells edit
+  in place, "+ New" adds a row). A row opens as its own page with every field and its body.
+- The fields are named once with `defineTableFields("items", ...)` in `src/fields.ts` (labels, tones, kinds).
 - The agent chat sits beside the page. The open row is sent as its context.
+
+### Open to the owner (flock.app.json `customize`)
+
+The owner's agent reshapes a copy without code, and every template update keeps it: rename the page and add blocks
+anywhere on it (`open`), rename or hide Owner, Priority and Notes, add fields, sub-items, row templates (the template ships
+"Vendor quote", `templates/vendor.json`), whole new lists (`ownerTables`) and new pages (`ownerPages`). Title, Status and
+Due are locked (rename only): the page's blocks read them. Status is a status field (New is to do, In progress and
+Waiting are doing, Done is done).
 
 ### What to change first
 
-1. The schema: rename `items`, drop the columns you don't need, change the statuses (also in src/pages/shared.ts).
+1. The schema: rename `items`, drop the columns you don't need, change the statuses (also in `server/db/constants.ts`
+   and `customize.tables.items.fields.status.options`) and the fields in `src/fields.ts`.
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.
-2. The seed rows in server/db/seed.ts: replace the renovation vendors with the owner's real kind of rows.
-3. The page titles (`label("title.list", "Tracker")` in ListPage.tsx), the nav name and the starter prompts in App.tsx.
+2. The seed rows and their bodies in server/db/seed.ts.
+3. The page's blocks in `pages/list.json`, the nav name and the starter prompts in App.tsx.
 4. The accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour; none means coral) and the object (`clipboard`; find others with find-object.sh).

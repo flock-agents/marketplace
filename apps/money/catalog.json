@@ -1,6 +1,6 @@
 {
   "name": "money",
-  "version": "1.1.3-beta.2",
+  "version": "1.2.0-beta.9",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
   "objects": [
     "receipt"
@@ -12,9 +12,7 @@
     "nav.investments": "Investments",
     "nav.goals": "Goals",
     "title.overview": "Overview",
-    "title.transactions": "Transactions",
     "title.budgets": "Budgets",
-    "title.investments": "Investments",
     "title.goals": "Goals"
   },
   "tables": {
@@ -54,7 +52,19 @@
           "type": "integer",
           "required": true,
           "nullable": false,
-          "note": "negative = spend"
+          "note": "whole rupees; send it with direction (a negative amount alone is money spent)"
+        },
+        "direction": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "Spent | Received: send it with every transaction; the amount's sign follows it (server/direction.ts)"
+        },
+        "receipt": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "files: a JSON list of _files ids (declared \"files\" in flock.app.json)"
         }
       }
     },

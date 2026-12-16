@@ -1,0 +1,7 @@
+[
+  { "type": "View", "id": "all_services", "props": {
+    "table": "services", "name": "All services",
+    "view": { "layout": "table", "properties": ["name", "minutes", "price"], "sort": "name" } } },
+  { "type": "Callout", "id": "time_note", "props": { "tone": "muted", "icon": "clock",
+    "children": "A new time applies to new bookings. Bookings already made keep the time they were booked for." } }
+]

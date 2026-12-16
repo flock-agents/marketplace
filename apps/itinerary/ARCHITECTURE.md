@@ -83,25 +83,47 @@ Start here when the owner says "plan our trip", "holiday itinerary", or "what ha
 ### Data
 
 Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `updated_at`, `updated_by`. Amounts are whole rupees.
-- `plan`: `day` (ISO date), `time` (24h HH:MM), `kind` (flight | stay | food | do), `title`, `detail`.
+- `plan`: `day` (ISO date), `time` (24h HH:MM; every write through `/api/_data/plan` is tidied to it by `beforeWrite`,
+  `server/times.ts`, so "9:30" is kept as "09:30" and sorts before "19:30"), `kind` (flight | stay | food | do; "do" when
+  a write leaves it out, as "+ New" does), `title`, `detail`.
 - `bookings`: `what`, `ref`, `when` (ISO date), `status` (Confirmed | Pending | Cancelled), `cost`, `plan_id` (the plan item it books, or empty).
   `plan_id` is declared with `.references(() => plan.id)`: foreign keys are off, so nothing is enforced, but the boot import's `$ref` and Clear samples follow it
   (a sample plan item that a real booking points at is kept).
 - `packing`: `item`, `who` (Shared or a traveller), `packed`.
-- `trip_budget`: `category`, `spent`, `limit_amount`.
+- `trip_budget`: `category`, `spent`, `limit_amount` (0 when a write leaves it out); two template formulas worked out at every read, never stored:
+  `left` (limit less spent, money) and `used` (spent over limit, a percent).
 
 ### Pages
 
-- `plan`: a timeline grouped by day; picking a row points the chat at it and opens it above the timeline to edit or delete (with Undo).
-- `bookings`: a table with a status colour per row; click a row to edit or delete it (with Undo).
-- `packing`: a checklist grouped by who is packing, with progress.
-- `budget`: totals, then a bar per category, red when over.
-- Four pages mean the nav is on top. The agent chat sits beside the page.
+Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code; the fields of each table
+are named once in `src/fields.ts` (`defineTableFields`).
+- `plan` (`pages/plan.json`): how many things are planned under the title, then `plan_by_day`, a list grouped by day, each thing at its time with its kind (an icon for each:
+  plane, bed, food, sun, named in `src/fields.ts`) and detail.
+- `bookings` (`pages/bookings.json`): `by_status`, how many bookings are at each status (tap one to see them), then
+  `all_bookings`, every booking as a table that edits in place; "+ New" adds one.
+- `packing` (`pages/packing.json`): `left_to_pack`, how many are not packed, `packed_bar`, packed out of all, then
+  `packing_ticks`, a checklist in parts by who carries each item, ticked in place, with an "Add item" row in each part
+  (the item is that person's), and folded away `packing_all` holding `packing_list`, every item as a list by who.
+- `budget` (`pages/budget.json`): under the title "Spent against what we planned for each part of the trip"; `spent`, the total spent so far, `planned_left`, the total planned and what is left
+  (compact rupees), then `budget_by_category` (with Left and Used) and `bookings_with_cost` (most expensive first). Both
+  are fixed lists (`chrome: "none"`): no search box or filter chips, the heading says what they hold.
+- A row opens as its own page with every field and its body. A booking's `plan_id` is a link to its plan item, and a plan
+  item's page lists the bookings for it ("Bookings", worked out from `plan_id`).
+- Each View block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new
+  page" adds the owner's own page. A viewer without the "data" level sees everything read-only.
+- Four pages mean the nav is on top. The agent chat sits beside the page; the open row is its context.
+
+### Open to the owner (flock.app.json `customize`)
+
+A trip is short-lived, so all of it is open: rename or hide any page and add blocks anywhere on it; rename or hide the
+unlocked fields of all four tables and add fields to each; row bodies on plan items and bookings, sub-items on plan
+items, row templates; the owner's own lists and pages. Fields the blocks read are locked (rename only). Status is a
+status field (Pending is to do, Confirmed and Cancelled are done).
 
 ### What to change first
 
 1. The travellers (`PEOPLE` in server/db/constants.ts) and the budget categories.
    Renaming a column or table drops its rows at the next start, so do it before the app has real rows.
 2. The sample trip in server/db/seed.ts: replace it with the owner's real dates, bookings and packing list.
-3. The page titles and nav names (each `label("title.<page>", …)` and `label("nav.<page>", …)`), the starter prompts in src/App.tsx and the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour).
+3. The pages' blocks in `pages/`, the nav names (each `label("nav.<page>", …)`), the starter prompts in src/App.tsx and the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour).
 4. The object is `plane` (find others with find-object.sh).

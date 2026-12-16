@@ -226,6 +226,19 @@ export function normaliseEvent(v: EventValues): { ok: true; row: EventPatch } | 
   return { ok: true, row: { title: title!, date: date!, end_date: end_date ?? null, repeat, monthly_by, ...times, who: str(v.who), location: str(v.location), notes: str(v.notes), reminder_minutes: typeof minutes === "number" ? minutes : null } };
 }
 
+/** One field of a kept event changed in place: the whole event, checked as the Add form checks it, ready to save. A new start
+ *  takes the end along, keeping the event's length (as the Add form's two times would move together), when that still ends the
+ *  same day; so moving the start and then the end works one field at a time. */
+export function changeEvent(kept: EventValues, key: string, value: unknown) {
+  const changed: EventValues = { ...kept, [key]: value };
+  const from = parseClock(kept.start_time), to = parseClock(kept.end_time), start = key === "start_time" ? parseClock(value) : null;
+  if (from && to && start) {
+    const end = toMin(start) + toMin(to) - toMin(from);
+    if (end < 24 * 60) changed.end_time = `${pad(Math.floor(end / 60))}:${pad(end % 60)}`;
+  }
+  return normaliseEvent(changed);
+}
+
 /** "Daily", "Weekly on Mondays", "Monthly on the 1st", "Monthly on the 1st Sunday", "Monthly on the last Friday", "Yearly on
  *  Nov 28", or "Once" for a one-off. */
 export const repeatText = (date: string, repeat: string, monthly_by?: string | null): string => {

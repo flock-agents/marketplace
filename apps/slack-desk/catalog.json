@@ -1,6 +1,6 @@
 {
   "name": "slack-desk",
-  "version": "1.5.1-beta.1",
+  "version": "1.5.2-beta.1",
   "description": "Builds memory from your Slack conversations and surfaces anything that looks like a task you missed. Reads only — it never posts.",
   "objects": [],
   "labels": {},

@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { items } from "./schema";
 
 /** An ISO date `days` from today, so the sample rows never look stale. */
@@ -23,6 +24,24 @@ export const staggered = (from = new Date()) => {
   return rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 };
 
+/** Sample bodies, by the row's title: what a row's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Kapoor Interiors — modular kitchen": [
+    { type: "Heading", props: { level: 3, children: "Changes asked for" } },
+    { type: "Checklist", props: { style: "task", items: [
+      { id: "chimney", label: "Move the chimney 30 cm left", done: true },
+      { id: "quartz", label: "Quote the quartz counter separately", done: false },
+      { id: "handles", label: "Show two handle finishes", done: false },
+    ] } },
+    { type: "Markdown", props: { text: "Showroom on 100 Feet Road, open till 8 pm. Ask for Neha." } },
+  ],
+  "Sharma Electricals — rewiring quote": [
+    { type: "Markdown", props: { text: "Both bedrooms still have the old aluminium wiring. He suggested new MCBs for the whole flat while the walls are open." } },
+    { type: "Callout", props: { tone: "info", title: "Before saying yes", children: "Check that the quote names the wire brand and gauge." } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
-  await db.insert(items).values(staggered());
+  const made = db.insert(items).values(staggered()).returning({ id: items.id, title: items.title }).all();
+  for (const r of made) if (sampleBodies[r.title]) seedBody(db, "items", r.id, sampleBodies[r.title]!);
 }

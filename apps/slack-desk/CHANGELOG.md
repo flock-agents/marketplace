@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2-beta.1
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 1.5.1-beta.1
 
 - Build memory from Slack now runs once a day at your reading hour (5:17 by default) instead of waking every hour to check. Changing the hour in its settings moves the run to that hour.

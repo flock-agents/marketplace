@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.2-beta.1
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 3.3.1-beta.1
 
 - The settings page shows your voice as soon as it is learned, without checking again every few seconds.

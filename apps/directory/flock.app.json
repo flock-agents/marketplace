@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A browsable set of people, places or things with a picture and contact details.",
-  "version": "1.1.3-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0-beta.4",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -28,8 +28,7 @@
   },
   "assemble": true,
   "pages": [
-    "gallery",
-    "detail"
+    "gallery"
   ],
   "tables": [
     "entries"
@@ -47,10 +46,8 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.gallery",
   "labels": {
-    "nav.gallery": "All",
-    "title.gallery": "Directory"
+    "nav.gallery": "All"
   },
   "useCases": {
     "for": [
@@ -64,5 +61,56 @@
       "Deals or candidates moving through stages (use pipeline)",
       "Entries with no contact details or picture to show"
     ]
+  },
+  "customize": {
+    "pages": {
+      "gallery": {
+        "label": "All",
+        "open": true,
+        "subtitle": {
+          "table": "entries",
+          "one": "entry",
+          "many": "entries"
+        },
+        "heading": "$app",
+        "empty": {
+          "title": "Nothing here yet",
+          "hint": "Add the first entry, or ask the assistant to."
+        }
+      }
+    },
+    "tables": {
+      "entries": {
+        "label": "Entries",
+        "addFields": true,
+        "body": true,
+        "fields": {
+          "name": {
+            "label": "Name",
+            "locked": true
+          },
+          "kind": {
+            "label": "Kind",
+            "locked": true
+          },
+          "phone": {
+            "label": "Phone",
+            "type": "phone"
+          },
+          "url": "Website",
+          "image": "Picture link",
+          "notes": "Notes"
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "all_entries": {
+        "table": "entries",
+        "page": "gallery"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   }
 }

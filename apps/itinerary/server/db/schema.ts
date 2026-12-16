@@ -8,7 +8,7 @@ export const plan = sqliteTable("plan", {
   ...kitColumns(),
   day: text("day").notNull(),
   time: text("time"),
-  kind: text("kind").notNull(),                       // flight | stay | food | do
+  kind: text("kind").notNull().default("do"),         // flight | stay | food | do; a new item from "+ New" is a thing to do
   title: text("title").notNull(),
   detail: text("detail"),
 });
@@ -36,5 +36,5 @@ export const trip_budget = sqliteTable("trip_budget", {
   ...kitColumns(),
   category: text("category").notNull(),
   spent: integer("spent").default(0),
-  limit_amount: integer("limit_amount").notNull(),
+  limit_amount: integer("limit_amount").notNull().default(0),   // a new category from "+ New" starts with no limit yet
 });

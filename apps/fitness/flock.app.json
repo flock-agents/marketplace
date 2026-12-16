@@ -4,7 +4,8 @@
   "usage": "template",
   "icon": "🏋️",
   "description": "Today and Yesterday against the goals in focus (exercise, diet, water, and activity and sleep from a connected tracker): the workout plan and planned meals beside what was done and eaten, tomorrow's plans, history and an exercise library.",
-  "version": "1.1.2-beta.2",
+  "version": "1.1.3-beta.1",
+  "customizable": false,
   "author": "flock",
   "category": "health",
   "tags": [
@@ -15,7 +16,7 @@
     "workout",
     "zepp"
   ],
-  "minFlockVersion": "0.32.0-beta.1",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,

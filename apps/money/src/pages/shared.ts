@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { kitFetch, subscribeEvents } from "../flock/ui";
+import { defineTableFields, kitFetch, subscribeEvents } from "../flock/ui";
 import { leadSetting, type LeadSetting } from "./lead";
-import { CATEGORIES as CATS, KINDS as KINDS_, changePct } from "../../server/db/constants";
+import { CATEGORIES as CATS, DIRECTIONS, KINDS as KINDS_ } from "../../server/db/constants";
 
-export interface Transaction { id: string; date: string; merchant: string; category: string; amount: number }
-export interface Holding { id: string; name: string; kind: string; value: number; invested: number }
-export interface Goal { id: string; goal: string; saved: number; target: number; by: string | null }
+export interface Transaction { id: string; date: string; merchant: string; category: string; amount: number; direction: string | null; receipt: string[] | null }
+export interface Holding { id: string; name: string; kind: string; value: number; invested: number; gain: number | null; change: number | null }
+export interface Goal { id: string; goal: string; saved: number; target: number; by: string | null; progress: number | null }
 export interface MonthTotals { month: string; income: number; expenses: number; invested: number }
 export interface BudgetLine { category: string; spent: number; limit: number }
 /** What the chat is pointed at: the row the viewer last picked. */
@@ -37,36 +37,6 @@ export function useRoute<T>(route: string, tables: string[]) {
   return { data, error };
 }
 
-export type FieldDef = { type: "text" | "longtext" | "number" | "money" | "date" | "select" | "multi" | "checkbox" | "person" | "url"; name: string; label: string; options?: string[]; required?: boolean };
-
-/** The form fields for one transaction. "Money" says whether it went out or came in; the sign is worked out on save. */
-export const TRANSACTION_FIELDS: FieldDef[] = [
-  { type: "date", name: "date", label: "Date", required: true },
-  { type: "text", name: "merchant", label: "Merchant", required: true },
-  { type: "select", name: "direction", label: "Money", options: ["Spent", "Received"] },
-  { type: "money", name: "amount", label: "Amount", required: true },
-  { type: "select", name: "category", label: "Category", options: CATEGORIES, required: true },
-];
-/** Form values to a transaction: a negative amount is money spent. */
-export const toTransaction = (v: Record<string, any>): Partial<Transaction> => {
-  const { direction, amount, ...rest } = v;
-  return { ...rest, amount: direction === "Received" ? Math.round(Math.abs(amount)) : -Math.round(Math.abs(amount)) } as Partial<Transaction>;
-};
-/** A holding with its Change worked out from worth and invested (never stored, so it cannot drift). */
-export const withChange = (h: Holding): Holding & { change: number | null } => ({ ...h, change: changePct(h.value, h.invested) });
-export const HOLDING_FIELDS: FieldDef[] = [
-  { type: "text", name: "name", label: "Holding", required: true },
-  { type: "select", name: "kind", label: "Kind", options: KIND_LIST, required: true },
-  { type: "money", name: "invested", label: "Invested", required: true },
-  { type: "money", name: "value", label: "Worth today", required: true },
-];
-export const GOAL_FIELDS: FieldDef[] = [
-  { type: "text", name: "goal", label: "Goal", required: true },
-  { type: "money", name: "saved", label: "Saved so far", required: true },
-  { type: "money", name: "target", label: "Target", required: true },
-  { type: "date", name: "by", label: "By" },
-];
-
 /** The overviewLead setting, kept current when it changes. */
 export function useOverviewLead(): LeadSetting {
   const [v, setV] = useState<LeadSetting>("auto");
@@ -79,3 +49,31 @@ export function useOverviewLead(): LeadSetting {
   }, []);
   return v;
 }
+
+// Each table's fields, named once: the page blocks (View), a row's own page and the owner's own pages read them.
+// The first field is the row's title. Labels match flock.app.json customize, so a renamed field reads the same everywhere.
+// Receipt has no kind: it shows as the files field the kit serves. Gain, Change and Progress are worked out by the kit
+// (template formulas in flock.app.json) and never edited; Change and Progress are fractions, shown as a percent (0.82 reads 82%).
+defineTableFields<Transaction>("transactions", () => [
+  { key: "merchant", label: "Merchant", width: "wide" },
+  { key: "date", label: "Date", kind: "date" },
+  { key: "category", label: "Category", kind: "select", options: CATEGORIES },
+  { key: "direction", label: "Spent or received", kind: "select", tones: { Spent: "neutral", Received: "success" }, options: [...DIRECTIONS] },
+  { key: "amount", label: "Amount", kind: "signed", align: "end" },
+  { key: "receipt", label: "Receipt" },
+]);
+defineTableFields<Holding>("holdings", () => [
+  { key: "name", label: "Holding", width: "wide" },
+  { key: "kind", label: "Kind", kind: "select", options: KIND_LIST },
+  { key: "invested", label: "Invested", kind: "money", align: "end" },
+  { key: "value", label: "Worth today", kind: "money", align: "end" },
+  { key: "gain", label: "Gain", kind: "signed", align: "end", editable: false },
+  { key: "change", label: "Change", kind: "ratio", align: "end", editable: false },
+]);
+defineTableFields<Goal>("goals", () => [
+  { key: "goal", label: "Goal", width: "wide" },
+  { key: "saved", label: "Saved so far", kind: "money", align: "end" },
+  { key: "target", label: "Target", kind: "money", align: "end" },
+  { key: "by", label: "By", kind: "date" },
+  { key: "progress", label: "Progress", kind: "ratio", align: "end", editable: false },
+]);

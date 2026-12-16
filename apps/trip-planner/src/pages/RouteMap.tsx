@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { L, type Leaflet } from "./leaflet";
 import { useApi } from "./shared";
 import { CITY_ZOOM, SPOT_ZOOM, missingLine, routeMapModel, routePinCard, type MapPlaces } from "./map-model";
 import type { StopSpans, TimelineItem, ViewRow } from "./route-model";
@@ -20,8 +19,8 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
   const model = useMemo(() => routeMapModel(rows, spans, { coords: where.data?.coords ?? {}, spots: where.data?.spots ?? [] }), [rows, spans, where.data]);
   const missing = useMemo(() => rows.filter((r) => r.type === "stop" && r.place && !where.data?.coords[r.place.trim()]).map((r) => r.place!.trim()), [rows, where.data]);
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const layer = useRef<L.LayerGroup | null>(null);
+  const map = useRef<Leaflet.Map | null>(null);
+  const layer = useRef<Leaflet.LayerGroup | null>(null);
   const fitted = useRef<string | null>(null);
   const touched = useRef(false); // the person has moved or zoomed the map: it is theirs from then on
   const refit = useRef<() => void>(() => {});
@@ -30,7 +29,7 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
   // The city whose card shows over the map (hover, or a first tap on a phone), at its pin's point in the map's box.
   const [hover, setHover] = useState<{ id: string; x: number; y: number; w: number; h: number } | null>(null);
   const hoverRef = useRef(hover); hoverRef.current = hover;
-  const markers = useRef<Record<string, L.Marker>>({});
+  const markers = useRef<Record<string, Leaflet.Marker>>({});
   const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stay = () => { if (leaving.current) clearTimeout(leaving.current); leaving.current = null; };
   const leave = () => { stay(); leaving.current = setTimeout(() => setHover(null), 180); };

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { L, type Leaflet } from "./leaflet";
 import { dayMapModel, dayPinCard } from "./map-model";
 import { MapPinCard, noHover } from "./MapPinCard";
 import { dayGroups, type ApiLine } from "./days-model";
@@ -22,10 +21,10 @@ export function DayMap({ where, stay, lines, onPick }: { where: string; stay: { 
     return { ...dayMapModel({ stay }, days, places), when };
   }, [stay, lines]);
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const layer = useRef<L.LayerGroup | null>(null);
+  const map = useRef<Leaflet.Map | null>(null);
+  const layer = useRef<Leaflet.LayerGroup | null>(null);
   const touched = useRef(false);
-  const markers = useRef<Record<string, L.Marker>>({});
+  const markers = useRef<Record<string, Leaflet.Marker>>({});
   const [sel, setSel] = useState<string | null>(null); // the one pin whose card is open (hover and focus show it too)
   const has = model.points.length > 0 || !!model.stay;
   const pick = useRef(onPick); pick.current = onPick;

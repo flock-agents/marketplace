@@ -1,0 +1,6 @@
+[
+  { "type": "StatStrip", "id": "by_kind", "props": { "bind": { "table": "events", "agg": { "calc": "count", "by": "kind" } } } },
+  { "type": "View", "id": "all_events", "props": {
+    "table": "events", "name": "What happened",
+    "view": { "layout": "list", "properties": ["title", "at", "kind"], "sort": "-at" } } }
+]

@@ -1,7 +1,7 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
-import { _samples } from "@flock/app-kit";
+import { _samples, seedBody } from "@flock/app-kit";
 import { bookings, services } from "./schema";
 import { DEFAULT_SETTINGS, hoursFor, overlaps, toMin, fromMin, usableSettings as usable, withinHours, type BookingSettings } from "./constants";
 
@@ -52,8 +52,21 @@ export const sampleBookings = (serviceIds: Record<string, string>, from = new Da
 const stagger = <T extends object>(rows: T[], from = new Date()) =>
   rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 
+/** Sample bodies, by the service's name: what a service's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Health check-up": [
+    { type: "Heading", props: { level: 3, children: "Before the visit" } },
+    { type: "Bullets", props: { items: ["No food for 10 to 12 hours before. Water is fine.", "Bring past reports and the medicines they take.", "Blood reports are ready the next evening."] } },
+  ],
+  "Dental cleaning": [
+    { type: "Markdown", props: { text: "Takes about an hour. Tell them to skip tea or coffee for an hour after." } },
+    { type: "Callout", props: { tone: "info", title: "Ask first", children: "Any bleeding gums or blood thinners? Note it on the booking." } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
   const made = await db.insert(services).values(stagger(sampleServices)).returning();
+  for (const s of made) if (sampleBodies[s.name]) seedBody(db, "services", s.id, sampleBodies[s.name]!);
   const ids = Object.fromEntries(made.map((s) => [s.name, s.id]));
   await db.insert(bookings).values(stagger(sampleBookings(ids)));
 }
