@@ -62,8 +62,11 @@ export const prepWhat = (dish: string): string | null => {
 /** Dish ideas by kind, one line a kind (rare ones left out), for the planner's prompt. */
 export const IDEAS_TEXT = KINDS.map((k) => `${k.name}: ${k.items.filter((i) => i.tier !== "rare").map((i) => i.name).join("; ")}`).join("\n");
 
+// A kind's alias that is also a food the catalog's dishes are made with ("paneer" on a kind of curry) names that food, never the
+// whole kind: "don't give him paneer" keeps paneer off his plate, not every curry. A kind's own name still names the kind.
+const FOODS = new Set(KINDS.flatMap((k) => k.items.flatMap((it) => (it.ingredients ?? []).map((i) => norm(i.name)))));
 const KIND_BY_NAME = new Map<string, string>();
-for (const k of KINDS) for (const n of [k.name, ...(k.aka ?? [])]) if (!KIND_BY_NAME.has(norm(n))) KIND_BY_NAME.set(norm(n), k.name);
+for (const k of KINDS) for (const n of [k.name, ...(k.aka ?? []).filter((a) => !FOODS.has(norm(a)))]) if (!KIND_BY_NAME.has(norm(n))) KIND_BY_NAME.set(norm(n), k.name);
 const KIND_OF_ITEM = new Map<string, string>();
 for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(it.aka ?? [])]) if (!KIND_OF_ITEM.has(norm(n))) KIND_OF_ITEM.set(norm(n), k.name);
 

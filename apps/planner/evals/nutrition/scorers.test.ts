@@ -50,6 +50,10 @@ describe("households", () => {
   test("the expected tree passes every read check (the scorer's self-test)", () => {
     for (const h of HOUSEHOLDS) expect([h.id, failed(score(h))]).toEqual([h.id, []]);
   });
+  test("a hard no's \"not soft\" check is there when it passes, so a run's pass is counted", () => {
+    const rows = score(H("veg-two-kids"));
+    expect(rows.find((r) => r.check === "hard no paneer not soft")).toMatchObject({ pass: true });
+  });
   test("the seed itself fails the read (nothing saved)", () => {
     for (const h of HOUSEHOLDS) expect(failed(score(h, clone(h.fixture.tree as TreeNode[]), clone(h.fixture.routine))).length).toBeGreaterThan(0);
   });

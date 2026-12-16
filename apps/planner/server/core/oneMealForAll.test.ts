@@ -61,8 +61,8 @@ describe("the read", () => {
     expect(p.properties.on.type).toBe("boolean");
     expect(p.properties.quote.type).toBe("string");
     expect(READ_SYSTEM).toContain("one_meal");
-    expect(READ_SYSTEM).toContain("we all eat the same thing");
-    expect(READ_SYSTEM).toContain("a separate dish for dad is fine");
+    expect(READ_SYSTEM).toContain("one meal for the whole table");
+    expect(READ_SYSTEM).toContain("it's fine to make grandma her own dish");
   });
   it("keeps the read's one_meal as given; anything else is none", async () => {
     const ask = (json: object) => (async () => ({ ok: true, json })) as any;
