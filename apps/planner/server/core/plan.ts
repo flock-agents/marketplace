@@ -115,8 +115,10 @@ the family stays as it is.`;
  *  against a light dinner): prompt guidance only, no code rule. */
 export const TARGET_HABIT_RULE = `A daily nutrition target is spread over that person's meals of the day: breakfast and lunch carry most of it,
 and a meal the family wants light (light, small, simple, only a little) carries a smaller share. Light means fewer calories and less on
-the plate, not less of the nutrient: a small portion of a dish dense in it fits a light meal. Swap a dish before adding one, and
-raise a portion only a small step above their usual. Never make a meal they said is light heavy to close a gap: what still cannot
+the plate, not less of the nutrient: a small portion of a dish dense in it fits a light meal. To move toward a target, first replace
+a dish low in the nutrient with a denser one this family eats (more of it per 100 kcal, as the numbers given show), before adding a
+dish or raising a portion; a drink or a small side they have (curd, buttermilk, milk) may go beside a meal they already eat, and a
+raised portion stays a small step above their usual. Never make a meal they said is light heavy to close a gap: what still cannot
 be met stays short.`;
 
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
@@ -167,8 +169,8 @@ export type PlanInput = {
   found?: string[];
   /** How many new dishes the week's allowance has left (loop.ts counts the new dishes already planned). */
   foundLeft?: number;
-  /** For a revise with someone short of a target: catalog dishes rich in that nutrient that fit their hard rules (suggest.ts
-   *  richDishes), ideas the model may choose from, never must. */
+  /** For a plan with someone holding a target, or a revise with someone short of one: catalog dishes dense in that nutrient that
+   *  fit their hard rules (suggest.ts richDishes), ideas the model may choose from, never must. */
   rich?: { nutrient: string; lines: string[] };
 };
 
@@ -233,9 +235,15 @@ function reviseContext(i: PlanInput): string[] {
     "How they usually eat these meals:", ...meals.map((m) => routineAt(i.household, m)), ...(i.household.routine.words ?? []).map((w) => `- ${w}`), "",
     ...findingsSection(findings),
     ...(i.found?.length && (i.foundLeft ?? i.newDishesPerWeek) > 0 ? [`Dishes found for this gap (new to this family: use at most ${i.foundLeft ?? i.newDishesPerWeek} of them in all, only where they fit this family's food; numbers per one unit):`, ...i.found, ""] : []),
-    ...(i.rich?.lines.length ? [`Dishes rich in ${i.rich.nutrient} per unit, from the catalog (ideas you may use where one fits this family's food and the meal, never must; one new to them counts as a new dish; numbers per one unit):`, ...i.rich.lines, ""] : []),
+    ...richSection(i),
   ];
 }
+
+/** The catalog's dishes dense in a target's nutrient (suggest.ts richDishes), densest first, for the plan and the revise (owner, 17
+ *  Dec: swap before adding; code computes the density, the model judges). */
+const richSection = (i: PlanInput): string[] => (i.rich?.lines.length
+  ? [`Dishes rich in ${i.rich.nutrient}, densest first (${i.rich.nutrient} per 100 kcal), from the catalog (ideas you may use where one fits this family's food and the meal, never must; one new to them counts as a new dish; numbers per one unit, and at that person's portion):`, ...i.rich.lines, ""]
+  : []);
 
 /** Said when today's meals are among those to plan (owner, 11 Dec: chole suggested at 5:30 pm for that night): nothing that
  *  needed the night before can be made today. */
@@ -299,6 +307,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     "Household:", planningText(i.household), "",
     ...countsSection(i.household),
     ...targetsSection(i.household),
+    ...richSection(i),
     "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t, false)), "",
     ...rulesSection(i.household),
     "Other meals in this range (fixed, dishes only, do not return them):", dishesText(i.fixed), "",

@@ -6,11 +6,12 @@
 // new-dish allowance. With no search on this Flock, or a failed one, the call answers from its own knowledge. Never a name, an
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
-import { catalogDishNumbers, ingredientsOf } from "./catalog";
+import { catalogDishNumbers, ingredientsOf, type CatalogNumbers } from "./catalog";
+import { nodeStage, stagePortion } from "./stages";
 import { forbiddenBy, hardNeedBreakList } from "./check";
 import { KNOWN_FOODS, words } from "./contents";
 import { mealMinutes } from "./slots";
-import { MEASURES, NUTRIENTS, type Gap, type Measure, type Nutrient, type Numbers } from "./nutrition";
+import { densityText, MEASURES, NUTRIENTS, per100kcal, portionNumbersText, servingsOf, type Gap, type Measure, type Nutrient, type Numbers } from "./nutrition";
 import { allNeeds, type Household, type Need, type PlannedMeal } from "./types";
 import type { WebSearch } from "../model";
 import { dishOfferLine } from "../messages";
@@ -145,6 +146,15 @@ export const MAX_RICH = 8;
  *  as foundLine reads, with no meal: "- Chicken curry (per bowl: 210 kcal, …)". */
 export function richDishes(h: Household, gap: Gap, meal: string): string[] {
   const k = gap.target.nutrient;
+  // The person's portion of each (their own row, else the catalog's for their stage), beside its numbers per unit and the nutrient
+  // per 100 kcal; the options ranked by that density (owner, 17 Dec: swap before adding), by grams per unit for calories.
+  const person = h.tree.find((n) => n.id === gap.who);
+  const stage = person ? nodeStage(person) : null;
+  const portionOf = (dish: string, c: CatalogNumbers): number | null => {
+    const own = person ? servingsOf(dish, { unit: c.unit, per: c.per, from: "model" }, meal, person, person.needs ?? []) : null;
+    return own ?? (stage && c.man > 0 ? stagePortion(c.man, c.unit, stage) : null);
+  };
+  const rank = (x: { numbers: CatalogNumbers }) => per100kcal(x.numbers.per, k) ?? x.numbers.per[k];
   const who = h.routine.oneMeal ? h.tree.filter((n) => n.kind === "person").map((n) => n.id) : [gap.who];
   const fits = (dish: string) => {
     const m: PlannedMeal = { date: gap.date, meal, status: "cook", dishes: [dish], plates: who.map((w) => ({ who: w, dishes: [dish] })), cook: null, note: null };
@@ -152,11 +162,13 @@ export function richDishes(h: Household, gap: Gap, meal: string): string[] {
   };
   const perKind = new Map<string, number>();
   const out: string[] = [];
-  for (const x of catalogDishNumbers().sort((a, b) => b.numbers.per[k] - a.numbers.per[k])) {
+  for (const x of catalogDishNumbers().sort((a, b) => rank(b) - rank(a))) {
     if (out.length >= MAX_RICH) break;
     if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0 || !fits(x.dish)) continue;
     perKind.set(x.kind, (perKind.get(x.kind) ?? 0) + 1);
-    out.push(`- ${x.dish} (per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")})`);
+    const count = portionOf(x.dish, x.numbers), dense = densityText(x.numbers.per, k);
+    const theirs = count !== null && person ? `; ${person.name}'s portion ${count} ${x.numbers.unit}: ${portionNumbersText(x.numbers.per, count, [k])}` : "";
+    out.push(`- ${x.dish} (per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")}${theirs}${dense ? `; ${dense}` : ""})`);
   }
   return out;
 }

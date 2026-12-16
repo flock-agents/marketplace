@@ -384,6 +384,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // Someone short of a target on a day being revised: a short list of catalog dishes rich in that nutrient, fitting their hard
     // rules (owner, 16 Dec), for the model to choose from or not. The furthest gap's nutrient (suggest.ts gapToSearch).
     let rich: { nutrient: string; lines: string[] } | undefined;
+    // A plan with someone holding a minimum target sees the same list for that nutrient (owner, 17 Dec: swap before adding).
+    if (purpose === "plan" && numbersBook && targets.length) {
+      const h = hh(current);
+      const who = tracked(h).find((p) => p.targets?.some((t) => t.min != null));
+      const target = who?.targets?.find((t) => t.min != null);
+      const lines = who && target ? richDishes(h, { who: who.id, date: targets[0].date, target, have: 0, meals: [] }, targets[0].meal) : [];
+      if (target && lines.length) { rich = { nutrient: NUTRIENT_WORD[target.nutrient], lines }; log(`loop: ${lines.length} catalog dishes dense in ${rich.nutrient} shown to the plan`); }
+    }
     if (purpose === "revise" && numbersBook) {
       const h = hh(current);
       const short = targetGaps(dayNumbers(plateNumbers(current, h, numbersOf)), h, current)

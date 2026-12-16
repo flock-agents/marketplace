@@ -95,7 +95,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     expect(revise.system.replace(/\s+/g, " ")).toContain("never a portion for a bigger eater than they are");
-    expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family), Boiled eggs 2 piece");
+    expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal, 5 g protein; 3.6 g protein per 100 kcal), Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal)");
     // Said in plain words on its meal, the dishes the same; the target still missed is said as before (5 + 24 g of 60 g).
     expect(done.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", from: dishes, to: dishes, portions: ["Appa: 4 boiled eggs (usually 2 boiled eggs)"] }]);
     expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", have: "29 g", aim: "at least 60 g" }]);
@@ -148,6 +148,11 @@ describe("a target that pulls against what the family said", () => {
       expect(text).toContain("Light means fewer calories and less on the plate, not less of the nutrient");
       expect(text).toContain("a small portion of a dish dense in it fits a light meal");
       expect(text).toContain("Never make a meal they said is light heavy to close a gap");
+      // Swap before adding (owner, 17 Dec): a denser dish of theirs first, then a drink or small side beside a meal they have.
+      expect(text).toContain("first replace a dish low in the nutrient with a denser one this family eats");
+      expect(text).toContain("before adding a dish or raising a portion");
+      expect(text).toContain("a drink or a small side they have");
+      expect(text).toContain("a raised portion stays a small step above their usual");
     }
     expect(flat(REVISE_SYSTEM)).toContain("held_short");
     // The revise's schema offers held_short only for the people with a target.

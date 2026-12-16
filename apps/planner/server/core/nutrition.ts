@@ -167,6 +167,16 @@ export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: 
   }) };
 }
 
+/** How much of a nutrient a dish gives per 100 kcal (owner, 17 Dec: swap before adding: which dish is denser, computed by code);
+ *  null for calories themselves or a dish with no calories. */
+export const per100kcal = (per: Numbers, k: Nutrient): number | null => (k === "kcal" || !(per.kcal > 0) ? null : (per[k] / per.kcal) * 100);
+const one = (v: number) => String(Math.round(v * 10) / 10);
+/** "8.6 g protein per 100 kcal"; "" when it does not apply. */
+export const densityText = (per: Numbers, k: Nutrient): string => { const d = per100kcal(per, k); return d === null ? "" : `${one(d)} ${LABEL[k]} per 100 kcal`; };
+/** A portion's numbers for the nutrients given, calories first: "≈ 140 kcal, 12 g protein". */
+export const portionNumbersText = (per: Numbers, count: number, ks: readonly Nutrient[]): string =>
+  `≈ ${[...new Set<Nutrient>(["kcal", ...ks])].map((k) => `${k === "kcal" ? Math.round(per.kcal * count) : one(per[k] * count)} ${LABEL[k]}`).join(", ")}`;
+
 /** Each tracked person with a target at a meal, with their portion of each dish on their plate there, for the revise round
  *  (owner, 16 Dec): "- sourav (Sourav, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)". The life stage is the
  *  one the numbers read sized their portions for. None: nobody with a target eats it, or nothing has numbers. */
@@ -178,9 +188,14 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
     if (!person) return [];
     const family = (dish: string) => (person.portions ?? []).some((r) => r.by === "family" && !r.extra && !r.date && sameMeal(r.meal, m.meal)
       && (forDish(r, dish) || ofKind(r, dish)));
+    // Each dish's numbers at their portion and the targets' nutrients per 100 kcal (owner, 17 Dec: code gives the density, the
+    // revise judges which dish to swap).
+    const ks = [...new Set((person.targets ?? []).map((t) => t.nutrient))];
     const parts = plate.dishes.flatMap((dish) => {
       const n = numbersOf(dish), count = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
-      return count === null ? [] : [`${dish} ${count} ${n!.unit}${family(dish) ? " (set by the family)" : ""}`];
+      if (count === null) return [];
+      const dense = ks.map((k) => densityText(n!.per, k)).filter(Boolean).join(", ");
+      return [`${dish} ${count} ${n!.unit} (${family(dish) ? "set by the family; " : ""}${portionNumbersText(n!.per, count, ks)}${dense ? `; ${dense}` : ""})`];
     });
     const stage = person.portions?.find((r) => r.by === "model" && r.stage)?.stage;
     return parts.length ? [`- ${person.id} (${person.name}${stage ? `, ${stage}` : ""}): ${parts.join(", ")}`] : [];

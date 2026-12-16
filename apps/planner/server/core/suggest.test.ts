@@ -125,20 +125,29 @@ describe("sdkSearch (model.ts): Flock's web search, optional", () => {
 describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec)", () => {
   const dishOf = (line: string) => /^- (.+) \(per /.exec(line)![1];
   const protein = (d: string) => catalogDishNumbers().find((x) => x.dish === d)!.numbers.per.protein_g;
-  it("the richest per unit first, at most two of a kind, at most 8, none their hard rules keep off", () => {
+  // Owner, 17 Dec: swap before adding: the options are ranked by density (the nutrient per 100 kcal), not by grams per portion, and
+  // each says its numbers at that person's portion beside the density.
+  const density = (d: string) => { const p = catalogDishNumbers().find((x) => x.dish === d)!.numbers.per; return p.protein_g / p.kcal; };
+  it("the densest per 100 kcal first, at most two of a kind, at most 8, none their hard rules keep off", () => {
     const veg = house([node("p1", "Asha", [need("n1", "No meat, fish, seafood or eggs")])]);
     const lines = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch");
     expect(lines.length).toBe(MAX_RICH);
     const dishes = lines.map(dishOf);
-    expect(dishes.map(protein)).toEqual([...dishes.map(protein)].sort((a, b) => b - a));
+    expect(dishes.map(density)).toEqual([...dishes.map(density)].sort((a, b) => b - a));
+    for (const l of lines) expect(l).toMatch(/; \d+(\.\d)? g protein per 100 kcal\)$/);
     const kinds = dishes.map((d) => kindOf(d)!);
     for (const k of new Set(kinds)) expect(kinds.filter((x) => x === k).length).toBeLessThanOrEqual(2);
     expect(dishes.join(" ")).not.toMatch(/chicken|mutton|keema|fish|prawn|egg|pork/i);
-    expect(lines[0]).toMatch(/^- .+ \(per (piece|bowl|cup|tbsp|tsp): \d+(\.\d)? kcal, \d+(\.\d)? g protein, .+ g fibre\)$/);
+    expect(lines[0]).toMatch(/^- .+ \(per (piece|bowl|cup|tbsp|tsp): \d+(\.\d)? kcal, \d+(\.\d)? g protein, .+ g fibre; \d+(\.\d)? g protein per 100 kcal\)$/);
   });
-  it("with no rule against them, the richest dishes may be any kind", () => {
+  it("with no rule against them, the densest dishes may be any kind", () => {
     const free = { ...h, tree: h.tree.map((n) => ({ ...n, needs: [] })) } as Household;
-    const top = catalogDishNumbers().sort((a, b) => b.numbers.per.protein_g - a.numbers.per.protein_g)[0].dish;
+    const top = catalogDishNumbers().filter((x) => x.numbers.per.kcal > 0 && x.numbers.per.protein_g > 0).sort((a, b) => density(b.dish) - density(a.dish))[0].dish;
     expect(richDishes(free, gap("p2", "2026-12-17", 30), "Lunch").map(dishOf)[0]).toBe(top);
+  });
+  it("a person whose stage is known: each dish also at their portion (the catalog's for their stage)", () => {
+    const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);
+    const line = richDishes(woman, gap("p1", "2026-12-17", 30), "Lunch")[0];
+    expect(line).toMatch(/; Asha's portion \d+(\.\d+)? (piece|bowl|cup|tbsp|tsp): ≈ \d+ kcal, \d+(\.\d)? g protein; /);
   });
 });

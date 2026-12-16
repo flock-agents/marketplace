@@ -446,7 +446,7 @@ describe("nutrition targets in the plan loop", () => {
   /** Plan: day one plain rice, day two paneer; revise: `revised`. Every call and every scoring in order in `events`. `variety`:
    *  the variety score a scoring of a plan gets (8 by default), to move the score total. */
   const rig = (revised = "Plain rice", variety: (plan: PlannedMeal[]) => number = () => 8) => {
-    const events: string[] = [], revisedIds: string[][] = [], seen: string[][] = [], returned = new Set<string>(), reviseUser: string[] = [];
+    const events: string[] = [], revisedIds: string[][] = [], seen: string[][] = [], returned = new Set<string>(), reviseUser: string[] = [], planUser: string[] = [];
     const ask: Ask = async (purpose, prompt) => {
       // An ingredient's values (ingredients.ts): from the fixture food's name, not an event of the loop's.
       if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
@@ -459,6 +459,7 @@ describe("nutrition targets in the plan loop", () => {
       }
       const want = ids(prompt.user);
       if (purpose === "revise") { revisedIds.push(want); reviseUser.push(prompt.user); }
+      if (purpose === "plan") planUser.push(prompt.user);
       const meals = want.map((id) => lunch(id, purpose === "revise" ? revised : id.startsWith("2026-12-15") ? "Plain rice" : "Paneer curry"));
       meals.forEach((m) => m.dishes.forEach((d) => returned.add(d)));
       return { ok: true, json: { meals } as any };
@@ -468,7 +469,7 @@ describe("nutrition targets in the plan loop", () => {
       seen.push([...input.findings]);
       return { ok: true, json: { meals: [], sessions: [], variety: { score: variety(input.plan), ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores };
     };
-    return { ask, scorer, events, revisedIds, seen, returned, reviseUser };
+    return { ask, scorer, events, revisedIds, seen, returned, reviseUser, planUser };
   };
   const run = (r: ReturnType<typeof rig>, h: Household, numbers?: NumbersBook, log?: (l: string) => void) =>
     planLoop(r.ask, r.scorer, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, ...(numbers ? { numbers } : {}) }, log);
@@ -627,16 +628,20 @@ describe("nutrition targets in the plan loop", () => {
     const out = await run(r, veg, bookOf(["plain rice", "paneer curry"]), (l) => logs.push(l));
     if (!out.ok) throw new Error("loop failed");
     const user = r.reviseUser[0];
-    expect(user).toContain("Dishes rich in protein per unit, from the catalog (ideas you may use where one fits this family's food and the meal, never must;");
-    const lines = user.split("Dishes rich in protein per unit")[1].split("\n\n")[0].split("\n").filter((l) => l.startsWith("- "));
+    expect(user).toContain("Dishes rich in protein, densest first (protein per 100 kcal), from the catalog (ideas you may use where one fits this family's food and the meal, never must;");
+    const lines = user.split("Dishes rich in protein, densest first")[1].split("\n\n")[0].split("\n").filter((l) => l.startsWith("- "));
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.length).toBeLessThanOrEqual(8);
     expect(lines.join("\n")).not.toMatch(/chicken|mutton|keema|fish|prawn|egg|pork/i);
     expect(logs).toContain(`loop: ${lines.length} catalog dishes rich in protein shown to the revise`);
+    // The plan step sees the list too, for the person holding the minimum target (owner, 17 Dec: swap before adding).
+    expect(r.planUser[0]).toContain("Dishes rich in protein, densest first");
+    expect(logs.some((l) => /^loop: \d+ catalog dishes dense in protein shown to the plan$/.test(l))).toBe(true);
     // No gap left to fill (no target): no list.
     const r2 = rig();
     await run(r2, { ...fam(true), tree: fam(true).tree.map((n) => ({ ...n, targets: [] })) } as Household, bookOf(["plain rice", "paneer curry"]));
     expect(r2.reviseUser.some((u) => u.includes("Dishes rich in"))).toBe(false);
+    expect(r2.planUser.some((u) => u.includes("Dishes rich in"))).toBe(false);
   });
 
   describe("dishes found for a gap the family's dishes cannot meet (owner, 15 Dec)", () => {

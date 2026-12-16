@@ -170,7 +170,7 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
     const flat = revise.system.replace(/\s+/g, " ");
     // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 bowls of rajma: a raise stays near her usual.
     expect(flat).toContain('A changed portion stays near that person\'s usual count of the dish under "portions now" (already sized for who they are): a small step up or down from it, never a portion for a bigger eater than they are; a gap bigger than that is met by a different dish rich in what is short, or stays short. A portion set by the family stays as it is.');
-    expect(flat).toContain("raise a portion only a small step above their usual");
+    expect(flat).toContain("a raised portion stays a small step above their usual");
     expect(flat).toContain("a dish name still never carries a count");
     expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
     const meal = (s: object) => (s as any).properties.meals.items.properties;
@@ -182,5 +182,21 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
     expect(plan.user).not.toContain("portions now");
     // Counts never go back into dish names, also in the plate note's words.
     expect(JSON.stringify(revise.schema)).not.toContain("Four boiled eggs");
+  });
+});
+
+// Owner, 17 Dec (swap before adding): the plan step, like the revise, sees the catalog's dishes dense in a target's nutrient,
+// densest first, with that person's portion.
+describe("the dishes dense in a target's nutrient", () => {
+  it("are shown to the plan as well as the revise, under a header that says densest first", async () => {
+    const { planPrompt } = await import("./plan");
+    const { emptyHousehold } = await import("./householdStore");
+    const rich = { nutrient: "protein", lines: ["- Paneer bhurji (per bowl: 1 kcal; 8 g protein per 100 kcal)"] };
+    const base = { household: emptyHousehold(), today: "2026-12-17", targets: [{ date: "2026-12-18", meal: "Lunch" }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2, rich };
+    for (const purpose of ["plan", "revise"] as const) {
+      const user = planPrompt(base as never, purpose).user;
+      expect(user).toContain("Dishes rich in protein, densest first (protein per 100 kcal)");
+      expect(user).toContain(rich.lines[0]);
+    }
   });
 });

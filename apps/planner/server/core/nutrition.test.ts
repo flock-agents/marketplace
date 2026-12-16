@@ -325,7 +325,10 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };
     const h = house({ targets: [target], portions: [{ dish: "Boiled eggs", count: 2, by: "model", stage: "adult" }, { dish: "Phulka", count: 3, by: "family" }] });
     const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Phulka", "Mystery"], appa: ["Phulka"] });
-    expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)"]);
+    // Each dish with its numbers at their portion and the target's nutrient per 100 kcal (owner, 17 Dec: swap before adding, code
+    // gives the density).
+    expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, adult): Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal), "
+      + "Phulka 3 piece (set by the family; ≈ 210 kcal, 7.5 g protein; 3.6 g protein per 100 kcal)"]);
     expect(portionChangeNote({ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
     expect(portionChangeNote(m, h, "dad", numbersOf)).toBe("");
   });
@@ -382,7 +385,8 @@ describe("an old kind row (live run 5: it crashed every plan)", () => {
     expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [])).toBe(3);
     expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h), [])).toBeNull();
     expect(servingsOf("Toor dal", nums("toor dal"), "Dinner", dad(h), [])).toBe(1);
-    expect(portionLines(dinner, h, numbersOf)).toEqual(["- dad (dad): Phulka 3 piece (set by the family), Toor dal 1 bowl"]);
+    expect(portionLines(dinner, h, numbersOf)).toEqual(["- dad (dad): Phulka 3 piece (set by the family; ≈ 210 kcal, 7.5 g protein; 3.6 g protein per 100 kcal), "
+      + "Toor dal 1 bowl (≈ 150 kcal, 9 g protein; 6 g protein per 100 kcal)"]);
     // A dish row for that dish still comes first.
     const both = house({ portions: [{ ...OLD, kind: "Roti" }, { dish: "Phulka", meal: "Dinner", count: 2, by: "family" }] });
     expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(both), [])).toBe(2);
