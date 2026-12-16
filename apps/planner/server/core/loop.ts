@@ -70,7 +70,7 @@ export type LoopInput = {
   /** Each calendar week's new dishes already saved (planStore's new flag, earlier messages included), by the week's Monday:
    *  `outside` on that week's meals this run does not hold, `inRange` on the ones it does (counted while still on the plan).
    *  Each week counts against its own new-dish allowance. */
-  weekNew?: Record<string, { outside: string[]; inRange: string[]; /** Every dish on those meals, for code's own count. */ outsideDishes?: string[] }>;
+  weekNew?: Record<string, { outside: string[]; inRange: string[] }>;
   /** The family's own dishes (the dish book's, never a planner-made or found dish they have not kept). Given: every new dish counts
    *  against the week's allowance (owner, 15 Dec), never one of these, and a week over it is a code finding on the meals that
    *  brought the extra ones, revised like a hard-rule finding. Not given: only found dishes are held to the allowance, as before. */
@@ -363,22 +363,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current), ...(found.length && purpose === "revise" && left ? { found: found.slice(0, left).map(foundLine), foundLeft: left } : {}) }, purpose, log);
   };
-  /** The dishes counted as new (owner, 15 Dec: new to this family): with the family's dishes known, any dish that is not theirs
-   *  (in their dish book, the history or their own words, as they make it), labelled or not, a catalog dish
-   *  included; else those a plan or revise round named new, found dishes and those saved new earlier. */
-  const theirs = i.familyDishes ? new Set([...i.familyDishes, ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])].map(dishKey)) : null;
-  // The family's own words (their tree, routine and what they said about dishes), in dishKey's form: a dish they named is theirs.
-  const said = ` ${norm(JSON.stringify([i.household.tree, i.household.routine, i.dishNotes])).split(" ").map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).join(" ")} `;
-  /** A variation of a dish they named with two words or more ("Vegetable Satti Soru" for their "satti soru") is theirs too. */
-  const variation = (d: string) => { const w = dishKey(d).split(" "); for (let a = 0; a < w.length; a++) for (let b = a + 2; b <= w.length; b++) if (b - a < w.length && said.includes(` ${w.slice(a, b).join(" ")} `) && !theirsWordsCommon(w.slice(a, b))) return true; return false; };
-  const theirsWordsCommon = (ws: string[]) => ws.every((x) => x.length < 3);
-  /** One word away from a dish of theirs of two words or more ("Toor dal tadka" for their "Toor dal"): their dish, as they make it. */
-  const nearTheirs = (d: string) => { const w = dishKey(d).split(" "); return w.length > 2 && w.some((_, n) => { const k = w.filter((__, m) => m !== n).join(" "); return theirs!.has(k) || said.includes(` ${k} `); }); };
-  const isTheirs = (d: string) => !!theirs && (theirs.has(dishKey(d)) || said.includes(` ${dishKey(d)} `) || variation(d) || nearTheirs(d));
+  /** The dishes counted as new (owner, 15 Dec: new to this family): those a plan or revise round named new, found dishes and those
+   *  saved new earlier: the plan step judges what is new (round 7 S8, no word matching in code). A dish in their dish book or
+   *  history by name is theirs, whatever a round named. */
+  const theirs = new Set([...(i.familyDishes ?? []), ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])].map(dishKey));
   const isNewDish = (week: string) => {
     const isNew = new Set([...newToFamily, ...namedNew, ...found.map((f) => f.dish), ...(i.weekNew?.[week]?.inRange ?? [])].map(norm));
-        // New to this family (owner, 15 Dec): with their dishes known, any dish that is not theirs, labelled or not, catalog or not.
-    return (d: string) => (theirs ? !isTheirs(d) : isNew.has(norm(d)));
+    return (d: string) => isNew.has(norm(d)) && !theirs.has(dishKey(d));
   };
   /** The first 14 days from the household's first plan are not held to the allowance (owner, 15 Dec). */
   const held = (m: PlannedMeal) => !i.newFrom || m.date >= i.newFrom;
@@ -391,7 +382,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const ours = new Set(askedOnly(current).map(mealKey));
     const inWeek = current.filter((m) => mondayOf(m.date) === week && m.status === "cook" && held(m));
     const byDate = (ms: PlannedMeal[]) => [...ms].sort((a, b) => a.date.localeCompare(b.date));
-    const outside = theirs ? (saved?.outsideDishes ?? saved?.outside ?? []).filter((d) => !isTheirs(d)) : (saved?.outside ?? []);
+    const outside = (saved?.outside ?? []).filter((d) => !theirs.has(dishKey(d)));
     const seen = new Map<string, string>();
     for (const d of [...outside, ...byDate(inWeek.filter((m) => !ours.has(mealKey(m)))).flatMap(dishesOf).filter(test),
       ...byDate(inWeek.filter((m) => ours.has(mealKey(m)))).flatMap(dishesOf).filter(test)]) if (!seen.has(norm(d))) seen.set(norm(d), d);
@@ -401,7 +392,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   /** A week over its new-dish allowance (code's count): a finding on each meal this message may change that brought one of the
    *  extra new dishes (those past the allowance in the order they came). Only with the family's dishes known. */
   const tooNew = (current: PlannedMeal[]): { key: string; text: string; ids: string[] }[] => {
-    if (!theirs) return [];
+    if (!i.familyDishes) return [];
     const out: { key: string; text: string; ids: string[] }[] = [];
     for (const week of new Set(askedOnly(current).map((m) => mondayOf(m.date)))) {
       const all = newIn(current, week);
@@ -641,7 +632,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   if (found.length) for (const w of new Set(best.map((m) => mondayOf(m.date)))) if (newOn(best, w) > i.newDishesPerWeek) log(`suggest: ${newOn(best, w)} new dishes in the week of ${w}, over its ${i.newDishesPerWeek}`);
   for (const f of tooNew(best)) log(`loop: still over the new-dish allowance after the last round: ${f.text}`);
   // With the family's dishes known, a dish of theirs the model named new is not saved as new.
-  const newSaved = theirs ? [...new Set(best.flatMap((m) => m.status === "cook" ? dishesOf(m).filter(isNewDish(mondayOf(m.date))) : []))] : [...newToFamily];
+  const newSaved = i.familyDishes ? [...new Set(best.flatMap((m) => m.status === "cook" ? dishesOf(m).filter(isNewDish(mondayOf(m.date))) : []))] : [...newToFamily];
   // The gaps this run says (review I2): only those new or worse than before it; a standing gap on a day re-planned for something
   // else is not this message's to say.
   const short = (g: Gap) => (typeof g.target.min === "number" && g.have < g.target.min ? g.target.min - g.have : g.have - (g.target.max ?? g.have));

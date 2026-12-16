@@ -455,15 +455,14 @@ export function cycle(d: CycleDeps) {
   /** The first date the new-dish allowance holds (owner, 15 Dec): 14 days after the first plan's first day (no first plan yet: this
    *  run's plan is the first). */
   const newFromOf = (stored: Stored, start: string): string => addDays(stored.setup.firstPlan?.from ?? start, 14);
-  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): Record<string, { outside: string[]; inRange: string[]; outsideDishes: string[] }> => {
+  const weekNewOf = (range: readonly StoredMeal[], targets: readonly Target[], start: string): Record<string, { outside: string[]; inRange: string[] }> => {
     const held = new Set(range.map(mealKey));
     const newOf = (ms: StoredMeal[]) => [...new Set(ms.flatMap((m) => m.dishRows.filter((r) => r.new).map((r) => r.name)))];
-    const from = newFromOf(d.households.load(), start);
-    const allOf = (ms: StoredMeal[]) => [...new Set(ms.filter((m) => m.status === "cook" && m.date >= from).flatMap((m) => m.dishRows.map((r) => r.name)))];
-    const out: Record<string, { outside: string[]; inRange: string[]; outsideDishes: string[] }> = {};
+    const newFrom = newFromOf(d.households.load(), start);
+    const out: Record<string, { outside: string[]; inRange: string[] }> = {};
     for (const from of new Set([...targets.map((t) => t.date), ...range.map((m) => m.date), start].map(mondayOf))) {
       const week = d.plans.list(from, addDays(from, 6));
-      out[from] = { outside: newOf(week.filter((m) => !held.has(mealKey(m)))), inRange: newOf(week.filter((m) => held.has(mealKey(m)))), outsideDishes: allOf(week.filter((m) => !held.has(mealKey(m)))) };
+      out[from] = { outside: newOf(week.filter((m) => !held.has(mealKey(m)) && m.status === "cook" && m.date >= newFrom)), inRange: newOf(week.filter((m) => held.has(mealKey(m)))) };
     }
     return out;
   };

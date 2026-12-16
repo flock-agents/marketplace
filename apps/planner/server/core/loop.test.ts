@@ -744,32 +744,33 @@ describe("every new dish counts against the week's allowance (owner, 15 Dec)", (
     expect(r.newToFamily).toEqual(["Soy paneer dosa"]);
   });
 
-  it("an unlabelled dish that is neither theirs nor in the catalog still counts (review C1)", async () => {
+  // Round 7 S8: the plan step judges what is new to the family; code counts its tags, never matches words.
+  it("a dish the plan tags new counts against the allowance; one it leaves untagged is not code's to judge", async () => {
     const revised: string[][] = [];
     const ask: Ask = async (purpose, prompt) => {
       const want = ids(prompt.user);
       if (purpose === "revise") revised.push(want);
-      // Every round invents and labels nothing; the revise swaps in other inventions.
+      // The first round invents three and tags them; the revise swaps in other inventions it leaves untagged.
       const made: Record<string, string> = purpose === "revise" ? { "2026-12-16": "Tofu kale wrap", "2026-12-17": "Quinoa soya bowl" }
         : { "2026-12-15": "Tempeh tikka wrap", "2026-12-16": "Seitan stir fry", "2026-12-17": "Quinoa tofu bowl" };
-      return { ok: true, json: { meals: want.map((id) => meal(id, made[id.slice(0, 10)] ?? own[id.slice(0, 10)])), new_to_family: [] } as any };
+      return { ok: true, json: { meals: want.map((id) => meal(id, made[id.slice(0, 10)] ?? own[id.slice(0, 10)])), new_to_family: purpose === "revise" ? [] : Object.values(made) } as any };
     };
     const logs: string[] = [];
     const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
       changedNeeds: null, familyDishes: ["Rajma", "Moong dal", "Aloo gobi", "Phulka"], weekNew: { "2026-12-14": { outside: [], inRange: [] } } }, (l) => logs.push(l));
     if (!r.ok) throw new Error("loop failed");
     expect(revised[0]).toEqual(["2026-12-16|Lunch", "2026-12-17|Lunch"]);
-    expect(logs.some((l) => l.startsWith("loop: still over the new-dish allowance after the last round:"))).toBe(true);
+    expect(logs.some((l) => l.startsWith("loop: still over the new-dish allowance after the last round:"))).toBe(false);
   });
 
-  it("new means new to this family (owner, 15 Dec): a catalog dish they never had counts, labelled or not; their own dish as they make it does not", async () => {
+  it("new means new to this family (owner, 15 Dec), as the plan tags it: their own dish as they make it is untagged", async () => {
     const revised: string[][] = [];
     const ask: Ask = async (purpose, prompt) => {
       const want = ids(prompt.user);
       if (purpose === "revise") revised.push(want);
-      // "Corn chaat" (a catalog chaat, two words) and "Kheer" (a catalog kind) are unlabelled; "Toor dal tadka" is their Toor dal.
+      // "Corn chaat" and "Kheer" are tagged new; "Toor dal tadka" is their Toor dal, untagged.
       const made: Record<string, string> = purpose === "revise" ? own : { "2026-12-15": "Toor dal tadka", "2026-12-16": "Corn chaat", "2026-12-17": "Kheer" };
-      return { ok: true, json: { meals: want.map((id) => meal(id, made[id.slice(0, 10)])), new_to_family: [] } as any };
+      return { ok: true, json: { meals: want.map((id) => meal(id, made[id.slice(0, 10)])), new_to_family: purpose === "revise" ? [] : ["Corn chaat", "Kheer"] } as any };
     };
     const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
       changedNeeds: null, familyDishes: ["Toor dal", "Moong dal", "Aloo gobi", "Phulka"], weekNew: { "2026-12-14": { outside: [], inRange: [] } } });
@@ -785,7 +786,7 @@ describe("every new dish counts against the week's allowance (owner, 15 Dec)", (
       const ask: Ask = async (purpose, prompt) => {
         const want = ids(prompt.user);
         if (purpose === "revise") revised.push(want);
-        return { ok: true, json: { meals: want.map((id) => meal(id, purpose === "revise" ? own[id.slice(0, 10)] : inventive[id.slice(0, 10)])), new_to_family: [] } as any };
+        return { ok: true, json: { meals: want.map((id) => meal(id, purpose === "revise" ? own[id.slice(0, 10)] : inventive[id.slice(0, 10)])), new_to_family: purpose === "revise" ? [] : Object.values(inventive) } as any };
       };
       const r = await planLoop(ask, pass, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
         changedNeeds: null, familyDishes: ["Rajma", "Moong dal", "Aloo gobi", "Phulka"], newFrom, weekNew: { "2026-12-14": { outside: [], inRange: [] } } });
