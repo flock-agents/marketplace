@@ -2,8 +2,8 @@
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
 // to the family.
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, library, orders, planner_household, slot_dishes } from "./db/schema";
-import { dishKey, PLANNER_MADE } from "./dishText";
+import { house, item_events, items, library, orders, planner_household } from "./db/schema";
+import { PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { kindNamed } from "./core/catalog";
 import { dishKey as wordKey } from "./core/shapes";
@@ -42,13 +42,16 @@ function simpleCart(tx: Db, today: string, changes: Change[]): Record<string, nu
 }
 
 /** Dish book rows the planner made up before 5.7 were kept as the family's (`family_added`), so they never counted as new again
- *  (review I1). The marker: the dish was saved new when planned (slot_dishes.new, the plan step's own word), and the family has
- *  not kept it since (no rating, no contents or numbers of theirs). Those rows become `planner_made`; any other row stays. */
+ *  (review I1). A row a planner read wrote is the planner's until the family keeps it (the rule since 5.7: dishBook.ts writes
+ *  such a row `planner_made`; rating it makes it theirs). The marker is that no family write is on it: no rating, video or
+ *  "not again", no how often or which days, no contents or numbers of theirs. Live run 6: the old marker was the plan step's
+ *  new_to_family word (slot_dishes.new), given to one of three made-up soups only. Those rows become `planner_made`; any other
+ *  row stays. */
 function plannerMade(tx: Db, _today: string, changes: Change[]): Record<string, number> {
-  const fresh = new Set(tx.select({ dish: slot_dishes.dish }).from(slot_dishes).where(eq(slot_dishes.new, 1)).all().map((r) => dishKey(r.dish)));
   const fromFamily = (v: string | null) => { try { return (JSON.parse(v ?? "null") as { from?: string } | null)?.from === "family"; } catch { return false; } };
   const rows = tx.select().from(library).where(eq(library.origin, "family_added")).all()
-    .filter((r) => fresh.has(r.key) && r.rating === null && !fromFamily(r.contains_read) && !fromFamily(r.nutrition));
+    .filter((r) => r.rating === null && r.ratings === null && !r.video_url && !r.disliked && r.frequency === null && r.days === null && r.said === null
+      && !fromFamily(r.contains_read) && !fromFamily(r.nutrition));
   for (const r of rows) { tx.update(library).set({ origin: PLANNER_MADE }).where(eq(library.id, r.id)).run(); changes.push(["library", r.id, "update", "app"]); }
   return { rows: rows.length };
 }
@@ -151,7 +154,8 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
   { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking },
   { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain },
-  { version: "5.7.3", name: "ages from the notes", run: agesFromNotes }];
+  { version: "5.7.3", name: "ages from the notes", run: agesFromNotes },
+  { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

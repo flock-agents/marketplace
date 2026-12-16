@@ -93,11 +93,39 @@ describe("the 5.7 upgrade (review I1)", () => {
     const plate = (dishes: string[]) => ({ date: "2026-12-10", meal: "Lunch", status: "cook" as const, dishes, plates: [{ who: "household", dishes }] });
     k.planner.week.plans.save([plate(["Soy paneer dosa", "Rajma", "Tofu bhurji"])], "app", new Set(["Soy paneer dosa", "Tofu bhurji"]));
     const row = (name: string, extra: object = {}) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Lunch", name, origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "app", ...extra }).run();
-    row("Soy paneer dosa"); row("Rajma"); row("Tofu bhurji", { rating: "good" });
+    // Rajma the family said how often they have it: theirs. Tofu bhurji they rated: theirs.
+    row("Soy paneer dosa"); row("Rajma", { frequency: "2/week", said: "rajma twice a week" }); row("Tofu bhurji", { rating: "good" });
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
     expect(logged[0]).toBe('data 5.7 (dishes the planner made up): {"rows":1}');
     expect(libraryNames(k.kit.db).sort()).toEqual(["Rajma", "Tofu bhurji"]);
+  });
+});
+
+// Live run 6: 5.7 marked one of three made-up soups. The marker was the plan step's new_to_family word (slot_dishes.new), which
+// the 5.6 model gave to "One bowl mushroom soup" only, the other two read as the family's "soup". A row a planner read wrote is the
+// planner's until the family keeps it (rates it, adds a video, says how often, says what it contains or its numbers).
+describe("the 5.7.4 upgrade (live run 6: 5.7 missed the planner's own rows)", () => {
+  it("every row only a planner read wrote becomes planner_made, saved new or not; a row the family kept stays", async () => {
+    const { library, house } = await import("./db/schema");
+    const { libraryNames } = await import("./dishBook");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.7.3" }).run();
+    const dishes = ["One bowl tomato soup", "One bowl mixed vegetable soup", "One bowl mushroom soup"];
+    k.planner.week.plans.save([{ date: "2026-12-10", meal: "Dinner", status: "cook" as const, dishes, plates: [{ who: "household", dishes }] }], "app", new Set(["One bowl mushroom soup"]));
+    const row = (name: string, extra: object = {}) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Dinner", name, origin: "family_added", contains: "[]",
+      contains_read: JSON.stringify({ from: "model" }), updated_by: "app", ...extra }).run();
+    for (const d of dishes) row(d);
+    row("Moong dal", { contains_read: JSON.stringify({ from: "family", quote: "no onion in it" }) });
+    row("Palak paneer", { nutrition: JSON.stringify({ unit: "bowl", per: { kcal: 250 }, from: "family" }) });
+    row("Khichdi", { video_url: "https://example.com/v" });
+    row("Dal fry", { ratings: JSON.stringify([{ rating: "good", date: "2026-12-09" }]) });
+    row("Bhindi sabzi", { disliked: 1 });
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged[0]).toBe('data 5.7.4 (dishes the planner made up, again): {"rows":3}');
+    expect(libraryNames(k.kit.db).sort()).toEqual(["Bhindi sabzi", "Dal fry", "Khichdi", "Moong dal", "Palak paneer"]);
   });
 });
 
