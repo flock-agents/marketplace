@@ -13,7 +13,7 @@ import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
 import { catalogNumbers, ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
-import type { DishNumbers, NumbersBook, NumbersRead, Measure } from "./core/nutrition";
+import { staleNumbers, type DishNumbers, type NumbersBook, type NumbersRead, type Measure } from "./core/nutrition";
 import { ingredientKey, type IngredientGrams, type IngredientStore, type IngredientValue } from "./core/ingredients";
 import type { WebSearch } from "./model";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
@@ -426,10 +426,14 @@ const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
   } catch { return null; }
 };
 
-/** A dish's numbers, the family's first, then a model's; null when none are kept. */
+/** A dish's numbers, the family's first, then a model's; null when none are kept. A model's older whole-dish guess (staleNumbers)
+ *  of a dish the catalog knows reads as the catalog's numbers (catalog-numbers.json, summed from ingredients): the catalog over an
+ *  old guess (owner, 16 Dec). The family's numbers and portions are never touched. */
 export function dishNumbers(db: Db, dish: string): DishNumbers | null {
   const all = rowsByKey(db, dish).map(numbersOfRow).filter((n): n is DishNumbers => !!n);
-  return all.find((n) => n.from === "family") ?? all[0] ?? null;
+  const kept = all.find((n) => n.from === "family") ?? all[0] ?? null;
+  const c = staleNumbers(kept) ? catalogNumbers(dish) : null;
+  return c ? { unit: c.unit, per: { ...c.per }, from: "model", ingredients: c.ingredients.map((g) => ({ ...g })) } : kept;
 }
 
 /** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family

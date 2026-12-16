@@ -221,22 +221,35 @@ describe("dish numbers on the dish book", () => {
   it("keepReadNumbers stores and dishNumbers reads back; a row kept with an old kind reads the same (round 6)", async () => {
     const k = await start();
     const { library } = await import("./db/schema");
-    k.kit.db.insert(library).values({ key: "aloo paratha", slot: "Breakfast", name: "Aloo paratha", origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "app",
+    k.kit.db.insert(library).values({ key: "nani's paratha", slot: "Breakfast", name: "Nani's paratha", origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "app",
       nutrition: JSON.stringify({ kind: "bread", unit: "piece", per: per(5), from: "model" }) }).run();
-    expect(dishNumbers(k.kit.db, "Aloo paratha")).toEqual({ unit: "piece", per: per(5), from: "model" });
-    expect(dishNumbers(k.kit.db, "Toor dal")).toBeNull();
-    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test", k.kit.emitChange);
-    expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ unit: "bowl", per: per(9), from: "model" });
+    expect(dishNumbers(k.kit.db, "Nani's paratha")).toEqual({ unit: "piece", per: per(5), from: "model" });
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
+    keepReadNumbers(k.kit.db, [read("Nani's dal", 9)], "test", k.kit.emitChange);
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "bowl", per: per(9), from: "model" });
   });
 
   it("a dish read from ingredients keeps its grams with its numbers, and writes over an older whole-dish guess (owner, 16 Dec)", async () => {
     const k = await start();
-    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
-    expect(staleNumbers(dishNumbers(k.kit.db, "Toor dal"))).toBe(true);
+    keepReadNumbers(k.kit.db, [read("Nani's dal", 9)], "test");
+    expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(true);
     const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }, { name: "Ghee", grams: 3, source: "usda:171314" }];
-    keepReadNumbers(k.kit.db, [{ ...read("Toor dal", 7), ingredients }], "test");
-    expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ unit: "bowl", per: per(7), from: "model", ingredients });
+    keepReadNumbers(k.kit.db, [{ ...read("Nani's dal", 7), ingredients }], "test");
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "bowl", per: per(7), from: "model", ingredients });
+    expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(false);
+  });
+
+  it("an older whole-dish guess of a dish the catalog knows reads as the catalog's numbers; the family's numbers, and numbers read from ingredients, stay (owner, 16 Dec)", async () => {
+    const k = await start();
+    const c = catalogNumbers("Toor dal")!;
+    keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
+    expect(dishNumbers(k.kit.db, "Toor dal")).toEqual({ unit: c.unit, per: c.per, from: "model", ingredients: c.ingredients });
     expect(staleNumbers(dishNumbers(k.kit.db, "Toor dal"))).toBe(false);
+    const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }];
+    keepReadNumbers(k.kit.db, [{ ...read("Rajma", 7), ingredients }], "test");
+    expect(dishNumbers(k.kit.db, "Rajma")).toEqual({ unit: "bowl", per: per(7), from: "model", ingredients });
+    setFamilyNumbers(k.kit.db, { dish: "Dal tadka", meal: "Lunch", numbers: per(11), unit: "bowl" }, "test");
+    expect(dishNumbers(k.kit.db, "Dal tadka")).toEqual({ unit: "bowl", per: per(11), from: "family" });
   });
 
   it("the ingredient table keeps each ingredient once by its normalised name, with its source and when (server only)", async () => {
