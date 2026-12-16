@@ -407,3 +407,35 @@ describe("an old kind row (live run 5: it crashed every plan)", () => {
     expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(both), [])).toBe(2);
   });
 });
+
+describe("a count said for a bare kind word (live run 8 bug 1: Ekta's \"maybe one roti\" never reached her Chapati)", () => {
+  // Exactly the row 5.7.6 saved for her, next to the model's stage rows from set_tracking.
+  const ROTI = { dish: "roti", meal: "dinner", count: 1, unit: "piece", by: "family", said: { quote: "maybe one roti with some sort of sabzi or some salad at dinner", by: null } } as Portion;
+  const MODEL: Portion[] = [{ dish: "Chapati", count: 3, unit: "piece", by: "model", stage: "woman" }, { dish: "Missi roti", count: 2, unit: "piece", by: "model", stage: "woman" },
+    { dish: "Phulka", count: 3, unit: "piece", by: "model", stage: "woman" }];
+  test("counts for every dish of that kind at that meal, over the model's stage count", () => {
+    const h = house({ portions: [...MODEL, ROTI] });
+    for (const d of ["Chapati", "Phulka", "Missi roti", "Roti"]) expect([d, servingsOf(d, nums("roti"), "Dinner", dad(h), [])]).toEqual([d, 1]);
+    // Another kind at that meal, or the same dish at another meal: as before.
+    expect(servingsOf("Toor dal", nums("toor dal"), "Dinner", dad(house({ portions: [...MODEL, ROTI, { dish: "Toor dal", count: 1, by: "model" }] })), [])).toBe(1);
+    expect(servingsOf("Chapati", nums("roti"), "Lunch", dad(h), [])).toBe(3);
+    // And on her plate's numbers.
+    expect(plateNumbers([meal("2026-12-17", "Dinner", { dad: ["Chapati"] })], h, () => nums("roti"))[0].numbers.kcal).toBe(80);
+  });
+  test("a plural said word too; a family count for the very dish still comes first; a named dish stays that dish's own (owner, 16 Dec)", () => {
+    const plural = house({ portions: [...MODEL, { ...ROTI, dish: "rotis", count: 2 }] });
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(plural), [])).toBe(2);
+    const edited = house({ portions: [...MODEL, ROTI, { dish: "Chapati", count: 2, unit: "piece", by: "family" }] });
+    expect(servingsOf("Chapati", nums("roti"), "Dinner", dad(edited), [])).toBe(2);
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(edited), [])).toBe(1);
+    // "Chapati" is a catalog dish of its own: its count never carries to Phulka.
+    const named = house({ portions: [...MODEL, { ...ROTI, dish: "Chapati" }] });
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(named), [])).toBe(3);
+    // A model row for a bare kind word is never a kind row.
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(house({ portions: [{ dish: "Roti", count: 5, by: "model" }] })), [])).toBeNull();
+  });
+  test("the revise is told it is the family's count at that meal", () => {
+    const h = house({ portions: [...MODEL, ROTI], targets: [{ id: "dad:protein_g", nutrient: "protein_g", min: 60, said: { quote: "60 g" } } as NutritionTarget] });
+    expect(portionLines(meal("2026-12-17", "Dinner", { dad: ["Chapati"] }), h, () => nums("roti"))[0]).toContain("Chapati 1 piece (set by the family;");
+  });
+});

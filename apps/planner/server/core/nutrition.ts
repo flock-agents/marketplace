@@ -61,9 +61,19 @@ const forDish = (r: Portion, dish: string): boolean => typeof r.dish === "string
 /** The catalog kind a dish is of (its item's kind, or the kind a bare kind name names), else null. */
 const catalogKindOf = (dish: string): string | null => kindOf(dish) ?? kindNamed(dish);
 
-/** An old kind row the family said for the catalog kind this dish is of. */
+/** The catalog kind a family row's count was said for: an old kind row's `kind`, else its dish when that is a bare kind word that
+ *  names no catalog dish itself ("maybe one roti": Roti; live run 8), so it holds for every dish of the kind at its meal (Chapati,
+ *  Phulka, Missi roti). A named dish ("Chapati", "Aloo paratha") stays that dish's own (owner, 16 Dec). Read from the row as it is
+ *  stored, so homes that saved such a word before need no upgrade. */
+const statedKind = (r: Portion): string | null => {
+  if (r.by !== "family") return null;
+  if (typeof r.dish !== "string") return typeof r.kind === "string" ? kindNamed(r.kind) : null;
+  const k = kindNamed(r.dish) ?? kindNamed(dishKey(r.dish));
+  return k && !kindOf(r.dish) && !kindOf(dishKey(r.dish)) ? k : null;
+};
+/** A family count said for the catalog kind this dish is of. */
 const ofKind = (r: Portion, dish: string): boolean => {
-  const k = !r.dish && typeof r.kind === "string" ? kindNamed(r.kind) : null;
+  const k = statedKind(r);
   return !!k && k === catalogKindOf(dish);
 };
 
@@ -83,16 +93,16 @@ export function withTracking(h: Household, on: boolean): Household {
  *  soft needs stay only on the people who stated them: everyone else is told their numbers, never held to anything. */
 export const tracked = (h: Household): TreeNode[] => (trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person") : []);
 
-/** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first: their row
- *  for the dish at this date and meal (a revise's change; `date` given only), unless the family gave a count for the dish at this
- *  meal or at no meal, which always wins; then their row for the dish at this meal, for the dish at no meal in particular, for the
- *  dish at another meal, a plate need naming it with a count; else null: no portion yet, so the dish is not counted (never a
- *  silent 1). At one level a family row beats a model row; a row in a measure that will not convert is skipped; extras never count. */
+/** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first. The family's
+ *  count always wins: for the dish at this meal or at no meal, then one said for the kind of dish it is (a bare kind word, live run
+ *  8) at this meal or at no meal. Then their row for the dish at this date and meal (a revise's change; `date` given only), at this
+ *  meal, at no meal in particular, at another meal; then a plate need naming it with a count; else null: no portion yet, so the
+ *  dish is not counted (never a silent 1). At one level a family row beats a model row; a row in a measure that will not convert
+ *  is skipped; extras never count. */
 export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[], date?: string): number | null {
-  const key = dishKey(dish);
-  const all = (person.portions ?? []).filter((r) => !r.extra && forDish(r, dish));
+  const mine = (person.portions ?? []).filter((r) => !r.extra);
+  const all = mine.filter((r) => forDish(r, dish));
   const rows = all.filter((r) => !r.date);
-  const theirs = rows.some((r) => r.by === "family" && sameMeal(r.meal, meal));
   const pick = (level: Portion[]): number | null => {
     const ok = level
       .map((r) => ({ r, n: numbers ? convert(r.count, r.unit ?? numbers.unit, numbers.unit) : r.count }))
@@ -100,14 +110,14 @@ export function servingsOf(dish: string, numbers: DishNumbers | null, meal: stri
     const best = ok.find((x) => x.r.by === "family") ?? ok[0];
     return best ? best.n : null;
   };
-  const dated = date && !theirs ? pick(all.filter((r) => r.date === date && exactMeal(r.meal, meal))) : null;
-  const got = dated ?? pick(rows.filter((r) => exactMeal(r.meal, meal))) ?? pick(rows.filter((r) => !r.meal)) ?? pick(rows);
+  const here = (r: Portion) => exactMeal(r.meal, meal), anyMeal = (r: Portion) => !r.meal;
+  const family = rows.filter((r) => r.by === "family");
+  const kind = mine.filter((r) => !r.date && !forDish(r, dish) && ofKind(r, dish));
+  const theirs = pick(family.filter(here)) ?? pick(family.filter(anyMeal)) ?? pick(kind.filter(here)) ?? pick(kind.filter(anyMeal));
+  if (theirs !== null) return theirs;
+  const dated = date ? pick(all.filter((r) => r.date === date && here(r))) : null;
+  const got = dated ?? pick(rows.filter(here)) ?? pick(rows.filter(anyMeal)) ?? pick(rows);
   if (got !== null) return got;
-  // A count the family said for a kind of dish, in an old kind row ("I eat 3 rotis at dinner"): every dish of that kind at that
-  // meal, the meal's own row before an any-meal one.
-  const said = (person.portions ?? []).filter((r) => !r.extra && !r.date && r.by === "family" && ofKind(r, dish) && sameMeal(r.meal, meal));
-  const stated = pick(said.filter((r) => exactMeal(r.meal, meal))) ?? pick(said);
-  if (stated !== null) return stated;
   for (const n of needs) {
     if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;
     const s = n.shape;
