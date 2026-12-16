@@ -139,6 +139,8 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
 export const NUTRIENT_WORD: Record<Nutrient, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbohydrate", fat_g: "fat", fibre_g: "fibre" };
 /** The most catalog dishes a revise is shown for a nutrient someone is short of. */
 export const MAX_RICH = 8;
+/** The least a listed dish gives of a grams nutrient at the person's portion (else per unit): less does not move a daily target. */
+export const MIN_RICH_GRAMS = 3;
 /** Catalog dishes rich in the nutrient a person is short of (a `min` gap), per one unit (catalog-numbers.json), for the revise to
  *  choose from (owner, 16 Dec: the model chooses, never forced): the richest per unit first, at most two of a kind, none a hard
  *  need keeps off the person's plate (or anyone's when the family eats one meal), by its name or the catalog's ingredients
@@ -164,9 +166,14 @@ export function richDishes(h: Household, gap: Gap, meal: string): string[] {
   const out: string[] = [];
   for (const x of catalogDishNumbers().sort((a, b) => rank(b) - rank(a))) {
     if (out.length >= MAX_RICH) break;
-    if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0 || !fits(x.dish)) continue;
+    if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0) continue;
+    // Too little to move a day's target (protein tune, live eval: chutneys, dense only for being tiny, took two places): under
+    // MIN_RICH_GRAMS of a grams nutrient at their portion (else per unit) is not listed.
+    const count = portionOf(x.dish, x.numbers);
+    if (k !== "kcal" && x.numbers.per[k] * (count ?? 1) < MIN_RICH_GRAMS) continue;
+    if (!fits(x.dish)) continue;
     perKind.set(x.kind, (perKind.get(x.kind) ?? 0) + 1);
-    const count = portionOf(x.dish, x.numbers), dense = densityText(x.numbers.per, k);
+    const dense = densityText(x.numbers.per, k);
     const theirs = count !== null && person ? `; ${person.name}'s portion ${count} ${x.numbers.unit}: ${portionNumbersText(x.numbers.per, count, [k])}` : "";
     out.push(`- ${x.dish} (per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")}${theirs}${dense ? `; ${dense}` : ""})`);
   }
