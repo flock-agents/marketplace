@@ -51,7 +51,8 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   /** Whether they make a prep item at home or buy it ready (prep.ts PrepHabit), as said. */
   prepHabits?: { kind: PrepKind; item: string | null; value: "home" | "buy"; quote: string }[];
 };
-export type DishContentsSaid = { dish: string; meal: string | null; has: string[]; not: string[]; quote: string; by: string | null };
+/** fits: the kept or planned dishes their words fit when they did not say which (read prompt "Dish names"). */
+export type DishContentsSaid = { dish: string; fits?: string[]; meal: string | null; has: string[]; not: string[]; quote: string; by: string | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
 /** How a need is saved with common sense: shared by the read and its check. */
@@ -323,8 +324,8 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   planned, has keep "option". A count a week ("rajma twice a week") or a set day that always holds ("Friday is khichdi night")
   stays a need.
 - dish_contents: what a dish of theirs has in it, or does not, said as a fact about the dish ("there's no egg in our pongal":
-  { dish: "Pongal", has: [], not: ["egg"] }). dish: its
-  name as planned or kept when it is one of those, else their words; meal: the meal it is eaten at when they say it, else null;
+  { dish: "Pongal", has: [], not: ["egg"] }; "our curry has peas in it": has ["pea"]), with or without a number. dish and fits:
+  as Dish names below; meal: the meal it is eaten at when they say it, else null;
   has and not: only the foods their words name, a word or two each, singular; quote: their own words, a short span, never
   yours; by: who said it. Code keeps it on the dish and keeps the dish off the plate of anyone who can't eat what it has. A
   wish for how a dish is made ("no edamame in poha", "less oil in the dal") is a need, never this; what else changes when the
@@ -403,10 +404,14 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
   planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
   every dish of a sort. Said again, it replaces the old count; portions.remove lists { node, dish, meal } they take back.
-  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish (its name as planned or kept when
-  their words are about one of those: "our dal" with Moong daal planned is Moong daal; else their words), unit (the measure the numbers are
-  for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your own estimate, only for the nutrients you can estimate,
-  quote }.
+  dishes: what a dish's numbers are, or what changes them ("about 200 kcal a bowl", "it is richer now"): { dish and fits (as
+  Dish names below), unit (the measure the numbers are for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your
+  own estimate where they give none, only for the nutrients you can estimate, stated: true only when their words give a number
+  for the dish, else false, quote }. What a dish has in it is dish_contents (above), never only this.
+  Dish names: a dish of dish_contents or nutrition.dishes is written exactly as one of the planned dishes or their kept dishes
+  (both listed below) when their words are about one of those ("our curry" with one curry planned is that curry's name). When
+  their words fit several of them and nothing says which, dish is their words and fits lists those names exactly; else fits is
+  []. A dish in neither list: their words.
 
 Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD. "Next Friday", "this weekend", "from the 13th for a
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
@@ -488,8 +493,8 @@ now", "later", "no", "just the plan for now"); also true whenever they say to go
 yes or no is never a fact of the household.
 "dishes_yes": when the open question dish_offer (the planner's offer to add dishes to someone's meals) is open and the new lines
 answer it: true for a yes ("yes", "sure, add them", "ok"), false for a no ("no", "not those"); otherwise null. It is no fact of the
-household either. The open question which_dish is answered by the dish the new lines name ("the moong one"): write the fact it
-was asked about for that dish.
+household either. The open question which_dish is answered by the dish the new lines name ("the second one", "the one with
+lentils"): write the fact it was asked about for that dish, by its exact name.
 "setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
 asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
 dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
@@ -562,8 +567,9 @@ export const READ_SCHEMA = {
         upsert: { type: "array", items: { type: "object", properties: { node: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
           said: SAID }, required: ["node", "nutrient"] } },
         remove: STRS } },
-      dishes: { type: "array", items: { type: "object", properties: { dish: S_, unit: { type: "string", enum: [...MEASURES] },
-        per: { type: "object", properties: Object.fromEntries(NUTRIENTS.map((n) => [n, { type: "number" }])) }, quote: S_ }, required: ["dish", "per", "quote"] } } } },
+      dishes: { type: "array", items: { type: "object", properties: { dish: S_, fits: STRS, unit: { type: "string", enum: [...MEASURES] },
+        per: { type: "object", properties: Object.fromEntries(NUTRIENTS.map((n) => [n, { type: "number" }])) }, stated: { type: "boolean" }, quote: S_ },
+        required: ["dish", "per", "stated", "quote"] } } } },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" },
       remove: { type: "array", items: { type: "string" }, description: "The dishes they asked to take off this meal, by name; [] when none." },
       keep: { type: "string", enum: ["this_time", "from_now", "option", "unclear"] } }, required: ["date", "meal", "want", "keep"] } },
@@ -584,7 +590,7 @@ export const READ_SCHEMA = {
     one_meal: { type: ["object", "null"], description: "One meal for everyone from now on (on true), or a separate dish for someone is fine again (on false); null for anything else.",
       properties: { on: { type: "boolean" }, quote: { type: "string" }, by: NS }, required: ["on", "quote"] },
     dish_contents: { type: "array", description: "What a dish of theirs has in it, or not, said as a fact about the dish: never a wish for how to make it.",
-      items: { type: "object", properties: { dish: S, meal: NS, has: STRS, not: STRS, quote: S, by: NS }, required: ["dish", "has", "not", "quote"] } },
+      items: { type: "object", properties: { dish: S, fits: STRS, meal: NS, has: STRS, not: STRS, quote: S, by: NS }, required: ["dish", "has", "not", "quote"] } },
     prep_habits: { type: "array", description: "Whether they make a prep item at home or buy it ready.", items: { type: "object", properties: {
       kind: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] }, item: NS, value: { type: "string", enum: ["home", "buy"] }, quote: S }, required: ["kind", "value", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
@@ -597,11 +603,13 @@ export const READ_SCHEMA = {
 type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
   touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
-  dish_contents?: { dish?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
+  dish_contents?: { dish?: unknown; fits?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
 
 /** `time`: the local time now, "HH:MM", so a meal named with no day is the next one still ahead. */
 export type ReadInput = { household: Household; today: string; time?: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[];
+  /** The names of their kept dishes (the dish book), for a correction's exact dish name. */
+  dishes?: string[];
   /** Where code's notes on the read go (never the prompt). */
   log?: (l: string) => void };
 
@@ -611,6 +619,7 @@ export function readPrompt(i: ReadInput): { system: string; user: string; schema
     `Today: ${i.today}${i.time ? `, now ${i.time}` : ""}`, "", "Calendar:", calendarText(i.today), "",
     "Household model now:", householdText(i.household), "",
     "Planned meals from today:", mealsText(i.planned), "",
+    ...(i.dishes?.length ? ["Their kept dishes:", i.dishes.join("; "), ""] : []),
     "Open setup questions:", i.open.length ? i.open.map((q) => `- ${q.id}: ${q.ask}`).join("\n") : "(none)", "",
     ...(i.recent.length ? ["Earlier in the chat (already read, for context):", ...i.recent.map(line), ""] : []),
     "New lines to read:", ...i.lines.map(line),
@@ -704,8 +713,9 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   const targetsGone = (Array.isArray(t.remove) ? t.remove : []).map(str).filter(Boolean);
   const dishes = list(raw.dishes).flatMap((d) => {
     const per = isRec(d.per) ? Object.fromEntries(NUTRIENTS.flatMap((n) => { const v = numOf(d.per && (d.per as Record<string, unknown>)[n]); return v !== null && v >= 0 ? [[n, v]] : []; })) : {};
-    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish),
-      ...(isIn(MEASURES, d.unit) ? { unit: isIn(MEASURES, d.unit) as Measure } : {}), per, quote: str(d.quote) }] : [];
+    const fits = Array.isArray(d.fits) ? d.fits.map(str).filter(Boolean) : [];
+    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish), ...(fits.length ? { fits } : {}),
+      ...(isIn(MEASURES, d.unit) ? { unit: isIn(MEASURES, d.unit) as Measure } : {}), per, stated: d.stated === true, quote: str(d.quote) }] : [];
   });
   const out: NonNullable<Changes["nutrition"]> = {
     ...(track.length ? { track } : {}),
@@ -760,7 +770,8 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
       every_days: typeof o.every_days === "number" && o.every_days > 0 ? Math.round(o.every_days) : null, quote: str(o.quote) })),
     rulesAsked: j.rules_asked && typeof j.rules_asked === "object" ? { weekday: longDay(str(j.rules_asked.weekday)) || null, meal: str(j.rules_asked.meal) || null } : null,
     oneMeal: j.one_meal && typeof j.one_meal === "object" && typeof j.one_meal.on === "boolean" ? { on: j.one_meal.on, quote: str(j.one_meal.quote), by: str(j.one_meal.by) || null } : null,
-    contents: (Array.isArray(j.dish_contents) ? j.dish_contents : []).map((c) => ({ dish: str(c?.dish), meal: str(c?.meal) || null,
+    contents: (Array.isArray(j.dish_contents) ? j.dish_contents : []).map((c) => ({ dish: str(c?.dish),
+      ...(Array.isArray(c?.fits) && c.fits.some(str) ? { fits: c.fits.map(str).filter(Boolean) } : {}), meal: str(c?.meal) || null,
       has: foods(c?.has), not: foods(c?.not), quote: str(c?.quote), by: str(c?.by) || null })).filter((c) => c.dish && (c.has.length || c.not.length)),
     prepHabits: (Array.isArray(j.prep_habits) ? j.prep_habits : []).flatMap((h) => {
       const kind = prepKindOf(h?.kind), value = h?.value === "home" || h?.value === "buy" ? h.value : null;

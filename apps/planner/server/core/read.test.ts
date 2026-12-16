@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
-import { LAYOUT_RULES, NEED_RULES, READ_SCHEMA, READ_SYSTEM, readStep, resolveTargets } from "./read";
+import { LAYOUT_RULES, NEED_RULES, READ_SCHEMA, READ_SYSTEM, readPrompt, readStep, resolveTargets } from "./read";
 import { targetOf } from "./shapes";
 
 const TODAY = "2026-12-09";
@@ -220,7 +220,7 @@ describe("nutrition in the read", () => {
     const n = r.json.changes.nutrition!;
     // A row with no dish (the old food-kind shape) is dropped with the bad counts (round 6).
     expect(n.portions!.upsert!.map((p) => [p.dish, p.count, p.unit ?? null, p.meal ?? null])).toEqual([["paratha", 2, "piece", null]]);
-    expect(n.dishes).toEqual([{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }]);
+    expect(n.dishes).toEqual([{ dish: "dal", per: { protein_g: 14 }, stated: false, quote: "our dal has paneer" }]);
   });
   it("a count is a row for that dish only, never for every dish of its sort (owner, 16 Dec)", async () => {
     const r = await readStep(fake({ nutrition: { portions: {
@@ -238,13 +238,21 @@ describe("nutrition in the read", () => {
     const bread = { unit: "piece" as const, per: { kcal: 70, protein_g: 2, carbs_g: 14, fat_g: 1, fibre_g: 2 }, from: "model" as const };
     expect(["Aloo paratha", "Aloo parathas", "Phulka", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([3, 3, null, null]);
     expect(READ_SYSTEM).toContain("never one row for");
-    // A dish's numbers name the planned dish their words are about (round 6 review m3), as its contents do.
-    expect(READ_SYSTEM).toContain(`"our dal" with Moong daal planned is Moong daal`);
+    // A dish's numbers and contents name a planned or kept dish exactly (round 7 S1), the kept ones listed for the read.
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("is written exactly as one of the planned dishes or their kept dishes");
+    expect(readPrompt({ ...withDad(), dishes: ["Moong dal", "Lemon rice"] }).user).toContain("Their kept dishes:\nMoong dal; Lemon rice");
   });
   it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {
     const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), withDad());
     if (!r.ok) throw new Error("read failed");
-    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", per: { kcal: 90 }, quote: "q" }]);
+    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "dal", unit: "cup", per: { kcal: 200 }, stated: false, quote: "about 200 kcal a cup" }, { dish: "tea", per: { kcal: 90 }, stated: false, quote: "q" }]);
+  });
+  it("a dish's numbers keep the read's stated and the names its words fit, as the read gave them (round 7 S1, S3)", async () => {
+    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "bowl", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }] },
+      dish_contents: [{ dish: "Egg curry", fits: [], has: ["peas"], not: [], quote: "it has peas" }] }), withDad());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "bowl", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }]);
+    expect(r.json.contents).toEqual([{ dish: "Egg curry", meal: null, has: ["pea"], not: [], quote: "it has peas", by: null }]);
     expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","bowl","cup","tbsp","tsp"]},"per"');
   });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {

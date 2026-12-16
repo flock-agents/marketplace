@@ -6,7 +6,7 @@ import { andList, dishesAddedLine, NUTRITION_OFFER, readBack, WEEK_PLANNED, WEEK
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
-import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
+import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
 import { dayNumbers, familyPortionsOnly, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
 import { familyNumbers, portionPeople, readNumbers, withPortions } from "./numbers";
 import { platesFor, presentAt } from "./presence";
@@ -403,24 +403,6 @@ export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touc
   if (touches.some((t) => t.meal.trim().toLowerCase() !== meal) || lines.some((l) => DAY_OR_SPAN.test(l))) return touches;
   if (groundedRemovals(lines, touches).every((t) => t.remove?.length)) return touches;
   return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
-}
-
-/** What a dish has, or has not, in the family's own words about it ("our dal has paneer in it", "made with ghee", "we put
- *  cashews in it", "no onion in it"): only words that say the dish holds a food, and only foods code knows (contents.ts
- *  KNOWN_FOODS): "goes well with roti" or "is richer now" is no ingredient. Code's reading only, for a numbers entry that
- *  carries no number. */
-export function contentsInWords(quote: string): { has: string[]; not: string[] } {
-  const t = ` ${quote.toLowerCase().replace(/[.!?;:]+/g, " ").replace(/\s+/g, " ")} `;
-  const list = (x: string | undefined) => [...new Set((x ?? "").split(/\s*(?:,|\band\b|&)\s*/)
-    .map((f) => wordsOf(f.replace(/^(?:no|some|a little|a lot of|lots of|extra|a|an|the)\s+/, "")).join(" ")).filter((f) => f && KNOWN_FOODS.has(f)))];
-  const FOODS = "([a-z ,&]+?)";
-  const not = list(new RegExp(`\\b(?:no|without|never any)\\s+${FOODS}(?=\\s+in it\\b|\\s*$|\\s+but\\s)`).exec(t)?.[1]);
-  const rest = t.replace(/\b(?:no|without|never any)\s+[a-z ,&]+?(?=\s+in it\b|\s*$)/, " ");
-  const has = [
-    new RegExp(`\\b(?:has|have|contains?|made with|cooked with)\\s+${FOODS}(?=\\s+in it\\b|\\s*$|\\s+(?:and is|but|now|too|also)\\b)`).exec(rest)?.[1],
-    /\b(?:put|puts|add|adds|added)\s+([a-z ,&]+?)\s+in(?:to)?\b/.exec(rest)?.[1],
-  ].flatMap((x) => list(x));
-  return { has: [...new Set(has)], not };
 }
 
 /** The planner's own open questions the next read must see to read a bare answer ("yes", "the moong one"): the offer of found
@@ -827,7 +809,8 @@ export function cycle(d: CycleDeps) {
     // A speaker Flock names with their relation takes the node known only by that relation ("husband"), never a new one.
     const known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
-    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: [...d.openQuestions(stored), ...plannerAsks(stored.setup)], log: d.log });
+    const bookNames = d.dishNames?.() ?? [];
+    const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), dishes: bookNames, open: [...d.openQuestions(stored), ...plannerAsks(stored.setup)], log: d.log });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes. What goes
     // with a dish keeps the family's own words: a quote no family line holds (a paraphrase, the assistant's) gives way to the
@@ -1066,17 +1049,15 @@ export function cycle(d: CycleDeps) {
       for (const weekday of days.length ? [...new Set(days)] : [""]) optionLines.push(keepLine({ keep: "option", weekday, meal: saved.meal }));
     }
     if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
-    // A correction names a dish in their words ("our dal"): it is the family's dish of that name, else the one dish on the plan
-    // ahead (then in the dish book) whose name holds those words ("Moong dal"; owner, 15 Dec). None or several: nothing is kept,
-    // the reply says so in code's words, and the read's own "saved" line for it is not passed on (stage's cannot rule: never
-    // saved or promised).
-    const plannedNames = [...new Set(ahead.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]))];
-    let bookNames: string[] | null = null;
-    // An answer to the which-dish question ("the moong one") is read against the dishes it offered first.
+    // A correction names a planned or kept dish by its exact name (the read's "Dish names"; owner, 15 Dec), or their words with
+    // the names they fit. No such dish: nothing is kept, the reply says so in code's words, and the read's own "saved" lines are
+    // not passed on (stage's cannot rule: never saved or promised). Several: the which-dish question.
+    const dishNamesNow = [...new Set([...ahead.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]), ...bookNames])];
+    // An answer to the which-dish question is read against the dishes it offered first.
     const whichOpen = stored.setup.whichDish ?? null;
-    const resolveDish = (said: string): DishSaid => {
-      if (whichOpen) { const one = dishSaid(said, whichOpen.dishes, []); if ("dish" in one) return one; }
-      return dishSaid(said, plannedNames, bookNames ??= d.dishNames?.() ?? []);
+    const resolveDish = (said: string, fits: readonly string[] = []): DishSaid => {
+      if (whichOpen) { const one = dishSaid(said, fits, whichOpen.dishes); if ("dish" in one) return one; }
+      return dishSaid(said, fits, dishNamesNow);
     };
     /** The which-dish question asked this turn, kept for the next read. */
     let askedWhich: { ask: string; quote: string; dishes: string[] } | null = null;
@@ -1113,7 +1094,7 @@ export function cycle(d: CycleDeps) {
     // these gives way to their one line), said in code's words from what was kept. No meal is planned for it now: a break it
     // shows is revised the next time that meal is planned. Its numbers are estimated again with their words (owner, 15 Dec).
     for (const c0 of r.contents ?? []) {
-      const at = resolveDish(c0.dish);
+      const at = resolveDish(c0.dish, c0.fits);
       if (!("dish" in at)) { unresolved(c0.dish, at, "contents", c0.quote); continue; }
       if (dishKey(at.dish) !== dishKey(c0.dish)) d.log(`contents: "${c0.dish}" is the family's ${at.dish}`);
       const c = { ...c0, dish: at.dish };
@@ -1130,35 +1111,22 @@ export function cycle(d: CycleDeps) {
     }
     // A dish's numbers as the read estimated them from what the family said ("about 200 kcal a bowl"): a dish with no numbers
     // yet has them read first (one dish), then theirs go over them, converted to its unit (numbers.ts familyNumbers), and the
-    // whole is kept as the family's. Not read and not all five given: not kept. Words with no number in them ("our dal has
-    // paneer") are no numbers of theirs: the dish is estimated again with those words instead (owner, 15 Dec).
+    // whole is kept as the family's. Not read and not all five given: not kept. Words that give no number (the read's stated) are
+    // no numbers of theirs: the dish is estimated again with those words instead (owner, 15 Dec).
     for (const x0 of r.changes.nutrition?.dishes ?? []) {
-      const at = resolveDish(x0.dish);
+      const at = resolveDish(x0.dish, x0.fits);
       if (!("dish" in at)) { if (!notKept.includes(x0.dish)) unresolved(x0.dish, at, "numbers", x0.quote ?? ""); continue; }
       const x = { ...x0, dish: at.dish };
       if (reestimated.has(dishKey(x.dish))) { d.log(`numbers of ${x.dish}: estimated again this turn already`); continue; }
-      if (!/\d/.test(x.quote ?? "")) {
-        // No number in their words: the read's numbers are its own guess, never kept as the family's. What the words say the
-        // dish has, or has not, is kept as its contents (as on the dish_contents path, unless that path kept them this turn),
-        // and its numbers are estimated again with the words when anyone would see them.
-        const said = contentsInWords(x.quote ?? "");
-        if ((said.has.length || said.not.length) && !keptContents.has(dishKey(x.dish))) {
-          const one = theirs.length === 1 ? theirs[0] : null;
-          const saved = d.setContents?.({ dish: x.dish, meal: null, has: said.has, not: said.not, quote: one?.text ?? x.quote ?? "", by: one && one.who !== "Family" ? one.who : null }, opts.by) ?? null;
-          if (saved) {
-            keptContents.add(dishKey(saved.name));
-            d.log(`contents of ${saved.name} from a numbers entry: has ${JSON.stringify(saved.has)}, not ${JSON.stringify(saved.not)}`);
-            const line = contentsLine(saved.name, saved.has, saved.not);
-            if (line && !contentsLines.includes(line)) contentsLines.push(line);
-          }
-        }
+      if (!x.stated) {
+        // No number in their words: the read's numbers are its own guess, never kept as the family's; the dish is estimated again
+        // with their words when anyone would see it. What the dish has in it is the read's dish_contents (above).
         await estimateAgain(x.dish, x.quote ?? "");
         if (!reestimated.has(dishKey(x.dish))) d.log(`numbers of ${x.dish}: no number in their words, the read's guess is not kept`);
-        // Nothing kept at all (no contents read from their words, no numbers estimated again): the read's own "saved" line for it
-        // never reaches the reply, and code says nothing changed (never "Noted" for what was not kept; owner, 15 Dec).
+        // Nothing kept at all (no contents kept this turn, no numbers estimated again): the read's own "saved" lines never reach
+        // the reply, and code says nothing changed (never "Noted" for what was not kept; owner, 15 Dec).
         if (!keptContents.has(dishKey(x.dish)) && !reestimated.has(dishKey(x.dish))) {
-          notKept.push(x0.dish);
-          if (dishKey(x0.dish) !== dishKey(x.dish)) notKept.push(x.dish);
+          notKept.push(x.dish);
           const line = notReadLine(x.dish);
           if (!contentsNotes.includes(line)) contentsNotes.push(line);
         }
@@ -1177,13 +1145,8 @@ export function cycle(d: CycleDeps) {
       const saved = d.setNumbers?.({ dish: x.dish, unit: merged.unit, ...(meal ? { meal } : {}), numbers: merged.per }, opts.by) ?? null;
       d.log(saved ? `numbers of ${x.dish} kept per ${merged.unit} (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
-    // The read's own words for a correction not kept are never passed on as saved.
-    const dishWords = (w: string) => quoteWords(w).replace(/^(?:our|the|my|your|this|that) /, "");
-    // Only a saved line about that dish's correction is dropped: the dish's words with words about what it holds or its numbers
-    // ("Dal has paneer in it (dish fact)."); another saved line naming the dish ("Dad wants more dal on Sundays") stays.
-    const ABOUT_DISH = /\b(?:has|have|had|contains?|in it|made with|cooked with|put|added|no|without|kcal|calories?|protein|carbs?|fat|fibre|fiber|nutrition|numbers?|dish fact)\b/i;
-    const aboutNotKept = (l: string) => ABOUT_DISH.test(l) && notKept.some((w) => ` ${quoteWords(l)} `.includes(` ${dishWords(w)} `));
-    const savedSaid = notKept.length ? r.saved.filter((l) => !aboutNotKept(l)) : r.saved;
+    // A correction not kept: none of the read's own "saved" lines is passed on (code's keep lines still say what was kept).
+    const savedSaid = notKept.length ? [] : r.saved;
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
     const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note).at(-1)?.text.includes(PREP_LINE_START);

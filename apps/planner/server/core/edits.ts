@@ -26,7 +26,8 @@ export type Changes = {
     track?: { node: string; on: boolean }[];
     portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: PortionRemoval[] };
     targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] };
-    dishes?: { dish: string; unit?: Measure; per: Partial<Numbers>; quote: string }[];
+    /** stated: their words gave a number (else per is the read's own estimate); fits: as DishContentsSaid. */
+    dishes?: { dish: string; fits?: string[]; unit?: Measure; per: Partial<Numbers>; stated?: boolean; quote: string }[];
   };
 };
 export type PortionRemoval = { node: string; dish: string; extra?: string; meal?: string | null };

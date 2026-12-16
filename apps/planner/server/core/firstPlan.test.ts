@@ -8,7 +8,7 @@ import { allPass, fakeModel, numbersAnswer, numbersAsked, tellAndUpdate, said } 
 import type { PlannedMeal } from "./types";
 import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
 import { library } from "../db/schema";
-import { contentsInWords, PLAN_NOT_READY } from "./cycle";
+import { PLAN_NOT_READY } from "./cycle";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -438,7 +438,7 @@ describe("the nutrition offer and the read-back", () => {
   });
 
   describe("the family's numbers for a dish (final review I3)", () => {
-    const said = (dish: string, unit: string, per: object) => ({ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish, unit, per, quote: `${dish}: ${JSON.stringify(per)} a ${unit}` }] } });
+    const said = (dish: string, unit: string, per: object) => ({ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish, unit, per, stated: true, quote: `${dish}: ${JSON.stringify(per)} a ${unit}` }] } });
     it("a dish with no numbers yet has them read first, then theirs go over them in its unit, kept as the family's", async () => {
       const model = fakeModel({ read: [said("Bhindi sabzi", "cup", { kcal: 240 })], numbers: [numbersFor] });
       const k = await withPlan(model);
@@ -577,13 +577,13 @@ describe("the nutrition offer and the read-back", () => {
   });
 
   describe("a dish correction reaches that dish's numbers (owner, 15 Dec)", () => {
-    const fact = (dish: string, has: string[], quote: string) => ({ touches: [], answered: [], saved: [`${dish} has ${has.join(", ")} in it (dish fact).`],
-      dish_contents: [{ dish, has, not: [], quote, by: "Manish" }] });
+    const fact = (dish: string, has: string[], quote: string, fits: string[] = []) => ({ touches: [], answered: [], saved: [`${dish} has ${has.join(", ")} in it (dish fact).`],
+      dish_contents: [{ dish, fits, has, not: [], quote, by: "Manish" }] });
     const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", unit: "bowl", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }] });
     const sambarKept = (k: Awaited<ReturnType<typeof tracked>>) => keepReadNumbers(k.kit.db, [{ dish: "Drumstick sambar", meal: "Lunch", unit: "bowl", per: { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 } }], "test");
 
-    it("\"our sambar has paneer\" is the plan's Drumstick sambar: its contents and its numbers, estimated again with their words", async () => {
-      const model = fakeModel({ read: [fact("Sambar", ["paneer"], "our sambar has paneer in it")], numbers: [richer] });
+    it("\"our sambar has paneer\", read as the plan's Drumstick sambar: its contents and its numbers, estimated again with their words", async () => {
+      const model = fakeModel({ read: [fact("Drumstick sambar", ["paneer"], "our sambar has paneer in it")], numbers: [richer] });
       const k = await tracked(model);
       sambarKept(k);
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
@@ -596,19 +596,18 @@ describe("the nutrition offer and the read-back", () => {
       expect(said(r)).toContain("Saved: Drumstick sambar has paneer in it.");
     });
 
-    it("a numbers entry with no number in its words is estimated again too, never merged from the read's guess", async () => {
-      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { protein_g: 30 }, quote: "our sambar has paneer in it" }] } }], numbers: [richer] });
+    it("a numbers entry the read marks not stated is estimated again, never merged from the read's guess (round 7 S3)", async () => {
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "Drumstick sambar", per: { protein_g: 30 }, stated: false, quote: "our sambar is richer now, with paneer" }] } }], numbers: [richer] });
       const k = await tracked(model);
       sambarKept(k);
-      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
+      await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar is richer now, with paneer", who: "Manish" }] });
       expect(dishNumbers(k.kit.db, "Drumstick sambar")!.per.protein_g).toBe(12);
-      // Its contents are kept too, said in code's words.
-      expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
-      expect(said(r)).toContain("Drumstick sambar");
+      // Code reads no contents from the words (round 7 C1): that is the read's dish_contents.
+      expect(dishContents(k.kit.db, "Drumstick sambar")?.from ?? null).not.toBe("family");
     });
 
     it("no number in their words and nobody tracked: no numbers call, and the read's guess is never kept as the family's", async () => {
-      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }], numbers: [richer] });
+      const model = fakeModel({ read: [{ ...fact("Drumstick sambar", ["paneer"], "our sambar has paneer in it"), nutrition: { dishes: [{ dish: "Drumstick sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, stated: false, quote: "our sambar has paneer in it" }] } }], numbers: [richer] });
       const k = await withPlan(model);
       await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
       expect(model.purposes()).not.toContain("numbers");
@@ -628,17 +627,8 @@ describe("the nutrition offer and the read-back", () => {
       expect(dishNumbers(k.kit.db, "Dal")).toBeNull();
     });
 
-    it("contents are read only from words that say the dish holds a food, and only known foods", () => {
-      expect(contentsInWords("our dal goes well with roti")).toEqual({ has: [], not: [] });
-      expect(contentsInWords("our dal has paneer and is richer now")).toEqual({ has: ["paneer"], not: [] });
-      expect(contentsInWords("we put cashews in our pulao")).toEqual({ has: ["cashew"], not: [] });
-      expect(contentsInWords("made with ghee")).toEqual({ has: ["ghee"], not: [] });
-      expect(contentsInWords("no onion and no garlic in it")).toEqual({ has: [], not: ["onion", "garlic"] });
-      expect(contentsInWords("the dal is too watery")).toEqual({ has: [], not: [] });
-    });
-
     it("the re-estimate fails: the read's guess is not kept either", async () => {
-      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }] });
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], nutrition: { dishes: [{ dish: "Drumstick sambar", per: { kcal: 300, protein_g: 30, carbs_g: 20, fat_g: 9, fibre_g: 4 }, quote: "our sambar has paneer in it" }] } }] });
       const k = await tracked(model);
       sambarKept(k);
       await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
@@ -647,7 +637,7 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("several dishes fit: nothing is kept, they are asked which, and the read's saved line is not passed on", async () => {
-      const model = fakeModel({ read: [fact("rice", ["ghee"], "our rice has ghee in it")], numbers: [richer] });
+      const model = fakeModel({ read: [fact("our rice", ["ghee"], "our rice has ghee in it", ["Steamed rice", "Lemon rice", "Curd rice"])], numbers: [richer] });
       const k = await tracked(model);
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our rice has ghee in it", who: "Manish" }] });
       expect(said(r)).toMatch(/^Which rice do you mean: .+\? Nothing is changed until you say\.$/m);
@@ -657,11 +647,11 @@ describe("the nutrition offer and the read-back", () => {
       expect(said(r).toLowerCase()).not.toContain("noted");
     });
 
-    it("the which-dish question is the next read's open question, and \"the lemon one\" answers it", async () => {
+    it("the which-dish question is the next read's open question, and \"the lemon one\", read as Lemon rice, answers it", async () => {
       const answer = (req: { user: string }) => /^- which_dish: Which rice do you mean: .+\(asked about their words "our rice has ghee in it"/m.test(req.user)
-        ? { touches: [], answered: [], saved: [], dish_contents: [{ dish: "the lemon one", has: ["ghee"], not: [], quote: "the lemon one", by: "Manish" }] }
+        ? { touches: [], answered: [], saved: [], dish_contents: [{ dish: "Lemon rice", has: ["ghee"], not: [], quote: "the lemon one", by: "Manish" }] }
         : { touches: [], answered: [], saved: [] };
-      const model = fakeModel({ read: [fact("rice", ["ghee"], "our rice has ghee in it"), answer], numbers: [richer] });
+      const model = fakeModel({ read: [fact("our rice", ["ghee"], "our rice has ghee in it", ["Steamed rice", "Lemon rice", "Curd rice"]), answer], numbers: [richer] });
       const k = await tracked(model);
       await tellAndUpdate(k, { lines: [{ id: "c", text: "our rice has ghee in it", who: "Manish" }] });
       expect(k.planner.week.households.load().setup.whichDish!.dishes).toEqual(expect.arrayContaining(["Lemon rice", "Curd rice"]));

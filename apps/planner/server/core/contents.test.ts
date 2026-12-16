@@ -243,27 +243,20 @@ describe("the read keeps a family's words about a dish's contents", () => {
   });
 });
 
-// A correction names a general dish ("our dal has paneer", live run 15 Dec: "contents of Dal not kept" with Moong dal planned).
+// A correction names a planned or kept dish by its exact name, or their words with the names they fit (round 7 S1: the read
+// judges which dish; code matches names only).
 describe("the family's dish a correction names (dishSaid)", () => {
-  const plan = ["Moong dal", "Rajma", "Phulka", "Jeera rice"];
-  it("a general word is the one planned dish holding it", () => {
-    expect(dishSaid("our dal", plan, [])).toEqual({ dish: "Moong dal" });
-    expect(dishSaid("Dal", plan, ["Dal makhani"])).toEqual({ dish: "Moong dal" });
+  const names = ["Moong dal", "Rajma", "Phulka", "Jeera rice", "Dal"];
+  it("an exact name (case and plural aside) is that dish; the first of the list wins a repeat", () => {
+    expect(dishSaid("Moong dal", [], names)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("rajmas", [], names)).toEqual({ dish: "Rajma" });
+    expect(dishSaid("dal", [], names)).toEqual({ dish: "Dal" });
+    expect(dishSaid("moong dal", [], ["Moong Dal", "Moong dal"])).toEqual({ dish: "Moong Dal" });
   });
-  it("a dish of that very name wins, on the plan or in the book", () => {
-    expect(dishSaid("rajma", plan, [])).toEqual({ dish: "Rajma" });
-    expect(dishSaid("dal", ["Dal", "Moong dal"], [])).toEqual({ dish: "Dal" });
-    expect(dishSaid("dal makhani", plan, ["Dal makhani"])).toEqual({ dish: "Dal makhani" });
-    // A generic book row of the very name never beats the plan's one dish holding the words.
-    expect(dishSaid("our dal", ["Moong dal", "Phulka"], ["Dal"])).toEqual({ dish: "Moong dal" });
-    // A which-dish answer's filler words are no part of the name.
-    expect(dishSaid("the lemon one", ["Lemon rice", "Curd rice"], [])).toEqual({ dish: "Lemon rice" });
-    expect(dishSaid("the moong wala please", ["Moong dal", "Toor dal"], [])).toEqual({ dish: "Moong dal" });
-  });
-  it("several planned: several; none planned: the book; none anywhere: none", () => {
-    expect(dishSaid("dal", ["Moong dal", "Toor dal"], [])).toEqual({ several: ["Moong dal", "Toor dal"] });
-    expect(dishSaid("dal", ["Rajma"], ["Toor dal"])).toEqual({ dish: "Toor dal" });
-    expect(dishSaid("dal", ["Rajma"], [])).toEqual({ none: true });
-    expect(dishSaid("our", ["Rajma"], [])).toEqual({ none: true });
+  it("their words with names they fit: one known name is it, several ask which; no word matching by code", () => {
+    expect(dishSaid("our dal", ["Moong dal"], names)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("our dal", ["Moong dal", "Dal"], names)).toEqual({ several: ["Moong dal", "Dal"] });
+    expect(dishSaid("our dal", ["Toor dal"], names)).toEqual({ none: true });
+    expect(dishSaid("our dal", [], names)).toEqual({ none: true });
   });
 });

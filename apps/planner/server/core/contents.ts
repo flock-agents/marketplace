@@ -52,8 +52,7 @@ const NOT_IN: Readonly<Record<string, readonly string[]>> = {
 export const GROUP_NAMES = Object.keys(FOOD_GROUPS);
 
 /** Food words code knows: the food groups and their members, and common ingredients and foods families keep off (singular, as
- *  `words` gives them). What a family's words name outside it is never taken for a food (suggest.ts search, cycle.ts
- *  contentsInWords). */
+ *  `words` gives them). What a family's words name outside it never reaches a web search (suggest.ts). */
 export const KNOWN_FOODS: ReadonlySet<string> = new Set([...Object.keys(FOOD_GROUPS), ...Object.values(FOOD_GROUPS).flat(),
   "sugar", "jaggery", "honey", "salt", "potato", "aloo", "brinjal", "baingan", "eggplant", "tomato", "rice", "soy", "soya", "tofu", "sesame", "coconut",
   "corn", "maize", "chilli", "chili", "spice", "spicy", "oil", "fried", "sweet", "dessert", "banana", "mango", "jackfruit", "pumpkin", "cauliflower",
@@ -61,7 +60,7 @@ export const KNOWN_FOODS: ReadonlySet<string> = new Set([...Object.keys(FOOD_GRO
   "fruit", "caffeine", "coffee", "tea", "chocolate", "alcohol", "wine", "beer", "mustard", "fenugreek", "methi", "yeast", "vinegar", "sprout", "root",
   "vegetable", "besan", "gram flour", "oat", "millet", "ragi", "jowar", "bajra", "quinoa", "flax", "chia", "seed", "raisin",
   "date", "capsicum", "ginger", "lemon", "tamarind", "cumin", "drumstick", "moong", "toor", "urad", "masoor", "egg white", "jaggery",
-  "cashew nut", "nut", "soy chunk", "soya chunk", "red meat", "white rice", "refined flour", "processed food", "junk food", "fried food", "deep fried"].map((w) => words(w).join(" ")));
+  "cashew nut", "nut", "red meat", "white rice", "refined flour", "processed food", "junk food", "fried food", "deep fried"].map((w) => words(w).join(" ")));
 
 
 /** The food groups these contents put a dish in. */
@@ -108,27 +107,16 @@ export async function readContents(ask: Ask, dishes: readonly string[]): Promise
   return { ok: true, json: [...out].map(([dish, contains]) => ({ dish, contains })) };
 }
 
-/** Words that only point at a dish ("our dal", "the dal"), never part of its name. */
-// Pointer and filler words a dish is said with ("the lemon one", "the moong wala please"): never part of its name.
-const POINTERS = new Set(["our", "the", "my", "your", "his", "her", "their", "this", "that", "a", "one", "wala", "wali", "wale", "please", "pls", "plz", "just", "kind", "type", "dish"]);
 export type DishSaid = { dish: string } | { none: true } | { several: string[] };
-/** The family's dish a correction names (owner, 15 Dec: "our dal has paneer" is about the plan's "Moong dal"): a dish of that
- *  very name; else those whose name holds every word said, the plan's dishes first, then the dish book's. Exactly one: it. None, or several on the first list
- *  with any: nothing is kept (the caller says so). */
-export function dishSaid(said: string, planned: readonly string[], book: readonly string[]): DishSaid {
-  const asSaid = words(said).filter((w) => !POINTERS.has(w));
-  if (!asSaid.length) return { none: true };
+/** The family's dish a correction names: the read writes a planned or kept dish by its exact name, or their words with the names
+ *  they fit (read prompt "Dish names"). Names match exactly (case and plural aside): one, it; several fits, the which-dish
+ *  question; none, nothing is kept (the caller says so). */
+export function dishSaid(said: string, fits: readonly string[], names: readonly string[]): DishSaid {
   const key = (d: string) => words(d).join(" ");
-  const uniq = (xs: readonly string[]) => [...new Map(xs.filter((x) => x.trim()).map((x) => [key(x), x.trim()])).values()];
-  // The plan the family sees comes first: its dish of that very name, then its one dish holding the words ("our dal" is the
-  // plan's Moong dal even when the book keeps an old generic "Dal" row), then the book the same way.
-  const fits = (d: string) => asSaid.every((w) => dishHas(d, [w]));
-  for (const list of [uniq(planned), uniq(book)]) {
-    const exact = list.find((d) => key(d) === asSaid.join(" "));
-    if (exact) return { dish: exact };
-    const found = list.filter(fits);
-    if (found.length === 1) return { dish: found[0] };
-    if (found.length > 1) return { several: found };
-  }
-  return { none: true };
+  const byKey = new Map<string, string>();
+  for (const x of names) if (x.trim() && !byKey.has(key(x))) byKey.set(key(x), x.trim());
+  const exact = byKey.get(key(said));
+  if (exact) return { dish: exact };
+  const found = [...new Set(fits.map((f) => byKey.get(key(f))).filter((x): x is string => !!x))];
+  return found.length === 1 ? { dish: found[0] } : found.length > 1 ? { several: found } : { none: true };
 }
