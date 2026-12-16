@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- The value in each stage reads in compact rupees (₹2.75L) on All deals, and shows above the board again (block
+  `stage_values`).
+- A board card reads as before: the deal, its value, the next step, then who and when.
+- Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `pages/board.json`.
+
 ## 1.2.0-beta.6
 
 - Both pages are page files made of blocks over the live deals: `pages/table.json` (the value in each stage, then every

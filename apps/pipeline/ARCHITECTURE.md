@@ -90,10 +90,11 @@ One table (server/db/schema.ts) with the kit's `id`, `created_at`, `updated_at`,
 
 Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code. The deal's fields are
 named once in `src/fields.ts` (`defineTableFields`), stage words and tones included.
-- `table` (All deals, first, `pages/table.json`): `value_by_stage`, the value in each stage (tap a number to see those
+- `table` (All deals, first, `pages/table.json`): `value_by_stage`, the value in each stage in compact rupees (tap a number to see those
   deals), and `all_deals`, a table soonest due first (no due date last). Cells edit in place; "+ New" adds a deal from the
   "New lead" row template.
-- `board` (Pipeline, `pages/board.json`, locked): `pipeline`, one lane per stage. Dragging a card (or Move) changes its stage.
+- `board` (Pipeline, `pages/board.json`, locked): `stage_values` (the value in each stage, as on All deals) and
+  `pipeline`, one lane per stage; a card shows the deal, its value, next step, owner and due date. Dragging a card (or Move) changes its stage.
 - A deal opens as its own page: every field, its body (who to talk to, what they need) and what links to it.
 - Each View block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new
   page" adds the owner's own page. The agent chat sits beside the page; the open deal is its context.
