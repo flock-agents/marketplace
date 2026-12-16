@@ -9,9 +9,7 @@
     "nav.overview": "Overview",
     "nav.recent": "Recent",
     "nav.readings": "Readings",
-    "title.overview": "Dashboard",
-    "title.recent": "Recent",
-    "title.readings": "Readings"
+    "title.overview": "Dashboard"
   },
   "titleFromName": "title.overview",
   "tables": {

@@ -11,6 +11,7 @@
 - The app now opens its shape to reshaping without code (`customize`): renames, the owner's own fields on readings and
   events, event bodies, the "Note" (default) and "Alert" row templates, blocks anywhere on Recent and Readings, the
   owner's own lists and pages. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- A page file's title is the page's own name (renamed as data), so there are no `title.recent` or `title.readings` labels.
 - A customized copy: add `pages/`, `templates/`, `src/fields.ts` and the `customize` declaration, and take `App.tsx` with
   its three pages. Readings and events are kept as they are.
 

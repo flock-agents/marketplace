@@ -12,6 +12,7 @@
   goes there too. A sample holding and a sample goal come with a body.
 - More is open to reshape without code: blocks anywhere on Transactions and Investments, bodies on transactions, holdings
   and goals, the owner's own lists and pages.
+- The `title.transactions` and `title.investments` labels are gone: a page file's title is the page's own name, renamed as data.
 - `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
 - A customized copy keeps every rename, hidden page or field, own field, saved view and own page: both blocks keep their ids.
 

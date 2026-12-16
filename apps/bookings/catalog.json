@@ -10,8 +10,7 @@
     "nav.book": "Book",
     "nav.services": "Services",
     "title.today": "Today's bookings",
-    "title.book": "Book an appointment",
-    "title.services": "Services"
+    "title.book": "Book an appointment"
   },
   "tables": {
     "services": {

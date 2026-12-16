@@ -9,7 +9,8 @@
   `templates/customer-body.json`. Two sample customers come with notes.
 - More is open to reshape without code: blocks anywhere on Customers, customer bodies, the owner's own lists and pages.
   Email and phone are email and phone fields; an invoice's status is a status field with groups.
-- The Customers page title is now the page's own name. The tab still follows the customer noun.
+- The Customers page title, and the list's search, now follow the page's and the list's own names (renamed as data). The
+  tab still follows the customer noun.
 - `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names. Two
   server tests follow the current kit: a field the code drops is kept while it holds data.
 - A customized copy keeps every rename, hidden field, own field, saved view and own page: the Customers block keeps its id.

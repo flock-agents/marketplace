@@ -9,6 +9,7 @@
   with a body ("Before the visit" for the check-up, a note for the cleaning).
 - More is open to reshape without code: blocks anywhere on the Services page, service bodies, the "Service" row template
   (30 minutes and a "Before the visit" heading, used by "+ New"), the owner's own lists and pages.
+- The `title.services` label is gone: a page file's title is the page's own name, renamed as data.
 - `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
 - A customized copy keeps every rename, hidden field, own field, saved view and own page: the Services block keeps its id.
   To take this by hand, add `pages/`, `templates/` and `src/fields.ts`, drop `ServicesPage` from `App.tsx`, and copy the
