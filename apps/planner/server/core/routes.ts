@@ -11,7 +11,9 @@ import type { AskFact, Facts } from "./facts";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { dayNumbers, plateNumbers, tracked, type NumbersBook } from "./nutrition";
+import { dayNumbers, MEASURES, plateNumbers, servingsOf, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
+import { platesFor, presentAt } from "./presence";
+import { dishKey } from "./shapes";
 import { namedTree, ownerName } from "./render";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
@@ -200,6 +202,50 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const people = on.length ? namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).filter((n) => n.kind === "person")
       .map((n) => { const t = on.find((p) => p.id === n.id); return { who: n.id, name: n.name, tracked: !!t, targets: t?.targets ?? [] }; }) : [];
     return c.json({ days: dayNumbers(plates), plates, people });
+  });
+
+  /** One dish at one meal, for its panel on the Week page (owner, 16 Dec: "portions can be edited"): each tracked person with the
+   *  dish on their plate there and how many of the dish's unit they have (servingsOf; null: none yet), and the dish's unit (null:
+   *  its numbers are not read yet). Read only; nobody tracked, or the dish not on a tracked plate: no people. */
+  hono.get("/api/plan/portions", (c) => {
+    const date = c.req.query("date") ?? "", meal = (c.req.query("meal") ?? "").trim(), dish = (c.req.query("dish") ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || addDays(date, 0) !== date) return c.json({ ok: false, reason: "date must be a date as YYYY-MM-DD" }, 400);
+    if (!meal || !dish) return c.json({ ok: false, reason: "meal and dish must be named" }, 400);
+    const stored = d.households.load(), household = stored.household;
+    const unit = d.numbers?.of(dish)?.unit ?? null;
+    const on = new Map(tracked(household).map((p) => [p.id, p]));
+    const names = new Map(namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).map((n) => [n.id, n.name]));
+    const m = d.plans.list(date, date).find((x) => x.meal.trim().toLowerCase() === meal.toLowerCase() && x.status === "cook");
+    const people: { who: string; name: string; count: number | null }[] = [];
+    if (m && on.size) {
+      for (const plate of platesFor(m, presentAt(household.tree, household.routine.where, m.date, m.meal, household.routine.meals), household.tree)) {
+        const person = on.get(plate.who);
+        if (!person || people.some((p) => p.who === person.id) || !plate.dishes.some((x) => dishKey(x) === dishKey(dish))) continue;
+        people.push({ who: person.id, name: names.get(person.id) ?? person.name, count: servingsOf(dish, d.numbers?.of(dish) ?? null, m.meal, person, person.needs ?? []) });
+      }
+    }
+    return c.json({ dish, unit, people });
+  });
+
+  // portion { who, dish, count, unit? } (owner, 16 Dec: an edited portion "should become the default for next meals as well"):
+  // one tracked person's portion of a dish, kept as the family's row with no date and no meal, so every later meal with the dish
+  // reads it. It takes the place of every row they had for the dish (the family's at a meal and the model's too), so no other row
+  // is read first at any meal. No model call. `unit`: the dish's own when its numbers are read; else one of MEASURES, else none.
+  write("/api/plan/portions", async (b, by) => {
+    const who = str(b.who) || refuse("who is required: the tracked person's id");
+    const dish = str(b.dish) || refuse("dish is required: the dish's name");
+    const count = b.count;
+    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0 || count > 50 || Math.round(count * 2) !== count * 2)
+      refuse("count must be above 0 and at most 50, in halves");
+    if (b.unit !== undefined && b.unit !== null && !(MEASURES as readonly unknown[]).includes(b.unit)) refuse(`unit must be one of ${MEASURES.join(", ")}`);
+    const stored = d.households.load();
+    const person = tracked(stored.household).find((p) => p.id === who) ?? refuse("only a tracked person's portion can be set");
+    const unit = (d.numbers?.of(dish)?.unit ?? (b.unit as Measure | null | undefined)) || undefined;
+    const row: Portion = { dish, count: count as number, ...(unit ? { unit } : {}), by: "family" };
+    const kept = (person.portions ?? []).filter((r) => r.extra || !r.dish || dishKey(r.dish) !== dishKey(dish));
+    const tree = stored.household.tree.map((n) => (n.id === who ? { ...n, portions: [...kept, row] } : n));
+    d.households.save({ ...stored, household: { ...stored.household, tree } }, by);
+    return { body: { ok: true, who, portion: row } };
   });
 
   hono.post("/api/setup/status", async (c) => {
