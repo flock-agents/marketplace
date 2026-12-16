@@ -398,14 +398,14 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   when they ask to stop tracking; left out otherwise.
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
-  number is saved once, here only, and never in a need's text: "keep fat under 40 g a day" is one target and no needs upsert. A
-  condition or reason said with the number is its own need in its own words, without the number: "he has high cholesterol, keep
-  his fat under 40 g a day" is the need "High cholesterol" and the target. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  number is saved once, here only, and never in a need's text: "keep fat below 45 g a day" is one target and no needs upsert. A
+  condition or reason said with the number is its own need in its own words, without the number: "she has a fatty liver, keep
+  her fat below 45 g a day" is the need "Fatty liver" and the target. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
-  her paneer for protein"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
+  <person> X to build up their strength"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
-  portions: any count anyone says of what a person has of a dish, tracked or not ("<person> eats only 2 phulkas at lunch" is a
+  portions: any count anyone says of what a person has of a dish, tracked or not ("<person> has just 2 tofu wraps at dinner" is a
   portion on that dish for that person at that meal, never a need), in pieces or a household measure (piece, bowl,
   cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as

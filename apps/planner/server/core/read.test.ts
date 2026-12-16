@@ -205,8 +205,8 @@ describe("nutrition in the read", () => {
   });
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(t).toContain("A number is saved once, here only, and never in a need's text: \"keep fat under 40 g a day\" is one target and no needs upsert.");
-    expect(t).toContain("A condition or reason said with the number is its own need in its own words, without the number: \"he has high cholesterol, keep his fat under 40 g a day\" is the need \"High cholesterol\" and the target.");
+    expect(t).toContain("A number is saved once, here only, and never in a need's text: \"keep fat below 45 g a day\" is one target and no needs upsert.");
+    expect(t).toContain("A condition or reason said with the number is its own need in its own words, without the number: \"she has a fatty liver, keep her fat below 45 g a day\" is the need \"Fatty liver\" and the target.");
     expect(JSON.stringify(READ_SCHEMA)).toContain("Never a number a nutrition target holds: that number is the target's only.");
     expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");
@@ -243,7 +243,7 @@ describe("nutrition in the read", () => {
     expect(["Aloo paratha", "Aloo parathas", "Phulka", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([3, 3, null, null]);
     expect(READ_SYSTEM).toContain("never one row for");
     // Round 8: a stated count is a portion, never a need; "a portion" is gone from the need scope list.
-    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"<person> eats only 2 phulkas at lunch" is a portion on that dish for that person at that meal, never a need`);
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"<person> has just 2 tofu wraps at dinner" is a portion on that dish for that person at that meal, never a need`);
     expect(READ_SYSTEM).not.toContain("an allergy, a portion,");
     // Round 8 item 4: "don't give X", with a reason or not, is its own hard "No X" need.
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`is a hard need "No X" on that person, its own need, never folded into a soft wish.`);
