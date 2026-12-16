@@ -33,6 +33,7 @@ import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, r
 import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
+import kindsJson from "../server/kinds.json";
 
 const FAKE = flag("fake"), RUNS = Number(arg("runs") ?? (FAKE ? 1 : 3)), JUDGE = !flag("no-judge"), DUMP = flag("dump");
 const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
@@ -43,6 +44,11 @@ if (!chosen.length) { console.error(`no household; households: ${HOUSEHOLDS.map(
 const quiet = console.log;
 if (!flag("verbose")) console.log = (...a: unknown[]) => { if (!String(a[0] ?? "").startsWith("[planner]")) quiet(...a); };
 const r1 = (x: number) => Math.round(x * 10) / 10;
+/** A side or a drink (the catalog's part for the dish, else the eval's own drink and curd words): a small one beside a meal is not an
+ *  add (owner, 17 Dec). */
+const PARTS = new Map<string, string>((kindsJson as { kinds: { part?: string; items: { name: string; aka?: string[] }[] }[] }).kinds
+  .flatMap((k) => k.items.flatMap((it) => [it.name, ...(it.aka ?? [])].map((n) => [dishKey(n), k.part ?? ""] as [string, string]))));
+const isSideOrDrink = (d: string) => ["side", "drink"].includes(PARTS.get(dishKey(d)) ?? "") || /\b(milk|buttermilk|chaas|lassi|curd|dahi|yogh?urt|raita)\b/i.test(d);
 
 /** The two seeds: tracked (the read truth saved) and baseline (the same with no nutrition). */
 function seeds(h: NutritionHousehold): { tracked: FamilyFixture; baseline: FamilyFixture } {
@@ -178,16 +184,19 @@ async function runOnce(h: NutritionHousehold, run: number) {
     if (holders.length) add("target spread: earlier meals carry most", !spread.length, spreadDays ? `${spreadDays} day(s); ${lastSlot} carrying most: ${spread.join("; ") || "none"}` : "no whole day");
     // Swaps before adds: at each meal a revise changed for someone with a target, a plate that only grew (no dish taken off) is an add.
     const firstAt = (m: PlannedMeal, who: string) => (firstBy.get(`${m.date}|${m.meal}`)?.plates ?? []).find((x) => x.who === who)?.dishes ?? null;
-    let swaps = 0, adds = 0;
+    // A small side or drink beside a meal they have is allowed (owner, 17 Dec: curd, buttermilk, milk): counted apart, never an add.
+    let swaps = 0, adds = 0, sides = 0;
     const addsAt: string[] = [];
     for (const p of holders) for (const m of arm.plan.filter((x) => x.status === "cook")) {
       const was = firstAt(m, p.id), now = m.plates.find((x) => x.who === p.id)?.dishes;
       if (!was || !now) continue;
       const gone = was.filter((d) => !now.some((x) => dishKey(x) === dishKey(d))), added = now.filter((d) => !was.some((x) => dishKey(x) === dishKey(d)));
+      const mains = added.filter((d) => !isSideOrDrink(d));
       if (gone.length && added.length) swaps++;
-      else if (added.length) { adds++; addsAt.push(`${p.id} ${m.date} ${m.meal} +${added.join(", ")}`); }
+      else if (mains.length) { adds++; addsAt.push(`${p.id} ${m.date} ${m.meal} +${mains.join(", ")}`); }
+      else if (added.length) sides += added.length;
     }
-    if (holders.length) add("swaps before adds", adds <= swaps, `${swaps} swap(s), ${adds} add(s)${addsAt.length ? `: ${addsAt.join("; ")}` : ""}`);
+    if (holders.length) add("swaps before adds", adds <= swaps, `${swaps} swap(s), ${sides} side(s) or drink(s) beside a meal, ${adds} add(s)${addsAt.length ? `: ${addsAt.join("; ")}` : ""}`);
     // The light snack offer: someone left short who eats fewer than four slots is offered one, in the plan's answer.
     const asks = (arm.answer?.ask ?? []) as { id?: string; text?: string }[];
     const shortWho = new Set(gaps.map((g) => g.who));
