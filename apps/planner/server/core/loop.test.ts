@@ -613,6 +613,25 @@ describe("nutrition targets in the plan loop", () => {
     expect(r.events.slice(r.events.indexOf("revise"), r.events.indexOf("revise") + 3)).toEqual(["revise", "numbers", "score"]);
   });
 
+  it("someone short of a target: the revise sees up to 8 catalog dishes rich in that nutrient, none a hard need keeps off (owner, 16 Dec)", async () => {
+    const r = rig(), logs: string[] = [];
+    const h = fam(true);
+    const veg = { ...h, tree: h.tree.map((n) => (n.id === "dad" ? { ...n, needs: [{ id: "veg", text: "No meat, fish, seafood or eggs", meals: [], hard: true, scope: "plate", said: { quote: "no meat, fish, seafood or eggs" } }] } : n)) } as Household;
+    const out = await run(r, veg, bookOf(["plain rice", "paneer curry"]), (l) => logs.push(l));
+    if (!out.ok) throw new Error("loop failed");
+    const user = r.reviseUser[0];
+    expect(user).toContain("Dishes rich in protein per unit, from the catalog (ideas you may use where one fits this family's food and the meal, never must;");
+    const lines = user.split("Dishes rich in protein per unit")[1].split("\n\n")[0].split("\n").filter((l) => l.startsWith("- "));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(8);
+    expect(lines.join("\n")).not.toMatch(/chicken|mutton|keema|fish|prawn|egg|pork/i);
+    expect(logs).toContain(`loop: ${lines.length} catalog dishes rich in protein shown to the revise`);
+    // No gap left to fill (no target): no list.
+    const r2 = rig();
+    await run(r2, { ...fam(true), tree: fam(true).tree.map((n) => ({ ...n, targets: [] })) } as Household, bookOf(["plain rice", "paneer curry"]));
+    expect(r2.reviseUser.some((u) => u.includes("Dishes rich in"))).toBe(false);
+  });
+
   describe("dishes found for a gap the family's dishes cannot meet (owner, 15 Dec)", () => {
     const chilla = { dish: "Moong chilla", meal: "Lunch", unit: "piece" as const, per: per(70), contains: ["moong"] };
     /** Revise answers plain rice until the found dishes reach its prompt, then the first of them. */
