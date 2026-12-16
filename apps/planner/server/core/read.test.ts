@@ -206,9 +206,15 @@ describe("nutrition in the read", () => {
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
     expect(t).toContain("A number is saved once, here only: never also a need.");
-    expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target.");
+    expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");
     expect(JSON.stringify(READ_SCHEMA)).not.toContain("guidance");
+  });
+  it("a soft wish keeps the nutrients the read tagged it with (round 7 S7)", async () => {
+    const r = await readStep(fake({ needs: { upsert: [{ node: "dad", text: "Less sugar", hard: false, scope: "range", nutrients: ["carbs_g", "sugar"], said: { quote: "less sugar for dad" } }] } }), withDad());
+    if (!r.ok) throw new Error("read failed");
+    const h = applyChanges(withDad().household, r.json.changes, TODAY);
+    expect(h.tree.find((n) => n.id === "dad")!.needs.map((n) => n.nutrients)).toEqual([["carbs_g"]]);
   });
   it("keeps valid counts only and a dish with a number", async () => {
     const r = await readStep(fake(raw), withDad());

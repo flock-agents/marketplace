@@ -397,7 +397,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
   number is saved once, here only: never also a need. Words with no number ("more protein", "less carbs", "lighter dinners") are
-  a need on the person, as before, never a target. A target restated for the same person and nutrient replaces the old one;
+  a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
+  carbs_g, "lighter dinners" is kcal), [] when none. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
   portions: any count anyone says of what a person has of a dish, tracked or not, in pieces or a household measure (piece, bowl,
   cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
@@ -532,8 +533,8 @@ const FILL = { type: ["object", "null"], description: "What a box or slot holds:
   properties: { from: { type: ["object", "null"], properties: { meal: S_ }, required: ["meal"] }, own: TARGETS_N, always: TARGETS_N } };
 // days: a list the model may write for the string is read as its items (edits.ts).
 const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string" }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
-  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID },
-  required: ["node", "text", "hard", "scope"] };
+  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID,
+  nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } } }, required: ["node", "text", "hard", "scope"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
   why: { type: "string" } }, required: ["bar", "way", "why"] };
 const S = { type: "string" };

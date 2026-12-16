@@ -253,6 +253,8 @@ function need(u: Partial<Need>, had: Need | undefined, id: string, today: string
   // A shape rides only on a hard need and only when valid; none given keeps the saved one, null clears it. (No log channel here:
   // a dropped shape is not logged.)
   const shape = u.shape === null ? null : u.shape !== undefined ? validShape(u.shape) ?? null : had?.shape ?? null;
+  // The nutrients a soft wish is about, as the read tagged them; none given keeps the saved ones.
+  const nutrients = Array.isArray(u.nutrients) ? NUTRIENTS.filter((k) => u.nutrients!.includes(k)) : had?.nutrients ?? [];
   return {
     id,
     text: str(u.text) || had?.text || "",
@@ -264,6 +266,7 @@ function need(u: Partial<Need>, had: Need | undefined, id: string, today: string
     hard,
     ...(hard && shape ? { shape } : {}),
     ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
+    ...(!hard && nutrients.length ? { nutrients } : {}),
     scope: u.scope === "range" || u.scope === "plate" ? u.scope : had?.scope ?? "plate",
     // when null is absent: the saved one stays.
     ...((u.when != null ? strs(u.when) : had?.when ?? []).length ? { when: u.when != null ? strs(u.when) : had!.when } : {}),

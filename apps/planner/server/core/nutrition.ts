@@ -200,11 +200,6 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
   return out;
 }
 
-/** The words a nutrient goes by. */
-export const NUTRIENT_WORDS: Record<Nutrient, RegExp> = { kcal: /\b(kcal|calories?|cals?)\b/, protein_g: /\bproteins?\b/, carbs_g: /\bcarb(s|ohydrates?)?\b/,
-  fat_g: /\bfats?\b/, fibre_g: /\bfib(re|er)s?\b/ };
-/** The nutrients a soft wish with no number names ("more protein", "fewer carbs"); none for a need with a number. */
-export const wishNutrients = (text: string): Nutrient[] => /\d/.test(text) ? [] : NUTRIENTS.filter((k) => NUTRIENT_WORDS[k].test(text.toLowerCase()));
 /** A person's mean per day of each nutrient over the full days of a plan (a partial day is left out); null when none. */
 export function meanPerDay(h: Household, who: string, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null, nutrients: readonly Nutrient[]): Partial<Record<Nutrient, number>> | null {
   const days = dayNumbers(plateNumbers(plan, h, numbersOf)).filter((d) => d.who === who && !d.partial);
@@ -223,7 +218,7 @@ export function needBaselines(before: Household, after: Household, plan: Planned
       if (x.baseline) return x;
       const had = was.find((y) => y.id === x.id)?.baseline;
       if (had) { changed = true; return { ...x, baseline: had }; }
-      const ks = x.hard || !people.has(n.id) || !numbersOf || was.some((y) => y.id === x.id) ? [] : wishNutrients(x.text);
+      const ks = x.hard || !people.has(n.id) || !numbersOf || was.some((y) => y.id === x.id) ? [] : x.nutrients ?? [];
       const base = ks.length ? meanPerDay(before, n.id, plan, numbersOf!, ks) ?? meanPerDay(after, n.id, plan, numbersOf!, ks) : null;
       if (!base) return x;
       changed = true;

@@ -206,7 +206,8 @@ describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)"
     const { needBaselines, baselineNote, WISH_MET } = await import("./nutrition");
     const before = house();
     const plan = [meal("2026-12-16", "Lunch", { dad: ["Phulka", "Toor dal"] }), meal("2026-12-17", "Lunch", { dad: ["Poha"] })];
-    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" } } as Need;
+    // Its nutrients are the read's tags (round 7 S7: no word list in code; "less sugar" is the read's carbs_g).
+    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" }, nutrients: ["protein_g"] } as Need;
     const after = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [wish] } : x)) };
     const saved = needBaselines(before, after, plan, numbersOf);
     // Wed: 3 phulka 7.5 + 1 bowl toor dal 9 = 16.5; Thu: 1 bowl poha 5 -> mean 10.75, kept whole
@@ -214,8 +215,8 @@ describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)"
     // Saved again later (the read upserts it): the baseline stays as it was.
     const again = needBaselines(saved, after, [meal("2026-12-18", "Lunch", { dad: ["Toor dal"] })], numbersOf);
     expect(dad(again).needs[0].baseline).toEqual({ protein_g: 11 });
-    // A need with a number, a hard one, or one on an untracked person gets none.
-    const other = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [{ ...wish, id: "p70", text: "70 g protein" }, { ...wish, id: "h", hard: true }] }
+    // A need the read tagged with no nutrients, a hard one, or one on an untracked person gets none.
+    const other = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [{ ...wish, id: "p70", text: "70 g protein", nutrients: [] }, { ...wish, id: "h", hard: true }] }
       : x.id === "mom" ? { ...x, needs: [{ ...wish, id: "m" }] } : x)) };
     const none = needBaselines(before, other, plan, numbersOf);
     expect([...dad(none).needs, ...none.tree.find((x) => x.id === "mom")!.needs].map((x) => x.baseline)).toEqual([undefined, undefined, undefined]);
