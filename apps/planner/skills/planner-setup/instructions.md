@@ -12,7 +12,8 @@ the plan and plans. Its three tools:
 - `planner_status`: where the setup is and what to ask next (its `focus`, for you only).
   For a person who just joined the family, its focus is their own setup (their grocery apps only, by `planner_joiner_apps`): follow it, and ask them none of the household's questions.
 - `planner_tell { lines: [{ id, text, who }], butler? }`: every food or plan message from the family goes here, word for
-  word: setup answers, a diet, a visit, a swap, "too much work", how a dish went, "skip that question". Several messages in
+  word (except one that only starts or stops tracking someone's nutrition: `planner_set_tracking { person, on, who }`, which
+  plans nothing; with a target or a portion it is tell's): setup answers, a diet, a visit, a swap, "too much work", how a dish went, "skip that question". Several messages in
   a row go in one call; your own question before them too (who: your name, with `butler`: your name). Your own lines are
   only messages you really sent, as sent: never a question you were about to ask, or the focus's next question.
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.

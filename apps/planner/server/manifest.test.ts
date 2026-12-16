@@ -473,6 +473,12 @@ describe("the agent's interface", () => {
       "except one that only starts or stops tracking someone, \"stop tracking X\", \"track X again\": `planner_set_tracking`", "at least N g",
       "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
+    // Round 6: the same exception in tell's own text and in the setup skill, so no reader sends a tracking switch to tell.
+    const tell = operations.find((o: { name: string }) => o.name === "tell") as { description: string; use: string };
+    expect(tell.description).toContain("except a message that only starts or stops tracking someone's nutrition: that goes to set_tracking");
+    expect(tell.use).toContain("except one that only starts or stops tracking someone (set_tracking)");
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    expect(setupSkill).toContain("except one that only starts or stops tracking someone's nutrition: `planner_set_tracking { person, on, who }`, which plans nothing");
     // Prompts stay generic (fix round I1): no live run's own numbers.
     for (const text of [guide, JSON.stringify(manifest)]) expect(text).not.toContain("75 g");
   });
