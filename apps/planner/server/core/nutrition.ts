@@ -62,14 +62,14 @@ export const tracked = (h: Household): TreeNode[] => h.tree.filter((n) => n.kind
  *  its name, their row for the dish at this meal, for the dish at no meal in particular, for the dish at another meal, a plate need
  *  naming it with a count; else null: no portion yet, so the dish is not counted (never a silent 1). At one level a family row beats
  *  a model row; a row in a measure that will not convert is skipped; extras never count. */
-export function servingsOf(dish: string, numbers: DishNumbers, meal: string, person: TreeNode, needs: Need[]): number | null {
+export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[]): number | null {
   const named = nameCount(dish);
   if (named !== null && named > 0) return named;
   const key = dishKey(dish);
   const rows = (person.portions ?? []).filter((r) => !r.extra && r.dish && dishKey(r.dish) === key);
   const pick = (level: Portion[]): number | null => {
     const ok = level
-      .map((r) => ({ r, n: convert(r.count, r.unit ?? numbers.unit, numbers.unit) }))
+      .map((r) => ({ r, n: numbers ? convert(r.count, r.unit ?? numbers.unit, numbers.unit) : r.count }))
       .filter((x): x is { r: Portion; n: number } => x.n !== null);
     const best = ok.find((x) => x.r.by === "family") ?? ok[0];
     return best ? best.n : null;
@@ -87,11 +87,11 @@ export function servingsOf(dish: string, numbers: DishNumbers, meal: string, per
   return null;
 }
 
-/** Each tracked person's dishes on their home plates in a plan that have numbers but no portion yet (servingsOf null), with the
- *  dish's unit: what the default portions call fills (round 6). Untracked people: none. */
-export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): Map<string, Map<string, Measure>> {
+/** Each tracked person's dishes on their home plates in a plan with no portion yet (servingsOf null), with the dish's unit when its
+ *  numbers are known: what the numbers read asks their default portion of (round 6). Untracked people: none. */
+export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): Map<string, Map<string, Measure | null>> {
   const people = new Map(tracked(h).map((p) => [p.id, p]));
-  const out = new Map<string, Map<string, Measure>>();
+  const out = new Map<string, Map<string, Measure | null>>();
   for (const m of plan) {
     if (m.status !== "cook") continue;
     for (const plate of platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree)) {
@@ -99,9 +99,9 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
       if (!person) continue;
       for (const dish of plate.dishes) {
         const n = numbersOf(dish);
-        if (!n || servingsOf(dish, n, m.meal, person, person.needs ?? []) !== null) continue;
-        const mine = out.get(person.id) ?? new Map<string, Measure>();
-        if (![...mine.keys()].some((x) => dishKey(x) === dishKey(dish))) mine.set(dish, n.unit);
+        if (servingsOf(dish, n, m.meal, person, person.needs ?? []) !== null) continue;
+        const mine = out.get(person.id) ?? new Map<string, Measure | null>();
+        if (![...mine.keys()].some((x) => dishKey(x) === dishKey(dish))) mine.set(dish, n?.unit ?? null);
         out.set(person.id, mine);
       }
     }

@@ -67,8 +67,16 @@ export async function tellAndUpdate(k: { op: (name: string, payload?: object) =>
     changed: done.changed, update: done };
 }
 
-/** A portions answer (numbers.ts defaultPortions, round 6): one of each dish asked, for everyone asked. */
-export const onePortionEach = (req: ModelRequest) => ({
-  people: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as { id: string; dishes?: { dish: string }[] }[])
-    .map((p) => ({ id: p.id, portions: (p.dishes ?? []).map((d) => ({ dish: d.dish, count: 1 })) })),
-});
+/** What a numbers call asked (numbers.ts readBatch): the dishes, and the tracked people with the dishes to give a portion of. */
+export const numbersAsked = (req: ModelRequest) => {
+  const lines = req.user.split("\n"), at = lines.indexOf("People (JSON):");
+  return { dishes: JSON.parse(lines[1]) as string[], people: (at >= 0 ? JSON.parse(lines[at + 1]) : []) as { id: string; stage: string | null; dishes: { dish: string; unit?: string }[] }[] };
+};
+
+/** A numbers answer: each dish asked with `row(dish)` (its unit and numbers), and for each person asked about it `count(dish, who)`
+ *  (1 by default) as their portion (round 6 fix I1: the portions come with the numbers). */
+export const numbersAnswer = (row: (dish: string) => object, count: (dish: string, who: string) => number = () => 1) => (req: ModelRequest) => {
+  const a = numbersAsked(req);
+  return { dishes: a.dishes.map((dish) => ({ dish, ...row(dish),
+    portions: a.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: count(dish, p.id) })) })) };
+};

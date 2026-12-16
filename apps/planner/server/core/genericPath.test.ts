@@ -4,7 +4,7 @@
 // open, else "Updated the plan:" with the changed days; nothing to change says so in one line. No reply call.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, onePortionEach, tellAndUpdate, said } from "./fakeModel.fixture";
+import { allPass, fakeModel, numbersAnswer, tellAndUpdate, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
 import { lockedSoon } from "./cycle";
@@ -180,10 +180,9 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
 // person is, never "The plan already fits that."
 describe("update_plan with a target still missed", () => {
   it("nothing changed: the gap line in place of the fits line", async () => {
-    const numbers = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
-      ({ dish, unit: "bowl", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 })) });
+    const numbers = numbersAnswer(() => ({ unit: "bowl", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }));
     const read = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text: "Less oil in his food", hard: false, said: { quote: "less oil for dad" } }] } };
-    const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])], revise: [{ meals: WEEK, new_to_family: [] }], numbers: [numbers], portions: [onePortionEach] });
+    const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])], revise: [{ meals: WEEK, new_to_family: [] }], numbers: [numbers] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const stored = k.planner.week.households.load();
     const dad = { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, nutrition: { on: true },

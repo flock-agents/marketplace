@@ -262,11 +262,11 @@ test("a plate-scope wish with a baseline carries it to the meal's need question 
 
 
 describe("portions per dish (round 6, owner 16 Dec)", () => {
-  test("portionsMissing: a tracked person's dishes with numbers and no portion, once each, with the dish's unit; untracked people none", async () => {
+  test("portionsMissing: a tracked person's dishes with no portion, once each, with the dish's unit when known; untracked people none", async () => {
     const { portionsMissing } = await import("./nutrition");
     const plan = [meal("2026-12-15", "Lunch", { dad: ["Phulka", "Idli", "Mystery"], appa: ["Idli"] }), meal("2026-12-16", "Lunch", { dad: ["Idli", "Tea"] }),
       meal("2026-12-17", "Dinner", { dad: ["Boiled eggs"] }, "eat_out")];
-    expect([...portionsMissing(plan, house(), numbersOf)].map(([who, m]) => [who, [...m]])).toEqual([["dad", [["Idli", "piece"], ["Tea", "cup"]]]]);
+    expect([...portionsMissing(plan, house(), numbersOf)].map(([who, m]) => [who, [...m]])).toEqual([["dad", [["Idli", "piece"], ["Mystery", null], ["Tea", "cup"]]]]);
   });
   test("the read-back template: life stage, 'you' for the sender, one line a meal, short amounts, a dish not counted yet", async () => {
     const { readBack } = await import("../messages");

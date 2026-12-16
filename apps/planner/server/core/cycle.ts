@@ -8,7 +8,7 @@ import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
 import { dishSaid, KNOWN_FOODS, words as wordsOf, type ContentsBook, type DishSaid } from "./contents";
 import { dayNumbers, familyPortionsOnly, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
-import { familyNumbers, fillPortions, portionPeople, readNumbers } from "./numbers";
+import { familyNumbers, portionPeople, readNumbers, withPortions } from "./numbers";
 import { platesFor, presentAt } from "./presence";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
@@ -539,12 +539,14 @@ export function cycle(d: CycleDeps) {
     if (cur.setup.questions.some((q) => q.text === text && !q.closed)) return;
     d.households.save({ ...cur, setup: { ...cur.setup, questions: [...cur.setup.questions, { text, at }].slice(-QUESTIONS_KEPT) } }, "app");
   }
-  /** Tracked people's default portions for the dishes on their plates in `plan` with numbers and none yet (numbers.ts
-   *  fillPortions, round 6): one call; a failed call keeps nothing (not counted, asked again next time). */
-  const assumePortions = async (h: Household, plan: readonly PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): Promise<{ household: Household; added: Map<string, Portion[]> }> => {
+  /** The plan's dishes on tracked plates with no numbers, and tracked people's default portions of their dishes with none, in the
+   *  one numbers call (loop.ts readUnknownNumbers; round 6 fix I1); a failed call keeps nothing (not counted, asked again the next
+   *  time a plan is made or tracking turns on). */
+  const readPlanNumbers = async (h: Household, plan: PlannedMeal[]): Promise<Household> => {
     const book = d.numbers;
-    if (!book || !tracked(h).length) return { household: h, added: new Map() };
-    return fillPortions(d.ask, h, plan, numbersOf ?? ((dish) => book.of(dish)), (await d.facts?.().catch(() => null)) ?? null, d.log);
+    if (!book || !plan.length || !tracked(h).length) return h;
+    const got = await readUnknownNumbers(d.ask, h, plan, book, (dish) => book.of(dish), d.log, (await d.facts?.().catch(() => null)) ?? null);
+    return withPortions(h, got.added);
   };
   /** The portions read-back for one person whose tracking just turned on (round 6, owner 16 Dec; messages.ts readBack): their life
    *  stage as the household holds it (adult when unknown), then their plates on tomorrow's home meals (the next planned day's,
@@ -601,7 +603,7 @@ export function cycle(d: CycleDeps) {
     const targets = withOptions(o.targets, o.range);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
       locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
-      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, portions: assumePortions } : {}),
+      asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
       ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household), weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
@@ -671,13 +673,9 @@ export function cycle(d: CycleDeps) {
     const save = (h: Household) => { const cur = d.households.load(); d.households.save({ ...cur, household: h, setup: { ...cur.setup, questions } }, by); };
     if (!on) { save(household); return { ok: true, facts }; }
     const plan = planAhead({ ...stored, household }, d.today());
-    // The plan's dishes with no numbers yet are read (one call), then their portions for this person (one call): none when
-    // everything is known (tracking back on keeps the model rows it had).
-    if (d.numbers && plan.length) {
-      const book = d.numbers;
-      await readUnknownNumbers(d.ask, household, plan, book, (dish) => book.of(dish), d.log);
-      household = (await assumePortions(household, plan)).household;
-    }
+    // The plan's dishes with no numbers yet and the portions with none, in one call: none when everything is known (tracking
+    // back on keeps the model rows it had).
+    household = await readPlanNumbers(household, plan);
     save(household);
     facts.view = await readBackOf(household, node.id, who, plan, speaker);
     facts.still_short = shortOf(gapsNow(household, plan).filter((g) => g.who === node.id), names, speaker);
@@ -975,14 +973,9 @@ export function cycle(d: CycleDeps) {
     // A soft nutrient wish saved now on a tracked person keeps their numbers on the plan as it was, for the scorer (owner, 15 Dec).
     const book = d.numbers;
     let household = needBaselines(known, applied0, ahead.map(asPlanned), book ? (dish) => book.of(dish) : null);
-    // Tracking just turned on: the numbers of every dish in the shown plan are read now (one call), so its plates show them. Then
-    // any tracked person's portions of the plan's dishes with none (one call; a failed one is tried again next turn). The plan
-    // itself is not changed here.
-    if (turnedOn.length && d.numbers && ahead.length) {
-      const book = d.numbers;
-      await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), book, (dish) => book.of(dish), d.log);
-    }
-    household = (await assumePortions(household, ahead.map(asPlanned))).household;
+    // Tracking just turned on: the numbers of every dish in the shown plan, and tracked people's portions with none, are read now
+    // (one call), so its plates show them. No other turn reads them (fix C1, I1): a plan run does. The plan is not changed here.
+    if (turnedOn.length) household = await readPlanNumbers(household, ahead.map(asPlanned));
     // The read-back for each person whose tracking turned on: to the person speaking, "you" (owner, 15 Dec); anyone else by name.
     const readBacks: string[] = [];
     const chatNames = view({ ...stored, household }).tree;

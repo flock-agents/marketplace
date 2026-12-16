@@ -3,7 +3,7 @@
 // tomorrow, by life stage.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { fakeModel, onePortionEach } from "./fakeModel.fixture";
+import { fakeModel, numbersAnswer, numbersAsked } from "./fakeModel.fixture";
 import { joinOwed } from "./owed";
 import { keepReadNumbers } from "../dishBook";
 import type { PlannedMeal } from "./types";
@@ -63,27 +63,26 @@ describe("set_tracking", () => {
     expect(nodeOf(k, "self").portions).toHaveLength(2);
   });
 
-  // The model sets default portions per dish by life stage, in one call for the dishes with none on tracked people's plates.
-  it("someone with no portions yet: the unknown dishes' numbers, then one portions call for their dishes only; \"you\" for the sender; nothing asked again later", async () => {
-    const numbersFor = (req: { user: string }) => ({ dishes: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as string[]).map((dish) =>
-      ({ dish, unit: dish === "Dal" ? "bowl" : "piece", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 })) });
-    const model = fakeModel({ portions: [{ people: [{ id: "wife", portions: [{ dish: "Phulka", count: 3 }, { dish: "Dal", count: 0.5 }] }] }], numbers: [numbersFor],
-      read: [{ touches: [], answered: [], saved: [] }] });
+  // The model sets default portions per dish by life stage, in the one numbers call (fix I1) for the dishes with none on tracked
+  // people's plates.
+  it("someone with no portions yet: one numbers call for the dishes and their portions, theirs only; \"you\" for the sender; nothing asked again later", async () => {
+    const numbersFor = numbersAnswer((dish) => ({ unit: dish === "Dal" ? "bowl" : "piece", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }),
+      (dish) => (dish === "Phulka" ? 3 : 0.5));
+    const model = fakeModel({ numbers: [numbersFor], read: [{ touches: [], answered: [], saved: [] }] });
     const { k } = await home(model, HOUSE, PLAN, false);
     const r = await k.op("set_tracking", { person: "Meera", on: true, who: "Meera" });
     expect(r.saved).toEqual(["Tracking on for you."]);
     expect(r.view).toBe("I have assumed adult portion sizes for you, correct me if I am wrong.\nTomorrow:\nLunch: Phulka 3 · Dal ½ bowl\nDinner: Phulka 3 · Dal ½ bowl");
-    expect(model.purposes()).toEqual(["numbers", "portions"]);
-    // Ravi has his portions: only Meera is asked about, for each dish once, in the dish's unit.
-    const asked = model.calls[1].user;
-    expect(asked).toContain('"id":"wife"');
-    expect(asked).not.toContain('"id":"self"');
-    expect(asked).toContain('"dishes":[{"dish":"Phulka","unit":"piece"},{"dish":"Dal","unit":"bowl"}]');
+    expect(model.purposes()).toEqual(["numbers"]);
+    // Ravi has his portions: only Meera is asked about, each dish once.
+    const asked = numbersAsked(model.calls[0]);
+    expect(asked.dishes).toEqual(["Phulka", "Dal"]);
+    expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka" }, { dish: "Dal" }]]]);
     expect(nodeOf(k, "wife").portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "model" }, { dish: "Dal", count: 0.5, unit: "bowl", by: "model" }]);
     expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
     // A later, unrelated message: no second portions call, no read-back and no gaps for her ride along.
     const later = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Ravi" }] });
-    expect(model.purposes()).toEqual(["numbers", "portions", "read"]);
+    expect(model.purposes()).toEqual(["numbers", "read"]);
     expect(later.view ?? null).toBeNull();
     expect(later.still_short).toEqual([]);
   });
@@ -94,7 +93,7 @@ describe("set_tracking", () => {
     expect(r.saved).toEqual(["Tracking on for Meera."]);
     expect(r.view).toBe("I have assumed adult portion sizes for Meera, correct me if I am wrong.\nTomorrow:\n"
       + "Lunch: Phulka (not counted yet) · Dal (not counted yet)\nDinner: Phulka (not counted yet) · Dal (not counted yet)");
-    expect(model.purposes()).toEqual(["portions"]);
+    expect(model.purposes()).toEqual(["numbers"]);
     expect(nodeOf(k, "wife").portions ?? []).toEqual([]);
   });
 
@@ -117,13 +116,13 @@ describe("set_tracking", () => {
   it("a dish with no portion yet and an unrelated tell: nothing owed, no plan update, no still_short, no plan call", async () => {
     const house = { ...HOUSE, tree: HOUSE.tree.map((n) => (n.id === "self" ? { ...n, portions: [MODEL_ROWS[0]],
       targets: [{ id: "self:protein_g", nutrient: "protein_g", min: 200, said: { quote: "200 g protein", by: "Ravi" } }] } : n)) };
-    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }], portions: [onePortionEach] });
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] });
     const { k } = await home(model, house);
     const r = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Meera" }] });
     expect(r.plan_update ?? null).toBeNull();
     expect(r.still_short).toEqual([]);
     expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
-    expect(model.purposes().filter((p) => NO_CALLS.includes(p))).toEqual(["read"]);
+    expect(model.purposes()).toEqual(["read"]);
   });
 
   it("already as asked: nothing saved, a note; no one by that name: ok false with a note; a bad call is refused", async () => {

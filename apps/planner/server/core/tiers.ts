@@ -7,9 +7,9 @@
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "portions" | "suggest";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "suggest";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", contents: "fast", numbers: "fast", portions: "fast",
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", contents: "fast", numbers: "fast",
   // New dishes for a target the family's dishes cannot meet (suggest.ts): at most one call a message, real dishes and their numbers.
   suggest: "balanced" };
 export const DEFAULT_TIER: Tier = "balanced";

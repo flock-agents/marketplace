@@ -31,8 +31,9 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
-import { readNumbers } from "./numbers";
+import { dayNumbers, nutritionFindings, plateNumbers, portionsMissing, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { portionPeople, readNumbers, withPortions } from "./numbers";
+import type { HouseholdFacts } from "./setup";
 import { foundLine, type FoundDish } from "./suggest";
 
 /** At most this many revise rounds after the first plan. */
@@ -61,9 +62,8 @@ export type LoopInput = {
   /** Dishes' numbers (the dish book): tracked people's days are checked against their targets, and a dish on a tracked plate
    *  with no numbers is read once, batched, before each scoring. Left out, or nobody tracked: nothing is checked or read. */
   numbers?: NumbersBook;
-  /** Tracked people's default portions for the dishes of a plan that have numbers and none yet (numbers.ts fillPortions, round 6):
-   *  read with each numbers read, held for the run; only the kept plan's dishes are returned (`LoopResult.portions`). */
-  portions?: (h: Household, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null) => Promise<{ household: Household; added: Map<string, Portion[]> }>;
+  /** Flock's household facts, for the life stages of the default portions asked with each numbers read (readUnknownNumbers). */
+  facts?: HouseholdFacts | null;
   /** New dishes for a target gap left (suggest.ts; owner, 15 Dec): asked once a run, after a revise round, only when a target gap
    *  is still left on meals this message may change; the next revise may use what it finds. Left out: never asked. */
   suggest?: (gaps: Gap[], plan: PlannedMeal[]) => Promise<FoundDish[]>;
@@ -211,22 +211,35 @@ function keepPlatesBut(now: PlannedMeal, next: PlannedMeal, named: ReadonlySet<s
   return { ...next, dishes, plates };
 }
 
-/** One batched call for the dishes on tracked people's plates (and their extras) with no numbers: kept through the book, never
- *  asked again. A failed call keeps nothing; those days stay partial. Nobody tracked: no call. Returns the normalised names read. */
-export async function readUnknownNumbers(ask: Ask, h: Household, current: PlannedMeal[], book: NumbersBook, numbersOf: (dish: string) => DishNumbers | null, log: (l: string) => void = () => {}): Promise<string[]> {
+/** One batched call for the dishes on tracked people's plates (and their extras) with no numbers, kept through the book and
+ *  never asked again; the same call gives each tracked person's default portion of their dishes with none (round 6 fix I1: no
+ *  call of its own), returned as model rows by person id (`added`) for the caller to keep. A failed call keeps nothing: those days
+ *  stay partial and are asked again the next time. Nothing to ask (or nobody tracked): no call. `learned`: the normalised names
+ *  whose numbers were read. */
+export async function readUnknownNumbers(ask: Ask, h: Household, current: PlannedMeal[], book: NumbersBook, numbersOf: (dish: string) => DishNumbers | null,
+  log: (l: string) => void = () => {}, facts: HouseholdFacts | null = null): Promise<{ learned: string[]; added: Map<string, Portion[]> }> {
+  const added = new Map<string, Portion[]>();
   const unknown = new Map<string, { dish: string; meal: string }>();
-  // A dish is unknown here when it has no numbers; one with numbers and no portion yet is fillPortions' (round 6).
   for (const p of plateNumbers(current, h, numbersOf)) for (const d of p.unknown.filter((x) => !numbersOf(x))) {
     const k = norm(d);
     if (k && !unknown.has(k)) unknown.set(k, { dish: d.trim(), meal: p.meal });
   }
-  if (!unknown.size) return [];
-  const names = [...unknown.values()].map((x) => x.dish);
-  const r = await readNumbers(ask, names);
-  if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return []; }
-  book.keep(r.json.map((x) => ({ ...x, meal: unknown.get(norm(x.dish))!.meal })));
-  log(`loop: numbers read for ${r.json.map((x) => x.dish).join(", ") || "none"}`);
-  return [...unknown.keys()];
+  const missing = portionsMissing(current, h, numbersOf);
+  const people = portionPeople(h, facts).filter((p) => missing.has(p.id))
+    .map((p) => ({ ...p, dishes: [...missing.get(p.id)!].map(([dish, unit]) => (unit ? { dish, unit } : { dish })) }));
+  const names = [...new Map([...[...unknown.values()].map((x) => x.dish), ...people.flatMap((p) => p.dishes.map((x) => x.dish))].map((d) => [norm(d), d])).values()];
+  if (!names.length) return { learned: [], added };
+  const r = await readNumbers(ask, names, undefined, people);
+  if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return { learned: [], added }; }
+  // Numbers only for the dishes that had none: a dish read for a portion keeps the numbers it had.
+  const read = r.json.filter((x) => unknown.has(norm(x.dish)));
+  if (read.length) book.keep(read.map((x) => ({ dish: x.dish, unit: x.unit, per: x.per, meal: unknown.get(norm(x.dish))!.meal })));
+  for (const x of r.json) for (const c of x.counts ?? []) {
+    const mine = people.find((p) => p.id === c.who)?.dishes.find((y) => norm(y.dish) === norm(x.dish));
+    if (mine) added.set(c.who, [...(added.get(c.who) ?? []), { dish: mine.dish, count: c.count, unit: "unit" in mine ? mine.unit : x.unit, by: "model" }]);
+  }
+  log(`loop: numbers read for ${read.map((x) => x.dish).join(", ") || "none"}${added.size ? `; default portions for ${[...added].map(([id, rows]) => `${id} ${rows.map((x) => x.dish).join(", ")}`).join("; ")}` : ""}`);
+  return { learned: [...unknown.keys()], added };
 }
 
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
@@ -307,11 +320,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const heldPortions: { who: string; row: Portion }[] = [];
   const learnNumbers = async (current: PlannedMeal[]) => {
     if (!numbersBook) return;
-    for (const k of await readUnknownNumbers(ask, i.household, current, numbersBook, numbersOf, log)) numbersKnown.delete(k);
-    if (!i.portions) return;
-    const got = await i.portions(i.household, current, numbersOf);
+    const got = await readUnknownNumbers(ask, i.household, current, numbersBook, numbersOf, log, i.facts ?? null);
+    for (const k of got.learned) numbersKnown.delete(k);
     for (const [who, rows] of got.added) for (const row of rows) heldPortions.push({ who, row });
-    i = { ...i, household: got.household };
+    i = { ...i, household: withPortions(i.household, got.added) };
   };
   /** Target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
   const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).filter((f) => ours.has(f.key)); };

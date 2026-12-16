@@ -14,9 +14,9 @@
 //   firm-carbs:    the same, and one elder (else an adult) carbs_g max 150
 //   soft:          the same, and the first adult's need "More protein" (words with no number: a soft need, no target)
 // Tracking, portions, targets and the soft need are written on the person nodes directly (the read is not under test). Portions
-// (round 6: per person per dish): one numbers read and one default-portions call a run on everyone usually home, for the dishes
-// of the family's plans before the window (reported per person with their stage), kept for the tracked people; a planned dish
-// with none gets its default from the plan run's own portions call.
+// (round 6: per person per dish): one numbers read a run, with everyone usually home's default portions in it, for the dishes of
+// the family's plans before the window (reported per person with their stage), kept for the tracked people; a planned dish with
+// none gets its default with the plan run's own numbers read.
 // Bars (exit 1 when one breaks; none passes unless every scenario of every run planned): inform uses the baseline's revise
 // rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no planned dish that no plan/revise answer of the run named (a found dish counts
 // when a plan/revise answer named it); the firm scenarios close or shrink ≥ 50% of their first plans' day gaps across families
@@ -30,7 +30,7 @@ import { boot } from "../server/testkit";
 import type { ModelCall, ModelRequest } from "../server/model";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
-import { defaultPortions, portionPeople, readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
+import { portionPeople, readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
 import { convert, dayNumbers, plateNumbers, NUTRIENTS, targetGaps, type DayNumbers, type Gap, type Nutrient, type NutritionTarget, type Portion } from "../server/core/nutrition";
 import { perPerson } from "../server/core/plan";
 import { dishKey } from "../server/core/shapes";
@@ -263,13 +263,13 @@ async function runFamily(fam: Family, run: number) {
   const portionCalls: CallRow[] = [];
   const ask = askWith(model(portionCalls));
   const usual = [...new Set(f.plans.filter((m) => m.status === "cook").flatMap((m) => m.dishes))].slice(0, 12);
-  const units = await readNumbers(ask, usual);
-  const dishes = units.ok ? units.json.map((x) => ({ dish: x.dish, unit: x.unit })) : [];
-  const pp = portionPeople(everyone, null).map((p) => ({ ...p, dishes }));
-  const got = await defaultPortions(ask, pp);
+  const pp = portionPeople(everyone, null).map((p) => ({ ...p, dishes: usual.map((dish) => ({ dish })) }));
+  // One numbers read with everyone's portions (round 6 fix I1), as the planner asks it.
+  const got = await readNumbers(ask, usual, undefined, pp);
   const people: Person[] = pp.map((p) => {
     const given = new Set(p.said.filter((x) => x.by === "family" && x.dish).map((x) => norm(x.dish)));
-    return { ...p, portions: got.ok ? (got.json[p.id] ?? []).filter((x) => !given.has(norm(x.dish))) : [] };
+    const rows: Portion[] = got.ok ? got.json.flatMap((x) => (x.counts ?? []).filter((c) => c.who === p.id).map((c) => ({ dish: x.dish, count: c.count, unit: x.unit, by: "model" as const }))) : [];
+    return { ...p, portions: rows.filter((x) => !given.has(norm(x.dish))) };
   });
   const adults = people.filter((p) => STAGE_ADULT.has(p.stage));
   const targetWho: TargetWho = { protein: adults[0]?.id ?? null, carbs: (people.find((p) => p.stage === "elder") ?? adults[0])?.id ?? null };

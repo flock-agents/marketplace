@@ -5,20 +5,8 @@ import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import { withoutCodeChecked, type Scorer, type Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
-import { portionsMissing, type DishNumbers, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
-
-/** A stand-in for numbers.ts fillPortions: one portion of each dish a tracked person has with numbers and no portion yet. */
-const onePortion = (_book: NumbersBook) => async (h: Household, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null) => {
-  const missing = portionsMissing(plan, h, numbersOf), added = new Map<string, Portion[]>();
-  const tree = h.tree.map((n) => {
-    const m = missing.get(n.id);
-    if (!m) return n;
-    const rows: Portion[] = [...m].map(([dish, unit]) => ({ dish, count: 1, unit, by: "model" }));
-    added.set(n.id, rows);
-    return { ...n, portions: [...(n.portions ?? []), ...rows] };
-  });
-  return { household: { ...h, tree }, added };
-};
+import type { DishNumbers, NumbersBook, NumbersRead } from "./nutrition";
+import { numbersAsked } from "./fakeModel.fixture";
 
 const household = {
   tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
@@ -455,8 +443,10 @@ describe("nutrition targets in the plan loop", () => {
     const ask: Ask = async (purpose, prompt) => {
       events.push(purpose);
       if (purpose === "numbers") {
-        const dishes = JSON.parse(prompt.user.slice(prompt.user.indexOf("["))) as string[];
-        return { ok: true, json: { dishes: dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) })) } as any };
+        // The numbers and, with them, one portion of each dish for each person asked (round 6 fix I1).
+        const asked = numbersAsked({ user: prompt.user } as never);
+        return { ok: true, json: { dishes: asked.dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10),
+          portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
       }
       const want = ids(prompt.user);
       if (purpose === "revise") { revisedIds.push(want); reviseUser.push(prompt.user); }
@@ -472,8 +462,20 @@ describe("nutrition targets in the plan loop", () => {
     return { ask, scorer, events, revisedIds, seen, returned, reviseUser };
   };
   const run = (r: ReturnType<typeof rig>, h: Household, numbers?: NumbersBook, log?: (l: string) => void) =>
-    planLoop(r.ask, r.scorer, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, ...(numbers ? { numbers, portions: onePortion(numbers) } : {}) }, log);
+    planLoop(r.ask, r.scorer, { household: h, today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, ...(numbers ? { numbers } : {}) }, log);
   const has = (plan: PlannedMeal[], dish: string) => plan.some((m) => m.dishes.includes(dish));
+
+  it("the default portions come with each round's one numbers call: no call of their own, none added per round (round 6 fix I1)", async () => {
+    const r = rig("Dal rice");
+    const out = await run(r, fam(true), bookOf([]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(r.events).toEqual(["plan", "numbers", "score", "revise", "numbers", "score", "revise", "score"]);
+    expect(r.events).not.toContain("portions");
+    // A numbers call only right after a plan or revise answer, so never more than one a round.
+    r.events.forEach((e, k) => { if (e === "numbers") expect(["plan", "revise"]).toContain(r.events[k - 1]); });
+    // Dad's portions arrived with them, for the kept plan's dishes only.
+    expect(out.portions?.get("dad")?.map((x) => [x.dish, x.count, x.unit]).sort()).toEqual(out.plan.flatMap((m) => m.dishes).map((d) => [d, 1, "bowl"]).sort());
+  });
 
   it("untracked household: no numbers call, same calls as before", async () => {
     const a = rig(), b = rig();
@@ -563,7 +565,7 @@ describe("nutrition targets in the plan loop", () => {
     const inner = bookOf([]), kept: string[] = [];
     const book: NumbersBook = { of: inner.of, keep: (rows) => { kept.push(...rows.map((x) => x.dish)); inner.keep(rows); } };
     const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [],
-      dishNotes: ["Paneer curry: last time \"lovely\""], newDishesPerWeek: 1, changedNeeds: null, numbers: book, portions: onePortion(book) }, (l) => logs.push(l));
+      dishNotes: ["Paneer curry: last time \"lovely\""], newDishesPerWeek: 1, changedNeeds: null, numbers: book }, (l) => logs.push(l));
     if (!out.ok) throw new Error("loop failed");
     // The round with thin soup made the gap worse: dropped, and its numbers read was never kept.
     expect(r.events).toContain("revise");
@@ -590,7 +592,7 @@ describe("nutrition targets in the plan loop", () => {
       return { ...r, ask };
     };
     const runWith = (r: ReturnType<typeof rig>, book: NumbersBook, suggest: (gaps: any[], plan: PlannedMeal[]) => Promise<any[]>) =>
-      planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, portions: onePortion(book), suggest }, (l) => process.env.DBG && console.log("DBG", l));
+      planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, suggest });
 
     it("a gap left after a round: one search, its dishes reach the next revise up to the allowance, and the plan may use them", async () => {
       const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]), calls: string[][] = [], logs: string[] = [];
@@ -617,7 +619,7 @@ describe("nutrition targets in the plan loop", () => {
         const a = await inner(purpose, prompt);
         return purpose === "plan" && a.ok ? { ok: true, json: { ...(a.json as object), new_to_family: ["Paneer curry"] } as any } : a;
       };
-      const out = await planLoop(ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, portions: onePortion(book),
+      const out = await planLoop(ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book,
         suggest: async () => { book.keep([{ dish: chilla.dish, meal: chilla.meal, unit: chilla.unit, per: chilla.per }]); return [chilla]; } }, (l) => logs.push(l));
       if (!out.ok) throw new Error("loop failed");
       expect(r.reviseUser.some((u) => u.includes("Dishes found for this gap"))).toBe(false);
@@ -627,7 +629,7 @@ describe("nutrition targets in the plan loop", () => {
 
     it("the week's new dishes saved by earlier messages count too: none left, the found dishes never reach the revise", async () => {
       const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]);
-      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, portions: onePortion(book),
+      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book,
         weekNew: { "2026-12-14": { outside: ["Thursday's new pasta"], inRange: [] } },
         suggest: async () => { book.keep([{ dish: chilla.dish, meal: chilla.meal, unit: chilla.unit, per: chilla.per }]); return [chilla]; } });
       if (!out.ok) throw new Error("loop failed");
@@ -636,7 +638,7 @@ describe("nutrition targets in the plan loop", () => {
 
     it("each calendar week counts against its own allowance: new dishes saved in another week leave this week's untouched", async () => {
       const r = suggestRig(), book = bookOf(["plain rice", "paneer curry"]);
-      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book, portions: onePortion(book),
+      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: book,
         weekNew: { "2026-12-21": { outside: ["Next week's new pasta"], inRange: [] } },
         suggest: async () => { book.keep([{ dish: chilla.dish, meal: chilla.meal, unit: chilla.unit, per: chilla.per }]); return [chilla]; } });
       if (!out.ok) throw new Error("loop failed");
