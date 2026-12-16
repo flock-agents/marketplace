@@ -101,7 +101,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", have: "29 g", aim: "at least 60 g" }]);
     // Kept as Appa's model row for that meal only; the family's count and the usual row stay.
     const rows = () => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
-    expect(rows()).toEqual([{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Dinner", date: "2026-12-04", count: 4, by: "model" }]);
+    expect(rows()).toEqual([{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Dinner", date: "2026-12-04", count: 4, unit: "piece", by: "model" }]);
     // The Week page shows it like any portion, and the family's edit takes its place.
     const shown = async () => ((await (await k.hono.request("/api/plan/nutrition?from=2026-12-04&to=2026-12-04")).json()) as any).plates
       .find((p: any) => p.who === "appa").dishes.find((x: any) => x.dish === "Boiled eggs").count;

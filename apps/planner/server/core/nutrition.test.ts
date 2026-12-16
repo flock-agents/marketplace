@@ -305,6 +305,21 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(withMealPortions(plain, [raised])).toBe(plain);
   });
 
+  test("a raised row carries the dish's unit and the stage the person is sized for, like their other rows (live run 7)", async () => {
+    const { withMealPortions } = await import("./nutrition");
+    const raised = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Toor dal"] });
+    const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, unit: "piece", by: "model", stage: "woman" }, { dish: "Toor dal", count: 0.75, by: "family" }] }),
+      [{ ...raised, portions: [{ who: "dad", dish: "Boiled eggs", count: 3 }, { who: "dad", dish: "Toor dal", count: 1 }] }], { numbersOf });
+    expect(dad(h).portions!.filter((r) => r.date)).toEqual([
+      { dish: "Boiled eggs", meal: "Breakfast", date: "2026-12-15", count: 3, unit: "piece", by: "model", stage: "woman" },
+      // Their usual one is the family's (no stage): the stage their other rows were sized for.
+      { dish: "Toor dal", meal: "Breakfast", date: "2026-12-15", count: 1, unit: "bowl", by: "model", stage: "woman" }]);
+    // No numbers known: the unit of their usual row for the dish.
+    const plain = withMealPortions(house({ portions: [{ dish: "Mystery", count: 2, unit: "piece", by: "model", stage: "man" }] }),
+      [{ ...meal("2026-12-15", "Lunch", { dad: ["Mystery"] }), portions: [{ who: "dad", dish: "Mystery", count: 3 }] }], { numbersOf });
+    expect(dad(plain).portions!.find((r) => r.date)).toEqual({ dish: "Mystery", meal: "Lunch", date: "2026-12-15", count: 3, unit: "piece", by: "model", stage: "man" });
+  });
+
   test("the revise reads each person with a target and their portions at the meal; a scorer reads the change with the usual one", async () => {
     const { portionLines, portionChangeNote } = await import("./nutrition");
     const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };

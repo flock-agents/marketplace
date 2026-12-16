@@ -142,10 +142,12 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
 }
 
 /** The household with each portion a plan's meals changed (PlannedMeal.portions) as that person's model row for the dish at that
- *  date and meal, in place of the model row they had there; the dish's own unit. A dated row holds only while it applies (review
- *  I2): `before` given, a meal of `plan` whose dishes differ from it there (re-planned) drops every model row for that date and
- *  meal first; `today` given, rows for days before it are dropped. Nothing changed: the household as it is (the same object). */
-export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: { before?: readonly PlannedMeal[]; today?: string } = {}): Household {
+ *  date and meal, in place of the model row they had there; in the dish's own unit (`numbersOf`, else their usual row's for the dish)
+ *  and with the stage they are sized for (their usual row's for the dish, else their other rows'), like every other row (live run
+ *  7). A dated row holds only while it applies (review I2): `before` given, a meal of `plan` whose dishes differ from it there
+ *  (re-planned) drops every model row for that date and meal first; `today` given, rows for days before it are dropped. Nothing
+ *  changed: the household as it is (the same object). */
+export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: { before?: readonly PlannedMeal[]; today?: string; numbersOf?: (dish: string) => DishNumbers | null } = {}): Household {
   const rows = plan.flatMap((m) => (m.portions ?? []).map((p) => ({ who: p.who, row: { dish: p.dish, meal: m.meal, date: m.date, count: p.count, by: "model" as const } })));
   const was = o.before ? new Map(o.before.map((m) => [`${m.date}|${m.meal}`, m.dishes.join("|")])) : null;
   const replanned = was ? plan.filter((m) => was.get(`${m.date}|${m.meal}`) !== m.dishes.join("|")) : [];
@@ -153,9 +155,15 @@ export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: 
   if (!rows.length && !h.tree.some((n) => n.portions?.some(stale))) return h;
   const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && forDish(r, x.dish);
   return { ...h, tree: h.tree.map((n) => {
-    const mine = rows.filter((x) => x.who === n.id).map((x) => x.row);
+    const had = n.portions ?? [];
+    const sized = (r: Portion): Portion => {
+      const usual = had.find((x) => !x.extra && !x.date && forDish(x, r.dish));
+      const unit = o.numbersOf?.(r.dish)?.unit ?? usual?.unit, stage = usual?.stage ?? had.find((x) => x.stage)?.stage;
+      return { ...r, ...(unit ? { unit } : {}), ...(stage ? { stage } : {}) };
+    };
+    const mine = rows.filter((x) => x.who === n.id).map((x) => sized(x.row));
     if (!mine.length && !n.portions?.some(stale)) return n;
-    return { ...n, portions: [...(n.portions ?? []).filter((r) => !stale(r) && !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] };
+    return { ...n, portions: [...had.filter((r) => !stale(r) && !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] };
   }) };
 }
 

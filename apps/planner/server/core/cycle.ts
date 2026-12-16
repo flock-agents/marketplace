@@ -632,7 +632,7 @@ export function cycle(d: CycleDeps) {
       return rows.length ? { ...n, portions: [...(n.portions ?? []), ...rows] } : n;
     });
     const withRows = { ...cur.household, tree };
-    const household = withMealPortions(withRows, loop.changed, { before: o.range.map(asPlanned), today });
+    const household = withMealPortions(withRows, loop.changed, { before: o.range.map(asPlanned), today, ...(d.numbers ? { numbersOf: d.numbers.of } : {}) });
     if (household !== withRows || tree !== cur.household.tree) {
       d.households.save({ ...cur, household }, "app");
       // The run's caller shows the plan and its gaps from o.stored: its people's rows as saved now, so a dish the run brought in

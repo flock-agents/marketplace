@@ -531,7 +531,7 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.changed.find((m) => m.date === "2026-12-15")!.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
     expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
     // The scorer reads the household with the change, at that meal only.
-    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, by: "model" }]);
+    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, unit: "bowl", by: "model" }]);
   });
 
   it("a revise round that closes part of a gap with an equal score is kept", async () => {
