@@ -6,6 +6,7 @@ import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Need, type PlannedMeal, type Said, type TreeNode } from "./types";
 import { dayLabel } from "../dates";
 import type { IngredientGrams, IngredientSource } from "./ingredients";
+import type { LifeStage } from "./stages";
 
 export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
 export type Nutrient = (typeof NUTRIENTS)[number];
@@ -41,8 +42,9 @@ export type Portion = { dish: string; extra?: string;
    *  it from what the family said, "I eat 3 rotis at dinner": Roti). A family one still counts for every dish of that kind at its
    *  meal (servingsOf); one whose kind the catalog does not know is ignored. */
   kind?: string; meal?: string | null; date?: string; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
-  /** On a model row: the life stage the numbers read sized it for (round 7 fix I1), what the read-back names without Flock's age. */
-  stage?: "child" | "adult" | "elder" };
+  /** On a model row: the life stage it was sized for (round 7 fix I1; the stages.ts word for a catalog portion), what the read-back
+   *  names when code knows no stage for the person. */
+  stage?: LifeStage };
 /** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
  *  120" are as firm as "strictly"): code checks it like a hard rule. Words with no number ("more protein") are a need, never this.
  *  A row stored with an older `level` ("guidance") is read the same way: the field is no longer looked at. */

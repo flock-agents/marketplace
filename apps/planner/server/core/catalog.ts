@@ -1,6 +1,6 @@
 // The shared dish catalog (kinds.json), optional context only: the planner sees its dish names as ideas, and the pantry gets a
 // planned dish's ingredient names when the catalog knows the dish. Planning never depends on it: the plan holds the dish names the
-// model chose. Each catalog dish's numbers per unit and default portions per life stage are read once ahead of time
+// model chose. Each catalog dish's numbers per unit and a man's usual portion are read once ahead of time
 // (catalog-numbers.json, built by scripts/build-catalog-numbers.ts, from real recipes where catalog-recipes.json has them, else by
 // the model): the numbers read takes them with no model call.
 import catalogJson from "../kinds.json";
@@ -36,10 +36,9 @@ export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
 
 /** A catalog dish's numbers (catalog-numbers.json): its unit, where they are from (`recipes`: summed from real recipes,
  *  catalog-recipes.json, the audit trail; `model`: the numbers read, the dishes a later live recipe search reads), its numbers per
- *  unit, its main ingredients per unit in raw grams with where each one's values are from, and the usual count of units at one
- *  home meal per life stage. */
-export type CatalogNumbers = { unit: Measure; source: "recipes" | "model"; per: Numbers; ingredients: { name: string; grams: number; source: string }[];
-  portions: Partial<Record<"toddler" | "child" | "teen" | "adult" | "elder", number>> };
+ *  unit, its main ingredients per unit in raw grams with where each one's values are from, and `man`: a man's usual count of units
+ *  at one home meal (owner, 16 Dec: the one portion a dish holds; everyone else's is their stage's share of it, stages.ts). */
+export type CatalogNumbers = { unit: Measure; source: "recipes" | "model"; per: Numbers; ingredients: { name: string; grams: number; source: string }[]; man: number };
 const NUMBERS = (numbersJson as unknown as { dishes: Record<string, CatalogNumbers> }).dishes;
 /** The numbers of the dish the catalog knows by this name (or aka); null for a dish it does not know or has no numbers for. */
 /** The dish its kind's bare name means (kinds.json `bare`, else the kind's first dish): a plan's "Dosa" is "Plain dosa", its

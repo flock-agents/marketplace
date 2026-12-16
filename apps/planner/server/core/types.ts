@@ -61,6 +61,13 @@ export type TreeNode = {
   /** A person's age in years, as the read gave it when it was said (live run 6: code knows their life stage from it; the about
    *  line keeps their words). */
   age?: number;
+  /** A person's sex as the model read it from the family's words ("my wife Ekta": woman; a boy or a girl too), and `adult`: true
+   *  when no age is said but they are clearly grown up. With the age, code knows their portion stage (stages.ts lifeStage). */
+  sex?: "man" | "woman";
+  adult?: boolean;
+  /** What the family said about this person's build or appetite, in their words ("eats a lot", "small eater", "tall"): their
+   *  portions are then the numbers read's to judge from their stage's usual (owner, 16 Dec). */
+  appetite?: string;
 };
 
 /** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */

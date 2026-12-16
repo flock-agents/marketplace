@@ -7,6 +7,7 @@ import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
+import { lifeStage, stagePortion, type LifeStage, type Sex } from "./stages";
 import type { Household } from "./types";
 
 /** The most dishes one numbers call reads: more are split into calls asked at once. */
@@ -66,8 +67,10 @@ Answer every dish given, by the name given. A name you do not know: your best re
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage: a
-toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
-portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count of
+toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a man a full portion, a
+woman or a teen girl about three quarters, an elder about two thirds; sex, when given, says which; a person with no stage given: judge it from their relation and notes.
+A dish given with usual (that person's life stage's usual count of it) for a person whose family said something about their
+build or appetite (appetite): start from the usual count and judge theirs from those words, staying near it. A count of
 pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
 or two. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
@@ -78,7 +81,7 @@ adult or elder): the one given, else yours.`;
 export const JUDGED_STAGES = ["child", "adult", "elder"] as const;
 /** The stages a portion may come back with: a toddler is kept as a child's portion, a teen as an adult's (the given stage is
  *  echoed, and a schema with only the three made every call with a teen or a toddler fail: the invalid_output of run 2). */
-const STAGE_KEPT: Record<Stage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", teen: "adult", adult: "adult", elder: "elder" };
+const STAGE_KEPT: Record<ModelStage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", teen: "adult", adult: "adult", elder: "elder" };
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
   ingredients: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" } }, required: ["name", "grams"] } },
@@ -113,7 +116,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 /** A dish read: its unit, its ingredients per unit (each with where its values came from), and `per`, the numbers summed from
  *  them (null while an ingredient has no values: the dish is not counted, and is read again the next time). `counts`: the people's
  *  portions of it asked with it (`readNumbers` people), each in their dish's unit or else this row's. */
-export type NumbersRow = { dish: string; unit: Measure; per: Numbers | null; ingredients: IngredientGrams[]; counts?: { who: string; count: number; stage?: Portion["stage"] }[] };
+export type NumbersRow = { dish: string; unit: Measure; per: Numbers | null; ingredients: IngredientGrams[]; counts?: { who: string; count: number; stage?: Stage }[] };
 type ReadRow = Omit<NumbersRow, "per">;
 
 /** One numbers call. `portionOnly`: the dishes whose numbers are known (the catalog's, by normalised name, with its unit): only
@@ -123,8 +126,10 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
   const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
   const here = new Set(dishes.map(norm));
   const who = people.map((p) => ({ ...p, dishes: (p.dishes ?? []).filter((x) => here.has(norm(x.dish))) })).filter((p) => p.dishes.length);
+  // Each person as the read is told: their stage in its prompt's words, their sex and appetite words only when known.
+  const told = who.map(({ sex, appetite, ...p }) => ({ ...p, stage: p.stage && p.stage !== "infant" ? MODEL_STAGE[p.stage] : null, ...(sex ? { sex } : {}), ...(appetite ? { appetite } : {}) }));
   const user = `Dishes (JSON):\n${JSON.stringify(dishes)}${said.length ? `\n\nWhat the family says about how they make these (read the ingredients with it):\n${said.join("\n")}` : ""}`
-    + (who.length ? `\n\nPeople (JSON):\n${JSON.stringify(who)}` : "");
+    + (who.length ? `\n\nPeople (JSON):\n${JSON.stringify(told)}` : "");
   const schema = who.length ? NUMBERS_SCHEMA_PEOPLE : NUMBERS_SCHEMA;
   // One more try on a failed call (a schema miss is already retried by Flock's model call once).
   let r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema });
@@ -144,7 +149,7 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
     });
     if (!known && !ingredients.length) continue;
     const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
-      const id = String(c?.id ?? ""), count = num(c?.count), stage = STAGE_KEPT[c?.stage as Stage];
+      const id = String(c?.id ?? ""), count = num(c?.count), stage = STAGE_KEPT[c?.stage as ModelStage];
       return count && who.some((p) => p.id === id && p.dishes.some((y) => norm(y.dish) === norm(dish))) ? [{ who: id, count, ...(stage ? { stage } : {}) }] : [];
     });
     out.set(dish, { dish, unit: known ?? (x.unit as Measure), ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
@@ -166,15 +171,17 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
   src: IngredientSource = { store: memoryStore() }): Promise<Asked<NumbersRow[]>> {
   const known = new Map<string, CatalogNumbers>();
   for (const d of dishes) { const c = notes?.[d]?.trim() || !src.catalog ? null : src.catalog(d); if (c) known.set(norm(d), c); }
-  // The catalog's portion per stage, in the person's dish unit; a person with no stage, or a unit that will not convert, is asked.
+  // The catalog's portion for the person's stage (their stage's share of the man's, stages.ts), in their dish unit, with no call
+  // (owner, 16 Dec). A person with no stage, or a unit that will not convert, is asked; so is one the family said something about
+  // their build or appetite, from their stage's usual count. An infant is not planned: never asked, never counted.
   const counts = new Map<string, NonNullable<NumbersRow["counts"]>>();
-  const askPeople = (people ?? []).map((p) => ({ ...p, dishes: (p.dishes ?? []).flatMap((x) => {
+  const askPeople = (people ?? []).filter((p) => p.stage !== "infant").map((p) => ({ ...p, dishes: (p.dishes ?? []).flatMap((x) => {
     const c = known.get(norm(x.dish));
     if (!c) return [x];
-    const n = p.stage ? c.portions[p.stage] : undefined;
-    const count = n ? convert(n, c.unit, x.unit ?? c.unit) : null;
-    if (!count) return [{ dish: x.dish, unit: x.unit ?? c.unit }];
-    counts.set(norm(x.dish), [...(counts.get(norm(x.dish)) ?? []), { who: p.id, count: Math.round(count * 100) / 100, stage: STAGE_KEPT[p.stage!] }]);
+    const unit = x.unit ?? c.unit, count = p.stage && c.man > 0 ? stagePortion(c.man, c.unit, p.stage, unit) : null;
+    if (!count) return [{ dish: x.dish, unit }];
+    if (p.appetite) return [{ dish: x.dish, unit, usual: count }];
+    counts.set(norm(x.dish), [...(counts.get(norm(x.dish)) ?? []), { who: p.id, count, stage: p.stage! }]);
     return [];
   }) })).filter((p) => p.dishes?.length);
   const asked = new Set(askPeople.flatMap((p) => p.dishes!.map((x) => norm(x.dish))));
@@ -224,25 +231,33 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
 /** The names the `i`th call of a read is given (NUMBERS_BATCH a call, in order). */
 const chunkOf = (names: readonly string[], i: number): readonly string[] => names.slice(i * NUMBERS_BATCH, (i + 1) * NUMBERS_BATCH);
 
-export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";
+/** A person's life stage for portions (stages.ts). */
+export type Stage = LifeStage;
+/** The stage the numbers read is told (its prompt's words): a teen of either sex a teen, a man, a woman or an adult an adult. */
+type ModelStage = "toddler" | "child" | "teen" | "adult" | "elder";
+const MODEL_STAGE: Record<Exclude<Stage, "infant">, ModelStage> = { toddler: "toddler", child: "child", "teen girl": "teen", "teen boy": "teen", teen: "teen",
+  woman: "adult", man: "adult", adult: "adult", elder: "elder" };
 /** A tracked person for the portions asked with the numbers: their stage and notes, the counts the family said (their own portion
  *  rows only: never a model's default nor a revise round's one-meal change, which the read must not take as said), and the dishes
  *  to fill (with each dish's unit, when its numbers are known). */
 export type PortionPerson = { id: string; name: string; relation: string; stage: Stage | null; age: number | null; about: string[]; needs: string[]; said: Portion[];
-  dishes?: { dish: string; unit?: Measure }[] };
+  /** Their sex and what the family said about their build or appetite, as the model read them (read.ts, upgrade 5.7.5). */
+  sex?: Sex | null; appetite?: string | null;
+  /** `usual`: their stage's catalog count, given when their appetite words are theirs to judge it from. */
+  dishes?: { dish: string; unit?: Measure; usual?: number }[] };
 
-const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
-
-/** The people of the house when tracking is on, with the stage their age gives (Flock's facts, else the age the planner's own read
- *  kept on the person: live run 6), else Flock's child group, else null: the numbers read judges it from their relation and notes
- *  (round 7 S6: no kin-word list or age regex in code). */
+/** The people of the house when tracking is on, each with the stage their age and sex give (stages.ts lifeStage; owner, 16 Dec): the
+ *  age from Flock's facts, else the one the planner's read kept on the person (live run 6); the sex, and whether someone with no age
+ *  is clearly an adult, as the model read them; else Flock's child group; else null: the numbers read judges it from their relation
+ *  and notes (round 7 S6: no kin-word list or age regex in code). Their sex and appetite words go with them. */
 export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
   const low = (v: string) => v.trim().toLowerCase();
   return tracked(h).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
     const age: number | null = f?.age ?? (typeof n.age === "number" ? n.age : null);
-    const stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
-    return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: (n.portions ?? []).filter((r) => r.by === "family") };
+    const stage = lifeStage({ age, sex: n.sex ?? null, adult: n.adult ?? null, child: f?.child ?? null });
+    return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: (n.portions ?? []).filter((r) => r.by === "family"),
+      ...(n.sex ? { sex: n.sex } : {}), ...(n.appetite ? { appetite: n.appetite } : {}) };
   });
 }
 

@@ -2,8 +2,10 @@
 // planned dish the catalog knows gets its numbers and default portions with no model call (core/numbers.ts readNumbers). Each dish
 // goes through the planner's own numbers read once, as the planner asks it (core/numbers.ts, the fast tier, the current prompt):
 // its unit, its main ingredients in raw grams per unit, the ingredients' values (core/ingredients.ts: the USDA and INDB tables, the
-// pick call, else the model's estimate: no web search here), the numbers summed per unit, and the default portion per life stage
-// (one generic person per stage, as eval-dish-numbers.ts asks it).
+// pick call, else the model's estimate: no web search here), the numbers summed per unit, and `man`: a man's usual portion (owner,
+// 16 Dec: the one portion a dish holds; everyone else's is their life stage's share of it, server/core/stages.ts). A dish already in
+// the file keeps its man portion (converted when its unit changed): the model's count is taken only for a dish new to the file, so a
+// rebuild never undoes the man portions checked by hand.
 //
 //   bun scripts/build-catalog-numbers.ts [--cap 1] [--fresh] [--only "<dish>,<dish>"] [--repick "<ingredient>,<ingredient>"]
 //
@@ -17,7 +19,7 @@
 // Dishes with recipes (owner, 16 Dec: server/catalog-recipes.json, real recipes read once, as the eval key's) are built from them on
 // every run, with no model call: the median grams per measure across the recipes (server/core/recipes.ts medianGrams), each name
 // valued by its own food (server/core/recipe-foods.ts) and summed as the eval key sums (dishPer); unit = the recipes' measure; the
-// stage portions kept from the dish's entry before (converted when its unit changed, else dropped and listed). They are marked
+// man portion kept from the dish's entry before (converted when its unit changed, else dropped and listed). They are marked
 // `source: "recipes"`, the rest `source: "model"` (a later live recipe search reads the model ones), and a model run never reads them.
 //
 //   bun scripts/build-catalog-numbers.ts --recipes     the recipe dishes only, no model call and no key needed
@@ -26,7 +28,7 @@ import { join } from "path";
 import catalogJson from "../server/kinds.json";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
-import { readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
+import { readNumbers, type PortionPerson } from "../server/core/numbers";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientValue } from "../server/core/ingredients";
 import { convert, type Measure, type Numbers } from "../server/core/nutrition";
 import { recipeFoodValues } from "../server/core/recipe-foods";
@@ -35,8 +37,9 @@ import { appModel, arg, flag, spend, type CallRow } from "../evals/lib/model";
 import { commitSha, PROD_UPSTREAM } from "../evals/lib/prod";
 
 /** One catalog dish's numbers per unit, where they are from (`recipes`: catalog-recipes.json; `model`: the numbers read), its
- *  ingredients per unit (raw grams, each with its value's source) and the default count of units per life stage. */
-export type CatalogDishNumbers = { unit: Measure; source: "recipes" | "model"; per: Numbers; ingredients: { name: string; grams: number; source: string }[]; portions: Partial<Record<Stage, number>> };
+ *  ingredients per unit (raw grams, each with its value's source) and `man`: a man's usual count of units at one home meal (none:
+ *  not known yet, listed when built). */
+export type CatalogDishNumbers = { unit: Measure; source: "recipes" | "model"; per: Numbers; ingredients: { name: string; grams: number; source: string }[]; man?: number };
 export type CatalogNumbersFile = { built: { at: string; commit: string; model: string; dishes: number; recipes: number; missing: string[] };
   dishes: Record<string, CatalogDishNumbers>; ingredients: Record<string, { source: string; food: string | null; per: Numbers }> };
 
@@ -47,24 +50,24 @@ const RECIPES = join(import.meta.dir, "..", "server", "catalog-recipes.json");
 export type CatalogRecipes = { measure: Measure; recipes: Recipe[]; few?: true };
 export type CatalogRecipesFile = { about: string; dishes: Record<string, CatalogRecipes> };
 
-/** A dish's entry from its recipes: median grams valued by the recipe foods, unit the recipes' measure, the portions of its entry
- *  before (`prev`) kept, or converted when the unit changed (`flag` says so; a piece against a volume does not convert: dropped).
- *  null: a recipe name with no food. */
+/** The man portion of an entry before (`prev`) in `unit`: kept, or converted when the unit changed (`flag` says so; a piece against
+ *  a volume does not convert: dropped). None before: none. */
+export function keptMan(prev: CatalogDishNumbers | undefined, unit: Measure): { man?: number; flag?: string } {
+  if (!prev || typeof prev.man !== "number") return { flag: "no entry before: no man portion" };
+  if (prev.unit === unit) return { man: prev.man };
+  const c = convert(prev.man, prev.unit, unit);
+  return c === null ? { flag: `unit ${prev.unit} -> ${unit}: man portion dropped (no conversion)` }
+    : { man: Math.max(0.25, Math.round(c * 4) / 4), flag: `unit ${prev.unit} -> ${unit}: man portion converted` };
+}
+/** A dish's entry from its recipes: median grams valued by the recipe foods, unit the recipes' measure, the man portion of its
+ *  entry before kept (keptMan). null: a recipe name with no food. */
 export function recipeEntry(r: CatalogRecipes, prev: CatalogDishNumbers | undefined): { entry: CatalogDishNumbers; flag?: string } | null {
   const values = recipeFoodValues(), grams = medianGrams(r.recipes), per = recipeNumbers(grams, values);
   if (!per) return null;
   const ingredients = Object.entries(grams).map(([name, g]) => ({ name, grams: g, source: values.get(ingredientKey(name))!.source }));
-  let portions: Partial<Record<Stage, number>> = { ...(prev?.portions ?? {}) }, flag: string | undefined;
-  if (!prev) flag = "no entry before: no portions";
-  else if (prev.unit !== r.measure) {
-    const to = Object.entries(prev.portions).map(([s, c]) => [s, convert(c!, prev.unit, r.measure)] as const);
-    portions = to.every(([, c]) => c !== null) ? Object.fromEntries(to.map(([s, c]) => [s, Math.round(c! * 4) / 4])) : {};
-    flag = `unit ${prev.unit} -> ${r.measure}: portions ${Object.keys(portions).length ? "converted" : "dropped (no conversion)"}`;
-  }
-  return { entry: { unit: r.measure, source: "recipes", per, ingredients, portions }, ...(flag ? { flag } : {}) };
+  const { man, flag } = keptMan(prev, r.measure);
+  return { entry: { unit: r.measure, source: "recipes", per, ingredients, ...(man !== undefined ? { man } : {}) }, ...(flag ? { flag } : {}) };
 }
-const STAGES: Stage[] = ["toddler", "child", "teen", "adult", "elder"];
-const AGES: Record<Stage, number> = { toddler: 2, child: 8, teen: 15, adult: 35, elder: 72 };
 /** Dishes a numbers read is given at once (it asks 25 a call, those at once). */
 const CHUNK = 50;
 
@@ -84,7 +87,8 @@ if (import.meta.main) {
   const todo = (onlyRecipes ? [] : only ? all.filter((d) => only.includes(norm(d))) : repick.size ? [] : all).filter((d) => !recipes[d]);
   const calls: CallRow[] = [];
   const ask = askWith(appModel({ upstream: PROD_UPSTREAM, prodTiers: true, sink: calls }));
-  const people = (names: string[]): PortionPerson[] => STAGES.map((s) => ({ id: s, name: s, relation: s, stage: s, age: AGES[s], about: [], needs: [], said: [], dishes: names.map((dish) => ({ dish })) }));
+  // One generic man: his count is a new dish's man portion (a dish in the file keeps its own).
+  const people = (names: string[]): PortionPerson[] => [{ id: "man", name: "man", relation: "man", stage: "man", age: 35, about: [], needs: [], said: [], sex: "man", dishes: names.map((dish) => ({ dish })) }];
   const logs: string[] = [];
   const read = async (names: string[]) => {
     for (let i = 0; i < names.length; i += CHUNK) {
@@ -94,8 +98,9 @@ if (import.meta.main) {
       if (!r.ok) { console.log(`batch ${i / CHUNK + 1}: failed (${r.code})`); continue; }
       for (const x of r.json) {
         if (!x.per || x.ingredients.some((g) => !g.source)) continue;
-        const portions = Object.fromEntries((x.counts ?? []).map((c) => [c.who, c.count])) as Partial<Record<Stage, number>>;
-        dishes[x.dish] = { unit: x.unit, source: "model", per: x.per, ingredients: x.ingredients.map((g) => ({ name: g.name, grams: g.grams, source: g.source! })), portions };
+        const kept = keptMan(before?.dishes[x.dish], x.unit), asked = x.counts?.find((c) => c.who === "man")?.count;
+        const man = kept.man ?? asked;
+        dishes[x.dish] = { unit: x.unit, source: "model", per: x.per, ingredients: x.ingredients.map((g) => ({ name: g.name, grams: g.grams, source: g.source! })), ...(man !== undefined ? { man } : {}) };
       }
       console.log(`batch ${i / CHUNK + 1}/${Math.ceil(names.length / CHUNK)}: ${r.json.filter((x) => dishes[x.dish]).length}/${part.length} dishes; $${spend.cost.toFixed(4)} so far`);
     }
@@ -114,7 +119,7 @@ if (import.meta.main) {
     if (!per) { delete dishes[d]; continue; }
     dishes[d] = { ...x, per, ingredients: x.ingredients.map((g) => ({ ...g, source: values.get(ingredientKey(g.name))!.source })) };
   }
-  // The recipe dishes, from their recipes (no call), portions from their entry before.
+  // The recipe dishes, from their recipes (no call), the man portion from their entry before.
   const flags: string[] = [];
   for (const [d, r] of Object.entries(recipes)) {
     if (!all.includes(d)) { flags.push(`${d}: not a catalog dish, skipped`); continue; }
