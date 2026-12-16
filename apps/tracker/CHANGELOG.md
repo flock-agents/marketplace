@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- The numbers at the top are back to open, waiting, overdue and due this week (block `counts`, in place of `by_status`).
+  Tap a number to see those rows.
+- The Overdue list is a fixed list: its heading says what it shows, so it has no search box or filter of its own.
+- Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `pages/list.json`.
+
 ## 1.2.0-beta.6
 
 - The list is a page file, `pages/list.json`, made of blocks over the live list: how many rows are at each status (tap a

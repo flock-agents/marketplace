@@ -88,8 +88,9 @@ and `notes`. Each row also has a body (its own page's notes, ticks and lists), k
 
 ### Pages
 
-- `list` is the page file `pages/list.json`, drawn by `AppShell` with no page code: `by_status` (a StatStrip counting rows
-  per status, live), `overdue` (open rows past their due date) and `all_items` (every row as a table by due date; cells edit
+- `list` is the page file `pages/list.json`, drawn by `AppShell` with no page code: `counts` (a StatStrip of open, waiting,
+  overdue and due this week, live; tap a number for those rows), `overdue` (open rows past their due date, a fixed list
+  with no search or filter of its own) and `all_items` (every row as a table by due date; cells edit
   in place, "+ New" adds a row). A row opens as its own page with every field and its body.
 - The fields are named once with `defineTableFields("items", ...)` in `src/fields.ts` (labels, tones, kinds).
 - The agent chat sits beside the page. The open row is sent as its context.

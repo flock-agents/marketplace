@@ -1,7 +1,12 @@
 [
-  { "type": "StatStrip", "id": "by_status", "props": { "bind": { "table": "items", "agg": { "calc": "count", "by": "status" } } } },
+  { "type": "StatStrip", "id": "counts", "props": { "bind": { "table": "items", "stats": [
+    { "label": "Open", "filter": [{ "field": "status", "op": "ne", "value": "Done" }] },
+    { "label": "Waiting", "filter": [{ "field": "status", "op": "eq", "value": "Waiting" }] },
+    { "label": "Overdue", "filter": [{ "field": "status", "op": "ne", "value": "Done" }, { "field": "due", "op": "lt", "value": "today" }] },
+    { "label": "Due this week", "filter": [{ "field": "status", "op": "ne", "value": "Done" }, { "field": "due", "op": "gte", "value": "today" }, { "field": "due", "op": "lte", "value": "week_end" }] }
+  ] } } },
   { "type": "View", "id": "overdue", "props": {
-    "table": "items", "name": "Overdue", "heading": "Overdue", "limit": 5,
+    "table": "items", "name": "Overdue", "heading": "Overdue", "limit": 5, "chrome": "none",
     "view": { "layout": "list", "properties": ["title", "owner", "due"], "sort": "due",
       "filter": [{ "field": "status", "op": "ne", "value": "Done" }, { "field": "due", "op": "lt", "value": "today" }] } } },
   { "type": "View", "id": "all_items", "props": {
