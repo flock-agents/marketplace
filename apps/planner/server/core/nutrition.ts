@@ -95,8 +95,9 @@ export const tracked = (h: Household): TreeNode[] => (trackingOf(h)?.on ? h.tree
 
 /** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first. The family's
  *  count always wins: for the dish at this meal or at no meal, then one said for the kind of dish it is (a bare kind word, live run
- *  8) at this meal or at no meal. Then their row for the dish at this date and meal (a revise's change; `date` given only), at this
- *  meal, at no meal in particular, at another meal; then a plate need naming it with a count; else null: no portion yet, so the
+ *  8) at this meal or at no meal; a family count said for another meal never holds here (T2). Then their row for the dish at this
+ *  date and meal (a revise's change; `date` given only), at this meal, at no meal in particular, a model row at another meal; then
+ *  a plate need naming it with a count; else null: no portion yet, so the
  *  dish is not counted (never a silent 1). At one level a family row beats a model row; a row in a measure that will not convert
  *  is skipped; extras never count. */
 export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[], date?: string): number | null {
@@ -116,7 +117,8 @@ export function servingsOf(dish: string, numbers: DishNumbers | null, meal: stri
   const theirs = pick(family.filter(here)) ?? pick(family.filter(anyMeal)) ?? pick(kind.filter(here)) ?? pick(kind.filter(anyMeal));
   if (theirs !== null) return theirs;
   const dated = date ? pick(all.filter((r) => r.date === date && here(r))) : null;
-  const got = dated ?? pick(rows.filter(here)) ?? pick(rows.filter(anyMeal)) ?? pick(rows);
+  // A family count said for another meal holds only there (T2, owner AFK ruling 17 Dec: "one roti" at dinner is not her lunch).
+  const got = dated ?? pick(rows.filter(here)) ?? pick(rows.filter(anyMeal)) ?? pick(rows.filter((r) => r.by !== "family"));
   if (got !== null) return got;
   for (const n of needs) {
     if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;

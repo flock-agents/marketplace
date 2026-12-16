@@ -83,8 +83,14 @@ describe("nutrition math", () => {
   test("servings (round 6): the dish at this meal, then at no meal, then at another meal, then a need's count, else none", () => {
     const h = house();
     expect(servingsOf("Roti", nums("roti"), "Dinner", dad(h), [])).toBe(3);
-    // Only a row for another meal: it is the person's portion of that dish.
-    expect(servingsOf("Roti", nums("roti"), "Lunch", dad(h), [])).toBe(3);
+    // T2 (owner AFK ruling, 17 Dec): a count the family said for one meal holds only at that meal; elsewhere the stage default.
+    expect(servingsOf("Roti", nums("roti"), "Lunch", dad(h), [])).toBeNull();
+    const staged = house({ portions: [...portions, { dish: "Roti", count: 2.5, by: "model" }] });
+    expect(servingsOf("Roti", nums("roti"), "Lunch", dad(staged), [])).toBe(2.5);
+    expect(servingsOf("Roti", nums("roti"), "Dinner", dad(staged), [])).toBe(3);
+    // A model row for another meal is still the person's portion of that dish.
+    const other = house({ portions: [{ dish: "Roti", meal: "Dinner", count: 2, by: "model" }] });
+    expect(servingsOf("Roti", nums("roti"), "Lunch", dad(other), [])).toBe(2);
     const h2 = house({ portions: [...portions, { dish: "Roti", count: 2, by: "family" }] });
     expect(servingsOf("Roti", nums("roti"), "Lunch", dad(h2), [])).toBe(2);
     expect(servingsOf("Roti", nums("roti"), "Dinner", dad(h2), [])).toBe(3);
