@@ -10,6 +10,14 @@ const TODAY = "2026-12-09";
 const fake = (json: unknown): Ask => (async () => ({ ok: true, json })) as unknown as Ask;
 const input = () => ({ household: emptyHousehold(), today: TODAY, lines: [{ who: "Parent A", text: "x" }], recent: [], planned: [], open: [] }) as unknown as Parameters<typeof readStep>[1];
 
+describe("a person's age (live run 6)", () => {
+  it("the read gives each node's age as a number when it is said; code keeps it beside the about line", () => {
+    const node = (READ_SCHEMA.properties as any).tree.properties.upsert.items;
+    expect(node.properties.age).toEqual({ type: ["number", "null"] });
+    expect(READ_SYSTEM).toContain("age (a person): their age in years, as a number");
+  });
+});
+
 describe("a person's id is their relation", () => {
   it("is the relation to whoever set up the planner when said or clear, else the name, and never renamed", () => {
     expect(READ_SYSTEM).toContain("A person node's id is their relation to whoever set up the planner");

@@ -3,7 +3,9 @@
 // an app order that was never paid; the stock questions' state; an unpaid order still to be spoken of. Today is Monday 14 Dec.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { olderThan, runUpgrades } from "./upgrades";
+import { olderThan, runUpgrades, UPGRADES } from "./upgrades";
+
+const LAST = UPGRADES[UPGRADES.length - 1].version;
 
 const NOW = new Date(2026, 11, 14, 10);
 const TODAY = "2026-12-14", TOMORROW = "2026-12-15";
@@ -61,8 +63,8 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.7.2");
-    expect(logged).toHaveLength(4);
+    expect(k.rows("house")[0].data_version).toBe(LAST);
+    expect(logged).toHaveLength(UPGRADES.length);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,8 +74,8 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(4);
-    expect(k.rows("house")[0].data_version).toBe("5.7.2");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(UPGRADES.length);
+    expect(k.rows("house")[0].data_version).toBe(LAST);
   });
 
   it("versions compare by their numbers", () => {
@@ -118,7 +120,7 @@ describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family swi
     const k = await home([HOUSE, person("dad", { nutrition: { on: true }, targets: [TARGET], portions: [PORTION] }), person("mom", { nutrition: { on: false } }), person("kabir")]);
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.1 (nutrition tracking for the family): {"rows":1,"on":1}',
+    expect(logged.slice(0, 2)).toEqual(['data 5.7.1 (nutrition tracking for the family): {"rows":1,"on":1}',
       'data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":0,"on":0,"kindRows":0}']);
     const tree = k.planner.week.households.load().household.tree;
     expect(tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null], ["mom", null], ["kabir", null]]);
@@ -150,7 +152,7 @@ describe("the 5.7.2 upgrade (live run 5: 5.7.1 was reused)", () => {
     k.kit.db.update(house).set({ data_version: "5.7.1" }).run();
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":1,"on":1,"kindRows":1}']);
+    expect(logged[0]).toEqual('data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":1,"on":1,"kindRows":1}');
     const tree = k.planner.week.households.load().household.tree;
     expect(tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["viru", null], ["ekta", null]]);
     expect(tree.find((n) => n.id === "viru")!.portions).toEqual([{ ...OLD, kind: "Roti" }, MODEL, DISH] as never);
@@ -158,7 +160,27 @@ describe("the 5.7.2 upgrade (live run 5: 5.7.1 was reused)", () => {
     k.kit.db.update(house).set({ data_version: "5.7.1" }).run();
     const again: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => again.push(l));
-    expect(again).toEqual(['data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":0,"on":0,"kindRows":0}']);
+    expect(again[0]).toEqual('data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":0,"on":0,"kindRows":0}');
     expect(k.planner.week.households.load().household.tree).toEqual(tree);
+  });
+});
+
+describe("the 5.7.3 upgrade (live run 6: a person's age was only in their notes)", () => {
+  const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  it("an age said as \"N years old\" in a person's own notes becomes their age; an age kept, or none said, stays as it is", async () => {
+    const { house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [person("household", { kind: "household" }),
+      person("son", { about: ["4 years old"] }), person("daughter", { about: ["goes to school", "11 yrs old"] }), person("gran", { about: ["72 years old"], age: 70 }),
+      person("baby", { about: ["8 months old"] }), person("self", { about: ["works from home"] })] as never } }, "app");
+    k.kit.db.update(house).set({ data_version: "5.7.2" }).run();
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged[0]).toBe('data 5.7.3 (ages from the notes): {"people":2}');
+    const tree = k.planner.week.households.load().household.tree;
+    expect(tree.map((n) => [n.id, n.age ?? null])).toEqual([["household", null], ["son", 4], ["daughter", 11], ["gran", 70], ["baby", null], ["self", null]]);
+    expect(tree.find((n) => n.id === "son")!.about).toEqual(["4 years old"]);
   });
 });

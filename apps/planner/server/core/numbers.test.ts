@@ -28,6 +28,28 @@ describe("portionPeople", () => {
   });
 });
 
+describe("portionPeople: the planner's own age (live run 6)", () => {
+  it("a person's age kept in the tree gives their stage when Flock's facts have none; Flock's age still comes first", () => {
+    const h = { ...H, tree: H.tree.map((n: any) => (n.id === "kid" ? { ...n, age: 4 } : n.id === "baby" ? { ...n, age: 9 } : n)) };
+    const facts = householdFacts({ "household.people": [{ name: "Mia", age: 2 }] });
+    const p = Object.fromEntries(portionPeople(h, facts).map((x) => [x.id, x]));
+    expect([p.kid.stage, p.kid.age]).toEqual(["child", 4]);
+    expect([p.baby.stage, p.baby.age]).toEqual(["toddler", 2]);
+    // An age in the notes alone is not read here (the upgrade turns it into the age once).
+    expect(p.me.stage).toBeNull();
+  });
+  it("so a catalog dish takes the catalog's portion for that stage, with no call", async () => {
+    const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("kid", "Ravi", ["4 years old"]), age: 4 }] } as any;
+    const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Rajma"], plates: [{ who: "household", dishes: ["Rajma"] }] }] as any;
+    const rajma = catalogNumbers("Rajma")!;
+    const book = { of: (d: string) => { const c = catalogNumbers(d); return c ? { unit: c.unit, per: c.per, from: "catalog", ingredients: c.ingredients } : null; }, keep: () => {}, ingredients: { ...src(), catalog: catalogNumbers } } as any;
+    const calls: string[] = [];
+    const got = await readUnknownNumbers(async (p) => { calls.push(p); return { ok: false, code: "unavailable", message: "no call" } as any; }, h, plan, book, book.of);
+    expect(calls).toEqual([]);
+    expect(got.added.get("kid")).toEqual([{ dish: "Rajma", count: rajma.portions.child!, unit: rajma.unit, by: "model", stage: "child" }]);
+  });
+});
+
 describe("portionPeople: what the family said", () => {
   // A revise round's one-meal change and a model's default are never passed as said (the read would take a raised count as theirs).
   it("passes only the family's own portion rows", () => {

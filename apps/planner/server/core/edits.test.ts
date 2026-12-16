@@ -32,6 +32,16 @@ describe("applyChanges", () => {
     expect(appa.said.map((s) => s.quote)).toEqual(["a", "b"]);
   });
 
+  // Live run 6: "my four year old Anay" was kept only as an about line, so code never knew his life stage.
+  it("a person's age is kept as a number when the read gives one, and stays when a later change gives none", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Anay", about: ["4 years old"], age: 4 } as never] } }, TODAY);
+    const two = applyChanges(one, { tree: { upsert: [{ id: "son", about: ["goes to playschool"], age: null } as never] } }, TODAY);
+    expect(one.tree.find((n) => n.id === "son")!.age).toBe(4);
+    expect(two.tree.find((n) => n.id === "son")!.age).toBe(4);
+    const bad = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Anay", age: -2 } as never] } }, TODAY);
+    expect(bad.tree.find((n) => n.id === "son")!.age).toBeUndefined();
+  });
+
   it("removes nodes and needs by id, never the household", () => {
     const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ name: "Tera", kind: "person" }] }, needs: { upsert: [{ node: "household", text: "less oil" }] } }, TODAY);
     const two = applyChanges(one, { tree: { remove: ["tera", "household"] }, needs: { remove: ["less-oil"] } }, TODAY);

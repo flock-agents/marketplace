@@ -58,6 +58,9 @@ export type TreeNode = {
   nutrition?: Tracking;
   portions?: Portion[];
   targets?: NutritionTarget[];
+  /** A person's age in years, as the read gave it when it was said (live run 6: code knows their life stage from it; the about
+   *  line keeps their words). */
+  age?: number;
 };
 
 /** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */

@@ -120,11 +120,38 @@ function familyTrackingAgain(tx: Db, today: string, changes: Change[]): Record<s
   return { tracking: a.rows, on: a.on, kindRows: b.named };
 }
 
+/** "N years old" (or "yrs"), as the read wrote a person's age in their about line before it kept the number too. */
+const YEARS_OLD = /\b(\d{1,3})[\s-]*(?:years?|yrs?)[\s-]*old\b/i;
+/** A person's age only in their notes (live run 6: "4 years old" in about, so code never knew Anay was a child): the first plain
+ *  "N years old" in their own about lines becomes their age. A person with an age kept, or none said that way, is left as is. */
+function agesFromNotes(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let people = 0;
+  for (const h of tx.select().from(planner_household).all()) {
+    let tree: { kind?: string; about?: unknown; age?: unknown }[];
+    try { tree = JSON.parse(h.tree); } catch { continue; }
+    if (!Array.isArray(tree)) continue;
+    let here = 0;
+    const out = tree.map((n) => {
+      if (n?.kind !== "person" || typeof n.age === "number" || !Array.isArray(n.about)) return n;
+      const m = n.about.map((a) => YEARS_OLD.exec(String(a))).find((x) => x);
+      if (!m) return n;
+      here++;
+      return { ...n, age: Number(m[1]) };
+    });
+    if (!here) continue;
+    tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+    changes.push(["planner_household", h.id, "update", "app"]);
+    people += here;
+  }
+  return { people };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
   { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking },
-  { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain }];
+  { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain },
+  { version: "5.7.3", name: "ages from the notes", run: agesFromNotes }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

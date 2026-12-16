@@ -233,13 +233,14 @@ export type PortionPerson = { id: string; name: string; relation: string; stage:
 
 const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
 
-/** The people of the house when tracking is on, with the stage Flock's facts give (its age, else its child group), else null: the numbers
- *  read judges it from their relation and notes (round 7 S6: no kin-word list or age regex in code). */
+/** The people of the house when tracking is on, with the stage their age gives (Flock's facts, else the age the planner's own read
+ *  kept on the person: live run 6), else Flock's child group, else null: the numbers read judges it from their relation and notes
+ *  (round 7 S6: no kin-word list or age regex in code). */
 export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
   const low = (v: string) => v.trim().toLowerCase();
   return tracked(h).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
-    const age: number | null = f?.age ?? null;
+    const age: number | null = f?.age ?? (typeof n.age === "number" ? n.age : null);
     const stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
     return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: (n.portions ?? []).filter((r) => r.by === "family") };
   });
