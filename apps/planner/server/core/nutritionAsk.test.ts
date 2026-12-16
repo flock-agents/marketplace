@@ -17,11 +17,11 @@ const ROUTINE = { meals: [{ name: "Breakfast", usual: "idli or poha" }, { name: 
 const read = (extra: object) => ({ answered: [], saved: [], plan_ok: false, touches: [], ...extra });
 const wish = (node: string, text: string, extra: object = {}) => ({ node, text, meals: [], hard: false, scope: "range", nutrients: ["protein_g"], said: { quote: text, by: "Viru" }, ...extra });
 
-async function home(reads: object[]) {
+async function home(reads: object[], o: { tree?: object[]; facts?: object } = {}) {
   const model = fakeModel({ read: reads });
-  const k = await boot({ model, now: NOW });
+  const k = await boot({ model, now: NOW, ...(o.facts ? { household: async () => o.facts } : {}) });
   const stored = k.planner.week.households.load();
-  k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: TREE as never, routine: ROUTINE as never },
+  k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: (o.tree ?? TREE) as never, routine: ROUTINE as never },
     setup: { ...stored.setup, firstPlan: { from: "2026-12-10", to: "2026-12-16" }, settledAt: "2026-12-11T10:00:00.000Z" } }, "test");
   return { k, model };
 }
@@ -79,6 +79,19 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     expect(needsOf(k, "son")).toEqual([]);
     expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
     expect(told.notes.join(" ")).toContain("Anay");
+    expect(told.notes.join(" ")).toContain("never plans a child's meals to lose weight");
+  });
+
+  // Live eval, 17 Dec: a home whose ages are only in Flock's household facts (none on the tree) was never asked: ages are read
+  // from the facts first, as the portions read them.
+  it("ages only in the household facts: the adult is asked for a number, the child's weight loss is not kept", async () => {
+    const bare = TREE.map((n) => { const { age: _a, adult: _d, ...rest } = n as Record<string, unknown>; return rest; });
+    const facts = { "household.people": [{ name: "Viru", relation: "self", age: 41 }, { name: "Ekta", relation: "wife", age: 38 }, { name: "Anay", relation: "son", age: 9, group: "child" }] };
+    const a = await home([read({ needs: { upsert: [wish("wife", "More protein")] } })], { tree: bare, facts });
+    expect((await say(a.k, "Ekta needs more protein")).ask.find((x: { id: string }) => x.id === "nutrition_ask")?.text).toMatch(/^Does Ekta have a daily number in mind for protein\?/);
+    const b = await home([read({ needs: { upsert: [wish("son", "Lose some weight", { nutrients: ["kcal"], lose_weight: true })] } })], { tree: bare, facts });
+    const told = await say(b.k, "Anay should lose some weight");
+    expect(needsOf(b.k, "son")).toEqual([]);
     expect(told.notes.join(" ")).toContain("never plans a child's meals to lose weight");
   });
 
