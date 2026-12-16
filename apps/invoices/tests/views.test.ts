@@ -21,9 +21,9 @@ describe("invoices page blocks", () => {
       expect(pageFile(v.page).find((b) => b.id === id)?.props.table, id).toBe(v.table);
     }
   });
-  it("Customers is a list; the Invoices table edits its dates in place and keeps the money and status read-only", () => {
+  it("Customers is a list with each one's GSTIN, phone and email (as released); the Invoices table edits its dates in place and keeps the money and status read-only", () => {
     const src = (f: string) => readFileSync(join(pages, f), "utf8");
-    expect(pageFile("customers").find((b) => b.id === "all_customers")?.props.view).toMatchObject({ layout: "list", properties: ["name", "phone", "gstin"] });
+    expect(pageFile("customers").find((b) => b.id === "all_customers")?.props.view).toMatchObject({ layout: "list", properties: ["name", "gstin", "phone", "email"] });
     const inv = src("InvoicesPage.tsx");
     expect(inv).toContain("onCellChange: saveCell");
     for (const k of ["total", "balance"]) expect(inv).toMatch(new RegExp(`key: "${k}".*render:`));

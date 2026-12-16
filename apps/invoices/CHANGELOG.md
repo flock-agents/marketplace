@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- A customer's GSTIN is kept trimmed and in capitals whoever writes it (the page, the chat or an agent), as the Add and
+  Edit forms did in 1.1: `beforeWrite` (`server/gstin.ts`).
+- The Customers list shows each one's GSTIN, phone and email again, and says how many customers there are under its title.
+- Built with Flock's component library 1.18 (`beforeWrite`, page subtitles, "+ New" in a list). Needs Flock 0.34.0 or later. A customized copy: take
+  `server/gstin.ts`, the `beforeWrite` line in `server/index.ts`, `pages/customers.json` and the Customers page's
+  `subtitle` in `flock.app.json`.
+
 ## 1.2.0-beta.7
 
 - An invoice's customer is a relation (`customer_id` declared `type: "relation"`, `to: "customers"`, `back: "Invoices"`) and

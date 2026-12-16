@@ -1,5 +1,5 @@
 [
   { "type": "View", "id": "all_customers", "props": {
     "table": "customers",
-    "view": { "layout": "list", "properties": ["name", "phone", "gstin"], "sort": "name" } } }
+    "view": { "layout": "list", "properties": ["name", "gstin", "phone", "email"], "sort": "name" } } }
 ]
