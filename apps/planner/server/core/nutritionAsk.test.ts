@@ -17,8 +17,8 @@ const ROUTINE = { meals: [{ name: "Breakfast", usual: "idli or poha" }, { name: 
 const read = (extra: object) => ({ answered: [], saved: [], plan_ok: false, touches: [], ...extra });
 const wish = (node: string, text: string, extra: object = {}) => ({ node, text, meals: [], hard: false, scope: "range", nutrients: ["protein_g"], said: { quote: text, by: "Viru" }, ...extra });
 
-async function home(reads: object[], o: { tree?: object[]; facts?: object } = {}) {
-  const model = fakeModel({ read: reads });
+async function home(reads: object[], o: { tree?: object[]; facts?: object; answers?: Record<string, unknown[]> } = {}) {
+  const model = fakeModel({ read: reads, ...o.answers });
   const k = await boot({ model, now: NOW, ...(o.facts ? { household: async () => o.facts } : {}) });
   const stored = k.planner.week.households.load();
   k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: (o.tree ?? TREE) as never, routine: ROUTINE as never },
@@ -145,5 +145,36 @@ describe("the light snack offer (owner, 17 Dec)", () => {
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { ...cur.household.routine, meals: [...cur.household.routine.meals, { name: "Evening tea" }] } } } as never, "test");
     const told = await say(k, "Ekta should get 70 g of protein a day");
     expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
+  });
+});
+
+// Live run 8 bug 3: the snack yes ran rangeRun(... { fillOnly, slots: ["Snack"] }), and its revise rounds rewrote 11 dinners.
+describe("a slot-only run (the snack yes)", () => {
+  const target = { node: "wife", nutrient: "protein_g", min: 70, max: null, quote: "70 g of protein a day for Ekta" };
+  it("keeps every other slot-day exactly as it was: the revise may change only the new slot's meals", async () => {
+    const lunch = (date: string, dishes: string[]) => ({ date, meal: "Lunch", status: "cook", dishes, plates: [{ who: "household", dishes }] });
+    const snack = (date: string, dishes: string[], name: string) => ({ date, meal: name, status: "cook", dishes, plates: [{ who: "wife", dishes }] });
+    // The snack's name is the routine's, read from the plan prompt: every answer is built from it.
+    const nameOf = (req: { user: string }) => /2026-12-18\|([^|\n]+)/.exec(req.user.split("\n").filter((l) => !l.includes("|Lunch")).join("\n"))?.[1]?.trim() ?? "Snack";
+    const plan = (req: { user: string }) => ({ meals: ["2026-12-18", "2026-12-19"].map((d) => snack(d, ["Roasted chana"], nameOf(req))) });
+    // The scorer fails both lunches (Ekta's plate) and passes the snacks: a whole-range revise would rewrite the lunches.
+    const score = (req: { user: string }) => ({
+      meals: ["2026-12-18", "2026-12-19"].flatMap((d) => [{ date: d, meal: "Lunch", plates: [{ who: "wife", score: 2, ok: false, why: "needs more protein" }, { who: "self", score: 9, ok: true, why: "fine" }] },
+        { date: d, meal: nameOf(req), plates: [{ who: "wife", score: 3, ok: false, why: "too small" }] }]),
+      sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] },
+      // An older need the scorer says is not met at the lunches (live run 8: Ekta's roti need named all 11 dinners).
+      needs: [{ id: "n-lunch", met: false, why: "not kept at lunch", meals: ["2026-12-18 Lunch", "2026-12-19 Lunch"] }] });
+    const revise = (req: { user: string }) => ({ meals: ["2026-12-18", "2026-12-19"].flatMap((d) => [lunch(d, ["Paneer bhurji", "Phulka"]), snack(d, ["Sprouts chaat"], nameOf(req))]) });
+    const withNeed = TREE.map((n) => (n.id === "wife" ? { ...n, needs: [{ id: "n-lunch", text: "A bigger lunch", meals: ["Lunch"], hard: false, said: { quote: "Ekta likes a bigger lunch" } }] } : n));
+    const { k, model } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: true })], { tree: withNeed, answers: { plan: [plan], score: [score], revise: [revise] } });
+    const pm = k.planner.week.plans;
+    pm.save([lunch("2026-12-18", ["Phulka", "Aloo gobi"]), lunch("2026-12-19", ["Phulka", "Bhindi"])] as never, "test");
+    await say(k, "Ekta should get 70 g of protein a day");
+    await say(k, "yes please");
+    const lunches = pm.list("2026-12-18", "2026-12-19").filter((m) => m.meal === "Lunch").map((m) => m.dishes);
+    expect(lunches).toEqual([["Phulka", "Aloo gobi"], ["Phulka", "Bhindi"]]);
+    const asked = model.calls.filter((c) => c.purpose === "revise").map((c) => c.user);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const u of asked) expect(u).not.toContain("not kept at lunch");
   });
 });

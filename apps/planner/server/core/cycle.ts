@@ -612,11 +612,14 @@ export function cycle(d: CycleDeps) {
     pick?: (changed: PlannedMeal[], all: PlannedMeal[]) => PlannedMeal[];
     /** The generic path (a household change, no meal asked): every meal ahead but `locked` is checked again and changes where it
      *  now fails (loop.ts recheck). */
-    recheck?: { locked: ReadonlySet<string>; meals: ReadonlySet<string>; who: ReadonlySet<string> } }) {
+    recheck?: { locked: ReadonlySet<string>; meals: ReadonlySet<string>; who: ReadonlySet<string> };
+    /** Meals of the range no round may change (a slot-only run: every other slot's), beside the ones already locked. */
+    hold?: ReadonlySet<string> }) {
     const today = d.today();
     const targets = withOptions(o.targets, o.range);
+    const locked = o.recheck ? o.recheck.locked : lockedOf(o.range, today);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
-      locked: o.recheck ? o.recheck.locked : lockedOf(o.range, today), ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
+      locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
       ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household), weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
     o.trace.push(...loop.trace);
@@ -1647,8 +1650,11 @@ export function cycle(d: CycleDeps) {
     const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
     if (off.length) d.plans.save(off, "app");
     const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
+    // A slot-only run (the snack yes, live run 8 bug 3) keeps every other slot-day exactly as it was: its revise changes only those slots.
+    const only = opts.slots ? new Set(opts.slots.map((x) => x.trim().toLowerCase())) : null;
+    const hold = only ? new Set(range.filter((m) => !only.has(m.meal.trim().toLowerCase())).map(mealKey)) : undefined;
     const done = await planRun({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, trace, changedNeeds: null,
-      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}) });
+      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}), ...(hold ? { hold } : {}) });
     // The view is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, trace };
