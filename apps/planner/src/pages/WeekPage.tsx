@@ -199,6 +199,10 @@ export function WeekPage() {
       heading={!phone} drawKey={`${day}-${draws}`} />
   ) : null;
 
+  // The other week: in the header when wide; on a phone beside the day's title, so the header is the title and the avatars (mockup).
+  const weekSwitch = (variant: "soft" | "ghost") => weekStart === thisWeek
+    ? <Button size="sm" variant={variant} icon="calendar" onClick={() => go(addDays(weekStart, 7))}>Next week</Button>
+    : <Button size="sm" variant={variant} icon="calendar" onClick={() => go(thisWeek)}>This week</Button>;
   const wide = (
     <div className="pl-week-cols">
       <div className="pl-days">
@@ -242,7 +246,7 @@ export function WeekPage() {
           </button>
         ))}
       </div>
-      <div className="pl-day-title">{longDay(day)}</div>
+      <div className="pl-day-title-row"><div className="pl-day-title">{longDay(day)}</div>{weekSwitch("ghost")}</div>
       {slots.map((slot) => {
         const key = `${day}|${slot}`;
         return (
@@ -267,9 +271,7 @@ export function WeekPage() {
           {status === "draft" ? <Value kind="select" value="Draft" tones={{ Draft: "warning" }} /> : null}
           {tracked.length && !phone ? <span className="pl-quiet">{`Tracking ${namesText(tracked.map((p) => p.name))}`}</span> : null}
           {tracked.length ? <AvatarStack people={people} /> : null}
-          {weekStart === thisWeek
-            ? <Button size="sm" variant="soft" icon="calendar" onClick={() => go(addDays(weekStart, 7))}>Next week</Button>
-            : <Button size="sm" variant="soft" icon="calendar" onClick={() => go(thisWeek)}>This week</Button>}
+          {phone ? null : weekSwitch("soft")}
         </Row>
       }
     >

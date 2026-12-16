@@ -103,7 +103,8 @@
 .pl-chip-day span { display: block; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pl-chip-today span { color: var(--ua); }
 .pl-chip-sel { border-color: var(--ua); background: var(--ua); color: var(--on-ua); }
-.pl-day-title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
+.pl-day-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; }
+.pl-day-title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
 .pl-section-title { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; margin-top: 6px; }
 .pl-meal-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 10px 8px 10px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pl-meal-card > .pl-editor { border-top: 1px solid var(--line); }
@@ -126,7 +127,8 @@
 .pl-ring-track { fill: none; stroke-opacity: .2; stroke-width: 20; }
 .pl-ring-arc { fill: none; stroke-width: 20; stroke-linecap: round; stroke-dasharray: 100; animation: pl-ring-draw .9s cubic-bezier(.3, .7, .3, 1) var(--pl-d, 0s) both; }
 .pl-ring-lap { animation-duration: .6s; }
-.pl-ring-missing { fill: none; stroke: var(--block); stroke-opacity: .3; stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
+/* Opaque, over the pale track, so the shortfall reads red, not a mauve blend with the blue. */
+.pl-ring-missing { fill: none; stroke: color-mix(in srgb, var(--block) 80%, var(--surface)); stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
 .pl-ring-shadow { fill: var(--obj-ink); fill-opacity: .4; filter: blur(2.5px); animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
 .pl-ring-mark { position: absolute; left: 50%; transform: translate(-50%, -50%); line-height: 0; pointer-events: none; }
 .pl-ring-face { position: absolute; inset: 0; margin: auto; width: 34%; height: 34%; border-radius: 50%; display: grid; place-items: center; font-size: 24px; line-height: 1;
