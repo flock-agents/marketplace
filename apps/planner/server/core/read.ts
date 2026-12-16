@@ -4,7 +4,7 @@
 import type { Ask, Asked } from "./ask";
 import { calendarText } from "./calendar";
 import { householdText, mealsText } from "./context";
-import { numberOnce, ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
+import { ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
 import { MEASURES, NUTRIENTS, type Measure, type Nutrient } from "./nutrition";
@@ -743,7 +743,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     keep: KEEPS.find((k) => k === t.keep) ?? ("this_time" as Keep) }));
   return { ok: true, json: {
     // The one-meal field is code's to write (from one_meal), never the read's routine.
-    changes: numberOnce(ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log), i.log),
+    changes: ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log),
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
     partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),

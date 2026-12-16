@@ -188,17 +188,13 @@ describe("nutrition in the read", () => {
     expect(n.targets!.upsert!.map((t) => [t.nutrient, t.min ?? null, t.max ?? null])).toEqual([["protein_g", 60, null], ["kcal", null, 1800]]);
     for (const t of n.targets!.upsert!) expect(t).not.toHaveProperty("level");
   });
-  it("a number is saved once, as the target: a need this read saves with the same nutrient and number is dropped (owner, 15 Dec)", async () => {
-    const logs: string[] = [];
-    const r = await readStep(fake({ needs: { upsert: [
-      { node: "dad", text: "Wants more protein, at least 60 g a day", hard: false, said: { quote: "at least 60 g protein" } },
-      { node: "dad", text: "More paneer", hard: false, said: { quote: "more paneer" } },
-      { node: "dad", text: "Wants 160 g protein", hard: false, said: { quote: "160 g protein" } }] },
-      nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }] } } }), { ...withDad(), log: (l: string) => logs.push(l) });
+  // Round 7 C3: code no longer drops a need naming a target's number; the prompt says a number is saved once (test below).
+  it("a need beside a target is kept as the read gave it", async () => {
+    const r = await readStep(fake({ needs: { upsert: [{ node: "dad", text: "120 g carbs max, and no sweets at dinner", hard: false, said: { quote: "120 g carbs max, no sweets at dinner" } }] },
+      nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 120, said: { quote: "120 g carbs max" } }] } } }), withDad());
     if (!r.ok) throw new Error("read failed");
-    expect(r.json.changes.needs!.upsert!.map((u) => u.text)).toEqual(["More paneer", "Wants 160 g protein"]);
+    expect(r.json.changes.needs!.upsert!.map((u) => u.text)).toEqual(["120 g carbs max, and no sweets at dinner"]);
     expect(r.json.changes.nutrition!.targets!.upsert).toHaveLength(1);
-    expect(logs).toContain('need "Wants more protein, at least 60 g a day" is a target\'s number said again: kept as the target only');
   });
   it("a need about something else from the same line is kept, though its quote names the target's number", async () => {
     const line = "Dad needs 70 g protein, and add more paneer to his lunches";

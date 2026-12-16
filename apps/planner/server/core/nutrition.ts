@@ -203,28 +203,6 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
 /** The words a nutrient goes by. */
 export const NUTRIENT_WORDS: Record<Nutrient, RegExp> = { kcal: /\b(kcal|calories?|cals?)\b/, protein_g: /\bproteins?\b/, carbs_g: /\bcarb(s|ohydrates?)?\b/,
   fat_g: /\bfats?\b/, fibre_g: /\bfib(re|er)s?\b/ };
-/** Whether a need repeats one of its person's number targets (owner, 15 Dec; review I3: never lose a stated rule): a soft, day-wide
- *  need (no meals, no dish words) whose own text names the target's nutrient and the target's own number (within 10%). A per-meal or
- *  hard need, or one with another number, is a rule of its own and stays. */
-export const repeatsTarget = (need: Pick<Need, "text" | "hard" | "meals" | "when">, targets: readonly NutritionTarget[]): boolean => {
-  if (need.hard || need.meals?.length || need.when?.length) return false;
-  const t = need.text.toLowerCase();
-  const nums = [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
-  return targets.some((x) => !!x.nutrient && NUTRIENT_WORDS[x.nutrient].test(t)
-    && [x.min, x.max].some((v) => typeof v === "number" && v > 0 && nums.some((n) => Math.abs(n - v) <= v * 0.1)));
-};
-/** The household with each person's needs that repeat one of their own number targets taken off (owner, 15 Dec: the old text
- *  twin of a target was still graded): such a need is never scored, and is gone at the next save. Needs about anything else stay. */
-export function withoutNumberTwins(h: Household): Household {
-  let changed = false;
-  const tree = h.tree.map((n) => {
-    if (!n.targets?.length || !n.needs?.some((x) => repeatsTarget(x, n.targets!))) return n;
-    changed = true;
-    return { ...n, needs: n.needs.filter((x) => !repeatsTarget(x, n.targets!)) };
-  });
-  return changed ? { ...h, tree } : h;
-}
-
 /** The nutrients a soft wish with no number names ("more protein", "fewer carbs"); none for a need with a number. */
 export const wishNutrients = (text: string): Nutrient[] => /\d/.test(text) ? [] : NUTRIENTS.filter((k) => NUTRIENT_WORDS[k].test(text.toLowerCase()));
 /** A person's mean per day of each nutrient over the full days of a plan (a partial day is left out); null when none. */

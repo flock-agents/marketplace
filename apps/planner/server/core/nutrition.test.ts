@@ -191,28 +191,13 @@ describe("plateNumbersText", () => {
   });
 });
 
-describe("a need that repeats a number target (owner, 15 Dec)", () => {
-  test("is never scored and goes at the next save; needs about other things stay", async () => {
-    const { withoutNumberTwins } = await import("./nutrition");
+// Round 7 C4: no need is dropped by code for naming a target's nutrient and number ("around 1800 calories and more fibre").
+describe("a need beside a number target", () => {
+  test("stays at every save", async () => {
     const { applyChanges } = await import("./edits");
-    const target: NutritionTarget = { id: "dad:protein_g", nutrient: "protein_g", min: 70, said: { quote: "at least 70 g protein" } };
-    const needs: Need[] = [
-      { id: "wants-more-protein-at-least-70-g-a-day", text: "wants more protein, at least 70 g a day", meals: [], hard: false, said: { quote: "70 g protein" } } as Need,
-      { id: "protein-60", text: "60 g protein most days", meals: [], hard: false, said: { quote: "60 g protein" } } as Need,
-      { id: "more-paneer", text: "more paneer at lunch", meals: [], hard: false, said: { quote: "more paneer" } } as Need,
-      { id: "carbs-100", text: "under 100 g carbs", meals: [], hard: false, said: { quote: "under 100 g carbs" } } as Need,
-    ];
-    const h = house({ targets: [target], needs });
-    const kept = ["protein-60", "more-paneer", "carbs-100", "breakfast-20", "hard-72"];
-    const h2 = house({ targets: [target], needs: [...needs,
-      { id: "breakfast-20", text: "at least 20 g protein at breakfast", meals: ["Breakfast"], hard: false, said: { quote: "20 g at breakfast" } } as Need,
-      { id: "hard-72", text: "70 g protein, doctor's orders", meals: [], hard: true, said: { quote: "70 g protein, doctor's orders" } } as Need] });
-    // Only the soft, day-wide twin with the target's own number goes; another number, a per-meal or a hard rule stays (review I3).
-    expect(dad(withoutNumberTwins(h2)).needs.map((x) => x.id)).toEqual(kept);
-    expect(dad(applyChanges(h2, {}, "2026-12-15")).needs.map((x) => x.id)).toEqual(kept);
-    expect(dad(withoutNumberTwins(h)).needs.map((x) => x.id)).toEqual(["protein-60", "more-paneer", "carbs-100"]);
-    // Nobody with a target: nothing goes.
-    expect(dad(withoutNumberTwins(house({ needs }))).needs).toHaveLength(4);
+    const target: NutritionTarget = { id: "dad:kcal", nutrient: "kcal", max: 1800, said: { quote: "around 1800 calories" } };
+    const needs: Need[] = [{ id: "kcal-fibre", text: "around 1800 calories and more fibre", meals: [], hard: false, said: { quote: "around 1800 calories and more fibre" } } as Need];
+    expect(dad(applyChanges(house({ targets: [target], needs }), {}, "2026-12-15")).needs.map((x) => x.id)).toEqual(["kcal-fibre"]);
   });
 });
 

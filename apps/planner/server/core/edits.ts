@@ -2,7 +2,7 @@
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
 import { dishKey, validFill, validShape } from "./shapes";
-import { NUTRIENTS, NUTRIENT_WORDS, withoutNumberTwins, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion } from "./nutrition";
+import { NUTRIENTS, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion } from "./nutrition";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
@@ -420,8 +420,7 @@ const renameNutrition = (n: NonNullable<Changes["nutrition"]>, at: (v: unknown) 
 /** The household with the read's changes in, as given. Pure. */
 export function applyChanges(h: Household, c0: Changes, today: string): Household {
   const c = resolvePeople(h.tree, c0);
-  // A need that repeats one of its person's number targets is dropped at every save (nutrition.ts withoutNumberTwins).
-  const tree = withoutNumberTwins({ ...h, tree: applyNutrition(applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today), c.nutrition, today) }).tree;
+  const tree = applyNutrition(applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today), c.nutrition, today);
   const routine = applyRoutine(h.routine, c.routine, today);
   return {
     tree,
@@ -717,21 +716,4 @@ export function ownNutrition(c: Changes, lines: readonly Said1[], tree: readonly
   const portions = n.portions?.upsert ? { ...n.portions, upsert: moved(n.portions.upsert, "count") } : n.portions;
   const targets = n.targets?.upsert ? { ...n.targets, upsert: moved(n.targets.upsert, "target") } : n.targets;
   return { ...c, nutrition: { ...n, ...(track ? { track: track as typeof n.track } : {}), ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
-}
-
-/** A number is saved once, as the target only (owner, 15 Dec: "at least 70 g protein" was also saved as a text need, and the
- *  scorer graded it twice): a need this read saves whose own text names a target's nutrient and its number is dropped and logged. */
-export function numberOnce(c: Changes, log: (l: string) => void = () => {}): Changes {
-  const targets = c.nutrition?.targets?.upsert ?? [];
-  if (!targets.length || !c.needs?.upsert?.length) return c;
-  const upsert = c.needs.upsert.filter((u) => {
-    // The need's own words only: a quote is often the family's whole line, which may carry the target beside another need
-    // ("70 g protein, and more paneer at lunch": the paneer need stays).
-    const text = str(u.text).toLowerCase();
-    const twice = targets.some((t) => !!t.nutrient && NUTRIENT_WORDS[t.nutrient].test(text)
-      && [t.min, t.max].some((v) => typeof v === "number" && new RegExp(`(^|[^\\d.])${String(v).replace(".", "\\.")}(?![\\d.]*\\d)`).test(text)));
-    if (twice) log(`need ${JSON.stringify(str(u.text))} is a target's number said again: kept as the target only`);
-    return !twice;
-  });
-  return upsert.length === c.needs.upsert.length ? c : { ...c, needs: { ...c.needs, upsert } };
 }

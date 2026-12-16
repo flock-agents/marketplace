@@ -31,7 +31,7 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, portionsMissing, withoutNumberTwins, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, portionsMissing, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import type { HouseholdFacts } from "./setup";
 import { foundLine, type FoundDish } from "./suggest";
@@ -243,8 +243,6 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
 }
 
 export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
-  // A need repeating a number target is never scored beside it (owner, 15 Dec), also one saved before that rule.
-  i = { ...i, household: withoutNumberTwins(i.household) };
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
@@ -671,10 +669,7 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). Its text is compared as
  *  saved: code does not judge meaning; the read sends a need said again back as saved (read.ts). */
 const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
-export function changeScope(before0: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
-  // A need that repeats a target's own number is dropped at every save (withoutNumberTwins): one dropped on the first save after
-  // an upgrade is no change of what the plan must meet (round 4: the first tell after the 5.7 overlay owed the whole week).
-  const before = withoutNumberTwins(before0);
+export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
   const meals = new Set<string>(), who = new Set<string>();
   // Compared by content, whatever the order of an item's fields (a saved item and the same item normalized again).
   const j = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
