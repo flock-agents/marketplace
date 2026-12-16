@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { dishOffer, gapToSearch, searchFor, suggestDishes } from "./suggest";
+import { dishOffer, gapToSearch, searchFor, suggestDishes, suggestSchema } from "./suggest";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal } from "./types";
 import { sdkSearch } from "../model";
@@ -17,11 +17,13 @@ const gap = (who: string, date: string, have: number, min = 60): Gap =>
 const h = house([node("p1", "Asha", [need("n1", "No mushrooms or eggs")], "person", ["age 41", "diabetic"]), node("p2", "Ravi")]);
 
 describe("the search is built from household facts only (owner, 15 Dec)", () => {
-  it("cuisine, diet, the hard \"no\" foods, the meal and the nutrient's way: never a name, an age or a health reason", () => {
+  // Round 7 S11: cuisine and diet are the suggest model's to judge from the family's rules and words, never the search's.
+  it("the hard \"no\" foods, the meal and the nutrient's way: never a name, an age, a health reason, a cuisine or a diet word", () => {
     const q = searchFor(h, gap("p1", "2026-12-16", 40), ["Breakfast"]);
     const all = [q.objective, ...q.search_queries].join(" ").toLowerCase();
     expect(all).toContain("high protein");
-    expect(all).toContain("vegetarian south indian");
+    expect(all).not.toContain("indian");
+    expect(all).not.toContain("vegetarian");
     expect(all).toContain("breakfast");
     expect(all).toContain("without mushroom, egg");
     for (const bad of ["asha", "ravi", "41", "diabetic"]) expect(all).not.toContain(bad);
@@ -34,9 +36,9 @@ describe("the search is built from household facts only (owner, 15 Dec)", () => 
     const q = searchFor(hh, g, ["Anay's tiffin", "Ekta gym shake", "Supper"]);
     const all = [q.objective, ...q.search_queries].join(" ").toLowerCase();
     for (const bad of ["diabetic", "ekta", "anay", "muslim", "household", "tiffin", "gym", "shake", "supper"]) expect(all).not.toContain(bad);
-    expect(all).toContain("without sugar, egg");
-    expect(q.search_queries).toEqual(["high protein vegetarian indian lunch recipes without sugar egg", "high protein vegetarian indian snack recipes without sugar egg",
-      "high protein vegetarian indian dinner recipes without sugar egg"]);
+    expect(all).toContain("without sugar, egg, pork");
+    // The meal's kind by its time only (round 7 S12): 08:00 is breakfast, 06:30 breakfast, Supper (no time) by the default.
+    expect(q.search_queries[0]).toBe("high protein home-cooked breakfast recipes without sugar egg pork");
   });
   it("a max target searches the other way", () => {
     const g = { ...gap("p1", "2026-12-16", 220), target: { id: "c", nutrient: "carbs_g", max: 150, said: { quote: "" } } } as Gap;
@@ -74,11 +76,14 @@ describe("dishes found for a gap", () => {
     const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Dinner"], plan, familyDishes: [] });
     expect(found.map((f) => [f.dish, f.meal])).toEqual([["Paneer tikka", "Dinner"]]);
   });
-  it("a dish found for the meal kind of the gap's slot is that slot's: \"Lunch\" is the gap's \"Kavi's tiffin\"", async () => {
+  // Round 7 S12: the answer's meal is one of the given slot names (an enum); a dish for any other meal is dropped, never matched back.
+  it("a dish's meal is one of the gap's slots by name; the hard rules and their food words reach the suggest model, not the search", async () => {
     const hh = { ...h, routine: { ...h.routine, meals: [{ name: "Kavi's tiffin", time: "12:30" }, { name: "Dinner" }] } } as unknown as Household;
     const a = answer([{ ...row("Moong chilla", ["moong dal"]), meal: "Lunch" }, { ...row("Sprouts usal", ["moong sprouts"]), meal: " kavi's tiffin " }]);
     const found = await suggestDishes(a.ask, { household: hh, gap: gap("p1", "2026-12-16", 40), meals: ["Kavi's tiffin"], plan, familyDishes: [] });
-    expect(found.map((f) => [f.dish, f.meal])).toEqual([["Moong chilla", "Kavi's tiffin"], ["Sprouts usal", "Kavi's tiffin"]]);
+    expect(found.map((f) => [f.dish, f.meal])).toEqual([["Sprouts usal", "Kavi's tiffin"]]);
+    expect(JSON.stringify(suggestSchema(["Kavi's tiffin"]))).toContain(`"meal":{"type":"string","enum":["Kavi's tiffin"]}`);
+    expect(a.seen[0].user).toContain("Their rules for this person (judge diet from these):");
   });
   it("no search on this Flock: the call answers from its own knowledge", async () => {
     const a = answer([row("Sprouts usal", ["moong sprouts"])]);
