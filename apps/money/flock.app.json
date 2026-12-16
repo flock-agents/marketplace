@@ -198,7 +198,7 @@
           "change": {
             "label": "Change",
             "type": "formula",
-            "expr": "round(({value} - {invested}) * 100 / {invested}, 1)",
+            "expr": "({value} - {invested}) / {invested}",
             "format": "percent"
           }
         },
@@ -238,7 +238,7 @@
           "progress": {
             "label": "Progress",
             "type": "formula",
-            "expr": "round({saved} * 100 / {target})",
+            "expr": "{saved} / {target}",
             "format": "percent"
           }
         },

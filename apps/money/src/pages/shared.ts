@@ -53,7 +53,7 @@ export function useOverviewLead(): LeadSetting {
 // Each table's fields, named once: the page blocks (View), a row's own page and the owner's own pages read them.
 // The first field is the row's title. Labels match flock.app.json customize, so a renamed field reads the same everywhere.
 // Receipt has no kind: it shows as the files field the kit serves. Gain, Change and Progress are worked out by the kit
-// (template formulas in flock.app.json) and never edited; Change is a signed percent, Progress a plain one.
+// (template formulas in flock.app.json) and never edited; Change and Progress are fractions, shown as a percent (0.82 reads 82%).
 defineTableFields<Transaction>("transactions", () => [
   { key: "merchant", label: "Merchant", width: "wide" },
   { key: "date", label: "Date", kind: "date" },
@@ -68,12 +68,12 @@ defineTableFields<Holding>("holdings", () => [
   { key: "invested", label: "Invested", kind: "money", align: "end" },
   { key: "value", label: "Worth today", kind: "money", align: "end" },
   { key: "gain", label: "Gain", kind: "signed", align: "end", editable: false },
-  { key: "change", label: "Change", kind: "percent", align: "end", editable: false },
+  { key: "change", label: "Change", kind: "ratio", align: "end", editable: false },
 ]);
 defineTableFields<Goal>("goals", () => [
   { key: "goal", label: "Goal", width: "wide" },
   { key: "saved", label: "Saved so far", kind: "money", align: "end" },
   { key: "target", label: "Target", kind: "money", align: "end" },
   { key: "by", label: "By", kind: "date" },
-  { key: "progress", label: "Progress", kind: "share", align: "end", editable: false },
+  { key: "progress", label: "Progress", kind: "ratio", align: "end", editable: false },
 ]);

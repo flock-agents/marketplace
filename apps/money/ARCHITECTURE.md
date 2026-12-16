@@ -90,9 +90,9 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
   template's or the row's direction). Rows from before `direction` get it from their sign at start; amounts never change.
 - `budgets`: `category`, `month` (YYYY-MM), `limit_amount`. What was spent is never stored; it is summed from the transactions.
   A month with no limits uses the latest earlier month's.
-- `holdings`: `name`, `kind`, `value` (worth today), `invested`. `gain` (worth minus invested) and `change` (the gain as a
-  percent of invested) are template formulas in `flock.app.json`: worked out by the kit at every read, never stored.
-- `goals`: `goal`, `saved`, `target`, `by` (ISO date). `progress` (saved over target, a percent) is a template formula.
+- `holdings`: `name`, `kind`, `value` (worth today), `invested`. `gain` (worth minus invested) and `change` (the gain over
+  invested, a fraction shown as a percent) are template formulas in `flock.app.json`: worked out by the kit at every read, never stored.
+- `goals`: `goal`, `saved`, `target`, `by` (ISO date). `progress` (saved over target, a fraction shown as a percent) is a template formula.
 
 ### Pages
 

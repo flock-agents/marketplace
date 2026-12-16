@@ -7,14 +7,14 @@
   row is stored (`server/direction.ts`). Changing the field turns the sign round. An agent that writes a negative amount
   still records money spent. Rows from before get the field from their sign at the next start; no amount changes.
 - Investments shows the gain again: worth today, invested and gain in one strip, in compact rupees (₹2.75L). Each holding
-  has a Gain and a Change (the gain as a percent of invested), worked out by the app at every read and shown in the table.
+  has a Gain and a Change (the gain over invested, a fraction shown as a percent: 0.292 reads 29%), worked out by the app at every read and shown in the table.
   The strip is a new block, `summary`; the two numbers it replaces (`totals`, with `worth` and `invested`) are gone, so a
   change the owner made to them is listed as off. The share by kind chart no longer names its series (the binding fills it).
-- Goals have a Progress field: saved over target, as a percent, worked out at every read. The Goals page keeps its bar
+- Goals have a Progress field: saved over target, a fraction shown as a percent (0.82 reads 82%), worked out at every read. The Goals page keeps its bar
   per goal.
 - A transaction has a Receipt: photos or files of the bill, on its page. A transaction's page and its links are named by
   its merchant, not its date.
-- Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `server/direction.ts`,
+- Built with Flock's component library 1.17.1 (a percent formula is a fraction, shown with the `ratio` kind); needs Flock 0.34.0 or later. A customized copy: take `server/direction.ts`,
   `server/index.ts`, `server/db/schema.ts`, `server/db/constants.ts`, `src/pages/shared.ts`, `pages/investments.json` and
   the `customize` block of `flock.app.json`.
 

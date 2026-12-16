@@ -28,9 +28,10 @@ describe("money data", () => {
       { schema, seed, dbFile: ":memory:", appName: "T", codeDir: join(import.meta.dir, "..") });
     const rows = ((await (await hono.request("/api/_data/holdings?limit=50", { headers: { "X-Flock-User": "owner" } })).json()) as any).rows as any[];
     const of = (name: string) => rows.find((r) => r.name.startsWith(name));
-    expect(of("Parag Parikh")).toMatchObject({ gain: 280000, change: 29.2 });
+    expect(of("Parag Parikh")).toMatchObject({ gain: 280000 });
+    expect(of("Parag Parikh").change).toBeCloseTo(0.292, 3);
     expect(of("SBI FD")).toMatchObject({ gain: 0, change: 0 });
     const goals = ((await (await hono.request("/api/_data/goals?limit=50", { headers: { "X-Flock-User": "owner" } })).json()) as any).rows as any[];
-    expect(goals.find((g) => g.goal === "Goa trip").progress).toBe(82);
+    expect(goals.find((g) => g.goal === "Goa trip").progress).toBeCloseTo(0.82, 2);
   });
 });
