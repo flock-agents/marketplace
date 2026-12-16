@@ -18,11 +18,13 @@ For each dish name given, answer per ONE unit of the household measure that fits
 - tbsp (15 ml) or tsp (5 ml): sugar, butter, honey, oil added at the table
 Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}), and the numbers for one unit as plain estimates: ${NUTRIENTS.join(", ")} (kcal; grams for the rest).
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
+A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
-portion, an elder a little less than an adult; a person with no stage is an adult. Take their needs and notes into account and keep
-to the counts they already said (given as said). Never ask for weight or height.`;
+portion, an elder a little less than an adult; a person with no stage is an adult. A count of servings the dish's name gives
+is that count. Take their needs and notes into account and keep to the counts they already said (given as said). Never ask for
+weight or height.`;
 
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] },

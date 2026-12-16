@@ -46,12 +46,17 @@ describe("nutrition math", () => {
     expect(r[0].numbers.protein_g).toBeCloseTo(16.5);
     expect(tracked(h).map((p) => p.id)).toEqual(["dad"]);
   });
-  test("servings: dish name count wins", () => {
+  // Round 7 S5: code reads no count from a dish's name ("Five spice chicken", "Two-egg omelette"); the numbers read answers per one
+  // of the servings a name gives and puts that count in the person's portion.
+  test("servings: a count in a dish name is the model's portion, never code's", async () => {
     const h = house({ portions: [{ dish: "Boiled eggs", count: 2, by: "family" }] });
-    expect(servingsOf("Four boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [])).toBe(4);
-    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [])).toBe(2);
-    expect(servingsOf("half Idli", nums("idli"), "Lunch", dad(h), [])).toBe(0.5);
-    expect(servingsOf("1.5 Idli", nums("idli"), "Lunch", dad(h), [])).toBe(1.5);
+    // The dish key leaves the name's count out: their own count of the dish is the one used; with no row, not counted yet.
+    expect(servingsOf("Four boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [])).toBe(2);
+    expect(servingsOf("Four boiled eggs", nums("boiled eggs"), "Lunch", dad(house()), [])).toBeNull();
+    expect(servingsOf("Five spice chicken", nums("idli"), "Lunch", dad(house({ portions: [{ dish: "Five spice chicken", count: 1, by: "model" }] })), [])).toBe(1);
+    const { NUMBERS_SYSTEM } = await import("./numbers");
+    expect(NUMBERS_SYSTEM).toContain(`A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.`);
+    expect(NUMBERS_SYSTEM.replace(/\s+/g, " ")).toContain("A count of servings the dish's name gives is that count.");
   });
   test("servings: a weight or volume in a dish name is never a count (owner, 15 Dec)", () => {
     const h = house({ portions: [{ dish: "100 g roasted soybeans", count: 1, by: "model" }] });
@@ -62,9 +67,6 @@ describe("nutrition math", () => {
     expect(servingsOf("2 cups poha", nums("poha"), "Breakfast", dad(h), [])).toBeNull();
     expect(servingsOf("Half a bowl of toor dal", nums("toor dal"), "Lunch", dad(h), [])).toBeNull();
     expect(servingsOf("250 ml lassi", nums("tea"), "Lunch", dad(h), [])).toBeNull();
-    // a bare count still counts
-    expect(servingsOf("2 phulka", nums("phulka"), "Lunch", dad(h), [])).toBe(2);
-    expect(servingsOf("Two gulab jamun", nums("idli"), "Lunch", dad(h), [])).toBe(2);
     // and the plan's numbers stay sane: one bowl, not 100
     const r = plateNumbers([meal("2026-12-16", "Lunch", { dad: ["100 g roasted soybeans"] })], h, () => soy);
     expect(r[0].numbers.kcal).toBe(450);
