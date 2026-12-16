@@ -662,6 +662,17 @@ describe("the nutrition offer and the read-back", () => {
       expect(k.planner.week.households.load().setup.whichDish ?? null).toBeNull();
     });
 
+    // Round 7 review m2: only the line of the correction not kept is dropped; the turn's other saved lines stay.
+    it("a correction not kept beside another fact saved: only the correction's line is dropped", async () => {
+      const read = { ...fact("our upma", ["peas"], "our upma has peas"), saved: ["Upma has peas in it (dish fact).", "Appa walks every morning."],
+        tree: { upsert: [{ id: "appa", about: ["walks every morning"], said: [{ quote: "Appa walks every morning", by: "Manish" }] }] } };
+      const model = fakeModel({ read: [read], ...answers() });
+      const k = await tracked(model);
+      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our upma has peas, and Appa walks every morning", who: "Manish" }] });
+      expect(said(r)).toContain("I couldn't find upma in your plan or your dishes, so nothing is changed.");
+      expect(r.saved).toEqual(["Appa walks every morning."]);
+    });
+
     it("no dish fits: nothing is kept and the reply says so plainly", async () => {
       const model = fakeModel({ read: [fact("upma", ["peas"], "our upma has peas")] });
       const k = await tracked(model);
