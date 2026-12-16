@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.4
+
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- The Overview's Recent shows the last 8 events again, as 1.1 did.
+- A number with its own unit (kg, steps) shows the unit beside each of its last readings on the Overview.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- A customized copy: take `src/pages/OverviewPage.tsx` and the `recent` and `readings` pages in `flock.app.json`.
+
 ## 1.2.0-beta.3
 
 - The chosen number's last five readings show in its own format again: a reading in rupees as money (₹34,600), a % as a
