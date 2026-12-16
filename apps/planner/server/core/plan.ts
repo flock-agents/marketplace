@@ -102,17 +102,20 @@ own dishes first, and any real dish that fits them. When a meal comes with "fami
 
 ${MEAL_RULES}`;
 
-/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): guidance only. */
+/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): guidance only,
+ *  kept near the person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls). */
 export const PORTION_RULE = `A nutrition target a person is short of or over may also be met by that one person's portion of a dish
 on their plate at that meal: the meal's portions lists { who, dish, count }, the count in the dish's unit as given under "portions
-now", only for such a change; a dish name still never carries a count. A portion must be one a real person of that age would eat
-at one meal; prefer a different dish over an oversized portion. A portion set by the family stays as it is.`;
+now", only for such a change; a dish name still never carries a count. A changed portion stays near that person's usual count of
+the dish under "portions now" (already sized for who they are): a small step up or down from it, never a portion for a bigger
+eater than they are; a gap bigger than that is met by a different dish rich in what is short, or stays short. A portion set by
+the family stays as it is.`;
 
 /** A firm target that pulls against what the family said about a person or a meal (owner, 16 Dec, live run 6: protein against
  *  a light dinner): prompt guidance only, no code rule. */
 export const TARGET_HABIT_RULE = `When a nutrition target pulls against something the family said about that person or that meal
 (light, small, simple, only a little), first choose dishes that serve both: a light meal gets light dishes rich in that nutrient.
-Swap a dish before adding one, and raise a portion only within reason. Never make a meal they said is light heavy to close a gap:
+Swap a dish before adding one, and raise a portion only a small step above their usual. Never make a meal they said is light heavy to close a gap:
 what still cannot be met stays short.`;
 
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is

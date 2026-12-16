@@ -94,7 +94,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     expect(model.purposes()).toContain("revise");
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.system.replace(/\s+/g, " ")).toContain("prefer a different dish over an oversized portion");
+    expect(revise.system.replace(/\s+/g, " ")).toContain("never a portion for a bigger eater than they are");
     expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family), Boiled eggs 2 piece");
     // Said in plain words on its meal, the dishes the same; the target still missed is said as before (5 + 24 g of 60 g).
     expect(done.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", from: dishes, to: dishes, portions: ["Appa: 4 boiled eggs (usually 2 boiled eggs)"] }]);
