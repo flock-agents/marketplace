@@ -1042,7 +1042,7 @@ export function cycle(d: CycleDeps) {
     if (answeredWish !== household) { d.log("nutrition ask: a target replaced a soft wish for the same nutrient"); household = answeredWish; }
     const kidWeight = childWeightLoss(known, household, (await d.facts?.().catch(() => null)) ?? null);
     if (kidWeight.notes.length) { d.log("nutrition ask: a child's wish to lose weight not kept"); household = kidWeight.household; }
-    const snackAdded = r.snackYes === true && openNutrition?.snack.length ? withSnackSlot(household, openNutrition.snack) : null;
+    const snackAdded = r.snackYes === true && openNutrition?.snack.length ? withSnackSlot(household, openNutrition.snack, r.snackSlot ?? null) : null;
     if (snackAdded) { d.log(`nutrition ask: snack slot "${snackAdded.slot}" added`); household = snackAdded.household; }
     else if (openNutrition?.snack.length) d.log(`nutrition ask: snack ${r.snackYes === false ? "declined" : left?.snack.length ? "not answered, asked once more" : "not answered, closed"}`);
     if (left?.number.length) d.log(`nutrition ask: number not answered, asked once more`);

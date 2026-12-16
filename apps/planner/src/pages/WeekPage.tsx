@@ -3,7 +3,7 @@ import { Button, Confirm, ErrorCard, Icon, Page, Row, Skeleton, Value, safeHref,
 import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayOf } from "../../server/dates";
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
-import { agentName, dishNote, linkWeek, mealLines, plannedText, slotsOnDay, textList, weekTitle, weekToOpen } from "./format";
+import { agentName, dishNote, linkWeek, mealLines, plannedText, slotLabel, slotsOnDay, textList, weekTitle, weekToOpen } from "./format";
 import { dayToOpen, personDay, personSlotsOn, type NutritionAnswer, type PersonDay } from "./rings";
 import { BirdStack, PersonTab, PersonView, unitSent } from "./NutritionRings";
 import { changesLeft, ownLine, portionKey, savedText, stepPortion, withChanges } from "./portions";
@@ -304,7 +304,7 @@ export function WeekPage() {
                     <span className="pl-day-meal" key={slot}>
                       <span className="pl-day-line">
                         <i aria-hidden="true" />
-                        <span className="pl-slot-name">{slot}</span>
+                        <span className="pl-slot-name">{slotLabel(slot, family.data?.slots ?? [])}</span>
                         {mealWhat(mealAt(date, slot))}
                         {sel ? editButton(key) : <span />}
                       </span>
@@ -346,7 +346,7 @@ export function WeekPage() {
             return (
               <div className="pl-meal-card" key={slot}>
                 <div className="pl-meal-card-head">
-                  <span className="pl-meal-card-main"><span className="pl-slot-cap">{slot}</span>{mealWhat(mealAt(day, slot))}</span>
+                  <span className="pl-meal-card-main"><span className="pl-slot-cap">{slotLabel(slot, family.data?.slots ?? [])}</span>{mealWhat(mealAt(day, slot))}</span>
                   {editButton(key)}
                 </div>
                 {editing === key ? editor(day, slot) : null}

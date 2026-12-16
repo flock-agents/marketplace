@@ -162,6 +162,24 @@ describe("the light snack offer (owner, 17 Dec)", () => {
     expect(k.planner.week.households.load().setup.nutritionAsk ?? null).toBeNull();
   });
 
+  // Live run 8 bug 12: the yes to "an evening snack" made a slot named "Snack" with no time.
+  it("a yes keeps the name and time the reply or the offer named; the read is told how to give them", async () => {
+    const { k, model } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: true, snack_slot: { name: "Evening snack", time: "17:30" } })]);
+    await say(k, "Ekta should get 70 g of protein a day");
+    await say(k, "yes, an evening snack around 5:30");
+    const snack = k.planner.week.households.load().household.routine.meals.find((m) => m.for?.includes("wife"))!;
+    expect([snack.name, snack.time, snack.for]).toEqual(["Evening snack", "17:30", ["wife"]]);
+    expect(model.calls[1].system).toContain('"snack_slot"');
+    // The Week page reads whose slot it is.
+    const { familyView } = await import("../family");
+    expect(familyView(k.planner.week.households.load().household).slots.find((x) => x.name === "Evening snack")).toEqual({ name: "Evening snack", for: ["Ekta"] });
+    // A name already taken: the person's name is added; no name read: "Snack", as before.
+    const { withSnackSlot } = await import("./nutritionAsk");
+    const h = k.planner.week.households.load().household;
+    expect(withSnackSlot(h, ["wife"], { name: "Evening snack", time: "17:00" })?.slot).toBe("Evening snack for Ekta");
+    expect(withSnackSlot(h, ["son"], null)?.slot).toBe("Snack");
+  });
+
   it("a no: never asked again, the slots unchanged", async () => {
     const more = { ...target, min: 80, quote: "make it 80 g" };
     const { k } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: false }), read({ nutrition: { targets: { upsert: [more] } } })]);

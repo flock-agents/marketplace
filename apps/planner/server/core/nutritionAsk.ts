@@ -142,14 +142,17 @@ export function nutritionAskOf(before: Household, after: Household, asked: reado
 }
 
 /** A yes to the snack: one slot for those people alone, planned like any slot. Named "Snack" unless a slot has that name. */
-export function withSnackSlot(h: Household, ids: readonly string[]): { household: Household; slot: string } | null {
+export function withSnackSlot(h: Household, ids: readonly string[], named: { name: string; time: string | null } | null = null): { household: Household; slot: string } | null {
   const who = ids.filter((id) => h.tree.some((n) => n.id === id && n.kind === "person"));
   if (!who.length) return null;
   const taken = (s: string) => h.routine.meals.some((m) => m.name.trim().toLowerCase() === s.toLowerCase());
   const names = who.map((id) => h.tree.find((n) => n.id === id)!.name.trim());
-  const name = ["Snack", `Snack for ${andList(names)}`].find((s) => !taken(s));
+  // The name and time the reply or the offer named (the read's snack_slot; live run 8: "Snack" with no time), else "Snack".
+  const base = named?.name.trim() || "Snack";
+  const name = [base, `${base} for ${andList(names)}`].find((s) => !taken(s));
   if (!name) return null;
-  const slot: RoutineMeal = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, for: who, usual: "A light, healthy snack" };
+  const time = named?.time && /^\d{2}:\d{2}$/.test(named.time) ? named.time : null;
+  const slot: RoutineMeal = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, for: who, usual: "A light, healthy snack", ...(time ? { time } : {}) };
   // Between lunch and dinner: placed before the last slot of the day when the routine ends with one.
   const meals = [...h.routine.meals];
   meals.splice(Math.max(meals.length - 1, 0), 0, slot);

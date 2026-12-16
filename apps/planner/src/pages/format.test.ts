@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
 import { agentName, cartNote, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
   mealLines, patternFields, patternSource, pickerItems, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
-  linkWeek, plannedText, weekToOpen } from "./format";
+  linkWeek, plannedText, slotLabel, weekToOpen } from "./format";
 
 describe("mealLines", () => {
   const everyone = ["Shiva", "Agastya", "Meera"];
@@ -328,5 +328,18 @@ describe("the Week page's week", () => {
     expect(weekToOpen({ ...base, current: null, other: null })).toBeNull();
     expect(weekToOpen({ ...base, current: wk({}), other: null })).toBeNull();
     expect(weekToOpen({ ...base, planned: "2026-11-16", current: null, other: null })).toBe("2026-11-16");
+  });
+});
+
+// Live run 8 bug 12: a snack slot for Ekta alone showed as "Snack", whose it is nowhere on the week list.
+describe("slotLabel", () => {
+  const slots = [{ name: "Breakfast" }, { name: "Evening snack", for: ["Ekta"] }, { name: "Snack box for Anay", for: ["Anay"] }, { name: "Tea", for: ["Ekta", "Viru"] }];
+  it("names the person of a one-person slot, once", () => {
+    expect(slotLabel("Evening snack", slots)).toBe("Evening snack · Ekta");
+    expect(slotLabel("evening snack", slots)).toBe("evening snack · Ekta");
+    expect(slotLabel("Snack box for Anay", slots)).toBe("Snack box for Anay");
+    expect(slotLabel("Tea", slots)).toBe("Tea");
+    expect(slotLabel("Breakfast", slots)).toBe("Breakfast");
+    expect(slotLabel("Dinner", slots)).toBe("Dinner");
   });
 });
