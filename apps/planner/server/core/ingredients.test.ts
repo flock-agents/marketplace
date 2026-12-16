@@ -104,6 +104,41 @@ describe("ingredientValues: the table, then USDA, the web, the model", () => {
     expect(r.purposes()).toEqual(["ingredients"]);
     expect(got.get("paneer")?.source).toBe("model");
   });
+  it("one the pick answer leaves out goes on like a none: the web, then one estimate call; the others are kept as picked", async () => {
+    const searched: string[][] = [];
+    const search: WebSearch = async (req) => { searched.push(req.search_queries ?? []); return { ok: true, results: [] }; };
+    let n = 0;
+    const r = rig({ ingredients: (user: string) => {
+      n++;
+      const asked = askedIngredients(user);
+      // The pick leaves "Chicken without skin" out; the estimate call (no candidates) answers it.
+      if (n === 1) return { ingredients: asked.filter((x) => x.name === "Ghee").map((x) => ({ name: x.name, pick: x.candidates.find((c) => c.food === "Butter, Clarified butter (ghee)")!.id })) };
+      expect(asked).toEqual([{ name: "Chicken without skin", candidates: [] }]);
+      return { ingredients: [{ name: "Chicken without skin", pick: "none", ...per(120, 21, 0, 3, 0) }] };
+    } });
+    const store = memoryStore();
+    const got = await ingredientValues(r.ask, ["Ghee", "Chicken without skin"], { store, search });
+    expect(r.purposes()).toEqual(["ingredients", "ingredients"]);
+    expect(searched).toEqual([["Chicken without skin nutrition facts per 100 g"]]);
+    expect(got.get("ghee")!.source).toMatch(/^usda:\d+$/);
+    expect(got.get("chicken without skin")).toMatchObject({ source: "model", per: per(120, 21, 0, 3, 0) });
+    expect(store.rows.get("chicken without skin")?.source).toBe("model");
+  });
+  it("one left out that the web finds: saved from the web, no estimate call", async () => {
+    const search: WebSearch = async () => ({ ok: true, results: [{ title: "Kokum facts", url: "https://example.org/kokum", snippet: "Per 100 g: 60 kcal" }] });
+    const r = rig({ ingredients: { ingredients: [] }, ingredient_web: { foods: [{ name: "Kokum", url: "https://example.org/kokum", ...per(60, 1, 14, 0.5, 2) }] } });
+    const got = await ingredientValues(r.ask, ["Kokum"], { store: memoryStore(), search });
+    expect(r.purposes()).toEqual(["ingredients", "ingredient_web"]);
+    expect(got.get("kokum")?.source).toBe("web:https://example.org/kokum");
+  });
+  it("a dish whose ingredient the pick left out still gets its numbers", async () => {
+    const r = rig({ numbers: { dishes: [{ dish: "Chicken curry", unit: "bowl", ingredients: [{ name: "Chicken without skin", grams: 100 }, { name: "Ghee", grams: 10 }] }] },
+      ingredients: (user: string) => ({ ingredients: askedIngredients(user).filter((x) => !x.candidates.length || x.name !== "Chicken without skin")
+        .map((x) => (x.candidates.length ? { name: x.name, pick: "none", ...per(900, 0, 0, 100, 0) } : { name: x.name, pick: "none", ...per(120, 21, 0, 3, 0) })) }) });
+    const got = await readNumbers(r.ask, ["Chicken curry"], undefined, undefined, { store: memoryStore() });
+    expect(r.purposes()).toEqual(["numbers", "ingredients", "ingredients"]);
+    expect(got.ok && got.json[0]).toMatchObject({ dish: "Chicken curry", per: per(210, 21, 0, 13, 0) });
+  });
   it("a failed pick call saves nothing: those ingredients stay unknown", async () => {
     const r = rig({ ingredients: "invalid" });
     const store = memoryStore();

@@ -113,8 +113,9 @@ export const WEB_SCHEMA = { type: "object", properties: { foods: { type: "array"
 const SEARCH_BATCH = 5;
 
 /** Each ingredient's values per 100 g, by normalised name: the table's first; the rest in one pick call over their closest USDA
- *  foods, then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. All found
- *  are saved once. An ingredient none of these gives (a failed call) is left out, so its dish has no numbers yet. */
+ *  foods, then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. One the pick
+ *  answer leaves out goes on like a none; a none with no estimate gets one more call for it. All found are saved once. An
+ *  ingredient none of these gives (a failed call) is left out, so its dish has no numbers yet. */
 export async function ingredientValues(ask: Ask, names: readonly string[], src: IngredientSource): Promise<Map<string, IngredientValue>> {
   const log = src.log ?? (() => {});
   const first = new Map<string, string>();
@@ -138,6 +139,8 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
     if (f) found.push({ name: k, per: f.per, source: `usda:${f.id}`, food: f.desc, at });
     else none.push({ key: k, name, estimate: valuesOf(x) });
   }
+  // One the answer left out goes on as a none: one ingredient never costs its dish the numbers.
+  for (const [k, name] of unknown) if (!found.some((f) => f.name === k) && !none.some((y) => y.key === k)) none.push({ key: k, name, estimate: null });
   if (none.length && src.search) {
     for (let i = 0; i < none.length; i += SEARCH_BATCH) {
       const part = none.slice(i, i + SEARCH_BATCH);
@@ -156,6 +159,18 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
         if (!part.some((y) => y.key === k) || !hit || !per || found.some((f) => f.name === k)) continue;
         found.push({ name: k, per, source: `web:${hit.url}`, food: hit.title, at });
       }
+    }
+  }
+  // A none still without values and with no estimate (left out of the answer, or answered with none): the same call again with no
+  // candidates, for the model's own estimate.
+  const guess = none.filter((x) => !x.estimate && !found.some((f) => f.name === x.key));
+  if (guess.length) {
+    const g = await ask<{ ingredients?: Record<string, unknown>[] }>("ingredients", { system: PICK_SYSTEM, schema: PICK_SCHEMA,
+      user: `Ingredients (JSON):\n${JSON.stringify(guess.map((x) => ({ name: x.name, candidates: [] })))}` });
+    if (!g.ok) log(`ingredients: no estimate (${g.code}) for ${guess.map((x) => x.name).join(", ")}`);
+    else for (const x of Array.isArray(g.json?.ingredients) ? g.json.ingredients : []) {
+      const y = guess.find((z) => z.key === ingredientKey(String(x?.name ?? "")));
+      if (y && !y.estimate) y.estimate = valuesOf(x);
     }
   }
   for (const x of none) if (x.estimate && !found.some((f) => f.name === x.key)) found.push({ name: x.key, per: x.estimate, source: "model", at });
