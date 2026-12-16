@@ -46,10 +46,8 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.gallery",
   "labels": {
-    "nav.gallery": "All",
-    "title.gallery": "Directory"
+    "nav.gallery": "All"
   },
   "useCases": {
     "for": [

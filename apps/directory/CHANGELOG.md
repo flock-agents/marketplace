@@ -9,6 +9,7 @@
   spaces, hyphens, dots or brackets, and a leading +). Numbers already kept are read as they are.
 - A customized copy: take `pages/gallery.json` (or add the `placeholder` to your own gallery view), the `objects` and
   the `phone` field of `flock.app.json`. Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later.
+- The `title.gallery` label and `titleFromName` are gone: a page file's title is the page's own name, renamed as data.
 
 ## 1.2.0-beta.2
 

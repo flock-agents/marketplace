@@ -14,10 +14,8 @@
     "phone"
   ],
   "labels": {
-    "nav.gallery": "All",
-    "title.gallery": "Directory"
+    "nav.gallery": "All"
   },
-  "titleFromName": "title.gallery",
   "tables": {
     "entries": {
       "columns": {
