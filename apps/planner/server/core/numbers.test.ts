@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { NUMBERS_SYSTEM, familyNumbers, portionPeople, readNumbers } from "./numbers";
+import { NUMBERS_SCHEMA, NUMBERS_SYSTEM, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { readUnknownNumbers } from "./loop";
 import { householdFacts } from "./setup";
 
@@ -42,6 +42,13 @@ const dad = { id: "dad", name: "Dad", relation: "father", stage: "adult" as cons
   dishes: [{ dish: "Aloo paratha" }, { dish: "Curd", unit: "bowl" as const }] };
 
 describe("default portions come with the numbers (round 6 fix I1: no call of their own)", () => {
+  it("each count keeps the stage the read sized it for; an unknown stage is left out (round 7 fix I1)", async () => {
+    const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "dad", count: 2, stage: "elder" }] },
+      { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1, stage: "infant" }] }] } as any });
+    const r = await readNumbers(ask, ["Aloo paratha", "Dal"], undefined, [{ ...dad, dishes: [{ dish: "Aloo paratha" }, { dish: "Dal" }] }]);
+    expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "dad", count: 2, stage: "elder" }], [{ who: "dad", count: 1 }]]);
+    expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["child","adult","elder"]}');
+  });
   it("readNumbers with people: one call; each row keeps the counts of the people asked about that dish, positive only", async () => {
     const asked: string[] = [];
     const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [

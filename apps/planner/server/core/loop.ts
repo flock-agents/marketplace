@@ -236,7 +236,7 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
   if (read.length) book.keep(read.map((x) => ({ dish: x.dish, unit: x.unit, per: x.per, meal: unknown.get(norm(x.dish))!.meal })));
   for (const x of r.json) for (const c of x.counts ?? []) {
     const mine = people.find((p) => p.id === c.who)?.dishes.find((y) => norm(y.dish) === norm(x.dish));
-    if (mine) added.set(c.who, [...(added.get(c.who) ?? []), { dish: mine.dish, count: c.count, unit: "unit" in mine ? mine.unit : x.unit, by: "model" }]);
+    if (mine) added.set(c.who, [...(added.get(c.who) ?? []), { dish: mine.dish, count: c.count, unit: "unit" in mine ? mine.unit : x.unit, by: "model", ...(c.stage ? { stage: c.stage } : {}) }]);
   }
   log(`loop: numbers read for ${read.map((x) => x.dish).join(", ") || "none"}${added.size ? `; default portions for ${[...added].map(([id, rows]) => `${id} ${rows.map((x) => x.dish).join(", ")}`).join("; ")}` : ""}`);
   return { learned: [...unknown.keys()], added };

@@ -24,11 +24,15 @@ listed for them, in the unit their dish gives (else the unit you answer). Judge 
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
 portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
-(given as said). Never ask for weight or height.`;
+(given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for (child, adult or
+elder): the one given, else yours.`;
 
+/** The life stages the numbers read answers for a person it judged (round 7 fix I1: the read-back names it). */
+export const JUDGED_STAGES = ["child", "adult", "elder"] as const;
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] },
-  portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["id", "count"] } },
+  portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 },
+    stage: { type: "string", enum: [...JUDGED_STAGES] } }, required: ["id", "count", "stage"] } },
   kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" }, fibre_g: { type: "number" } },
   required: ["dish", "unit", ...NUTRIENTS] } } }, required: ["dishes"] };
 
@@ -51,7 +55,7 @@ const isMeasure = (v: unknown): v is Measure => (MEASURES as readonly string[]).
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 
 /** `counts`: the people's portions of it asked with it (`readNumbers` people), each in their dish's unit or else this row's. */
-type NumbersRow = { dish: string; unit: Measure; per: Numbers; counts?: { who: string; count: number }[] };
+type NumbersRow = { dish: string; unit: Measure; per: Numbers; counts?: { who: string; count: number; stage?: Portion["stage"] }[] };
 
 async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Record<string, string>> = {}, people: readonly PortionPerson[] = []): Promise<Asked<NumbersRow[]>> {
   const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
@@ -69,9 +73,9 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
     const vals = NUTRIENTS.map((n) => num(x[n]));
     if (vals.some((v) => v === null)) continue;
     const per = Object.fromEntries(NUTRIENTS.map((n, i) => [n, vals[i]!])) as Numbers;
-    const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown }) => {
-      const id = String(c?.id ?? ""), count = num(c?.count);
-      return count && who.some((p) => p.id === id && p.dishes.some((y) => norm(y.dish) === norm(dish))) ? [{ who: id, count }] : [];
+    const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
+      const id = String(c?.id ?? ""), count = num(c?.count), stage = JUDGED_STAGES.find((s) => s === c?.stage);
+      return count && who.some((p) => p.id === id && p.dishes.some((y) => norm(y.dish) === norm(dish))) ? [{ who: id, count, ...(stage ? { stage } : {}) }] : [];
     });
     out.set(dish, { dish, unit: x.unit, per, ...(counts.length ? { counts } : {}) });
   }

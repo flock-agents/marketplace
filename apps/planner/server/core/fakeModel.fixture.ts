@@ -74,9 +74,9 @@ export const numbersAsked = (req: ModelRequest) => {
 };
 
 /** A numbers answer: each dish asked with `row(dish)` (its unit and numbers), and for each person asked about it `count(dish, who)`
- *  (1 by default) as their portion (round 6 fix I1: the portions come with the numbers). */
-export const numbersAnswer = (row: (dish: string) => object, count: (dish: string, who: string) => number = () => 1) => (req: ModelRequest) => {
+ *  (1 by default) as their portion (round 6 fix I1: the portions come with the numbers), sized for `stage(who)` (adult by default). */
+export const numbersAnswer = (row: (dish: string) => object, count: (dish: string, who: string) => number = () => 1, stage: (who: string) => string = () => "adult") => (req: ModelRequest) => {
   const a = numbersAsked(req);
   return { dishes: a.dishes.map((dish) => ({ dish, ...row(dish),
-    portions: a.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: count(dish, p.id) })) })) };
+    portions: a.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: count(dish, p.id), stage: stage(p.id) })) })) };
 };

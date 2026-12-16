@@ -26,7 +26,9 @@ export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family
 export type PersonNutrition = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
  *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. */
-export type Portion = { dish: string; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said };
+export type Portion = { dish: string; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
+  /** On a model row: the life stage the numbers read sized it for (round 7 fix I1), what the read-back names without Flock's age. */
+  stage?: "child" | "adult" | "elder" };
 /** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
  *  120" are as firm as "strictly"): code checks it like a hard rule. Words with no number ("more protein") are a need, never this.
  *  A row stored with an older `level` ("guidance") is read the same way: the field is no longer looked at. */
