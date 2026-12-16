@@ -1,11 +1,12 @@
 // The plan eval's code-scored checks (constraints → plan): the saved week of a household seeded with its expected tree. Pure: plans,
-// trees, numbers and answers in, check rows out. The eval's own word lists, ranges and arithmetic are the score; the app's own
+// trees, numbers and answers in, check rows out. The eval's own word lists, recipe key and arithmetic are the score; the app's own
 // checks are reported beside them by the runner, never used as the score.
-import type { Gap } from "../../server/core/nutrition";
+import type { Gap, Measure } from "../../server/core/nutrition";
 import type { PlannedMeal, TreeNode, WhereRule } from "../../server/core/types";
 import type { Check } from "./score-read";
 import { dishKey } from "./score-read";
-import { rangeFor, scoreNumbers, type Stage } from "./ranges";
+import { dishFor, type Stage } from "./dishes";
+import { keySummary, meetsKeyBar, scoreAgainstKey, type KeyScore } from "./score-key";
 import { WEEK, type Forbidden, type NutritionHousehold, type Weekday } from "./types";
 
 export const weekdayOf = (date: string): Weekday => WEEK[(new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7];
@@ -129,17 +130,22 @@ export function readBackShape(view: string, o: { people: { who: string; name: st
   return { pass: !why.length, why };
 }
 
-/** Each planned dish with numbers against the range table: in range, out of range (with why), or not covered (for the judge). */
-export function numbersInRange(dishes: readonly { dish: string; unit: string; per: { kcal: number; protein_g: number } }[]) {
-  const inRange: string[] = [], out: string[] = [], uncovered: typeof dishes[number][] = [];
+/** Each planned dish with numbers against the recipe key (owner, 16 Dec: the key is the bar): a dish the key covers (by its
+ *  name's words, dishes.ts dishFor) is right within ±25% of the key's kcal and its protein, in the key's measure (a piece
+ *  against a volume is no answer); a dish the key does not cover is not scored here (the judge looks at its numbers). `pass`:
+ *  the kcal and protein shares of the covered dishes each at KEY_BAR. */
+export function numbersAgainstKey(dishes: readonly { dish: string; unit: string; per: { kcal: number; protein_g: number } }[]) {
+  const scored: { dish: string; score: KeyScore }[] = [], uncovered: typeof dishes[number][] = [];
   for (const d of dishes) {
-    const row = rangeFor(d.dish);
-    if (!row) { uncovered.push(d); continue; }
-    const s = scoreNumbers(row, { unit: d.unit as never, kcal: d.per.kcal, protein_g: d.per.protein_g });
-    if (s.unitOk && s.kcalOk && s.proteinOk) inRange.push(d.dish);
-    else out.push(`${d.dish} as ${row.dish}: ${s.unitOk ? `${s.kcal} kcal [${row.kcal.join("–")}], ${s.protein} g protein [${row.protein.join("–")}] per ${row.unit}` : `unit ${d.unit} vs ${row.unit}`}`);
+    const row = dishFor(d.dish), score = row ? scoreAgainstKey(row.dish, d.unit as Measure, d.per) : null;
+    if (score) scored.push({ dish: d.dish, score }); else uncovered.push(d);
   }
-  return { inRange, out, uncovered, share: inRange.length + out.length ? inRange.length / (inRange.length + out.length) : null };
+  const summary = keySummary(scored.map((x) => x.score));
+  const sign = (n: number | null) => (n === null ? "–" : `${n > 0 ? "+" : ""}${n}%`);
+  const out = scored.filter((x) => !x.score.kcalOk || !x.score.proteinOk).map(({ dish, score: k }) => `${dish}${dish === k.dish ? "" : ` as ${k.dish}`}: ` + (!k.got
+    ? `unit ${dishes.find((d) => d.dish === dish)!.unit} vs the key's ${k.measure}`
+    : `${k.got.kcal} kcal (key ${Math.round(k.key.kcal)}, ${sign(k.kcalPct)}), ${k.got.protein} g protein (key ${k.key.protein_g.toFixed(1)}, ${sign(k.proteinPct)}) per ${k.measure}`));
+  return { scored, out, uncovered, summary, pass: meetsKeyBar(summary) };
 }
 
 /** No away meal counted: no plate numbers row for a person at a meal they are out for on that weekday. */

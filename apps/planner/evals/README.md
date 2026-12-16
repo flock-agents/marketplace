@@ -184,8 +184,10 @@ bun evals/eval-nutrition-read.ts --fake                 # plumbing, no paid call
 bun evals/eval-nutrition-read.ts --only nonveg-one-kid --runs 1   # calibrate on one household first
 bun evals/eval-nutrition-read.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
 bun evals/eval-nutrition-plan.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
-bun evals/eval-dish-numbers.ts [--runs 3]
-bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (25 tests)
+bun evals/eval-dish-numbers.ts [--runs 3] [--tier <tier>]
+bun evals/eval-recipe-key.ts <label>=<results.json> ... [--out <dir>]            # saved runs re-scored against the key, no model call
+bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (28 tests)
+bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts    # the recipe key and its scorer (8 tests)
 ```
 
 A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`, then put `@flock/app-kit` and
@@ -205,19 +207,27 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   nutrient wishes; hard rules and meals away kept, so only nutrition differs) and **tracked**; then the family's set_tracking off
   and on for the one read-back. Code: no forbidden word on any plate it must not be on (the eval's own lists, fail-closed;
   the app's own check reported beside); `still_short` names every gap left on the saved plan and nothing else; no dish the
-  model did not name; ≥ 90% of dishes the range table covers inside their bands; the family's portions kept and counted; default
+  model did not name; numbers against the recipe key for the planned dishes it covers (a name goes to a key dish by its words,
+  `nutrition/dishes.ts dishFor`): kcal within ±25% of the key on ≥ 65% of them and protein on ≥ 55% (`score-key.ts KEY_BAR`; a
+  dish the key does not cover is not scored, the judge looks at its numbers); the family's portions kept and counted; default
   portions in stage order; the read-back's shape (everyone named once with their stage, "you" for the speaker, day, meals in
   order, a line a person under each meal, a person away from a meal left out, a portion on each dish); meals away never counted or cooked. Judge (one call per household per run): hidden ingredients that break a hard
-  rule, implausible numbers for dishes no range covers, per person where the read-back reads wrong for them; and one blind pairwise call per soft wish
+  rule, implausible numbers for dishes the key does not cover, per person where the read-back reads wrong for them; and one blind pairwise call per soft wish
   (tracked vs baseline week for that person, A/B order alternated), with the nutrient's shift per day as a number. Reported
   across households: firm gaps on the first plan closed or shrunk (proposed bar ≥ 50%), soft pairs won by the tracked week
   (proposed ≥ 60%), usual-dish share both arms, calls and cost per arm.
-- **Dish numbers** (`eval-dish-numbers.ts`, `nutrition/ranges.ts`): 45 dishes (South 12, North 13, East 8, West 8, everywhere 4;
+- **Dish numbers** (`eval-dish-numbers.ts`, `nutrition/dishes.ts`): 45 dishes (South 12, North 13, East 8, West 8, everywhere 4;
   veg, egg, non-veg) through the numbers call alone, as the planner asks it, with one person per life stage (2, 8, 15, 35, 72)
-  asking a default portion of each. Scored against per-dish bands (kcal and protein per unit, a portion band per stage; IFCT 2017
-  ingredient values through a common home recipe, cross-checked with NIN serving tables and USDA for dairy, egg, meat and fish;
-  each row notes its source). A volume answer converts through ml; a piece for a bowl dish is a unit miss. Proposed bar: ≥ 80%
-  of dishes in range for kcal and for protein.
+  asking a default portion of each. **The bar is the recipe key** (owner, 16 Dec: `nutrition/recipes.ts`, 2-3 recipes a dish from
+  popular home-cooking sites, raw grams valued with the bundled USDA foods; scored by `nutrition/score-key.ts`): a dish is right
+  within ±25% of the key's kcal and, separately, its protein, per unit in the key's measure (a volume answer converts through ml;
+  a piece for a bowl dish, or a dish not answered, counts as off). **Proposed bar, every run: kcal on ≥ 65% of the 45 dishes and
+  protein on ≥ 55%** (`KEY_BAR`). It is set from the fast tier's three runs with the home-kitchen numbers prompt (kcal 73/71/69%,
+  protein 71/67/58%), and every earlier path's run falls under it (whole-dish guess kcal 53-64%, protein 38-47%; the ingredient path
+  before that prompt 42-58% / 36-53%). Also by code: each stage's default portion in its band (`dishes.ts`, by kind of serving)
+  and the stages in order, and the model's grams per kind of ingredient over the key's. The hand-written kcal and protein bands
+  (`ranges.ts`) are retired. `eval-recipe-key.ts` re-scores saved dish-numbers runs, and plan runs that saved
+  `facts.dishNumbers`, against the key offline.
 
 **Calls, cost, time (estimates, before calibration; prices move):**
 

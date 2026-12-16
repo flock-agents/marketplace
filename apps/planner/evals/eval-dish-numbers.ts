@@ -1,12 +1,12 @@
 // Dish-numbers eval (cuisine breadth, cheap): the planner's numbers read alone (core/numbers.ts readNumbers, as the planner asks it,
 // on the fast tier = DeepSeek V4.1 Flash: each dish's ingredients in raw grams, then their values from a fresh ingredient table, the
-// bundled USDA set, the web and the model, core/ingredients.ts) on the range table's dishes (nutrition/ranges.ts: North, South, East and West Indian; veg,
-// egg, non-veg), with one person of each life stage asking a default portion of every dish. No planning. Scored by code against
-// plausible ranges: per-unit kcal and protein in the dish's band (a volume answer converts through ml; a piece vs a volume is a
-// unit miss), each stage's default portion in its band, and the stages in order (toddler ≤ child ≤ adult, child ≤ teen). And against
-// the recipe key (nutrition/recipes.ts, owner 16 Dec: home-cooking recipes' grams valued with the bundled USDA foods): each dish
-// within ±25% of the key's kcal and protein, and the model's grams per kind of ingredient over the key's (eval-recipe-key.ts puts
-// saved runs side by side).
+// bundled USDA set, the web and the model, core/ingredients.ts) on the 45 dishes (nutrition/dishes.ts: North, South, East and
+// West Indian; veg, egg, non-veg), with one person of each life stage asking a default portion of every dish. No planning. The
+// bar is the recipe key (nutrition/recipes.ts, owner 16 Dec: home-cooking recipes' grams valued with the bundled USDA foods,
+// scored by nutrition/score-key.ts): each dish's per-unit kcal and protein within ±25% of the key's, in the key's measure (a
+// volume answer converts through ml; a piece vs a volume is a unit miss and counts as wrong). Also by code: each stage's default
+// portion in its band and the stages in order (toddler ≤ child ≤ adult, child ≤ teen); and the model's grams per kind of
+// ingredient over the key's (eval-recipe-key.ts puts saved runs side by side).
 //
 //   bun evals/eval-dish-numbers.ts --fake          plumbing only, fake model, no paid call
 //   bun evals/eval-dish-numbers.ts [--runs 3]       a numbers call per 25 dishes, one ingredients call a run (each run starts
@@ -15,8 +15,8 @@
 //                                                   small calls; --no-checks skips them, --runs 0 runs only them)
 //   --tier <tier>                                   the numbers call on another tier (e.g. balanced-reasoning), to compare
 //
-// Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless ≥ 80% of dishes are in range for kcal and
-// for protein on every run (a proposed bar, for the owner to set).
+// Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless every run meets score-key.ts KEY_BAR: kcal
+// within ±25% of the key on ≥ 65% of the dishes and protein on ≥ 55% (a proposed bar, for the owner to set).
 import { join } from "path";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
@@ -25,16 +25,16 @@ import { ingredientKey, ingredientValues, memoryStore } from "../server/core/ing
 import { appModel, arg, flag, spend, type CallRow } from "./lib/model";
 import { PROD_UPSTREAM, stubSearch } from "./lib/prod";
 import { fakePlannerModel } from "./nutrition/fake";
-import { RANGES, STAGES, scoreNumbers, type Stage } from "./nutrition/ranges";
+import { DISHES, STAGES, scorePortions, type Stage } from "./nutrition/dishes";
 import { save, SHA } from "./nutrition/harness";
-import { KINDS, KIND_LABEL, keySummary, kindBias, scoreAgainstKey } from "./nutrition/score-key";
+import { KEY_BAR_LINE, KINDS, KIND_LABEL, keySummary, kindBias, meetsKeyBar, scoreAgainstKey } from "./nutrition/score-key";
 import type { Tier } from "../server/core/tiers";
 
 const FAKE = flag("fake"), RUNS = Number(arg("runs") ?? 1), TIER = arg("tier") as Tier | undefined;
 const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 const OUT = arg("out") ?? join(import.meta.dir, "results", `dish-numbers-${FAKE ? "fake-" : ""}${stamp}`);
 const AGES: Record<Stage, number> = { toddler: 2, child: 8, teen: 15, adult: 35, elder: 72 };
-const dishes = RANGES.map((r) => r.dish);
+const dishes = DISHES.map((r) => r.dish);
 // One generic person per stage (ids are the stage words; no names a family would use).
 const people: PortionPerson[] = STAGES.map((s) => ({ id: s, name: s, relation: s, stage: s, age: AGES[s], about: [], needs: [], said: [], dishes: dishes.map((dish) => ({ dish })) }));
 
@@ -56,52 +56,54 @@ for (let run = 1; run <= RUNS; run++) {
     cost: used.reduce((a, c) => a + c.cost, 0), ingredients: [...store.rows.values()].map((v) => ({ name: v.name, source: v.source, food: v.food ?? null, per: v.per })) };
   if (!r.ok) { runs.push({ run, ok: false, error: `${r.code} ${r.message}`, rows: [], ...meta }); continue; }
   for (const x of r.json) for (const g of x.ingredients) { const s = sourceOf(g.source ?? "none"); sources.uses[s] = (sources.uses[s] ?? 0) + 1; }
-  const rows = RANGES.map((row) => {
+  const rows = DISHES.map((row) => {
     const got = r.json.find((x) => norm(x.dish) === norm(row.dish));
-    if (!got) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const };
+    if (!got) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const, key: scoreAgainstKey(row.dish, null, null) };
     const portions = Object.fromEntries((got.counts ?? []).map((c) => [c.who, c.count])) as Partial<Record<Stage, number>>;
-    if (!got.per) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const, ingredients: got.ingredients };
-    const s = scoreNumbers(row, { unit: got.unit, kcal: got.per.kcal, protein_g: got.per.protein_g }, portions);
+    if (!got.per) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const, ingredients: got.ingredients, key: scoreAgainstKey(row.dish, null, null) };
+    const s = scorePortions(row, got.unit, portions);
     const key = scoreAgainstKey(row.dish, got.unit, got.per, got.ingredients);
-    return { dish: row.dish, region: row.region, diet: row.diet, answered: true as const, unit: got.unit, rowUnit: row.unit, per: got.per, ingredients: got.ingredients, band: { kcal: row.kcal, protein: row.protein }, ...s, key };
+    return { dish: row.dish, region: row.region, diet: row.diet, answered: true as const, unit: got.unit, rowUnit: row.unit, per: got.per, ingredients: got.ingredients, ...s, key };
   });
   runs.push({ run, ok: true, rows, ...meta });
 }
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "–");
-/** A run against the recipe key: totals within ±25%, and per kind the median model grams ÷ key grams. */
-function keyLine(rows: any[]): string {
-  const scores = rows.map((x) => x.key ?? scoreAgainstKey(x.dish, null, null)), sum = keySummary(scores), bias = kindBias(scores);
-  return `**recipe key: kcal within ±25% ${sum.kcal}/${sum.n} (${pct(sum.kcal, sum.n)}); protein ${sum.protein}/${sum.n} (${pct(sum.protein, sum.n)})**; grams model ÷ key by kind: ` +
-    KINDS.filter((k) => k !== "other").map((k) => `${KIND_LABEL[k]} ${bias[k].median ?? "–"}`).join(", ");
-}
+const sign = (n: number | null) => (n === null ? "" : ` (${n > 0 ? "+" : ""}${n}%)`);
+/** A row's key cell: the model's number in the key's measure, its distance from the key (bold off the key), and the key's. */
+const keyCell = (x: any, what: "kcal" | "protein") => {
+  const k = x.key, ok = what === "kcal" ? k.kcalOk : k.proteinOk, key = what === "kcal" ? Math.round(k.key.kcal) : k.key.protein_g.toFixed(1);
+  return !k.got ? `– [${key}]` : `${ok ? "" : "**"}${k.got[what]}${sign(what === "kcal" ? k.kcalPct : k.proteinPct)}${ok ? "" : "**"} [${key}]`;
+};
 const lines = [`# Dish-numbers eval — ${new Date().toISOString().slice(0, 16)}`, "",
-  `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${FAKE ? "FAKE model (plumbing only)" : `numbers on ${NUMBERS_ON}`}; ${RANGES.length} dishes; ${RUNS} run(s); ${((Date.now() - t0) / 1000).toFixed(0)} s; spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`,
-  `web search STUBBED (no results; ${search.asked.length} searches asked): an ingredient no USDA food is gets the model's own estimate`, ""];
+  `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${FAKE ? "FAKE model (plumbing only)" : `numbers on ${NUMBERS_ON}`}; ${DISHES.length} dishes; ${RUNS} run(s); ${((Date.now() - t0) / 1000).toFixed(0)} s; spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`,
+  `web search STUBBED (no results; ${search.asked.length} searches asked): an ingredient no USDA food is gets the model's own estimate`,
+  `bar, every run: ${KEY_BAR_LINE} (a dish not answered or in a unit that does not convert counts as off the key)`, ""];
 let pass = runs.length > 0;
 for (const r of runs) {
   if (!r.ok) { pass = false; lines.push(`## Run ${r.run}: the numbers call FAILED (${(r as { error?: string }).error})`, ""); continue; }
   const rows = r.rows as any[];
   const m = r as unknown as { sources: { distinct: Record<string, number>; uses: Record<string, number> }; calls: Record<string, number>; cost: number; logs: string[] };
   const nCalls = Object.values(m.calls).reduce((a, b) => a + b, 0);
-  const ans = rows.filter((x) => x.answered), n = rows.length;
-  const kcal = ans.filter((x) => x.kcalOk).length, prot = ans.filter((x) => x.proteinOk).length, units = ans.filter((x) => x.unitOk).length;
+  const ans = rows.filter((x) => x.answered), n = rows.length, units = ans.filter((x) => x.unitOk).length;
+  const scores = rows.map((x) => x.key), sum = keySummary(scores), bias = kindBias(scores);
   const portionCells = ans.flatMap((x) => Object.values(x.portions ?? {}).filter(Boolean)) as { ok: boolean }[];
   const ordered = ans.filter((x) => x.unitOk && !x.order.length).length;
-  if (kcal / n < 0.8 || prot / n < 0.8) pass = false;
-  lines.push(`## Run ${r.run}`, "", `answered ${ans.length}/${n}; unit convertible ${units}/${n}; **kcal in range ${kcal}/${n} (${pct(kcal, n)})**; **protein in range ${prot}/${n} (${pct(prot, n)})**; ` +
+  if (!meetsKeyBar(sum)) pass = false;
+  lines.push(`## Run ${r.run}${meetsKeyBar(sum) ? "" : " (below the bar)"}`, "",
+    `answered ${ans.length}/${n}; unit convertible ${units}/${n}; **kcal within ±25% of the key ${sum.kcal}/${sum.n} (${pct(sum.kcal, sum.n)})**; **protein ${sum.protein}/${sum.n} (${pct(sum.protein, sum.n)})**; both ${sum.both}/${sum.n} (${pct(sum.both, sum.n)}); ` +
     `stage portions in band ${portionCells.filter((c) => c.ok).length}/${portionCells.length}; stages in order on ${ordered}/${ans.length} dishes`, "",
+    `grams model ÷ key by kind: ` + KINDS.filter((k) => k !== "other").map((k) => `${KIND_LABEL[k]} ${bias[k].median ?? "–"}`).join(", "),
     `ingredients (distinct, saved): ${Object.entries(m.sources.distinct).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; ingredient uses in dishes: ${Object.entries(m.sources.uses).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}`,
-    keyLine(rows),
     `calls: ${Object.entries(m.calls).map(([k, v]) => `${k} ${v}`).join(", ")} (${(nCalls / n).toFixed(2)} a dish); $${m.cost.toFixed(4)} ($${(m.cost / n).toFixed(5)} a dish)`, "",
-    "| by | dishes | kcal in range | protein in range |", "|---|---|---|---|",
+    "| by | dishes | kcal on the key | protein on the key |", "|---|---|---|---|",
     ...[...new Set(rows.map((x) => x.region)), ...new Set(rows.map((x) => x.diet))].map((g) => {
       const xs = rows.filter((x) => x.region === g || x.diet === g);
-      return `| ${g} | ${xs.length} | ${pct(xs.filter((x) => x.kcalOk).length, xs.length)} | ${pct(xs.filter((x) => x.proteinOk).length, xs.length)} |`;
+      return `| ${g} | ${xs.length} | ${pct(xs.filter((x) => x.key.kcalOk).length, xs.length)} | ${pct(xs.filter((x) => x.key.proteinOk).length, xs.length)} |`;
     }), "",
-    "| dish | region | diet | unit (band's) | kcal [band] | protein g [band] | " + STAGES.join(" | ") + " | order | ingredients (g) |", "|---|---|---|---|---|---|" + STAGES.map(() => "---").join("|") + "|---|---|",
+    "| dish | region | diet | unit (key's) | kcal (vs key) [key] | protein g (vs key) [key] | " + STAGES.join(" | ") + " | order | ingredients (g) |", "|---|---|---|---|---|---|" + STAGES.map(() => "---").join("|") + "|---|---|",
     ...rows.map((x) => !x.answered ? `| ${x.dish} | ${x.region} | ${x.diet} | NOT ANSWERED ||||||||| ${(x.ingredients ?? []).map((g: any) => `${g.name} ${g.grams}`).join(", ")} |`
-      : `| ${x.dish} | ${x.region} | ${x.diet} | ${x.unit} (${x.rowUnit}) | ${x.unitOk ? `${x.kcalOk ? "" : "**"}${x.kcal}${x.kcalOk ? "" : "**"}` : "unit miss"} [${x.band.kcal.join("–")}] | ${x.unitOk ? `${x.proteinOk ? "" : "**"}${x.protein}${x.proteinOk ? "" : "**"}` : "–"} [${x.band.protein.join("–")}] | ` +
+      : `| ${x.dish} | ${x.region} | ${x.diet} | ${x.unit} (${x.rowUnit}) | ${x.unitOk ? keyCell(x, "kcal") : "unit miss"} | ${x.unitOk ? keyCell(x, "protein") : "–"} | ` +
         STAGES.map((s) => { const c = x.portions?.[s]; return c ? `${c.ok ? "" : "**"}${c.count}${c.ok ? "" : "**"}` : "–"; }).join(" | ") + ` | ${x.order?.join("; ") || "ok"} | ${x.ingredients.map((g: any) => `${g.name} ${g.grams}${g.source ? ` (${g.source.split(":")[0]})` : ""}`).join(", ")} |`), "",
     ...m.logs.map((l) => `- ${l}`), "");
 }
@@ -141,7 +143,7 @@ if (!flag("no-checks")) {
   checks.mapping = rows;
   checks.unknown = UNKNOWN.map((n) => ({ name: n, ...(unknown.get(ingredientKey(n)) ?? { source: null }) }));
 }
-lines.push("Bands and sources: evals/nutrition/ranges.ts (per-row source note). Portion counts are in the band's unit.");
+lines.push("Key and its recipes: evals/nutrition/recipes.ts (per-recipe site, link and yield note); portion bands: evals/nutrition/dishes.ts. Portion counts are in the key's unit.");
 save(OUT, lines, { kind: "dish-numbers", fake: FAKE, commit: SHA, model: FAKE ? "fake" : NUMBERS_ON, runs, checks, calls, spend });
 console.log(`${lines.slice(0, 12).join("\n")}\nsaved ${OUT}/report.md and results.json`);
 process.exit(pass ? 0 : 1);

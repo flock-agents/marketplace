@@ -2,15 +2,15 @@
 //   bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts
 import { describe, expect, test } from "bun:test";
 import { usdaFoods } from "../../server/core/ingredients";
-import { RANGES } from "./ranges";
+import { DISHES } from "./dishes";
 import { FOODS, medianGrams, RECIPE_KEY } from "./recipes";
-import { keyNumbers, kindBias, kindOf, scoreAgainstKey } from "./score-key";
+import { KEY_BAR, keyNumbers, keySummary, kindBias, kindOf, meetsKeyBar, scoreAgainstKey } from "./score-key";
 
 describe("recipe key", () => {
-  test("one entry per range dish, in the range's measure, from 2-3 recipes with a site, a link and a yield note", () => {
-    expect(RECIPE_KEY.map((k) => k.dish).sort()).toEqual(RANGES.map((r) => r.dish).sort());
+  test("one entry per eval dish, in the dish's measure, from 2-3 recipes with a site, a link and a yield note", () => {
+    expect(RECIPE_KEY.map((k) => k.dish).sort()).toEqual(DISHES.map((r) => r.dish).sort());
     for (const k of RECIPE_KEY) {
-      expect(k.measure).toBe(RANGES.find((r) => r.dish === k.dish)!.unit);
+      expect(k.measure).toBe(DISHES.find((r) => r.dish === k.dish)!.unit);
       expect(k.recipes.length).toBeGreaterThanOrEqual(2);
       expect(k.recipes.length).toBeLessThanOrEqual(3);
       expect(new Set(k.recipes.map((x) => x.url)).size).toBe(k.recipes.length);
@@ -61,6 +61,17 @@ describe("scoring against the key", () => {
       "tapioca pearls": "grain", yogurt: "dairy", "heavy cream": "dairy", paneer: "dairy", "goat meat": "meat", "chicken thigh": "meat", "rohu fish": "meat", eggs: "meat",
       onion: "veg", tomatoes: "veg", vegetables: "veg", "bitter melon": "other", "fenugreek leaves": "veg", tamarind: "other", jaggery: "other", peanuts: "other" };
     for (const [name, kind] of Object.entries(want)) expect([name, kindOf(name)]).toEqual([name, kind]);
+  });
+  test("the bar: kcal and protein shares each at KEY_BAR; a dish not answered counts in the share as off the key; nothing scored fails", () => {
+    expect(KEY_BAR).toEqual({ kcal: 0.65, protein: 0.55 });
+    const at = (kcal: number, protein: number, n = 45) => meetsKeyBar({ n, kcal, protein });
+    expect(at(30, 25)).toBe(true);   // 67% / 56%
+    expect(at(29, 45)).toBe(false);  // 64% kcal
+    expect(at(45, 24)).toBe(false);  // 53% protein
+    expect(at(0, 0, 0)).toBe(false);
+    const k = keyNumbers(RECIPE_KEY.find((x) => x.dish === "Idli")!.median);
+    const sum = keySummary([scoreAgainstKey("Idli", "piece", { kcal: k.kcal, protein_g: k.protein_g }), scoreAgainstKey("Rasam", null, null), scoreAgainstKey("Not a key dish", "bowl", { kcal: 1, protein_g: 1 })]);
+    expect(sum).toEqual({ n: 2, kcal: 1, protein: 1, both: 1 });
   });
   test("kind bias: model grams over key grams, only where the key carries the kind", () => {
     const s = scoreAgainstKey("Dal tadka", "bowl", { kcal: 100, protein_g: 5 }, [{ name: "pigeon peas", grams: 44 }, { name: "oil", grams: 2 }])!;

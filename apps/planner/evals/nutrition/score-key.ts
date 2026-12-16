@@ -10,6 +10,12 @@ export const KINDS: Kind[] = ["fat", "grain", "pulse", "dairy", "meat", "veg", "
 export const KIND_LABEL: Record<Kind, string> = { fat: "oil / fat", grain: "grain / flour", pulse: "dal / legume", dairy: "dairy", meat: "meat / fish / egg", veg: "vegetables / fruit", other: "sugar, nuts, seeds, coconut" };
 /** A total within this share of the key's counts as right. */
 export const KEY_TOLERANCE = 0.25;
+/** The bar (owner, 16 Dec: the key replaces the hand-written bands): at least this share of the dishes scored within ±25% of the
+ *  key, for kcal and for protein, on every run. Proposed from the fast tier's three runs on the ingredient path with the
+ *  home-kitchen prompt (dish-numbers-20261216105328: kcal 73/71/69%, protein 71/67/58%), under them by about one to two dishes in
+ *  45 and above every earlier path's runs on protein (whole-dish guess 38-47%, ingredient path before the prompt 36-53%); for the
+ *  owner to set. */
+export const KEY_BAR = { kcal: 0.65, protein: 0.55 } as const;
 
 let values: Map<string, IngredientValue> | null = null;
 /** The key names' values per 100 g, from their USDA foods (the bundled table the app reads). */
@@ -70,7 +76,7 @@ export function scoreAgainstKey(dish: string, unit: Measure | null, per: { kcal:
   const range = { kcal: [Math.min(...each.map((x) => x.kcal)), Math.max(...each.map((x) => x.kcal))] as [number, number],
     protein: [Math.min(...each.map((x) => x.protein_g)), Math.max(...each.map((x) => x.protein_g))] as [number, number] };
   const kinds = { key: gramsByKind(grams(k.median)), got: null as Record<Kind, number> | null };
-  // Model units in one of the key's measure (as ranges.ts scoreNumbers): a piece against a volume does not convert.
+  // Model units in one of the key's measure (as dishes.ts scorePortions): a piece against a volume does not convert.
   const f = unit ? convert(1, k.measure, unit) : null;
   if (!per || f === null) return { dish: k.dish, measure: k.measure, key, range, got: null, kcalOk: false, proteinOk: false, kcalPct: null, proteinPct: null, kinds };
   const got = { kcal: per.kcal * f, protein: per.protein_g * f };
@@ -101,3 +107,7 @@ export function keySummary(scores: readonly (KeyScore | null)[]) {
   const s = scores.filter((x): x is KeyScore => !!x);
   return { n: s.length, kcal: s.filter((x) => x.kcalOk).length, protein: s.filter((x) => x.proteinOk).length, both: s.filter((x) => x.kcalOk && x.proteinOk).length };
 }
+/** A summary meets KEY_BAR: something scored, and the kcal and protein shares each at their bar. */
+export const meetsKeyBar = (sum: { n: number; kcal: number; protein: number }) => sum.n > 0 && sum.kcal / sum.n >= KEY_BAR.kcal && sum.protein / sum.n >= KEY_BAR.protein;
+/** The bar in words, for check names and reports. */
+export const KEY_BAR_LINE = `kcal and protein each within ±${KEY_TOLERANCE * 100}% of the recipe key on ≥ ${Math.round(KEY_BAR.kcal * 100)}% / ≥ ${Math.round(KEY_BAR.protein * 100)}% of dishes`;

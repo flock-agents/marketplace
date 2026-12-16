@@ -7,8 +7,10 @@ import { readBack } from "../../server/messages";
 import { expectedRoutine, expectedTree } from "./build";
 import { HOUSEHOLDS } from "./households";
 import { judgeSoftPair } from "./judge";
-import { RANGES, rangeFor, scoreNumbers, STAGES, portionBand } from "./ranges";
-import { awayNotCounted, forbiddenHits, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./score-plan";
+import { DISHES, dishFor, portionBand, scorePortions, STAGES } from "./dishes";
+import { RECIPE_KEY } from "./recipes";
+import { keyNumbers } from "./score-key";
+import { awayNotCounted, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./score-plan";
 import { barPass, dishKey, scoreRead, type Turn } from "./score-read";
 import type { NutritionHousehold } from "./types";
 
@@ -183,30 +185,48 @@ describe("stageOrder and awayNotCounted", () => {
   });
 });
 
-describe("ranges", () => {
-  test("about 40 dishes across all four regions and veg, egg, non-veg; every band sane; every row has a source", () => {
-    expect(RANGES.length).toBeGreaterThanOrEqual(40);
-    for (const g of ["North", "South", "East", "West"]) expect(RANGES.filter((r) => r.region === g).length).toBeGreaterThanOrEqual(6);
-    for (const d of ["veg", "egg", "nonveg"]) expect(RANGES.some((r) => r.diet === d)).toBe(true);
-    expect(new Set(RANGES.map((r) => r.dish)).size).toBe(RANGES.length);
-    for (const r of RANGES) {
-      expect(r.kcal[0]).toBeLessThan(r.kcal[1]); expect(r.protein[0]).toBeLessThan(r.protein[1]); expect(r.source.length).toBeGreaterThan(10);
-      expect(r.protein[1] * 4).toBeLessThan(r.kcal[1]); // protein kcal never above the dish's
+describe("dishes", () => {
+  test("about 40 dishes across all four regions and veg, egg, non-veg; every portion band sane; every dish finds itself", () => {
+    expect(DISHES.length).toBeGreaterThanOrEqual(40);
+    for (const g of ["North", "South", "East", "West"]) expect(DISHES.filter((r) => r.region === g).length).toBeGreaterThanOrEqual(6);
+    for (const d of ["veg", "egg", "nonveg"]) expect(DISHES.some((r) => r.diet === d)).toBe(true);
+    expect(new Set(DISHES.map((r) => r.dish)).size).toBe(DISHES.length);
+    for (const r of DISHES) {
       for (const s of STAGES) expect(portionBand(r, s)[0]).toBeLessThan(portionBand(r, s)[1]);
-      expect(rangeFor(r.dish)).toBe(r);
+      expect(dishFor(r.dish)).toBe(r);
     }
   });
-  test("a planned name finds the most specific row", () => {
-    expect([rangeFor("Curd rice")?.dish, rangeFor("Plain curd")?.dish, rangeFor("Jeera rice")?.dish, rangeFor("Moong dal")?.dish, rangeFor("Sabudana khichdi")?.dish, rangeFor("Egg curry")?.dish, rangeFor("Vegetable pulao")])
+  test("a planned name finds the most specific dish", () => {
+    expect([dishFor("Curd rice")?.dish, dishFor("Plain curd")?.dish, dishFor("Jeera rice")?.dish, dishFor("Moong dal")?.dish, dishFor("Sabudana khichdi")?.dish, dishFor("Egg curry")?.dish, dishFor("Vegetable pulao")])
       .toEqual(["Curd rice", "Plain curd", "Steamed rice", "Dal tadka", "Sabudana khichdi", "Dim er dalna", null]);
   });
-  test("numbers in another volume convert through ml; a piece for a bowl dish is a unit miss; dal with twice the protein is out", () => {
-    const dal = rangeFor("Dal tadka")!;
-    expect(scoreNumbers(dal, { unit: "cup", kcal: 200, protein_g: 10 }, { adult: 1, child: 0.5 })).toMatchObject({ unitOk: true, kcalOk: true, proteinOk: true, kcal: 150, protein: 7.5, order: [] });
-    expect(scoreNumbers(dal, { unit: "bowl", kcal: 180, protein_g: 18 })).toMatchObject({ kcalOk: true, proteinOk: false });
-    expect(scoreNumbers(dal, { unit: "piece", kcal: 180, protein_g: 8 }).unitOk).toBe(false);
-    const idli = rangeFor("Idli")!;
-    expect(scoreNumbers(idli, { unit: "piece", kcal: 58, protein_g: 2 }, { toddler: 3, child: 2, adult: 4 }).order).toEqual(["toddler 3 > child 2"]);
+  test("portions in another volume convert through ml; a piece for a bowl dish is a unit miss; stages out of order are named", () => {
+    const dal = dishFor("Dal tadka")!;
+    expect(scorePortions(dal, "cup", { adult: 1, child: 0.5 })).toMatchObject({ unitOk: true, portions: { adult: { count: 1.33, ok: true }, child: { count: 0.67, ok: true } }, order: [] });
+    expect(scorePortions(dal, "bowl", { toddler: 1.5 }).portions.toddler).toEqual({ count: 1.5, ok: false });
+    expect(scorePortions(dal, "piece", { adult: 1 }).unitOk).toBe(false);
+    expect(scorePortions(dishFor("Idli")!, "piece", { toddler: 3, child: 2, adult: 4 }).order).toEqual(["toddler 3 > child 2"]);
+  });
+});
+
+describe("numbersAgainstKey (owner, 16 Dec: the recipe key is the bar)", () => {
+  const key = (dish: string) => keyNumbers(RECIPE_KEY.find((k) => k.dish === dish)!.median);
+  const at = (dish: string, f: number, unit = "bowl", as = dish) => ({ dish: as, unit, per: { kcal: key(dish).kcal * f, protein_g: key(dish).protein_g * f } });
+  test("a covered dish within ±25% is right; beyond is off with the key's numbers; a cup converts to the key's bowl; a name's words find its key dish; an uncovered dish is not scored", () => {
+    const r = numbersAgainstKey([at("Dal tadka", 1.2, "bowl", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 200 / 150, "cup"), { dish: "Chicken curry", unit: "bowl", per: { kcal: 250, protein_g: 20 } }]);
+    expect(r.summary).toEqual({ n: 3, kcal: 2, protein: 2, both: 2 });
+    expect(r.scored.map((x) => [x.dish, x.score.dish])).toEqual([["Moong dal", "Dal tadka"], ["Rasam", "Rasam"], ["Steamed rice", "Steamed rice"]]);
+    expect(r.out).toHaveLength(1);
+    expect(r.out[0]).toMatch(/^Rasam: \d+ kcal \(key \d+, \+40%\), [\d.]+ g protein \(key [\d.]+, \+40%\) per bowl$/);
+    expect(r.uncovered.map((d) => d.dish)).toEqual(["Chicken curry"]);
+    expect(r.pass).toBe(true); // 2 of 3 = 67%: at both bars
+    expect(numbersAgainstKey([at("Dal tadka", 1.3, "bowl", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 1)]).pass).toBe(false);
+  });
+  test("a piece for a bowl dish is off the key (a unit miss); all covered dishes on the key pass; nothing covered fails", () => {
+    const miss = numbersAgainstKey([at("Sambar", 1, "piece")]);
+    expect(miss.out).toEqual(["Sambar: unit piece vs the key's bowl"]);
+    expect(numbersAgainstKey([at("Sambar", 1), at("Idli", 0.9, "piece")]).pass).toBe(true);
+    expect(numbersAgainstKey([{ dish: "Chicken curry", unit: "bowl", per: { kcal: 250, protein_g: 20 } }]).pass).toBe(false);
   });
 });
 

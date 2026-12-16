@@ -1,21 +1,21 @@
 // Fake models for the nutrition evals' --fake runs: everything loads, runs end to end and is scored, with no paid call. The
-// planner's calls are answered by purpose (an empty read, numbers at the middle of each range row, the family's history rotated
+// planner's calls are answered by purpose (an empty read, each key dish's recipe-key numbers, the family's history rotated
 // as the plan and revise answer); the decision scorer passes everything; the judge answers in shape. A fake run checks the
 // plumbing, never the planner: its scores say nothing about quality.
 import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../../server/model";
 import { ingredientsAnswer, numbersAnswer } from "../../server/core/fakeModel.fixture";
 import { addDays } from "../../server/dates";
-import { portionBand, rangeFor, type Stage } from "./ranges";
+import { dishFor, portionBand, type Stage } from "./dishes";
+import { keyFor, keyNumbers } from "./score-key";
 import type { JudgeCall } from "./judge";
 import type { NutritionHousehold } from "./types";
 
 const mid = (b: [number, number]) => (b[0] + b[1]) / 2;
 
-/** Numbers for any dish: its range row's middle, else a plain bowl. */
+/** Numbers for any dish: its recipe-key numbers (dishes.ts dishFor names it), else a plain bowl. */
 export const fakeNumbers = (dish: string) => {
-  const r = rangeFor(dish);
-  return r ? { unit: r.unit, kcal: mid(r.kcal), protein_g: mid(r.protein), carbs_g: mid(r.kcal) * 0.12, fat_g: mid(r.kcal) * 0.03, fibre_g: 2 }
-    : { unit: "bowl", kcal: 150, protein_g: 5, carbs_g: 20, fat_g: 5, fibre_g: 2 };
+  const r = dishFor(dish), k = r ? keyFor(r.dish) : undefined;
+  return k ? { unit: k.measure, ...keyNumbers(k.median) } : { unit: "bowl", kcal: 150, protein_g: 5, carbs_g: 20, fat_g: 5, fibre_g: 2 };
 };
 
 /** A fake planner model for one household (`h`: null for the dish-numbers eval). `stages`: id → stage for portions. */
@@ -31,7 +31,7 @@ export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<st
       return { id: `${date}|${meal}`, date, meal, status: "cook", dishes, plates: [{ who: "household", dishes }] };
     })).flat(), new_to_family: [] };
   };
-  const numbers = numbersAnswer(fakeNumbers, (dish, who) => { const r = rangeFor(dish); return r ? mid(portionBand(r, stages[who] ?? "adult")) : 1; });
+  const numbers = numbersAnswer(fakeNumbers, (dish, who) => { const r = dishFor(dish); return r ? mid(portionBand(r, stages[who] ?? "adult")) : 1; });
   const call = (async (req: ModelRequest) => {
     const p = (req.purpose ?? "").replace(/\s+\d+\/\d+$/, "");
     purposes.push(p);

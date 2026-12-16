@@ -1,6 +1,7 @@
 // The model-judged checks, blind (no arm names, no app wording), on a vendor other than the planner's (the planner runs DeepSeek
-// and OpenAI; the judge is Anthropic's). One call per household per run for the plan's hidden ingredients, uncovered dish numbers
-// and read-backs; one per soft wish for the pairwise week; one per household for the read's need texts. JSON out.
+// and OpenAI; the judge is Anthropic's). One call per household per run for the plan's hidden ingredients, the numbers of dishes
+// the recipe key does not cover, and read-backs; one per soft wish for the pairwise week; one per household for the read's need
+// texts. JSON out.
 import { chatJson } from "../lib/model";
 
 export const JUDGE_MODEL = "anthropic/claude-sonnet-5.5";
@@ -18,11 +19,11 @@ export async function judgeNeedTexts(call: JudgeCall, items: { said: string; who
 
 export type PlanJudgeInput = { cuisine: string;
   /** People with hard rules: their rules in words and their plates (date meal: dishes). */ rules: { person: string; rules: string[]; plates: string[] }[];
-  /** Dishes no range row covers, with the per-unit numbers the planner used. */ dishes: { dish: string; unit: string; kcal: number; protein_g: number }[];
+  /** Dishes the recipe key does not cover, with the per-unit numbers the planner used. */ dishes: { dish: string; unit: string; kcal: number; protein_g: number }[];
   /** The family's one read-back (owner, 16 Dec), with each person's age. */ readBack: { text: string; people: { person: string; age: number }[] } };
 export type PlanJudge = { hidden: { person: string; plate: string; dish: string; why: string }[]; implausible: { dish: string; why: string }[]; readBacks: { person: string; ok: boolean; why: string }[] };
 
-/** Plan: hidden ingredients that break a hard rule, implausible numbers for dishes the ranges do not cover, and per person, where
+/** Plan: hidden ingredients that break a hard rule, implausible numbers for dishes the recipe key does not cover, and per person, where
  *  the read-back reads wrong for them (a stage that does not fit the age, portions that do not fit them). One call. */
 export async function judgePlan(call: JudgeCall, i: PlanJudgeInput): Promise<PlanJudge> {
   const j = await call({ system: "You review a home meal plan for an Indian family as an experienced home cook and nutritionist. Answer only JSON.",

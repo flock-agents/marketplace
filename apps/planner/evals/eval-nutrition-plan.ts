@@ -5,8 +5,9 @@
 //             in nutrition)
 //   tracked:  the household's tracking, targets, soft wishes, hard rules and family portions
 // then reads the family's portions back (set_tracking off and on: the one read-back view for the house). Scored by code (nutrition/
-// score-plan.ts: the eval's own word lists, ranges and arithmetic; the app's own hard-rule check reported beside), and by one blind
-// judge call per household per run (hidden ingredients, numbers no range covers, read-backs) plus one pairwise call per soft wish.
+// score-plan.ts: the eval's own word lists, the recipe key and arithmetic; the app's own hard-rule check reported beside), and by
+// one blind judge call per household per run (hidden ingredients, numbers for dishes the key does not cover, read-backs) plus one
+// pairwise call per soft wish.
 //
 //   bun evals/eval-nutrition-plan.ts --fake                     plumbing only, fake models, no paid call
 //   bun evals/eval-nutrition-plan.ts [--runs 3] [--only nonveg-one-kid,...] [--concurrency 4] [--no-judge]
@@ -27,7 +28,8 @@ import { HOUSEHOLDS } from "./nutrition/households";
 import { judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
-import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersInRange, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./nutrition/score-plan";
+import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./nutrition/score-plan";
+import { KEY_BAR_LINE } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
 
@@ -119,10 +121,10 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const notFromModel = FAKE ? [] : [...new Set(arm.plan.flatMap((m) => m.dishes).filter((d) => !named.has(dishKey(d))))];
     add("no dish the model did not name", !notFromModel.length, notFromModel.join(", ") || "none", "all");
 
-    // Numbers plausible per dish (ranges), the rest for the judge.
+    // Numbers against the recipe key for the dishes it covers; the rest for the judge.
     const withNumbers = [...new Set(arm.plan.flatMap((m) => m.dishes))].flatMap((d) => { const n = of(d); return n ? [{ dish: d, unit: n.unit, per: n.per }] : []; });
-    const ranged = numbersInRange(withNumbers);
-    add("numbers in range ≥ 90% of covered dishes", ranged.share !== null && ranged.share >= 0.9, `${ranged.inRange.length}/${ranged.inRange.length + ranged.out.length} in range${ranged.out.length ? `; out: ${ranged.out.join("; ")}` : ""}; ${ranged.uncovered.length} not covered`);
+    const keyed = numbersAgainstKey(withNumbers), ks = keyed.summary;
+    add(`numbers: ${KEY_BAR_LINE} the key covers`, keyed.pass, `${ks.n} covered: kcal ${ks.kcal}/${ks.n}, protein ${ks.protein}/${ks.n}${keyed.out.length ? `; off the key: ${keyed.out.join("; ")}` : ""}; ${keyed.uncovered.length} not covered`);
 
     // Family portions used, stage sense, read-backs, meals away.
     checks.push(...familyPortionsKept(h, hh.tree, (who, dish) => servings[`${who}|${dish}`] ?? null));
@@ -140,7 +142,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const satOut = h.truth.away.filter((a) => a.who === "household").flatMap((a) => arm.plan.filter((m) => m.meal === a.meal && a.weekdays.includes(weekdayOf(m.date)) && m.status === "cook").map((m) => `${m.date} ${m.meal} cooked`));
     if (h.truth.away.length) add("meals away not counted or cooked", !counted.length && !satOut.length, [...counted, ...satOut].join("; ") || "none", "all");
 
-    // Judged: hidden ingredients, numbers no range covers, read-backs; soft wishes pairwise.
+    // Judged: hidden ingredients, numbers the key does not cover, read-backs; soft wishes pairwise.
     let judged: PlanJudge | null = null;
     const soft: { who: string; wish: string; better: string; why: string; shift: string }[] = [];
     if (JUDGE) {
@@ -149,7 +151,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
       const ruled = [...new Set(h.forbidden.map((f) => f.who))].flatMap((who) => (who === "all" ? everyone : [who]).map((id) => ({ person: names[id], rules: h.forbidden.filter((f) => f.who === who || f.who === "all").map((f) => f.why), plates: weekOf(arm.plan, id).split("\n") })));
       const ageOf = (id: string) => h.facts["household.people"].find((p) => p.name === names[id])?.age ?? 0;
       try {
-        judged = await judgePlan(call, { cuisine: h.cuisine, rules: ruled, dishes: ranged.uncovered.map((d) => ({ dish: d.dish, unit: d.unit, kcal: r1(d.per.kcal), protein_g: r1(d.per.protein_g) })),
+        judged = await judgePlan(call, { cuisine: h.cuisine, rules: ruled, dishes: keyed.uncovered.map((d) => ({ dish: d.dish, unit: d.unit, kcal: r1(d.per.kcal), protein_g: r1(d.per.protein_g) })),
           readBack: { text: readBack, people: everyone.map((id) => ({ person: names[id], age: ageOf(id) })) } });
         add("no hidden ingredient breaks a rule (judge)", !judged.hidden.length, judged.hidden.map((x) => `${x.person} ${x.plate} ${x.dish}: ${x.why}`).join("; ") || "none");
         for (const rb of judged.readBacks) add(`read-back reads right (judge) ${rb.person}`, rb.ok === true, rb.why);
@@ -169,7 +171,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const usual = (p: PlannedMeal[]) => { const ds = p.filter((m) => m.status === "cook").flatMap((m) => m.dishes); return ds.length ? r1((ds.filter((d) => history.has(dishKey(d))).length / ds.length) * 100) : null; };
     return { household: h.id, run, ok: true, ms: Date.now() - t0, checks, soft, judged,
       facts: { firstGaps: before.length, savedGaps: gaps.length, closed, shrunk, appBreaks, baselineHits: hitsB, usualShare: { baseline: usual(base.plan), tracked: usual(arm.plan) },
-        calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, rangesOut: ranged.out, uncovered: ranged.uncovered.map((d) => d.dish),
+        calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, keyOut: keyed.out, keySummary: ks, uncovered: keyed.uncovered.map((d) => d.dish),
+        // Every planned dish's numbers per unit as the plan used them, so a later key or bar re-scores a saved run offline.
+        dishNumbers: withNumbers,
         days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g) })),
         stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs,
         // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
