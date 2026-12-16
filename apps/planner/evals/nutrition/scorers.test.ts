@@ -111,8 +111,9 @@ describe("scoreRead misses", () => {
     tree.push({ ...tree[1], id: "guest", name: "Guest" });
     expect(failed(score(h, tree))).toEqual(expect.arrayContaining(["tracking", "right person", "no node added or removed"]));
   });
-  test("bars: every run, or at least 2 of 3", () => {
+  test("bars: every run, or at least 2 of 3; a mean bar is not a pass count (the recipe-key numbers, scored on the runs' mean)", () => {
     expect([barPass("all", 3, 3), barPass("all", 2, 3), barPass("most", 2, 3), barPass("most", 1, 3), barPass("most", 1, 1)]).toEqual([true, false, true, false, true]);
+    expect(() => barPass("mean", 3, 3)).toThrow();
   });
 });
 

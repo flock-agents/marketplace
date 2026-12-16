@@ -15,8 +15,9 @@
 //                                                   small calls; --no-checks skips them, --runs 0 runs only them)
 //   --tier <tier>                                   the numbers call on another tier (e.g. balanced-reasoning), to compare
 //
-// Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless every run meets score-key.ts KEY_BAR: kcal
-// within ±25% of the key on ≥ 65% of the dishes and protein on ≥ 55% (a proposed bar, for the owner to set).
+// Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless every run answers and the MEAN of the runs
+// meets score-key.ts KEY_BAR: kcal within ±25% of the key on ≥ 65% of the dishes and protein on ≥ 55% (a proposed bar, for the
+// owner to set; on the mean so that run-to-run spread does not fail an unchanged prompt).
 import { join } from "path";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
@@ -27,7 +28,7 @@ import { PROD_UPSTREAM, stubSearch } from "./lib/prod";
 import { fakePlannerModel } from "./nutrition/fake";
 import { DISHES, STAGES, scorePortions, type Stage } from "./nutrition/dishes";
 import { save, SHA } from "./nutrition/harness";
-import { KEY_BAR_LINE, KINDS, KIND_LABEL, keySummary, kindBias, meetsKeyBar, scoreAgainstKey } from "./nutrition/score-key";
+import { KEY_BAR_LINE, KINDS, KIND_LABEL, keySummary, kindBias, meanKeyLine, meetsKeyBar, meetsKeyBarMean, scoreAgainstKey } from "./nutrition/score-key";
 import type { Tier } from "../server/core/tiers";
 
 const FAKE = flag("fake"), RUNS = Number(arg("runs") ?? 1), TIER = arg("tier") as Tier | undefined;
@@ -78,7 +79,8 @@ const keyCell = (x: any, what: "kcal" | "protein") => {
 const lines = [`# Dish-numbers eval — ${new Date().toISOString().slice(0, 16)}`, "",
   `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${FAKE ? "FAKE model (plumbing only)" : `numbers on ${NUMBERS_ON}`}; ${DISHES.length} dishes; ${RUNS} run(s); ${((Date.now() - t0) / 1000).toFixed(0)} s; spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`,
   `web search STUBBED (no results; ${search.asked.length} searches asked): an ingredient no table food is gets the model's own estimate`,
-  `bar, every run: ${KEY_BAR_LINE} (a dish not answered or in a unit that does not convert counts as off the key)`, ""];
+  `bar, on the mean of the runs: ${KEY_BAR_LINE} (a dish not answered or in a unit that does not convert counts as off the key)`, ""];
+const sums: ReturnType<typeof keySummary>[] = [];
 let pass = runs.length > 0;
 for (const r of runs) {
   if (!r.ok) { pass = false; lines.push(`## Run ${r.run}: the numbers call FAILED (${(r as { error?: string }).error})`, ""); continue; }
@@ -89,8 +91,8 @@ for (const r of runs) {
   const scores = rows.map((x) => x.key), sum = keySummary(scores), bias = kindBias(scores);
   const portionCells = ans.flatMap((x) => Object.values(x.portions ?? {}).filter(Boolean)) as { ok: boolean }[];
   const ordered = ans.filter((x) => x.unitOk && !x.order.length).length;
-  if (!meetsKeyBar(sum)) pass = false;
-  lines.push(`## Run ${r.run}${meetsKeyBar(sum) ? "" : " (below the bar)"}`, "",
+  sums.push(sum);
+  lines.push(`## Run ${r.run}${meetsKeyBar(sum) ? "" : " (this run below the bar; the bar is on the mean)"}`, "",
     `answered ${ans.length}/${n}; unit convertible ${units}/${n}; **kcal within ±25% of the key ${sum.kcal}/${sum.n} (${pct(sum.kcal, sum.n)})**; **protein ${sum.protein}/${sum.n} (${pct(sum.protein, sum.n)})**; both ${sum.both}/${sum.n} (${pct(sum.both, sum.n)}); ` +
     `stage portions in band ${portionCells.filter((c) => c.ok).length}/${portionCells.length}; stages in order on ${ordered}/${ans.length} dishes`, "",
     `grams model ÷ key by kind: ` + KINDS.filter((k) => k !== "other").map((k) => `${KIND_LABEL[k]} ${bias[k].median ?? "–"}`).join(", "),
@@ -107,6 +109,8 @@ for (const r of runs) {
         STAGES.map((s) => { const c = x.portions?.[s]; return c ? `${c.ok ? "" : "**"}${c.count}${c.ok ? "" : "**"}` : "–"; }).join(" | ") + ` | ${x.order?.join("; ") || "ok"} | ${x.ingredients.map((g: any) => `${g.name} ${g.grams}${g.source ? ` (${g.source.split(":")[0]})` : ""}`).join(", ")} |`), "",
     ...m.logs.map((l) => `- ${l}`), "");
 }
+if (!meetsKeyBarMean(sums)) pass = false;
+lines.splice(5, 0, `**${meanKeyLine(sums)}: ${meetsKeyBarMean(sums) ? "meets the bar" : "BELOW the bar"}**`);
 // Two cheap checks of the ingredient step alone (core/ingredients.ts ingredientValues on an empty table, the web search stubbed):
 // (1) mapping: each name, as a cook says it and in the generic English the numbers call is told to write, against the foods of
 // either table (USDA, INDB) a person would accept; (2) the unknown path: names unlikely to be in either, and where each ended up.

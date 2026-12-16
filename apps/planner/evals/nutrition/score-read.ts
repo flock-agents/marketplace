@@ -4,7 +4,8 @@ import type { Nutrient } from "../../server/core/nutrition";
 import type { Need, RoutineMeal, TreeNode, WhereRule } from "../../server/core/types";
 import type { NutritionHousehold } from "./types";
 
-export type Check = { check: string; pass: boolean; detail: string; /** Gating bar: every run ("all") or most runs ("most"). */ bar: "all" | "most" };
+export type Check = { check: string; pass: boolean; detail: string; /** Gating bar: every run ("all"), most runs ("most"), or on the mean of the runs' numbers ("mean", the recipe-key bar: the
+ *  eval computes it, each run's pass is shown but does not gate). */ bar: "all" | "most" | "mean" };
 export type Turn = { line: number; answer: any; purposes: string[]; needsBefore: Record<string, Need[]>; needsAfter: Record<string, Need[]> };
 
 /** A dish name as a key: lowercase letters only, a plural "s" dropped ("3 idlis" → "idli", "Phulkas" → "phulka"). */
@@ -119,5 +120,6 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
 
 /** A check's pass count over runs against its bar: every run, or at least 2 of 3 (⌈2n/3⌉). */
 export function barPass(bar: Check["bar"], passes: number, runs: number): boolean {
+  if (bar === "mean") throw new Error("a mean bar is scored on the runs' numbers, not their pass count");
   return bar === "all" ? passes === runs : passes >= Math.ceil((runs * 2) / 3);
 }

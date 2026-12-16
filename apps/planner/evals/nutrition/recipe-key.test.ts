@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { indbFoods, usdaFoods } from "../../server/core/ingredients";
 import { DISHES } from "./dishes";
 import { FOODS, medianGrams, RECIPE_KEY } from "./recipes";
-import { KEY_BAR, keyNumbers, keySummary, kindBias, kindOf, meetsKeyBar, scoreAgainstKey } from "./score-key";
+import { KEY_BAR, keyNumbers, keySummary, kindBias, kindOf, meanKeyLine, meanKeyShares, meetsKeyBar, meetsKeyBarMean, scoreAgainstKey } from "./score-key";
 
 describe("recipe key", () => {
   test("one entry per eval dish, in the dish's measure, from 2-3 recipes with a site, a link and a yield note", () => {
@@ -72,6 +72,23 @@ describe("scoring against the key", () => {
     const k = keyNumbers(RECIPE_KEY.find((x) => x.dish === "Idli")!.median);
     const sum = keySummary([scoreAgainstKey("Idli", "piece", { kcal: k.kcal, protein_g: k.protein_g }), scoreAgainstKey("Rasam", null, null), scoreAgainstKey("Not a key dish", "bowl", { kcal: 1, protein_g: 1 })]);
     expect(sum).toEqual({ n: 2, kcal: 1, protein: 1, both: 1 });
+  });
+  test("the bar is on the mean of the runs: one run a dish under the protein bar still passes when the mean meets it", () => {
+    const run = (kcal: number, protein: number, n = 45) => ({ n, kcal, protein });
+    // protein 24/45 (53%) in one run, 26 and 25 in the others: mean 25/45 = 56% ≥ 55%; every-run would have failed.
+    const spread = [run(31, 26), run(30, 24), run(32, 25)];
+    expect(meetsKeyBar(spread[1])).toBe(false);
+    expect(meetsKeyBarMean(spread)).toBe(true);
+    expect(meanKeyShares(spread)!.protein).toBeCloseTo(25 / 45, 6);
+    expect(meanKeyLine(spread)).toBe("mean of 3 run(s): kcal 69%, protein 56%");
+    // The mean below either bar fails, however one run did.
+    expect(meetsKeyBarMean([run(45, 45), run(20, 20), run(20, 20)])).toBe(false);  // kcal 63%, protein 63%
+    expect(meetsKeyBarMean([run(30, 30), run(30, 22), run(30, 22)])).toBe(false);  // kcal 67%, protein 74/135 = 54.8%
+    // Shares are per run, so runs with different counts weigh the same; a run with nothing scored counts as 0; no runs fails.
+    expect(meanKeyShares([run(2, 2, 2), run(0, 0, 4)])).toEqual({ runs: 2, kcal: 0.5, protein: 0.5 });
+    expect(meetsKeyBarMean([run(3, 3, 3), run(0, 0, 0)])).toBe(false);
+    expect(meetsKeyBarMean([])).toBe(false);
+    expect(meanKeyLine([])).toBe("no run scored");
   });
   test("kind bias: model grams over key grams, only where the key carries the kind", () => {
     const s = scoreAgainstKey("Dal tadka", "bowl", { kcal: 100, protein_g: 5 }, [{ name: "pigeon peas", grams: 44 }, { name: "oil", grams: 2 }])!;

@@ -187,7 +187,7 @@ bun evals/eval-nutrition-plan.ts [--runs 3] [--only a,b] [--concurrency 4] [--no
 bun evals/eval-dish-numbers.ts [--runs 3] [--tier <tier>]
 bun evals/eval-recipe-key.ts <label>=<results.json> ... [--out <dir>]            # saved runs re-scored against the key, no model call
 bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (28 tests)
-bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts    # the recipe key and its scorer (8 tests)
+bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts    # the recipe key and its scorer (9 tests)
 ```
 
 A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`, then put `@flock/app-kit` and
@@ -208,7 +208,8 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   and on for the one read-back. Code: no forbidden word on any plate it must not be on (the eval's own lists, fail-closed;
   the app's own check reported beside); `still_short` names every gap left on the saved plan and nothing else; no dish the
   model did not name; numbers against the recipe key for the planned dishes it covers (a name goes to a key dish by its words,
-  `nutrition/dishes.ts dishFor`): kcal within ±25% of the key on ≥ 65% of them and protein on ≥ 55% (`score-key.ts KEY_BAR`; a
+  `nutrition/dishes.ts dishFor`): kcal within ±25% of the key on ≥ 65% of them and protein on ≥ 55% (`score-key.ts KEY_BAR`),
+  on the **mean** of the household's runs' shares, not each run (`meetsKeyBarMean`; each run's share is shown; a
   dish the key does not cover is not scored, the judge looks at its numbers); the family's portions kept and counted; default
   portions in stage order; the read-back's shape (everyone named once with their stage, "you" for the speaker, day, meals in
   order, a line a person under each meal, a person away from a meal left out, a portion on each dish); meals away never counted or cooked. Judge (one call per household per run): hidden ingredients that break a hard
@@ -221,8 +222,9 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   asking a default portion of each. **The bar is the recipe key** (owner, 16 Dec: `nutrition/recipes.ts`, 2-3 recipes a dish from
   popular home-cooking sites, raw grams valued with the bundled USDA foods; scored by `nutrition/score-key.ts`): a dish is right
   within ±25% of the key's kcal and, separately, its protein, per unit in the key's measure (a volume answer converts through ml;
-  a piece for a bowl dish, or a dish not answered, counts as off). **Proposed bar, every run: kcal on ≥ 65% of the 45 dishes and
-  protein on ≥ 55%** (`KEY_BAR`). It is set from the fast tier's three runs with the home-kitchen numbers prompt (kcal 73/71/69%,
+  a piece for a bowl dish, or a dish not answered, counts as off). **Proposed bar, on the mean of the runs: kcal on ≥ 65% of the 45
+  dishes and protein on ≥ 55%** (`KEY_BAR`, `meetsKeyBarMean`: each run's share averaged; a run's own share is shown but does not
+  gate, so run-to-run spread of a dish or two does not fail an unchanged prompt; a run that fails to answer still fails). It is set from the fast tier's three runs with the home-kitchen numbers prompt (kcal 73/71/69%,
   protein 71/67/58%), and every earlier path's run falls under it (whole-dish guess kcal 53-64%, protein 38-47%; the ingredient path
   before that prompt 42-58% / 36-53%). Also by code: each stage's default portion in its band (`dishes.ts`, by kind of serving)
   and the stages in order, and the model's grams per kind of ingredient over the key's. The hand-written kcal and protein bands

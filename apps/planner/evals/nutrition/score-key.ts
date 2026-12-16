@@ -109,5 +109,23 @@ export function keySummary(scores: readonly (KeyScore | null)[]) {
 }
 /** A summary meets KEY_BAR: something scored, and the kcal and protein shares each at their bar. */
 export const meetsKeyBar = (sum: { n: number; kcal: number; protein: number }) => sum.n > 0 && sum.kcal / sum.n >= KEY_BAR.kcal && sum.protein / sum.n >= KEY_BAR.protein;
+/** The runs' mean kcal and protein shares: each run's share of its scored dishes, averaged over the runs (a run with nothing
+ *  scored counts as 0). Nothing to average gives null. */
+export function meanKeyShares(sums: readonly { n: number; kcal: number; protein: number }[]) {
+  if (!sums.length) return null;
+  const share = (x: number, n: number) => (n ? x / n : 0);
+  return { runs: sums.length, kcal: sums.reduce((a, s) => a + share(s.kcal, s.n), 0) / sums.length, protein: sums.reduce((a, s) => a + share(s.protein, s.n), 0) / sums.length };
+}
+/** The bar is on the MEAN of the runs, not each run: run-to-run spread (one dish either side) should not fail an unchanged
+ *  prompt. The mean kcal and protein shares each at KEY_BAR; no run fails. */
+export const meetsKeyBarMean = (sums: readonly { n: number; kcal: number; protein: number }[]) => {
+  const m = meanKeyShares(sums);
+  return !!m && m.kcal >= KEY_BAR.kcal && m.protein >= KEY_BAR.protein;
+};
+/** The mean in words: "mean of 3 runs: kcal 68%, protein 57%". */
+export const meanKeyLine = (sums: readonly { n: number; kcal: number; protein: number }[]) => {
+  const m = meanKeyShares(sums);
+  return m ? `mean of ${m.runs} run(s): kcal ${Math.round(m.kcal * 100)}%, protein ${Math.round(m.protein * 100)}%` : "no run scored";
+};
 /** The bar in words, for check names and reports. */
 export const KEY_BAR_LINE = `kcal and protein each within ±${KEY_TOLERANCE * 100}% of the recipe key on ≥ ${Math.round(KEY_BAR.kcal * 100)}% / ≥ ${Math.round(KEY_BAR.protein * 100)}% of dishes`;

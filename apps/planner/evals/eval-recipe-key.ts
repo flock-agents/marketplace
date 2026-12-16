@@ -21,7 +21,7 @@ const sets = process.argv.slice(2).filter((a, i, all) => a.includes("=") && all[
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "–");
 const lines = [`# Recipe key — ${new Date().toISOString().slice(0, 16)}`, "",
   `${RECIPE_KEY.length} dishes, ${RECIPE_KEY.reduce((a, k) => a + k.recipes.length, 0)} recipes (nutrition/recipes.ts); a dish total is right within ±25% of the key's kcal and protein.`,
-  `Bar, every run: ${KEY_BAR_LINE}.`, ""];
+  `Bar, on the mean of a set's runs (each run's line shows that run alone): ${KEY_BAR_LINE}.`, ""];
 
 type Scored = { label: string; run: number; scores: (KeyScore | null)[] };
 const scored: Scored[] = [];

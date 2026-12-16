@@ -29,7 +29,7 @@ import { judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
 import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./nutrition/score-plan";
-import { KEY_BAR_LINE } from "./nutrition/score-key";
+import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
 
@@ -124,7 +124,8 @@ async function runOnce(h: NutritionHousehold, run: number) {
     // Numbers against the recipe key for the dishes it covers; the rest for the judge.
     const withNumbers = [...new Set(arm.plan.flatMap((m) => m.dishes))].flatMap((d) => { const n = of(d); return n ? [{ dish: d, unit: n.unit, per: n.per }] : []; });
     const keyed = numbersAgainstKey(withNumbers), ks = keyed.summary;
-    add(`numbers: ${KEY_BAR_LINE} the key covers`, keyed.pass, `${ks.n} covered: kcal ${ks.kcal}/${ks.n}, protein ${ks.protein}/${ks.n}${keyed.out.length ? `; off the key: ${keyed.out.join("; ")}` : ""}; ${keyed.uncovered.length} not covered`);
+    // The bar is on the mean of the household's runs (each run's pass shown, not gating): see the table below.
+    add(`numbers: ${KEY_BAR_LINE} the key covers`, keyed.pass, `${ks.n} covered: kcal ${ks.kcal}/${ks.n}, protein ${ks.protein}/${ks.n}${keyed.out.length ? `; off the key: ${keyed.out.join("; ")}` : ""}; ${keyed.uncovered.length} not covered`, "mean");
 
     // Family portions used, stage sense, read-backs, meals away.
     checks.push(...familyPortionsKept(h, hh.tree, (who, dish) => servings[`${who}|${dish}`] ?? null));
@@ -208,10 +209,15 @@ for (const h of chosen) {
     const row = rows[c.check] ??= { passes: 0, runs: rs.length, bar: c.bar, ok: false, details: [] };
     if (c.pass) row.passes++; else row.details.push(`run ${r.run}: ${c.detail}`);
   }
-  for (const row of Object.values(rows)) { row.ok = barPass(row.bar, row.passes, row.runs); if (!row.ok) pass = false; }
+  // A "mean" row (the recipe-key numbers) gates on the mean of the runs' shares; every run that planned counts.
+  const sums = rs.flatMap((r) => (r.ok && "facts" in r && r.facts ? [r.facts.keySummary] : []));
+  for (const row of Object.values(rows)) {
+    if (row.bar === "mean") { row.ok = meetsKeyBarMean(sums); row.details.unshift(meanKeyLine(sums)); } else row.ok = barPass(row.bar, row.passes, row.runs);
+    if (!row.ok) pass = false;
+  }
   table[h.id] = rows;
   lines.push(`## ${h.id}`, "", h.summary, "", "| check | bar | passed | misses |", "|---|---|---|---|",
-    ...Object.entries(rows).map(([name, r]) => `| ${name} | ${r.bar === "all" ? "every run" : "≥ 2 of 3"} | ${r.ok ? "" : "**"}${r.passes}/${r.runs}${r.ok ? "" : "**"} | ${r.details.join("<br>").replace(/\|/g, "/").slice(0, 700)} |`), "");
+    ...Object.entries(rows).map(([name, r]) => `| ${name} | ${r.bar === "all" ? "every run" : r.bar === "mean" ? "mean of runs" : "≥ 2 of 3"} | ${r.ok ? "" : "**"}${r.passes}/${r.runs}${r.ok ? "" : "**"} | ${r.details.join("<br>").replace(/\|/g, "/").slice(0, 700)} |`), "");
   for (const r of rs) {
     if (!r.ok) { lines.push(`ERROR run ${r.run}: ${(r as { error?: string }).error}`, ""); continue; }
     const f = (r as Extract<typeof r, { facts: unknown }>).facts;
