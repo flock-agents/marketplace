@@ -7,7 +7,7 @@ import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
-import { lifeStage, stagePortion, type LifeStage, type Sex } from "./stages";
+import { lifeStage, stagePortion, type LifeStage, type PortionStage, type Sex } from "./stages";
 import type { Household } from "./types";
 
 /** The most dishes one numbers call reads: more are split into calls asked at once. */
@@ -66,22 +66,25 @@ split), never a generic "lentils". Every dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
-listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage: a
-toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a man a full portion, a
-woman or a teen girl about three quarters, an elder about two thirds; sex, when given, says which; a person with no stage given: judge it from their relation and notes.
+listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage,
+sized to the stage given: a toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a
+man a full portion, a woman or a teen girl about three quarters, a teen or an adult (sex not known) about seven eighths, an elder
+about two thirds; a person with no stage given: judge it from their relation and notes.
 A dish given with usual (that person's life stage's usual count of it) for a person whose family said something about their
 build or appetite (appetite): start from the usual count and judge theirs from those words, staying near it. A count of
 pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
 or two. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
-(given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for (toddler, child, teen,
-adult or elder): the one given, else yours.`;
+(given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for: the one given, else
+yours (toddler, child, teen, adult or elder).`;
 
 /** The life stages the numbers read answers for a person it judged (round 7 fix I1: the read-back names it). */
 export const JUDGED_STAGES = ["child", "adult", "elder"] as const;
-/** The stages a portion may come back with: a toddler is kept as a child's portion, a teen as an adult's (the given stage is
- *  echoed, and a schema with only the three made every call with a teen or a toddler fail: the invalid_output of run 2). */
-const STAGE_KEPT: Record<ModelStage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", teen: "adult", adult: "adult", elder: "elder" };
+/** The stages a portion may come back with (any stage it may be given: a schema with fewer made every call with a teen or a toddler
+ *  fail, the invalid_output of run 2), and the one kept for a person it judged: a toddler as a child's portion, a teen, a man or a
+ *  woman as an adult's. A person given a stage keeps that one (stages.ts: code computed it; live run 7). */
+const STAGE_KEPT: Record<PortionStage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", "teen girl": "adult", "teen boy": "adult", teen: "adult",
+  woman: "adult", man: "adult", adult: "adult", elder: "elder" };
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
   ingredients: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" } }, required: ["name", "grams"] } },
@@ -126,8 +129,9 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
   const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
   const here = new Set(dishes.map(norm));
   const who = people.map((p) => ({ ...p, dishes: (p.dishes ?? []).filter((x) => here.has(norm(x.dish))) })).filter((p) => p.dishes.length);
-  // Each person as the read is told: their stage in its prompt's words, their sex and appetite words only when known.
-  const told = who.map(({ sex, appetite, ...p }) => ({ ...p, stage: p.stage && p.stage !== "infant" ? MODEL_STAGE[p.stage] : null, ...(sex ? { sex } : {}), ...(appetite ? { appetite } : {}) }));
+  // Each person as the read is told: their stage as code computed it (a woman, never just an adult: live run 7), their sex and
+  // appetite words only when known.
+  const told = who.map(({ sex, appetite, ...p }) => ({ ...p, stage: p.stage && p.stage !== "infant" ? p.stage : null, ...(sex ? { sex } : {}), ...(appetite ? { appetite } : {}) }));
   const user = `Dishes (JSON):\n${JSON.stringify(dishes)}${said.length ? `\n\nWhat the family says about how they make these (read the ingredients with it):\n${said.join("\n")}` : ""}`
     + (who.length ? `\n\nPeople (JSON):\n${JSON.stringify(told)}` : "");
   const schema = who.length ? NUMBERS_SCHEMA_PEOPLE : NUMBERS_SCHEMA;
@@ -149,8 +153,10 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
     });
     if (!known && !ingredients.length) continue;
     const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
-      const id = String(c?.id ?? ""), count = num(c?.count), stage = STAGE_KEPT[c?.stage as ModelStage];
-      return count && who.some((p) => p.id === id && p.dishes.some((y) => norm(y.dish) === norm(dish))) ? [{ who: id, count, ...(stage ? { stage } : {}) }] : [];
+      const id = String(c?.id ?? ""), count = num(c?.count), p = who.find((y) => y.id === id && y.dishes.some((z) => norm(z.dish) === norm(dish)));
+      if (!count || !p) return [];
+      const stage: Stage | undefined = p.stage && p.stage !== "infant" ? p.stage : STAGE_KEPT[c?.stage as PortionStage];
+      return [{ who: id, count, ...(stage ? { stage } : {}) }];
     });
     out.set(dish, { dish, unit: known ?? (x.unit as Measure), ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
   }
@@ -233,10 +239,6 @@ const chunkOf = (names: readonly string[], i: number): readonly string[] => name
 
 /** A person's life stage for portions (stages.ts). */
 export type Stage = LifeStage;
-/** The stage the numbers read is told (its prompt's words): a teen of either sex a teen, a man, a woman or an adult an adult. */
-type ModelStage = "toddler" | "child" | "teen" | "adult" | "elder";
-const MODEL_STAGE: Record<Exclude<Stage, "infant">, ModelStage> = { toddler: "toddler", child: "child", "teen girl": "teen", "teen boy": "teen", teen: "teen",
-  woman: "adult", man: "adult", adult: "adult", elder: "elder" };
 /** A tracked person for the portions asked with the numbers: their stage and notes, the counts the family said (their own portion
  *  rows only: never a model's default nor a revise round's one-meal change, which the read must not take as said), and the dishes
  *  to fill (with each dish's unit, when its numbers are known). */

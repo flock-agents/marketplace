@@ -80,14 +80,29 @@ const dad = { id: "dad", name: "Dad", relation: "father", stage: "man" as const,
   dishes: [{ dish: "Aloo paratha" }, { dish: "Curd", unit: "bowl" as const }] };
 
 describe("default portions come with the numbers (round 6 fix I1: no call of their own)", () => {
-  it("each count keeps the stage the read sized it for; a teen is kept as an adult, a toddler as a child; an unknown stage is left out (round 7 fix I1)", async () => {
-    const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "dad", count: 2, stage: "elder" }] },
-      { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1, stage: "infant" }] }, { ...row("Rice", "cup"), portions: [{ id: "dad", count: 1, stage: "teen" }] },
-      { ...row("Curd", "bowl"), portions: [{ id: "dad", count: 0.5, stage: "toddler" }] }] } as any });
-    const r = await readNumbers(ask, ["Aloo paratha", "Dal", "Rice", "Curd"], undefined, [{ ...dad, dishes: [{ dish: "Aloo paratha" }, { dish: "Dal" }, { dish: "Rice" }, { dish: "Curd" }] }], src());
-    expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "dad", count: 2, stage: "elder" }], [{ who: "dad", count: 1 }], [{ who: "dad", count: 1, stage: "adult" }], [{ who: "dad", count: 0.5, stage: "child" }]]);
-    // The stage given is echoed: a teen or a toddler is a valid answer (run 2's invalid_output: the schema allowed only three).
-    expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["toddler","child","teen","adult","elder"]}');
+  it("a person with a stage is told it as code computed it (a woman, never just an adult) and their counts keep it (live run 7)", async () => {
+    const asked: string[] = [];
+    // The model echoes another stage: the count keeps the one code gave.
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [{ ...row("Paneer tikka"), portions: [{ id: "ekta", count: 3, stage: "adult" }, { id: "dev", count: 4, stage: "teen boy" }] }] } as any }; };
+    const ekta = { ...dad, id: "ekta", name: "Ekta", relation: "wife", stage: "woman" as const, sex: "woman" as const, dishes: [{ dish: "Paneer tikka" }] };
+    const dev = { ...dad, id: "dev", name: "Dev", relation: "son", stage: "teen boy" as const, age: 15, dishes: [{ dish: "Paneer tikka" }] };
+    const r = await readNumbers(ask, ["Paneer tikka"], undefined, [ekta, dev], src());
+    expect(asked[0]).toContain('"id":"ekta","name":"Ekta","relation":"wife","stage":"woman"');
+    expect(asked[0]).toContain('"id":"dev","name":"Dev","relation":"son","stage":"teen boy"');
+    expect(r.ok && r.json[0].counts).toEqual([{ who: "ekta", count: 3, stage: "woman" }, { who: "dev", count: 4, stage: "teen boy" }]);
+    // The prompt sizes each stage word it may be given.
+    for (const said of ["teen girl", "teen boy", "woman", "man", "seven eighths"]) expect(NUMBERS_SYSTEM).toContain(said);
+  });
+  it("a person with no stage keeps the stage the read sized them for: a teen as an adult, a toddler as a child; an unknown one is left out (round 7 fix I1)", async () => {
+    const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "gran", count: 2, stage: "elder" }] },
+      { ...row("Dal", "bowl"), portions: [{ id: "gran", count: 1, stage: "infant" }] }, { ...row("Rice", "cup"), portions: [{ id: "gran", count: 1, stage: "teen" }] },
+      { ...row("Curd", "bowl"), portions: [{ id: "gran", count: 0.5, stage: "toddler" }] }, { ...row("Poha", "bowl"), portions: [{ id: "gran", count: 1, stage: "woman" }] }] } as any });
+    const gran = { ...dad, id: "gran", name: "Gran", relation: "grandmother", stage: null, dishes: ["Aloo paratha", "Dal", "Rice", "Curd", "Poha"].map((dish) => ({ dish })) };
+    const r = await readNumbers(ask, ["Aloo paratha", "Dal", "Rice", "Curd", "Poha"], undefined, [gran], src());
+    expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "gran", count: 2, stage: "elder" }], [{ who: "gran", count: 1 }], [{ who: "gran", count: 1, stage: "adult" }],
+      [{ who: "gran", count: 0.5, stage: "child" }], [{ who: "gran", count: 1, stage: "adult" }]]);
+    // Every stage it may be given is a valid answer (run 2's invalid_output: the schema allowed only three).
+    expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["toddler","child","teen girl","teen boy","teen","woman","man","adult","elder"]}');
   });
   it("readNumbers with people: one call (and one more for a count left out); each row keeps the counts of the people asked about that dish, positive only", async () => {
     const asked: string[] = [];
@@ -99,7 +114,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     expect(asked).toHaveLength(2);
     expect(asked[1]).toContain('Dishes (JSON):\n["Curd"]');
     expect(asked[0]).toContain('People (JSON):\n[{"id":"dad"');
-    expect(r.ok && r.json.map((x) => [x.dish, x.counts ?? []])).toEqual([["Aloo paratha", [{ who: "dad", count: 2 }]], ["Curd", []], ["Dal", []]]);
+    expect(r.ok && r.json.map((x) => [x.dish, x.counts ?? []])).toEqual([["Aloo paratha", [{ who: "dad", count: 2, stage: "man" }]], ["Curd", []], ["Dal", []]]);
     // No people: the prompt is as before.
     await readNumbers(ask, ["Dal"], undefined, undefined, src());
     expect(asked[2]).not.toContain("People");
@@ -201,12 +216,12 @@ describe("the catalog holds one portion, the man's (owner, 16 Dec: portions by l
     const meera = { ...dad, id: "meera", name: "Meera", relation: "wife", stage: "woman" as const, sex: "woman" as const, appetite: "a small eater", dishes: [{ dish: "Phulka" }] };
     const r = await readNumbers(ask, ["Phulka"], undefined, [{ ...dad, dishes: [{ dish: "Phulka" }] }, meera], withCatalog());
     expect(asked).toHaveLength(1);
-    // Told as the read's words: an adult, a woman, her appetite words, and her stage's usual count (¾ of a man's 4).
-    expect(asked[0]).toContain('"id":"meera","name":"Meera","relation":"wife","stage":"adult"');
+    // Told as code knows her: a woman, her appetite words, and her stage's usual count (¾ of a man's 4).
+    expect(asked[0]).toContain('"id":"meera","name":"Meera","relation":"wife","stage":"woman"');
     expect(asked[0]).toContain('"dishes":[{"dish":"Phulka","unit":"piece","usual":3}],"sex":"woman","appetite":"a small eater"');
     expect(asked[0]).not.toContain('"id":"dad"');
     if (!r.ok) throw new Error("read failed");
-    expect(r.json[0].counts).toEqual([{ who: "dad", count: 4, stage: "man" }, { who: "meera", count: 3, stage: "adult" }]);
+    expect(r.json[0].counts).toEqual([{ who: "dad", count: 4, stage: "man" }, { who: "meera", count: 3, stage: "woman" }]);
     expect(NUMBERS_SYSTEM).toContain("build or appetite");
   });
   it("an infant is never asked about and gets no portion: not counted", async () => {
