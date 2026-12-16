@@ -15,8 +15,8 @@ known), their notes (about), their food needs and the words said of them, with w
   a man; being someone's husband makes that someone his wife, a woman. null when not clear.
 - adult: true when no age is given but they are clearly grown up: whoever set up the planner, anyone married (a spouse), a parent,
   a grandparent; null otherwise.
-- elder: true when no age is given and they are of the grandparents' generation: a grandparent, or a parent-in-law (a spouse's
-  parent); null otherwise.
+- elder: true when no age is given and they are of the grandparents' generation: a grandparent, a parent-in-law (a spouse's
+  parent), or an adult's own parent (the mother or father of whoever set up the planner or of their spouse); null otherwise.
 - appetite: what was said about their build or appetite, in the family's words ("eats a lot", "a small eater", "tall"); null
   when nothing was said.
 Answer every person given, by their id.`;
@@ -29,9 +29,10 @@ export const WHO_SCHEMA = { type: "object", properties: { people: { type: "array
 /** What may be filled on a person: only fields they do not have. */
 export type WhoFill = Partial<Pick<TreeNode, "age" | "sex" | "adult" | "elder" | "appetite">>;
 
-/** The people of a tree with age or sex missing (the fields the stage needs). */
+/** The people of a tree with a field the stage needs missing: age or sex, or, with no age, the elder word (owner, 17 Dec: a home
+ *  where 5.7.5 filled only the sex of an owner's parent). */
 export const missingWho = (tree: readonly TreeNode[]): TreeNode[] =>
-  tree.filter((n) => n.kind === "person" && (typeof n.age !== "number" || !n.sex));
+  tree.filter((n) => n.kind === "person" && (typeof n.age !== "number" || !n.sex) && !(typeof n.age !== "number" && n.sex && n.elder));
 
 /** A person's relation to whoever set up the planner, as their id says it (read.ts: a person's id is that relation when it was
  *  said, else their name): "set up the planner" for them, "father in law" for "father-in-law"; null for an id that is only the

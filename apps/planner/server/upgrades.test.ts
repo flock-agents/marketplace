@@ -337,6 +337,25 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect(model.calls).toHaveLength(1);
   });
 
+  // Portions leftover D (owner, 17 Dec): the owner's own parent with no age is an elder too; a person whose sex is known but who
+  // has no age and no elder word yet is asked, so a home where 5.7.5 filled "man" for them gets the elder.
+  it("the owner's own parent with no stated age is an elder: asked though their sex is known, and filled", async () => {
+    const { house } = await import("./db/schema");
+    expect(WHO_SYSTEM.replace(/\s+/g, " ")).toContain("an adult's own parent (the mother or father of whoever set up the planner or of their spouse)");
+    const tree = [person("household", "Household", { kind: "household", nutrition: { on: true } }), person("self", "Viru", { sex: "man", adult: true }),
+      person("mother", "Kamla", { sex: "woman", adult: true }), person("son", "Anay", { age: 4, sex: "man" })];
+    const { k, model, ask } = await home([{ people: [{ id: "mother", age: null, sex: "woman", adult: true, elder: true, appetite: null }] }], tree);
+    k.kit.db.update(house).set({ data_version: "5.7.5" }).run();
+    await run(k, ask);
+    expect(model.purposes()).toEqual(["people"]);
+    const user = model.calls[0].user;
+    expect(user).toContain('"id":"mother"');
+    // Nothing to fill on the owner (sex and adult known, no notes) or the son (age and sex known).
+    expect(user).not.toContain('"id":"son"');
+    const h = k.planner.week.households.load().household;
+    expect(Object.fromEntries(portionPeople(h, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", mother: "elder", son: "child" });
+  });
+
   it("before a plan turn (set_tracking here) on a home where it is due: filled first, so the read-back has the new stage words", async () => {
     const { house } = await import("./db/schema");
     // Ekta's appetite words would send her portions to the numbers read: left out here, so no other call is made.
