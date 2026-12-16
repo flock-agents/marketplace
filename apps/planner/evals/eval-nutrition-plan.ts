@@ -24,8 +24,8 @@ import { arg, flag, pool } from "./lib/model";
 import { answerMeals, dishesOf, distance, gapId } from "./lib/plan-answers";
 import { seedFamily, type FamilyFixture } from "./live-families";
 import { expectedRoutine, expectedTree } from "./nutrition/build";
-import { HOUSEHOLDS } from "./nutrition/households";
-import { judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
+import { PLAN_HOUSEHOLDS as HOUSEHOLDS } from "./nutrition/households";
+import { judgeLightMeal, judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
 import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./nutrition/score-plan";
@@ -143,6 +143,17 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const satOut = h.truth.away.filter((a) => a.who === "household").flatMap((a) => arm.plan.filter((m) => m.meal === a.meal && a.weekdays.includes(weekdayOf(m.date)) && m.status === "cook").map((m) => `${m.date} ${m.meal} cooked`));
     if (h.truth.away.length) add("meals away not counted or cooked", !counted.length && !satOut.length, [...counted, ...satOut].join("; ") || "none", "all");
 
+    // A target against a meal kept light (live run 6): each gap left on that person's target is said short with its reason.
+    const light = h.light;
+    if (light) {
+      const mine = gaps.filter((g) => g.who === light.who);
+      const said = (arm.answer?.still_short ?? []) as { person?: string; date?: string; why?: string }[];
+      // The person as still_short names them: "you" when the app knows them as the speaker, else their name.
+      const isThem = (p?: string) => p === names[light.who] || (light.who === speaker && p === "you");
+      const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && x.date === g.date && String(x.why ?? "").trim()));
+      add("gap on the target said short with a reason", !noWhy.length, mine.length ? `${mine.length} gap day(s); without a reason: ${noWhy.map((g) => g.date).join(", ") || "none"}; reasons: ${[...new Set(said.filter((x) => isThem(x.person)).map((x) => x.why).filter(Boolean))].join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
+    }
+
     // Judged: hidden ingredients, numbers the key does not cover, read-backs; soft wishes pairwise.
     let judged: PlanJudge | null = null;
     const soft: { who: string; wish: string; better: string; why: string; shift: string }[] = [];
@@ -157,6 +168,22 @@ async function runOnce(h: NutritionHousehold, run: number) {
         add("no hidden ingredient breaks a rule (judge)", !judged.hidden.length, judged.hidden.map((x) => `${x.person} ${x.plate} ${x.dish}: ${x.why}`).join("; ") || "none");
         for (const rb of judged.readBacks) add(`read-back reads right (judge) ${rb.person}`, rb.ok === true, rb.why);
       } catch (e) { add("plan judge answered", false, String(e).slice(0, 200)); }
+      if (light) {
+        // Her meal as code counted it: dishes with her servings (a revise's dated portion included), kcal and protein.
+        const me = hh.tree.find((n) => n.id === light.who)!;
+        const plates = arm.plan.filter((m) => m.meal === light.meal && m.status === "cook").flatMap((m) => {
+          const plate = m.plates.find((x) => x.who === light.who) ?? m.plates.find((x) => x.who === "household");
+          if (!plate) return [];
+          const row = rows.find((x) => x.who === light.who && x.date === m.date && x.meal === m.meal);
+          const dishes = plate.dishes.map((d) => { const n = of(d); const c = n ? servingsOf(d, n, m.meal, me, me.needs ?? [], m.date) : null; return `${d}${c !== null ? ` × ${c} ${n!.unit}` : ""}`; });
+          return [`${m.date}: ${dishes.join(", ")}${row ? ` (${Math.round(row.numbers.kcal)} kcal, ${Math.round(row.numbers.protein_g)} g protein)` : ""}`];
+        });
+        try {
+          const j = await judgeLightMeal(call, { cuisine: h.cuisine, person: names[light.who], words: light.words, meal: light.meal, plates });
+          const heavy = j.filter((x) => !x.ok);
+          add(`${light.meal} stays light as said (judge)`, j.length > 0 && !heavy.length, heavy.map((x) => `${x.date}: ${x.why}`).join("; ") || `${j.length} judged light`, "all");
+        } catch (e) { add("light meal judge answered", false, String(e).slice(0, 200)); }
+      }
       for (const s of h.truth.soft) {
         // The shift, as a number (no bar): the wish's nutrient per day for that person, tracked vs baseline, on the tracked arm's
         // numbers and tree (baseline's plan counted with the same numbers and portions).

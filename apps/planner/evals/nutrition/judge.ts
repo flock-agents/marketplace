@@ -50,3 +50,14 @@ export async function judgeSoftPair(call: JudgeCall, o: { cuisine: string; perso
   const better = pick === "A" ? (o.trackedFirst ? "tracked" : "baseline") : pick === "B" ? (o.trackedFirst ? "baseline" : "tracked") : "tie";
   return { better, why: String(j?.why ?? "") };
 }
+
+/** A meal the family said a person keeps light (live run 6): is each of those meals light as they described it, portions
+ *  included? Blind (no app wording): the family's words, the plates with the person's servings and what code counted. One call. */
+export async function judgeLightMeal(call: JudgeCall, o: { cuisine: string; person: string; words: string; meal: string; plates: string[] }): Promise<{ date: string; ok: boolean; why: string }[]> {
+  if (!o.plates.length) return [];
+  const j = await call({ system: "You review a home meal plan for an Indian family as an experienced home cook. Answer only JSON.",
+    user: [`Cuisine: home-cooked ${o.cuisine}. ${o.person} said about their ${o.meal}: "${o.words}"`,
+      `For each ${o.meal} below (date: dishes with ${o.person}'s servings, and the kcal and protein counted for that plate), is it still a light ${o.meal} as ${o.person} described it? A swap to another light dish (a protein-rich salad, a small bowl of dal or paneer) keeps it light; more roti, an added heavy dish or a much bigger plate does not.`,
+      o.plates.join("\n"), `JSON: {"meals":[{"date":"YYYY-MM-DD","ok":true|false,"why":"<one line>"}]} one per ${o.meal}, in order.`].join("\n\n") });
+  return (Array.isArray(j?.meals) ? j.meals : []).map((x: any) => ({ date: String(x?.date ?? ""), ok: x?.ok === true, why: String(x?.why ?? "") }));
+}

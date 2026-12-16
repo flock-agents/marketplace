@@ -53,4 +53,7 @@ export type NutritionHousehold = {
   forbidden: Forbidden[];
   /** Expected life stage per person of the house, everyone tracked when the switch is on (from the ages in facts). */
   stages: Record<string, "toddler" | "child" | "teen" | "adult" | "elder">;
+  /** A meal a person keeps light in the family's words (live run 6: a firm target against it): the plan eval checks that meal
+   *  stays as they described, by a judge, and that any gap left on their target is said short with a reason. */
+  light?: { who: string; meal: string; words: string };
 };
