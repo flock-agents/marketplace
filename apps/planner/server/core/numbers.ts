@@ -18,12 +18,15 @@ For each dish name given, pick the household measure that fits the dish, from th
 - bowl (150 ml): a curry, stew, lentils, cooked vegetables, yoghurt
 - cup (200 ml): cooked rice, pasta, porridge, a one-pot meal, tea, milk
 - tbsp (15 ml) or tsp (5 ml): sugar, butter, honey, oil added at the table
-Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}), and
-ingredients: what ONE unit of the dish is made of, only its main ingredients that carry nutrition (grains and flours, dals and other
-pulses, milk and other dairy, oil, ghee and butter, sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each
-with its grams weighed raw, before cooking (the dry grain and dry pulses in it, the raw vegetables and meat; the oil it is cooked in).
-Leave out spices, salt, water and pinches of herbs. Name each ingredient in plain generic English, the name a food composition table
-uses, translating any local or regional name. Every dish has at least one ingredient.
+Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
+weight_g: what ONE unit of the finished dish weighs as served, in grams (a bowl or a cup of a dish weighs about as many grams as it
+holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
+its main ingredients that carry nutrition (grains and flours, dals and other pulses, milk and other dairy, oil, ghee and butter,
+sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each with its grams weighed raw, before cooking: the
+dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
+vegetables, meat and fish, the dairy as bought, and all the oil, ghee or butter one unit is cooked, fried or finished in. Leave out
+spices, salt, water and pinches of herbs. Name each ingredient in plain generic American English, the name the USDA food table gives
+it, translating any local or regional name. Every dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
@@ -40,11 +43,11 @@ export const JUDGED_STAGES = ["child", "adult", "elder"] as const;
  *  echoed, and a schema with only the three made every call with a teen or a toddler fail: the invalid_output of run 2). */
 const STAGE_KEPT: Record<Stage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", teen: "adult", adult: "adult", elder: "elder" };
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
-  dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] },
+  dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
   ingredients: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" } }, required: ["name", "grams"] } },
   portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 },
     stage: { type: "string", enum: Object.keys(STAGE_KEPT) } }, required: ["id", "count", "stage"] } } },
-  required: ["dish", "unit", "ingredients"] } } }, required: ["dishes"] };
+  required: ["dish", "unit", "weight_g", "ingredients"] } } }, required: ["dishes"] };
 
 /** The family's numbers for a dish (said per one `unit`, some nutrients or all) over what is kept (`had`), to save as theirs: in the
  *  kept unit, their values converted to it (convert), the nutrients they did not give staying as kept. With nothing kept, or a unit

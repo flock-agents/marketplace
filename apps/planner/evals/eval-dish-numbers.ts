@@ -7,7 +7,9 @@
 //
 //   bun evals/eval-dish-numbers.ts --fake          plumbing only, fake model, no paid call
 //   bun evals/eval-dish-numbers.ts [--runs 3]       a numbers call per 15 dishes, one ingredients call a run (each run starts
-//                                                   with an empty ingredient table); the web search is stubbed (no results)
+//                                                   with an empty ingredient table); the web search is stubbed (no results);
+//                                                   then the ingredient mapping and unknown-ingredient checks (two to four
+//                                                   small calls; --no-checks skips them, --runs 0 runs only them)
 //
 // Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless ≥ 80% of dishes are in range for kcal and
 // for protein on every run (a proposed bar, for the owner to set).
@@ -15,7 +17,7 @@ import { join } from "path";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
 import { readNumbers, type PortionPerson } from "../server/core/numbers";
-import { memoryStore } from "../server/core/ingredients";
+import { ingredientKey, ingredientValues, memoryStore } from "../server/core/ingredients";
 import { appModel, arg, flag, spend, type CallRow } from "./lib/model";
 import { PROD_UPSTREAM, stubSearch } from "./lib/prod";
 import { fakePlannerModel } from "./nutrition/fake";
@@ -87,7 +89,43 @@ for (const r of runs) {
         STAGES.map((s) => { const c = x.portions?.[s]; return c ? `${c.ok ? "" : "**"}${c.count}${c.ok ? "" : "**"}` : "–"; }).join(" | ") + ` | ${x.order?.join("; ") || "ok"} | ${x.ingredients.map((g: any) => `${g.name} ${g.grams}${g.source ? ` (${g.source.split(":")[0]})` : ""}`).join(", ")} |`), "",
     ...m.logs.map((l) => `- ${l}`), "");
 }
+// Two cheap checks of the ingredient step alone (core/ingredients.ts ingredientValues on an empty table, the web search stubbed):
+// (1) mapping: each name, as a cook says it and in the generic English the numbers call is told to write, against the USDA foods a
+// person would accept (none = no USDA food is that food, so the web or the model's estimate is right); (2) the unknown path: names
+// unlikely to be USDA foods, and where each ended up.
+const MAPPING: { said: string; english: string; ok: RegExp | "none"; okNone?: boolean }[] = [
+  { said: "sooji", english: "semolina", ok: /semolina/i }, { said: "rava", english: "semolina", ok: /semolina/i },
+  { said: "toor dal", english: "pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw/i }, { said: "arhar dal", english: "split pigeon peas", ok: /^pigeon ?peas.*mature seeds, raw/i },
+  { said: "besan", english: "chickpea flour", ok: /chickpea flour/i }, { said: "atta", english: "whole wheat flour", ok: /flour.*whole[- ](wheat|grain)|whole[- ](wheat|grain).*flour/i },
+  { said: "kothimbir", english: "coriander leaves", ok: /coriander.*leaves, raw/i }, { said: "methi leaves", english: "fenugreek leaves", ok: "none" },
+  { said: "paneer", english: "paneer", ok: "none" }, { said: "ghee", english: "ghee", ok: /ghee/i },
+  { said: "dahi", english: "plain yogurt", ok: /^yogurt, (plain|greek, plain)/i }, { said: "gur", english: "jaggery", ok: /^sugars?, brown/i, okNone: true },
+  { said: "poha", english: "flattened rice", ok: /^rice, white.*raw/i, okNone: true }, { said: "maida", english: "all-purpose flour", ok: /all-purpose/i },
+  { said: "sabudana", english: "tapioca pearls", ok: /^tapioca, pearl/i }, { said: "rajma", english: "kidney beans", ok: /^beans, kidney.*(raw|mature seeds$)/i },
+  { said: "chana dal", english: "split chickpeas", ok: /^chickpeas.*(dry|raw)/i }, { said: "grated coconut", english: "grated coconut", ok: /^nuts, coconut meat, (raw|dried \(desiccated\), not sweetened)/i },
+  { said: "mustard oil", english: "mustard oil", ok: /^oil, mustard/i }, { said: "ragi flour", english: "finger millet flour", ok: /millet/i, okNone: true },
+];
+const UNKNOWN = ["kokum", "moringa leaves", "jackfruit seeds"];
+const checks: Record<string, unknown> = {};
+if (!flag("no-checks")) {
+  const ask = askWith(model);
+  const right = (m: (typeof MAPPING)[number], v: { source: string; food?: string | null } | undefined) =>
+    !!v && (m.ok === "none" ? !v.source.startsWith("usda:") : (!!v.food && v.source.startsWith("usda:") && m.ok.test(v.food)) || (!!m.okNone && !v.source.startsWith("usda:")));
+  lines.push("## Ingredient mapping (search + pick, empty table, web search stubbed)", "", "| as said | picked | right | English | picked | right |", "|---|---|---|---|---|---|");
+  const said = await ingredientValues(ask, MAPPING.map((m) => m.said), { store: memoryStore(), search });
+  const english = await ingredientValues(ask, MAPPING.map((m) => m.english), { store: memoryStore(), search });
+  const rows = MAPPING.map((m) => { const a = said.get(ingredientKey(m.said)), b = english.get(ingredientKey(m.english));
+    return { ...m, ok: String(m.ok), said: { name: m.said, source: a?.source ?? null, food: a?.food ?? null, right: right(m, a) }, english: { name: m.english, source: b?.source ?? null, food: b?.food ?? null, right: right(m, b) } }; });
+  const shown = (x: { source: string | null; food: string | null }) => (x.source?.startsWith("usda:") ? x.food : x.source ?? "not found");
+  for (const r of rows) lines.push(`| ${r.said.name} | ${shown(r.said)} | ${r.said.right ? "yes" : "**no**"} | ${r.english.name} | ${shown(r.english)} | ${r.english.right ? "yes" : "**no**"} |`);
+  lines.push("", `**right: as said ${rows.filter((r) => r.said.right).length}/${rows.length}; in English ${rows.filter((r) => r.english.right).length}/${rows.length}** (none = no USDA food is it, so the web or the model is right)`, "");
+  const unknown = await ingredientValues(ask, UNKNOWN, { store: memoryStore(), search });
+  lines.push("## Unknown-ingredient path (web search stubbed: no results)", "", "| ingredient | ended up | food | kcal | protein | carbs | fat | fibre (per 100 g) |", "|---|---|---|---|---|---|---|---|",
+    ...UNKNOWN.map((n) => { const v = unknown.get(ingredientKey(n)); return v ? `| ${n} | ${v.source.split(":")[0]} | ${v.food ?? "–"} | ${v.per.kcal} | ${v.per.protein_g} | ${v.per.carbs_g} | ${v.per.fat_g} | ${v.per.fibre_g} |` : `| ${n} | not found ||||||| `; }), "");
+  checks.mapping = rows;
+  checks.unknown = UNKNOWN.map((n) => ({ name: n, ...(unknown.get(ingredientKey(n)) ?? { source: null }) }));
+}
 lines.push("Bands and sources: evals/nutrition/ranges.ts (per-row source note). Portion counts are in the band's unit.");
-save(OUT, lines, { kind: "dish-numbers", fake: FAKE, commit: SHA, model: FAKE ? "fake" : PROD_UPSTREAM.fast, runs, calls, spend });
+save(OUT, lines, { kind: "dish-numbers", fake: FAKE, commit: SHA, model: FAKE ? "fake" : PROD_UPSTREAM.fast, runs, checks, calls, spend });
 console.log(`${lines.slice(0, 12).join("\n")}\nsaved ${OUT}/report.md and results.json`);
 process.exit(pass ? 0 : 1);
