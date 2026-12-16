@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- "Due this week" counts open items due in the next 7 days again, from today (`today+7`), not only up to Sunday.
+- The table lists items by status in its order (New, In progress, Waiting, then Done), each by due date, so done items sit
+  last again.
+- Built with Flock's component library 1.18.0 (days from today in filters; a status sorts by its options' order). Needs
+  Flock 0.34.0 or later. A customized copy: take `pages/list.json`.
+
 ## 1.2.0-beta.7
 
 - The numbers at the top are back to open, waiting, overdue and due this week (block `counts`, in place of `by_status`).
