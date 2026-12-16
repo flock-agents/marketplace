@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.1-beta.2
+## 1.5.2-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
 

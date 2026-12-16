@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0-beta.3
+## 0.13.1-beta.1
 
 - The maps use the Leaflet the component library keeps for its own Map (`src/pages/leaflet.ts`), so the app ships one
   Leaflet instead of two. The `leaflet` package is gone from `package.json`; `@types/leaflet` stays for the types.
@@ -8,9 +8,6 @@
   well under the 5 MB limit.
 - Built with Flock's component library 1.17.0. Nothing changes on the pages. A customized copy whose code was changed: take
   `src/pages/leaflet.ts` and import `L` from it in its map files instead of `leaflet`. Needs Flock 0.34.0 or later.
-
-## 0.13.0-beta.2
-
 - **Shape the trip without code.** An agent can now add the family's own fields to stops and things to do, write a page for any stop or thing to do (notes, a checklist, links), add whole lists of their own (a packing list, a budget) and pages beside the trip. All of it is the app's data, so later updates keep it and the copy stays updatable. Declared in `flock.app.json` `customize`.
 - The four pages stay as they are and are locked: they can be renamed, never hidden, because the route, search, bookings and map work lives in them. A new name and the owner's own pages show in the tabs (`customPages` in `src/App.tsx`).
 - Status on stops and things to do shows as a status with groups. New things to do start as a family idea, with a short "Before you go" page.
