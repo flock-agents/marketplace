@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.2.0-beta.9",
+  "version": "1.2.0-beta.10",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -73,19 +73,41 @@
     "pages": {
       "plan": {
         "label": "Plan",
-        "open": true
+        "open": true,
+        "subtitle": {
+          "table": "plan",
+          "one": "thing, day by day",
+          "many": "things, day by day"
+        },
+        "empty": {
+          "title": "Nothing planned yet",
+          "hint": "Add a flight, a stay or a dinner, or ask the assistant to."
+        }
       },
       "bookings": {
         "label": "Bookings",
-        "open": true
+        "open": true,
+        "empty": {
+          "title": "No bookings yet",
+          "hint": "Add a flight or a stay, or ask the assistant to."
+        }
       },
       "packing": {
         "label": "Packing",
-        "open": true
+        "open": true,
+        "empty": {
+          "title": "Nothing to pack yet",
+          "hint": "Add the first item below."
+        }
       },
       "budget": {
         "label": "Budget",
-        "open": true
+        "open": true,
+        "subtitle": "Spent against what we planned for each part of the trip",
+        "empty": {
+          "title": "No budget yet",
+          "hint": "Ask the assistant to set a limit for flights, stay and food."
+        }
       }
     },
     "tables": {
@@ -109,7 +131,8 @@
             "locked": true
           },
           "detail": "Detail"
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "bookings": {
         "label": "Bookings",
@@ -139,7 +162,8 @@
             "to": "plan",
             "back": "Bookings"
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "packing": {
         "label": "Packing",
@@ -154,7 +178,8 @@
             "label": "Packed",
             "locked": true
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "trip_budget": {
         "label": "Budget",
@@ -181,7 +206,8 @@
             "expr": "if(empty({spent}), 0, {spent}) / {limit_amount}",
             "format": "percent"
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       }
     },
     "views": {

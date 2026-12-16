@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0-beta.10
+
+- The packing list shows up to 500 items, so it no longer stops at 100 while the Packed bar counts every item (1.1 read 200).
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- A plan item's time is kept as 24h HH:MM whoever writes it (the page, the chat or an agent): "9:30" is kept as "09:30",
+  so each day lists 9:30 before 19:30 again, as the 1.1 Add form did. `beforeWrite` (`server/times.ts`).
+- "+ New" works on the Plan and Budget pages: a new plan item is a thing to do (`kind` defaults to "do") and takes its day
+  from the day it is added under; a new budget category starts with a limit of 0. Existing rows keep their values.
+- The Plan page says how many things are planned, day by day, and the Budget page says it is what was spent against what was
+  planned, under their titles again.
+- Built with Flock's component library 1.18 (`beforeWrite`, page subtitles, "+ New" in a list). Needs Flock 0.34.0 or
+  later. A customized copy: take `server/times.ts`, the `beforeWrite` line in `server/index.ts`, the two defaults in
+  `server/db/schema.ts`, and the Plan and Budget `subtitle` in `flock.app.json`.
+
 ## 1.2.0-beta.9
 
 - Packing is a checklist in parts again, one per person: tick items off, and add an item inside a person's part, where it
