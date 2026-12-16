@@ -72,7 +72,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    the first plan's first day) is planned by the tell that answers it: an OK (`plan_ok`), a meal they touched or a meal the turn
    changed, in the same call and one message (`cycle.ts restOfSetupWeek`, `setup.ts restOfWeek`: the days from today with no
    saved slot-day and some slot of the family's on them, fill only); a household that answered it with days still open is
-   retried on a later turn that changes nothing and asks nothing about the plan. Until those days are planned, the status
+   retried on a later turn that changes nothing and asks nothing about the plan. Since 5.6.1 the rolling top-up plans those
+   days before any answer (owner, 15 Dec); their first OK then plans nothing again and shows them as saved, with the Week page
+   line, and a change still shows the first plan again until the OK (`setup.ts firstPlanOpen`). Until those days are planned, the status
    after feedback is `plan_rest` (`REST_BY_TELL`: never a plan call for it), then the grocery apps. Where it starts (owner, 8 Dec,
    `setup.ts firstPlanStart`, local time): made before 16:00 (`FIRST_PLAN_CUTOFF_HOUR`) it starts with today's dinner, today's
    meals before dinner never planned (`slots.ts dinnerOrLater`: Dinner and any meal read after it; a dinner eaten out or

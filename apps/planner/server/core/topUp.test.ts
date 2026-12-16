@@ -92,19 +92,31 @@ describe("the rolling top-up", () => {
     expect(model.calls).toEqual([]);
   });
 
-  it("waits for the setup, and says why: no first plan, or a first plan nobody answered in its own week", async () => {
+  it("no first plan yet: nothing is planned, and the log says why (the setup's own first plan comes first)", async () => {
     const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
     const logs: string[] = [];
-    // No first plan yet.
     const none = await home(model, {}, [], FRI_3PM, (l) => logs.push(l));
     expect(await none.planner.cycle.topUp(TODAY, 7)).toEqual({ ok: true, filled: [], skipped: "setup" });
     expect(logs).toContain("top-up: skipped for setup (no first plan yet)");
-    // A 3-day first plan from yesterday, not answered yet: its week's other days are planned on their OK.
-    const waiting = await home(model, { firstPlan: { from: "2026-12-10", to: "2026-12-12" } }, days("2026-12-10", 3), FRI_3PM, (l) => logs.push(l));
-    expect(await waiting.planner.cycle.topUp(TODAY, 7)).toEqual({ ok: true, filled: [], skipped: "setup" });
-    expect(logs).toContain("top-up: skipped for setup (the first plan is not answered yet)");
     expect(model.calls).toEqual([]);
-    // A first week nobody answered, now over: the rolling plan takes over.
+  });
+
+  it("a first plan nobody answered yet (owner, 15 Dec): the days after it are planned to today + 6, its own days untouched", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const logs: string[] = [];
+    // A 3-day first plan from yesterday (10 to 12 Dec), a draft nobody answered: 13 to 17 Dec are planned now, not on their OK.
+    const k = await home(model, { firstPlan: { from: "2026-12-10", to: "2026-12-12" } }, days("2026-12-10", 3), FRI_3PM, (l) => logs.push(l));
+    const r = await k.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 });
+    expect(r).toEqual({ ok: true, filled: days("2026-12-13", 5) });
+    expect(k.dates()).toEqual(days("2026-12-10", 8));
+    expect(k.rows("slot_dishes").filter((d: any) => d.dish === "Old dish")).toHaveLength(6);
+    expect(logs).toContain("top-up: the first plan is not answered yet; its week's empty days are planned anyway");
+    expect(logs.some((l) => l.includes("skipped for setup"))).toBe(false);
+    // Still not answered: the top-up answers nothing for the family.
+    expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
+  });
+
+  it("a first week nobody answered, now over: the rolling plan goes on", async () => {
     const quiet = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), { firstPlan: { from: "2026-12-04", to: "2026-12-10" } }, days("2026-12-04", 7));
     expect((await quiet.planner.cycle.topUp(TODAY, 7, { fromMinute: 19 * 60 })).ok).toBe(true);
     expect(quiet.dates()).toContain("2026-12-17");
@@ -177,15 +189,33 @@ describe("the routines on the real cycle", () => {
     expect(wakes).toHaveLength(1);
   });
 
-  it("Sunday with the top-up waiting for the setup and nothing saved for next week: nothing is sent", async () => {
-    const model = fakeModel({});
-    // A first plan from Sat 12 Dec nobody answered yet: the setup still owns its week, so nothing is filled.
-    const k = await home(model, { firstPlan: { from: "2026-12-12", to: "2026-12-13" } }, days("2026-12-12", 2), SUN_11AM);
+  it("Sunday while the first plan is not answered (owner, 14 Dec): next week is filled like any day, but nothing is sent", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    // A first plan from Sat 12 Dec nobody answered yet, the rest of its week planned by the top-up: still in setup on Sunday.
+    const k = await home(model, { firstPlan: { from: "2026-12-12", to: "2026-12-13" } }, days("2026-12-12", 7), SUN_11AM);
     routineEnv.week = k.planner.week;
     routineEnv.cycle = k.planner.cycle;
     const wakes: { message: string; data: any }[] = [];
     await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
-    expect(model.calls).toEqual([]);
+    expect(k.dates()).toContain("2026-12-20");
     expect(wakes).toEqual([]);
+    // Once they have answered it, the next Sunday run sends the week as saved.
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: "2026-12-13T06:00:00Z" } }, "test");
+    await weeklyPlan(ctx(k, wakes) as never, SUN_11AM);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0].data.message).toStartWith("Next week is planned:");
+  });
+
+  it("the 15:00 run on a first plan nobody answered: the rest of the week is planned first, so the reminder has tonight's dinner", async () => {
+    // Damini's case (prod, 15 Dec): a first plan Mon to Wed nobody answered left Thu to Sun empty until the setup week ended.
+    const k = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), { firstPlan: { from: "2026-12-09", to: "2026-12-10" } }, days("2026-12-09", 2));
+    routineEnv.week = k.planner.week;
+    routineEnv.cycle = k.planner.cycle;
+    const wakes: { message: string; data: any }[] = [];
+    await reminder(ctx(k, wakes) as never, "afternoon", FRI_3PM);
+    expect(k.dates()).toEqual(days("2026-12-09", 9));
+    const r = await k.op("get_reminder", { which: "afternoon", date: TODAY });
+    expect(r.messages[0]).toContain(`Tonight's dinner: Phulka, Dinner sabzi of ${TODAY}`);
   });
 });

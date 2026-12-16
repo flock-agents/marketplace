@@ -1,8 +1,25 @@
 # Changelog
 
-## 5.6.1-beta.1
+## 5.6.1-beta.4
 
 - The starting-rows schema and the catalogue list "out" as an event kind again: 5.6.0 added it to the kinds but never regenerated them, so a plan that marked someone out could be refused before it was made.
+
+## 5.6.1-beta.3
+
+- A complaint about the plan you were shown ("why is there X?", "so many X") changes every planned meal that has it, also when it names no day. A plain question about the plan still changes nothing.
+- A dish someone gets only when something else is made (pancakes on upma days) stays their own; it is never what their box always holds.
+
+## 5.6.1-beta.2
+
+- Each setup question of the planner's own is asked, and counts as asked only once it was sent.
+- Something the planner cannot do is said plainly; it is never saved or promised.
+- The Butler sends the planner's message as its own message, word for word, then says anything else it has to add.
+
+## 5.6.1-beta.1
+
+- Meals are planned 7 days ahead as soon as your first plan is made, even before you answer it. Before, nothing after the first plan was planned until you answered it, or until its week was over.
+- When you say OK to your first plan, the rest of the week is shown as it was planned, with the Week page link. If you change something in the first plan, you see the first plan again, as before.
+- While your first plan is waiting for your answer, there is still no Sunday message.
 
 ## 5.6.0-beta.2
 
