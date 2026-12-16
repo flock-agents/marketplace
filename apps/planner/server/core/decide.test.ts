@@ -334,3 +334,20 @@ describe("a meal the family described is judged against their description", () =
     }
   });
 });
+
+// Live run 8 bug 10: the planner log cut a scorer's reason at about 90 characters ("which is i..."); the reason lives only in the
+// db then. Kept whole up to 400 characters.
+describe("the scores in the planner log", () => {
+  it("keep a scorer's reason whole up to 400 characters", async () => {
+    const { scoresLog } = await import("./score");
+    const why = "Ekta's plate has only vegetable pulao and cucumber salad, which is incomplete for her because it lacks the roti with sabzi or salad she needs at dinner, as the family said.";
+    const long = "x".repeat(450);
+    const s = { meals: [{ date: "2026-12-22", meal: "Dinner", plates: [{ who: "wife", score: 3.2, ok: false, why }] }], sessions: [],
+      variety: { score: 4, ok: false, why: long, meals: [] }, needs: [{ id: "n1", met: false, why, meals: ["2026-12-22 Dinner"] }] };
+    const log = scoresLog(s as never, [{ id: "wife", kind: "person", name: "Ekta" }] as never);
+    expect(log).toContain(`Ekta 3.2 FAIL (${why})`);
+    expect(log).toContain(`NOT MET (${why})`);
+    expect(log).toContain(`${"x".repeat(397)}...`);
+    expect(log).not.toContain("x".repeat(398));
+  });
+});

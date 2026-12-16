@@ -179,7 +179,8 @@ export const anyFails = (s: Scores): boolean =>
 
 /** The scores in a few lines, for the planner's log (internal, never shown to the family). */
 export function scoresLog(s: Scores, tree: Household["tree"]): string {
-  const short = (w: string) => (w.length > 90 ? `${w.slice(0, 87)}...` : w);
+  // A reason kept whole up to 400 characters (live run 8: cut at 90, it could be read only in the db).
+  const short = (w: string) => (w.length > 400 ? `${w.slice(0, 397)}...` : w);
   return [
     ...s.meals.map((m) => `${mealKey(m)}: ${m.plates.map((p) => `${nameOf(tree, p.who)} ${p.score}${p.ok ? "" : ` FAIL (${short(p.why)})`}`).join("; ")}`),
     ...s.sessions.map((x) => `effort ${x.meals.join("+")}: ${x.score}${x.ok ? "" : ` FAIL (${short(x.why)})`}`),
