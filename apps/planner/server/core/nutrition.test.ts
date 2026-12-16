@@ -73,7 +73,7 @@ describe("nutrition math", () => {
   });
   test("the plan and revise prompts keep amounts out of dish names", async () => {
     const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
-    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(s).toContain("never a weight or volume in a dish name");
+    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(s).toContain("Never a weight or volume in a dish name");
   });
   test("servings (round 6): the dish at this meal, then at no meal, then at another meal, then a need's count, else none", () => {
     const h = house();

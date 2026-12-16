@@ -201,7 +201,7 @@ describe("shapes and slot lists in the first plan", () => {
     expect(r.ok).toBe(true);
     // The plan prompt carries the rule in its stored words, and the count rule.
     expect(model.calls[0].user).toContain("the child, Lunch: 2 plain parathas");
-    expect(model.calls[0].system).toContain("a dish with a count in a rule is written with that count");
+    expect(model.calls[0].system).toContain("exception is a dish a hard rule names with a count, written with that count");
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     expect(revise.user).toContain("the rule says 2 plain parathas; the plate has 1 plain paratha");
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Lunch")!;

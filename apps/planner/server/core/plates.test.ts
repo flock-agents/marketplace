@@ -116,13 +116,13 @@ describe("plan input lists family counts", () => {
       { kind: "bread", count: 4, by: "family" },
       { dish: "dal", count: 5, unit: "bowl", by: "model" }];
     const user = planPrompt(input(tree({ portions: rows }))).user;
-    expect(user).toContain("- Yogesh: 2 paratha; 3 Phulka at dinner; 2 tsp sugar in tea; 1 cup Jeera rice\n");
+    expect(user).toContain("- paratha — Yogesh: 2\n- Phulka (dinner) — Yogesh: 3\n- sugar in tea — Yogesh: 2 tsp\n- Jeera rice — Yogesh: 1 cup\n");
     expect(user).not.toContain("5 bowl dal");
     expect(user).not.toContain('"portions"');
   });
   it("lists an untracked person's counts too, and with none (or only model rows) the input is as before", () => {
     const base = planPrompt(input(HOME)).user;
-    expect(planPrompt(input(tree({ nutrition: { on: false }, portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- Yogesh: 2 roti\n");
+    expect(planPrompt(input(tree({ nutrition: { on: false }, portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- roti — Yogesh: 2\n");
     expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "bowl", by: "model" }] }))).user).toBe(base);
   });
 });

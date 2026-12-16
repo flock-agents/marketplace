@@ -74,9 +74,9 @@ const MEAL_RULES = `How a meal is planned:
   are never written as notes, also on a plate that differs: the cook knows them. A note goes on a person's plate only for a one-off
   instruction for this meal only ("no rice" where the others have rice). No other notes: no reminders, no prep notes
   ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text, reasons or scores.
-- A person's own dish carries its count in the dish name ("Four boiled eggs", "Two plain parathas");
-  a dish with a count in a rule is written with that count ("2 plain parathas" for a rule of 2 plain parathas). Only a count of pieces:
-  never a weight or volume in a dish name ("Scrambled eggs", not "200 g scrambled eggs"; "Porridge", not "2 cups porridge"): how much someone
+- A dish name never carries a count ("Phulka", never "2 Phulka" or "Phulka 2"): how many someone has is their portion. The one
+  exception is a dish a hard rule names with a count, written with that count ("2 plain parathas" for a rule of 2 plain parathas).
+  Never a weight or volume in a dish name ("Scrambled eggs", not "200 g scrambled eggs"; "Porridge", not "2 cups porridge"): how much someone
   eats is their portion, which the family says and code keeps. A plate's note is only for an
   instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
   on that plate.
@@ -224,20 +224,15 @@ export function planSchema(h: Pick<Household, "tree">): object {
   return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate } } } } } };
 }
 
-/** What people say they have, one line each, only for the counts the family said (never a model's default), tracked or not:
- *  "Appa: 2 parathas; 3 rotis at dinner; 2 tsp sugar in tea". Nothing at all when nobody said any. */
+/** What people say they have, one line a dish, only for the counts the family said (never a model's default), tracked or not:
+ *  "- Paratha — Appa: 2", "- Roti (dinner) — Appa: 3", "- sugar in Tea — Appa: 2 tsp": the count after the name, never before it, so
+ *  it is never read as part of a dish name (round 8). Nothing at all when nobody said any. */
 export function countsSection(h: Household): string[] {
-  const lines = h.tree.flatMap((n) => {
-    const rows = (n.portions ?? []).filter((r) => r.by === "family" && r.dish);
-    if (!rows.length) return [];
-    const say = rows.map((r) => {
-      const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
-      const what = r.extra ? `${r.extra} in ${r.dish}` : r.dish;
-      return `${r.count}${unit} ${what}${r.meal ? ` at ${r.meal.toLowerCase()}` : ""}`;
-    });
-    return [`- ${n.name}: ${say.join("; ")}`];
-  });
-  return lines.length ? ["What they say they have (their own counts, for the servings on their plates):", ...lines, ""] : [];
+  const lines = h.tree.flatMap((n) => (n.portions ?? []).filter((r) => r.by === "family" && r.dish).map((r) => {
+    const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
+    return `- ${r.extra ? `${r.extra} in ${r.dish}` : r.dish}${r.meal ? ` (${r.meal.toLowerCase()})` : ""} — ${n.name}: ${r.count}${unit}`;
+  }));
+  return lines.length ? ["What they say they have (their own portions; dish names stay as they are, never with a count):", ...lines, ""] : [];
 }
 
 /** Each tracked person's targets in plain words (nutrition.ts targetsText), one line each, so the first plan meets them where it
