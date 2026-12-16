@@ -38,7 +38,9 @@ export function plateDishes(plan: readonly PlannedMeal[], h: Household, numbersO
       });
       const mealKeys = new Set(m.dishes.map(dishKey)), plateKeys = new Set(plate.dishes.map(dishKey));
       const left = m.dishes.filter((x) => !plateKeys.has(dishKey(x)));
-      const own = plate.dishes.filter((x) => !mealKeys.has(dishKey(x))).map((dish, i): OwnDish => ({ dish, instead: left[i] ?? null }));
+      // "Instead of" only when one dish of the meal is left out for one of their own: never paired by list order (review M7).
+      const mine = plate.dishes.filter((x) => !mealKeys.has(dishKey(x)));
+      const own = mine.map((dish): OwnDish => ({ dish, instead: mine.length === 1 && left.length === 1 ? left[0]! : null }));
       out.set(plateKey(plate.who, m.date, m.meal), { dishes, own, packed: !!plate.packed });
     }
   }

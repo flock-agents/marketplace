@@ -74,6 +74,15 @@ describe("set_tracking: one switch for the family", () => {
     expect(nodeOf(k, "son").targets).toHaveLength(1);
   });
 
+  it("on closes the offer still open, in today's words or as it was worded before (review M3)", async () => {
+    const { k } = await home();
+    const w = k.planner.week.households, cur = w.load();
+    const asked = ["Want me to track protein, carbs and calories for anyone?", "Want me to track protein, carbs and calories for the family?"];
+    w.save({ ...cur, setup: { ...cur.setup, questions: asked.map((text) => ({ text, at: "2026-12-01T10:00:00.000Z" })) } }, "test");
+    await k.op("set_tracking", { on: true });
+    expect(w.load().setup.questions.map((q) => !!q.closed)).toEqual([true, true]);
+  });
+
   it("on: only a person who stated a target can be short; everyone else is inform-only", async () => {
     const house = { ...HOUSE_ALL, tree: HOUSE_ALL.tree.map((n) => (n.id === "son" ? { ...n, targets: [{ ...KABIR_AIM, min: 60 }] } : n)) };
     const { k } = await home(fakeModel({}), house);

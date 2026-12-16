@@ -11,8 +11,7 @@ import type { AskFact, Facts } from "./facts";
 import { datesFrom } from "./calendar";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
-import { dayNumbers, MEASURES, plateNumbers, servingsOf, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
-import { platesFor, presentAt } from "./presence";
+import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
 import { plateDishes, plateKey, type PlateDishes } from "./plateDishes";
 import { portionPeople } from "./numbers";
 import { dishKey } from "./shapes";
@@ -189,6 +188,13 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     ...(f.view ? { send_to: sendTo(household, d.households.load().household) } : {}) });
 
   // status: where the setup is and what to ask next.
+  /** Flock's household for the person tabs' stage words, asked at most every 30 s (review M8): the page refetches the nutrition
+   *  read on every portion tap, and ages rarely change. */
+  let flockPeople: { at: number; got: Promise<unknown> } | null = null;
+  const peopleNow = (): Promise<unknown> => {
+    if (!flockPeople || d.now().getTime() - flockPeople.at > 30_000) flockPeople = { at: d.now().getTime(), got: d.household().catch(() => null) };
+    return flockPeople.got;
+  };
   /** The family's numbers for a range of days when tracking is on (read only): each person's day and each meal's plate, and the
    *  people of the house (named as the Week page names them; with tracking on, everyone is tracked) with the targets each stated,
    *  for the page's rings. Each plate also carries its dishes with the person's portions and numbers, their own dishes and whether
@@ -206,35 +212,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // The person tabs (owner, 16 Dec): each plate dish by dish with their portions, and each person's life stage for "Adult
     // portions assumed": Flock's age, else the stage the numbers read sized their portions for, else none (as the read-back).
     const byPlate = numbers && on.length ? plateDishes(plan, household, (dish) => numbers.of(dish)) : new Map<string, PlateDishes>();
-    const stages = on.length ? portionPeople(household, householdFacts(await d.household().catch(() => null))) : [];
+    const stages = on.length ? portionPeople(household, householdFacts(await peopleNow())) : [];
     const stageOf = (id: string) => stages.find((x) => x.id === id)?.stage ?? on.find((p) => p.id === id)?.portions?.find((r) => r.by === "model" && r.stage)?.stage ?? null;
     const people = on.length ? namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).filter((n) => n.kind === "person")
       .map((n) => { const t = on.find((p) => p.id === n.id); return { who: n.id, name: n.name, tracked: !!t, targets: t?.targets ?? [], stage: t ? stageOf(n.id) : null }; }) : [];
     return c.json({ days: dayNumbers(plates), people,
       plates: plates.map((p) => ({ ...p, ...(byPlate.get(plateKey(p.who, p.date, p.meal)) ?? { dishes: [], own: [], packed: false }) })) });
-  });
-
-  /** One dish at one meal, for its panel on the Week page (owner, 16 Dec: "portions can be edited"): with tracking on, each person
-   *  with the dish on their plate there and how many of the dish's unit they have (servingsOf; null: none yet), and the dish's unit
-   *  (null: its numbers are not read yet). Read only; tracking off, or the dish on no plate: no people. */
-  hono.get("/api/plan/portions", (c) => {
-    const date = c.req.query("date") ?? "", meal = (c.req.query("meal") ?? "").trim(), dish = (c.req.query("dish") ?? "").trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || addDays(date, 0) !== date) return c.json({ ok: false, reason: "date must be a date as YYYY-MM-DD" }, 400);
-    if (!meal || !dish) return c.json({ ok: false, reason: "meal and dish must be named" }, 400);
-    const stored = d.households.load(), household = stored.household;
-    const unit = d.numbers?.of(dish)?.unit ?? null;
-    const on = new Map(tracked(household).map((p) => [p.id, p]));
-    const names = new Map(namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).map((n) => [n.id, n.name]));
-    const m = d.plans.list(date, date).find((x) => x.meal.trim().toLowerCase() === meal.toLowerCase() && x.status === "cook");
-    const people: { who: string; name: string; count: number | null }[] = [];
-    if (m && on.size) {
-      for (const plate of platesFor(m, presentAt(household.tree, household.routine.where, m.date, m.meal, household.routine.meals), household.tree)) {
-        const person = on.get(plate.who);
-        if (!person || people.some((p) => p.who === person.id) || !plate.dishes.some((x) => dishKey(x) === dishKey(dish))) continue;
-        people.push({ who: person.id, name: names.get(person.id) ?? person.name, count: servingsOf(dish, d.numbers?.of(dish) ?? null, m.meal, person, person.needs ?? [], m.date) });
-      }
-    }
-    return c.json({ dish, unit, people });
   });
 
   // portion { who, dish, count, unit? } (owner, 16 Dec: an edited portion "should become the default for next meals as well"):

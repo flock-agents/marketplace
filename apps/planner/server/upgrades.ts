@@ -52,7 +52,8 @@ function plannerMade(tx: Db, _today: string, changes: Change[]): Record<string, 
 }
 
 /** Nutrition tracking is one switch for the family (owner, 16 Dec): a household where anyone was tracked has the switch on (on
- *  its household node, added when the tree has none); every person's own tracking field goes. Their targets, wishes and portions
+ *  its household node, added when the tree has none), one where tracking was only ever turned off has it off; every person's own
+ *  tracking field goes. Their targets, wishes and portions
  *  are kept as they are. */
 function familyTracking(tx: Db, _today: string, changes: Change[]): Record<string, number> {
   let on = 0, rows = 0;
@@ -62,9 +63,10 @@ function familyTracking(tx: Db, _today: string, changes: Change[]): Record<strin
     if (!Array.isArray(tree) || !tree.some((n) => n?.kind === "person" && n.nutrition)) continue;
     const was = tree.some((n) => n?.kind === "person" && n.nutrition?.on === true);
     const people = tree.map((n) => { if (n?.kind !== "person" || !n.nutrition) return n; const { nutrition: _gone, ...rest } = n; return rest; });
-    const out = !was ? people : people.some((n) => n?.kind === "household")
-      ? people.map((n) => (n?.kind === "household" ? { ...n, nutrition: { on: true } } : n))
-      : [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [], nutrition: { on: true } }, ...people];
+    // Off is kept as off (review M2): a switch never set reads as "never tracked", and turning it on then re-checks every meal.
+    const out = people.some((n) => n?.kind === "household")
+      ? people.map((n) => (n?.kind === "household" ? { ...n, nutrition: { on: was } } : n))
+      : [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [], nutrition: { on: was } }, ...people];
     tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, r.id)).run();
     changes.push(["planner_household", r.id, "update", "app"]);
     rows++;

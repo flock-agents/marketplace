@@ -84,6 +84,15 @@ describe("nutrition route", () => {
     expect(r.people.map((p: any) => [p.who, p.stage])).toEqual([["appa", "adult"], ["amma", "child"]]);
   });
 
+  it("an own dish is \"instead of\" a meal dish only when it is one for one, never paired by list order (review M7)", async () => {
+    const { plateDishes, plateKey } = await import("./plateDishes");
+    const own = (plates: PlannedMeal["plates"]) => plateDishes([{ ...dinner("2026-12-04", ["Phulka", "Dal", "Rice"]), plates }], HOUSE(true) as never, () => null).get(plateKey("amma", "2026-12-04", "Dinner"))!.own;
+    const all = { who: "household", dishes: ["Phulka", "Dal", "Rice"] };
+    expect(own([all, { who: "amma", dishes: ["Phulka", "Rice", "Khichdi"] }])).toEqual([{ dish: "Khichdi", instead: "Dal" }]);
+    // Two of the meal's dishes left out for one of her own: which one it replaces is not known.
+    expect(own([all, { who: "amma", dishes: ["Phulka", "Pulao"] }])).toEqual([{ dish: "Pulao", instead: null }]);
+  });
+
   it("refuses a bad range", async () => {
     const k = await start(true);
     for (const q of ["", "?from=2026-12-04", "?from=nope&to=2026-12-06", "?from=2026-12-06&to=2026-12-04", "?from=2026-01-01&to=2026-12-31"]) expect((await get(k, q)).status).toBe(400);
@@ -94,17 +103,7 @@ describe("nutrition route", () => {
       const r = await k.hono.request("/api/plan/portions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       return { status: r.status, body: (await r.json()) as any };
     };
-    const portions = async (k: Awaited<ReturnType<typeof start>>, q: string) => (await (await k.hono.request(`/api/plan/portions${q}`)).json()) as any;
     const appa = (k: Awaited<ReturnType<typeof start>>) => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
-
-    it("reads each person with the dish at that meal, with the dish's unit", async () => {
-      const k = await start(true);
-      expect(await portions(k, "?date=2026-12-04&meal=dinner&dish=phulka")).toEqual({ dish: "phulka", unit: "piece", people: [{ who: "appa", name: "appa", count: 2 }, { who: "amma", name: "amma", count: null }] });
-      // Not on the plate there, or tracking off: nobody.
-      expect((await portions(k, "?date=2026-12-04&meal=Dinner&dish=Mystery")).people).toEqual([]);
-      expect((await portions(await start(false), "?date=2026-12-04&meal=Dinner&dish=Phulka")).people).toEqual([]);
-      expect((await k.hono.request("/api/plan/portions?date=nope&meal=Dinner&dish=Phulka")).status).toBe(400);
-    });
 
     it("keeps the family's row with no date and no meal, in place of every row for the dish, and every later meal reads it", async () => {
       const k = await start(true);
@@ -126,7 +125,6 @@ describe("nutrition route", () => {
       // Another day's meal with the dish is counted with it: 3 × 70 kcal.
       const days = (await get(k, "?from=2026-12-04&to=2026-12-05")).body.days.filter((x: any) => x.who === "appa");
       expect(days.map((x: any) => x.numbers.kcal)).toEqual([210, 210]);
-      expect((await portions(k, "?date=2026-12-05&meal=Dinner&dish=Phulka")).people[0].count).toBe(3);
     });
 
     it("refuses with tracking off, someone not a person of the family, a count not above 0, and a unit that is not a measure", async () => {

@@ -103,11 +103,12 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     const rows = () => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
     expect(rows()).toEqual([{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Dinner", date: "2026-12-04", count: 4, by: "model" }]);
     // The Week page shows it like any portion, and the family's edit takes its place.
-    const shown = async () => ((await (await k.hono.request("/api/plan/portions?date=2026-12-04&meal=Dinner&dish=Boiled%20eggs")).json()) as any).people;
-    expect(await shown()).toEqual([{ who: "appa", name: "Appa", count: 4 }]);
+    const shown = async () => ((await (await k.hono.request("/api/plan/nutrition?from=2026-12-04&to=2026-12-04")).json()) as any).plates
+      .find((p: any) => p.who === "appa").dishes.find((x: any) => x.dish === "Boiled eggs").count;
+    expect(await shown()).toBe(4);
     const r = await k.hono.request("/api/plan/portions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ who: "appa", dish: "Boiled eggs", count: 3 }) });
     expect(r.status).toBe(200);
     expect(rows().filter((x) => x.dish === "Boiled eggs")).toEqual([{ dish: "Boiled eggs", count: 3, unit: "piece", by: "family" }]);
-    expect(await shown()).toEqual([{ who: "appa", name: "Appa", count: 3 }]);
+    expect(await shown()).toBe(3);
   });
 });

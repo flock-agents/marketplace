@@ -678,7 +678,9 @@ export function cycle(d: CycleDeps) {
     d.log(`set_tracking: family ${on ? "on" : "off"}`);
     const now = new Date().toISOString();
     // A yes to the planner's offer to track, given here, answers it: the family's next line is not read as its answer.
-    const questions = on ? stored.setup.questions.map((q) => (q.text === NUTRITION_OFFER && !q.closed ? { ...q, closed: now } : q)) : stored.setup.questions;
+    // The offer as worded before 16 Dec may still be open in a home (review M3): it is the same offer.
+    const offer = (t: string) => t === NUTRITION_OFFER || t === "Want me to track protein, carbs and calories for anyone?";
+    const questions = on ? stored.setup.questions.map((q) => (offer(q.text) && !q.closed ? { ...q, closed: now } : q)) : stored.setup.questions;
     const save = (h: Household) => { const cur = d.households.load(); d.households.save({ ...cur, household: h, setup: { ...cur.setup, questions } }, by); };
     if (!on) { save(household); return { ok: true, facts }; }
     const plan = planAhead({ ...stored, household }, d.today());

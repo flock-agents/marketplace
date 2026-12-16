@@ -124,10 +124,10 @@ describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family swi
     expect(tree.find((n) => n.id === "dad")).toMatchObject({ targets: [TARGET], portions: [PORTION] });
   });
 
-  it("nobody tracked: the switch stays off; a home with no household node gets one only when someone was tracked", async () => {
+  it("nobody tracked: the switch is written off, so turning it on later is no first time (review M2)", async () => {
     const off = await home([HOUSE, person("dad", { nutrition: { on: false }, portions: [PORTION] })]);
     runUpgrades(off.kit.db, () => {}, NOW, () => {});
-    expect(off.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", null], ["dad", null]]);
+    expect(off.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: false }], ["dad", null]]);
     const bare = await home([person("dad", { nutrition: { on: true } })]);
     runUpgrades(bare.kit.db, () => {}, NOW, () => {});
     expect(bare.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null]]);

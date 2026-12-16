@@ -160,16 +160,20 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
 });
 
 describe("a revise may change one person's portion (owner, 16 Dec: prompt guidance only)", () => {
-  const input = (purpose: "plan" | "revise") => planPrompt({ household: HOME, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", why: ["short of protein"], portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
+  // Tracking on, Yogesh alone with a target: only he may have a portion changed.
+  const AIMED = { ...HOME, tree: HOME.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n.id === "yogesh" ? { ...n, targets: [{ id: "p", nutrient: "protein_g", min: 90, said: { quote: "" } }] } : n)) };
+  const input = (purpose: "plan" | "revise", household: object = AIMED) => planPrompt({ household, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", why: ["short of protein"], portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
     fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] } as unknown as Parameters<typeof planPrompt>[0], purpose);
-  it("only the revise is told how, sees the portions now and may answer portions, by the household's ids", () => {
+  it("only the revise is told how, sees the portions now and may answer portions, for the people with a target (review M1)", () => {
     const revise = input("revise"), plan = input("plan");
     const flat = revise.system.replace(/\s+/g, " ");
     expect(flat).toContain("A portion must be one a real person of that age would eat at one meal; prefer a different dish over an oversized portion. A portion set by the family stays as it is.");
     expect(flat).toContain("a dish name still never carries a count");
     expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
     const meal = (s: object) => (s as any).properties.meals.items.properties;
-    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(HOME.tree.map((n) => n.id));
+    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(["yogesh"]);
+    // Nobody with a target (or tracking off): a revise has no portions to answer.
+    expect(meal(input("revise", HOME).schema).portions).toBeUndefined();
     expect(meal(plan.schema).portions).toBeUndefined();
     expect(plan.system).not.toContain("A portion must be one");
     expect(plan.user).not.toContain("portions now");

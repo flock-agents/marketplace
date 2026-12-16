@@ -13,7 +13,7 @@ import { allNeeds, holdsFor, mealKey, type Household, type Need, type Plate, typ
 import { namedParents, speakerRelation } from "./keep";
 import { sayFill, shapeBody } from "./shapes";
 import { codeChecked } from "./check";
-import { targetsText, tracked } from "./nutrition";
+import { targetsText, tracked, trackingOf } from "./nutrition";
 
 /** A meal to plan: its date and name, the meal as it is now (feedback, revise), what the family wants there (feedback), and why
  *  the last round failed (revise). */
@@ -230,11 +230,13 @@ export const NEXT_DAY_LINE = "Tomorrow's meals: no new sprouts dish (sprouts sal
 const PORTIONS = { type: "array", description: "Only to meet a nutrition target: one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
-/** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE). */
+/** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE),
+ *  only for the people with a nutrition target (review M1: never a group, the household, or someone told their numbers only). */
 export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise" = "plan"): object {
   const ids = h.tree.map((n) => n.id);
   const meal = PLAN_SCHEMA.properties.meals.items;
-  const portions = purpose === "revise" ? { portions: ids.length ? { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: ids } } } } : PORTIONS } : {};
+  const holders = trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && n.targets?.length).map((n) => n.id) : [];
+  const portions = purpose === "revise" && holders.length ? { portions: { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: holders } } } } } : {};
   if (!ids.length && !portions.portions) return PLAN_SCHEMA;
   const plate = ids.length ? { ...PLATE, properties: { ...PLATE.properties, who: { ...PLATE.properties.who, enum: ids } } } : PLATE;
   return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate }, ...portions } } } } };
