@@ -168,9 +168,14 @@ export function ringsLabel(d: PersonDay): string {
   return `${d.person.name}: ${words(d.kcal, "calories")}; ${words(d.protein, "protein")}.`;
 }
 
-/** The quiet line under the rings: "Adult portions assumed · tap a dish to change"; no stage known: "Portions assumed · …". */
+/** An infant (owner, 16 Dec): not planned, so their tab shows their plates but no numbers and no portions. */
+export const notCounted = (p: NutritionPerson): boolean => p.stage === "infant";
+
+/** The quiet line under the rings: "Woman portions assumed · tap a dish to change"; no stage known: "Portions assumed · …"; an
+ *  infant: "Not counted (infant)". */
 export function assumedText(stage: string | null | undefined): string {
   const s = stage?.trim();
+  if (s === "infant") return "Not counted (infant)";
   return `${s ? `${s[0]!.toUpperCase()}${s.slice(1).toLowerCase()} portions` : "Portions"} assumed · tap a dish to change`;
 }
 

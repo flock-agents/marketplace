@@ -10,7 +10,7 @@ import { renderBirdSvg } from "../../vendor/bird/render";
 import type { Measure } from "../../server/core/nutrition";
 import type { PlateDish } from "../../server/core/plateDishes";
 import { PlannerObject } from "./PlannerObject";
-import { arcPath, assumedText, ringsLabel, toneOf, type PersonDay, type Ring } from "./rings";
+import { arcPath, assumedText, notCounted, ringsLabel, toneOf, type PersonDay, type Ring } from "./rings";
 import { chipWords, dishColour, dollops, ownText, PORTION_MAX, PORTION_MIN } from "./portions";
 
 // ── The person's bird ──
@@ -140,11 +140,13 @@ export function PersonView({ day, title, phone, open, busy, onOpen, onStep }: {
   day: PersonDay; title: ReactNode; phone: boolean; open: string | null; busy: boolean;
   onOpen: (key: string | null) => void; onStep: (dish: PlateDish, dir: 1 | -1) => void;
 }) {
-  const pill = day.notReady ? null : day.homeOnly ? "Home meals only" : day.partial ? "Some dishes not counted" : null;
+  // An infant is not counted (owner, 16 Dec): no rings, no pill, no portions; the plates show what is on them.
+  const infant = notCounted(day.person);
+  const pill = infant || day.notReady ? null : day.homeOnly ? "Home meals only" : day.partial ? "Some dishes not counted" : null;
   return (
     <div className="pl-person-view">
       <div className="pl-tab-head">{title}{pill ? <span className="pl-pill">{pill}</span> : null}</div>
-      {day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned for them this day." : "Numbers not ready yet."}</span> : (
+      {infant ? null : day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned for them this day." : "Numbers not ready yet."}</span> : (
         <div className="pl-ring-row">
           <MealRings day={day} size={phone ? 132 : 172} />
           <Readout day={day} />
@@ -160,7 +162,7 @@ export function PersonView({ day, title, phone, open, busy, onOpen, onStep }: {
               <div className="pl-plate-main">
                 <div className="pl-plate-head">
                   <b>{m.slot}</b>
-                  {m.numbers ? (
+                  {infant ? null : m.numbers ? (
                     <span className="pl-plate-nums">
                       <span><i style={{ background: "var(--obj-orange)", opacity: toneOf(i) }} />{`${Math.round(m.numbers.kcal).toLocaleString("en-IN")} kcal`}</span>
                       <span><i style={{ background: "var(--ua-blue)", opacity: toneOf(i) }} />{`${Math.round(m.numbers.protein_g)} g protein`}</span>
@@ -168,7 +170,7 @@ export function PersonView({ day, title, phone, open, busy, onOpen, onStep }: {
                   ) : <span className="pl-quiet">{out ? "Eating out · not counted" : home ? "Not counted yet" : `${m.note ?? "Not planned"}${m.note && m.note !== "Not planned" && m.note !== "Skipped" ? " · not counted" : ""}`}</span>}
                 </div>
                 {own ? <span className="pl-own">{own}</span> : null}
-                {m.dishes.length ? (
+                {infant && m.dishes.length ? <span className="pl-quiet">{m.dishes.map((d) => d.dish).join(" · ")}</span> : m.dishes.length ? (
                   <div className="pl-chips">
                     {m.dishes.map((d) => {
                       const key = `${m.slot}|${d.dish}`;

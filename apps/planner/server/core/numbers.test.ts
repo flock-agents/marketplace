@@ -220,6 +220,30 @@ describe("the catalog holds one portion, the man's (owner, 16 Dec: portions by l
   });
 });
 
+describe("portions in use: catalog by stage, the family's own first, an infant never counted (owner, 16 Dec)", () => {
+  const routine = { meals: [], where: [], cooks: [], words: [] };
+  const plan = [{ date: "2026-12-17", meal: "Breakfast", status: "cook", dishes: ["Besan chilla"], plates: [{ who: "household", dishes: ["Besan chilla"] }] }] as any;
+  const book = { of: (d: string) => { const c = catalogNumbers(d); return c ? { unit: c.unit, per: c.per, from: "catalog", ingredients: c.ingredients } : null; }, keep: () => {}, ingredients: { ...src(), catalog: catalogNumbers } } as any;
+  const noCall = (calls: string[]): Ask => async (p) => { calls.push(p); return { ok: false, code: "unavailable", message: "no call" } as any; };
+  it("a man and a woman known by sex, with no age, take the catalog's man and woman portions with no call; an infant gets none and is never asked", async () => {
+    const h = { ...H, routine, tree: [H.tree[0], { ...node("self", "Viru"), sex: "man", adult: true }, { ...node("wife", "Ekta"), sex: "woman", adult: true }, { ...node("baby", "Mia"), age: 0 }] } as any;
+    const calls: string[] = [];
+    const got = await readUnknownNumbers(noCall(calls), h, plan, book, book.of);
+    expect(calls).toEqual([]);
+    expect(Object.fromEntries([...got.added].map(([id, rows]) => [id, rows.map((r) => [r.dish, r.count, r.stage])]))).toEqual({ self: [["Besan chilla", 3, "man"]], wife: [["Besan chilla", 2, "woman"]] });
+    expect(portionPeople(h, null).find((p) => p.id === "baby")!.stage).toBe("infant");
+  });
+  it("the family's own row for a dish beats the catalog: no catalog row is added for it", async () => {
+    const h = { ...H, routine, tree: [H.tree[0], { ...node("wife", "Ekta"), sex: "woman", adult: true, portions: [{ dish: "Besan chilla", count: 4, by: "family" }] }] } as any;
+    const calls: string[] = [];
+    const got = await readUnknownNumbers(noCall(calls), h, plan, book, book.of);
+    expect(calls).toEqual([]);
+    expect(got.added.size).toBe(0);
+    const { servingsOf } = await import("./nutrition");
+    expect(servingsOf("Besan chilla", book.of("Besan chilla"), "Breakfast", h.tree[1], [])).toBe(4);
+  });
+});
+
 describe("live run 6: turning tracking on gave nobody a portion", () => {
   // The cause, reproduced on the live call (25 dishes, 3 people; and at 8 dishes): with portions optional in the schema, the model
   // left them off every row when several people were asked (one person: given). Size was not it.

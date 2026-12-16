@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { aimOf, arcPath, assumedText, dayToOpen, NO_AIM, NOT_JUDGED, personDay, pointAt, ringOf, ringsLabel, slotsEaten, toneOf, whole } from "./rings";
+import { aimOf, arcPath, assumedText, dayToOpen, NO_AIM, NOT_JUDGED, notCounted, personDay, pointAt, ringOf, ringsLabel, slotsEaten, toneOf, whole } from "./rings";
 import type { NutritionTarget } from "../../server/core/nutrition";
 
 const said = { quote: "" };
@@ -151,6 +151,12 @@ describe("the words around the rings", () => {
     expect(assumedText("adult")).toBe("Adult portions assumed · tap a dish to change");
     expect(assumedText("child")).toBe("Child portions assumed · tap a dish to change");
     expect(assumedText(null)).toBe("Portions assumed · tap a dish to change");
+    // Owner, 16 Dec: the stage words by age and sex; an infant is not counted.
+    expect(assumedText("woman")).toBe("Woman portions assumed · tap a dish to change");
+    expect(assumedText("teen girl")).toBe("Teen girl portions assumed · tap a dish to change");
+    expect(assumedText("infant")).toBe("Not counted (infant)");
+    expect(notCounted({ who: "baby", name: "Mia", tracked: true, targets: [], stage: "infant" })).toBe(true);
+    expect(notCounted({ who: "wife", name: "Ekta", tracked: true, targets: [], stage: "woman" })).toBe(false);
     const week = ["2026-12-14", "2026-12-15", "2026-12-16"];
     expect(dayToOpen("2026-12-14", week, "2026-12-16")).toBe("2026-12-16");
     expect(dayToOpen("2026-12-14", week, "2026-12-30")).toBe("2026-12-14");

@@ -176,6 +176,19 @@ describe("set_tracking: one switch for the family", () => {
     expect(model.purposes().filter((p) => NO_CALLS.includes(p))).toEqual([]);
   });
 
+  // Owner, 16 Dec: an infant is not planned: shown, never counted. The read-back neither names them nor shows their plate.
+  it("an infant is left out of the read-back, and asks for no portion", async () => {
+    const house = { ...HOUSE_ALL, tree: [...HOUSE_ALL.tree, person("baby", "Mia", { age: 0 })] };
+    const { k, model } = await home(fakeModel({}), house);
+    const r = await k.op("set_tracking", { on: true });
+    expect(r.view).toBe(`I have assumed adult portion sizes for Ravi and Meera, and child for Kabir, correct me if I am wrong.\nTomorrow:\nLunch:\n${PLATES()}\nDinner:\n${PLATES()}`);
+    expect(model.calls).toHaveLength(0);
+    expect(nodeOf(k, "baby").portions ?? []).toEqual([]);
+    // The Week page still shows their tab, with their stage: not counted (infant).
+    const read = await k.owner("GET", "/api/plan/nutrition?from=2026-12-03&to=2026-12-03");
+    expect(read.body.people.find((p: { who: string }) => p.who === "baby")).toMatchObject({ tracked: true, stage: "infant" });
+  });
+
   it("no planned home meal ahead at all: the life-stage line only", async () => {
     const { k } = await home(fakeModel({}), HOUSE_ALL, []);
     expect((await k.op("set_tracking", { on: true })).view).toBe("I have assumed adult portion sizes for Ravi and Meera, and child for Kabir, correct me if I am wrong.");

@@ -540,11 +540,13 @@ export function cycle(d: CycleDeps) {
   /** The family's portions read-back when tracking turns on (owner, 16 Dec: one message for the house; messages.ts readBack):
    *  each person with a home plate on the plan (everyone, when nobody has one yet) by their life stage from Flock's age, else the
    *  one the numbers read sized their portions for (round 7 fix I1), else no stage word; then tomorrow's home meals (the next
-   *  planned day's, named, when tomorrow has none), one line a person, each dish with their portion. Meals away are left out.
+   *  planned day's, named, when tomorrow has none), one line a person, each dish with their portion. Meals away are left out, and
+   *  so is an infant (not counted).
    *  `names`: the tree as the chat names people; the speaker is "you". */
   const readBackOf = async (h: Household, plan: readonly PlannedMeal[], speaker: string | null, names: readonly TreeNode[]): Promise<string> => {
-    const people = tracked(h);
     const stages = portionPeople(h, (await d.facts?.().catch(() => null)) ?? null);
+    // An infant is not planned (owner, 16 Dec): never named here, their plate never shown.
+    const people = tracked(h).filter((p) => stages.find((x) => x.id === p.id)?.stage !== "infant");
     const nameOf = (p: TreeNode) => (p.id === speaker ? "you" : names.find((n) => n.id === p.id)?.name ?? p.name);
     const order = slotsToRead(h.routine.meals).map((m) => m.name.toLowerCase());
     const rank = (meal: string) => order.indexOf(meal.toLowerCase()) + 1 || 99;
