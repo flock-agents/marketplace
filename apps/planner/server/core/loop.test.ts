@@ -523,6 +523,18 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Dal rice"]);
   });
 
+  // Owner, round 7 (audit S10): a hard rule always ranks first; a round that closes a firm gap by breaking one is dropped.
+  it("a round that fixes a firm gap but breaks a hard rule never beats the plan that keeps it", async () => {
+    const h = fam(true);
+    const dad = h.tree.find((n) => n.id === "dad")!;
+    dad.needs = [{ id: "no-paneer", text: "No paneer", meals: [], hard: true, scope: "plate", shape: { exclude: [{ dish: "paneer" }] }, said: { quote: "no paneer for Dad" } } as never];
+    const r = rig("Paneer curry");
+    const out = await run(r, h, bookOf(["plain rice", "paneer curry"]));
+    if (!out.ok) throw new Error("loop failed");
+    expect(r.events).toContain("revise");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.dishes).toEqual(["Plain rice"]);
+  });
+
   it("firm gap sends its day's meals to revise", async () => {
     const r = rig();
     const out = await run(r, fam(true), bookOf(["plain rice", "paneer curry"]));

@@ -477,10 +477,12 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const firmFailed = (current: PlannedMeal[], before?: readonly Gap[]): string[] => firmOf(current, before).map((g) => `firm|${g.who}|${g.date}|${g.target.nutrient}`);
   /** How far gaps are from their bounds, summed in each target's units. */
   const shortfall = (gaps: readonly Gap[]): number => gaps.reduce((a, g) => a + (g.target.min != null && g.have < g.target.min ? g.target.min - g.have : g.target.max != null ? g.have - g.target.max : 0), 0);
-  const hardFailed = (s: Scores, current: PlannedMeal[], already: ReadonlySet<string> = new Set(), firmBefore?: readonly Gap[]): number =>
+  const hardFailed = (s: Scores, current: PlannedMeal[], already: ReadonlySet<string> = new Set()): number =>
     new Set([...s.needs.filter((r) => !r.met && hardIds.has(r.id)).map((r) => r.id), ...textBreakList(askedOnly(current), i.household, undefined, has).map((b) => b.need.id),
-      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`), ...firmFailed(current, firmBefore),
-      ...tooNew(current).flatMap((f) => f.ids)]).size;
+      ...problems(current).filter((p) => counts(p, already)).map((p) => `${p.key}|${p.who ?? ""}|${p.need}`)]).size;
+  /** Firm target gaps and dishes over the new-dish allowance: ranked after every hard rule (owner, round 7: a round that breaks a
+   *  hard rule never beats one that keeps them), before the shortfall's size. */
+  const firmFailedCount = (current: PlannedMeal[], before?: readonly Gap[]): number => new Set([...firmFailed(current, before), ...tooNew(current).flatMap((f) => f.ids)]).size;
   /** The people a scoring's hard failures at meal `k` are on: a hard need not met there (its node), and a failed plate of someone
    *  a hard need holds for (theirs or a group's they are in). Null when a hard failure there is tied to no one in the household. */
   const needNode = new Map(allNeeds(i.household).map((x) => [x.id, x.node]));
@@ -600,12 +602,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     await learnNumbers(candidate);
     const s = await score(candidate, targets);
     if (!s.ok) { log(`loop: score failed (${s.code}), the last plan is kept`); break; }
-    // Rank: fewer hard needs failed (allergy, diet, health, a fast) first, whatever else; then fewer removed dishes left on
-    // plates; then the higher household-weighted score.
+    // Rank (owner, round 7): fewer hard rules broken (allergy, diet, faith, a "No X") first, whatever else; then fewer removed
+    // dishes left on plates; then fewer firm target gaps and dishes over the new-dish allowance; then the smaller shortfall;
+    // then the higher household-weighted score.
     const roundKeys = new Set(targets.map(mealKey));
     targets.forEach((t) => everTried.add(mealKey(t)));
     const firmBefore = firmOf(best), firmNow = firmOf(candidate, firmBefore);
-    const hardNow = hardFailed(s.json, candidate, roundKeys, firmBefore), hardBefore = hardFailed(bestScores, best, roundKeys);
+    const hardNow = hardFailed(s.json, candidate, roundKeys), hardBefore = hardFailed(bestScores, best, roundKeys);
+    const firmCountNow = firmFailedCount(candidate, firmBefore), firmCountBefore = firmFailedCount(best);
     // Then a firm gap that shrinks (owner: the round is kept when the firm gap shrinks or other scores improve).
     const shortNow = shortfall(firmNow), shortBefore = shortfall(firmBefore);
     const totalNow = total(s.json, i.household.weights), totalBefore = total(bestScores, i.household.weights);
@@ -614,7 +618,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // whose noise on meals the change is not about must never drop a round that fixed it.
     const inScope = i.recheck ? [revisable(s.json, candidate).length, revisable(bestScores, best).length] : [0, 0];
     const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had
-      : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : shortNow !== shortBefore ? shortNow < shortBefore : totalNow > totalBefore;
+      : firmCountNow !== firmCountBefore ? firmCountNow < firmCountBefore : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : shortNow !== shortBefore ? shortNow < shortBefore : totalNow > totalBefore;
     log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
     next.json.newToFamily.forEach((d) => newToFamily.add(d));
