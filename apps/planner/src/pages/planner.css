@@ -6,11 +6,6 @@
 .pl-fail { margin: 0; font-size: 13px; color: var(--block); }
 .pl-price { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Week: one block per slot, a dish per line with its Edit at the end. */
-.pl-slot { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); min-width: 0; }
-.pl-slot:last-child { border-bottom: 0; padding-bottom: 0; }
-.pl-dish { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; font-size: 14.5px; color: var(--ink); }
-
 /* A link out: a dish's video, a recipe's links. */
 .pl-chip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--ua-soft); color: var(--ua);
   font-size: 12.5px; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; align-self: flex-start; }
@@ -51,3 +46,127 @@
   .pl-lines .fl-row { flex-wrap: wrap; row-gap: var(--space-2); }
   .pl-lines .fl-row-main { flex: 1 1 100%; }
 }
+
+/* ── Week (owner, 16 Dec; mockup "Meal Planner — Week page, rings") ── */
+.pl-week { min-width: 0; }
+.pl-quiet-inline { font-weight: 450; color: var(--ink-3); }
+/* Two columns down to the phone's width: the picked day's rings never wrap a screen away below the seven days. */
+.pl-week-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.pl-week-one { grid-template-columns: minmax(0, 1fr); }
+/* Wide: every day down the left, the picked one tinted; its meals one line each. */
+.pl-days { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-day { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; padding: 10px 12px; border-radius: var(--radius); cursor: pointer; }
+.pl-day:hover { background: var(--hover); }
+.pl-day-sel, .pl-day-sel:hover { background: var(--ua-soft); cursor: default; }
+.pl-day-date { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding-top: 2px; align-self: start; cursor: pointer; border-radius: 8px; }
+.pl-day-date:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-day-date small { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.pl-day-num { font: 560 24px/1 var(--body); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.pl-day-now { color: var(--ua); }
+.pl-day-meals { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-day-meal { display: flex; flex-direction: column; min-width: 0; }
+.pl-day-line { display: grid; grid-template-columns: 8px 84px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 26px; }
+.pl-day-line > i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); }
+.pl-slot-name { font: 500 12.5px var(--mono); color: var(--ink-3); }
+.pl-meal-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pl-meal-what .pl-quiet { font-size: 12.5px; }
+.pl-dishes { font-size: 14.5px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.pl-away { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-3); }
+.pl-day-edit { display: block; padding-left: 112px; cursor: auto; }
+.pl-day-edit .pl-editor { border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* A meal's Edit / Done, and the meal open for edit: its dishes with ×, dishes to add. */
+.pl-edit { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none; font: 600 13px/1 var(--body); padding: 0 12px; min-height: 40px;
+  border-radius: 12px; color: var(--ink-2); cursor: pointer; }
+.pl-day-line .pl-edit { min-height: 30px; }
+.pl-edit:hover { background: var(--hover); color: var(--ink); }
+.pl-edit:focus-visible, .pl-x:focus-visible, .pl-add:focus-visible, .pl-dish-name:focus-visible, .pl-details:focus-visible, .pl-chip-day:focus-visible, .pl-rings:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-editor { padding: 8px 6px 2px 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pl-edit-dish { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14.5px; min-width: 0; }
+.pl-dish-name { all: unset; cursor: pointer; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.pl-dish-name:hover { text-decoration: underline; }
+.pl-edit-tail { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pl-x { all: unset; box-sizing: border-box; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink-2);
+  display: grid; place-items: center; cursor: pointer; }
+.pl-x:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.pl-x:disabled, .pl-add:disabled { opacity: .5; cursor: default; }
+.pl-add-label { margin-top: 2px; }
+.pl-adds { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-add { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: var(--surface); border-radius: var(--radius-pill);
+  padding: 0 12px; font-size: 13px; min-height: 40px; color: var(--ink); cursor: pointer; }
+.pl-add:hover:not(:disabled) { background: var(--hover); }
+
+/* Phone: the week as a strip of seven days, then the picked day's meals as cards. */
+.pl-week-phone { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pl-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pl-chip-day { all: unset; box-sizing: border-box; min-height: 52px; border-radius: var(--radius); padding: 4px 0; border: 1px solid var(--line-2); background: var(--surface);
+  color: var(--ink); text-align: center; cursor: pointer; }
+.pl-chip-day small { display: block; font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; opacity: .8; }
+.pl-chip-day span { display: block; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pl-chip-today span { color: var(--ua); }
+.pl-chip-sel { border-color: var(--ua); background: var(--ua); color: var(--on-ua); }
+.pl-day-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; }
+.pl-day-title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.pl-section-title { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; margin-top: 6px; }
+.pl-meal-card { background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 10px 8px 10px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pl-meal-card > .pl-editor { border-top: 1px solid var(--line); }
+.pl-meal-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; }
+.pl-meal-card-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pl-slot-cap { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+
+/* The picked day's nutrition: a ring set and its readout per tracked person, one below the other. */
+.pl-nutrition { box-sizing: border-box; min-width: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius);
+  padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.pl-week-phone .pl-nutrition { padding: 10px; }
+.pl-nutrition-note { gap: 8px; }
+.pl-nutrition-head { display: flex; flex-direction: column; gap: 2px; }
+.pl-nutrition-head span { font-size: 15px; font-weight: 550; letter-spacing: -0.015em; }
+.pl-nutrition-head small { font-size: 12.5px; color: var(--ink-3); }
+.pl-nutrition .pl-quiet { font-size: 12.5px; }
+.pl-people { display: flex; flex-direction: column; gap: 10px; }
+.pl-person { display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 10px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+.pl-rings { all: unset; position: relative; flex: none; width: 136px; height: 136px; cursor: pointer; border-radius: 50%; }
+.pl-rings svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.pl-ring-track { fill: none; stroke-opacity: .2; stroke-width: 20; }
+.pl-ring-arc { fill: none; stroke-width: 20; stroke-linecap: round; stroke-dasharray: 100; animation: pl-ring-draw .9s cubic-bezier(.3, .7, .3, 1) var(--pl-d, 0s) both; }
+.pl-ring-lap { animation-duration: .6s; }
+/* Opaque, over the pale track, so the shortfall reads red, not a mauve blend with the blue. */
+.pl-ring-missing { fill: none; stroke: color-mix(in srgb, var(--block) 80%, var(--surface)); stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
+.pl-ring-shadow { fill: var(--obj-ink); fill-opacity: .4; filter: blur(2.5px); animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
+.pl-ring-mark { position: absolute; left: 50%; transform: translate(-50%, -50%); line-height: 0; pointer-events: none; }
+.pl-ring-face { position: absolute; inset: 0; margin: auto; width: 34%; height: 34%; border-radius: 50%; display: grid; place-items: center; font-size: 24px; line-height: 1;
+  animation: pl-wobble .7s ease-in-out .1s both; }
+.pl-readout { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pl-readout-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+.pl-pill { display: inline-flex; align-items: center; font: 500 12px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint); color: var(--ink-3); }
+.pl-readout-ring { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pl-readout-label { display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--body); }
+.pl-readout-value { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.pl-readout-status { font-size: 12.5px; font-weight: 500; }
+.pl-good { color: var(--ok); }
+.pl-bad { color: var(--block); }
+.pl-calm { color: var(--ink-3); }
+.pl-nutrition-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pl-details { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; font: 600 13px/1 var(--body); padding: 0 12px; min-height: 36px; border-radius: 12px;
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink-2); cursor: pointer; }
+.pl-details:hover { color: var(--ink); }
+.pl-chev { display: inline-flex; transition: transform .15s; }
+.pl-chev-up { transform: rotate(180deg); }
+.pl-tables { display: flex; flex-direction: column; gap: 10px; }
+.pl-daytable { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; font-size: 14px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.pl-dt-row { display: contents; }
+.pl-dt-row > span { padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.pl-dt-row > span + span { text-align: right; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.pl-dt-head > span { padding: 9px 10px; background: var(--surface-2); font: 500 13px var(--body); color: var(--ink-3); }
+.pl-dt-head > span:first-child { font-weight: 550; color: var(--ink); }
+.pl-dt-total > span { font-weight: 600; color: var(--ink); }
+.pl-dt-aim > span { border-bottom: 0; color: var(--ink-3); }
+.pl-mark { display: inline-flex; }
+/* The page's own objects beside words and on the rings (PlannerObject.tsx). */
+.pl-obj { display: inline-block; line-height: 0; flex: none; }
+.pl-obj svg { display: block; overflow: visible; }
+
+@keyframes pl-ring-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes pl-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pl-wobble { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-8deg); } 60% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .pl-rings, .pl-rings * { animation: none !important; } .pl-chev { transition: none; } }
