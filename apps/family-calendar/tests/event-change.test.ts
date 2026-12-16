@@ -13,6 +13,15 @@ describe("one field of an opened event changes", () => {
     const r = changeEvent(kept, "start_time", "4 pm");
     expect(r.ok && r.row.start_time).toBe("16:00");
   });
+  test("a new start takes the end along, keeping the event's length; then the end moves on its own", () => {
+    const later = changeEvent(kept, "start_time", "19:00");
+    expect(later.ok && [later.row.start_time, later.row.end_time]).toEqual(["19:00", "20:00"]);
+    const longer = later.ok ? changeEvent({ ...kept, ...later.row }, "end_time", "21:30") : later;
+    expect(longer.ok && [longer.row.start_time, longer.row.end_time]).toEqual(["19:00", "21:30"]);
+  });
+  test("a start too late for the end to follow on the same day keeps the end, and says why", () => {
+    expect(changeEvent(kept, "start_time", "23:30")).toEqual({ ok: false, errors: { end_time: "Must be after the start" } });
+  });
   test("a field that does not fit says why, and nothing is sent", () => {
     expect(changeEvent(kept, "end_time", "4am")).toEqual({ ok: false, errors: { end_time: "Must be after the start" } });
     expect(changeEvent(kept, "title", "")).toEqual({ ok: false, errors: { title: "Required" } });

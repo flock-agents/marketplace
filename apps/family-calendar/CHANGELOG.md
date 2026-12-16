@@ -1,24 +1,14 @@
 # Changelog
 
-## 4.4.0-beta.8
+## 4.4.1-beta.1
 
+- The Events page says where each event is and where it came from ("from Shiva's email", or who added it) under its title again, as 4.4.0 did.
+- In an opened event, a new start takes the end along and keeps the event's length, so an event can be moved one time at a time (the start, then the end). A start too late for the end to follow on the same day is refused as before.
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
-
-## 4.4.0-beta.7
-
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
-
-## 4.4.0-beta.6
-
 - Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
-
-## 4.4.0-beta.5
-
 - Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
 - Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
-
-## 4.4.0-beta.4
-
 - The Events page is a list: each event's title, with when, its time and who under it, and its open to-dos at the right. It was a table that hid Where on phones. Search and Add stay.
 - An event opens on its own, from the Week or the Events page: a window on a computer, a full page with Back on a phone. Each field changes in place and saves at once, checked as the Add form checks it (a bad time or an end before the start is said and nothing is saved); where it came from and its to-dos sit under the fields, and Delete asks first. It no longer opens a form under its row. A family member opens the same way from the family list.
 - Changing and deleting follow both the family role (a member may add events but not change one) and the person's level in the app: someone who may only look sees no Add and opens events read-only.

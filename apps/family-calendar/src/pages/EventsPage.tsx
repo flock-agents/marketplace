@@ -4,7 +4,7 @@ import { EventEditor } from "./EventEditor";
 import { EventRecord } from "./EventRecord";
 import { useEventWrites } from "./useEventWrites";
 import { addDays, canEdit, eventOrder, nextOccurrence, repeatText, repeats, type EventPatch } from "./dates";
-import { NO_ROWS, dayLabel, memberLabel, spanOf, timeLabel, todoCount, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
+import { NO_ROWS, dayLabel, memberLabel, sourceLine, spanOf, timeLabel, todoCount, useExtras, useMode, useRole, useStoreEvents, type Event, type Member, type Selected } from "./shared";
 
 /** Every event from today on, soonest first, as a list: the title, with when and who under it. Add opens under the header; a
  *  tap opens the event on its own (a modal on desktop, a full page on phones). An event that repeats is listed once, at the next
@@ -56,7 +56,11 @@ export function EventsPage({ selected, onSelect }: { selected: Selected; onSelec
         rows={rows} loading={mode === null || (store ? live.loading : list.loading || repeating.loading || ongoing.loading)} error={(store ? live.error : null) ?? list.error ?? repeating.error ?? ongoing.error} hasMore={!store && list.hasMore} onLoadMore={list.loadMore}
         // A cancelled event stays listed, struck through.
         title={(e) => (e.status === "cancelled" ? <><s>{e.title}</s> (cancelled)</> : e.title)}
-        meta={(e) => [when(e), time(e), memberLabel(e.who, family.rows) || "Everyone"].join(" · ")}
+        // Under the title: when, who and where; then where it came from or who added it.
+        meta={(e) => {
+          const from = sourceLine(e, extras);
+          return <>{[when(e), time(e), memberLabel(e.who, family.rows) || "Everyone", e.location].filter(Boolean).join(" · ")}{from ? <span className="fc-source">{from}</span> : null}</>;
+        }}
         trailing={(e) => todoCount(e.id, extras) || null}
         onRowClick={open}
         empty={<Empty title="Nothing coming up" hint={q ? "Nothing matches. Clear the search." : "Add the first event, or ask the assistant to."} object="calendar" action={addButton("Add an event")} />}
