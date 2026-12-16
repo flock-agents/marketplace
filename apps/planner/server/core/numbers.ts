@@ -33,13 +33,15 @@ bought (raw rice, dry dal), never cooked, and never named as a cooked food (a di
 the raw rice it was cooked from): the dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
 vegetables, meat and fish, the dairy as bought, and all the oil, ghee or butter one unit is cooked, fried or finished in. Leave out
 spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes it, not a restaurant's richer, denser one:
-- a 150 ml bowl of a dal or a legume curry takes about 25-30 g of dry pulse; of whole beans, chickpeas or dried peas about
-  30-35 g; a vegetable-and-lentil stew soured with tamarind about 15 g; a thin lentil soup or a curry thickened with gram flour,
-  5-15 g
+- a 150 ml bowl of a dal or a legume curry, of split dal or of whole beans, chickpeas or dried peas alike, takes about 20-25 g
+  of dry pulse; a dal slow-simmered with butter and cream about 20 g of pulse with about 5 g of butter and 5 g of cream; a
+  curry of sprouted beans or a vegetable-and-lentil stew soured with tamarind about 15 g; a thin lentil soup or a curry
+  thickened with gram flour about 10-15 g; gram flour stirred thick into water as a dish of its own about 10 g (it swells to
+  many times its weight). These grams are for a bowl of the pulse dish alone, not for a rice or grain dish with pulse in it
 - cooked rice weighs about three times its raw grain: a bowl of plain rice is about 45 g raw, and of a flavoured, tempered or
   fried rice with vegetables or seasoning stirred in about 40-45 g; where rice shares the bowl with dal or yoghurt, its grain
   and pulses together are about 25-30 g, and so for a rice-and-lentil one-pot or a savoury porridge of semolina or broken grain
-  (25-30 g of grain and pulses together, not each); a bowl of a rice-and-meat dish cooked or layered together holds about
+  (25-30 g of grain and pulses together, not each: with both in it, about 15 g of each); a bowl of a rice-and-meat dish cooked or layered together holds about
   30-35 g of raw rice and 35-40 g of raw meat, not a full plate's worth
 - a bowl of a meat or fish curry holds about 50-80 g of raw meat or fish weighed without bone; an egg curry or scramble 1 to 1.5
   eggs. Name the meat as it is cooked, in the USDA table's words: the animal, the cut, "meat only" or "meat and skin" (chicken,
@@ -49,7 +51,8 @@ spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes
 - count the onion, tomato, potato and other vegetables a curry or a mixed dish is cooked with, often 30-90 g raw in a bowl, each by
   its own name, never just "vegetables"
 - a tablespoon of a chutney ground with water holds about 5 g of its coconut, nuts or pulses
-- oil, ghee or butter: about 3-8 g in a bowl of a home curry or dal, up to about 12 g in a dry fry or a slow-fried rich gravy
+- oil, ghee or butter: about 2-5 g in a bowl of a home dal, legume curry, rice-and-lentil one-pot or gram-flour dish, 3-8 g in
+  a bowl of a vegetable, paneer, egg or meat curry, up to about 12 g in a dry fry or a slow-fried rich gravy
 - a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g, a soft bread
   roll about 35 g of bread (named as a bread roll); a deep-fried
   piece soaks up about a fifth of its flour's weight in oil.
