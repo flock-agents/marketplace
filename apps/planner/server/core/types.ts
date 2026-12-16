@@ -5,7 +5,7 @@
 /** The family's words behind a fact: what was said, by whom, on which day. */
 export type Said = { quote: string; by?: string | null; on?: string | null };
 
-import type { NutritionTarget, PersonNutrition, Portion } from "./nutrition";
+import type { NutritionTarget, Portion, Tracking } from "./nutrition";
 
 /** A stay (visitors) or a time away, with explicit inclusive dates as the model resolved them; meals: [] for every meal. */
 export type DatedPresence = { from: string; to: string; meals?: string[]; words?: string | null };
@@ -32,7 +32,7 @@ export type SlotFill = { from?: { meal: string; when?: Target[] }; own?: Target[
  *  dishes for anyone"). `scope`: plate (the default) or range. `when`: dish words, one of which must be on the plate for the need
  *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
 export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said; /** The rule as a checkable shape, when the family's words fit one. */ shape?: Shape;
-  /** A soft wish about a nutrient on a tracked person ("more protein"): their mean per day of it on the plan as it was when the
+  /** A soft wish about a nutrient on a person (when tracking is on) ("more protein"): their mean per day of it on the plan as it was when the
    *  need was saved, so the scorer can judge "more than before" (owner, 15 Dec; nutrition.ts needBaselines). Never a code verdict. */
   baseline?: Partial<Record<"kcal" | "protein_g" | "carbs_g" | "fat_g" | "fibre_g", number>>;
   /** The nutrients a soft wish with no number is about, as the read tagged them: what its baseline is kept for. */
@@ -53,8 +53,9 @@ export type TreeNode = {
   needs: Need[];
   presence: Presence;
   said: Said[];
-  /** Nutrition tracking for a person, what they usually have of each dish or kind, and their targets (core/nutrition.ts). */
-  nutrition?: PersonNutrition;
+  /** The family's nutrition tracking switch: on the household node only, for every person of the house (core/nutrition.ts
+   *  tracked). A person's own: what they usually have of each dish, and the targets they stated. */
+  nutrition?: Tracking;
   portions?: Portion[];
   targets?: NutritionTarget[];
 };

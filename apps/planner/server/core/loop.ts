@@ -31,7 +31,7 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, portionsMissing, targetGaps, tracked, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, portionsMissing, targetGaps, tracked, trackingOf, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import type { HouseholdFacts } from "./setup";
 import { foundLine, type FoundDish } from "./suggest";
@@ -688,14 +688,14 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
     // Only the family's own counts are a change (round 6 fix C1): a model default filled quietly never owes meals.
     const theirs = (n?: TreeNode) => (n?.portions ?? []).filter((r) => r.by === "family");
-    // A tracked person's counts or targets change what their plates add up to: their upcoming meals are checked, only when they
-    // have a target (after the change; owner, 15 Dec). Tracking with no target (inform) never starts a revise:
-    // its numbers are derived on read, so the message and the page show the new totals. An untracked person's counts only reach
-    // the next plan (plan.ts countsSection). Tracking turned back on with the same target and portions re-checks nothing by
-    // itself (owner, 15 Dec: "track me again" re-planned the whole week); tracking turned on for the first time ever (no
-    // `nutrition` before) with a target saved earlier does (review M3).
-    if (b?.nutrition?.on && (b.targets ?? []).length
-      && (j(theirs(a)) !== j(theirs(b)) || j(a?.targets ?? []) !== j(b.targets ?? []) || !a?.nutrition)) {
+    // With tracking on, a person's counts or targets change what their plates add up to: their upcoming meals are checked, only
+    // when they have a target (after the change; owner, 15 Dec). Someone with no target is told their numbers only and never
+    // starts a revise: their numbers are derived on read, so the message and the page show the new totals. Counts said with
+    // tracking off only reach the next plan (plan.ts countsSection). Tracking turned back on with the same targets and portions
+    // re-checks nothing by itself (owner, 15 Dec: "track me again" re-planned the whole week); the family's tracking turned on for
+    // the first time ever (no switch saved before) with a target saved earlier does (review M3).
+    if (b?.kind === "person" && trackingOf(after)?.on && (b.targets ?? []).length
+      && (j(theirs(a)) !== j(theirs(b)) || j(a?.targets ?? []) !== j(b.targets ?? []) || !trackingOf(before))) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));

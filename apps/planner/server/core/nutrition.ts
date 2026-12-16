@@ -23,7 +23,8 @@ export function convert(count: number, from: Measure, to: Measure): number | nul
 
 /** A dish's numbers per one unit (round 6: no food kind; a stored row's old `kind` is ignored). */
 export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family" };
-export type PersonNutrition = { on: boolean };
+/** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */
+export type Tracking = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
  *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. */
 export type Portion = { dish: string; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
@@ -41,8 +42,18 @@ export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (rea
 const sameMeal = (a: string | null | undefined, b: string) => !a || a.trim().toLowerCase() === b.trim().toLowerCase();
 const exactMeal = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** The people whose numbers are tracked. */
-export const tracked = (h: Household): TreeNode[] => h.tree.filter((n) => n.kind === "person" && n.nutrition?.on);
+/** The family's tracking switch as saved on the household node; undefined when it was never turned on or off. */
+export const trackingOf = (h: Pick<Household, "tree">): Tracking | undefined => h.tree.find((n) => n.kind === "household")?.nutrition;
+/** The household with the family's tracking switch on or off (a household node is added when the tree has none). */
+export function withTracking(h: Household, on: boolean): Household {
+  const has = h.tree.some((n) => n.kind === "household");
+  const tree = has ? h.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on } } : n))
+    : [{ id: "household", kind: "household" as const, name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [], nutrition: { on } }, ...h.tree];
+  return { ...h, tree };
+}
+/** The people whose numbers are tracked: every person of the house when the family's switch is on, none when off. Targets and
+ *  soft needs stay only on the people who stated them: everyone else is told their numbers, never held to anything. */
+export const tracked = (h: Household): TreeNode[] => (trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person") : []);
 
 /** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first: their row
  *  for the dish at this meal, for the dish at no meal in particular, for the dish at another meal, a plate need

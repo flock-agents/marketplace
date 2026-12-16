@@ -4,7 +4,7 @@
 import { weekdayLong } from "../dates";
 import { amountText } from "../messages";
 import { dishesFor, mealText } from "./render";
-import type { Gap } from "./nutrition";
+import { trackingOf, type Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 /** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
@@ -82,15 +82,15 @@ const portionWords = (p: { dish: string; extra?: string; meal?: string | null; c
   `${amountText(p.count, p.unit, (p.extra ? `${p.extra} with ${p.dish}` : p.dish).toLowerCase())}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
 
 /** What a message saved about nutrition, in code's plain words from the tree before and after (`names`: the tree as the chat
- *  names people): tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
+ *  names people): the family's tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
 export function nutritionSaved(before: Household, after: Household, speaker: string | null, names: readonly TreeNode[]): string[] {
   const out: string[] = [];
+  const on = !!trackingOf(after)?.on;
+  if (on !== !!trackingOf(before)?.on) out.push(`Tracking ${on ? "on" : "off"} for the family.`);
   for (const n of after.tree) {
     if (n.kind !== "person") continue;
     const was = before.tree.find((x) => x.id === n.id);
     const who = said(n.id, speaker, names);
-    const on = !!n.nutrition?.on, wasOn = !!was?.nutrition?.on;
-    if (on !== wasOn) out.push(`Tracking ${on ? "on" : "off"} for ${who}.`);
     const t0 = new Map((was?.targets ?? []).map((t) => [t.nutrient, t]));
     for (const t of n.targets ?? []) {
       const had = t0.get(t.nutrient);

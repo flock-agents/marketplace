@@ -183,8 +183,8 @@ export function youtubeThumb(url: string): string | null {
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
 }
 
-/** The one offer of nutrition tracking, said once after the family OKs the first plan (owner, 15 Dec). */
-export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for anyone?";
+/** The one offer of nutrition tracking for the family, said once after the family OKs the first plan (owner, 15 Dec). */
+export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for the family?";
 
 /** The one offer of dishes found for a target the family's own could not meet (owner, 15 Dec): "Want me to add moong chilla and
  *  sprouts to <name>'s breakfasts?" A yes adds them to the family's dishes for later plans. */
@@ -195,13 +195,26 @@ const mealsWord = (meal: string): string => { const m = meal.trim().toLowerCase(
 /** Said when the family says yes to the dishes offered: they are theirs from now on. */
 export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(dishes)} to your dishes.`;
 
-/** The portions read-back (round 6, owner 16 Dec), the answer's `view`, sent unchanged: "I have assumed child portion sizes for
- *  Kabir, correct me if I am wrong." ("for you" to the sender), then their plates on one day, one line a meal, each dish with
- *  their portion ("Breakfast: Aloo paratha 2 · Curd ½ bowl"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
+/** A dish on a read-back plate: its portion in its unit; null when none yet. */
+export type ReadBackDish = { dish: string; count: number | null; unit: string };
+/** The family's portions read-back when tracking turns on (owner, 16 Dec: one message for the house), the answer's `view`, sent
+ *  unchanged: "I have assumed adult portion sizes for you and Asha, and child for Kabir, correct me if I am wrong." (people by
+ *  their stage word in order, anyone with none first and without one; "you" for the sender), then one day's meals, each with one
+ *  line a person ("Kabir: Aloo paratha 1 · Curd ½ bowl"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
  *  no portion yet says so. */
-export const readBack = (stage: string | null, name: string, you: boolean, day: string | null, meals: readonly { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]): string =>
-  [`I have assumed ${stage ? `${stage} ` : ""}portion sizes for ${you ? "you" : name}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
-    ...meals.map((m) => `${m.meal}: ${m.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)].join("\n");
+export function readBack(people: readonly { name: string; stage: string | null }[], day: string | null,
+  meals: readonly { meal: string; plates: { name: string; dishes: ReadBackDish[] }[] }[]): string {
+  const groups: { stage: string | null; names: string[] }[] = [];
+  for (const p of people) {
+    const g = groups.find((x) => x.stage === p.stage) ?? (groups.push({ stage: p.stage, names: [] }), groups[groups.length - 1]);
+    g.names.push(p.name);
+  }
+  groups.sort((a, b) => Number(a.stage !== null) - Number(b.stage !== null));
+  const parts = groups.map((g, i) => `${i ? `${g.stage} ` : `${g.stage ? `${g.stage} ` : ""}portion sizes `}for ${andList(g.names)}`);
+  const said = parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  return [`I have assumed ${said}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
+    ...meals.flatMap((m) => [`${m.meal}:`, ...m.plates.map((p) => `${p.name}: ${p.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)])].join("\n");
+}
 const FRACTION_SIGN: Record<number, string> = { 0.25: "¼", 0.5: "½", 0.75: "¾" };
 /** A count in the read-back's short style: "2", "½ bowl", "1½ cups", "2 tbsp"; to the nearest quarter, a piece by its number only. */
 const shortAmount = (count0: number, unit: string): string => {

@@ -29,12 +29,12 @@ describe("facts in code's words", () => {
       { person: "you", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
   });
 
-  it("nutritionSaved: tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
+  it("nutritionSaved: the family's tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
     const before = house(TREE);
-    const after = house([TREE[0], person("asha", "Asha", { nutrition: { on: true }, targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
+    const after = house([{ ...TREE[0], nutrition: { on: true } }, person("asha", "Asha", { targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
       person("ravi", "Ravi", { portions: [{ kind: "bread", count: 3, unit: "piece", by: "family", dish: "Phulka", meal: "Dinner" }] })]);
-    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for you.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 phulkas at dinner."]);
-    expect(nutritionSaved(after, before, null, TREE)).toEqual(["Tracking off for Asha.", "Daily target removed for Asha: at least 75 g protein."]);
+    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for the family.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 phulkas at dinner."]);
+    expect(nutritionSaved(after, before, null, TREE)).toEqual(["Tracking off for the family.", "Daily target removed for Asha: at least 75 g protein."]);
   });
 
   it("a portion is said by its dish in the family's words; a stored row with no dish (an old food kind) is left out (round 6)", () => {

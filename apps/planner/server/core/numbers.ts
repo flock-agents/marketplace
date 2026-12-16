@@ -4,7 +4,7 @@
 // Code only reads and cleans the answers; it never asks the family and never changes a plan.
 import type { Ask, Asked } from "./ask";
 import { norm } from "./catalog";
-import { convert, MEASURES, NUTRIENTS, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
+import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import type { HouseholdFacts } from "./setup";
 import type { Household } from "./types";
 
@@ -103,11 +103,11 @@ export type PortionPerson = { id: string; name: string; relation: string; stage:
 
 const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
 
-/** The people the household tracks, with the stage Flock's facts give (its age, else its child group), else null: the numbers
+/** The people of the house when tracking is on, with the stage Flock's facts give (its age, else its child group), else null: the numbers
  *  read judges it from their relation and notes (round 7 S6: no kin-word list or age regex in code). */
 export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
   const low = (v: string) => v.trim().toLowerCase();
-  return h.tree.filter((n) => n.kind === "person" && n.nutrition?.on).map((n) => {
+  return tracked(h).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
     const age: number | null = f?.age ?? null;
     const stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;

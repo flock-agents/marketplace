@@ -185,9 +185,11 @@ describe("update_plan with a target still missed", () => {
     const model = fakeModel({ read: [read], score: [allPass(WEEK, ["veg"])], revise: [{ meals: WEEK, new_to_family: [] }], numbers: [numbers] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const stored = k.planner.week.households.load();
-    const dad = { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, nutrition: { on: true },
+    const dad = { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true },
       targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Dad needs 200 g protein" } }] };
-    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [...stored.household.tree, dad] } as never }, "test");
+    // Tracking is the family's switch (owner, 16 Dec): on, on the household node.
+    const tree = [...stored.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)), dad];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const told = await k.op("tell", { lines: [{ text: "less oil for dad", who: "Yogesh" }] });
     expect(told.plan_update).toBeTruthy();
     const r = await k.op("update_plan", { meals: told.plan_update.meals });

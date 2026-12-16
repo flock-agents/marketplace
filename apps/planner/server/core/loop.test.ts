@@ -414,9 +414,9 @@ describe("nutrition targets in the plan loop", () => {
   /** `level`: a row stored before 5.7.0-beta.1 round 2 may carry one; it is no longer read (owner, 15 Dec: any number is firm). */
   const fam = (on: boolean, level?: "guidance" | "firm") => ({
     tree: [
-      { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } },
+      { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true }, nutrition: { on } },
       { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true },
-        nutrition: { on }, targets: [{ id: "protein", nutrient: "protein_g", min: 60, ...(level ? { level } : {}), said: { quote: "Dad needs 60 g protein" } }] },
+        targets: [{ id: "protein", nutrient: "protein_g", min: 60, ...(level ? { level } : {}), said: { quote: "Dad needs 60 g protein" } }] },
     ],
     routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
     weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
@@ -688,7 +688,7 @@ describe("changeScope for nutrition changes", () => {
   const plan = ["2026-12-10", "2026-12-11"].flatMap((date) => [{ date, meal: "Lunch", status: "cook", dishes: ["Dal"], plates: [{ who: "dad", dishes: ["Dal"] }] },
     { date, meal: "Dinner", status: "cook", dishes: ["Dal"], plates: [{ who: "son", dishes: ["Dal"] }] }] as unknown as PlannedMeal[]);
   const base = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }, { id: "son", kind: "person", name: "Son" }] },
-    nutrition: { track: [{ node: "dad", on: true }] } }, "2026-12-10");
+    nutrition: { track: true } }, "2026-12-10");
   const firm = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 150 }] } } }, "2026-12-10");
   const none = (s: ReturnType<typeof changeScope>) => { expect(s.meals.size).toBe(0); expect(s.who.size).toBe(0); };
   it("a new target re-checks that person's meals only", () => {
@@ -701,7 +701,7 @@ describe("changeScope for nutrition changes", () => {
     none(changeScope(emptyHousehold(), base, plan));
     none(changeScope(base, applyChanges(base, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "bowl" }] } } } as never, "2026-12-10"), plan));
   });
-  it("a tracked person with a target: a new count re-checks their meals; an untracked person's checks nothing", () => {
+  it("a person with a target: a new count re-checks their meals; a count of someone with no target (inform only) checks nothing", () => {
     const count = (node: string) => ({ nutrition: { portions: { upsert: [{ node, dish: "dal", count: 2, unit: "bowl" }] } } }) as never;
     expect(changeScope(firm, applyChanges(firm, count("dad"), "2026-12-10"), plan).meals.size).toBe(2);
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));

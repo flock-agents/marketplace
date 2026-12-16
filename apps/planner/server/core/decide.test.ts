@@ -218,7 +218,9 @@ describe("tracked plates carry their numbers", () => {
   };
   const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
   const ashaPortions = ["Phulka", "Bhindi sabzi", "Mystery curry"].map((dish) => ({ dish, count: 1, by: "model" }));
-  const withAsha = (extra: object): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, portions: ashaPortions, ...extra } : n)) }) as never;
+  // Tracking is the family's switch (owner, 16 Dec): `nutrition` goes on the household node; the rest on Asha.
+  const withAsha = ({ nutrition, ...extra }: { nutrition?: { on: boolean } } & object): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, portions: ashaPortions, ...extra }
+    : n.kind === "household" && nutrition ? { ...n, nutrition } : n)) }) as never;
   const input = (h: Household, withNumbers: boolean, toScore = [meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"])]) =>
     ({ household: h, plan: toScore, history: [], toScore, changeable: [], findings: [], ...(withNumbers ? { numbersOf } : {}) }) as never;
   const plateOf = (items: ReturnType<typeof decisionItems>, ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;
@@ -227,7 +229,7 @@ describe("tracked plates carry their numbers", () => {
     { id: "t2", nutrient: "carbs_g", max: 150, said: { quote: "carbs under 150" } },
   ];
 
-  it("tracked plate question carries numbers and targets", () => {
+  it("with tracking on, a plate question carries numbers and the targets its person stated; a person with no portions or targets shows none", () => {
     const items = decisionItems(input(withAsha({ nutrition: { on: true }, targets }), true));
     const q = plateOf(items, "asha");
     expect(q.text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre)");
@@ -243,7 +245,7 @@ describe("tracked plates carry their numbers", () => {
     expect(plateOf(decisionItems(input(withAsha({ nutrition: { on: true } }), true, [m])), "asha").text).not.toContain("≈");
   });
 
-  it("untracked plate question unchanged", () => {
+  it("tracking off: plate questions unchanged", () => {
     const h = withAsha({ targets });
     const plain = decisionItems(input(h, false)).map((x) => x.question);
     expect(decisionItems(input(h, true)).map((x) => x.question)).toEqual(plain);

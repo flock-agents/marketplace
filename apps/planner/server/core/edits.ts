@@ -2,7 +2,7 @@
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
 import { dishKey, validFill, validShape } from "./shapes";
-import { NUTRIENTS, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion } from "./nutrition";
+import { NUTRIENTS, trackingOf, withTracking, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion } from "./nutrition";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
@@ -20,10 +20,11 @@ export type Changes = {
   weights?: Partial<Weights> | null;
   /** A pass bar moved a step, stricter or looser, with the family's words that show it. */
   bars?: BarMove[];
-  /** Tracking, what people have of each dish (counts they said), their targets, and a dish's numbers as they said them. `node`
-   *  is a person's id or name (a group's or the household's: every person under it). Everything saved here is the family's word. */
+  /** Tracking (the family's one switch: on or off for everyone), what people have of each dish (counts they said), their
+   *  targets, and a dish's numbers as they said them. `node` is a person's id or name (a group's or the household's: every person
+   *  under it). Everything saved here is the family's word. */
   nutrition?: {
-    track?: { node: string; on: boolean }[];
+    track?: boolean;
     portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: PortionRemoval[] };
     targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] };
     /** stated: their words gave a number (else per is the read's own estimate); fits: as DishContentsSaid. */
@@ -309,8 +310,9 @@ const lc = (v: unknown) => str(v).toLowerCase();
 const sameRow = (a: Pick<Portion, "dish" | "extra" | "meal">, b: Pick<Portion, "dish" | "extra" | "meal">): boolean =>
   dishKey(a.dish ?? "") === dishKey(b.dish ?? "") && lc(a.extra) === lc(b.extra) && lc(a.meal) === lc(b.meal);
 
-/** Tracking, portions and targets onto people. A count the family says replaces the person's row for the same dish,
- *  extra and meal; a person who is not tracked keeps what they said (the plan is told it). A target is replaced whole by its id. */
+/** The family's tracking switch onto the household node; portions and targets onto people. A count the family says replaces the
+ *  person's row for the same dish, extra and meal; with tracking off it is kept all the same (the plan is told it). A target is
+ *  replaced whole by its id. */
 function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string): TreeNode[] {
   if (!c) return tree;
   let out = tree;
@@ -318,7 +320,7 @@ function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string
     const ids = new Set(peopleOf(out, ref).map((n) => n.id));
     if (ids.size) out = out.map((n) => (ids.has(n.id) ? f(n) : n));
   };
-  for (const t of arr<{ node: string; on: boolean }>(c.track)) if (typeof t?.on === "boolean") edit(t.node, (n) => ({ ...n, nutrition: { on: t.on } }));
+  if (typeof c.track === "boolean") out = withTracking({ tree: out } as Household, c.track).tree;
   for (const u of arr<Omit<Portion, "by"> & { node: string }>(c.portions?.upsert)) {
     if (!(typeof u?.count === "number" && u.count > 0) || !str(u.dish)) continue;
     const row: Portion = { dish: str(u.dish), ...(str(u.extra) ? { extra: str(u.extra) } : {}),
@@ -415,7 +417,7 @@ function renameIds(c: Changes, to: ReadonlyMap<string, string>): Changes {
 }
 const renameNutrition = (n: NonNullable<Changes["nutrition"]>, at: (v: unknown) => unknown): NonNullable<Changes["nutrition"]> => {
   const m = <T extends { node: string }>(l: T[] | undefined) => l?.map((x) => ({ ...x, node: at(x.node) as string }));
-  return { ...n, ...(n.track ? { track: m(n.track) } : {}),
+  return { ...n,
     ...(n.portions ? { portions: { ...n.portions, ...(n.portions.upsert ? { upsert: m(n.portions.upsert) } : {}), ...(n.portions.remove ? { remove: m(n.portions.remove) } : {}) } } : {}),
     ...(n.targets?.upsert ? { targets: { ...n.targets, upsert: m(n.targets.upsert) } } : {}) };
 };
@@ -483,14 +485,14 @@ export const changesAnything = (c: Changes, h?: Household): boolean =>
   !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length || nutritionChanges(c.nutrition, h));
 
-/** Tracking, targets or counts that change what a tracked person's plates add up to (counts of someone not tracked only reach
- *  the next plan). Without the household every such change counts. Dish numbers alone change no plan. */
+/** Tracking turned on or off, or targets or counts that change what a person's plates add up to while tracking is on (counts said
+ *  while it is off only reach the next plan). Without the household every such change counts. Dish numbers alone change no plan. */
 const nutritionChanges = (n: Changes["nutrition"], h?: Household): boolean => {
   if (!n) return false;
-  if (n.track?.length) return true;
+  if (typeof n.track === "boolean") return !h || !!trackingOf(h)?.on !== n.track;
   const refs = [...arr<{ node: string }>(n.portions?.upsert), ...arr<{ node: string }>(n.portions?.remove), ...arr<{ node: string }>(n.targets?.upsert)];
   if (!refs.length && !n.targets?.remove?.length) return false;
-  return !h || !!n.targets?.remove?.length || refs.some((r) => peopleOf(h.tree, r.node).some((p) => p.nutrition?.on));
+  return !h || !!n.targets?.remove?.length || (!!trackingOf(h)?.on && refs.some((r) => peopleOf(h.tree, r.node).length > 0));
 };
 
 /** The changes with every removal taken out (people, needs, meals, where rules, cook visits, routine words): what a restart
@@ -680,13 +682,12 @@ export function ownNeeds(c: Changes, lines: readonly Said1[], tree: readonly Tre
  *  owner (final review I6). Whose "I" or "my" it is, is the read's to say: the line's speaker (read.ts). */
 export function knownNutrition(c: Changes, tree: readonly TreeNode[], log: (l: string) => void = () => {}): Changes {
   const n = c.nutrition;
-  if (!n || !(n.track?.length || n.portions?.upsert?.length || n.targets?.upsert?.length)) return c;
+  if (!n || !(n.portions?.upsert?.length || n.targets?.upsert?.length)) return c;
   const nodes = [...tree, ...arr<Partial<TreeNode>>(c.tree?.upsert)];
   const known = (ref: string) => nodes.some((x) => str(x.id) === ref || same(str(x.name), ref));
   const kept = <T extends { node: string }>(list: T[] | undefined, what: string): T[] | undefined =>
     list?.filter((u) => known(str(u.node) || "household") || (log(`nutrition ${what} for ${JSON.stringify(str(u.node))} is on no one: dropped`), false));
-  const track = kept(n.track, "tracking");
   const portions = n.portions?.upsert ? { ...n.portions, upsert: kept(n.portions.upsert, "count") } : n.portions;
   const targets = n.targets?.upsert ? { ...n.targets, upsert: kept(n.targets.upsert, "target") } : n.targets;
-  return { ...c, nutrition: { ...n, ...(track ? { track } : {}), ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
+  return { ...c, nutrition: { ...n, ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
 }
