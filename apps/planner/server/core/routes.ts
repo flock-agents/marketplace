@@ -224,9 +224,22 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // with tracking on, one person's portion of a dish, kept as the family's row with no date and no meal, so every later meal with the dish
   // reads it. It takes the place of every row they had for the dish (the family's at a meal and the model's too), so no other row
   // is read first at any meal. No model call. `unit`: the dish's own when its numbers are read; else one of MEASURES, else none.
+  // The answer's `was`: the rows for the dish it took the place of. `restore` (an Undo, live run 5): those rows sent back, put back
+  // exactly as they were in place of the dish's rows now (none: the dish has no row again), with no count.
   write("/api/plan/portions", async (b, by) => {
     const who = str(b.who) || refuse("who is required: the person's id");
     const dish = str(b.dish) || refuse("dish is required: the dish's name");
+    const mineFor = (r: Portion) => !r.extra && typeof r.dish === "string" && dishKey(r.dish) === dishKey(dish);
+    if (b.restore !== undefined) {
+      const back = Array.isArray(b.restore) ? b.restore as Portion[] : refuse("restore must be the list of rows `was` gave");
+      if (!back.every((r) => r && typeof r === "object" && mineFor(r) && typeof r.count === "number" && r.count > 0 && (r.by === "model" || r.by === "family")))
+        refuse("restore must be rows of this dish, as `was` gave them");
+      const stored = d.households.load();
+      const person = tracked(stored.household).find((p) => p.id === who) ?? refuse("a portion can be set only while nutrition tracking is on, for a person of the family");
+      const tree = stored.household.tree.map((n) => (n.id === who ? { ...n, portions: [...(person.portions ?? []).filter((r) => !mineFor(r)), ...back] } : n));
+      d.households.save({ ...stored, household: { ...stored.household, tree } }, by);
+      return { body: { ok: true, who, restored: back } };
+    }
     const count = b.count;
     // Any positive count (review I4: Undo sends back a ¾ the numbers read gave); the Week page's stepper steps by halves.
     if (typeof count !== "number" || !Number.isFinite(count) || count <= 0 || count > 50) refuse("count must be above 0 and at most 50");
@@ -235,10 +248,11 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const person = tracked(stored.household).find((p) => p.id === who) ?? refuse("a portion can be set only while nutrition tracking is on, for a person of the family");
     const unit = (d.numbers?.of(dish)?.unit ?? (b.unit as Measure | null | undefined)) || undefined;
     const row: Portion = { dish, count: count as number, ...(unit ? { unit } : {}), by: "family" };
-    const kept = (person.portions ?? []).filter((r) => r.extra || !r.dish || dishKey(r.dish) !== dishKey(dish));
+    const kept = (person.portions ?? []).filter((r) => !mineFor(r));
+    const was = (person.portions ?? []).filter(mineFor);
     const tree = stored.household.tree.map((n) => (n.id === who ? { ...n, portions: [...kept, row] } : n));
     d.households.save({ ...stored, household: { ...stored.household, tree } }, by);
-    return { body: { ok: true, who, portion: row } };
+    return { body: { ok: true, who, portion: row, was } };
   });
 
   hono.post("/api/setup/status", async (c) => {

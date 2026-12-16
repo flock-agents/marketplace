@@ -114,7 +114,8 @@ describe("nutrition route", () => {
       const r = await post(k, { who: "appa", dish: "Phulka", count: 2.5, unit: "bowl" });
       expect(r.status).toBe(200);
       // The dish's own unit wins over the one sent (its numbers are per piece).
-      expect(r.body).toEqual({ ok: true, who: "appa", portion: { dish: "Phulka", count: 2.5, unit: "piece", by: "family" } });
+      expect(r.body).toEqual({ ok: true, who: "appa", portion: { dish: "Phulka", count: 2.5, unit: "piece", by: "family" },
+        was: [{ dish: "Phulka", count: 2, by: "family" }, { dish: "Phulka", meal: "Dinner", count: 3, by: "model" }] });
       const rows = appa(k).portions!;
       expect(rows.filter((x) => x.dish === "Phulka" && !x.extra)).toEqual([{ dish: "Phulka", count: 2.5, unit: "piece", by: "family" }]);
       expect(rows.some((x) => x.dish === "Dal") && rows.some((x) => x.extra === "Ghee")).toBe(true);
@@ -125,6 +126,26 @@ describe("nutrition route", () => {
       // Another day's meal with the dish is counted with it: 3 × 70 kcal.
       const days = (await get(k, "?from=2026-12-04&to=2026-12-05")).body.days.filter((x: any) => x.who === "appa");
       expect(days.map((x: any) => x.numbers.kcal)).toEqual([210, 210]);
+    });
+
+    it("Undo puts the dish's rows back exactly as they were: an assumed portion stays the model's, no row stays none (live run 5)", async () => {
+      const k = await start(true);
+      const stored = k.planner.week.households.load();
+      const assumed = { dish: "Banana", count: 1, unit: "piece", by: "model", stage: "child" };
+      k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: stored.household.tree.map((n) => (n.id === "appa" ? { ...n, portions: [...n.portions!, assumed] } : n)) } as never }, "test");
+      const before = appa(k).portions;
+      const r = await post(k, { who: "appa", dish: "Banana", count: 2 });
+      expect(r.body.was).toEqual([assumed]);
+      await post(k, { who: "appa", dish: "Banana", count: 3 });
+      expect((await post(k, { who: "appa", dish: "Banana", restore: r.body.was })).status).toBe(200);
+      expect(appa(k).portions).toEqual(before);
+      // A dish with no row before: Undo leaves none, never a family row.
+      const none = await post(k, { who: "appa", dish: "Idli", count: 2 });
+      expect(none.body.was).toEqual([]);
+      await post(k, { who: "appa", dish: "Idli", restore: none.body.was });
+      expect(appa(k).portions).toEqual(before);
+      // Rows of another dish, or not rows, are refused.
+      for (const restore of [[{ dish: "Phulka", count: 1, by: "family" }], "x", [{ dish: "Idli", count: 0, by: "family" }]]) expect((await post(k, { who: "appa", dish: "Idli", restore })).status).toBe(400);
     });
 
     it("refuses with tracking off, someone not a person of the family, a count not above 0, and a unit that is not a measure", async () => {

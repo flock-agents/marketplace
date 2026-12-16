@@ -68,7 +68,7 @@ export function WeekPage() {
   const [chip, setChip] = useState<string | null>(null);                            // the portion chip open: "slot|dish"
   const [changed, setChanged] = useState<Record<string, number>>({});              // portions saved, ahead of the read
   const saving = useRef<Promise<unknown>>(Promise.resolve());
-  const said = useRef<{ key: string; from: number | null; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const said = useRef<{ key: string; from: number | null; was: Promise<unknown[] | null>; timer?: ReturnType<typeof setTimeout> } | null>(null);
   const [asking, setAsking] = useState<{ date: string; slot: string; dishes: number } | null>(null);
 
   const go = (to: string) => { setEditing(null); setPanel(null); setPicked(null); setChosen(true); setWeekStart(to); };
@@ -107,17 +107,28 @@ export function WeekPage() {
   const phoneShown = personDays.find((d) => d.person.who === phoneTab) ?? null;
 
   /** One step of a person's portion of a dish, saved at once (in the order tapped) as their portion of it at every meal from now
-   *  (POST /api/plan/portions); the toast comes once the taps stop, its Undo back to the count before them (none to go back to
-   *  for a dish that had no portion: the route keeps no "none"). */
+   *  (POST /api/plan/portions); the toast comes once the taps stop, its Undo puts back the rows from before them (restorePortion). */
   const savePortion = (who: string, dish: string, count: number, unit: PlateDish["unit"]) => {
     const key = portionKey(who, dish);
     setChanged((c) => ({ ...c, [key]: count }));
-    const run = saving.current.then(() => send("plan/portions", { who, dish, count, ...unitSent(unit) }));
+    const run = saving.current.then(() => send<{ was?: unknown[] }>("plan/portions", { who, dish, count, ...unitSent(unit) }));
     saving.current = run.catch(() => undefined);
     return run.catch((e) => {
       setChanged((c) => { const { [key]: _gone, ...rest } = c; return rest; });
       toast.show({ message: `Couldn't save the portion: ${why(e)}`, tone: "danger" });
       throw e;
+    });
+  };
+  /** Undo (live run 5): the dish's rows put back exactly as they were before the first tap (`was`), so an assumed portion stays
+   *  assumed and a dish with no row has none again. */
+  const restorePortion = (who: string, dish: string, from: number, was: Promise<unknown[] | null>) => {
+    const key = portionKey(who, dish);
+    setChanged((c) => ({ ...c, [key]: from }));
+    const run = Promise.all([saving.current, was]).then(([, rows]) => (rows ? send("plan/portions", { who, dish, restore: rows }) : undefined));
+    saving.current = run.catch(() => undefined);
+    return run.catch((e) => {
+      setChanged((c) => { const { [key]: _gone, ...rest } = c; return rest; });
+      toast.show({ message: `Couldn't undo the portion: ${why(e)}`, tone: "danger" });
     });
   };
   const step = (p: PersonDay, d: PlateDish, dir: 1 | -1) => {
@@ -126,16 +137,19 @@ export function WeekPage() {
     const key = portionKey(p.person.who, d.dish);
     // Kept at the tap, not once saved (review M5): a tap before the last save comes back still goes back to the first count, and
     // only the last tap's toast shows. Another dish's toast is left to show.
-    const from = said.current?.key === key ? said.current.from : d.count;
-    if (said.current?.key === key) clearTimeout(said.current.timer);
-    const tap: NonNullable<typeof said.current> = { key, from };
+    const first = said.current?.key === key ? said.current : null;
+    const from = first ? first.from : d.count;
+    if (first) clearTimeout(first.timer);
+    const saved = savePortion(p.person.who, d.dish, to, d.unit);
+    // The rows before the first tap of these taps: what its save took the place of.
+    const tap: NonNullable<typeof said.current> = { key, from, was: first ? first.was : saved.then((r) => r?.was ?? null, () => null) };
     said.current = tap;
-    savePortion(p.person.who, d.dish, to, d.unit).then(() => {
+    saved.then(() => {
       if (said.current?.key === key && said.current !== tap) return;
       tap.timer = setTimeout(() => {
         if (said.current === tap) said.current = null;
         toast.show({ message: savedText(p.person.name, d.dish, to, d.unit),
-          ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => void savePortion(p.person.who, d.dish, from, d.unit).catch(() => undefined) } } : {}) });
+          ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => void restorePortion(p.person.who, d.dish, from, tap.was) } } : {}) });
       }, 700);
     }, () => { if (said.current === tap) said.current = null; });
   };
