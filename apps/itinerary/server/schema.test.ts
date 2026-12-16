@@ -73,3 +73,20 @@ describe("itinerary data", () => {
     }
   });
 });
+
+describe("itinerary page files", () => {
+  const read = (p: string) => Bun.file(new URL(p, import.meta.url)).json();
+  it("the budget's numbers read declared fields, and its lists are fixed", async () => {
+    const [page, manifest] = await Promise.all([read("../pages/budget.json"), read("../flock.app.json")]);
+    const fields = manifest.customize.tables.trip_budget.fields;
+    expect(fields.left.type).toBe("formula");
+    expect(fields.used.format).toBe("percent");
+    const strip = page.find((b: { id: string }) => b.id === "planned_left");
+    for (const s of strip.props.bind.stats) expect(["limit_amount", "left"]).toContain(s.field);
+    for (const b of page.filter((x: { type: string }) => x.type === "View")) expect(b.props.chrome).toBe("none");
+  });
+  it("packing shows packed out of all", async () => {
+    const page = await read("../pages/packing.json");
+    expect(page.find((b: { id: string }) => b.id === "packed_bar").props.bind.done).toEqual([{ field: "packed", op: "eq", value: true }]);
+  });
+});

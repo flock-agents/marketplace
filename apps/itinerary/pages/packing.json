@@ -1,6 +1,8 @@
 [
   { "type": "HeroStat", "id": "left_to_pack", "props": { "label": "Left to pack",
     "bind": { "table": "packing", "filter": [{ "field": "packed", "op": "eq", "value": false }], "agg": { "calc": "count" } } } },
+  { "type": "Progress", "id": "packed_bar", "props": { "label": "Packed",
+    "bind": { "table": "packing", "done": [{ "field": "packed", "op": "eq", "value": true }] } } },
   { "type": "View", "id": "packing_list", "props": {
     "table": "packing", "name": "Packing",
     "view": { "layout": "list", "properties": ["item", "packed"], "groupBy": "who", "sort": "item" } } }

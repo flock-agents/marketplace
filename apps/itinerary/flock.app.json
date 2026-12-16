@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.2.0-beta.7",
+  "version": "1.2.0-beta.8",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -172,7 +172,19 @@
             "label": "Spent",
             "locked": true
           },
-          "limit_amount": "Limit"
+          "limit_amount": "Limit",
+          "left": {
+            "label": "Left",
+            "type": "formula",
+            "expr": "{limit_amount} - if(empty({spent}), 0, {spent})",
+            "format": "money"
+          },
+          "used": {
+            "label": "Used",
+            "type": "formula",
+            "expr": "if(empty({spent}), 0, {spent}) / {limit_amount}",
+            "format": "percent"
+          }
         }
       }
     },

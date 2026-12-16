@@ -88,7 +88,8 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
   `plan_id` is declared with `.references(() => plan.id)`: foreign keys are off, so nothing is enforced, but the boot import's `$ref` and Clear samples follow it
   (a sample plan item that a real booking points at is kept).
 - `packing`: `item`, `who` (Shared or a traveller), `packed`.
-- `trip_budget`: `category`, `spent`, `limit_amount`.
+- `trip_budget`: `category`, `spent`, `limit_amount`; two template formulas worked out at every read, never stored:
+  `left` (limit less spent, money) and `used` (spent over limit, a percent).
 
 ### Pages
 
@@ -97,10 +98,11 @@ are named once in `src/fields.ts` (`defineTableFields`).
 - `plan` (`pages/plan.json`): `plan_by_day`, a list grouped by day, each thing at its time with its kind and detail.
 - `bookings` (`pages/bookings.json`): `by_status`, how many bookings are at each status (tap one to see them), then
   `all_bookings`, every booking as a table that edits in place; "+ New" adds one.
-- `packing` (`pages/packing.json`): `left_to_pack`, how many are not packed, then `packing_list`, a list grouped by who
-  carries each item, ticked in place.
-- `budget` (`pages/budget.json`): `spent`, the total spent so far, then `budget_by_category` and `bookings_with_cost`
-  (most expensive first).
+- `packing` (`pages/packing.json`): `left_to_pack`, how many are not packed, `packed_bar`, packed out of all, then
+  `packing_list`, a list grouped by who carries each item, ticked in place.
+- `budget` (`pages/budget.json`): `spent`, the total spent so far, `planned_left`, the total planned and what is left
+  (compact rupees), then `budget_by_category` (with Left and Used) and `bookings_with_cost` (most expensive first). Both
+  are fixed lists (`chrome: "none"`): no search box or filter chips, the heading says what they hold.
 - A row opens as its own page with every field and its body. A booking's `plan_id` is a link to its plan item, and a plan
   item's page lists the bookings for it ("Bookings", worked out from `plan_id`).
 - Each View block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new

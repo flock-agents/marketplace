@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- Budget shows what was planned and what is left again, beside the total spent, as before 1.2.0-beta.7. Each category
+  shows its Left (limit less spent) and Used (spent over the limit, as a percent): two worked-out fields of the budget
+  table, read only, never stored.
+- Packing shows a Packed bar again: packed items out of all.
+- The two budget lists are fixed lists: no search box and no filter chips, since their headings say what they hold.
+- Nothing is lost: no table or column changes. The plan never had a place for tickets, so none is added.
+- A customized copy: take `pages/budget.json`, `pages/packing.json` and the `trip_budget` fields `left` and `used` of
+  `flock.app.json`. Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.7
 
 - Every page is a page file made of blocks over the live tables: Plan (`pages/plan.json`), Bookings (how many at each
