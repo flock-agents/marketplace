@@ -399,7 +399,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
   number is saved once, here only, and never also as a need: "keep carbs under 130 g" is one target and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
-  carbs_g, "lighter dinners" is kcal), [] when none. A target restated for the same person and nutrient replaces the old one;
+  carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
+  her paneer for protein"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
   portions: any count anyone says of what a person has of a dish, tracked or not ("<person> eats only 2 phulkas at lunch" is a
   portion on that dish for that person at that meal, never a need), in pieces or a household measure (piece, bowl,

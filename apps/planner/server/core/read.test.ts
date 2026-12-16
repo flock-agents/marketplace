@@ -243,6 +243,8 @@ describe("nutrition in the read", () => {
     // Round 8: a stated count is a portion, never a need; "a portion" is gone from the need scope list.
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"<person> eats only 2 phulkas at lunch" is a portion on that dish for that person at that meal, never a need`);
     expect(READ_SYSTEM).not.toContain("an allergy, a portion,");
+    // Round 8 item 4: "don't give X", with a reason or not, is its own hard "No X" need.
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`is a hard need "No X" on that person, its own need, never folded into a soft wish.`);
     // A dish's numbers and contents name a planned or kept dish exactly (round 7 S1), the kept ones listed for the read.
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("is written exactly as one of the planned dishes or their kept dishes");
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("A dish correction (dish_contents, nutrition.dishes) gets no line here: code says whether it was kept.");
