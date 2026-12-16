@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- The value strip shows every stage again, a stage with no value as ₹0, as 1.1 did (Flock's library keeps every option of a choice field in a strip). It still hides while every stage is ₹0.
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- The Pipeline page is titled by what a row is called (`noun.many`, default Deals; declared again in `labels`), and both pages count in that word, as 1.1 did.
+- Each card shows its value in short (₹2.75L), as 1.1 did (`kinds` in `pages/board.json`).
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- Built with Flock's component library 1.18. Needs Flock 0.34.0 or later. A customized copy: take `pages/board.json`, `labels` and `customize.pages` in `flock.app.json`.
+
 ## 1.2.0-beta.8
 
 - Both pages say how many deals there are again, under their title ("12 deals").

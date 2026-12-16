@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
-  "version": "1.2.0-beta.8",
+  "version": "1.2.0-beta.9",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -43,6 +43,7 @@
     "nav.board": "Pipeline",
     "nav.table": "All deals",
     "noun.one": "deal",
+    "noun.many": "deals",
     "stage.Lead": "Lead",
     "stage.Talking": "Talking",
     "stage.Proposal": "Proposal",
@@ -65,12 +66,36 @@
   "customize": {
     "pages": {
       "table": {
-        "label": "All deals", "subtitle": { "table": "deals", "one": "deal", "many": "deals" },
-        "open": true
+        "label": "All deals",
+        "subtitle": {
+          "table": "deals",
+          "one": "deal",
+          "many": "deals",
+          "label": "noun"
+        },
+        "open": true,
+        "empty": {
+          "title": "Nothing in the pipeline yet",
+          "hint": "Add the first one, or ask the assistant to."
+        }
       },
       "board": {
-        "label": "Pipeline", "subtitle": { "table": "deals", "one": "deal", "many": "deals" },
-        "locked": true
+        "label": "Pipeline",
+        "subtitle": {
+          "table": "deals",
+          "one": "deal",
+          "many": "deals",
+          "label": "noun"
+        },
+        "locked": true,
+        "heading": {
+          "label": "noun.many",
+          "text": "Deals"
+        },
+        "empty": {
+          "title": "Nothing in the pipeline yet",
+          "hint": "Add the first one, or ask the assistant to."
+        }
       }
     },
     "tables": {
@@ -116,7 +141,8 @@
             "body": "templates/lead.json",
             "default": true
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       }
     },
     "views": {

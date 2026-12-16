@@ -119,4 +119,4 @@ only): the blocks read them. Stage is a status field (Lead is to do, Talking and
 
 ### Words the owner can change (labels)
 
-`noun.one` (default deal) renames the first column and the chat's context; page names change by renaming the page. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values.
+`noun.one` (default deal) renames the first column and the chat's context; `noun.many` (default deals) titles the Pipeline page (its `heading`) and both pages' counts (`subtitle` with `label: "noun"`); page names change by renaming the page. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values.
