@@ -1,0 +1,72 @@
+// The recipe answer key's integrity and its scorer. Run outside bunfig's evals/** ignore:
+//   bun --config=<an empty bunfig.toml> test ./evals/nutrition/recipe-key.test.ts
+import { describe, expect, test } from "bun:test";
+import { usdaFoods } from "../../server/core/ingredients";
+import { RANGES } from "./ranges";
+import { FOODS, medianGrams, RECIPE_KEY } from "./recipes";
+import { keyNumbers, kindBias, kindOf, scoreAgainstKey } from "./score-key";
+
+describe("recipe key", () => {
+  test("one entry per range dish, in the range's measure, from 2-3 recipes with a site, a link and a yield note", () => {
+    expect(RECIPE_KEY.map((k) => k.dish).sort()).toEqual(RANGES.map((r) => r.dish).sort());
+    for (const k of RECIPE_KEY) {
+      expect(k.measure).toBe(RANGES.find((r) => r.dish === k.dish)!.unit);
+      expect(k.recipes.length).toBeGreaterThanOrEqual(2);
+      expect(k.recipes.length).toBeLessThanOrEqual(3);
+      expect(new Set(k.recipes.map((x) => x.url)).size).toBe(k.recipes.length);
+      for (const x of k.recipes) {
+        expect(x.url).toMatch(/^https:\/\/[^ ]+$/);
+        expect(x.site.length).toBeGreaterThan(2);
+        expect(x.yield.length).toBeGreaterThan(10);
+        for (const g of Object.values(x.grams)) expect(g).toBeGreaterThan(0);
+      }
+    }
+  });
+  test("the median is medianGrams of the recipes, and every name has a USDA food that exists", () => {
+    const ids = new Set(usdaFoods().map((f) => f.id));
+    for (const k of RECIPE_KEY) {
+      expect(k.median).toEqual(medianGrams(k.recipes));
+      for (const x of [k.median, ...k.recipes.map((r) => r.grams)]) for (const name of Object.keys(x)) expect(FOODS[name]).toBeDefined();
+    }
+    for (const f of Object.values(FOODS)) expect(ids.has(f.fdc)).toBe(true);
+  });
+  test("medianGrams sums stand-ins before the median and names the role by its most used member", () => {
+    const r = (grams: Record<string, number>) => ({ site: "s", url: "https://x", yield: "y", grams });
+    expect(medianGrams([r({ ghee: 10, rice: 40 }), r({ "vegetable oil": 6, rice: 50 }), r({ "vegetable oil": 4, ghee: 4, rice: 30 })])).toEqual({ ghee: 8, rice: 40 });
+    expect(medianGrams([r({ onion: 10 }), r({ garlic: 5 }), r({ onion: 20 })])).toEqual({ onion: 10 });
+  });
+  test("key numbers come from the USDA values: a large boiled egg, a bowl of plain curd", () => {
+    const egg = keyNumbers(RECIPE_KEY.find((k) => k.dish === "Boiled egg")!.median);
+    expect(Math.round(egg.kcal)).toBe(72);
+    expect(egg.protein_g).toBeCloseTo(6.3, 1);
+    expect(Math.round(keyNumbers({ milk: 150 }).kcal)).toBe(90);
+  });
+});
+
+describe("scoring against the key", () => {
+  test("a total within ±25% passes, beyond fails; a cup answer converts to the key's bowl; a piece against a bowl is no answer", () => {
+    const k = keyNumbers(RECIPE_KEY.find((x) => x.dish === "Steamed rice")!.median);
+    const at = (f: number, unit: "bowl" | "cup" | "piece" = "bowl") => scoreAgainstKey("Steamed rice", unit, { kcal: k.kcal * f, protein_g: k.protein_g * f })!;
+    expect(at(1.24).kcalOk).toBe(true);
+    expect(at(0.76).proteinOk).toBe(true);
+    expect(at(1.26).kcalOk).toBe(false);
+    expect(at(200 / 150, "cup").kcalPct).toBe(0);
+    expect(at(1, "piece").got).toBeNull();
+    expect(scoreAgainstKey("Not a key dish", "bowl", { kcal: 1, protein_g: 1 })).toBeNull();
+  });
+  test("model names fall in the right kind", () => {
+    const want: Record<string, string> = { oil: "fat", "mustard oil": "fat", ghee: "fat", "clarified butter": "fat", butter: "fat", "peanut butter": "other",
+      "coconut oil": "fat", "grated coconut": "other", "coconut milk": "other", "pigeon peas": "pulse", "black gram": "pulse", "chickpea flour": "pulse", "gram flour": "pulse",
+      "dried yellow peas": "pulse", "kidney beans": "pulse", "green beans": "veg", "green peas": "veg", "flattened rice": "grain", rice: "grain", "wheat flour": "grain",
+      "tapioca pearls": "grain", yogurt: "dairy", "heavy cream": "dairy", paneer: "dairy", "goat meat": "meat", "chicken thigh": "meat", "rohu fish": "meat", eggs: "meat",
+      onion: "veg", tomatoes: "veg", vegetables: "veg", "bitter melon": "other", "fenugreek leaves": "veg", tamarind: "other", jaggery: "other", peanuts: "other" };
+    for (const [name, kind] of Object.entries(want)) expect([name, kindOf(name)]).toEqual([name, kind]);
+  });
+  test("kind bias: model grams over key grams, only where the key carries the kind", () => {
+    const s = scoreAgainstKey("Dal tadka", "bowl", { kcal: 100, protein_g: 5 }, [{ name: "pigeon peas", grams: 44 }, { name: "oil", grams: 2 }])!;
+    const b = kindBias([s]);
+    expect(b.pulse.median).toBeCloseTo(44 / s.kinds.key.pulse, 2);
+    expect(b.veg.median).toBe(0);
+    expect(b.grain.n).toBe(0);
+  });
+});
