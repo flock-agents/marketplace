@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-14T00:00:00Z",
+  "updatedAt": "2026-12-16T19:30:33Z",
   "items": [
     {
       "slug": "linear",
@@ -65,11 +65,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/meal-planner",
-      "latestVersion": "1.2.3",
-      "latestTag": "meal-planner-v1.2.3",
+      "latestVersion": "1.2.4-beta.1",
+      "latestTag": "meal-planner-v1.2.4-beta.1",
       "minFlockVersion": "0.7.0",
       "publishedAt": "2026-08-11T17:00:00Z",
-      "updatedAt": "2026-08-17T18:33:00Z",
+      "updatedAt": "2026-12-16T19:30:33Z",
       "deprecated": {
         "since": "1.3.0",
         "replacedBy": "app:planner",
@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.0-beta.3",
-      "latestTag": "family-calendar-v4.4.0-beta.3",
-      "minFlockVersion": "0.32.0-beta.5",
+      "latestVersion": "4.4.1-beta.1",
+      "latestTag": "family-calendar-v4.4.1-beta.1",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "family-butler",
@@ -406,11 +406,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/slack-desk",
-      "latestVersion": "1.5.1-beta.1",
-      "latestTag": "slack-desk-v1.5.1-beta.1",
+      "latestVersion": "1.5.2-beta.1",
+      "latestTag": "slack-desk-v1.5.2-beta.1",
       "minFlockVersion": "0.32.0-beta.1",
       "publishedAt": "2026-09-23T00:00:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "email-desk",
@@ -430,8 +430,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.3.1-beta.1",
-      "latestTag": "email-desk-v3.3.1-beta.1",
+      "latestVersion": "3.3.2-beta.1",
+      "latestTag": "email-desk-v3.3.2-beta.1",
       "minFlockVersion": "0.32.0-beta.1",
       "personalAssistant": {
         "always": true,
@@ -441,7 +441,7 @@
         ]
       },
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z",
+      "updatedAt": "2026-12-16T19:30:33Z",
       "onboardingCard": {
         "id": "email",
         "label": "Stay on top of email",
@@ -471,8 +471,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/calendar-desk",
-      "latestVersion": "3.1.1-beta.1",
-      "latestTag": "calendar-desk-v3.1.1-beta.1",
+      "latestVersion": "3.1.2-beta.1",
+      "latestTag": "calendar-desk-v3.1.2-beta.1",
       "minFlockVersion": "0.32.0-beta.1",
       "personalAssistant": {
         "always": true,
@@ -489,7 +489,7 @@
         "order": 30
       },
       "publishedAt": "2026-10-03T00:00:00Z",
-      "updatedAt": "2026-12-13T13:30:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "slack-assistant",
@@ -581,11 +581,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/bookings",
-      "latestVersion": "1.1.3-beta.2",
-      "latestTag": "bookings-v1.1.3-beta.2",
-      "minFlockVersion": "0.32.0-beta.1",
+      "latestVersion": "1.2.0-beta.8",
+      "latestTag": "bookings-v1.2.0-beta.8",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "checklist",
@@ -606,11 +606,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/checklist",
-      "latestVersion": "1.1.3-beta.3",
-      "latestTag": "checklist-v1.1.3-beta.3",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.9",
+      "latestTag": "checklist-v1.2.0-beta.9",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "dashboard",
@@ -630,11 +630,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/dashboard",
-      "latestVersion": "1.1.3-beta.2",
-      "latestTag": "dashboard-v1.1.3-beta.2",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.4",
+      "latestTag": "dashboard-v1.2.0-beta.4",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "directory",
@@ -654,11 +654,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/directory",
-      "latestVersion": "1.1.3-beta.2",
-      "latestTag": "directory-v1.1.3-beta.2",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.4",
+      "latestTag": "directory-v1.2.0-beta.4",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "invoices",
@@ -679,11 +679,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/invoices",
-      "latestVersion": "1.1.3-beta.1",
-      "latestTag": "invoices-v1.1.3-beta.1",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.8",
+      "latestTag": "invoices-v1.2.0-beta.8",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "itinerary",
@@ -704,11 +704,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/itinerary",
-      "latestVersion": "1.1.4-beta.2",
-      "latestTag": "itinerary-v1.1.4-beta.2",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.10",
+      "latestTag": "itinerary-v1.2.0-beta.10",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "trip-planner",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.0-beta.1",
-      "latestTag": "trip-planner-v0.13.0-beta.1",
-      "minFlockVersion": "0.32.0-beta.1",
+      "latestVersion": "0.13.1-beta.1",
+      "latestTag": "trip-planner-v0.13.1-beta.1",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-14T12:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "money",
@@ -753,11 +753,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/money",
-      "latestVersion": "1.1.3-beta.2",
-      "latestTag": "money-v1.1.3-beta.2",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.9",
+      "latestTag": "money-v1.2.0-beta.9",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "pipeline",
@@ -778,11 +778,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/pipeline",
-      "latestVersion": "1.1.3-beta.1",
-      "latestTag": "pipeline-v1.1.3-beta.1",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.9",
+      "latestTag": "pipeline-v1.2.0-beta.9",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "planner",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.6.1-beta.3",
-      "latestTag": "planner-v5.6.1-beta.3",
+      "latestVersion": "5.6.1-beta.4",
+      "latestTag": "planner-v5.6.1-beta.4",
       "minFlockVersion": "0.32.0-beta.1",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-15T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "tracker",
@@ -828,11 +828,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/tracker",
-      "latestVersion": "1.1.3-beta.2",
-      "latestTag": "tracker-v1.1.3-beta.2",
-      "minFlockVersion": "0.22.0",
+      "latestVersion": "1.2.0-beta.9",
+      "latestTag": "tracker-v1.2.0-beta.9",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "fitness",
@@ -855,11 +855,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/fitness",
-      "latestVersion": "1.1.2-beta.2",
-      "latestTag": "fitness-v1.1.2-beta.2",
-      "minFlockVersion": "0.32.0-beta.1",
+      "latestVersion": "1.1.3-beta.1",
+      "latestTag": "fitness-v1.1.3-beta.1",
+      "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-26T00:00:00Z",
-      "updatedAt": "2026-12-14T00:00:00Z"
+      "updatedAt": "2026-12-16T19:30:33Z"
     },
     {
       "slug": "fitness-coach",
