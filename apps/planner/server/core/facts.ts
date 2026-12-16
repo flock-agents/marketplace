@@ -74,6 +74,7 @@ export function withPortionChanges(changed: readonly ChangedMeal[], portions: re
 }
 
 const NUTRIENT_WORD: Record<string, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10} kcal` : `${Math.round(n)} g`);
 
 /** The gaps as still_short facts, one a person, nutrient and day, in date order: "you" for `speaker` (a node id), else the person's
@@ -94,7 +95,10 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     const low = typeof g.target.min === "number" && g.have < g.target.min;
     const own = [...new Set(why.filter((x) => x.who === g.who && x.date === g.date).map((x) => x.why.trim()))].filter((w) => !told.has(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
     own.forEach((w) => told.add(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
-    const because = own.join("; ");
+    // Code's own numbers for the day first (live run 8: no round kept left no reason at all; protein tune T6: the model's sums were
+    // off), then the revise's suggested change.
+    const by = g.byMeal && Object.keys(g.byMeal).length ? `${cap(NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient)} by meal: ${Object.entries(g.byMeal).map(([m, v]) => `${m} ${amount(v, kcal)}`).join(", ")}; ${low ? `${amount(g.target.min! - g.have, kcal)} to go` : `${amount(g.have - (g.target.max ?? g.have), kcal)} over`}.` : "";
+    const because = [by, own.map((w) => cap(/[.!?]$/.test(w) ? w : `${w}.`)).join(" ")].filter(Boolean).join(" ");
     out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,
       ...(because ? { why: because } : {}) });

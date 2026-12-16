@@ -38,6 +38,20 @@ describe("facts in code's words", () => {
     expect(shortOf(gaps, TREE, null, why).map((x) => x.why ?? null)).toEqual(["Her dinner stays light.", null, "Paneer at lunch would close it, but she has no paneer on fast days."]);
   });
 
+  // Live run 8 bug 4: with no revise round kept, still_short had no reason at all and the Butler said one generic line. Each short
+  // day's reason starts with code's own numbers for that day, by meal, and how far it is from the aim; the revise's change follows.
+  it("shortOf: each short day carries code's numbers for it, by meal, with or without the revise's reason", () => {
+    const target = { id: "p", nutrient: "protein_g", min: 80 } as never;
+    const gaps = [{ who: "asha", date: "2026-12-17", target, have: 35.4, meals: [], byMeal: { Breakfast: 8.2, Lunch: 8.4, Dinner: 12.3, Snack: 6.5 } },
+      { who: "asha", date: "2026-12-18", target, have: 43, meals: [], byMeal: { Breakfast: 13, Lunch: 14, Dinner: 15, Snack: 1 } },
+      { who: "ravi", date: "2026-12-18", target: { id: "k", nutrient: "kcal", max: 1800 } as never, have: 1934, meals: [], byMeal: { Lunch: 900, Dinner: 1034 } }];
+    const why = [{ who: "asha", date: "2026-12-18", why: "A small bowl of curd beside lunch would close most of it." }];
+    expect(shortOf(gaps, TREE, null, why).map((x) => x.why ?? null)).toEqual([
+      "Protein by meal: Breakfast 8 g, Lunch 8 g, Dinner 12 g, Snack 7 g; 45 g to go.",
+      "Protein by meal: Breakfast 13 g, Lunch 14 g, Dinner 15 g, Snack 1 g; 37 g to go. A small bowl of curd beside lunch would close most of it.",
+      "Calories by meal: Lunch 900 kcal, Dinner 1030 kcal; 130 kcal over."]);
+  });
+
   it("nutritionSaved: the family's tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
     const before = house(TREE);
     const after = house([{ ...TREE[0], nutrition: { on: true } }, person("asha", "Asha", { targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
@@ -186,7 +200,8 @@ describe("a target that pulls against what the family said", () => {
     // The revise's schema offers held_short only for the people with a target.
     const items = (revise.schema as any).properties.meals.items.properties;
     expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
-    expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", aim: "at least 60 g", why: WHY }]);
+    // Code's numbers for the day first (live run 8 bug 4), then the revise's reason.
+    expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", aim: "at least 60 g", why: "Protein by meal: Dinner 23 g; 37 g to go. His dinner stays light, as the family said." }]);
     // Still short after the run, with few meals a day: the light snack offer, once (owner, 17 Dec).
     expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Appa on the days it fits?");
     expect(k.planner.week.households.load().setup.nutritionAsked).toEqual(["snack:appa"]);

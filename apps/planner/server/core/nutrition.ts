@@ -332,7 +332,8 @@ export function knownDays(h: Household, plan: PlannedMeal[], numbersOf: (dish: s
 }
 
 /** A full day of a tracked person outside one of their targets: `meals` are the mealKeys of that day's home meals. */
-export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[] };
+/** `byMeal`: the target's nutrient in each of the person's meals that day, by meal name (code's numbers, for the still-short facts). */
+export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[]; byMeal?: Record<string, number> };
 
 /** Each full day's gap to its person's targets: below a `min`, above a `max`. A partial day (a dish with no numbers) has none. */
 export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]): Gap[] {
@@ -345,7 +346,7 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
       const have = d.numbers[t.nutrient];
       const low = t.min !== null && t.min !== undefined && have < t.min;
       const high = t.max !== null && t.max !== undefined && have > t.max;
-      if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals });
+      if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals, byMeal: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, n[t.nutrient]])) });
     }
   }
   return out;
