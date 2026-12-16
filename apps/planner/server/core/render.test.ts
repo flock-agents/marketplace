@@ -194,14 +194,14 @@ describe("linkLast", () => {
 describe("nutrition lines in the plan message", () => {
   const per = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
   const book: Record<string, DishNumbers> = {
-    phulka: { kind: "bread", unit: "piece", per: per(70, 2.5, 15, 0.4, 2), from: "model" },
-    dal: { kind: "dal_curry", unit: "bowl", per: per(150, 9, 22, 3, 4), from: "model" },
+    phulka: { unit: "piece", per: per(70, 2.5, 15, 0.4, 2), from: "model" },
+    dal: { unit: "bowl", per: per(150, 9, 22, 3, 4), from: "model" },
   };
   const numbersOf = (d: string) => book[d.toLowerCase()] ?? null;
   const house = (appa: Partial<TreeNode> = {}): Household => ({ tree: [{ ...node("household", "Household"), kind: "household" }, node("yogesh", "Yogesh"), { ...node("appa", "Appa"), ...appa }],
     routine: { meals: [], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] } });
   const dinner = (dishes: string[]): PlannedMeal => ({ date: "2026-12-03", meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
-  const tracked = { nutrition: { on: true }, portions: [{ kind: "bread" as const, count: 2, by: "family" as const }] };
+  const tracked = { nutrition: { on: true }, portions: [{ dish: "Phulka", count: 2, by: "family" as const }, { dish: "Dal", count: 1, by: "model" as const }] };
   const lines = (h: Household, plan: PlannedMeal[]) => nutritionLines(h, h.tree, numbersOf, () => plan);
 
   it("daysText adds a line per tracked person, after the day's meals, fat left to the page, targets beside their nutrient", () => {

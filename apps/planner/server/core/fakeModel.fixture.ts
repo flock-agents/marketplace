@@ -66,3 +66,9 @@ export async function tellAndUpdate(k: { op: (name: string, payload?: object) =>
   return { ...told, view: done.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
     changed: done.changed, update: done };
 }
+
+/** A portions answer (numbers.ts defaultPortions, round 6): one of each dish asked, for everyone asked. */
+export const onePortionEach = (req: ModelRequest) => ({
+  people: (JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as { id: string; dishes?: { dish: string }[] }[])
+    .map((p) => ({ id: p.id, portions: (p.dishes ?? []).map((d) => ({ dish: d.dish, count: 1 })) })),
+});

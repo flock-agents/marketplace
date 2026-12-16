@@ -13,13 +13,15 @@
 //   firm-protein:  the same, and one adult protein_g min 60 (any number is a firm target; owner, 15 Dec)
 //   firm-carbs:    the same, and one elder (else an adult) carbs_g max 150
 //   soft:          the same, and the first adult's need "More protein" (words with no number: a soft need, no target)
-// Tracking, portions, targets and the soft need are written on the person nodes directly (the read is not under test). Portions:
-// one default-portions call a run on everyone usually home (reported per person with their stage), kept for the tracked people.
+// Tracking, portions, targets and the soft need are written on the person nodes directly (the read is not under test). Portions
+// (round 6: per person per dish): one numbers read and one default-portions call a run on everyone usually home, for the dishes
+// of the family's plans before the window (reported per person with their stage), kept for the tracked people; a planned dish
+// with none gets its default from the plan run's own portions call.
 // Bars (exit 1 when one breaks; none passes unless every scenario of every run planned): inform uses the baseline's revise
 // rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no planned dish that no plan/revise answer of the run named (a found dish counts
 // when a plan/revise answer named it); the firm scenarios close or shrink ≥ 50% of their first plans' day gaps across families
-// (no gap on any family's first plan: not judged, which fails); every child's and toddler's default bread and rice below every
-// adult's, where a family has both. Reported, no bar: the soft scenario's protein for that adult beside inform's.
+// (no gap on any family's first plan: not judged, which fails); every child's and toddler's default of each dish no more than
+// every adult's and their total below, where a family has both. Reported, no bar: the soft scenario's protein for that adult beside inform's.
 // Out: evals/results/nutrition-<timestamp>/report.md + results.json.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -70,7 +72,7 @@ if (flag("labels")) {
     const per = convert(1, l.unit, got.unit);
     if (per === null) return { dish: l.dish, verified: l.verified, unitMismatch: `${got.unit} vs ${l.unit}`, got };
     const err = Object.fromEntries(NUTRIENTS.map((k) => [k, l.per[k] === 0 ? null : r1((Math.abs(got.per[k] * per - l.per[k]) / l.per[k]) * 100)])) as Record<Nutrient, number | null>;
-    return { dish: l.dish, verified: l.verified, ref: l.per, unit: l.unit, model: { unit: got.unit, kind: got.kind, per: got.per }, scaled: Object.fromEntries(NUTRIENTS.map((k) => [k, r1(got.per[k] * per)])), err };
+    return { dish: l.dish, verified: l.verified, ref: l.per, unit: l.unit, model: { unit: got.unit, per: got.per }, scaled: Object.fromEntries(NUTRIENTS.map((k) => [k, r1(got.per[k] * per)])), err };
   });
   const scored = rows.filter((x): x is Extract<typeof x, { err: unknown }> => "err" in x);
   // A row not answered, or answered in a measure that will not convert, is an infinite error for every nutrient: it can only push
@@ -86,9 +88,9 @@ if (flag("labels")) {
     "| median % error | " + NUTRIENTS.join(" | ") + " |", "|---|" + NUTRIENTS.map(() => "---").join("|") + "|",
     `| all rows (${rows.length}, ${scored.length} scored) | ${NUTRIENTS.map((k) => med(k)).join(" | ")} |`,
     `| verified rows (${rows.filter((x) => x.verified).length}, ${scored.filter((x) => x.verified).length} scored) | ${NUTRIENTS.map((k) => med(k, true)).join(" | ")} |`, "",
-    "| dish | verified | ref unit | model unit, kind | kcal ref / model | protein | carbs | fat | fibre | % error kcal, P, C, F, Fi |", "|---|---|---|---|---|---|---|---|---|---|",
+    "| dish | verified | ref unit | model unit | kcal ref / model | protein | carbs | fat | fibre | % error kcal, P, C, F, Fi |", "|---|---|---|---|---|---|---|---|---|---|",
     ...rows.map((x) => "err" in x
-      ? `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${x.unit} | ${x.model.unit}, ${x.model.kind} | ${NUTRIENTS.map((k) => `${x.ref[k]} / ${x.scaled[k]}`).join(" | ")} | ${NUTRIENTS.map((k) => x.err[k] ?? "–").join(", ")} |`
+      ? `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${x.unit} | ${x.model.unit} | ${NUTRIENTS.map((k) => `${x.ref[k]} / ${x.scaled[k]}`).join(" | ")} | ${NUTRIENTS.map((k) => x.err[k] ?? "–").join(", ")} |`
       : `| ${x.dish} | ${x.verified ? "yes" : "no"} | ${"missing" in x ? "not answered" : `unit mismatch (${x.unitMismatch})`} ||||||||`), ""];
   done(lines, { kind: "eval3-labels", model: UPSTREAM.fast, spend, scored: scored.length, of: NUMBERS_LABELS.length, zeroRef, medians: Object.fromEntries(NUTRIENTS.map((k) => [k, { all: med(k), verified: med(k, true) }])), pass, rows, calls }, pass);
 }
@@ -235,14 +237,20 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-/** Each child's and toddler's default bread and rice below every adult's (a kind no adult has is not compared). */
+/** Each child's and toddler's default of each dish no more than every adult's, and their total over the dishes both have below
+ *  (round 6: per dish; a dish one of them has no default for is not compared). */
 function portionsBar(people: Person[]): { applies: boolean; pass: boolean; why: string[] } {
   const young = people.filter((p) => p.stage === "child" || p.stage === "toddler"), adults = people.filter((p) => STAGE_ADULT.has(p.stage));
   if (!young.length || !adults.length) return { applies: false, pass: true, why: [] };
-  const count = (p: Person, kind: string) => p.portions.filter((x) => x.kind === kind).reduce((a, x) => a + x.count, 0);
+  const count = (p: Person, dish: string) => p.portions.find((x) => norm(x.dish) === norm(dish))?.count ?? null;
   const why: string[] = [];
-  for (const kind of ["bread", "rice"]) for (const a of adults.filter((x) => count(x, kind) > 0)) for (const y of young)
-    if (count(y, kind) >= count(a, kind)) why.push(`${y.name} (${y.stage}) ${kind} ${count(y, kind)} ≥ ${a.name} ${count(a, kind)}`);
+  for (const a of adults) for (const y of young) {
+    const both = y.portions.map((x) => x.dish).filter((d) => count(a, d) !== null);
+    if (!both.length) continue;
+    for (const d of both) if (count(y, d)! > count(a, d)!) why.push(`${y.name} (${y.stage}) ${d} ${count(y, d)} > ${a.name} ${count(a, d)}`);
+    const sum = (p: Person) => both.reduce((t, d) => t + count(p, d)!, 0);
+    if (sum(y) >= sum(a)) why.push(`${y.name} (${y.stage}) total ${sum(y)} ≥ ${a.name} ${sum(a)}`);
+  }
   return { applies: true, pass: !why.length, why };
 }
 
@@ -251,17 +259,22 @@ async function runFamily(fam: Family, run: number) {
   const w = window(f, now0);
   // Stages and default portions for everyone usually home (tracking on, for portionPeople's read only).
   const everyone = { tree: f.tree.map((n) => (home(n) ? { ...n, nutrition: { on: true } } : n)), routine: f.routine, weights: f.weights, bars: f.bars } as Household;
-  const pp = portionPeople(everyone, null);
+  // The same dishes for everyone, so stages compare: the family's planned dishes before the window, in the units read for them.
   const portionCalls: CallRow[] = [];
-  const got = await defaultPortions(askWith(model(portionCalls)), pp);
+  const ask = askWith(model(portionCalls));
+  const usual = [...new Set(f.plans.filter((m) => m.status === "cook").flatMap((m) => m.dishes))].slice(0, 12);
+  const units = await readNumbers(ask, usual);
+  const dishes = units.ok ? units.json.map((x) => ({ dish: x.dish, unit: x.unit })) : [];
+  const pp = portionPeople(everyone, null).map((p) => ({ ...p, dishes }));
+  const got = await defaultPortions(ask, pp);
   const people: Person[] = pp.map((p) => {
-    const given = new Set(p.said.filter((x) => x.by === "family" && x.kind).map((x) => x.kind));
-    return { ...p, portions: got.ok ? (got.json[p.id] ?? []).filter((x) => !given.has(x.kind)) : [] };
+    const given = new Set(p.said.filter((x) => x.by === "family" && x.dish).map((x) => norm(x.dish)));
+    return { ...p, portions: got.ok ? (got.json[p.id] ?? []).filter((x) => !given.has(norm(x.dish))) : [] };
   });
   const adults = people.filter((p) => STAGE_ADULT.has(p.stage));
   const targetWho: TargetWho = { protein: adults[0]?.id ?? null, carbs: (people.find((p) => p.stage === "elder") ?? adults[0])?.id ?? null };
   const scenarios = await pool(SCENARIOS, Number(arg("concurrency") ?? 4), (s) => runScenario(f, s, people, targetWho, w));
-  return { family: fam.id, run, from: w.from, portionsOk: got.ok, people: people.map((p) => ({ id: p.id, name: p.name, stage: p.stage, age: p.age, portions: p.portions.map((x) => `${x.kind} ${x.count} ${x.unit}`) })),
+  return { family: fam.id, run, from: w.from, portionsOk: got.ok, people: people.map((p) => ({ id: p.id, name: p.name, stage: p.stage, age: p.age, portions: p.portions.map((x) => `${x.dish} ${x.count} ${x.unit ?? "piece"}`) })),
     portionsBar: portionsBar(people), targetWho, scenarios };
 }
 
@@ -304,7 +317,7 @@ const bars = [
   { name: "no planned dish the model didn't return", pass: allOk && !notFromModel.length, detail: notFromModel.length ? notFromModel.join("; ") : "none" },
   { name: "firm targets (protein, carbs) close or shrink ≥ 50% of their day gaps", pass: allOk && firmPass, notJudged: firmBefore === 0,
     detail: firmBefore ? `${firmFixed}/${firmBefore} (${r1((firmFixed / firmBefore) * 100)}%), judged on ${[...firmJudged].join(", ")}` : "NOT JUDGED: no firm gap on any family's first plan" },
-  { name: "children's and toddlers' bread and rice below every adult's", pass: allOk && youngBar.every((r) => r.portionsBar.pass), detail: youngBar.length ? youngBar.map((r) => `${r.family} run ${r.run} ${r.portionsBar.pass ? "ok" : r.portionsBar.why.join(", ")}`).join("; ") : "no family with both" },
+  { name: "children's and toddlers' default portions below every adult's", pass: allOk && youngBar.every((r) => r.portionsBar.pass), detail: youngBar.length ? youngBar.map((r) => `${r.family} run ${r.run} ${r.portionsBar.pass ? "ok" : r.portionsBar.why.join(", ")}`).join("; ") : "no family with both" },
 ];
 const pass = bars.every((b) => b.pass);
 

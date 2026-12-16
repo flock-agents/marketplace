@@ -9,14 +9,13 @@ import type { Ask } from "./ask";
 import { forbiddenBy, hardNeedBreakList } from "./check";
 import { KNOWN_FOODS, words } from "./contents";
 import { mealMinutes } from "./slots";
-import { MEASURES, NUTRIENTS, PORTION_KINDS, type Gap, type Measure, type Nutrient, type Numbers, type PortionKind } from "./nutrition";
-import { NATURAL_UNIT } from "./numbers";
+import { MEASURES, NUTRIENTS, type Gap, type Measure, type Nutrient, type Numbers } from "./nutrition";
 import { allNeeds, type Household, type Need, type PlannedMeal } from "./types";
 import type { WebSearch } from "../model";
 import { dishOfferLine } from "../messages";
 
 /** A dish found for a gap, in the dish book's shape, with what it contains (for the hard-need check). */
-export type FoundDish = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers; contains: string[] };
+export type FoundDish = { dish: string; meal: string; unit: Measure; per: Numbers; contains: string[] };
 
 /** The words a nutrient is searched by, per direction. */
 const WAY: Record<Nutrient, { up: string; down: string }> = {
@@ -81,16 +80,15 @@ export function searchFor(h: Household, gap: Gap, meals: readonly string[]): { o
 export const SUGGEST_SYSTEM = `You suggest real home dishes for a family's meal planner, for one nutrition target the family's own dishes
 cannot meet. Read the web search results (when there are any; else use your own knowledge) beside what the family eats, and answer 3 to
 5 real, well-known dishes that fit this family's food (their cuisine and diet, never a food their rules keep off) and move the day toward
-the target at the meal given. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), kind (what
-part of a meal it is: ${PORTION_KINDS.join(", ")}), unit (one household measure: piece for countable items, bowl 150 ml, cup 200 ml, tbsp,
+the target at the meal given. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure: piece for countable items, bowl 150 ml, cup 200 ml, tbsp,
 tsp), its numbers for ONE unit as plain estimates (${NUTRIENTS.join(", ")}: kcal, grams for the rest), and contains: its main
 ingredients, a word or two each.`;
 
 export const SUGGEST_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
-  dish: { type: "string" }, meal: { type: "string" }, kind: { type: "string", enum: [...PORTION_KINDS] }, unit: { type: "string", enum: [...MEASURES] },
+  dish: { type: "string" }, meal: { type: "string" }, unit: { type: "string", enum: [...MEASURES] },
   kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" }, fibre_g: { type: "number" },
   contains: { type: "array", items: { type: "string" } } },
-  required: ["dish", "meal", "kind", "unit", ...NUTRIENTS, "contains"] } } }, required: ["dishes"] };
+  required: ["dish", "meal", "unit", ...NUTRIENTS, "contains"] } } }, required: ["dishes"] };
 
 const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
 const MAX_FOUND = 5;
@@ -131,13 +129,12 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
     const said = lc(x?.meal).trim();
     const byKind = said ? i.meals.filter((m) => mealKind(i.household, m) === mealKind(i.household, said)) : [];
     const meal = i.meals.find((m) => lc(m).trim() === said) ?? (byKind.length === 1 ? byKind[0] : undefined);
-    const kind = PORTION_KINDS.find((k) => k === x?.kind);
+    const unit = MEASURES.find((u) => u === x?.unit);
     const vals = NUTRIENTS.map((n) => (typeof x?.[n] === "number" && Number.isFinite(x[n] as number) && (x[n] as number) >= 0 ? (x[n] as number) : null));
     if (dish && !meal) log(`suggest: ${dish} dropped: found for ${String(x?.meal ?? "no meal")}, which the gap is not on`);
-    if (!dish || !meal || !kind || have.has(key) || out.some((o) => words(o.dish).join(" ") === key) || vals.some((v) => v === null)) continue;
-    const unit = MEASURES.find((u) => u === x.unit) ?? NATURAL_UNIT[kind];
+    if (!dish || !meal || !unit || have.has(key) || out.some((o) => words(o.dish).join(" ") === key) || vals.some((v) => v === null)) continue;
     const contains = (Array.isArray(x.contains) ? x.contains : []).map((c) => String(c).trim().toLowerCase()).filter(Boolean);
-    out.push({ dish, meal, kind, unit, per: Object.fromEntries(NUTRIENTS.map((n, k) => [n, vals[k]!])) as Numbers, contains });
+    out.push({ dish, meal, unit, per: Object.fromEntries(NUTRIENTS.map((n, k) => [n, vals[k]!])) as Numbers, contains });
   }
   // A dish a hard need keeps off the person's plate (or anyone's at a meal the family eats together), by its name or what it
   // contains, is dropped (check.ts hardNeedBreakList, the loop's own check).

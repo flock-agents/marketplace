@@ -71,7 +71,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     keepFound: (found, by) => { try { keepFoundDishes(d.db, found, by, d.emit); } catch (e) { log(`found dishes not kept: ${e instanceof Error ? e.message : String(e)}`); } },
     takeUpDishes: (dishes, by) => { try { return takeUpFound(d.db, dishes, by, d.emit); } catch (e) { log(`dishes not taken up: ${e instanceof Error ? e.message : String(e)}`); return []; } },
     setNumbers: (x, by) => {
-      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.kind ? { kind: x.kind } : {}), ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}) }, by, d.emit); }
+      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}) }, by, d.emit); }
       catch (e) { log(`numbers of ${x.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
     },
     setContents: (c, by) => {

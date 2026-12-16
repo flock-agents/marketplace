@@ -7,7 +7,7 @@ import { householdText, mealsText } from "./context";
 import { numberOnce, ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
-import { MEASURES, NUTRIENTS, PORTION_KINDS, stapleKind, type Measure, type Nutrient, type PortionKind } from "./nutrition";
+import { MEASURES, NUTRIENTS, type Measure, type Nutrient } from "./nutrition";
 import { prepKindOf, type PrepKind } from "./prep";
 import { norm } from "./catalog";
 import { targetOf, validTarget } from "./shapes";
@@ -398,14 +398,12 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   number is saved once, here only: never also a need. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
-  portions: any count anyone says of what a person has, tracked or not, in pieces or a household measure (piece, bowl, cup, tbsp,
-  tsp): { node, dish (their word for it) or kind (bread, rice, dal_curry, dry_sabzi, side, one_dish, pieces, drink, sweet), count,
-  unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in <person>'s tea" is dish tea, extra sugar),
-  quote }. A count of an everyday staple in its general word (the flatbread, plain rice, dal, a dry vegetable dish), or a
-  correction of what was assumed for a kind, is a kind row (bread, rice, dal_curry, dry_sabzi): it holds for every dish of that
-  kind. A dish row is only for one particular dish they name ("<person> has 2 aloo parathas" is dish aloo paratha, count 2,
-  unit piece). Said again, it replaces the old count; portions.remove lists { node, dish or kind, meal } they take back.
-  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, kind, unit (the measure the numbers are
+  portions: any count anyone says of what a person has of a dish, tracked or not, in pieces or a household measure (piece, bowl,
+  cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
+  <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
+  planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
+  every dish of a sort. Said again, it replaces the old count; portions.remove lists { node, dish, meal } they take back.
+  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, unit (the measure the numbers are
   for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your own estimate, only for the nutrients you can estimate,
   quote }.
 
@@ -556,14 +554,14 @@ export const READ_SCHEMA = {
     nutrition: { type: "object", description: "Tracking, targets, counts people have and dish numbers, only as the lines say them.", properties: {
       track: { type: "array", items: { type: "object", properties: { node: S_, on: { type: "boolean" } }, required: ["node", "on"] } },
       portions: { type: "object", properties: {
-        upsert: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, extra: S_, meal: NS, count: { type: "number" },
+        upsert: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, extra: S_, meal: NS, count: { type: "number" },
           unit: { type: "string", enum: [...MEASURES] }, said: SAID }, required: ["node", "count"] } },
-        remove: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, extra: S_, meal: NS }, required: ["node"] } } } },
+        remove: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, extra: S_, meal: NS }, required: ["node", "dish"] } } } },
       targets: { type: "object", properties: {
         upsert: { type: "array", items: { type: "object", properties: { node: S_, nutrient: { type: "string", enum: [...NUTRIENTS] }, min: { type: ["number", "null"] }, max: { type: ["number", "null"] },
           said: SAID }, required: ["node", "nutrient"] } },
         remove: STRS } },
-      dishes: { type: "array", items: { type: "object", properties: { dish: S_, kind: { type: "string", enum: [...PORTION_KINDS] }, unit: { type: "string", enum: [...MEASURES] },
+      dishes: { type: "array", items: { type: "object", properties: { dish: S_, unit: { type: "string", enum: [...MEASURES] },
         per: { type: "object", properties: Object.fromEntries(NUTRIENTS.map((n) => [n, { type: "number" }])) }, quote: S_ }, required: ["dish", "per", "quote"] } } } },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" },
       remove: { type: "array", items: { type: "string" }, description: "The dishes they asked to take off this meal, by name; [] when none." },
@@ -678,7 +676,7 @@ const isIn = <T extends string>(list: readonly T[], v: unknown): T | null => lis
 const numOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** The read's nutrition part as safe changes: a target with an unknown nutrient or no min and no max, a portion with a count that
- *  is not above zero, an unknown kind or unit, or neither a dish nor a kind, and a dish with no number are dropped. Nothing else is
+ *  is not above zero, an unknown unit, or no dish, and a dish with no number are dropped. Nothing else is
  *  changed. Undefined when nothing is left. */
 export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   if (!isRec(raw)) return undefined;
@@ -687,17 +685,13 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   const track = list(raw.track).filter((t) => str(t.node) && typeof t.on === "boolean").map((t) => ({ node: str(t.node), on: t.on as boolean }));
   const p = isRec(raw.portions) ? raw.portions : {};
   const portions = list(p.upsert).flatMap((u) => {
-    const count = numOf(u.count), unit = isIn(MEASURES, u.unit);
-    // A staple's general word ("rotis") is its kind, for every dish of it; a particular dish keeps its dish row.
-    const staple = str(u.dish) && !str(u.extra) ? stapleKind(str(u.dish)) : null;
-    const kind = staple ?? isIn(PORTION_KINDS, u.kind), dish = staple ? "" : str(u.dish);
-    if (!str(u.node) || count === null || count <= 0 || (!staple && u.kind !== undefined && !kind) || (u.unit !== undefined && !unit) || (!dish && !kind)) return [];
+    const count = numOf(u.count), unit = isIn(MEASURES, u.unit), dish = str(u.dish);
+    if (!str(u.node) || count === null || count <= 0 || (u.unit !== undefined && !unit) || !dish) return [];
     const q = said(u.said);
-    return [{ node: str(u.node), ...(dish ? { dish, ...(str(u.extra) ? { extra: str(u.extra) } : {}) } : { kind: kind as PortionKind }), ...(str(u.meal) ? { meal: str(u.meal) } : {}),
+    return [{ node: str(u.node), dish, ...(str(u.extra) ? { extra: str(u.extra) } : {}), ...(str(u.meal) ? { meal: str(u.meal) } : {}),
       count, ...(unit ? { unit: unit as Measure } : {}), ...(q ? { said: q } : {}) }];
   });
-  const gone = list(p.remove).filter((r) => str(r.node) && (str(r.dish) || isIn(PORTION_KINDS, r.kind))).map((r) => ({ node: str(r.node),
-    ...(str(r.dish) && !(stapleKind(str(r.dish)) && !str(r.extra)) ? { dish: str(r.dish) } : { kind: (str(r.dish) ? stapleKind(str(r.dish)) : isIn(PORTION_KINDS, r.kind)) as PortionKind }),
+  const gone = list(p.remove).filter((r) => str(r.node) && str(r.dish)).map((r) => ({ node: str(r.node), dish: str(r.dish),
     ...(str(r.extra) ? { extra: str(r.extra) } : {}), ...(typeof r.meal === "string" ? { meal: str(r.meal) } : r.meal === null ? { meal: null } : {}) }));
   const t = isRec(raw.targets) ? raw.targets : {};
   const targets = list(t.upsert).flatMap((u) => {
@@ -709,7 +703,7 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   const targetsGone = (Array.isArray(t.remove) ? t.remove : []).map(str).filter(Boolean);
   const dishes = list(raw.dishes).flatMap((d) => {
     const per = isRec(d.per) ? Object.fromEntries(NUTRIENTS.flatMap((n) => { const v = numOf(d.per && (d.per as Record<string, unknown>)[n]); return v !== null && v >= 0 ? [[n, v]] : []; })) : {};
-    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish), ...(isIn(PORTION_KINDS, d.kind) ? { kind: isIn(PORTION_KINDS, d.kind) as PortionKind } : {}),
+    return str(d.dish) && Object.keys(per).length ? [{ dish: str(d.dish),
       ...(isIn(MEASURES, d.unit) ? { unit: isIn(MEASURES, d.unit) as Measure } : {}), per, quote: str(d.quote) }] : [];
   });
   const out: NonNullable<Changes["nutrition"]> = {

@@ -2,7 +2,7 @@
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
 import { dishKey, validFill, validShape } from "./shapes";
-import { NUTRIENTS, NUTRIENT_WORDS, withoutNumberTwins, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion, type PortionKind } from "./nutrition";
+import { NUTRIENTS, NUTRIENT_WORDS, withoutNumberTwins, type Measure, type Nutrient, type NutritionTarget, type Numbers, type Portion } from "./nutrition";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
@@ -20,16 +20,16 @@ export type Changes = {
   weights?: Partial<Weights> | null;
   /** A pass bar moved a step, stricter or looser, with the family's words that show it. */
   bars?: BarMove[];
-  /** Tracking, what people have of each dish or kind (counts they said), their targets, and a dish's numbers as they said them. `node`
+  /** Tracking, what people have of each dish (counts they said), their targets, and a dish's numbers as they said them. `node`
    *  is a person's id or name (a group's or the household's: every person under it). Everything saved here is the family's word. */
   nutrition?: {
     track?: { node: string; on: boolean }[];
     portions?: { upsert?: (Omit<Portion, "by"> & { node: string })[]; remove?: PortionRemoval[] };
     targets?: { upsert?: (Partial<NutritionTarget> & { node: string })[]; remove?: string[] };
-    dishes?: { dish: string; kind?: PortionKind; unit?: Measure; per: Partial<Numbers>; quote: string }[];
+    dishes?: { dish: string; unit?: Measure; per: Partial<Numbers>; quote: string }[];
   };
 };
-export type PortionRemoval = { node: string; dish?: string; kind?: PortionKind; extra?: string; meal?: string | null };
+export type PortionRemoval = { node: string; dish: string; extra?: string; meal?: string | null };
 export type BarMove = { bar: BarName; way: "stricter" | "looser"; why: string };
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -301,11 +301,11 @@ function peopleOf(tree: readonly TreeNode[], ref: unknown): TreeNode[] {
 }
 
 const lc = (v: unknown) => str(v).toLowerCase();
-/** The same row: the same dish or kind, extra and meal (no meal: any meal). */
-const sameRow = (a: Pick<Portion, "dish" | "kind" | "extra" | "meal">, b: Pick<Portion, "dish" | "kind" | "extra" | "meal">): boolean =>
-  (a.dish ? dishKey(a.dish) : `kind:${a.kind ?? ""}`) === (b.dish ? dishKey(b.dish) : `kind:${b.kind ?? ""}`) && lc(a.extra) === lc(b.extra) && lc(a.meal) === lc(b.meal);
+/** The same row: the same dish, extra and meal (no meal: any meal). */
+const sameRow = (a: Pick<Portion, "dish" | "extra" | "meal">, b: Pick<Portion, "dish" | "extra" | "meal">): boolean =>
+  dishKey(a.dish ?? "") === dishKey(b.dish ?? "") && lc(a.extra) === lc(b.extra) && lc(a.meal) === lc(b.meal);
 
-/** Tracking, portions and targets onto people. A count the family says replaces the person's row for the same dish (or kind),
+/** Tracking, portions and targets onto people. A count the family says replaces the person's row for the same dish,
  *  extra and meal; a person who is not tracked keeps what they said (the plan is told it). A target is replaced whole by its id. */
 function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string): TreeNode[] {
   if (!c) return tree;
@@ -316,15 +316,15 @@ function applyNutrition(tree: TreeNode[], c: Changes["nutrition"], today: string
   };
   for (const t of arr<{ node: string; on: boolean }>(c.track)) if (typeof t?.on === "boolean") edit(t.node, (n) => ({ ...n, nutrition: { on: t.on } }));
   for (const u of arr<Omit<Portion, "by"> & { node: string }>(c.portions?.upsert)) {
-    if (!(typeof u?.count === "number" && u.count > 0) || (!u.dish && !u.kind)) continue;
-    const row: Portion = { ...(u.dish ? { dish: str(u.dish) } : { kind: u.kind }), ...(u.dish && str(u.extra) ? { extra: str(u.extra) } : {}),
+    if (!(typeof u?.count === "number" && u.count > 0) || !str(u.dish)) continue;
+    const row: Portion = { dish: str(u.dish), ...(str(u.extra) ? { extra: str(u.extra) } : {}),
       ...(str(u.meal) ? { meal: str(u.meal) } : {}), count: u.count, ...(u.unit ? { unit: u.unit } : {}), by: "family", ...(u.said ? { said: saidOf(u.said, today) } : {}) };
     edit(u.node, (n) => ({ ...n, portions: [...(n.portions ?? []).filter((r) => !(r.by === "family" && sameRow(r, row))), row] }));
   }
   for (const x of arr<PortionRemoval>(c.portions?.remove)) {
-    if (!x?.dish && !x?.kind) continue;
-    // A removal names a dish (or a kind), its extra if any, and a meal (none given: every meal's row).
-    const hit = (p: Portion) => p.by === "family" && sameRow({ ...p, meal: null }, { dish: x.dish, kind: x.dish ? undefined : x.kind, extra: x.extra, meal: null }) && (x.meal === undefined || lc(p.meal) === lc(x.meal));
+    if (!str(x?.dish)) continue;
+    // A removal names a dish, its extra if any, and a meal (none given: every meal's row).
+    const hit = (p: Portion) => p.by === "family" && sameRow({ ...p, meal: null }, { dish: x.dish, extra: x.extra, meal: null }) && (x.meal === undefined || lc(p.meal) === lc(x.meal));
     edit(x.node, (n) => ({ ...n, portions: (n.portions ?? []).filter((p) => !hit(p)) }));
   }
   const gone = new Set(strs(c.targets?.remove));

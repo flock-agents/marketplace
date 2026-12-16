@@ -195,22 +195,24 @@ const mealsWord = (meal: string): string => { const m = meal.trim().toLowerCase(
 /** Said when the family says yes to the dishes offered: they are theirs from now on. */
 export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(dishes)} to your dishes.`;
 
-/** What the model assumed a person has, said back so the family can correct it: part of the answer's view (round 4), the ask to
- *  say what is off beside it (cycle.ts PORTIONS_ASK). `you`: the read-back goes to that person themselves (owner, 15 Dec):
- *  "I've assumed you have …"; anyone else by name. */
-export const readBack = (name: string, portions: string, you = false): string => `I've assumed ${you ? "you have" : `${name} has`} ${portions}.`;
-/** The read-back by meal (owner, 15 Dec): "I've assumed you have: breakfast 2 idlis and half a bowl of sambar; lunch 2 rotis, a
- *  bowl of dal and a bowl of sabzi; dinner a bowl of soup." `meals`: each meal's name and its portions in words. */
-export const readBackByMeal = (name: string, meals: readonly { meal: string; portions: string }[], you = false): string =>
-  `I've assumed ${you ? "you have" : `${name} has`}: ${meals.map((m) => `${m.meal.toLowerCase()} ${m.portions}`).join("; ")}.`;
+/** The portions read-back (round 6, owner 16 Dec), the answer's `view`, sent unchanged: "I have assumed child portion sizes for
+ *  Kabir, correct me if I am wrong." ("for you" to the sender), then their plates on one day, one line a meal, each dish with
+ *  their portion ("Breakfast: Aloo paratha 2 · Curd ½ bowl"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
+ *  no portion yet says so. */
+export const readBack = (stage: string, name: string, you: boolean, day: string | null, meals: readonly { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]): string =>
+  [`I have assumed ${stage} portion sizes for ${you ? "you" : name}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
+    ...meals.map((m) => `${m.meal}: ${m.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)].join("\n");
+const FRACTION_SIGN: Record<number, string> = { 0.25: "¼", 0.5: "½", 0.75: "¾" };
+/** A count in the read-back's short style: "2", "½ bowl", "1½ cups", "2 tbsp"; to the nearest quarter, a piece by its number only. */
+const shortAmount = (count0: number, unit: string): string => {
+  const count = Math.max(0.25, Math.round(count0 * 4) / 4);
+  const n = Math.floor(count), f = count - n;
+  const num = `${n || ""}${FRACTION_SIGN[f] ?? ""}` || "0";
+  return unit === "piece" ? num : `${num} ${count > 1 && !UNIT_SHORT.has(unit) ? `${unit}s` : unit}`;
+};
 
-/** A portion kind in the family's words, never its id (review M2: "3 bread", "1 bowl dal_curry"), and never a dish's name
- *  (round 5: a read-back names the kind, not a dish picked from some night of the week). */
-export const KIND_WORD: Record<string, string> = { bread: "roti", rice: "rice", dal_curry: "dal", dry_sabzi: "sabzi", one_dish: "one-dish meal",
-  side: "side dish", pieces: "piece", drink: "drink", sweet: "sweet" };
 const plural = (word: string, n: number): string => (n === 1 || /s$/.test(word) ? word : `${word}s`);
 const UNIT_SHORT = new Set(["tbsp", "tsp"]);
-const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-9;
 
 const article = (w: string) => (/^[aeiou]/i.test(w) ? "an" : "a");
 const FRACTION: Record<number, string> = { 0.25: "a quarter", 0.5: "half", 0.75: "three-quarters" };
@@ -234,6 +236,3 @@ export function amountText(count0: number, unit: string | undefined, name: strin
   return `${n} and ${half} ${u(2)} of ${name}`;
 }
 
-/** Portion rows in plain words, each by its kind's word: "3 rotis, a cup of rice, half a bowl of dal and 3 pieces". */
-export const portionsText = (rows: readonly { kind?: string; count: number; unit?: string }[]): string =>
-  andList(rows.flatMap((r) => (KIND_WORD[r.kind ?? ""] ? [amountText(r.count, r.unit, KIND_WORD[r.kind!]!)] : [])));

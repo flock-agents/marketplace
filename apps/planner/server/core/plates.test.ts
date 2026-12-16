@@ -111,11 +111,12 @@ describe("plan input lists family counts", () => {
   const tree = (extra: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra } : n)) });
   it("plan input lists family counts, not model rows", () => {
     const rows = [
-      { dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "x" } }, { kind: "bread", count: 3, meal: "Dinner", by: "family" },
-      { dish: "tea", extra: "sugar", count: 2, unit: "tsp", by: "family" }, { kind: "rice", count: 1, unit: "cup", by: "family" },
+      { dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "x" } }, { dish: "Phulka", count: 3, meal: "Dinner", by: "family" },
+      { dish: "tea", extra: "sugar", count: 2, unit: "tsp", by: "family" }, { dish: "Jeera rice", count: 1, unit: "cup", by: "family" },
+      { kind: "bread", count: 4, by: "family" },
       { dish: "dal", count: 5, unit: "bowl", by: "model" }];
     const user = planPrompt(input(tree({ portions: rows }))).user;
-    expect(user).toContain("- Yogesh: 2 paratha; 3 bread at dinner; 2 tsp sugar in tea; 1 cup rice\n");
+    expect(user).toContain("- Yogesh: 2 paratha; 3 Phulka at dinner; 2 tsp sugar in tea; 1 cup Jeera rice\n");
     expect(user).not.toContain("5 bowl dal");
     expect(user).not.toContain('"portions"');
   });

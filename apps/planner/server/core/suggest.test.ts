@@ -55,7 +55,7 @@ describe("dishes found for a gap", () => {
     const ask: Ask = async (purpose, prompt) => { seen.push({ purpose, user: prompt.user }); return { ok: true, json: { dishes } as any }; };
     return { ask, seen };
   };
-  const row = (dish: string, contains: string[], protein = 12) => ({ dish, meal: "Breakfast", kind: "pieces", unit: "piece", kcal: 150, protein_g: protein, carbs_g: 15, fat_g: 4, fibre_g: 2, contains });
+  const row = (dish: string, contains: string[], protein = 12) => ({ dish, meal: "Breakfast", unit: "piece", kcal: 150, protein_g: protein, carbs_g: 15, fat_g: 4, fibre_g: 2, contains });
 
   it("one search and one suggest call; a dish a hard need keeps off (by name or contents) and one they have are dropped", async () => {
     const a = answer([row("Moong chilla", ["moong dal"]), row("Egg bhurji", ["egg"]), row("Paneer dosa", ["rice", "paneer"]), row("Mushroom toast", ["bread"]), row("Idli", ["rice"])]);
@@ -67,7 +67,7 @@ describe("dishes found for a gap", () => {
     expect(a.seen[0].user).toContain("Moong chilla has 12 g");
     expect(a.seen[0].user).not.toContain("Asha");
     expect(found.map((f) => f.dish)).toEqual(["Moong chilla", "Paneer dosa"]);
-    expect(found[0]).toMatchObject({ meal: "Breakfast", kind: "pieces", unit: "piece", per: { protein_g: 12 } });
+    expect(found[0]).toMatchObject({ meal: "Breakfast", unit: "piece", per: { protein_g: 12 } });
   });
   it("a dish found for a meal the gap is not on is dropped, never moved to the gap's meal", async () => {
     const a = answer([row("Moong chilla", ["moong dal"]), { ...row("Paneer tikka", ["paneer"]), meal: "Dinner" }]);
@@ -94,7 +94,7 @@ describe("dishes found for a gap", () => {
 
 describe("what the family is told", () => {
   it("the offer names found dishes the plan did not use, at their meal, never one offered before", () => {
-    const f = (dish: string) => ({ dish, meal: "Breakfast", kind: "pieces" as const, unit: "piece" as const, per: { kcal: 1, protein_g: 1, carbs_g: 1, fat_g: 1, fibre_g: 1 }, contains: [] });
+    const f = (dish: string) => ({ dish, meal: "Breakfast", unit: "piece" as const, per: { kcal: 1, protein_g: 1, carbs_g: 1, fat_g: 1, fibre_g: 1 }, contains: [] });
     const plan: PlannedMeal[] = [{ date: "2026-12-16", meal: "Breakfast", status: "cook", dishes: ["Paneer dosa"], plates: [], cook: null, note: null }];
     const gaps = [gap("p1", "2026-12-16", 40)];
     expect(dishOffer(h, [f("Moong chilla"), f("Paneer dosa"), f("Sprouts usal")], plan, gaps, [])).toEqual({ line: "Want me to add Moong chilla and Sprouts usal to Asha's breakfasts?", dishes: ["Moong chilla", "Sprouts usal"] });

@@ -13,7 +13,7 @@ import { WEEKDAYS, weekdayOf, type Weekday } from "./dates";
 import type { PlannedMeal } from "./core/types";
 import { ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
-import type { DishNumbers, NumbersBook, NumbersRead, PortionKind, Measure } from "./core/nutrition";
+import type { DishNumbers, NumbersBook, NumbersRead, Measure } from "./core/nutrition";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
 
 type LibraryRow = typeof library.$inferSelect;
@@ -211,13 +211,13 @@ export const FOUND = "planner_suggested";
 
 /** Keep dishes found for a target in the book, numbers and contents cached, as suggestions (`suggested` 1) at the meal found for:
  *  never the family's own until they say yes (takeUpFound). A dish the book has already only gets numbers it lacked. */
-export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; kind: PortionKind; unit: Measure; per: DishNumbers["per"]; contains: string[] }[], by: string, emit?: Emit): void {
+export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; unit: Measure; per: DishNumbers["per"]; contains: string[] }[], by: string, emit?: Emit): void {
   const changes: Change[] = [];
   db.transaction((t) => {
     const tx = t as unknown as Db;
     for (const f of found) {
       if (!f.dish.trim() || !f.meal.trim()) continue;
-      const numbers = JSON.stringify({ kind: f.kind, unit: f.unit, per: f.per, from: "model" } satisfies DishNumbers);
+      const numbers = JSON.stringify({ unit: f.unit, per: f.per, from: "model" } satisfies DishNumbers);
       const rows = rowsByKey(tx, f.dish);
       if (rows.length) {
         if (!rows.some((r) => numbersOfRow(r))) updateLibraryByName(tx, f.dish, { nutrition: numbers }, by, changes);
@@ -415,11 +415,12 @@ export const contentsBook = (db: Db, emit?: Emit, by = "app"): ContentsBook => (
 });
 
 // What a dish's portion has in it (core/nutrition.ts), on its library rows: `nutrition` is JSON DishNumbers, null = none known.
-// `from: "family"` (what they told the planner) is never written over by a model's read.
+// `from: "family"` (what they told the planner) is never written over by a model's read. A row kept with an old `kind` reads the
+// same (round 6: the field is dropped).
 const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
   try {
     const v = JSON.parse(r.nutrition ?? "null");
-    return v && typeof v === "object" && v.per && v.kind && v.unit ? v : null;
+    return v && typeof v === "object" && v.per && v.unit ? { unit: v.unit, per: v.per, from: v.from } : null;
   } catch { return null; }
 };
 
@@ -439,7 +440,7 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
       if (!x.dish.trim() || !x.meal.trim()) continue;
       const rows = rowsByKey(tx, x.dish);
       if (rows.some((r) => numbersOfRow(r)?.from === "family")) continue;
-      const set = { nutrition: JSON.stringify({ kind: x.kind, unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
+      const set = { nutrition: JSON.stringify({ unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
       else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
@@ -447,24 +448,24 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
   if (emit) for (const c of changes) emit(...c);
 }
 
-/** The family's numbers for a dish, kept on all its rows over a model's. The kind and unit stay as they were unless given; a
- *  dish with no numbers yet needs both (null, nothing kept, without). A dish with no row gets one at the meal it was last
+/** The family's numbers for a dish, kept on all its rows over a model's. The unit stays as it was unless given; a dish with no
+ *  numbers yet needs one (null, nothing kept, without). A dish with no row gets one at the meal it was last
  *  planned at, else the meal given; with neither it is not kept (null). */
-export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; kind?: PortionKind; unit?: Measure }, by: string, emit?: Emit): DishNumbers | null {
+export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; unit?: Measure }, by: string, emit?: Emit): DishNumbers | null {
   if (!x.dish.trim()) return null;
   const changes: Change[] = [];
   const out = db.transaction((t) => {
     const tx = t as unknown as Db;
     const before = dishNumbers(tx, x.dish);
-    const kind = x.kind ?? before?.kind, unit = x.unit ?? before?.unit;
-    if (!kind || !unit) return null;
+    const unit = x.unit ?? before?.unit;
+    if (!unit) return null;
     if (!rowsByKey(tx, x.dish).length) {
       const planned = lastPlanned(tx, x.dish);
       const meal = planned?.slot ?? x.meal?.trim();
       if (!meal) return null;
       addLibrary(tx, planned?.dish ?? x.dish, meal, by, changes);
     }
-    const kept: DishNumbers = { kind, unit, per: x.numbers, from: "family" };
+    const kept: DishNumbers = { unit, per: x.numbers, from: "family" };
     updateLibraryByName(tx, x.dish, { nutrition: JSON.stringify(kept) }, by, changes);
     return kept;
   });

@@ -113,17 +113,16 @@ export async function readContents(ask: Ask, dishes: readonly string[]): Promise
 const POINTERS = new Set(["our", "the", "my", "your", "his", "her", "their", "this", "that", "a", "one", "wala", "wali", "wale", "please", "pls", "plz", "just", "kind", "type", "dish"]);
 export type DishSaid = { dish: string } | { none: true } | { several: string[] };
 /** The family's dish a correction names (owner, 15 Dec: "our dal has paneer" is about the plan's "Moong dal"): a dish of that
- *  very name; else those whose name holds every word said (`synonyms`: a staple's general word matches its other words too,
- *  "dal" in "Moong daal"), the plan's dishes first, then the dish book's. Exactly one: it. None, or several on the first list
+ *  very name; else those whose name holds every word said, the plan's dishes first, then the dish book's. Exactly one: it. None, or several on the first list
  *  with any: nothing is kept (the caller says so). */
-export function dishSaid(said: string, planned: readonly string[], book: readonly string[], synonyms: (w: string) => readonly string[] = (w) => [w]): DishSaid {
+export function dishSaid(said: string, planned: readonly string[], book: readonly string[]): DishSaid {
   const asSaid = words(said).filter((w) => !POINTERS.has(w));
   if (!asSaid.length) return { none: true };
   const key = (d: string) => words(d).join(" ");
   const uniq = (xs: readonly string[]) => [...new Map(xs.filter((x) => x.trim()).map((x) => [key(x), x.trim()])).values()];
   // The plan the family sees comes first: its dish of that very name, then its one dish holding the words ("our dal" is the
   // plan's Moong dal even when the book keeps an old generic "Dal" row), then the book the same way.
-  const fits = (d: string) => asSaid.every((w) => synonyms(w).some((s) => dishHas(d, words(s))));
+  const fits = (d: string) => asSaid.every((w) => dishHas(d, [w]));
   for (const list of [uniq(planned), uniq(book)]) {
     const exact = list.find((d) => key(d) === asSaid.join(" "));
     if (exact) return { dish: exact };

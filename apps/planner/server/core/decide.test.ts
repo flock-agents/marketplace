@@ -212,12 +212,13 @@ describe("what the family asked for at a meal", () => {
 });
 
 describe("tracked plates carry their numbers", () => {
-  const book: Record<string, { kind: string; unit: string; per: object; from: string }> = {
-    phulka: { kind: "bread", unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
-    "bhindi sabzi": { kind: "dry_sabzi", unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
+  const book: Record<string, { unit: string; per: object; from: string }> = {
+    phulka: { unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
+    "bhindi sabzi": { unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
   };
   const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
-  const withAsha = (extra: object): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, ...extra } : n)) }) as never;
+  const ashaPortions = ["Phulka", "Bhindi sabzi", "Mystery curry"].map((dish) => ({ dish, count: 1, by: "model" }));
+  const withAsha = (extra: object): Household => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, portions: ashaPortions, ...extra } : n)) }) as never;
   const input = (h: Household, withNumbers: boolean, toScore = [meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"])]) =>
     ({ household: h, plan: toScore, history: [], toScore, changeable: [], findings: [], ...(withNumbers ? { numbersOf } : {}) }) as never;
   const plateOf = (items: ReturnType<typeof decisionItems>, ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;

@@ -9,9 +9,6 @@ export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as
 export type Nutrient = (typeof NUTRIENTS)[number];
 export type Numbers = Record<Nutrient, number>;
 
-export const PORTION_KINDS = ["bread", "rice", "dal_curry", "dry_sabzi", "side", "one_dish", "pieces", "drink", "sweet"] as const;
-export type PortionKind = (typeof PORTION_KINDS)[number];
-
 export const MEASURES = ["piece", "bowl", "cup", "tbsp", "tsp"] as const;
 export type Measure = (typeof MEASURES)[number];
 /** Millilitres in a volume measure; a piece has none. */
@@ -24,41 +21,20 @@ export function convert(count: number, from: Measure, to: Measure): number | nul
   return a === undefined || b === undefined ? null : (count * a) / b;
 }
 
-/** A dish's numbers per one unit. */
-export type DishNumbers = { kind: PortionKind; unit: Measure; per: Numbers; from: "model" | "family" };
+/** A dish's numbers per one unit (round 6: no food kind; a stored row's old `kind` is ignored). */
+export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family" };
 export type PersonNutrition = { on: boolean };
-/** What a person has of a dish or a kind (or of an extra on a dish): `dish` or `kind`, never both; `extra` only with `dish`.
- *  `meal`: null or none for any meal. `unit`: none means the dish's own unit. */
-export type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said };
+/** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
+ *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. */
+export type Portion = { dish: string; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said };
 /** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
  *  120" are as firm as "strictly"): code checks it like a hard rule. Words with no number ("more protein") are a need, never this.
  *  A row stored with an older `level` ("guidance") is read the same way: the field is no longer looked at. */
 export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; said: Said };
 
 /** One dish's numbers as read from a source, for the book to keep. */
-export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers };
+export type NumbersRead = { dish: string; meal: string; unit: Measure; per: Numbers };
 export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void };
-
-/** The general words for an everyday staple, by the kind they mean: a count said in one ("4 rotis", "a bowl of dal") is about every
- *  dish of that kind, never one dish. A particular dish ("aloo paratha", "dal makhani") is not here. */
-const STAPLE_WORDS: Partial<Record<PortionKind, readonly string[]>> = {
-  bread: ["roti", "chapati", "chapathi", "chapatti", "phulka", "fulka", "rotli", "poli"],
-  rice: ["rice", "plain rice", "steamed rice", "white rice", "chawal", "bhaat", "bhat", "annam", "sadam"],
-  dal_curry: ["dal", "daal", "dali", "lentils", "pappu", "paruppu", "parippu", "varan", "amti"],
-  dry_sabzi: ["sabzi", "sabji", "subzi", "dry sabzi", "sukhi sabzi", "poriyal", "palya", "thoran", "vegetable", "veggies"],
-};
-const STAPLE_KIND = new Map(Object.entries(STAPLE_WORDS).flatMap(([k, ws]) => ws!.map((w) => [w, k as PortionKind] as const)));
-/** The other words for the same everyday staple ("dal": dal, daal, lentils, ...), the word itself first; any other word: itself. */
-export function stapleWords(word: string): string[] {
-  const k = stapleKind(word);
-  return k ? [word, ...(STAPLE_WORDS[k] ?? [])] : [word];
-}
-/** The kind a general word for an everyday staple means ("rotis": bread, "dal": dal_curry), else null (a particular dish). */
-export function stapleKind(word: string): PortionKind | null {
-  const w = word.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-  for (const c of [w, w.replace(/es$/, ""), w.replace(/s$/, "")]) { const k = STAPLE_KIND.get(c); if (k) return k; }
-  return null;
-}
 
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, half: 0.5 };
 /** A weight or volume word after a number: "100 g", "2 cups", "half a bowl" are an amount, never a count of servings. */
@@ -82,13 +58,15 @@ const exactMeal = (a: string | null | undefined, b: string) => !!a && a.trim().t
 /** The people whose numbers are tracked. */
 export const tracked = (h: Household): TreeNode[] => h.tree.filter((n) => n.kind === "person" && n.nutrition?.on);
 
-/** How many of a dish's own unit this person has, most specific first: the count in its name, their row for the dish at this meal,
- *  for the dish at any meal, a plate need naming it with a count, their row for its kind at this meal, for its kind at any meal,
- *  else 1. At one level a family row beats a model row; a row in a measure that will not convert is skipped; extras never count. */
-export function servingsOf(dish: string, numbers: DishNumbers, meal: string, person: TreeNode, needs: Need[]): number {
+/** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first: the count in
+ *  its name, their row for the dish at this meal, for the dish at no meal in particular, for the dish at another meal, a plate need
+ *  naming it with a count; else null: no portion yet, so the dish is not counted (never a silent 1). At one level a family row beats
+ *  a model row; a row in a measure that will not convert is skipped; extras never count. */
+export function servingsOf(dish: string, numbers: DishNumbers, meal: string, person: TreeNode, needs: Need[]): number | null {
   const named = nameCount(dish);
   if (named !== null && named > 0) return named;
-  const rows = (person.portions ?? []).filter((r) => !r.extra);
+  const key = dishKey(dish);
+  const rows = (person.portions ?? []).filter((r) => !r.extra && r.dish && dishKey(r.dish) === key);
   const pick = (level: Portion[]): number | null => {
     const ok = level
       .map((r) => ({ r, n: convert(r.count, r.unit ?? numbers.unit, numbers.unit) }))
@@ -96,13 +74,8 @@ export function servingsOf(dish: string, numbers: DishNumbers, meal: string, per
     const best = ok.find((x) => x.r.by === "family") ?? ok[0];
     return best ? best.n : null;
   };
-  const key = dishKey(dish);
-  const ofDish = rows.filter((r) => r.dish && dishKey(r.dish) === key);
-  const ofKind = rows.filter((r) => !r.dish && r.kind === numbers.kind);
-  const fromDish = pick(ofDish.filter((r) => exactMeal(r.meal, meal)));
-  if (fromDish !== null) return fromDish;
-  const anyDish = pick(ofDish.filter((r) => !r.meal));
-  if (anyDish !== null) return anyDish;
+  const got = pick(rows.filter((r) => exactMeal(r.meal, meal))) ?? pick(rows.filter((r) => !r.meal)) ?? pick(rows);
+  if (got !== null) return got;
   for (const n of needs) {
     if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;
     const s = n.shape;
@@ -111,21 +84,26 @@ export function servingsOf(dish: string, numbers: DishNumbers, meal: string, per
     const count = t && "dish" in t ? t.count ?? s.count : undefined;
     if (count) return count;
   }
-  const atKind = pick(ofKind.filter((r) => exactMeal(r.meal, meal)));
-  if (atKind !== null) return atKind;
-  return pick(ofKind.filter((r) => !r.meal)) ?? 1;
+  return null;
 }
 
-/** The kinds on a person's own plates at each home meal of a plan, by meal in the plan's order: what a read-back of their portions
- *  is about (round 5: kinds only, never a dish picked from the week). A dish with no numbers has no known kind and is left out. */
-export function kindsByMeal(plan: readonly PlannedMeal[], h: Household, who: string, numbersOf: (dish: string) => DishNumbers | null): Map<string, Set<PortionKind>> {
-  const out = new Map<string, Set<PortionKind>>();
+/** Each tracked person's dishes on their home plates in a plan that have numbers but no portion yet (servingsOf null), with the
+ *  dish's unit: what the default portions call fills (round 6). Untracked people: none. */
+export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): Map<string, Map<string, Measure>> {
+  const people = new Map(tracked(h).map((p) => [p.id, p]));
+  const out = new Map<string, Map<string, Measure>>();
   for (const m of plan) {
     if (m.status !== "cook") continue;
-    const plate = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who);
-    for (const dish of plate?.dishes ?? []) {
-      const kind = numbersOf(dish)?.kind;
-      if (kind) out.set(m.meal, (out.get(m.meal) ?? new Set<PortionKind>()).add(kind));
+    for (const plate of platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree)) {
+      const person = people.get(plate.who);
+      if (!person) continue;
+      for (const dish of plate.dishes) {
+        const n = numbersOf(dish);
+        if (!n || servingsOf(dish, n, m.meal, person, person.needs ?? []) !== null) continue;
+        const mine = out.get(person.id) ?? new Map<string, Measure>();
+        if (![...mine.keys()].some((x) => dishKey(x) === dishKey(dish))) mine.set(dish, n.unit);
+        out.set(person.id, mine);
+      }
     }
   }
   return out;
@@ -137,7 +115,7 @@ const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const
 export type PlateNumbers = { who: string; date: string; meal: string; numbers: Numbers; unknown: string[] };
 
 /** Each tracked person's numbers for each cooked meal at home: their plate's dishes by servings, plus the extras on those dishes.
- *  A dish (or extra) with no numbers is listed in `unknown`, never counted as 0. */
+ *  A dish (or extra) with no numbers, or with no portion for them yet, is listed in `unknown`, never counted as 0 or 1. */
 export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[] {
   const people = new Map(tracked(h).map((p) => [p.id, p]));
   const out: PlateNumbers[] = [];
@@ -151,8 +129,9 @@ export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish
       const unknown: string[] = [];
       for (const dish of plate.dishes) {
         const n = numbersOf(dish);
-        if (!n) { unknown.push(dish); continue; }
-        addInto(numbers, n.per, servingsOf(dish, n, m.meal, person, person.needs ?? []));
+        const times = n ? servingsOf(dish, n, m.meal, person, person.needs ?? []) : null;
+        if (!n || times === null) { unknown.push(dish); continue; }
+        addInto(numbers, n.per, times);
       }
       const keys = plate.dishes.map(dishKey);
       for (const r of (person.portions ?? []).filter((x) => x.extra && x.dish)) {

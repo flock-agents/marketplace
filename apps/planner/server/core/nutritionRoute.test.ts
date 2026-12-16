@@ -8,7 +8,7 @@ const NOW = () => new Date("2026-12-02T10:00:00");
 const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
 const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], presence: { usuallyHome: true }, said: [], needs: [], ...extra });
 const HOUSE = (tracked: boolean) => ({ tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [] },
-  person("appa", tracked ? { nutrition: { on: true }, portions: [{ kind: "bread", count: 2, by: "family" }] } : {})],
+  person("appa", tracked ? { nutrition: { on: true }, portions: [{ dish: "Phulka", count: 2, by: "family" }] } : {})],
   routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } });
 const dinner = (date: string, dishes: string[]): PlannedMeal => ({ date, meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
 
@@ -16,7 +16,7 @@ async function start(tracked: boolean) {
   const k = await boot({ now: NOW });
   const stored = k.planner.week.households.load();
   k.planner.week.households.save({ ...stored, household: HOUSE(tracked) as never }, "test");
-  setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), kind: "bread", unit: "piece" }, "test");
+  setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
   k.planner.week.plans.save([dinner("2026-12-04", ["Phulka"]), dinner("2026-12-05", ["Phulka", "Mystery"])], "app");
   return k;
 }

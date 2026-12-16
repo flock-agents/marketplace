@@ -14,7 +14,6 @@ import { boot } from "../testkit";
 import { library } from "../db/schema";
 import { addOption, contentsBook, dishContents, setFamilyContents } from "../dishBook";
 import { dishSaid } from "./contents";
-import { stapleWords } from "./nutrition";
 import type { Ask } from "./ask";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { CONTENTS_SCHEMA, containsFood, FOOD_GROUPS } from "./contents";
@@ -248,26 +247,23 @@ describe("the read keeps a family's words about a dish's contents", () => {
 describe("the family's dish a correction names (dishSaid)", () => {
   const plan = ["Moong dal", "Rajma", "Phulka", "Jeera rice"];
   it("a general word is the one planned dish holding it", () => {
-    expect(dishSaid("our dal", plan, [], stapleWords)).toEqual({ dish: "Moong dal" });
-    expect(dishSaid("Dal", plan, ["Dal makhani"], stapleWords)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("our dal", plan, [])).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("Dal", plan, ["Dal makhani"])).toEqual({ dish: "Moong dal" });
   });
   it("a dish of that very name wins, on the plan or in the book", () => {
-    expect(dishSaid("rajma", plan, [], stapleWords)).toEqual({ dish: "Rajma" });
-    expect(dishSaid("dal", ["Dal", "Moong dal"], [], stapleWords)).toEqual({ dish: "Dal" });
-    expect(dishSaid("dal makhani", plan, ["Dal makhani"], stapleWords)).toEqual({ dish: "Dal makhani" });
+    expect(dishSaid("rajma", plan, [])).toEqual({ dish: "Rajma" });
+    expect(dishSaid("dal", ["Dal", "Moong dal"], [])).toEqual({ dish: "Dal" });
+    expect(dishSaid("dal makhani", plan, ["Dal makhani"])).toEqual({ dish: "Dal makhani" });
     // A generic book row of the very name never beats the plan's one dish holding the words.
-    expect(dishSaid("our dal", ["Moong dal", "Phulka"], ["Dal"], stapleWords)).toEqual({ dish: "Moong dal" });
+    expect(dishSaid("our dal", ["Moong dal", "Phulka"], ["Dal"])).toEqual({ dish: "Moong dal" });
     // A which-dish answer's filler words are no part of the name.
-    expect(dishSaid("the lemon one", ["Lemon rice", "Curd rice"], [], stapleWords)).toEqual({ dish: "Lemon rice" });
-    expect(dishSaid("the moong wala please", ["Moong dal", "Toor dal"], [], stapleWords)).toEqual({ dish: "Moong dal" });
-  });
-  it("a staple's other words count: dal finds a daal", () => {
-    expect(dishSaid("dal", ["Moong daal", "Phulka"], [], stapleWords)).toEqual({ dish: "Moong daal" });
+    expect(dishSaid("the lemon one", ["Lemon rice", "Curd rice"], [])).toEqual({ dish: "Lemon rice" });
+    expect(dishSaid("the moong wala please", ["Moong dal", "Toor dal"], [])).toEqual({ dish: "Moong dal" });
   });
   it("several planned: several; none planned: the book; none anywhere: none", () => {
-    expect(dishSaid("dal", ["Moong dal", "Toor dal"], [], stapleWords)).toEqual({ several: ["Moong dal", "Toor dal"] });
-    expect(dishSaid("dal", ["Rajma"], ["Toor dal"], stapleWords)).toEqual({ dish: "Toor dal" });
-    expect(dishSaid("dal", ["Rajma"], [], stapleWords)).toEqual({ none: true });
-    expect(dishSaid("our", ["Rajma"], [], stapleWords)).toEqual({ none: true });
+    expect(dishSaid("dal", ["Moong dal", "Toor dal"], [])).toEqual({ several: ["Moong dal", "Toor dal"] });
+    expect(dishSaid("dal", ["Rajma"], ["Toor dal"])).toEqual({ dish: "Toor dal" });
+    expect(dishSaid("dal", ["Rajma"], [])).toEqual({ none: true });
+    expect(dishSaid("our", ["Rajma"], [])).toEqual({ none: true });
   });
 });

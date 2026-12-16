@@ -228,11 +228,11 @@ export function planSchema(h: Pick<Household, "tree">): object {
  *  "Appa: 2 parathas; 3 rotis at dinner; 2 tsp sugar in tea". Nothing at all when nobody said any. */
 export function countsSection(h: Household): string[] {
   const lines = h.tree.flatMap((n) => {
-    const rows = (n.portions ?? []).filter((r) => r.by === "family");
+    const rows = (n.portions ?? []).filter((r) => r.by === "family" && r.dish);
     if (!rows.length) return [];
     const say = rows.map((r) => {
       const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
-      const what = r.dish ? (r.extra ? `${r.extra} in ${r.dish}` : r.dish) : String(r.kind ?? "").replace(/_/g, " ");
+      const what = r.extra ? `${r.extra} in ${r.dish}` : r.dish;
       return `${r.count}${unit} ${what}${r.meal ? ` at ${r.meal.toLowerCase()}` : ""}`;
     });
     return [`- ${n.name}: ${say.join("; ")}`];

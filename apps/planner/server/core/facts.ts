@@ -2,7 +2,7 @@
 // in its own voice, and one code-made template view of the plan (or of a person's portions) that it sends unchanged. Everything
 // here is built from saved rows in code; no model call writes any of it.
 import { weekdayLong } from "../dates";
-import { amountText, KIND_WORD } from "../messages";
+import { amountText } from "../messages";
 import { dishesFor, mealText } from "./render";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
@@ -78,8 +78,8 @@ const aimText = (t: { nutrient: string; min?: number | null; max?: number | null
   const kcal = t.nutrient === "kcal", unit = (n: number) => (kcal ? `${n} kcal` : `${n} g ${NUTRIENT_WORD[t.nutrient] ?? t.nutrient}`);
   return [typeof t.min === "number" ? `at least ${unit(t.min)}` : "", typeof t.max === "number" ? `at most ${unit(t.max)}` : ""].filter(Boolean).join(" and ");
 };
-const portionWords = (p: { dish?: string; kind?: string; extra?: string; meal?: string | null; count: number; unit?: string }) =>
-  `${amountText(p.count, p.unit, (p.extra ? `${p.extra} with ${p.dish}` : p.dish ?? KIND_WORD[p.kind ?? ""] ?? "serving").toLowerCase())}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
+const portionWords = (p: { dish: string; extra?: string; meal?: string | null; count: number; unit?: string }) =>
+  `${amountText(p.count, p.unit, (p.extra ? `${p.extra} with ${p.dish}` : p.dish).toLowerCase())}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
 
 /** What a message saved about nutrition, in code's plain words from the tree before and after (`names`: the tree as the chat
  *  names people): tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
@@ -97,7 +97,7 @@ export function nutritionSaved(before: Household, after: Household, speaker: str
       if (!had || aimText(had) !== aimText(t)) out.push(`Daily target for ${who}: ${aimText(t)}.`);
     }
     for (const t of was?.targets ?? []) if (!(n.targets ?? []).some((x) => x.nutrient === t.nutrient)) out.push(`Daily target removed for ${who}: ${aimText(t)}.`);
-    const mine = (h?: TreeNode) => (h?.portions ?? []).filter((p) => p.by === "family");
+    const mine = (h?: TreeNode) => (h?.portions ?? []).filter((p) => p.by === "family" && p.dish);
     const had = new Set(mine(was).map((p) => portionWords(p)));
     const now = mine(n).map((p) => portionWords(p)).filter((p) => !had.has(p));
     if (now.length) out.push(`Portion for ${who}: ${now.join(", ")}.`);
