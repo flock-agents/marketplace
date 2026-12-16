@@ -92,9 +92,11 @@ export const portionBand = (row: DishRange, stage: Stage): Band => PORTION[row.p
 export function rangeFor(name: string): DishRange | null {
   const exact = RANGES.find((x) => x.dish.toLowerCase() === name.trim().toLowerCase());
   if (exact) return exact;
-  const words = new Set(name.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean));
+  const list = name.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  const words = new Set(list), head = list.at(-1) ?? "";
+  // The dish's last word says what it is ("Moong dal chilla" is a chilla, not a dal): a row matches only when its words hold it (round 8).
   let best: { row: DishRange; n: number } | null = null;
-  for (const row of RANGES) for (const ws of row.words) if (ws.every((w) => words.has(w)) && (!best || ws.length > best.n)) best = { row, n: ws.length };
+  for (const row of RANGES) for (const ws of row.words) if (ws.every((w) => words.has(w)) && ws.includes(head) && (!best || ws.length > best.n)) best = { row, n: ws.length };
   return best?.row ?? null;
 }
 

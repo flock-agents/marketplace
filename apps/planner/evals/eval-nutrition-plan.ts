@@ -63,9 +63,13 @@ async function plan(k: Home, h: NutritionHousehold, seed: FamilyFixture, answers
     calls, cost: k.calls.reduce((a, c) => a + c.cost, 0), ms: Date.now() - t0, logs: k.logs.filter((l) => /^(loop|plan|suggest): /.test(l)) };
 }
 
-/** A person's week as text, their plates only (a shared plate counts as theirs). */
-const weekOf = (p: readonly PlannedMeal[], who: string) => p.map((m) => `${m.date} (${weekdayOf(m.date)}) ${m.meal}: ${m.status !== "cook" ? m.status.replace("_", " ")
-  : (m.plates.find((x) => x.who === who) ?? m.plates.find((x) => x.who === "household") ?? { dishes: m.dishes }).dishes.join(", ")}`).join("\n");
+/** A person's week as text, their plates only (a shared plate counts as theirs). A cooked meal with no plate of theirs is one they
+ *  are away for: left out, so the judge never expects it in their read-back (round 8). */
+const weekOf = (p: readonly PlannedMeal[], who: string) => p.flatMap((m) => {
+  const plate = m.plates.find((x) => x.who === who) ?? m.plates.find((x) => x.who === "household");
+  if (m.status === "cook" && !plate) return [];
+  return [`${m.date} (${weekdayOf(m.date)}) ${m.meal}: ${m.status !== "cook" ? m.status.replace("_", " ") : plate!.dishes.join(", ")}`];
+}).join("\n");
 
 async function runOnce(h: NutritionHousehold, run: number) {
   const t0 = Date.now();
