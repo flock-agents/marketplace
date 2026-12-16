@@ -2,27 +2,28 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 
-// Each page block (a DataView) is declared in flock.app.json customize.views, so the owner's change to its view is saved under its
-// id. The declaration and the page must agree, and no page draws a row panel or hides a column on phones any more.
+// Each page block is declared in flock.app.json customize.views, so the owner's change to its view is saved under its id. The
+// declaration and the page file that draws it must agree, and no page draws a row panel or hides a column on phones any more.
 const dir = join(import.meta.dir, "..");
 const meta = JSON.parse(readFileSync(join(dir, "flock.app.json"), "utf8"));
 const pages = join(dir, "src", "pages");
 const sources = readdirSync(pages).filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(join(pages, f), "utf8"));
+const pageFile = (id: string) => JSON.parse(readFileSync(join(dir, "pages", `${id}.json`), "utf8")) as { type: string; id: string; props: any }[];
 
 describe("invoices page blocks", () => {
-  it("declares each DataView block with its table and a page of customize.pages", () => {
+  it("declares each View block with its table, on a page file of customize.pages", () => {
     const views = meta.customize.views as Record<string, { table: string; page: string }>;
     expect(views).toEqual({ all_customers: { table: "customers", page: "customers" } });
     for (const [id, v] of Object.entries(views)) {
       expect(id).toMatch(/^(?!p_)[a-z0-9_]+$/);
       expect(meta.tables).toContain(v.table);
       expect(Object.keys(meta.customize.pages)).toContain(v.page);
-      expect(sources.some((s) => s.includes(`id="${id}" table="${v.table}"`)), id).toBe(true);
+      expect(pageFile(v.page).find((b) => b.id === id)?.props.table, id).toBe(v.table);
     }
   });
   it("Customers is a list; the Invoices table edits its dates in place and keeps the money and status read-only", () => {
     const src = (f: string) => readFileSync(join(pages, f), "utf8");
-    expect(src("CustomersPage.tsx")).toContain('layout: "list", properties: ["name", "phone", "gstin"]');
+    expect(pageFile("customers").find((b) => b.id === "all_customers")?.props.view).toMatchObject({ layout: "list", properties: ["name", "phone", "gstin"] });
     const inv = src("InvoicesPage.tsx");
     expect(inv).toContain("onCellChange: saveCell");
     for (const k of ["total", "balance"]) expect(inv).toMatch(new RegExp(`key: "${k}".*render:`));

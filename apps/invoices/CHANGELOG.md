@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- The Customers page is a page file, `pages/customers.json`: the `all_customers` list, drawn by AppShell, with "+ New".
+  `src/pages/CustomersPage.tsx` (and its Add form) is gone. The Invoices, invoice and Settings pages stay code (GST,
+  numbering and the guards on issued invoices are in the server) and stay locked.
+- A customer opens as its own page: every field, their notes (the body) and their invoices, from the row body file
+  `templates/customer-body.json`. Two sample customers come with notes.
+- More is open to reshape without code: blocks anywhere on Customers, customer bodies, the owner's own lists and pages.
+  Email and phone are email and phone fields; an invoice's status is a status field with groups.
+- The Customers page title is now the page's own name. The tab still follows the customer noun.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names. Two
+  server tests follow the current kit: a field the code drops is kept while it holds data.
+- A customized copy keeps every rename, hidden field, own field, saved view and own page: the Customers block keeps its id.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.

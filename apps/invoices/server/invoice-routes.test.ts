@@ -12,7 +12,6 @@ import { watchIssued } from "./bill-to";
 import { mountInvoiceRoutes, enrichInvoices, guardInvoiceWrites, SERVER_COLUMNS } from "./invoice-routes";
 import { sampleData, seed, inDays } from "./db/seed";
 import { SETTINGS, BUSINESS, SAMPLE_BUSINESS, DEFAULT_SETTINGS, invoiceSettings } from "./db/constants";
-import manifest from "../flock.app.json" with { type: "json" };
 
 const TODAY = "2026-10-09";
 /** The settings of an owner who has set the sample studio's details as their own (the default for these tests; see `boot`). */
@@ -25,7 +24,7 @@ async function boot(withSeed: boolean | Date = false, importFile?: unknown, blan
   let db: any = null;
   let settings: any = null;
   guardInvoiceWrites(hono, () => db, () => settings);   // registered before the kit's routes, as in server/index.ts
-  const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS, customize: manifest.customize, ...(withSeed ? { seed: (db: any) => seed(db, withSeed === true ? undefined : withSeed) } : {}) });
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS, ...(withSeed ? { seed: (db: any) => seed(db, withSeed === true ? undefined : withSeed) } : {}) });
   db = kit.db; settings = kit.settings;
   mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
   if (!blank && kit.status.state === "ok") await hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "customise" }, body: JSON.stringify(Object.fromEntries(Object.entries(SAMPLE_BUSINESS).map(([k, v]) => [`business.${k}`, v]))) });
@@ -459,7 +458,7 @@ describe("an app made before the settings", () => {
 });
 
 describe("a boot whose schema drops a field", () => {
-  it("applies the change at the start, keeps the invoice and its customer, and serves an ok schema", async () => {
+  it("keeps the dropped field while it holds data, keeps the invoice and its customer, and serves an ok schema", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "invoice-drop-"));
     const env = { appId: "t", dataDir, apiUrl: null, token: null, agent: null };
     // An older app: invoices has a field the new schema drops, and no bill_to yet.
@@ -472,7 +471,7 @@ describe("a boot whose schema drops a field", () => {
     const kit = await mountKit({ hono, env }, { schema, appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS });
     expect(kit.status.state).toBe("ok");
     const columns = (kit.sqlite.query("PRAGMA table_info(invoices)").all() as { name: string }[]).map((c) => c.name);
-    expect(columns).not.toContain("legacy");
+    expect(columns).toContain("legacy");   // the kit never loses data: a field the code drops stays, unserved, while it holds a value
     expect(columns).toContain("bill_to");
     mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
     expect((await get(hono, "/api/health")).body).toMatchObject({ schema: "ok" });

@@ -1,0 +1,6 @@
+[
+  { "type": "View", "id": "their_invoices", "props": {
+    "table": "invoices", "name": "Invoices", "heading": "Invoices",
+    "view": { "layout": "table", "properties": ["number", "issue_date", "due_date", "status"], "sort": "-issue_date",
+      "filter": [{ "field": "customer_id", "op": "eq", "value": "$row" }] } } }
+]

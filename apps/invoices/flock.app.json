@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Bills your own customers with GST (you are the seller), tracks who has paid you, and lets an agent chase what's overdue; not for bills you pay.",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -191,7 +191,8 @@
       },
       "customers": {
         "label": "Customers",
-        "locked": true
+        "locked": true,
+        "open": true
       },
       "settings": {
         "label": "Settings",
@@ -211,11 +212,40 @@
             "label": "GSTIN",
             "locked": true
           },
-          "email": "Email",
-          "phone": "Phone",
+          "email": {
+            "label": "Email",
+            "type": "email"
+          },
+          "phone": {
+            "label": "Phone",
+            "type": "phone"
+          },
           "address": {
             "label": "Address",
             "locked": true
+          }
+        },
+        "body": true,
+        "rowBody": "templates/customer-body.json"
+      },
+      "invoices": {
+        "label": "Invoices",
+        "fields": {
+          "number": {
+            "label": "Invoice",
+            "locked": true
+          },
+          "status": {
+            "label": "Status",
+            "locked": true,
+            "type": "status",
+            "options": {
+              "draft": "todo",
+              "sent": "doing",
+              "overdue": "doing",
+              "paid": "done",
+              "void": "done"
+            }
           }
         }
       }
@@ -225,7 +255,9 @@
         "table": "customers",
         "page": "customers"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {
