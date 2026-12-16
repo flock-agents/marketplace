@@ -263,6 +263,8 @@ describe("portions per dish (round 6, owner 16 Dec)", () => {
     expect(readBack("child", "Kabir", false, "Tomorrow", meals)).toBe("I have assumed child portion sizes for Kabir, correct me if I am wrong.\nTomorrow:\n"
       + "Breakfast: Aloo paratha 2 · Curd ½ bowl\nDinner: Rice 1½ cups · Ghee 1 tsp · Dal (not counted yet)");
     expect(readBack("adult", "Ravi", true, "Friday", meals.slice(0, 1))).toBe("I have assumed adult portion sizes for you, correct me if I am wrong.\nFriday:\nBreakfast: Aloo paratha 2 · Curd ½ bowl");
+    // No stage in Flock's facts (round 7 S6): the model judged it, so no stage word.
+    expect(readBack(null, "Ravi", false, null, [])).toBe("I have assumed portion sizes for Ravi, correct me if I am wrong.");
     expect(readBack("adult", "Ravi", false, null, [])).toBe("I have assumed adult portion sizes for Ravi, correct me if I am wrong.");
   });
 });

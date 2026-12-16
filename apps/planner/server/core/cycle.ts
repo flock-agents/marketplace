@@ -530,12 +530,12 @@ export function cycle(d: CycleDeps) {
     return withPortions(h, got.added);
   };
   /** The portions read-back for one person whose tracking just turned on (round 6, owner 16 Dec; messages.ts readBack): their life
-   *  stage as the household holds it (adult when unknown), then their plates on tomorrow's home meals (the next planned day's,
+   *  stage when Flock's facts give it (else no stage word: the model judged it), then their plates on tomorrow's home meals (the next planned day's,
    *  named, when tomorrow has none of theirs), each dish with their portion. Meals away are left out. */
   const readBackOf = async (h: Household, id: string, name: string, plan: readonly PlannedMeal[], speaker: string | null): Promise<string | null> => {
     const person = h.tree.find((n) => n.id === id);
     if (!person) return null;
-    const stage = portionPeople(h, (await d.facts?.().catch(() => null)) ?? null).find((p) => p.id === id)?.stage ?? "adult";
+    const stage = portionPeople(h, (await d.facts?.().catch(() => null)) ?? null).find((p) => p.id === id)?.stage ?? null;
     const order = slotsToRead(h.routine.meals).map((m) => m.name.toLowerCase());
     const rank = (meal: string) => order.indexOf(meal.toLowerCase()) + 1 || 99;
     const tomorrow = addDays(d.today(), 1);

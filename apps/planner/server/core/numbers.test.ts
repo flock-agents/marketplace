@@ -11,13 +11,14 @@ const per5 = { kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 };
 const row = (dish: string, unit = "piece") => ({ dish, unit, kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 });
 
 describe("portionPeople", () => {
-  it("reads stage from Flock age, then about, then relation", () => {
+  // Round 7 S6: only Flock's own age gives a stage in code; an age in notes or a relation is the numbers read's to judge.
+  it("reads stage from Flock age only, else null", () => {
     const facts = householdFacts({ "household.people": [{ name: "Mia", age: 2 }] });
     const p = Object.fromEntries(portionPeople(H, facts).map((x) => [x.id, x]));
     expect(p.baby.stage).toBe("toddler");
     expect(p.baby.age).toBe(2);
-    expect(p.kid.stage).toBe("child");
-    expect(p["father-in-law"].stage).toBe("elder");
+    expect(p.kid.stage).toBeNull();
+    expect(p["father-in-law"].stage).toBeNull();
     expect(p.me.stage).toBeNull();
   });
 });

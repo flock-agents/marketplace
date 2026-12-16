@@ -277,7 +277,7 @@ describe("new dishes a week", () => {
 describe("the nutrition offer and the read-back", () => {
   const OFFER = "Want me to track protein, carbs and calories for anyone?";
   // Round 6 (owner, 16 Dec): his life stage, then his plates for tomorrow, each dish with his portion.
-  const READ_BACK = "I have assumed elder portion sizes for Appa, correct me if I am wrong.\nTomorrow:\nBreakfast: Ragi dosa 2 · Coconut chutney ½ bowl\n"
+  const READ_BACK = "I have assumed portion sizes for Appa, correct me if I am wrong.\nTomorrow:\nBreakfast: Ragi dosa 2 · Coconut chutney ½ bowl\n"
     + "Lunch: Steamed rice 1 bowl · Drumstick sambar 1 bowl · Beans poriyal 1 bowl · Curd ½ bowl\nDinner: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl";
   // The read-back asks for the correction itself: no separate question.
   const noPortionsAsk = (r: { ask?: { id: string }[] }) => expect((r.ask ?? []).some((a) => a.id === "portions")).toBe(false);
@@ -370,7 +370,7 @@ describe("the nutrition offer and the read-back", () => {
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Manish" }] });
     const lines = (said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed"));
-    expect(lines).toEqual(["I have assumed adult portion sizes for you, correct me if I am wrong.", "I have assumed elder portion sizes for Appa, correct me if I am wrong."]);
+    expect(lines).toEqual(["I have assumed portion sizes for you, correct me if I am wrong.", "I have assumed portion sizes for Appa, correct me if I am wrong."]);
     expect(said(r)).not.toContain("for Manish");
     // One numbers call for both, their portions with it.
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
@@ -391,7 +391,7 @@ describe("the nutrition offer and the read-back", () => {
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
     const calls = model.purposes().length;
     const r = await tellAndUpdate(k, { lines: [{ id: "t3", text: "actually, track me again", who: "Manish" }] });
-    expect((said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed adult portion sizes for you"))).toHaveLength(1);
+    expect((said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed portion sizes for you"))).toHaveLength(1);
     const after = model.purposes().slice(calls);
     expect(after.filter((p) => p === "numbers")).toHaveLength(0);
     expect(after.filter((p) => p === "revise" || p === "plan")).toHaveLength(0);
@@ -680,7 +680,7 @@ describe("the nutrition offer and the read-back", () => {
     }, { calls: base.calls, purposes: base.purposes, unlisted: base.unlisted }) as unknown as ReturnType<typeof fakeModel>;
     const k = await withPlan(model);
     const first = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(said(first)).toContain("I have assumed elder portion sizes for Appa, correct me if I am wrong.");
+    expect(said(first)).toContain("I have assumed portion sizes for Appa, correct me if I am wrong.");
     expect(said(first)).toContain("Dinner: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
     expect(portionsAsked).toBe(2);
     const rows = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;

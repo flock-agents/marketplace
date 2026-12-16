@@ -199,8 +199,8 @@ export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(di
  *  Kabir, correct me if I am wrong." ("for you" to the sender), then their plates on one day, one line a meal, each dish with
  *  their portion ("Breakfast: Aloo paratha 2 · Curd ½ bowl"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
  *  no portion yet says so. */
-export const readBack = (stage: string, name: string, you: boolean, day: string | null, meals: readonly { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]): string =>
-  [`I have assumed ${stage} portion sizes for ${you ? "you" : name}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
+export const readBack = (stage: string | null, name: string, you: boolean, day: string | null, meals: readonly { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]): string =>
+  [`I have assumed ${stage ? `${stage} ` : ""}portion sizes for ${you ? "you" : name}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
     ...meals.map((m) => `${m.meal}: ${m.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)].join("\n");
 const FRACTION_SIGN: Record<number, string> = { 0.25: "¼", 0.5: "½", 0.75: "¾" };
 /** A count in the read-back's short style: "2", "½ bowl", "1½ cups", "2 tbsp"; to the nearest quarter, a piece by its number only. */

@@ -5,7 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { norm } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
-import { CHILD_AGE, type HouseholdFacts } from "./setup";
+import type { HouseholdFacts } from "./setup";
 import type { Household } from "./types";
 
 export const NUMBERS_BATCH = 40;
@@ -22,9 +22,9 @@ A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelet
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
-portion, an elder a little less than an adult; a person with no stage is an adult. A count of servings the dish's name gives
-is that count. Take their needs and notes into account and keep to the counts they already said (given as said). Never ask for
-weight or height.`;
+portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count
+of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
+(given as said). Never ask for weight or height.`;
 
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] },
@@ -97,28 +97,16 @@ export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";
 export type PortionPerson = { id: string; name: string; relation: string; stage: Stage | null; age: number | null; about: string[]; needs: string[]; said: Portion[];
   dishes?: { dish: string; unit?: Measure }[] };
 
-const ELDER_IDS = ["father", "mother", "father-in-law", "mother-in-law", "grandfather", "grandmother", "grandpa", "grandma", "dadi", "dada", "nani", "nana", "appa", "amma", "my dad", "my mom", "my father-in-law", "my mother-in-law"];
 const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
 
-/** The people the household tracks, with the stage the family's words and Flock's facts give: Flock's age (or its child group),
- *  else an age in `about`, else an elder relation, else null. */
+/** The people the household tracks, with the stage Flock's facts give (its age, else its child group), else null: the numbers
+ *  read judges it from their relation and notes (round 7 S6: no kin-word list or age regex in code). */
 export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
   const low = (v: string) => v.trim().toLowerCase();
   return h.tree.filter((n) => n.kind === "person" && n.nutrition?.on).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
-    let age: number | null = f?.age ?? null;
-    let stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
-    if (stage === null) {
-      for (const a of n.about) {
-        const m = CHILD_AGE.exec(a);
-        if (!m) continue;
-        const years = m[1] ?? m[2];
-        age = years === undefined ? 0 : Number(years);
-        stage = stageOf(age);
-        break;
-      }
-    }
-    if (stage === null && (ELDER_IDS.includes(low(n.id)) || ELDER_IDS.includes(low(n.name)))) stage = "elder";
+    const age: number | null = f?.age ?? null;
+    const stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
     return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: n.portions ?? [] };
   });
 }

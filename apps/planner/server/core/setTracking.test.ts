@@ -38,7 +38,7 @@ describe("set_tracking", () => {
     const r = await k.op("set_tracking", { person: "Kabir", on: true });
     expect(r.ok).toBe(true);
     expect(r.saved).toEqual(["Tracking on for Kabir."]);
-    expect(r.view).toBe("I have assumed child portion sizes for Kabir, correct me if I am wrong.\nTomorrow:\nLunch: Phulka 2 · Dal 1 bowl\nDinner: Phulka 2 · Dal 1 bowl");
+    expect(r.view).toBe("I have assumed portion sizes for Kabir, correct me if I am wrong.\nTomorrow:\nLunch: Phulka 2 · Dal 1 bowl\nDinner: Phulka 2 · Dal 1 bowl");
     // The read-back asks for the correction itself: no separate question.
     expect(r.ask).toEqual([]);
     expect(r.changed).toEqual([]);
@@ -72,7 +72,7 @@ describe("set_tracking", () => {
     const { k } = await home(model, HOUSE, PLAN, false);
     const r = await k.op("set_tracking", { person: "Meera", on: true, who: "Meera" });
     expect(r.saved).toEqual(["Tracking on for you."]);
-    expect(r.view).toBe("I have assumed adult portion sizes for you, correct me if I am wrong.\nTomorrow:\nLunch: Phulka 3 · Dal ½ bowl\nDinner: Phulka 3 · Dal ½ bowl");
+    expect(r.view).toBe("I have assumed portion sizes for you, correct me if I am wrong.\nTomorrow:\nLunch: Phulka 3 · Dal ½ bowl\nDinner: Phulka 3 · Dal ½ bowl");
     expect(model.purposes()).toEqual(["numbers"]);
     // Ravi has his portions: only Meera is asked about, each dish once.
     const asked = numbersAsked(model.calls[0]);
@@ -91,7 +91,7 @@ describe("set_tracking", () => {
     const { k, model } = await home(fakeModel({}));
     const r = await k.op("set_tracking", { person: "Meera", on: true });
     expect(r.saved).toEqual(["Tracking on for Meera."]);
-    expect(r.view).toBe("I have assumed adult portion sizes for Meera, correct me if I am wrong.\nTomorrow:\n"
+    expect(r.view).toBe("I have assumed portion sizes for Meera, correct me if I am wrong.\nTomorrow:\n"
       + "Lunch: Phulka (not counted yet) · Dal (not counted yet)\nDinner: Phulka (not counted yet) · Dal (not counted yet)");
     expect(model.purposes()).toEqual(["numbers"]);
     expect(nodeOf(k, "wife").portions ?? []).toEqual([]);
@@ -103,13 +103,13 @@ describe("set_tracking", () => {
       cook("2026-12-04", "Lunch"), cook("2026-12-04", "Dinner", ["Dal"])];
     const { k, model } = await home(fakeModel({}), house, plan);
     const r = await k.op("set_tracking", { person: "Kabir", on: true });
-    expect(r.view).toBe("I have assumed child portion sizes for Kabir, correct me if I am wrong.\nFriday:\nDinner: Dal 1 bowl");
+    expect(r.view).toBe("I have assumed portion sizes for Kabir, correct me if I am wrong.\nFriday:\nDinner: Dal 1 bowl");
     expect(model.purposes().filter((p) => NO_CALLS.includes(p))).toEqual([]);
   });
 
   it("no planned home meal ahead at all: the life-stage line only", async () => {
     const { k } = await home(fakeModel({}), HOUSE, []);
-    expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I have assumed child portion sizes for Kabir, correct me if I am wrong.");
+    expect((await k.op("set_tracking", { person: "Kabir", on: true })).view).toBe("I have assumed portion sizes for Kabir, correct me if I am wrong.");
   });
 
   // Round 6 fix C1: a model default filled quietly is never a change: an unrelated message owes nothing and says no one's gaps.
