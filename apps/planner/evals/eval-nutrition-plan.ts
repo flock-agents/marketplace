@@ -171,7 +171,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
       facts: { firstGaps: before.length, savedGaps: gaps.length, closed, shrunk, appBreaks, baselineHits: hitsB, usualShare: { baseline: usual(base.plan), tracked: usual(arm.plan) },
         calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, rangesOut: ranged.out, uncovered: ranged.uncovered.map((d) => d.dish),
         days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g) })),
-        stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs },
+        stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs,
+        // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
+        mealPortions: arm.household.tree.flatMap((n) => (n.portions ?? []).filter((p) => p.date).map((p) => ({ who: n.id, date: p.date, meal: p.meal, dish: p.dish, count: p.count, unit: p.unit ?? null }))) },
       plans: { baseline: base.plan, tracked: arm.plan } };
   } catch (e) { return { household: h.id, run, ok: false, ms: Date.now() - t0, error: String((e as Error)?.stack ?? e).slice(0, 600), checks: [] as Check[], soft: [] as { better: string }[] }; }
 }
