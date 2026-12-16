@@ -55,15 +55,15 @@ describe("pipeline schema", () => {
     for (const row of fixture.deals) if (row.stage !== undefined) expect(stages, `fixture stage ${row.stage}`).toContain(row.stage);
   });
 
-  it("the labels name the noun, every page and every stage, with the stored value as each stage's fallback", () => {
+  it("the labels name the noun, every page and every stage, and no title the board's page file never reads, with the stored value as each stage's fallback", () => {
     const labels: Record<string, string> = manifest.labels;
     expect(labels["noun.one"]).toBe("deal");
     expect(labels["noun.many"]).toBe("deals");
     for (const page of manifest.pages) {
       expect(labels[`nav.${page}`], `nav.${page}`).toBeString();
-      expect(labels[`title.${page}`], `title.${page}`).toBeString();
     }
     for (const s of stages) expect(labels[`stage.${s}`], `stage.${s}`).toBe(s);
-    expect(manifest.titleFromName).toBe("title.board");
+    expect(labels["title.board"]).toBeUndefined();
+    expect(manifest.titleFromName).toBeUndefined();
   });
 });

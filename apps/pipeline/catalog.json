@@ -8,7 +8,6 @@
   "labels": {
     "nav.board": "Pipeline",
     "nav.table": "All deals",
-    "title.board": "Pipeline",
     "title.table": "All deals",
     "noun.one": "deal",
     "noun.many": "deals",
@@ -18,7 +17,6 @@
     "stage.Won": "Won",
     "stage.Lost": "Lost"
   },
-  "titleFromName": "title.board",
   "tables": {
     "deals": {
       "columns": {

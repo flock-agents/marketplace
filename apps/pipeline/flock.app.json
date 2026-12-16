@@ -39,11 +39,9 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.board",
   "labels": {
     "nav.board": "Pipeline",
     "nav.table": "All deals",
-    "title.board": "Pipeline",
     "title.table": "All deals",
     "noun.one": "deal",
     "noun.many": "deals",
