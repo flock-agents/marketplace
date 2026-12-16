@@ -166,7 +166,7 @@ describe("hard rules from worked examples", () => {
 });
 
 describe("nutrition in the read", () => {
-  // Dad is saved: a count or target on no one is dropped (ownNutrition).
+  // Dad is saved: a count or target on no one is dropped (knownNutrition).
   const withDad = () => ({ ...input(), household: applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] } } as never, TODAY) }) as Parameters<typeof readStep>[1];
   const raw = { nutrition: {
     track: [{ node: "dad", on: true }],
@@ -265,33 +265,22 @@ describe("nutrition in the read", () => {
   });
 });
 
-describe("nutrition said of oneself goes on the speaker (final review I6)", () => {
+// Round 7 S4: whose "I" or "my" it is, is the read's to say (the line's speaker); code keeps the node the read wrote and only drops
+// an entry on no one, never moving it onto the owner (final review I6).
+describe("nutrition said of oneself: the read's node, else dropped", () => {
   const tree = (withOwner: boolean) => applyChanges(emptyHousehold(), { tree: { upsert: [
     ...(withOwner ? [{ id: "self", kind: "person", name: "Rohan" }] : []), { id: "wife", kind: "person", name: "Kavya" }, { id: "father", kind: "person", name: "Appa" }] } } as never, TODAY);
-  const run = async (h: ReturnType<typeof tree>, nutrition: object, line = { who: "Kavya", relation: "wife", text: "track my protein, I eat 2 rotis" }) => {
+  const run = async (h: ReturnType<typeof tree>, nutrition: object, line = { who: "Kavya", relation: "wife", text: "mera protein track karo" }) => {
     const logs: string[] = [];
     const r = await readStep(fake({ nutrition }), { ...input(), household: h, lines: [line], log: (l: string) => logs.push(l) } as never);
     if (!r.ok) throw new Error("read failed");
     return { n: r.json.changes.nutrition, logs };
   };
-  const mine = { track: [{ node: "self", on: true }], portions: { upsert: [{ node: "self", dish: "Roti", count: 2, unit: "piece", said: { quote: "I eat 2 rotis" } }] },
-    targets: { upsert: [{ node: "self", nutrient: "protein_g", min: 50, said: { quote: "track my protein" } }] } };
-  it("the wife's \"track my protein\" lands on her node, not the owner's", async () => {
-    const { n } = await run(tree(true), mine);
+  it("the speaker's node as the read wrote it is kept", async () => {
+    const { n } = await run(tree(true), { track: [{ node: "wife", on: true }], targets: { upsert: [{ node: "Kavya", nutrient: "protein_g", min: 50, said: { quote: "50 g" } }] } });
     expect(n!.track).toEqual([{ node: "wife", on: true }]);
-    expect(n!.portions!.upsert!.map((p) => p.node)).toEqual(["wife"]);
-    expect(n!.targets!.upsert!.map((t) => t.node)).toEqual(["wife"]);
-    const h = applyChanges(tree(true), { nutrition: n } as never, TODAY);
-    expect(h.tree.find((x) => x.id === "wife")!.nutrition).toEqual({ on: true });
-    expect(h.tree.find((x) => x.id === "self")!.nutrition).toBeUndefined();
-  });
-  it("with no owner node, her own words still land on her node", async () => {
-    const { n } = await run(tree(false), { track: [{ node: "Me", on: true }] });
-    expect(n!.track).toEqual([{ node: "wife", on: true }]);
-  });
-  it("words about someone else stay on them", async () => {
-    const { n } = await run(tree(true), { track: [{ node: "self", on: true }] }, { who: "Kavya", relation: "wife", text: "track my husband's protein" });
-    expect(n!.track).toEqual([{ node: "self", on: true }]);
+    expect(n!.targets!.upsert!.map((t) => t.node)).toEqual(["Kavya"]);
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"I", "me" or "my" is that line's speaker, in any language, never whoever set up the planner`);
   });
   it("on no one: logged and dropped, never put on the owner", async () => {
     const { n, logs } = await run(tree(false), { track: [{ node: "self", on: true }] }, { who: "Ravi", relation: "brother", text: "track my protein" });

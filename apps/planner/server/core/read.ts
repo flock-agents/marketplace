@@ -4,7 +4,7 @@
 import type { Ask, Asked } from "./ask";
 import { calendarText } from "./calendar";
 import { householdText, mealsText } from "./context";
-import { ownNeeds, ownNutrition, ownerIds, type Changes } from "./edits";
+import { knownNutrition, ownNeeds, ownerIds, type Changes } from "./edits";
 import type { ChatLine } from "./householdStore";
 import { words } from "./contents";
 import { MEASURES, NUTRIENTS, type Measure, type Nutrient } from "./nutrition";
@@ -392,7 +392,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   plate), need (their rules), effort (the cook's time) or variety (repeats), way: stricter or looser, why: their words }. "That's
   fine, we don't mind repeats" is variety looser; "she's very particular about her food" is plate stricter. Never for one meal.
 - nutrition: only when the lines speak of tracking someone's numbers, a number to aim for, how much someone has of a food, or what a
-  dish has in it. Each person is a node (id or name); for "everyone" write one entry for each person.
+  dish has in it. Each person is a node (id or name): "I", "me" or "my" is that line's speaker, in any language, never whoever
+  set up the planner; for "everyone" write one entry for each person.
   track: [{ node, on }]: on true for "track <person>", false for "stop tracking".
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
@@ -744,7 +745,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     keep: KEEPS.find((k) => k === t.keep) ?? ("this_time" as Keep) }));
   return { ok: true, json: {
     // The one-meal field is code's to write (from one_meal), never the read's routine.
-    changes: ownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.lines, i.household.tree, i.log),
+    changes: knownNutrition(ownNeeds(ownerIds(resolveChanges({ tree: j.tree, routine: withoutOneMeal(j.routine), needs: j.needs, weights: j.weights, bars: j.bars, ...(cleanNutrition(j.nutrition) ? { nutrition: cleanNutrition(j.nutrition) } : {}) }), i.lines), i.lines, i.household.tree), i.household.tree, i.log),
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
     partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),

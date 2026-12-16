@@ -676,47 +676,17 @@ export function ownNeeds(c: Changes, lines: readonly Said1[], tree: readonly Tre
   return { ...c, needs: { ...c.needs, upsert } };
 }
 
-/** First-person words, a person's own: "track my protein", "I eat 3 rotis". */
-const FIRST_PERSON = /\b(i|i m|i ve|i ll|me|my|mine|myself)\b/;
-/** Nutrition said of oneself goes on the speaker's own entry, as ownNeeds does for needs (final review I6): a track, count or
- *  target whose words (its quote, or for a track the one speaker's line) are first person and name no one else goes on the
- *  speaker's node when there is one. An entry left on no node (none by its id or name, here or in this change's tree) is logged
- *  and dropped, never put on the owner. */
-export function ownNutrition(c: Changes, lines: readonly Said1[], tree: readonly TreeNode[], log: (l: string) => void = () => {}): Changes {
+/** Nutrition on no one (no node by its id or name, here or in this change's tree) is logged and dropped, never put on the
+ *  owner (final review I6). Whose "I" or "my" it is, is the read's to say: the line's speaker (read.ts). */
+export function knownNutrition(c: Changes, tree: readonly TreeNode[], log: (l: string) => void = () => {}): Changes {
   const n = c.nutrition;
   if (!n || !(n.track?.length || n.portions?.upsert?.length || n.targets?.upsert?.length)) return c;
-  const family = lines.filter((l) => l.who !== "Assistant");
-  const people = tree.filter((x) => x.kind === "person");
   const nodes = [...tree, ...arr<Partial<TreeNode>>(c.tree?.upsert)];
-  const known = (ref: string) => !!ref && nodes.some((x) => str(x.id) === ref || same(str(x.name), ref));
-  /** The speaker's own node: by their name, else by their relation; the owner (no relation) is the saved "self". */
-  const nodeOf = (l: Said1): TreeNode | undefined => {
-    const rel = relationWord(l.relation);
-    return people.find((x) => same(x.name, l.who)) ?? people.find((x) => x.id === (rel || "self"));
-  };
-  const lineOf = (quote: string): Said1 | undefined => {
-    const q = words(quote);
-    return (q ? family.find((l) => words(l.text).includes(q)) : undefined) ?? (new Set(family.map((l) => l.who)).size === 1 ? family[0] : undefined);
-  };
-  const ownWords = (text: string, me: TreeNode): boolean => {
-    const q = words(text);
-    if (!FIRST_PERSON.test(q)) return false;
-    const others = people.filter((x) => x !== me).flatMap((x) => words(x.name).split(" ")).filter((w) => w.length > 1 && !relationWord(w));
-    return !q.split(" ").some((t) => relationWord(t) || others.includes(t) || GROUP_WORDS.has(t));
-  };
-  /** Where an entry goes: its node, the speaker's for their own words, or null (dropped). */
-  const place = (ref: string, quote: string, what: string): string | null => {
-    const line = lineOf(quote);
-    const me = line ? nodeOf(line) : undefined;
-    if (line && me && (!ref || ref === "self" || ref === "household" || !known(ref)) && ownWords(quote || line.text, me)) return me.id;
-    if (known(ref || "household")) return ref;
-    log(`nutrition ${what} for ${JSON.stringify(ref)} is on no one: dropped`);
-    return null;
-  };
-  const moved = <T extends { node: string; said?: { quote?: string } }>(list: T[] | undefined, what: string): T[] | undefined =>
-    list?.flatMap((u) => { const to = place(str(u.node), str(u.said?.quote), what); return to === null ? [] : [to === u.node ? u : { ...u, node: to }]; });
-  const track = moved(n.track as { node: string }[] | undefined, "tracking");
-  const portions = n.portions?.upsert ? { ...n.portions, upsert: moved(n.portions.upsert, "count") } : n.portions;
-  const targets = n.targets?.upsert ? { ...n.targets, upsert: moved(n.targets.upsert, "target") } : n.targets;
-  return { ...c, nutrition: { ...n, ...(track ? { track: track as typeof n.track } : {}), ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
+  const known = (ref: string) => nodes.some((x) => str(x.id) === ref || same(str(x.name), ref));
+  const kept = <T extends { node: string }>(list: T[] | undefined, what: string): T[] | undefined =>
+    list?.filter((u) => known(str(u.node) || "household") || (log(`nutrition ${what} for ${JSON.stringify(str(u.node))} is on no one: dropped`), false));
+  const track = kept(n.track, "tracking");
+  const portions = n.portions?.upsert ? { ...n.portions, upsert: kept(n.portions.upsert, "count") } : n.portions;
+  const targets = n.targets?.upsert ? { ...n.targets, upsert: kept(n.targets.upsert, "target") } : n.targets;
+  return { ...c, nutrition: { ...n, ...(track ? { track } : {}), ...(portions ? { portions } : {}), ...(targets ? { targets } : {}) } };
 }
