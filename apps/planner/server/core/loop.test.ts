@@ -494,12 +494,35 @@ describe("nutrition targets in the plan loop", () => {
     expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
     expect(r.seen[0].some((f) => f.startsWith("2026-12-15 Lunch: Dad, Tue 15 Dec: 5 g protein of their 60 g a day"))).toBe(true);
     const why = r.reviseUser[0].split("\n").find((l) => l.includes("failed because: 2026-12-15 Lunch: Dad"))!;
-    expect(why).toContain("A target the family set: change dishes on this day toward it; never the person's portions.");
+    expect(why).toContain("A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.");
     expect(why).not.toContain("preference");
     // The gap left (the revise changed nothing) is logged; the plan ships, nothing is marked.
     expect(logs).toContain("loop: firm target still not met after the last round: Dad, Tue 15 Dec: 5 g protein of their 60 g a day (Lunch 5)");
     expect(logs.some((l) => l.includes("guidance"))).toBe(false);
     expect(out.unfixed).toEqual([]);
+  });
+
+  it("a revise may change one person's portion at a meal (owner, 16 Dec): it sees the portions now, the round counts the change, the scorer sees it, the meal carries it", async () => {
+    const r = rig("Dal rice");
+    const ask: Ask = async (purpose, prompt) => {
+      const res = await r.ask(purpose, prompt);
+      if (purpose === "revise" && res.ok) for (const m of (res.json as any).meals) m.portions = [{ who: "dad", dish: "Dal rice", count: 2 }, { who: "dad", dish: "Rice", count: 0 }];
+      return res;
+    };
+    const inputs: Parameters<Scorer>[0][] = [];
+    const scorer: Scorer = async (input) => { inputs.push(input); return r.scorer(input); };
+    const out = await planLoop(ask, scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: bookOf(["plain rice", "paneer curry"]) });
+    if (!out.ok) throw new Error("loop failed");
+    // The revise is told Dad's portion now (the numbers read's default) and how a portion may change.
+    expect(r.reviseUser[0]).toContain("  portions now (each in its dish's unit):\n    - dad (Dad): Plain rice 1 bowl");
+    // Two bowls of dal rice close the 60 g gap: no protein finding left, the round kept, the meal carrying the one valid change.
+    const day = out.plan.find((m) => m.date === "2026-12-15")!;
+    expect(day.dishes).toEqual(["Dal rice"]);
+    expect(day.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
+    expect(out.changed.find((m) => m.date === "2026-12-15")!.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
+    expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
+    // The scorer reads the household with the change, at that meal only.
+    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, by: "model" }]);
   });
 
   it("a revise round that closes part of a gap with an equal score is kept", async () => {

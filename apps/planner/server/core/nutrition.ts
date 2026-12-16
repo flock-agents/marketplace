@@ -26,8 +26,9 @@ export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family
 /** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */
 export type Tracking = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
- *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. */
-export type Portion = { dish: string; extra?: string; meal?: string | null; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
+ *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. `date`
+ *  (with `meal`): that one meal only, a revise round's change (owner, 16 Dec; withMealPortions). */
+export type Portion = { dish: string; extra?: string; meal?: string | null; date?: string; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
   /** On a model row: the life stage the numbers read sized it for (round 7 fix I1), what the read-back names without Flock's age. */
   stage?: "child" | "adult" | "elder" };
 /** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
@@ -56,12 +57,15 @@ export function withTracking(h: Household, on: boolean): Household {
 export const tracked = (h: Household): TreeNode[] => (trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person") : []);
 
 /** How many of a dish's own unit this person has (round 6, owner 16 Dec: per person per dish), most specific first: their row
- *  for the dish at this meal, for the dish at no meal in particular, for the dish at another meal, a plate need
- *  naming it with a count; else null: no portion yet, so the dish is not counted (never a silent 1). At one level a family row beats
- *  a model row; a row in a measure that will not convert is skipped; extras never count. */
-export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[]): number | null {
+ *  for the dish at this date and meal (a revise's change; `date` given only), unless the family gave a count for the dish at this
+ *  meal or at no meal, which always wins; then their row for the dish at this meal, for the dish at no meal in particular, for the
+ *  dish at another meal, a plate need naming it with a count; else null: no portion yet, so the dish is not counted (never a
+ *  silent 1). At one level a family row beats a model row; a row in a measure that will not convert is skipped; extras never count. */
+export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[], date?: string): number | null {
   const key = dishKey(dish);
-  const rows = (person.portions ?? []).filter((r) => !r.extra && r.dish && dishKey(r.dish) === key);
+  const all = (person.portions ?? []).filter((r) => !r.extra && r.dish && dishKey(r.dish) === key);
+  const rows = all.filter((r) => !r.date);
+  const theirs = rows.some((r) => r.by === "family" && sameMeal(r.meal, meal));
   const pick = (level: Portion[]): number | null => {
     const ok = level
       .map((r) => ({ r, n: numbers ? convert(r.count, r.unit ?? numbers.unit, numbers.unit) : r.count }))
@@ -69,7 +73,8 @@ export function servingsOf(dish: string, numbers: DishNumbers | null, meal: stri
     const best = ok.find((x) => x.r.by === "family") ?? ok[0];
     return best ? best.n : null;
   };
-  const got = pick(rows.filter((r) => exactMeal(r.meal, meal))) ?? pick(rows.filter((r) => !r.meal)) ?? pick(rows);
+  const dated = date && !theirs ? pick(all.filter((r) => r.date === date && exactMeal(r.meal, meal))) : null;
+  const got = dated ?? pick(rows.filter((r) => exactMeal(r.meal, meal))) ?? pick(rows.filter((r) => !r.meal)) ?? pick(rows);
   if (got !== null) return got;
   for (const n of needs) {
     if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;
@@ -94,7 +99,7 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
       if (!person) continue;
       for (const dish of plate.dishes) {
         const n = numbersOf(dish);
-        if (servingsOf(dish, n, m.meal, person, person.needs ?? []) !== null) continue;
+        if (servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) !== null) continue;
         const mine = out.get(person.id) ?? new Map<string, Measure | null>();
         if (![...mine.keys()].some((x) => dishKey(x) === dishKey(dish))) mine.set(dish, n?.unit ?? null);
         out.set(person.id, mine);
@@ -103,6 +108,52 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
   }
   return out;
 }
+
+/** The household with each portion a plan's meals changed (PlannedMeal.portions) as that person's model row for the dish at that
+ *  date and meal, in place of the model row they had there; the dish's own unit. No change: the household as it is. */
+export function withMealPortions(h: Household, plan: readonly PlannedMeal[]): Household {
+  const rows = plan.flatMap((m) => (m.portions ?? []).map((p) => ({ who: p.who, row: { dish: p.dish, meal: m.meal, date: m.date, count: p.count, by: "model" as const } })));
+  if (!rows.length) return h;
+  const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && dishKey(r.dish) === dishKey(x.dish);
+  return { ...h, tree: h.tree.map((n) => {
+    const mine = rows.filter((x) => x.who === n.id).map((x) => x.row);
+    return mine.length ? { ...n, portions: [...(n.portions ?? []).filter((r) => !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] } : n;
+  }) };
+}
+
+/** Each tracked person with a target at a meal, with their portion of each dish on their plate there, for the revise round
+ *  (owner, 16 Dec): "- sourav (Sourav, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)". The life stage is the
+ *  one the numbers read sized their portions for. None: nobody with a target eats it, or nothing has numbers. */
+export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null): string[] {
+  if (m.status !== "cook") return [];
+  const people = new Map(tracked(h).filter((p) => p.targets?.length).map((p) => [p.id, p]));
+  return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).flatMap((plate) => {
+    const person = people.get(plate.who);
+    if (!person) return [];
+    const family = (dish: string) => (person.portions ?? []).some((r) => r.by === "family" && !r.extra && !r.date && dishKey(r.dish) === dishKey(dish) && sameMeal(r.meal, m.meal));
+    const parts = plate.dishes.flatMap((dish) => {
+      const n = numbersOf(dish), count = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
+      return count === null ? [] : [`${dish} ${count} ${n!.unit}${family(dish) ? " (set by the family)" : ""}`];
+    });
+    const stage = person.portions?.find((r) => r.by === "model" && r.stage)?.stage;
+    return parts.length ? [`- ${person.id} (${person.name}${stage ? `, ${stage}` : ""}): ${parts.join(", ")}`] : [];
+  });
+}
+
+/** A person's portions a meal changed (PlannedMeal.portions), for their plate as a scorer reads it: " (portion changed at this
+ *  meal: Boiled eggs 4 piece, usually 2)". `h` is the household without the change, so "usually" is their portion at other meals. */
+export function portionChangeNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
+  const person = h.tree.find((n) => n.id === who);
+  const mine = (m.portions ?? []).filter((p) => p.who === who);
+  if (!person || !mine.length) return "";
+  return ` (portion changed at this meal: ${mine.map((p) => {
+    const n = numbersOf?.(p.dish) ?? null, usual = servingsOf(p.dish, n, m.meal, person, person.needs ?? []);
+    return `${p.dish} ${p.count}${n ? ` ${n.unit}` : ""}${usual !== null ? `, usually ${usual}` : ""}`;
+  }).join("; ")})`;
+}
+
+/** Said to a scorer about a portion changed at one meal (owner, 16 Dec: sanity is the prompt's, never a code cap). */
+export const PORTION_SANE = "A portion changed at one meal (said with the plate) is one a real person of that age would eat at one meal; a bigger one is not a meal for them.";
 
 /** The tree with only the family's own portion rows (round 6 fix C1): what a change is judged on, so a model default filled
  *  quietly is never a change that owes meals or puts someone's gaps in a reply. */
@@ -129,7 +180,7 @@ export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish
       const unknown: string[] = [];
       for (const dish of plate.dishes) {
         const n = numbersOf(dish);
-        const times = n ? servingsOf(dish, n, m.meal, person, person.needs ?? []) : null;
+        const times = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
         if (!n || times === null) { unknown.push(dish); continue; }
         addInto(numbers, n.per, times);
       }
@@ -259,7 +310,7 @@ export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: 
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}` })));
 }
 /** How a target gap reads to the revise round. */
-export const FIRM_LINE = "A target the family set: change dishes on this day toward it; never the person's portions.";
+export const FIRM_LINE = "A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */
