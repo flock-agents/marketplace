@@ -2,6 +2,7 @@
 
 ## 1.2.0-beta.4
 
+- Built with Flock's component library 1.19.0 (empty words, `confirmDelete`). Needs Flock 0.34.0 or later (a 0.34.0 beta counts).
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - The Overview's Recent shows the last 8 events again, as 1.1 did.
 - A number with its own unit (kg, steps) shows the unit beside each of its last readings on the Overview.

@@ -6,7 +6,7 @@
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - The ticks list open items first, then by due date, as 1.1 did (the Checklist's `sort` in `pages/list.json`); done items sit last in each part.
 - Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
-- Built with Flock's component library 1.18. Needs Flock 0.34.0 or later. A customized copy: take `pages/list.json` and the `list` page in `flock.app.json`.
+- Built with Flock's component library 1.19.0. Needs Flock 0.34.0 or later. A customized copy: take `pages/list.json` and the `list` page in `flock.app.json`.
 
 ## 1.2.0-beta.8
 

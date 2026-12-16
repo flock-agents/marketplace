@@ -11,7 +11,7 @@
   from the day it is added under; a new budget category starts with a limit of 0. Existing rows keep their values.
 - The Plan page says how many things are planned, day by day, and the Budget page says it is what was spent against what was
   planned, under their titles again.
-- Built with Flock's component library 1.18 (`beforeWrite`, page subtitles, "+ New" in a list). Needs Flock 0.34.0 or
+- Built with Flock's component library 1.19.0 (`beforeWrite`, page subtitles, "+ New" in a list). Needs Flock 0.34.0 or
   later. A customized copy: take `server/times.ts`, the `beforeWrite` line in `server/index.ts`, the two defaults in
   `server/db/schema.ts`, and the Plan and Budget `subtitle` in `flock.app.json`.
 

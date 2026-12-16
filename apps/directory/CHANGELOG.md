@@ -5,7 +5,7 @@
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - The page is titled by the directory's own name again (`heading: "$app"`; the tab still reads All), and says how many entries it holds under the title.
 - Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
-- Built with Flock's component library 1.18 (page headings, empty words, subtitles). Needs Flock 0.34.0 or later. A customized copy: take the `gallery` page in `flock.app.json` `customize.pages`.
+- Built with Flock's component library 1.19.0 (page headings, empty words, subtitles). Needs Flock 0.34.0 or later. A customized copy: take the `gallery` page in `flock.app.json` `customize.pages`.
 
 ## 1.2.0-beta.3
 

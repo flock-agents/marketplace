@@ -2,6 +2,7 @@
 
 ## 1.2.0-beta.8
 
+- Built with Flock's component library 1.19.0 (empty words, `confirmDelete`). Needs Flock 0.34.0 or later (a 0.34.0 beta counts).
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
 - A customized copy: take the `services` page in `flock.app.json` `customize.pages`.
