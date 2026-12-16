@@ -54,13 +54,14 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const ekta = tree(k).find((n) => n.id === "wife")!;
     expect(ekta.targets?.map((t) => [t.nutrient, t.min])).toEqual([["protein_g", 70]]);
     expect(ekta.needs).toEqual([]);
-    expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
-    expect(k.planner.week.households.load().setup.nutritionAsk ?? null).toBeNull();
+    // The number part is answered and closed; the snack part, not answered, is asked once more on its own (live run 8 bug 8).
+    expect(told.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Ekta on the days it fits?");
+    expect(k.planner.week.households.load().setup.nutritionAsk?.number).toEqual([]);
   });
 
   it("no number (\"no idea\"): it stays soft, and the same wish said again is never asked about again", async () => {
     const saved: { id?: string } = {};
-    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({}),
+    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ number_none: true, snack_yes: false }),
       () => read({ needs: { upsert: [{ ...wish("wife", "More protein, she is always tired"), id: saved.id }] } })]);
     await say(k, "Ekta needs more protein");
     const told = await say(k, "no idea");
@@ -71,6 +72,39 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const later = await say(k, "she really needs more protein, she is always tired");
     expect(needsOf(k, "wife").map((x) => x.id)).toEqual([saved.id]);
     expect(later.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
+  });
+
+  // Live run 8 bug 8: "80 g a day." became a target and her soft "more protein" stayed; the snack-only reply had closed the whole ask.
+  it("a firm target saved for a person and nutrient replaces their soft wish for it, asked for or not", async () => {
+    const more = { id: "more-protein", text: "more protein", meals: [], hard: false, nutrients: ["protein_g"], scope: "range", said: { quote: "Ekta needs more protein", by: "Viru" } };
+    const fibre = { ...more, id: "more-fibre", text: "more fibre", nutrients: ["fibre_g"] };
+    const withWish = TREE.map((n) => (n.id === "wife" ? { ...n, needs: [more, fibre] } : n));
+    const { k } = await home([read({ nutrition: { targets: { upsert: [{ node: "wife", nutrient: "protein_g", min: 80, max: null, quote: "80 g a day" }] } } })], { tree: withWish });
+    await say(k, "80 g a day for Ekta");
+    expect(needsOf(k, "wife").map((x) => x.id)).toEqual(["more-fibre"]);
+    expect(tree(k).find((n) => n.id === "wife")!.targets?.map((t) => [t.nutrient, t.min])).toEqual([["protein_g", 80]]);
+  });
+
+  it("the combined ask closes each part only when it is answered: a snack-only answer leaves the number question, asked once more, then never", async () => {
+    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ snack_yes: false }), read({}), read({})]);
+    await say(k, "Ekta needs more protein");
+    const again = await say(k, "no snack for her");
+    expect(again.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Does Ekta have a daily number in mind for protein?");
+    expect(k.planner.week.households.load().setup.nutritionAsk?.number.map((e) => e.who)).toEqual(["wife"]);
+    const after = await say(k, "ok thanks");
+    expect(after.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
+    expect(k.planner.week.households.load().setup.nutritionAsk ?? null).toBeNull();
+    expect((await say(k, "fine")).ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
+    expect(needsOf(k, "wife").map((x) => x.text)).toEqual(["More protein"]);
+  });
+
+  it("\"no number\" closes the number part at once; the read is told how to say it", async () => {
+    const { k, model } = await home([read({ needs: { upsert: [wish("self", "Eat a bit lighter", { nutrients: ["kcal"] })] } }), read({ number_none: true }), read({})]);
+    await say(k, "I want to eat a bit lighter");
+    const told = await say(k, "no number, just lighter");
+    // Only the snack part was unanswered: asked once more on its own.
+    expect(told.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for you on the days it fits?");
+    expect(model.calls[0].system).toContain('"number_none"');
   });
 
   it("weight loss for a child: never asked for a number, never saved as a wish to plan; handed back to the family as a fact", async () => {

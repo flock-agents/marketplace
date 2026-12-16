@@ -1,7 +1,9 @@
 // The planner's own nutrition question (owner, 17 Dec): one follow-up asking for a daily number for a wish saved without one, and
 // the offer of a light, healthy snack for someone with a target or a wish about a nutrient, their weight or hunger. Both go in one
-// short ask the Butler words; each is asked once (a wish, a person), never again after a no or no answer.
-//   - A number in the reply is a target as usual (the read); the soft wish it answers is then dropped here. No number: it stays soft.
+// short ask the Butler words; each is asked once (a wish, a person), never again after a no. Each part closes only when the reply
+// answers it: one left unanswered is asked once more at the next answer, then never (owner AFK ruling, live run 8).
+//   - A number in the reply is a target as usual (the read); any firm target replaces the soft wish for the same nutrient. No
+//     number: it stays soft.
 //   - The planner never suggests a number.
 //   - Weight loss for a child is never asked for a number nor planned: the wish is not kept, and the family is told so (a note).
 // Code only decides who is asked and stores the answers; the model reads the reply.
@@ -15,7 +17,10 @@ import { andList } from "../messages";
 export const NUTRITION_ASK_ID = "nutrition_ask";
 /** The open question, kept until the family's next reply (householdStore SetupState.nutritionAsk). `number`: the wishes asked
  *  for a number; `snack`: the people offered a snack. */
-export type NutritionAsk = { text: string; at: string; number: { who: string; need: string; nutrients: Nutrient[] }[]; snack: string[] };
+export type NutritionAsk = { text: string; at: string; number: { who: string; need: string; nutrients: Nutrient[] }[]; snack: string[];
+  /** The keys of the parts asked here a second time ("number:<need id>", "snack:<person id>"): closed by the next reply, whatever it
+   *  says (unanswered). */
+  again?: string[] };
 
 const WORD: Record<Nutrient, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
 const MINOR = new Set(["infant", "toddler", "child", "teen", "teen girl", "teen boy"]);
@@ -47,17 +52,35 @@ export function childWeightLoss(before: Household, after: Household, facts: Hous
   return notes.length ? { household: { ...after, tree }, notes } : { household: after, notes };
 }
 
-/** The wishes the open question asked a number for that the reply answered with a target for one of their nutrients: the soft
- *  wish is dropped, the target holds (a number is firm). */
-export function numberAnswered(open: NutritionAsk | null | undefined, before: Household, after: Household): Household {
-  if (!open?.number.length) return after;
+/** A firm target saved this turn for a person and nutrient replaces their soft wishes about it (live run 8: "80 g a day" became the
+ *  target and "more protein" stayed): a wish is dropped when every nutrient it is about now holds a target and one of them was set
+ *  or changed now, whether or not the planner had asked for the number. A wish about hunger alone is never one. */
+export function targetReplacesWish(before: Household, after: Household): Household {
   const key = (n: TreeNode | undefined, k: Nutrient) => JSON.stringify((n?.targets ?? []).filter((t) => t.nutrient === k).map((t) => [t.min ?? null, t.max ?? null]));
-  const drop = new Set(open.number.filter((e) => {
-    const b = before.tree.find((n) => n.id === e.who), a = after.tree.find((n) => n.id === e.who);
-    return e.nutrients.some((k) => (a?.targets ?? []).some((t) => t.nutrient === k) && key(a, k) !== key(b, k));
-  }).map((e) => e.need));
-  if (!drop.size) return after;
-  return { ...after, tree: after.tree.map((n) => (n.needs.some((x) => drop.has(x.id)) ? { ...n, needs: n.needs.filter((x) => !drop.has(x.id)) } : n)) };
+  let changed = false;
+  const tree = after.tree.map((a) => {
+    if (a.kind !== "person" || !a.targets?.length) return a;
+    const b = before.tree.find((n) => n.id === a.id);
+    const held = (k: Nutrient) => (a.targets ?? []).some((t) => t.nutrient === k);
+    const gone = a.needs.filter((x) => { const ks = isWish(x) ? aboutOf(x) : []; return ks.length > 0 && ks.every(held) && ks.some((k) => key(a, k) !== key(b, k)); });
+    if (!gone.length) return a;
+    changed = true;
+    return { ...a, needs: a.needs.filter((x) => !gone.includes(x)) };
+  });
+  return changed ? { ...after, tree } : after;
+}
+
+/** The parts of the open question the reply left unanswered (owner AFK ruling, live run 8: the combined ask closed on any reply), to
+ *  be asked once more at the next answer: a number part with no target set now for any of its nutrients and no "no number"
+ *  (`noNumber`), a snack part with no yes or no. A part already asked a second time closes whatever the reply says. */
+export function unanswered(open: NutritionAsk | null | undefined, before: Household, after: Household, snackYes: boolean | null | undefined, noNumber: boolean | null | undefined): Pick<NutritionAsk, "number" | "snack"> | null {
+  if (!open) return null;
+  const again = new Set(open.again ?? []);
+  const key = (n: TreeNode | undefined, k: Nutrient) => JSON.stringify((n?.targets ?? []).filter((t) => t.nutrient === k).map((t) => [t.min ?? null, t.max ?? null]));
+  const number = noNumber === true ? [] : open.number.filter((e) => !again.has(`number:${e.need}`) && after.tree.find((n) => n.id === e.who)?.needs.some((x) => x.id === e.need)
+    && !e.nutrients.some((k) => key(after.tree.find((n) => n.id === e.who), k) !== key(before.tree.find((n) => n.id === e.who), k)));
+  const snack = typeof snackYes === "boolean" ? [] : open.snack.filter((id) => !again.has(`snack:${id}`));
+  return number.length || snack.length ? { number, snack } : null;
 }
 
 /** How many of the routine's slots this person eats (a slot for everyone, or one for them). */
@@ -68,7 +91,7 @@ export const SNACK_OFFER_BELOW = 4;
 /** The question to ask this turn, if any, and the keys asked (kept so nothing is asked twice). `short`: the people (ids) still
  *  short of a target in this answer. */
 export function nutritionAskOf(before: Household, after: Household, asked: readonly string[], short: readonly string[], speaker: string | null, at: string,
-  facts: HouseholdFacts | null = null): { ask: AskFact; open: NutritionAsk; keys: string[] } | null {
+  facts: HouseholdFacts | null = null, left: Pick<NutritionAsk, "number" | "snack"> | null = null): { ask: AskFact; open: NutritionAsk; keys: string[] } | null {
   const had = new Set(before.tree.flatMap((n) => n.needs.map((x) => x.id)));
   const targetsOf = (h: Household, id: string) => JSON.stringify(h.tree.find((n) => n.id === id)?.targets ?? []);
   const name = (n: TreeNode) => (speaker && n.id === speaker ? "you" : n.name.trim() || n.id);
@@ -87,6 +110,21 @@ export function nutritionAskOf(before: Household, after: Household, asked: reado
     const has = (p.targets ?? []).length > 0 || p.needs.some(isWish);
     if (why && has && !(isMinor(p, facts) && p.needs.some((x) => x.loseWeight)) && !asked.includes(`snack:${p.id}`) && slotsEaten(after, p.id) < SNACK_OFFER_BELOW) snack.push(p.id);
   }
+  // The parts the last reply left unanswered, asked once more (unanswered): a number part while the wish stands with no target for
+  // its nutrients yet, a snack part while the person still eats fewer slots than SNACK_OFFER_BELOW.
+  const again: string[] = [];
+  for (const e of left?.number ?? []) {
+    const p = after.tree.find((n) => n.id === e.who);
+    const ks = e.nutrients.filter((k) => !(p?.targets ?? []).some((t) => t.nutrient === k));
+    if (!p?.needs.some((x) => x.id === e.need) || !ks.length || number.some((x) => x.need === e.need)) continue;
+    number.push({ ...e, nutrients: ks });
+    again.push(`number:${e.need}`);
+  }
+  for (const id of left?.snack ?? []) {
+    if (snack.includes(id) || !after.tree.some((n) => n.id === id) || slotsEaten(after, id) >= SNACK_OFFER_BELOW) continue;
+    snack.push(id);
+    again.push(`snack:${id}`);
+  }
   if (!number.length && !snack.length) return null;
   const byId = (id: string) => after.tree.find((n) => n.id === id)!;
   const numberWho = [...new Set(number.map((e) => e.who))];
@@ -99,8 +137,8 @@ export function nutritionAskOf(before: Household, after: Household, asked: reado
     parts.push(parts.length ? `And ${offer}` : offer[0].toUpperCase() + offer.slice(1));
   }
   const text = parts.join(" ");
-  return { ask: { id: NUTRITION_ASK_ID, text }, open: { text, at, number, snack },
-    keys: [...number.map((e) => `number:${e.need}`), ...snack.map((id) => `snack:${id}`)] };
+  return { ask: { id: NUTRITION_ASK_ID, text }, open: { text, at, number, snack, ...(again.length ? { again } : {}) },
+    keys: [...number.map((e) => `number:${e.need}`), ...snack.map((id) => `snack:${id}`)].filter((x) => !again.includes(x)) };
 }
 
 /** A yes to the snack: one slot for those people alone, planned like any slot. Named "Snack" unless a slot has that name. */

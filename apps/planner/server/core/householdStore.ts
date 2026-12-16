@@ -60,6 +60,8 @@ export type SetupState = {
    *  ("number:<need id>", "snack:<person id>"): each is asked once. */
   nutritionAsk?: NutritionAsk | null;
   nutritionAsked?: string[];
+  /** The parts of it the family's last reply left unanswered, asked once more at that turn's answer (nutritionAsk.ts unanswered). */
+  nutritionLeft?: Pick<NutritionAsk, "number" | "snack"> | null;
   /** Dishes found for a target the family's own could not meet, offered to add to their dishes (core/suggest.ts dishOffer): the
    *  family's next reply answers it (read: dishes_yes), a yes taking them up; any reply closes it. */
   dishOffer?: { dishes: string[]; at: string; line?: string } | null;

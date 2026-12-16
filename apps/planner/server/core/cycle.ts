@@ -30,7 +30,7 @@ import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 import { PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { dishOffer, gapToSearch, suggestDishes, type FoundDish } from "./suggest";
-import { childWeightLoss, NUTRITION_ASK_ID, numberAnswered, nutritionAskOf, withSnackSlot } from "./nutritionAsk";
+import { childWeightLoss, NUTRITION_ASK_ID, nutritionAskOf, targetReplacesWish, unanswered, withSnackSlot } from "./nutritionAsk";
 import type { WebSearch } from "../model";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
 
@@ -425,7 +425,7 @@ export function plannerAsks(setup: Stored["setup"]): OpenSetupQuestion[] {
   const w = setup.whichDish;
   if (w) out.push({ id: WHICH_DISH_ID, ask: `${w.ask} (asked about their words "${w.quote}": an answer that names one of ${andList(w.dishes)} is that same fact about the dish it names: write it as dish_contents or nutrition.dishes for that dish)` });
   const n = setup.nutritionAsk;
-  if (n?.text) out.push({ id: NUTRITION_ASK_ID, ask: `${n.text} (the planner asked this${n.number.length ? "; a daily number they give is a nutrition target" : ""}${n.snack.length ? `; "snack_yes" is their answer to the snack` : ""})` });
+  if (n?.text) out.push({ id: NUTRITION_ASK_ID, ask: `${n.text} (the planner asked this${n.number.length ? "; a daily number they give is a nutrition target; \"number_none\" is their saying they have none" : ""}${n.snack.length ? `; "snack_yes" is their answer to the snack` : ""})` });
   return out;
 }
 
@@ -726,9 +726,9 @@ export function cycle(d: CycleDeps) {
     const facts = (await d.facts?.().catch(() => null)) ?? null;
     const cur = d.households.load(), now = new Date().toISOString();
     const shortIds = cur.household.tree.filter((n) => short.some((s) => s.person === n.name || (s.person === "you" && n.id === speaker))).map((n) => n.id);
-    const nAsk = nutritionAskOf(before, cur.household, cur.setup.nutritionAsked ?? [], shortIds, speaker, now, facts);
-    if (!nAsk) return null;
-    d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: nAsk.open, nutritionAsked: [...(cur.setup.nutritionAsked ?? []), ...nAsk.keys] } }, "app");
+    const nAsk = nutritionAskOf(before, cur.household, cur.setup.nutritionAsked ?? [], shortIds, speaker, now, facts, cur.setup.nutritionLeft ?? null);
+    if (!nAsk) { if (cur.setup.nutritionLeft) d.households.save({ ...cur, setup: { ...cur.setup, nutritionLeft: null } }, "app"); return null; }
+    d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: nAsk.open, nutritionAsked: [...(cur.setup.nutritionAsked ?? []), ...nAsk.keys], nutritionLeft: null } }, "app");
     if (cur.setup.firstPlan) keepQuestion(nAsk.ask.text, now);
     d.log(`nutrition ask: ${nAsk.keys.join(", ")}`);
     return nAsk.ask;
@@ -1037,13 +1037,15 @@ export function cycle(d: CycleDeps) {
     // The planner's nutrition question answered (owner, 17 Dec): a number given is a target and the soft wish it answers goes; a yes
     // to the snack adds its slot. A child's wish to lose weight is never kept (told as a note below).
     const openNutrition = stored.setup.nutritionAsk ?? null;
-    const answeredWish = numberAnswered(openNutrition, known, household);
-    if (answeredWish !== household) { d.log("nutrition ask: a number answered a soft wish, kept as the target"); household = answeredWish; }
+    const left = unanswered(openNutrition, known, household, r.snackYes, r.numberNone);
+    const answeredWish = targetReplacesWish(known, household);
+    if (answeredWish !== household) { d.log("nutrition ask: a target replaced a soft wish for the same nutrient"); household = answeredWish; }
     const kidWeight = childWeightLoss(known, household, (await d.facts?.().catch(() => null)) ?? null);
     if (kidWeight.notes.length) { d.log("nutrition ask: a child's wish to lose weight not kept"); household = kidWeight.household; }
     const snackAdded = r.snackYes === true && openNutrition?.snack.length ? withSnackSlot(household, openNutrition.snack) : null;
     if (snackAdded) { d.log(`nutrition ask: snack slot "${snackAdded.slot}" added`); household = snackAdded.household; }
-    else if (openNutrition?.snack.length) d.log(`nutrition ask: snack ${r.snackYes === false ? "declined" : "not answered, closed"}`);
+    else if (openNutrition?.snack.length) d.log(`nutrition ask: snack ${r.snackYes === false ? "declined" : left?.snack.length ? "not answered, asked once more" : "not answered, closed"}`);
+    if (left?.number.length) d.log(`nutrition ask: number not answered, asked once more`);
     // Tracking just turned on: the numbers of every dish in the shown plan, and everyone's portions with none, are read now
     // (one call), so its plates show them. No other turn reads them (fix C1, I1): a plan run does. The plan is not changed here.
     if (turnedOn) household = await readPlanNumbers(household, ahead.map(asPlanned));
@@ -1100,6 +1102,8 @@ export function cycle(d: CycleDeps) {
         dishOffer: null,
         whichDish: null,
         nutritionAsk: null,
+        // Each part of it closes only when answered: one left unanswered is asked once more, at this turn's answer (unanswered).
+        nutritionLeft: left,
         // The review handed out after a restart is closed by their reply, and is no answered question.
         review: handed.closed.includes(REVIEW_ID) ? null : stored.setup.review ?? null,
         choice,
