@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Lets your clients book time slots at your clinic, salon or tuition, and shows today's bookings first; one client per slot (not group classes with a capacity); not for noting your own appointments.",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -120,7 +120,8 @@
         "locked": true
       },
       "services": {
-        "label": "Services"
+        "label": "Services",
+        "open": true
       }
     },
     "tables": {
@@ -137,6 +138,17 @@
             "locked": true
           },
           "price": "Price"
+        },
+        "body": true,
+        "rowTemplates": {
+          "service": {
+            "label": "Service",
+            "values": {
+              "minutes": 30
+            },
+            "body": "templates/service.json",
+            "default": true
+          }
         }
       }
     },
@@ -145,6 +157,8 @@
         "table": "services",
         "page": "services"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   }
 }

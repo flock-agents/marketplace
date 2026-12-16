@@ -1,0 +1,4 @@
+[
+  { "type": "Heading", "id": "before", "props": { "level": 3, "children": "Before the visit" } },
+  { "type": "Markdown", "id": "before_text", "props": { "text": "What the client should know or bring." } }
+]

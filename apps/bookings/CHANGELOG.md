@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- The Services page is a page file, `pages/services.json`: the `all_services` view of every service, then the note that a
+  new time applies only to new bookings. AppShell draws it. `src/pages/ServicesPage.tsx` is gone; the service fields live
+  in `src/fields.ts`. Today and Book stay code (the slot and overlap rules are in `server/bookings-routes.ts`) and stay locked.
+- A service opens as its own page: every field, its own notes (its body) and what links to it. Two sample services come
+  with a body ("Before the visit" for the check-up, a note for the cleaning).
+- More is open to reshape without code: blocks anywhere on the Services page, service bodies, the "Service" row template
+  (30 minutes and a "Before the visit" heading, used by "+ New"), the owner's own lists and pages.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every rename, hidden field, own field, saved view and own page: the Services block keeps its id.
+  To take this by hand, add `pages/`, `templates/` and `src/fields.ts`, drop `ServicesPage` from `App.tsx`, and copy the
+  new `customize` keys.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
