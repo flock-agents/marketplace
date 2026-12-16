@@ -7,17 +7,15 @@ import { mountKit, type Kit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS } from "./db/constants";
-import { fillDirections, mountDirection, signWrite } from "./direction";
+import { fillDirections, signTransactions, signWrite } from "./direction";
 
 const root = join(import.meta.dir, "..");
 const H = { "Content-Type": "application/json", "X-Flock-User": "owner", "X-Flock-App-Level": "data" };
 
 async function boot() {
   const hono = new Hono();
-  let kit: Kit | null = null;
-  mountDirection(hono, () => kit);
-  kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "money-dir-")), apiUrl: null, token: null, agent: null } },
-    { schema, seed, dbFile: ":memory:", appName: "T", settings: SETTINGS, codeDir: root });
+  const kit: Kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "money-dir-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, dbFile: ":memory:", appName: "T", settings: SETTINGS, codeDir: root, beforeWrite: signTransactions });
   fillDirections(kit);
   const send = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: H, body: body === undefined ? undefined : JSON.stringify(body) });

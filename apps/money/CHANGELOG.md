@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- The sign of a transaction's amount is given through Flock's kit (`beforeWrite`, library 1.18.0) instead of swapping the
+  request before the kit's routes: same rule, same results. Money spent is stored negative, money received positive; an
+  agent's negative amount is still money spent; an edit that names neither the amount nor the direction changes neither.
+- Built with Flock's component library 1.18.0. Needs Flock 0.34.0 or later. A customized copy: take `server/direction.ts`
+  and `server/index.ts`.
+
 ## 1.2.0-beta.7
 
 - Spent or received, never a minus sign. A transaction has a "Spent or received" field, and its amount is typed as a
