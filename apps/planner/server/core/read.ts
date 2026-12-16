@@ -508,7 +508,8 @@ Dishes: "ratings" when they say how a planned or past dish went (an answer to "d
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
 want again is also a need.
 "new_dishes_per_week" only when they say how many new dishes a week they want: 0 (none), 2 (a couple), 4 (a few), 7 (surprise me).
-"saved": a few short plain lines of what you understood, for the assistant only.`;
+"saved": a few short plain lines of what you understood, for the assistant only. A dish correction (dish_contents,
+nutrition.dishes) gets no line here: code says whether it was kept.`;
 
 /** A string the model may leave null. */
 const NS = { type: ["string", "null"] };

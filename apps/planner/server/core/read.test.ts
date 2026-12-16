@@ -242,6 +242,7 @@ describe("nutrition in the read", () => {
     expect(READ_SYSTEM).toContain("never one row for");
     // A dish's numbers and contents name a planned or kept dish exactly (round 7 S1), the kept ones listed for the read.
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("is written exactly as one of the planned dishes or their kept dishes");
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("A dish correction (dish_contents, nutrition.dishes) gets no line here: code says whether it was kept.");
     expect(readPrompt({ ...withDad(), dishes: ["Moong dal", "Lemon rice"] }).user).toContain("Their kept dishes:\nMoong dal; Lemon rice");
   });
   it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {

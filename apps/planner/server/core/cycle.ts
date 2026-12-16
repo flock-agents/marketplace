@@ -1143,10 +1143,10 @@ export function cycle(d: CycleDeps) {
       const saved = d.setNumbers?.({ dish: x.dish, unit: merged.unit, ...(meal ? { meal } : {}), numbers: merged.per }, opts.by) ?? null;
       d.log(saved ? `numbers of ${x.dish} kept per ${merged.unit} (${JSON.stringify(x.quote)})` : `numbers of ${x.dish} not kept`);
     }
-    // A correction not kept: the read's own "saved" lines naming its dish (its last word, the dish itself: "Upma" of "our upma") are
-    // not passed on; every other saved line of the turn stays (round 7 review m2).
-    const lastWord = (w: string) => quoteWords(w).split(" ").at(-1) ?? "";
-    const savedSaid = r.saved.filter((l) => !notKept.some((w) => !!lastWord(w) && ` ${quoteWords(l)} `.includes(` ${lastWord(w)} `)));
+    // The read writes no saved line for a dish correction (read.ts): code's own lines say what was kept or not, and a correction not
+    // kept is said, or asked about (which dish?), in code's words. Every saved line of the read stays (round 7 review m2: no word
+    // matching to tie a line to a correction).
+    const savedSaid = r.saved;
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
     // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
     const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note).at(-1)?.text.includes(PREP_LINE_START);

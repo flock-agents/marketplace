@@ -578,7 +578,7 @@ describe("the nutrition offer and the read-back", () => {
   });
 
   describe("a dish correction reaches that dish's numbers (owner, 15 Dec)", () => {
-    const fact = (dish: string, has: string[], quote: string, fits: string[] = []) => ({ touches: [], answered: [], saved: [`${dish} has ${has.join(", ")} in it (dish fact).`],
+    const fact = (dish: string, has: string[], quote: string, fits: string[] = []) => ({ touches: [], answered: [], saved: [] as string[],
       dish_contents: [{ dish, fits, has, not: [], quote, by: "Manish" }] });
     const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", unit: "bowl", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }] });
     const sambarKept = (k: Awaited<ReturnType<typeof tracked>>) => keepReadNumbers(k.kit.db, [{ dish: "Drumstick sambar", meal: "Lunch", unit: "bowl", per: { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 } }], "test");
@@ -617,7 +617,7 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     it("nothing read from their words and nobody tracked: nothing kept, the read's saved line dropped, code says so", async () => {
-      const model = fakeModel({ read: [{ touches: [], answered: [], saved: ["Dal goes well with roti (dish fact).", "Appa wants more dal on Sundays."], nutrition: { dishes: [{ dish: "dal", per: { kcal: 300, protein_g: 9, carbs_g: 30, fat_g: 9, fibre_g: 4 }, quote: "our dal goes well with roti" }] } }] });
+      const model = fakeModel({ read: [{ touches: [], answered: [], saved: ["Appa wants more dal on Sundays."], nutrition: { dishes: [{ dish: "dal", per: { kcal: 300, protein_g: 9, carbs_g: 30, fat_g: 9, fibre_g: 4 }, quote: "our dal goes well with roti" }] } }] });
       const k = await withPlan(model);
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our dal goes well with roti, and Appa wants more dal on Sundays", who: "Manish" }] });
       // Round 4: `saved` is only what was stored, worded in code; the read's own lines are not passed on when nothing was kept.
@@ -662,16 +662,19 @@ describe("the nutrition offer and the read-back", () => {
       expect(k.planner.week.households.load().setup.whichDish ?? null).toBeNull();
     });
 
-    // Round 7 review m2: only the line of the correction not kept is dropped; the turn's other saved lines stay.
-    it("a correction not kept beside another fact saved: only the correction's line is dropped", async () => {
-      const read = { ...fact("our upma", ["peas"], "our upma has peas"), saved: ["Upma has peas in it (dish fact).", "Appa walks every morning."],
-        tree: { upsert: [{ id: "appa", about: ["walks every morning"], said: [{ quote: "Appa walks every morning", by: "Manish" }] }] } };
-      const model = fakeModel({ read: [read], ...answers() });
-      const k = await tracked(model);
-      const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our upma has peas, and Appa walks every morning", who: "Manish" }] });
-      expect(said(r)).toContain("I couldn't find upma in your plan or your dishes, so nothing is changed.");
-      expect(r.saved).toEqual(["Appa walks every morning."]);
-    });
+    // Round 7 review m2: the read writes no line for a dish correction (code says it); every other saved line stays, also one
+    // naming the same dish: no word matching ties a line to a correction.
+    for (const [about, line] of [["walks every morning", "Appa walks every morning."], ["has upma most Sundays", "Appa has upma most Sundays."]]) {
+      it(`a correction not kept beside another fact saved: "${line}" stays`, async () => {
+        const read = { ...fact("our upma", ["peas"], "our upma has peas"), saved: [line],
+          tree: { upsert: [{ id: "appa", about: [about], said: [{ quote: line, by: "Manish" }] }] } };
+        const model = fakeModel({ read: [read], ...answers() });
+        const k = await tracked(model);
+        const r = await tellAndUpdate(k, { lines: [{ id: "c", text: `our upma has peas, and ${line}`, who: "Manish" }] });
+        expect(said(r)).toContain("I couldn't find upma in your plan or your dishes, so nothing is changed.");
+        expect(r.saved).toEqual([line]);
+      });
+    }
 
     it("no dish fits: nothing is kept and the reply says so plainly", async () => {
       const model = fakeModel({ read: [fact("upma", ["peas"], "our upma has peas")] });
