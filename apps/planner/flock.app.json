@@ -547,7 +547,7 @@
     {
       "id": "planner",
       "name": "Meal Planner",
-      "description": "How to work with the Meal Planner: every food or plan message goes to tell; status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
+      "description": "How to work with the Meal Planner: every food or plan message goes to tell (only starting or stopping tracking someone goes to set_tracking); status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
     },
     {
       "id": "grocery-shop",
@@ -1821,6 +1821,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes. Their answers are facts: reply in your own words from them and send a view unchanged; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call), except one that only starts or stops tracking someone: set_tracking; tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes. Their answers are facts: reply in your own words from them and send a view unchanged; plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }
