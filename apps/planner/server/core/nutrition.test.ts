@@ -314,4 +314,34 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(portionChangeNote({ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
     expect(portionChangeNote(m, h, "dad", numbersOf)).toBe("");
   });
+
+  test("a row holds only while it applies: the meal re-planned drops it, a past day's goes, a meal kept as it was keeps it (review I2)", async () => {
+    const { withMealPortions } = await import("./nutrition");
+    const raised = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });
+    const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Lunch", date: "2026-12-10", count: 3, by: "model" }] }),
+      [{ ...raised, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }]);
+    const datedOf = (x: typeof h) => dad(x).portions!.filter((r) => r.date).map((r) => `${r.date} ${r.meal} ${r.count}`);
+    // The same dishes planned again (nothing re-planned), no portion said: the row stays; a past day's goes.
+    const kept = withMealPortions(h, [raised], { before: [raised], today: "2026-12-14" });
+    expect(datedOf(kept)).toEqual(["2026-12-15 Breakfast 4"]);
+    // Re-planned with other dishes, the eggs back on the plate: the earlier revise's count no longer holds.
+    const replanned = meal("2026-12-15", "Breakfast", { dad: ["Poha", "Boiled eggs"] });
+    const after = withMealPortions(kept, [replanned], { before: [raised], today: "2026-12-14" });
+    expect(datedOf(after)).toEqual([]);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(after), [], "2026-12-15")).toBe(2);
+    // Re-planned with a new portion said: that one only.
+    const again = withMealPortions(kept, [{ ...replanned, portions: [{ who: "dad", dish: "Boiled eggs", count: 3 }] }], { before: [raised] });
+    expect(datedOf(again)).toEqual(["2026-12-15 Breakfast 3"]);
+    // Nothing stale, nothing said: the household as it is.
+    expect(withMealPortions(kept, [raised], { before: [raised], today: "2026-12-14" })).toBe(kept);
+  });
+
+  test("a scorer reads an earlier revise's portion still counted at the meal, beside the usual one (review I2)", async () => {
+    const { withMealPortions, portionChangeNote } = await import("./nutrition");
+    const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });
+    const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "model" }] }), [{ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }]);
+    expect(portionChangeNote(m, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
+    // Another day: nothing changed there.
+    expect(portionChangeNote(meal("2026-12-16", "Breakfast", { dad: ["Boiled eggs"] }), h, "dad", numbersOf)).toBe("");
+  });
 });

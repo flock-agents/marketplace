@@ -110,14 +110,20 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
 }
 
 /** The household with each portion a plan's meals changed (PlannedMeal.portions) as that person's model row for the dish at that
- *  date and meal, in place of the model row they had there; the dish's own unit. No change: the household as it is. */
-export function withMealPortions(h: Household, plan: readonly PlannedMeal[]): Household {
+ *  date and meal, in place of the model row they had there; the dish's own unit. A dated row holds only while it applies (review
+ *  I2): `before` given, a meal of `plan` whose dishes differ from it there (re-planned) drops every model row for that date and
+ *  meal first; `today` given, rows for days before it are dropped. Nothing changed: the household as it is (the same object). */
+export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: { before?: readonly PlannedMeal[]; today?: string } = {}): Household {
   const rows = plan.flatMap((m) => (m.portions ?? []).map((p) => ({ who: p.who, row: { dish: p.dish, meal: m.meal, date: m.date, count: p.count, by: "model" as const } })));
-  if (!rows.length) return h;
+  const was = o.before ? new Map(o.before.map((m) => [`${m.date}|${m.meal}`, m.dishes.join("|")])) : null;
+  const replanned = was ? plan.filter((m) => was.get(`${m.date}|${m.meal}`) !== m.dishes.join("|")) : [];
+  const stale = (r: Portion) => !!r.date && ((!!o.today && r.date < o.today) || (r.by === "model" && replanned.some((m) => m.date === r.date && exactMeal(r.meal, m.meal))));
+  if (!rows.length && !h.tree.some((n) => n.portions?.some(stale))) return h;
   const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && dishKey(r.dish) === dishKey(x.dish);
   return { ...h, tree: h.tree.map((n) => {
     const mine = rows.filter((x) => x.who === n.id).map((x) => x.row);
-    return mine.length ? { ...n, portions: [...(n.portions ?? []).filter((r) => !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] } : n;
+    if (!mine.length && !n.portions?.some(stale)) return n;
+    return { ...n, portions: [...(n.portions ?? []).filter((r) => !stale(r) && !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] };
   }) };
 }
 
@@ -140,16 +146,24 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
   });
 }
 
-/** A person's portions a meal changed (PlannedMeal.portions), for their plate as a scorer reads it: " (portion changed at this
- *  meal: Boiled eggs 4 piece, usually 2)". `h` is the household without the change, so "usually" is their portion at other meals. */
+/** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4
+ *  piece, usually 2)". Those the meal changes now (PlannedMeal.portions), and those an earlier revise set for this date and meal
+ *  that still count for a dish on their plate (review I2: the numbers shown count them, so the scorer sees them). "Usually" is
+ *  their portion at other meals (servingsOf with no date). */
 export function portionChangeNote(m: PlannedMeal, h: Household, who: string, numbersOf?: (dish: string) => DishNumbers | null): string {
   const person = h.tree.find((n) => n.id === who);
-  const mine = (m.portions ?? []).filter((p) => p.who === who);
-  if (!person || !mine.length) return "";
-  return ` (portion changed at this meal: ${mine.map((p) => {
+  if (!person) return "";
+  const mine = (m.portions ?? []).filter((p) => p.who === who).map((p) => ({ dish: p.dish, count: p.count as number | null }));
+  const plate = m.status === "cook" ? platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who)?.dishes ?? [] : [];
+  const kept = plate.filter((dish) => !mine.some((p) => dishKey(p.dish) === dishKey(dish))
+    && (person.portions ?? []).some((r) => r.date === m.date && !r.extra && exactMeal(r.meal, m.meal) && dishKey(r.dish) === dishKey(dish)))
+    .map((dish) => ({ dish, count: servingsOf(dish, numbersOf?.(dish) ?? null, m.meal, person, person.needs ?? [], m.date) }));
+  const parts = [...mine, ...kept].flatMap((p) => {
     const n = numbersOf?.(p.dish) ?? null, usual = servingsOf(p.dish, n, m.meal, person, person.needs ?? []);
-    return `${p.dish} ${p.count}${n ? ` ${n.unit}` : ""}${usual !== null ? `, usually ${usual}` : ""}`;
-  }).join("; ")})`;
+    if (p.count === null || (!mine.includes(p) && p.count === usual)) return [];
+    return [`${p.dish} ${p.count}${n ? ` ${n.unit}` : ""}${usual !== null ? `, usually ${usual}` : ""}`];
+  });
+  return parts.length ? ` (portion changed at this meal: ${parts.join("; ")})` : "";
 }
 
 /** Said to a scorer about a portion changed at one meal (owner, 16 Dec: sanity is the prompt's, never a code cap). */

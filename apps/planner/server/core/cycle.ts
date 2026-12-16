@@ -609,16 +609,17 @@ export function cycle(d: CycleDeps) {
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
     d.plans.saveScores(loop.scores.meals);
     // Default portions the run read for the kept plan's dishes (round 6), onto the household as saved now; then each portion a
-    // revise changed at a meal, as that person's model row for the dish at that date and meal (owner, 16 Dec).
+    // revise changed at a meal, as that person's model row for the dish at that date and meal (owner, 16 Dec). A meal re-planned
+    // drops the rows an earlier revise set for it, and rows for past days go (review I2).
     const changedPortions = loop.changed.some((m) => m.portions?.length);
-    if (loop.portions?.size || changedPortions) {
-      const cur = d.households.load();
-      const tree = cur.household.tree.map((n) => {
-        const rows = (loop.portions?.get(n.id) ?? []).filter((r) => !(n.portions ?? []).some((x) => x.dish && dishKey(x.dish) === dishKey(r.dish) && !x.extra && !x.date));
-        return rows.length ? { ...n, portions: [...(n.portions ?? []), ...rows] } : n;
-      });
-      d.households.save({ ...cur, household: withMealPortions({ ...cur.household, tree }, loop.changed) }, "app");
-    }
+    const cur = d.households.load();
+    const tree = !loop.portions?.size ? cur.household.tree : cur.household.tree.map((n) => {
+      const rows = (loop.portions?.get(n.id) ?? []).filter((r) => !(n.portions ?? []).some((x) => x.dish && dishKey(x.dish) === dishKey(r.dish) && !x.extra && !x.date));
+      return rows.length ? { ...n, portions: [...(n.portions ?? []), ...rows] } : n;
+    });
+    const withRows = { ...cur.household, tree };
+    const household = withMealPortions(withRows, loop.changed, { before: o.range.map(asPlanned), today });
+    if (household !== withRows || tree !== cur.household.tree) d.households.save({ ...cur, household }, "app");
     if (!o.quiet) lastRun = { found: [...lastRun.found, ...loop.found], portions: [...lastRun.portions, ...(changedPortions ? portionsSaid(loop.changed, namedTree(o.stored.household.tree, ownerName(o.stored.household.tree, o.stored.setup.chat))) : [])] };
     const all = o.shown();
     const shown = o.pick ? o.pick(loop.changed, all) : all;

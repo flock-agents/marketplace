@@ -269,8 +269,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (!numbersKnown.has(k)) numbersKnown.set(k, numbersBook?.of(dish) ?? null);
     return numbersKnown.get(k) ?? null;
   };
-  /** The household as a plan reads it: with the portions its meals changed (withMealPortions). */
-  const hh = (current: readonly PlannedMeal[]) => withMealPortions(i.household, current);
+  /** The household as a plan reads it: with the portions its meals changed, an earlier revise's rows for a meal re-planned since
+   *  dropped (withMealPortions). */
+  const hh = (current: readonly PlannedMeal[]) => withMealPortions(i.household, current, { before: i.range });
   /** Code's target gaps on their day's meals this message may change, each handled like a hard-rule finding (owner, 15 Dec). */
   const nutrition = (current: PlannedMeal[]) => numbersBook ? nutritionFindings(current, hh(current), numbersOf) : [];
   const findings = (current: PlannedMeal[]) => varietyFindings([...i.history, ...current]);
