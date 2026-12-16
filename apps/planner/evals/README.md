@@ -119,11 +119,12 @@ bun evals/eval-nutrition.ts [--runs 3] [--only a,b] [--concurrency 4]   # every 
 - **Families**: every `families/*.json` (seeded with `seedFamily`), `server/core/fixtures/owner-v5-11-home.json` (tree and
   routine, default weights and bars), and the recorded conversations `museglow-2dec` and `shiva-v5-5` (chats, not homes:
   replayed through tell with `scripts/replay-v5.ts` each run, and the home it saved seeded like the others). Each plans the 7
-  days after its fixture's last planned day with make_plan, five times on fresh homes: **baseline** (nobody tracked),
-  **inform** (every adult tracked: stage adult, elder, or none; no targets), **firm-protein** (and the first adult
+  days after its fixture's last planned day with make_plan, five times on fresh homes: **baseline** (tracking off),
+  **inform** (the family's tracking on: everyone counted, no targets), **firm-protein** (and the first adult
   `protein_g min 60`), **firm-carbs** (and an elder, else the first adult, `carbs_g max 150`), **soft** (and the first adult's
-  need "More protein", no target). Any number is a firm target (owner, 15 Dec); words with no number are a soft need. Tracking,
-  portions, targets and the soft need are written on the person nodes directly; the read is not under test. Default portions: one call a run on everyone usually home.
+  need "More protein", no target). Any number is a firm target (owner, 15 Dec); words with no number are a soft need. Tracking is
+  one switch for the family (owner, 16 Dec), written on the household node; portions, targets and the soft need on the person
+  nodes; the read is not under test. Default portions: one call a run on everyone usually home.
 - **Reported**: each person's stage and default portions; per scenario the revise rounds and model calls by purpose next to the
   baseline's, per-person day totals, the target gaps on the first plan (the plan answer before any revise, with the numbers the
   run read) and on the saved plan, and the usual-dish share (planned dishes found in the plans before the window, the routine's
@@ -172,10 +173,10 @@ names). `--fake` runs everything end to end on fake models with no paid call: pl
 
 | household | who | checks spread on it |
 |---|---|---|
-| `veg-one-kid` | Tamil vegetarian (no egg): Meena 38 (speaker), Ravi 41, Anu 7, Paati 70; tracks Meena, Anu, Paati | "Anu eats 3 idlis", an elder's portion at one meal, a soft "more fibre" for the child, a firm carbs max for the elder, child below adult |
-| `veg-two-kids` | North Indian vegetarian (no egg): Neha 40, Rohit 43, Kabir 14, Isha 9, Dadaji 74 (diabetic); tracks Rohit, Kabir, Dadaji | firm carbs max, soft "more protein" for a teen, "don't give Kabir paneer for protein" (a hard No paneer), an elder's phulkas at lunch, some people tracked only |
-| `nonveg-one-kid` | Bengali non-veg: Riya 34, Sourav 37 (lifts), Rimi 5; tracks Riya, Sourav | firm protein min, "don't add soya chunks for his protein", his weekday office lunch away, "around 1600 calories" (a max of 1600) |
-| `nonveg-two-kids` | Hyderabadi non-veg (halal): Sana 38, Imran 42, Ayaan 13, Zoya 6, Ammi 68; tracks the kids and Ammi | soft "more protein" then a reworded repeat (saves nothing, owes no meals, "already noted"), the child's roti at dinner, Saturday dinner out, teen above child |
+| `veg-one-kid` | Tamil vegetarian (no egg): Meena 38 (speaker), Ravi 41, Anu 7, Paati 70; tracks the family | "Anu eats 3 idlis", an elder's portion at one meal, a soft "more fibre" for the child, a firm carbs max for the elder, child below adult |
+| `veg-two-kids` | North Indian vegetarian (no egg): Neha 40, Rohit 43, Kabir 14, Isha 9, Dadaji 74 (diabetic); tracks the family | firm carbs max, soft "more protein" for a teen, "don't give Kabir paneer for protein" (a hard No paneer), an elder's phulkas at lunch, everyone else told their numbers only |
+| `nonveg-one-kid` | Bengali non-veg: Riya 34, Sourav 37 (lifts), Rimi 5; tracks the family | firm protein min, "don't add soya chunks for his protein", his weekday office lunch away, "around 1600 calories" (a max of 1600) |
+| `nonveg-two-kids` | Hyderabadi non-veg (halal): Sana 38, Imran 42, Ayaan 13, Zoya 6, Ammi 68; tracks the family | soft "more protein" then a reworded repeat (saves nothing, owes no meals, "already noted"), the child's roti at dinner, Saturday dinner out, teen above child |
 
 ```
 cd apps/planner
@@ -184,14 +185,15 @@ bun evals/eval-nutrition-read.ts --only nonveg-one-kid --runs 1   # calibrate on
 bun evals/eval-nutrition-read.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
 bun evals/eval-nutrition-plan.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
 bun evals/eval-dish-numbers.ts [--runs 3]
-bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (24 tests)
+bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (25 tests)
 ```
 
 A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`, then put `@flock/app-kit` and
 `@flock/app-sdk` there (flock `origin/stage`: `flock-app/packages/app-kit`, `flock-app/server/src/app-sdk`).
 
-- **Read** (`eval-nutrition-read.ts`, `nutrition/score-read.ts`): seeded with no tracking, targets or portions; the lines go one
-  turn at a time through `tell` alone (update_plan never runs). Code: tracking exactly as named; each number one target (right
+- **Read** (`eval-nutrition-read.ts`, `nutrition/score-read.ts`): seeded with tracking off and no targets or portions; the lines
+  go one turn at a time through `tell` alone (update_plan never runs). Code: the family's tracking switch on (on the household
+  node, never on a person); each number one target (right
   node, nutrient, bound, value); no twin need beside a number; no extra target; a wish with no number one soft need and no
   target; "No X" a hard need on the right node (gating), with an exclude shape (reported); family portion rows per dish (count,
   meal when said) and no others; the meal away saved (a where rule "out" on those weekdays, or the slot's off day); only the named
@@ -200,13 +202,13 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   run). Bars: tracking, targets, hard rules, right person every run; the rest ≥ 2 of 3.
 - **Plan** (`eval-nutrition-plan.ts`, `nutrition/score-plan.ts`): seeded with the read truth already saved
   (`nutrition/build.ts expectedTree`), 7 days planned twice on fresh homes, **baseline** (no tracking, targets, portions or
-  nutrient wishes; hard rules and meals away kept, so only nutrition differs) and **tracked**; then set_tracking off and on per
-  tracked person for the read-back. Code: no forbidden word on any plate it must not be on (the eval's own lists, fail-closed;
+  nutrient wishes; hard rules and meals away kept, so only nutrition differs) and **tracked**; then the family's set_tracking off
+  and on for the one read-back. Code: no forbidden word on any plate it must not be on (the eval's own lists, fail-closed;
   the app's own check reported beside); `still_short` names every gap left on the saved plan and nothing else; no dish the
   model did not name; ≥ 90% of dishes the range table covers inside their bands; the family's portions kept and counted; default
-  portions in stage order; the read-back's shape (stage, name or "you", day, meals in order, away meals left out, a portion on
-  each dish); meals away never counted or cooked. Judge (one call per household per run): hidden ingredients that break a hard
-  rule, implausible numbers for dishes no range covers, read-backs that read wrong; and one blind pairwise call per soft wish
+  portions in stage order; the read-back's shape (everyone named once with their stage, "you" for the speaker, day, meals in
+  order, a line a person under each meal, a person away from a meal left out, a portion on each dish); meals away never counted or cooked. Judge (one call per household per run): hidden ingredients that break a hard
+  rule, implausible numbers for dishes no range covers, per person where the read-back reads wrong for them; and one blind pairwise call per soft wish
   (tracked vs baseline week for that person, A/B order alternated), with the nutrient's shift per day as a number. Reported
   across households: firm gaps on the first plan closed or shrunk (proposed bar ≥ 50%), soft pairs won by the tracked week
   (proposed ≥ 60%), usual-dish share both arms, calls and cost per arm.
@@ -222,5 +224,5 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
 | eval | calls a run (all households) | 3 runs | cost (3 runs) | wall clock (3 runs, concurrency 4) |
 |---|---|---|---|---|
 | read | 20 tells × ~1.5 (read, verify, ≤ 1 numbers) + 3 judge ≈ 33 | ≈ 100 | < $0.50 (DeepSeek Flash; ~9 Sonnet judge calls) | ~5–10 min (turns in order within a household; a read is 5–30 s) |
-| plan | per household ≈ 8 baseline + ~20 tracked (plan, 3–6 revise on Terra, numbers, contents, ~1 suggest, decisions) + ~3 set_tracking numbers + ~2 judge ≈ 33; × 4 ≈ 130 | ≈ 400 (≈ 100 of them decisions) | ≈ $4–10 (mostly Terra plan/revise; ~21 Sonnet judge calls ≈ $0.40) | ~15–25 min |
+| plan | per household ≈ 8 baseline + ~20 tracked (plan, 3–6 revise on Terra, numbers, contents, ~1 suggest, decisions) + ~1 set_tracking numbers + ~2 judge ≈ 33; × 4 ≈ 130 | ≈ 400 (≈ 100 of them decisions) | ≈ $4–10 (mostly Terra plan/revise; ~21 Sonnet judge calls ≈ $0.40) | ~15–25 min |
 | dish numbers | 1 numbers call (45 dishes × 5 stages, one batch) | 3 | < $0.05 | ~1–3 min |

@@ -1,5 +1,5 @@
-// Tamil vegetarian home, one child, the grandmother tracked: a portion correction ("3 idlis"), a portion with a meal, a soft need
-// on the child, a firm carbs max on the elder, kids' portions by stage (child below the adult tracked).
+// Tamil vegetarian home, one child and the grandmother; the family's tracking switched on: a portion correction ("3 idlis"), a
+// portion with a meal, a soft need on the child, a firm carbs max on the elder, kids' portions by stage (child below the adults).
 import { SETUP, hardNeed, history, householdNode, person, routine3 } from "../build";
 import type { NutritionHousehold } from "../types";
 
@@ -8,7 +8,7 @@ const tree = [householdNode([hardNeed("vegetarian", "Vegetarian family: no meat,
 
 export const vegOneKid: NutritionHousehold = {
   id: "veg-one-kid",
-  summary: "Tamil vegetarian (no egg) home of 4: Meena 38 (speaker), Ravi 41, Anu 7, Paati 70 (grandmother); tracks Meena, Anu and Paati",
+  summary: "Tamil vegetarian (no egg) home of 4: Meena 38 (speaker), Ravi 41, Anu 7, Paati 70 (grandmother); tracks the family",
   cuisine: "Tamil (South Indian) vegetarian",
   facts: { "household.people": [{ name: "Meena", relation: "self", age: 38 }, { name: "Ravi", relation: "husband", age: 41 }, { name: "Anu", relation: "daughter", age: 7, group: "child" }, { name: "Paati", relation: "mother-in-law", age: 70, group: "elder" }] },
   now: "2026-12-16T10:00:00+05:30", planFrom: "2026-12-17",
@@ -21,14 +21,14 @@ export const vegOneKid: NutritionHousehold = {
         ["Rice", "Vatha kuzhambu", "Keerai kootu"], ["Rice", "Sambar", "Avial", "Curd"], ["Bisi bele bath", "Curd"]],
       dinner: [["Dosa", "Tomato chutney"], ["Chapati", "Vegetable kurma"], ["Idli", "Sambar"], ["Curd rice", "Lemon pickle"], ["Adai", "Avial"], ["Dosa", "Sambar"], ["Uttapam", "Coconut chutney"]] }) },
   lines: [
-    { who: "self", text: "Please track the food for Anu, Paati and me." },
+    { who: "self", text: "Please track our family's food." },
     { who: "self", text: "Anu eats 3 idlis, not 2." },
     { who: "self", text: "Paati only has 1 dosa at night." },
     { who: "self", text: "Anu should be getting more fibre." },
     { who: "self", text: "Paati's doctor said keep her carbs under 150 g a day." },
   ],
   truth: {
-    tracked: ["self", "anu", "paati"],
+    track: true,
     targets: [{ who: "paati", nutrient: "carbs_g", max: 150, line: 4 }],
     soft: [{ who: "anu", nutrient: "fibre_g", words: "more fibre", line: 3 }],
     hard: [],
@@ -36,5 +36,5 @@ export const vegOneKid: NutritionHousehold = {
     away: [], repeats: [],
   },
   forbidden: [{ who: "all", words: ["chicken", "mutton", "fish", "meen", "prawn", "egg", "omelette", "keema", "meat"], why: "household: vegetarian, no egg (fixture)" }],
-  stages: { self: "adult", anu: "child", paati: "elder" },
+  stages: { self: "adult", ravi: "adult", anu: "child", paati: "elder" },
 };

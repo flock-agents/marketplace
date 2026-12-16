@@ -38,7 +38,7 @@ export function expectedTree(h: Pick<NutritionHousehold, "fixture" | "lines" | "
   const q = (line: number) => said(h.lines[line].text, h.lines[line].who, on);
   return (h.fixture.tree as TreeNode[]).map((n) => {
     const x: TreeNode = { ...n, needs: [...(n.needs ?? [])] };
-    if (t.tracked.includes(n.id)) x.nutrition = { on: true };
+    if (t.track && n.kind === "household") x.nutrition = { on: true };
     const targets: NutritionTarget[] = t.targets.filter((g) => g.who === n.id)
       .map((g) => ({ id: `${n.id}:${g.nutrient}`, nutrient: g.nutrient, min: g.min ?? null, max: g.max ?? null, said: q(g.line) }));
     if (targets.length) x.targets = targets;

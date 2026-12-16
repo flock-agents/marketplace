@@ -8,14 +8,14 @@
 // Families: every evals/families/*.json (seedFamily), server/core/fixtures/owner-v5-11-home.json (tree and routine, default
 // weights and bars) and the two recorded conversations server/core/fixtures/{museglow-2dec,shiva-v5-5}.json (replayed once a run
 // through tell, scripts/replay-v5.ts, and the home it saved seeded like the others). Each run, on its own fresh homes, plans the
-// next 7 days with make_plan (the plan op) five times: a baseline with nobody tracked, then
-//   inform:        every adult (adult, elder, or no stage) tracked, no targets
+// next 7 days with make_plan (the plan op) five times: a baseline with tracking off, then
+//   inform:        the family's tracking on (owner, 16 Dec: one switch; everyone counted), no targets
 //   firm-protein:  the same, and one adult protein_g min 60 (any number is a firm target; owner, 15 Dec)
 //   firm-carbs:    the same, and one elder (else an adult) carbs_g max 150
 //   soft:          the same, and the first adult's need "More protein" (words with no number: a soft need, no target)
-// Tracking, portions, targets and the soft need are written on the person nodes directly (the read is not under test). Portions
-// (round 6: per person per dish): one numbers read a run, with everyone usually home's default portions in it, for the dishes of
-// the family's plans before the window (reported per person with their stage), kept for the tracked people; a planned dish with
+// The switch (on the household node), portions, targets and the soft need are written on the tree directly (the read is not under
+// test). Portions (round 6: per person per dish): one numbers read a run, with everyone usually home's default portions in it, for
+// the dishes of the family's plans before the window (reported per person with their stage), kept for everyone; a planned dish with
 // none gets its default with the plan run's own numbers read.
 // Bars (exit 1 when one breaks; none passes unless every scenario of every run planned): inform uses the baseline's revise
 // rounds ±0 on ≥ 2 of 3 runs (all of 1 run); no planned dish that no plan/revise answer of the run named (a found dish counts
@@ -31,7 +31,7 @@ import type { ModelCall, ModelRequest } from "../server/model";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
 import { portionPeople, readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
-import { convert, dayNumbers, plateNumbers, NUTRIENTS, targetGaps, type DayNumbers, type Gap, type Nutrient, type NutritionTarget, type Portion } from "../server/core/nutrition";
+import { convert, dayNumbers, plateNumbers, NUTRIENTS, targetGaps, withTracking, type DayNumbers, type Gap, type Nutrient, type NutritionTarget, type Portion } from "../server/core/nutrition";
 import { dishKey } from "../server/core/shapes";
 import { numbersBook } from "../server/dishBook";
 import { addDays } from "../server/dates";
@@ -152,18 +152,18 @@ function window(f: FamilyFixture, now0: string): { from: string; now: string } {
   return { from, now: `${addDays(from, -1)}T12:00:00+05:30` };
 }
 
-/** The household of a scenario: the adults tracked with their default portions, and the scenario's one target or soft need. */
+/** The household of a scenario: the family's tracking on, everyone with their default portions, and the scenario's one target or
+ *  soft need on an adult (everyone else told their numbers only). */
 function scenarioTree(tree: TreeNode[], s: Scenario, people: Person[], targetWho: TargetWho, on: string): TreeNode[] {
   if (s === "baseline") return tree;
-  const adults = new Set(people.filter((p) => STAGE_ADULT.has(p.stage)).map((p) => p.id));
-  return tree.map((n) => {
-    if (!adults.has(n.id)) return n;
-    const p = people.find((x) => x.id === n.id)!;
+  return withTracking({ tree } as Household, true).tree.map((n) => {
+    const p = people.find((x) => x.id === n.id);
+    if (!p) return n;
     const targets: NutritionTarget[] = [];
     if (s === "firm-protein" && n.id === targetWho.protein) targets.push({ id: `${n.id}-protein_g`, nutrient: "protein_g", min: 60, max: null, said: { quote: "about 60 g protein a day", by: null, on } });
     if (s === "firm-carbs" && n.id === targetWho.carbs) targets.push({ id: `${n.id}-carbs_g`, nutrient: "carbs_g", min: null, max: 150, said: { quote: "keep carbs under 150 g a day", by: null, on } });
     const soft = s === "soft" && n.id === targetWho.protein ? [{ id: `${n.id}-more-protein`, text: "More protein", meals: [], hard: false, said: { quote: "more protein for them", by: null, on } }] : [];
-    return { ...n, nutrition: { on: true }, portions: [...(n.portions ?? []), ...p.portions], ...(targets.length ? { targets } : {}), ...(soft.length ? { needs: [...(n.needs ?? []), ...soft] as TreeNode["needs"] } : {}) };
+    return { ...n, portions: [...(n.portions ?? []), ...p.portions], ...(targets.length ? { targets } : {}), ...(soft.length ? { needs: [...(n.needs ?? []), ...soft] as TreeNode["needs"] } : {}) };
   });
 }
 
@@ -246,8 +246,8 @@ function portionsBar(people: Person[]): { applies: boolean; pass: boolean; why: 
 async function runFamily(fam: Family, run: number) {
   const { fixture: f, now0 } = await fam.load();
   const w = window(f, now0);
-  // Stages and default portions for everyone usually home (tracking on, for portionPeople's read only).
-  const everyone = { tree: f.tree.map((n) => (home(n) ? { ...n, nutrition: { on: true } } : n)), routine: f.routine, weights: f.weights, bars: f.bars } as Household;
+  // Stages and default portions for everyone usually home (the family's tracking on, for portionPeople's read only).
+  const everyone = withTracking({ tree: f.tree.filter((n) => n.kind !== "person" || home(n)), routine: f.routine, weights: f.weights, bars: f.bars } as Household, true);
   // The same dishes for everyone, so stages compare: the family's planned dishes before the window, in the units read for them.
   const portionCalls: CallRow[] = [];
   const ask = askWith(model(portionCalls));

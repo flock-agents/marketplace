@@ -77,31 +77,55 @@ export function stageOrder(saved: readonly TreeNode[], stages: Record<string, St
   return { pass: !why.length, compared, why };
 }
 
-/** The read-back's structure: "I have assumed <stage> portion sizes for <name|you>, ...", a day line, one line a home meal in the
- *  routine's order, no meal the person is away for that day, each dish with a portion or "(not counted yet)". */
-export function readBackShape(view: string, o: { stage: string; name: string; you: boolean; meals: string[]; awayOn: (weekday: Weekday, meal: string) => boolean; from: string }): { pass: boolean; why: string[] } {
+/** The family's one read-back (owner, 16 Dec): "I have assumed <stage> portion sizes for <names>, and <stage> for <names>, correct
+ *  me if I am wrong." naming each person of `people` exactly once ("you" for the speaker) with their expected stage (anyone with
+ *  no stage word listed first, without one), a day line, then each home meal in the routine's order as "<Meal>:" with one line a
+ *  person ("<Name>: <dish> <portion> · ..."), never a person away for that meal that day, each dish with a portion or "(not
+ *  counted yet)". */
+export function readBackShape(view: string, o: { people: { who: string; name: string; you: boolean; stage: string }[]; meals: string[]; awayOn: (who: string, weekday: Weekday, meal: string) => boolean; from: string }): { pass: boolean; why: string[] } {
   const lines = String(view ?? "").split("\n").map((l) => l.trim()).filter(Boolean), why: string[] = [];
-  const head = new RegExp(`^I have assumed (\\w+) portion sizes for (.+?), correct me`, "i").exec(lines[0] ?? "");
+  const said = (p: { name: string; you: boolean }) => (p.you ? "you" : p.name.toLowerCase());
+  const head = /^I have assumed (.+), correct me if I am wrong\.$/i.exec(lines[0] ?? "");
   if (!head) why.push(`first line: ${JSON.stringify(lines[0] ?? "")}`);
   else {
-    if (head[1].toLowerCase() !== o.stage) why.push(`stage ${head[1]}, expected ${o.stage}`);
-    if (head[2].toLowerCase() !== (o.you ? "you" : o.name.toLowerCase())) why.push(`for "${head[2]}", expected ${o.you ? "you" : o.name}`);
+    // "<stage> portion sizes for A and B, <stage> for C, and <stage> for D" (or "portion sizes for E, ..." with no stage word).
+    const named = new Map<string, string | null>();
+    const part = /(?:^|,\s+(?:and\s+)?)(?:(\w+)\s+)?(?:portion sizes\s+)?for\s+(.+?)(?=,\s+(?:and\s+)?\w+\s+for\s|$)/gi;
+    for (const m of head[1].matchAll(part)) {
+      const stage = m[1] && m[1].toLowerCase() !== "portion" ? m[1].toLowerCase() : null;
+      for (const n of m[2].split(/,\s+|\s+and\s+/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+        if (named.has(n)) why.push(`${n} named twice`);
+        named.set(n, stage);
+      }
+    }
+    for (const p of o.people) {
+      if (!named.has(said(p))) { why.push(`${p.you ? "you" : p.name} not named`); continue; }
+      if (named.get(said(p)) !== p.stage) why.push(`stage ${named.get(said(p)) ?? "none"} for ${said(p)}, expected ${p.stage}`);
+    }
+    for (const n of named.keys()) if (!o.people.some((p) => said(p) === n)) why.push(`"${n}" named, not expected`);
   }
   const DAYS: Record<string, Weekday> = { monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri", saturday: "Sat", sunday: "Sun" };
   const dayLine = /^(Tomorrow|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday):$/i.exec(lines[1] ?? "");
   if (!dayLine) why.push(`day line: ${JSON.stringify(lines[1] ?? "")}`);
   const weekday: Weekday | null = !dayLine ? null : /tomorrow/i.test(dayLine[1]) ? weekdayOf(o.from) : DAYS[dayLine[1].toLowerCase()];
-  const mealLines = lines.slice(2);
-  let last = -1;
-  for (const l of mealLines) {
+  let last = -1, meal: string | null = null, plates = 0;
+  for (const l of lines.slice(2)) {
+    const head = /^([^:]+):$/.exec(l);
+    if (head) {
+      const at = o.meals.findIndex((x) => x.toLowerCase() === head[1].trim().toLowerCase());
+      if (at < 0) why.push(`unknown meal ${head[1]}`); else if (at <= last) why.push(`meals out of order at ${head[1]}`); else last = at;
+      meal = at >= 0 ? o.meals[at] : null;
+      continue;
+    }
     const m = /^([^:]+):\s*(.+)$/.exec(l);
-    if (!m) { why.push(`not a meal line: ${l}`); continue; }
-    const at = o.meals.findIndex((x) => x.toLowerCase() === m[1].trim().toLowerCase());
-    if (at < 0) why.push(`unknown meal ${m[1]}`); else if (at < last) why.push(`meals out of order at ${m[1]}`); else last = at;
-    if (weekday && at >= 0 && o.awayOn(weekday, o.meals[at])) why.push(`${m[1]} listed though away on ${weekday}`);
+    if (!m || !meal) { why.push(`not a person's line under a meal: ${l}`); continue; }
+    plates++;
+    const p = o.people.find((x) => (x.you ? "you" : x.name.toLowerCase()) === m[1].trim().toLowerCase());
+    if (!p) why.push(`${meal}: unknown person ${m[1]}`);
+    else if (weekday && o.awayOn(p.who, weekday, meal)) why.push(`${p.name} at ${meal} though away on ${weekday}`);
     for (const d of m[2].split("·").map((x) => x.trim())) if (!/(\(not counted yet\)|\d|[¼½¾])(\s*(piece|pieces|bowl|bowls|cup|cups|tbsp|tsp))?$/i.test(d)) why.push(`no portion: ${d}`);
   }
-  if (!mealLines.length) why.push("no meal lines");
+  if (!plates) why.push("no plate lines");
   return { pass: !why.length, why };
 }
 

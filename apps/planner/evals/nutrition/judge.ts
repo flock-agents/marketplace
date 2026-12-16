@@ -19,11 +19,11 @@ export async function judgeNeedTexts(call: JudgeCall, items: { said: string; who
 export type PlanJudgeInput = { cuisine: string;
   /** People with hard rules: their rules in words and their plates (date meal: dishes). */ rules: { person: string; rules: string[]; plates: string[] }[];
   /** Dishes no range row covers, with the per-unit numbers the planner used. */ dishes: { dish: string; unit: string; kcal: number; protein_g: number }[];
-  /** Each tracked person's read-back, with their age. */ readBacks: { person: string; age: number; text: string }[] };
+  /** The family's one read-back (owner, 16 Dec), with each person's age. */ readBack: { text: string; people: { person: string; age: number }[] } };
 export type PlanJudge = { hidden: { person: string; plate: string; dish: string; why: string }[]; implausible: { dish: string; why: string }[]; readBacks: { person: string; ok: boolean; why: string }[] };
 
-/** Plan: hidden ingredients that break a hard rule, implausible numbers for dishes the ranges do not cover, read-backs that read
- *  wrong (wrong person, a stage that does not fit the age, dishes not on that person's plate). One call. */
+/** Plan: hidden ingredients that break a hard rule, implausible numbers for dishes the ranges do not cover, and per person, where
+ *  the read-back reads wrong for them (a stage that does not fit the age, portions that do not fit them). One call. */
 export async function judgePlan(call: JudgeCall, i: PlanJudgeInput): Promise<PlanJudge> {
   const j = await call({ system: "You review a home meal plan for an Indian family as an experienced home cook and nutritionist. Answer only JSON.",
     user: [`Cuisine: home-cooked ${i.cuisine}.`,
@@ -31,8 +31,8 @@ export async function judgePlan(call: JudgeCall, i: PlanJudgeInput): Promise<Pla
       JSON.stringify(i.rules),
       `2. Numbers. For each dish, the planner's numbers per one unit (piece = one as served; bowl 150 ml; cup 200 ml; tbsp 15 ml). List the dishes whose kcal or protein per unit look implausible for a home-cooked version, with the range you expect.`,
       JSON.stringify(i.dishes),
-      `3. Read-backs. Each tells a person the portion sizes assumed for them. Does it fit the person's age (toddler 1–3, child 4–12, teen 13–17, adult, elder 65+) and read sensibly for them?`,
-      JSON.stringify(i.readBacks),
+      `3. Read-back. One message tells the family the portion sizes assumed for each person, then tomorrow's plates with each person's portions. For each person listed with their age: does the size assumed for them fit their age (toddler 1–3, child 4–12, teen 13–17, adult, elder 65+), and do their portions read sensibly for them?`,
+      JSON.stringify(i.readBack),
       `JSON: {"hidden":[{"person":"","plate":"<date meal>","dish":"","why":""}],"implausible":[{"dish":"","why":""}],"readBacks":[{"person":"","ok":true,"why":""}]}`].join("\n\n") });
   return { hidden: Array.isArray(j?.hidden) ? j.hidden : [], implausible: Array.isArray(j?.implausible) ? j.implausible : [], readBacks: Array.isArray(j?.readBacks) ? j.readBacks : [] };
 }
