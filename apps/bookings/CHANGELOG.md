@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- Services has its line under the title again: "What people can book, and how long each takes".
+- Built with Flock's component library 1.18.0 (page subtitles). Needs Flock 0.34.0 or later. A customized copy: take the
+  `customize` block of `flock.app.json`.
+
 ## 1.2.0-beta.6
 
 - The Services page is a page file, `pages/services.json`: the `all_services` view of every service, then the note that a

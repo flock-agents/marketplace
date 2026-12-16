@@ -112,7 +112,8 @@ These are app settings, not code. `GET /api/_app` shows them under `settings`; c
 
 - `today`: today and tomorrow big, then the next days compact, one block per day (Schedule). Click a booking to mark it done (this never re-checks opening hours) or no-show, edit, move, cancel or delete it (cancel and delete ask first, with Undo). The `+` on a day opens Book on that day. Cancelled bookings are hidden here.
 - `book`: pick a day and a service, tap a free time, then say who is coming. Taken times stay visible but cannot be picked, and times already past today count as taken.
-- `services` (`pages/services.json`, drawn by AppShell): the `all_services` view over `services` and a note on times. Cells
+- `services` (`pages/services.json`, drawn by AppShell, under the line "What people can book, and how long each takes",
+  `customize.pages.services.subtitle`): the `all_services` view over `services` and a note on times. Cells
   edit in place, "+ New" adds a service from the "Service" row template (30 minutes, a "Before the visit" heading), and a
   service opens as its own page with every field, its body and Delete. The fields are named once in `src/fields.ts`
   (`defineTableFields`). Viewers without the "data" level see it read-only.
