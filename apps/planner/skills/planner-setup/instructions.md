@@ -30,7 +30,7 @@ planner's tables directly.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
    true`: setup is finished; never say so before. Its answer is facts (`saved`, `changed`, `still_short`, `ask`, `view`):
-   your reply is your own words from them. A `view` is sent unchanged, as its own message (a line with only `---` between it
+   your reply is your own words from them. A `view` is sent exactly as given, copied character for character and never retyped (every number keeps its own unit), as its own message (a line with only `---` between it
    and your words), in that turn, even when the turn is about something else.
    The focus's "Ask next" is the question your reply asks, in your words, even when more messages came in before you replied
    (two voice notes in a row): pass them all to `planner_tell` and ask what its latest focus says. Never drop it, never swap it

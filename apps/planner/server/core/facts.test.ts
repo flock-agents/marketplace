@@ -46,6 +46,19 @@ describe("facts in code's words", () => {
     expect(skill).toContain("`people`: each person whose own plate changed there");
   });
 
+  // Live run 8 bug 9: the Butler retyped the view and wrote "906 g" for "906 kcal". Flock does not post the view (owner, round 4:
+  // the Butler sends it); the skills and the tool text say to copy it exactly, never retype it.
+  it("the skills and tool text: the view is copied exactly, character for character, never retyped", async () => {
+    const { readFileSync } = await import("fs");
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+    expect(read("../../skills/planner/instructions.md")).toContain("exactly as given, character for character");
+    expect(read("../../skills/planner/instructions.md")).toContain("never retype or reformat it");
+    expect(read("../../skills/planner-setup/instructions.md")).toContain("copied character for character and never retyped");
+    const app = read("../../flock.app.json");
+    expect(app).not.toMatch(/view unchanged|send it unchanged|a view unchanged/);
+    expect(app.match(/never retyped/g)?.length).toBe(5);
+  });
+
   it("shortOf: one entry a person, nutrient and day; \"you\" for the sender; amounts with their unit, the aim as at least / at most", () => {
     const target = { id: "p", nutrient: "protein_g", min: 75 } as never;
     const gaps = [{ who: "asha", date: "2026-12-17", target, have: 58.4, meals: [] }, { who: "asha", date: "2026-12-17", target, have: 58.4, meals: ["x"] },

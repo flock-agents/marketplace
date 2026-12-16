@@ -426,7 +426,8 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
     expect(operations.find((o) => o.name === "tell")!.description).toContain("Answers facts, never a message to send");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("send view unchanged as its own message");
+    // Live run 8 bug 9: the view is copied exactly, never retyped ("906 kcal" came out as "906 g").
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("send view as its own message exactly as given (copied character for character, never retyped)");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
@@ -438,12 +439,13 @@ describe("the agent's interface", () => {
     // Round 4 (owner, 15 Dec): the planner no longer writes the chat reply; no "send its message word for word" for a chat turn.
     for (const text of [g, setupSkill]) expect(text).not.toContain("answers with a `message`, send it");
     expect(g).toContain("**Its answer is facts; the reply is yours.**");
-    expect(g).toContain("Send `view` unchanged as its own message (a line with only `---` between your words and it): you may send fewer WHOLE days");
+    expect(g).toContain("Send `view` as its own message, exactly as given, character for character (a line with only `---` between your words and it): copy it, never retype or reformat it");
+    expect(g).toContain("you may send fewer WHOLE days");
     expect(g).toContain("never change, add or drop a dish or a number inside a day you send. Dish names and numbers only from this answer, never from earlier in the chat");
     expect(g).toContain("if it has no number for what was asked, say so rather than estimate");
     expect(g).toContain("Nothing changed and nothing short: say so in your own words.");
     expect(g).toContain("never stay silent on a question.");
-    expect(setupSkill).toContain("A `view` is sent unchanged, as its own message (a line with only `---` between it and your words), in that turn, even when the turn is about something else.");
+    expect(setupSkill).toContain("A `view` is sent exactly as given, copied character for character and never retyped (every number keeps its own unit), as its own message (a line with only `---` between it and your words), in that turn, even when the turn is about something else.");
     expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
     expect(g).toContain("(only the household read below is allowed), and never write a plan in your own words; operations are fine.");
     expect(g).not.toContain("api/_data");
