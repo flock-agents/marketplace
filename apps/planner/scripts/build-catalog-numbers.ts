@@ -5,10 +5,12 @@
 // pick call, else the model's estimate: no web search here), the numbers summed per unit, and the default portion per life stage
 // (one generic person per stage, as eval-dish-numbers.ts asks it).
 //
-//   bun scripts/build-catalog-numbers.ts [--cap 1] [--fresh] [--only "<dish>,<dish>"]
+//   bun scripts/build-catalog-numbers.ts [--cap 1] [--fresh] [--only "<dish>,<dish>"] [--repick "<ingredient>,<ingredient>"]
 //
 // The ingredient values a run found are kept in the file too, and the next run starts from them (--fresh: from none), so a re-run
-// asks only for what is new. A dish whose read failed or whose ingredient found no values is left out and listed; run again to
+// asks only for what is new. --only: read just these dishes again, the rest kept as they are. --repick: these ingredients' values
+// are picked again (core/ingredients.ts); with no --only, no dish is read again. Every dish's numbers are then summed again from the ingredient values the file keeps, so
+// an ingredient picked again changes every dish made with it, with no numbers call. A dish whose read failed or whose ingredient found no values is left out and listed; run again to
 // fill it in. --cap: the most dollars the run may spend (it stops before the next batch past it). Needs the OpenRouter key the
 // evals use (evals/lib/model.ts).
 import { existsSync, readFileSync, writeFileSync } from "fs";
@@ -17,7 +19,7 @@ import catalogJson from "../server/kinds.json";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
 import { readNumbers, type PortionPerson, type Stage } from "../server/core/numbers";
-import { ingredientKey, memoryStore, type IngredientValue } from "../server/core/ingredients";
+import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientValue } from "../server/core/ingredients";
 import type { Measure, Numbers } from "../server/core/nutrition";
 import { appModel, arg, flag, spend, type CallRow } from "../evals/lib/model";
 import { commitSha, PROD_UPSTREAM } from "../evals/lib/prod";
@@ -36,13 +38,15 @@ const CHUNK = 50;
 
 if (import.meta.main) {
   const cap = Number(arg("cap") ?? 1), only = arg("only")?.split(",").map((s) => norm(s)).filter(Boolean);
+  const repick = new Set((arg("repick")?.split(",") ?? []).map(ingredientKey).filter(Boolean));
   const kinds = (catalogJson as unknown as { kinds: { name: string; items: { name: string }[] }[] }).kinds;
   const all = kinds.flatMap((k) => k.items.map((it) => it.name));
   const before: CatalogNumbersFile | null = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : null;
-  const seed: IngredientValue[] = flag("fresh") || !before ? [] : Object.entries(before.ingredients).map(([name, v]) => ({ name, per: v.per, source: v.source, food: v.food, at: before.built.at }));
+  const seed: IngredientValue[] = flag("fresh") || !before ? [] : Object.entries(before.ingredients).filter(([name]) => !repick.has(ingredientKey(name)))
+    .map(([name, v]) => ({ name, per: v.per, source: v.source, food: v.food, at: before.built.at }));
   const store = memoryStore(seed);
-  const dishes: Record<string, CatalogDishNumbers> = only ? { ...(before?.dishes ?? {}) } : {};
-  const todo = only ? all.filter((d) => only.includes(norm(d))) : all;
+  const dishes: Record<string, CatalogDishNumbers> = only || repick.size ? { ...(before?.dishes ?? {}) } : {};
+  const todo = only ? all.filter((d) => only.includes(norm(d))) : repick.size ? [] : all;
   const calls: CallRow[] = [];
   const ask = askWith(appModel({ upstream: PROD_UPSTREAM, prodTiers: true, sink: calls }));
   const people = (names: string[]): PortionPerson[] => STAGES.map((s) => ({ id: s, name: s, relation: s, stage: s, age: AGES[s], about: [], needs: [], said: [], dishes: names.map((dish) => ({ dish })) }));
@@ -65,6 +69,16 @@ if (import.meta.main) {
   // One more read for the dishes left out (a failed call, a row dropped, an ingredient with no values).
   const left = todo.filter((d) => !dishes[d]);
   if (left.length) { console.log(`again for ${left.length}: ${left.join(", ")}`); await read(left); }
+  // The ingredients picked again that no dish read again named: picked on their own.
+  const again = [...repick].filter((k) => !store.rows.has(k));
+  if (again.length) await ingredientValues(ask, again, { store, log: (l) => logs.push(l) });
+  // Every dish summed again from the ingredient values kept (a dish one of whose ingredients has none left is read again next run).
+  for (const [d, x] of Object.entries(dishes)) {
+    const values = store.get(x.ingredients.map((g) => g.name));
+    const per = dishPer(x.ingredients, values);
+    if (!per) { delete dishes[d]; continue; }
+    dishes[d] = { ...x, per, ingredients: x.ingredients.map((g) => ({ ...g, source: values.get(ingredientKey(g.name))!.source })) };
+  }
   const missing = all.filter((d) => !dishes[d]);
   const used = new Set(Object.values(dishes).flatMap((d) => d.ingredients.map((g) => ingredientKey(g.name))));
   const ingredients = Object.fromEntries([...store.rows.values()].filter((v) => used.has(v.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
