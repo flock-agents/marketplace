@@ -11,5 +11,5 @@
       "filter": [{ "field": "status", "op": "ne", "value": "Done" }, { "field": "due", "op": "lt", "value": "today" }] } } },
   { "type": "View", "id": "all_items", "props": {
     "table": "items", "name": "All items",
-    "view": { "layout": "table", "properties": ["title", "status", "owner", "due", "priority"], "sort": ["status", "due"] } } }
+    "view": { "layout": "table", "properties": ["title", "status", "owner", "due", "priority"], "sort": ["status.group", "due"] } } }
 ]

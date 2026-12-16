@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Rows with a status: vendors, repairs, collections, anything to follow up. Not for hiring (use pipeline).",
-  "version": "1.2.0-beta.8",
+  "version": "1.2.0-beta.9",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -58,7 +58,17 @@
     "pages": {
       "list": {
         "label": "All",
-        "open": true
+        "open": true,
+        "subtitle": {
+          "table": "items",
+          "one": "in the list",
+          "many": "in the list"
+        },
+        "heading": "$app",
+        "empty": {
+          "title": "Nothing here yet",
+          "hint": "Add the first row, or ask the assistant to."
+        }
       }
     },
     "tables": {
@@ -100,7 +110,8 @@
             },
             "body": "templates/vendor.json"
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       }
     },
     "views": {

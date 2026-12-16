@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- The table lists every open item by due date again, whatever its status (New, In progress, Waiting), with Done items last, as 1.1 did (`sort: ["status.group", "due"]` in `pages/list.json`).
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- The page is titled by the tracker's own name again (`heading: "$app"`; the tab still reads All), and says how many are in the list under the title.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- Built with Flock's component library 1.18 (page headings, empty words, subtitles). Needs Flock 0.34.0 or later. A customized copy: take the `list` page in `flock.app.json` `customize.pages`.
+
 ## 1.2.0-beta.8
 
 - "Due this week" counts open items due in the next 7 days again, from today (`today+7`), not only up to Sunday.
