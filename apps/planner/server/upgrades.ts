@@ -5,6 +5,8 @@ import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { house, item_events, items, library, orders, planner_household, slot_dishes } from "./db/schema";
 import { dishKey, PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
+import { kindNamed } from "./core/catalog";
+import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
@@ -75,10 +77,54 @@ function familyTracking(tx: Db, _today: string, changes: Change[]): Record<strin
   return { rows, on };
 }
 
+/** Old kind rows (before round 6: `{kind: "bread", meal: "Dinner", count: 3, by: "family"}`, no dish) named for the catalog kind they
+ *  were said about, so a family's stated count keeps meaning what it meant: that many of every dish of that kind at that meal
+ *  (servingsOf). The kind is the catalog's kind of that name, else of a word the family said ("I eat 3 rotis at dinner": Roti).
+ *  A row already named, a model row, or one no catalog kind fits is left as it is (it counts for nothing). Safe to run twice. */
+function oldKindRows(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let named = 0, rows = 0;
+  type Row = { dish?: unknown; kind?: unknown; by?: unknown; said?: { quote?: unknown } };
+  const nameOf = (r: Row): string | null => {
+    if (typeof r.kind !== "string" || kindNamed(r.kind) === r.kind) return null;
+    const quote = typeof r.said?.quote === "string" ? r.said.quote : "";
+    for (const w of [r.kind.replace(/_/g, " "), ...quote.split(/\s+/)]) { const k = kindNamed(w) ?? kindNamed(wordKey(w)); if (k) return k; }
+    return null;
+  };
+  for (const h of tx.select().from(planner_household).all()) {
+    let tree: { portions?: Row[] }[];
+    try { tree = JSON.parse(h.tree); } catch { continue; }
+    if (!Array.isArray(tree)) continue;
+    let here = 0;
+    const out = tree.map((n) => {
+      if (!Array.isArray(n?.portions)) return n;
+      return { ...n, portions: n.portions.map((r) => {
+        if (r?.dish || r?.by !== "family") return r;
+        const k = nameOf(r);
+        if (!k) return r;
+        here++;
+        return { ...r, kind: k };
+      }) };
+    });
+    if (!here) continue;
+    tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+    changes.push(["planner_household", h.id, "update", "app"]);
+    rows++; named += here;
+  }
+  return { rows, named };
+}
+
+/** 5.7.1 was first "who first named each dish" (since removed) and then reused for the family switch (live run 5): a home that
+ *  ran the first never had the second. Both steps check what they find, so a home that had them runs nothing new. */
+function familyTrackingAgain(tx: Db, today: string, changes: Change[]): Record<string, number> {
+  const a = familyTracking(tx, today, changes), b = oldKindRows(tx, today, changes);
+  return { tracking: a.rows, on: a.on, kindRows: b.named };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
-  { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking }];
+  { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking },
+  { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

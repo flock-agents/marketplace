@@ -61,8 +61,8 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.7.1");
-    expect(logged).toHaveLength(3);
+    expect(k.rows("house")[0].data_version).toBe("5.7.2");
+    expect(logged).toHaveLength(4);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,8 +72,8 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(3);
-    expect(k.rows("house")[0].data_version).toBe("5.7.1");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(4);
+    expect(k.rows("house")[0].data_version).toBe("5.7.2");
   });
 
   it("versions compare by their numbers", () => {
@@ -118,7 +118,8 @@ describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family swi
     const k = await home([HOUSE, person("dad", { nutrition: { on: true }, targets: [TARGET], portions: [PORTION] }), person("mom", { nutrition: { on: false } }), person("kabir")]);
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.1 (nutrition tracking for the family): {"rows":1,"on":1}']);
+    expect(logged).toEqual(['data 5.7.1 (nutrition tracking for the family): {"rows":1,"on":1}',
+      'data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":0,"on":0,"kindRows":0}']);
     const tree = k.planner.week.households.load().household.tree;
     expect(tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null], ["mom", null], ["kabir", null]]);
     expect(tree.find((n) => n.id === "dad")).toMatchObject({ targets: [TARGET], portions: [PORTION] });
@@ -131,5 +132,33 @@ describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family swi
     const bare = await home([person("dad", { nutrition: { on: true } })]);
     runUpgrades(bare.kit.db, () => {}, NOW, () => {});
     expect(bare.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null]]);
+  });
+});
+
+describe("the 5.7.2 upgrade (live run 5: 5.7.1 was reused)", () => {
+  const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  // Exactly Viru's rows: an old family kind row and an old model one, next to a dish row.
+  const OLD = { kind: "bread", meal: "Dinner", count: 3, unit: "piece", by: "family", said: { quote: "I eat 3 rotis at dinner" } };
+  const MODEL = { kind: "rice", count: 1, unit: "bowl", by: "model" };
+  const DISH = { dish: "Phulka", count: 2, by: "model" };
+  it("a home already at 5.7.1 from the old step gets the family switch and its kind row named; a second run changes nothing", async () => {
+    const { house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [person("viru", { nutrition: { on: true }, portions: [OLD, MODEL, DISH] }), person("ekta", { nutrition: { on: false } })] as never } }, "app");
+    k.kit.db.update(house).set({ data_version: "5.7.1" }).run();
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":1,"on":1,"kindRows":1}']);
+    const tree = k.planner.week.households.load().household.tree;
+    expect(tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["viru", null], ["ekta", null]]);
+    expect(tree.find((n) => n.id === "viru")!.portions).toEqual([{ ...OLD, kind: "Roti" }, MODEL, DISH] as never);
+    // Run the step again (as a home that ran the new 5.7.1 would): nothing to do.
+    k.kit.db.update(house).set({ data_version: "5.7.1" }).run();
+    const again: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => again.push(l));
+    expect(again).toEqual(['data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":0,"on":0,"kindRows":0}']);
+    expect(k.planner.week.households.load().household.tree).toEqual(tree);
   });
 });
