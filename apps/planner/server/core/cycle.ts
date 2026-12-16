@@ -448,7 +448,7 @@ export function cycle(d: CycleDeps) {
   /** The family line the last search was for (one search a message, owner 15 Dec: tell and its update_plan read the same line). */
   let searchedFor: string | null = null;
   /** What the last plan run left: its target gaps and the dishes found for them. Reset by each call that may say it. */
-  let lastRun: { gaps: Gap[]; found: FoundDish[] } = { gaps: [], found: [] };
+  let lastRun: { found: FoundDish[] } = { found: [] };
   /** The new dishes already saved for each calendar week the plan run touches (Monday to Sunday of every meal it holds or plans),
    *  earlier messages included: on meals the run does not hold, and on those it does. Each week counts against its own
    *  new-dish allowance (owner, 15 Dec). */
@@ -587,7 +587,7 @@ export function cycle(d: CycleDeps) {
       ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household), weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
-    if (!o.quiet) lastRun = { gaps: [...lastRun.gaps, ...loop.gaps], found: [...lastRun.found, ...loop.found] };
+    if (!o.quiet) lastRun = { found: [...lastRun.found, ...loop.found] };
     const order = slotsToRead(o.stored.household.routine.meals).map((m) => m.name);
     loop.changed = inDayOrder(loop.changed, order);
     loop.plan = inDayOrder(loop.plan, order);
@@ -616,14 +616,11 @@ export function cycle(d: CycleDeps) {
     const text = messageText({ title, meals: shown, ...view(stored), link: whole ? link ?? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
     return { text, days: new Set(shownDates(shown)) };
   };
-  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): the gaps this turn's plan
-   *  run left (loop.ts gapsSaid), every tracked person's gaps on the days the view shows, and the gaps of the people whose own
-   *  numbers were this turn's topic (`topic`: tracking, targets or portions changed), on any day ahead. */
-  const gapsToSay = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string>, topic: ReadonlySet<string>): Gap[] => {
-    const now = gapsNow(h, plan);
-    const on = new Set(tracked(h).map((p) => p.id));
-    return [...lastRun.gaps.filter((g) => on.has(g.who)), ...now.filter((g) => shownDays.has(g.date) || topic.has(g.who))];
-  };
+  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): every tracked person's
+   *  gaps on the days the view shows, and the gaps of the people whose own numbers were this turn's topic (`topic`: tracking,
+   *  targets or portions changed), on any day ahead. A date and person filter only (round 7 S9); the Butler words them. */
+  const gapsToSay = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string>, topic: ReadonlySet<string>): Gap[] =>
+    gapsNow(h, plan).filter((g) => shownDays.has(g.date) || topic.has(g.who));
 
   /** set_tracking { person, on, who? } (round 4 C, fix round C1): tracking on or off for one person: no read of the family's
    *  words, no plan, score or search, nothing owed. The person by node id or name, as the chat names them; `who`: the sender, for
@@ -687,7 +684,7 @@ export function cycle(d: CycleDeps) {
     }
     if (!entries.length) return nothing;
     const seqs = new Set(entries.map((e) => e.seq));
-    lastRun = { gaps: [], found: [] };
+    lastRun = { found: [] };
     const joined = joinOwed(entries);
     const want = given ? { ...joined, targets: joined.targets.filter((t) => given.has(mealKey(t))), meals: joined.meals.filter((k) => given.has(k)) } : joined;
     const today = d.today();
@@ -743,10 +740,12 @@ export function cycle(d: CycleDeps) {
     const shown = days.size ? wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days) : [];
     const whole = shown.length > 0 && wholePlanShown(shown, all);
     if (shown.length) facts.view = planView(stored, shown, today, whole).text;
-    // Targets still missed: this run's, the shown days', and those of the people the owed change is about (review I2).
+    // Targets still missed: the shown days', and those of the people the owed change is about (review I2).
     const owedWho = new Set(want.who);
     const topic = new Set(owedWho.has("*") ? tracked(stored.household).map((p) => p.id) : [...owedWho]);
-    const gap = gapFacts(stored.household, gapsToSay(stored.household, all, new Set((whole ? weekFrom(shown, today) : shown).map((m) => m.date)), topic), lastRun.found, all, lastSpeaker(stored));
+    // The household as the run left it (the default portions it filled count).
+    const now = d.households.load().household;
+    const gap = gapFacts(now, gapsToSay(now, all, new Set((whole ? weekFrom(shown, today) : shown).map((m) => m.date)), topic), lastRun.found, all, lastSpeaker(stored));
     facts.still_short = gap.short;
     if (gap.offer) facts.ask.push(gap.offer);
     return { ok: true, facts };
@@ -766,7 +765,7 @@ export function cycle(d: CycleDeps) {
     const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => readKeys0(l, now0))].slice(-1000);
     const none = { ok: true as const, facts: noFacts(), question: null, applied: [] as string[], trace };
     if (!fresh.length) return none;
-    lastRun = { gaps: [], found: [] };
+    lastRun = { found: [] };
     if (!fresh.some((l) => l.who !== ASSISTANT)) {
       // Only the Butler's own lines: kept as context for the next read, nothing to read.
       d.households.save({ ...stored, setup: { ...stored.setup, read: readKeys,
@@ -1204,7 +1203,7 @@ export function cycle(d: CycleDeps) {
       const done = await updatePlan();
       d.log(done.ok ? `owed re-planned before the answer: ${done.facts.changed.length} meal${done.facts.changed.length === 1 ? "" : "s"} changed` : "owed re-plan before the answer failed: kept owed");
       // Its gaps are the earlier message's, never said on this reply (owner, 15 Dec: a gap line only on the reply to its message).
-      lastRun = { gaps: [], found: [] };
+      lastRun = { found: [] };
       ahead = d.plans.list(today, addDays(today, AHEAD_DAYS - 1));
     }
     const toPlan = !restart && !owing && (r.touches.some((t) => t.keep !== "option") || optionTargets.length > 0 || changesAnything(r.changes, known));
@@ -1587,7 +1586,7 @@ export function cycle(d: CycleDeps) {
    *  with the ask to OK it. `quick`: asked for during the setup questions: with the ask to go on with them (SETUP_OFFER).
    *  `fromMinute`: the first day only from the meals eaten at or after it. */
   async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null }): Promise<RangeResult> {
-    lastRun = { gaps: [], found: [] };
+    lastRun = { found: [] };
     const firstNow = !!opts?.first && !d.households.load().setup.firstPlan;
     const r = await rangeRun(from, days, opts);
     if (!r.ok) {
@@ -1600,8 +1599,9 @@ export function cycle(d: CycleDeps) {
     // The setup's first plan is the plan and its ask only (owner, 10 Dec). Any other plan says a target it still misses, with the
     // one offer of dishes found for it (owner, 15 Dec).
     if (firstNow) facts.ask.push({ id: FIRST_PLAN_ID, text: FIRST_PLAN_CLOSE });
-    else if (lastRun.gaps.length) {
-      const gap = gapFacts(stored.household, lastRun.gaps, lastRun.found, r.meals.length ? inOrder(stored, d.plans.list(r.from, r.to)) : [], lastSpeaker(stored));
+    else {
+      const plan = r.meals.length ? inOrder(stored, d.plans.list(r.from, r.to)) : [];
+      const gap = gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastRun.found, plan, lastSpeaker(stored));
       facts.still_short = gap.short;
       if (gap.offer) facts.ask.push(gap.offer);
     }

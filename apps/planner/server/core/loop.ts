@@ -83,7 +83,7 @@ export type LoopInput = {
  *  meal not locked. It goes to the log only, never to the family's message (owner, 10 Dec); the plan is the model's best round. */
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[]; unfixed: string[];
   /** Default portions read this run for the kept plan's dishes, by person id, for the caller to keep. */ portions?: Map<string, Portion[]>;
-  /** Target gaps left after the last round on meals this message could change. */ gaps: Gap[];
+
   /** Dishes found for a gap this run (suggest), used or not. */ found: FoundDish[] }
   | { ok: false; code: string; message: string; trace: string[] };
 
@@ -633,14 +633,6 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   for (const f of tooNew(best)) log(`loop: still over the new-dish allowance after the last round: ${f.text}`);
   // With the family's dishes known, a dish of theirs the model named new is not saved as new.
   const newSaved = i.familyDishes ? [...new Set(best.flatMap((m) => m.status === "cook" ? dishesOf(m).filter(isNewDish(mondayOf(m.date))) : []))] : [...newToFamily];
-  // The gaps this run says (review I2): only those new or worse than before it; a standing gap on a day re-planned for something
-  // else is not this message's to say.
-  const short = (g: Gap) => (typeof g.target.min === "number" && g.have < g.target.min ? g.target.min - g.have : g.have - (g.target.max ?? g.have));
-  const entry = numbersBook ? targetGaps(dayNumbers(plateNumbers(i.range, i.household, numbersOf)), i.household, i.range) : [];
-  const gapKey = (g: Gap) => `${g.who}|${g.date}|${g.target.nutrient}`;
-  // A gap of someone this run's change is about (a target or portions re-check) is always said.
-  const about = (g: Gap) => !!i.recheck && (i.recheck.who.has("*") || i.recheck.who.has(g.who));
-  const gapsSaid = firmOf(best).filter((g) => { const was = entry.find((e) => gapKey(e) === gapKey(g)); return about(g) || !was || short(g) > short(was) + 0.5; });
   // The reads held this run reach the dish book now, only for the dishes on the plan kept.
   const onPlan = new Set(best.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(norm));
   const flush = <T extends { dish: string }>(held: Map<string, T>, keep: ((read: T[]) => void) | undefined, what: string) => {
@@ -653,7 +645,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   flush(heldContents, bookBase?.keep, "contents");
   const portions = new Map<string, Portion[]>();
   for (const x of heldPortions.filter((y) => onPlan.has(norm(y.row.dish)))) portions.set(x.who, [...(portions.get(x.who) ?? []), x.row]);
-  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, gaps: gapsSaid, found, portions };
+  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, found, portions };
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
