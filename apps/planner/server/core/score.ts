@@ -5,7 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
-import { NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { DESCRIBED_MEAL, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -35,7 +35,7 @@ four things and return JSON. Judge only from the household and the plan given (t
    note ("less spicy", "less salt"): it names the dish to change or set aside for them. A note is only for what is different on that plate at
    that meal (their own dish, or a one-off instruction for this meal); a note that only restates a standing need ("less oil",
    "extra ghee on her chapati"), a prep step or a cooking tip is a minor issue: score the plate a little lower, never fail it for
-   that alone. ${PORTION_SANE} who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
+   that alone. ${DESCRIBED_MEAL} ${PORTION_SANE} who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
    their needs; 0: not a meal for them), ok false when it fails, why.
 2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
    dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi

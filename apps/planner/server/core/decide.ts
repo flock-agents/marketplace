@@ -16,7 +16,7 @@ import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
-import { baselineNote, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { baselineNote, DESCRIBED_MEAL, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
@@ -40,6 +40,7 @@ export const MEAL_GUIDE = `How to judge one meal of an Indian family's plan, as 
   can cook from its name (a category such as "Dal", "Sabzi" or "Curry" fails the plate). During a fast the plate is what the fast
   allows. A note that only restates a standing need is a small issue, never a failure. ${PORTION_SANE} Judge only the
   plate and needs given.
+- ${DESCRIBED_MEAL}
 - A need is kept at a meal when the plates it holds for keep it. A need that does not apply on that day or at that meal is kept.
 - A cooking session is the meals one cook makes in one go. Its effort is judged by what its dishes share (a variation from the
   same dough, batter or pot adds little), against the time the family said that cook has.`;

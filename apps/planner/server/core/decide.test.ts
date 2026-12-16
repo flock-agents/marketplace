@@ -285,3 +285,16 @@ describe("tracked plates carry their numbers", () => {
     expect(platesText(h, m)).not.toContain("nutrition targets");
   });
 });
+
+// Live run 6: with no target set, the scorer failed a stated light dinner as "too light", pushing rounds toward heavier dinners.
+describe("a meal the family described is judged against their description", () => {
+  it("the meal guides say so, and only a stated number makes a meal short", async () => {
+    const { MEAL_GUIDE } = await import("./decide");
+    const { SCORE_SYSTEM } = await import("./score");
+    for (const text of [MEAL_GUIDE, SCORE_SYSTEM].map((t) => t.replace(/\s+/g, " "))) {
+      expect(text).toContain("A meal the family described for someone is judged against that description");
+      expect(text).toContain("never too light or too small for them");
+      expect(text).toContain("Only a number the family stated makes a meal short of something");
+    }
+  });
+});

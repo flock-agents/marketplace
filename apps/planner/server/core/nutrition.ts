@@ -199,6 +199,10 @@ export function portionChangeNote(m: PlannedMeal, h: Household, who: string, num
 
 /** Said to a scorer about a portion changed at one meal (owner, 16 Dec: sanity is the prompt's, never a code cap). */
 export const PORTION_SANE = "A portion changed at one meal (said with the plate) is one a real person of that age would eat at one meal; a bigger one is not a meal for them.";
+/** A meal the family described (live run 6: a stated light dinner failed as "too light" with no target set). */
+export const DESCRIBED_MEAL = `A meal the family described for someone is judged against that description (light, small, simple,
+  only one or two dishes): kept that way, it is complete and never too light or too small for them. Only a number the family stated
+  makes a meal short of something, and code checks that number on the day.`;
 
 /** The tree with only the family's own portion rows (round 6 fix C1): what a change is judged on, so a model default filled
  *  quietly is never a change that owes meals or puts someone's gaps in a reply. */
