@@ -168,7 +168,10 @@
 .pl-own { font-size: 13px; color: var(--t-violet-ink); }
 .pl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pl-portion-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px 0 9px; border-radius: var(--radius-pill);
-  border: 1px solid var(--line-2); background: var(--surface); font: 450 14px var(--body); color: var(--ink); white-space: nowrap; box-shadow: 0 1px 0 var(--line); cursor: pointer; }
+  border: 1px solid var(--line-2); background: var(--surface); font: 450 14px var(--body); color: var(--ink); white-space: nowrap; box-shadow: 0 1px 0 var(--line); cursor: pointer;
+  /* A long dish name with "· not counted" wraps inside its chip, never past the page (live run 5: the phone page was 444 px wide). */
+  max-width: 100%; }
+.pl-portion-chip > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-block: 4px; }
 .pl-portion-chip:hover { background: var(--hover); }
 .pl-portion-chip b { font-weight: 650; }
 .pl-chip-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-sizing: border-box; border: 1.5px solid var(--obj-ink); }
