@@ -1,5 +1,6 @@
 // A fake model for the core's tests: each purpose answers from a list in order (the last answer repeats), and every call is
 // recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried.
+// An ingredient's values (ingredients.ts) are answered from a fixture food's name (fixtureFood) unless a test gives answers.
 // What a new dish contains (contents.ts) is read only for a test that gives it
 // answers: otherwise that call reads nothing (as a failed call: nothing is kept, only dish names are checked) and is kept in
 // `unlisted`, out of `calls` and `purposes()`, so a test about the plan's own steps sees only those.
@@ -16,6 +17,10 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
   const used: Record<string, number> = {};
   const call = (async (req: ModelRequest) => {
     if (req.purpose === "contents" && !answers.contents) { unlisted.push(req); return { ok: false, code: "unavailable", message: "no fake answer for contents" }; }
+    // An ingredient's values (ingredients.ts): answered from the fixture foods' own names unless a test gives answers, and kept out
+    // of `calls` like contents, so a test about the plan's steps sees only those.
+    if (req.purpose === "ingredients" && !answers.ingredients) { unlisted.push(req); return { ok: true, json: ingredientsAnswer(req), model: "fake" }; }
+    if (req.purpose === "ingredient_web" && !answers.ingredient_web) { unlisted.push(req); return { ok: true, json: { foods: [] }, model: "fake" }; }
     calls.push(req);
     const list = answers[req.purpose ?? ""];
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
@@ -73,10 +78,29 @@ export const numbersAsked = (req: ModelRequest) => {
   return { dishes: JSON.parse(lines[1]) as string[], people: (at >= 0 ? JSON.parse(lines[at + 1]) : []) as { id: string; stage: string | null; dishes: { dish: string; unit?: string }[] }[] };
 };
 
-/** A numbers answer: each dish asked with `row(dish)` (its unit and numbers), and for each person asked about it `count(dish, who)`
- *  (1 by default) as their portion (round 6 fix I1: the portions come with the numbers), sized for `stage(who)` (adult by default). */
+const NUTRIENT_KEYS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
+/** A fixture ingredient whose name carries its values per 100 g ("test food kcal=150 protein_g=7 ..."): the fake answers its
+ *  ingredients call from the name, so 100 g of it gives a dish exactly these numbers. */
+export const fixtureFood = (per: Partial<Record<(typeof NUTRIENT_KEYS)[number], number>>): string => `test food ${NUTRIENT_KEYS.map((k) => `${k}=${per[k] ?? 0}`).join(" ")}`;
+const fixtureValues = (name: string): Record<string, number> | null => {
+  if (!name.startsWith("test food ")) return null;
+  return Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, Number(new RegExp(`${k}=([\\d.]+)`).exec(name)?.[1] ?? 0)]));
+};
+/** An ingredients answer (ingredients.ts pick): a fixture food is none of the candidates, with its own values as the estimate;
+ *  any other ingredient is its first candidate, or none with no estimate. */
+export const ingredientsAnswer = (req: { user: string }) => {
+  const asked = JSON.parse(req.user.slice(req.user.indexOf("\n") + 1)) as { name: string; candidates: { id: string }[] }[];
+  return { ingredients: asked.map((x) => { const v = fixtureValues(x.name); return v ? { name: x.name, pick: "none", ...v } : { name: x.name, pick: x.candidates[0]?.id ?? "none" }; }) };
+};
+/** A dish row as the numbers call answers it: a row with numbers (`{ unit, kcal, ... }`) is 100 g of a fixture food with them. */
+export const asIngredients = (row: Record<string, unknown>): object => ("ingredients" in row || !("kcal" in row) ? row
+  : { unit: row.unit, ingredients: [{ name: fixtureFood(row as Record<string, number>), grams: 100 }] });
+
+/** A numbers answer: each dish asked with `row(dish)` (its unit and numbers, or its ingredients), and for each person asked about it
+ *  `count(dish, who)` (1 by default) as their portion (round 6 fix I1: the portions come with the numbers), sized for `stage(who)`
+ *  (adult by default). Numbers become 100 g of a fixture food with them (asIngredients). */
 export const numbersAnswer = (row: (dish: string) => object, count: (dish: string, who: string) => number = () => 1, stage: (who: string) => string = () => "adult") => (req: ModelRequest) => {
   const a = numbersAsked(req);
-  return { dishes: a.dishes.map((dish) => ({ dish, ...row(dish),
+  return { dishes: a.dishes.map((dish) => ({ dish, ...asIngredients(row(dish) as Record<string, unknown>),
     portions: a.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: count(dish, p.id), stage: stage(p.id) })) })) };
 };

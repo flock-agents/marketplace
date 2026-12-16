@@ -4,7 +4,7 @@ import { addOwed } from "./owed";
 // better is not kept; the reply never carries the scorer's internal reasons.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, numbersAnswer, numbersAsked, tellAndUpdate, said } from "./fakeModel.fixture";
+import { allPass, asIngredients, fakeModel, fixtureFood, numbersAnswer, numbersAsked, tellAndUpdate, said } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dishBook";
 import { library } from "../db/schema";
@@ -600,7 +600,7 @@ describe("the nutrition offer and the read-back", () => {
   describe("a dish correction reaches that dish's numbers (owner, 15 Dec)", () => {
     const fact = (dish: string, has: string[], quote: string, fits: string[] = []) => ({ touches: [], answered: [], saved: [] as string[],
       dish_contents: [{ dish, fits, has, not: [], quote, by: "Manish" }] });
-    const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", unit: "bowl", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }] });
+    const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", ...asIngredients({ unit: "bowl", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }) }] });
     const sambarKept = (k: Awaited<ReturnType<typeof tracked>>) => keepReadNumbers(k.kit.db, [{ dish: "Drumstick sambar", meal: "Lunch", unit: "bowl", per: { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 } }], "test");
 
     it("\"our sambar has paneer\", read as the plan's Drumstick sambar: its contents and its numbers, estimated again with their words", async () => {
@@ -610,7 +610,8 @@ describe("the nutrition offer and the read-back", () => {
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
       expect(dishContents(k.kit.db, "Drumstick sambar")).toMatchObject({ from: "family" });
       expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
-      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toEqual({ unit: "bowl", per: { kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }, from: "family" });
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toEqual({ unit: "bowl", per: { kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }, from: "family",
+        ingredients: [{ name: fixtureFood({ kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }), grams: 100, source: "model" }] });
       const asked = model.calls.filter((c) => c.purpose === "numbers");
       expect(asked).toHaveLength(1);
       expect(asked[0].user).toContain('- Drumstick sambar: "our sambar has paneer in it"');
@@ -710,20 +711,21 @@ describe("the nutrition offer and the read-back", () => {
     const base = fakeModel({ read: [TRACK, OK], ...answers() });
     let portionsAsked = 0;
     const model = Object.assign(async (req: { purpose?: string }) => {
-      if (req.purpose === "numbers" && ++portionsAsked === 1) return { ok: false, code: "unavailable", message: "down" };
+      // The first read fails: both its tries (numbers.ts readBatch tries a failed call once more).
+      if (req.purpose === "numbers" && ++portionsAsked <= 2) return { ok: false, code: "unavailable", message: "down" };
       return base(req as never);
     }, { calls: base.calls, purposes: base.purposes, unlisted: base.unlisted }) as unknown as ReturnType<typeof fakeModel>;
     const k = await withPlan(model);
     const first = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
     expect(said(first)).toContain("I have assumed portion sizes for you, Lata, Appa and Yash, correct me if I am wrong.");
     expect(said(first)).toContain("\nAppa: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
-    expect(portionsAsked).toBe(2);
+    expect(portionsAsked).toBe(3);
     const rows = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((p) => p.by === "model")).toBe(true);
     const second = await tellAndUpdate(k, { lines: [{ id: "n", text: "thanks", who: "Manish" }] });
     expect(JSON.stringify(second)).not.toContain("I have assumed");
-    expect(portionsAsked).toBe(2);
+    expect(portionsAsked).toBe(3);
   });
 
   it("when no dish on the person's plates has numbers (the numbers call failed), each says not counted yet", async () => {

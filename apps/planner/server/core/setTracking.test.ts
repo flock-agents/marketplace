@@ -28,6 +28,8 @@ const on = (h: typeof HOUSE) => ({ ...h, tree: h.tree.map((n) => (n.kind === "ho
 const cook = (date: string, meal: string, dishes = ["Phulka", "Dal"]): PlannedMeal => ({ date, meal, status: "cook", dishes, plates: [{ who: "household", dishes }] });
 const PLAN: PlannedMeal[] = ["2026-12-03", "2026-12-04"].flatMap((date) => ["Lunch", "Dinner"].map((meal) => cook(date, meal)));
 const per = { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 };
+/** Numbers read from ingredients (owner, 16 Dec): kept with their grams, so never read again as an older whole-dish guess. */
+const GRAMS = [{ name: "wheat flour", grams: 40 }];
 const NO_CALLS = ["read", "plan", "revise", "score", "search", "suggest"];
 const PLATES = (meera = "Phulka 2 · Dal 1 bowl") => `Ravi: Phulka 2 · Dal 1 bowl\nKabir: Phulka 2 · Dal 1 bowl\nMeera: ${meera}`;
 
@@ -35,7 +37,7 @@ async function home(model = fakeModel({ read: [{ touches: [], answered: [], save
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
   k.planner.week.households.save({ ...stored, household: house as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
-  if (numbers) keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per }, { dish: "Dal", meal: "Lunch", unit: "bowl", per }], "test");
+  if (numbers) keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "bowl", per, ingredients: GRAMS }], "test");
   k.planner.week.plans.save(plan, "app");
   return { k, model };
 }
@@ -48,7 +50,7 @@ describe("set_tracking: one switch for the family", () => {
     const k = await boot({ model: fakeModel({}), now: NOW, household: async () => ({ "household.people": [{ name: "Kabir", age: 15 }] }) });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE_ALL as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
-    keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per }, { dish: "Dal", meal: "Lunch", unit: "bowl", per }], "test");
+    keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "bowl", per, ingredients: GRAMS }], "test");
     k.planner.week.plans.save(PLAN, "app");
     expect((await k.op("set_tracking", { on: true })).view).toStartWith("I have assumed adult portion sizes for Ravi and Meera, and teen for Kabir,");
   });
@@ -136,7 +138,8 @@ describe("set_tracking: one switch for the family", () => {
     // The call failed: no stage from Flock and none judged for Meera, so she is named first, with no stage word.
     const plates = PLATES("Phulka (not counted yet) · Dal (not counted yet)");
     expect(r.view).toBe(`I have assumed portion sizes for Meera, adult for Ravi, and child for Kabir, correct me if I am wrong.\nTomorrow:\nLunch:\n${plates}\nDinner:\n${plates}`);
-    expect(model.purposes()).toEqual(["numbers"]);
+    // The failed call is tried once more (numbers.ts readBatch).
+    expect(model.purposes()).toEqual(["numbers", "numbers"]);
     expect(nodeOf(k, "wife").portions ?? []).toEqual([]);
   });
 

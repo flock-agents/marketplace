@@ -33,8 +33,9 @@ import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, portionLines, portionsMissing, targetGaps, tracked, trackingOf, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { dayNumbers, nutritionFindings, plateNumbers, portionLines, portionsMissing, staleNumbers, targetGaps, tracked, trackingOf, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
+import { memoryStore } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
 import { foundLine, type FoundDish } from "./suggest";
 
@@ -216,11 +217,11 @@ function keepPlatesBut(now: PlannedMeal, next: PlannedMeal, named: ReadonlySet<s
   return { ...rest, dishes, plates, ...(portions.length ? { portions } : {}) };
 }
 
-/** One batched call for the dishes on tracked people's plates (and their extras) with no numbers, kept through the book and
- *  never asked again; the same call gives each tracked person's default portion of their dishes with none (round 6 fix I1: no
- *  call of its own), returned as model rows by person id (`added`) for the caller to keep. A failed call keeps nothing: those days
- *  stay partial and are asked again the next time. Nothing to ask (or nobody tracked): no call. `learned`: the normalised names
- *  whose numbers were read. */
+/** One batched read for the dishes on tracked people's plates (and their extras) with no numbers, or with a model's older
+ *  whole-dish guess (staleNumbers: read again from ingredients, owner 16 Dec), kept through the book and never asked again; the
+ *  same call gives each tracked person's default portion of their dishes with none (round 6 fix I1: no call of its own), returned
+ *  as model rows by person id (`added`) for the caller to keep. A failed call keeps nothing: those days stay partial and are asked
+ *  again the next time. Nothing to ask (or nobody tracked): no call. `learned`: the normalised names whose numbers were read. */
 export async function readUnknownNumbers(ask: Ask, h: Household, current: PlannedMeal[], book: NumbersBook, numbersOf: (dish: string) => DishNumbers | null,
   log: (l: string) => void = () => {}, facts: HouseholdFacts | null = null): Promise<{ learned: string[]; added: Map<string, Portion[]> }> {
   const added = new Map<string, Portion[]>();
@@ -229,16 +230,22 @@ export async function readUnknownNumbers(ask: Ask, h: Household, current: Planne
     const k = norm(d);
     if (k && !unknown.has(k)) unknown.set(k, { dish: d.trim(), meal: p.meal });
   }
+  const trackedIds = new Set(tracked(h).map((p) => p.id));
+  for (const m of current) if (m.status === "cook") for (const plate of platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree)) {
+    if (!trackedIds.has(plate.who)) continue;
+    for (const d of plate.dishes) { const k = norm(d); if (k && !unknown.has(k) && staleNumbers(numbersOf(d))) unknown.set(k, { dish: d.trim(), meal: m.meal }); }
+  }
   const missing = portionsMissing(current, h, numbersOf);
   const people = portionPeople(h, facts).filter((p) => missing.has(p.id))
     .map((p) => ({ ...p, dishes: [...missing.get(p.id)!].map(([dish, unit]) => (unit ? { dish, unit } : { dish })) }));
   const names = [...new Map([...[...unknown.values()].map((x) => x.dish), ...people.flatMap((p) => p.dishes.map((x) => x.dish))].map((d) => [norm(d), d])).values()];
   if (!names.length) return { learned: [], added };
-  const r = await readNumbers(ask, names, undefined, people);
+  const r = await readNumbers(ask, names, undefined, people, book.ingredients ?? { store: memoryStore(), log });
   if (!r.ok) { log(`loop: numbers not read (${r.code}) for ${names.join(", ")}: those days stay partial`); return { learned: [], added }; }
-  // Numbers only for the dishes that had none: a dish read for a portion keeps the numbers it had.
-  const read = r.json.filter((x) => unknown.has(norm(x.dish)));
-  if (read.length) book.keep(read.map((x) => ({ dish: x.dish, unit: x.unit, per: x.per, meal: unknown.get(norm(x.dish))!.meal })));
+  // Numbers only for the dishes that had none (or an older guess): a dish read for a portion keeps the numbers it had. A dish
+  // with an ingredient still unknown keeps none yet.
+  const read = r.json.filter((x): x is typeof x & { per: NonNullable<typeof x.per> } => unknown.has(norm(x.dish)) && !!x.per);
+  if (read.length) book.keep(read.map((x) => ({ dish: x.dish, unit: x.unit, per: x.per, ingredients: x.ingredients, meal: unknown.get(norm(x.dish))!.meal })));
   for (const x of r.json) for (const c of x.counts ?? []) {
     const mine = people.find((p) => p.id === c.who)?.dishes.find((y) => norm(y.dish) === norm(x.dish));
     if (mine) added.set(c.who, [...(added.get(c.who) ?? []), { dish: mine.dish, count: c.count, unit: "unit" in mine ? mine.unit : x.unit, by: "model", ...(c.stage ? { stage: c.stage } : {}) }]);
@@ -260,8 +267,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const heldNumbers = new Map<string, NumbersRead>(), heldContents = new Map<string, ContentsRead>();
   const numbersBase = tracked(i.household).length ? i.numbers : undefined;
   const numbersBook: NumbersBook | undefined = numbersBase ? {
-    of: (dish) => { const h = heldNumbers.get(norm(dish)); return h ? { unit: h.unit, per: h.per, from: "model" } : numbersBase.of(dish); },
+    of: (dish) => { const h = heldNumbers.get(norm(dish)); return h ? { unit: h.unit, per: h.per, from: "model", ...(h.ingredients ? { ingredients: h.ingredients } : {}) } : numbersBase.of(dish); },
     keep: (read) => { for (const x of read) heldNumbers.set(norm(x.dish), x); },
+    ...(numbersBase.ingredients ? { ingredients: numbersBase.ingredients } : {}),
   } : undefined;
   const numbersKnown = new Map<string, DishNumbers | null>();
   const numbersOf = (dish: string): DishNumbers | null => {

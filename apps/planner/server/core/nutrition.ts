@@ -4,6 +4,7 @@ import { dishKey, matches } from "./shapes";
 import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Need, type PlannedMeal, type Said, type TreeNode } from "./types";
 import { dayLabel } from "../dates";
+import type { IngredientGrams, IngredientSource } from "./ingredients";
 
 export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
 export type Nutrient = (typeof NUTRIENTS)[number];
@@ -21,8 +22,12 @@ export function convert(count: number, from: Measure, to: Measure): number | nul
   return a === undefined || b === undefined ? null : (count * a) / b;
 }
 
-/** A dish's numbers per one unit (round 6: no food kind; a stored row's old `kind` is ignored). */
-export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family" };
+/** A dish's numbers per one unit (round 6: no food kind; a stored row's old `kind` is ignored). `ingredients`: what one unit is
+ *  made of in raw grams, the numbers summed from them (owner, 16 Dec); a model's numbers without them are an older whole-dish
+ *  guess, read again from ingredients the next time the numbers step meets the dish (staleNumbers). */
+export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family"; ingredients?: IngredientGrams[] };
+/** A model's whole-dish guess from before ingredients (no grams kept): read again the next time the numbers step meets the dish. */
+export const staleNumbers = (n: DishNumbers | null): boolean => !!n && n.from === "model" && !n.ingredients;
 /** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */
 export type Tracking = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
@@ -37,8 +42,10 @@ export type Portion = { dish: string; extra?: string; meal?: string | null; date
 export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; said: Said };
 
 /** One dish's numbers as read from a source, for the book to keep. */
-export type NumbersRead = { dish: string; meal: string; unit: Measure; per: Numbers };
-export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void };
+export type NumbersRead = { dish: string; meal: string; unit: Measure; per: Numbers; ingredients?: IngredientGrams[] };
+/** `ingredients`: the ingredient table and search the numbers read sums dishes from (core/ingredients.ts); none: a table in
+ *  memory, no search. */
+export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void; ingredients?: IngredientSource };
 
 const sameMeal = (a: string | null | undefined, b: string) => !a || a.trim().toLowerCase() === b.trim().toLowerCase();
 const exactMeal = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();

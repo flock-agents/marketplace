@@ -1,0 +1,186 @@
+// Dish numbers from ingredients (owner, 16 Dec): the bundled USDA set, the ingredient table, the pick / web / model order, the sum.
+import { describe, expect, it } from "bun:test";
+import type { Ask } from "./ask";
+import { dishPer, ingredientValues, memoryStore, usdaFoods, usdaSearch, type IngredientValue } from "./ingredients";
+import { readNumbers } from "./numbers";
+import { readUnknownNumbers } from "./loop";
+import type { WebSearch } from "../model";
+
+const descs = (name: string, n = 3) => usdaSearch(name, n).map((f) => f.desc);
+const per = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
+const known = (name: string, p = per(100, 10, 10, 1, 1), source = "usda:1"): IngredientValue => ({ name, per: p, source, at: "2026-12-16T00:00:00.000Z" });
+
+/** An ask that records every call and answers each purpose from `by` (a function of the request, or a fixed answer). */
+function rig(by: Record<string, unknown | ((user: string) => unknown)>) {
+  const calls: { purpose: string; user: string }[] = [];
+  const ask: Ask = async (purpose, prompt) => {
+    calls.push({ purpose, user: prompt.user });
+    const a = by[purpose];
+    if (a === undefined) return { ok: false, code: "unavailable", message: "no answer" };
+    if (a === "invalid") return { ok: false, code: "invalid_output", message: "does not fit" };
+    return { ok: true, json: (typeof a === "function" ? (a as (u: string) => unknown)(prompt.user) : a) as any };
+  };
+  return { ask, calls, purposes: () => calls.map((c) => c.purpose) };
+}
+const askedIngredients = (user: string) => JSON.parse(user.slice(user.indexOf("\n") + 1)) as { name: string; candidates: { id: string; food: string }[] }[];
+
+describe("the bundled USDA set (scripts/build-usda.ts)", () => {
+  it("holds Foundation Foods and SR Legacy, five values per 100 g each", () => {
+    const all = usdaFoods();
+    expect(all.length).toBeGreaterThan(8000);
+    const ghee = all.find((f) => f.desc === "Butter, Clarified butter (ghee)")!;
+    expect(ghee.per).toEqual(per(900, 0, 0, 100, 0));
+    expect(all.some((f) => f.id >= 300_000)).toBe(true);   // a Foundation food
+  });
+  it("finds the closest foods by name: semolina, pigeon peas, ghee; none for paneer (not in USDA: the model picks none, then the web)", () => {
+    expect(descs("semolina")[0]).toMatch(/^Semolina, /);
+    expect(descs("pigeon peas")).toContain("Pigeon peas (red gram), mature seeds, raw");
+    expect(descs("pigeon peas").every((d) => /^pigeon ?peas/i.test(d))).toBe(true);
+    expect(descs("ghee")[0]).toBe("Butter, Clarified butter (ghee)");
+    expect(usdaSearch("paneer")).toEqual([]);
+    // A raw food over a cooked one, a plain food over a restaurant's.
+    expect(descs("chickpea flour")[0]).toBe("Chickpea flour (besan)");
+    expect(descs("whole milk", 10)).toContain("Milk, whole, 3.25% milkfat, with added vitamin D");
+  });
+});
+
+describe("dishPer: one unit's numbers are each ingredient's grams / 100 × its values, summed", () => {
+  const values = new Map([["semolina", known("semolina", per(360, 12.7, 72.8, 1.1, 3.9))], ["ghee", known("ghee", per(900, 0, 0, 100, 0))]]);
+  it("sums", () => {
+    expect(dishPer([{ name: "Semolina", grams: 40 }, { name: "ghee", grams: 5 }], values)).toEqual(per(189, 5.1, 29.1, 5.4, 1.6));
+  });
+  it("one ingredient with no values: no numbers (never a dish counted short of it)", () => {
+    expect(dishPer([{ name: "Semolina", grams: 40 }, { name: "cashews", grams: 5 }], values)).toBeNull();
+  });
+});
+
+describe("ingredientValues: the table, then USDA, the web, the model", () => {
+  it("a table hit costs no model call", async () => {
+    const r = rig({});
+    const store = memoryStore([known("semolina")]);
+    const got = await ingredientValues(r.ask, ["Semolina"], { store });
+    expect(r.calls).toHaveLength(0);
+    expect(got.get("semolina")?.source).toBe("usda:1");
+  });
+  it("an unknown one: one pick call over its USDA candidates for the whole batch, saved once with its fdc id", async () => {
+    const r = rig({ ingredients: (user: string) => ({ ingredients: askedIngredients(user).map((x) => ({ name: x.name,
+      pick: x.candidates.find((c) => c.food === "Pigeon peas (red gram), mature seeds, raw" || c.food === "Butter, Clarified butter (ghee)")?.id ?? "none",
+      ...per(50, 1, 1, 1, 1) })) }) });
+    const store = memoryStore();
+    const got = await ingredientValues(r.ask, ["Pigeon peas", "Ghee", "pigeon peas"], { store });
+    expect(r.purposes()).toEqual(["ingredients"]);
+    expect(askedIngredients(r.calls[0].user).map((x) => x.name)).toEqual(["Pigeon peas", "Ghee"]);
+    expect(got.get("pigeon peas")).toMatchObject({ per: per(343, 21.7, 62.8, 1.5, 15), food: "Pigeon peas (red gram), mature seeds, raw" });
+    expect(got.get("pigeon peas")!.source).toMatch(/^usda:\d+$/);
+    expect(got.get("ghee")!.per.fat_g).toBe(100);
+    expect([...store.rows.keys()]).toEqual(["pigeon peas", "ghee"]);
+    // Saved once: asked again, no call.
+    await ingredientValues(r.ask, ["Pigeon peas", "Ghee"], { store });
+    expect(r.calls).toHaveLength(1);
+  });
+  it("a pick that is not one of its candidates is none", async () => {
+    const r = rig({ ingredients: { ingredients: [{ name: "Ghee", pick: "999999999", ...per(880, 0, 0, 99, 0) }] } });
+    const got = await ingredientValues(r.ask, ["Ghee"], { store: memoryStore() });
+    expect(got.get("ghee")?.source).toBe("model");
+  });
+  it("none: a web search, the model reads the values from a result, saved as web:<url>; a url no result has is not taken", async () => {
+    const searched: string[][] = [];
+    const search: WebSearch = async (req) => { searched.push(req.search_queries ?? []);
+      return { ok: true, results: [{ title: "Paneer nutrition facts", url: "https://example.org/paneer", snippet: "Per 100 g: 265 kcal, 18.3 g protein" }] }; };
+    const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "none", ...per(300, 20, 5, 22, 0) }, { name: "Kokum", pick: "none", ...per(60, 1, 14, 0.5, 2) }] },
+      ingredient_web: { foods: [{ name: "Paneer", url: "https://example.org/paneer", ...per(265, 18.3, 1.2, 20.8, 0) }, { name: "Kokum", url: "https://made.up/kokum", ...per(1, 1, 1, 1, 1) }] } });
+    const store = memoryStore();
+    const got = await ingredientValues(r.ask, ["Paneer", "Kokum"], { store, search });
+    expect(r.purposes()).toEqual(["ingredients", "ingredient_web"]);
+    expect(searched).toEqual([["Paneer nutrition facts per 100 g", "Kokum nutrition facts per 100 g"]]);
+    expect(got.get("paneer")).toMatchObject({ source: "web:https://example.org/paneer", per: per(265, 18.3, 1.2, 20.8, 0), food: "Paneer nutrition facts" });
+    // Nothing found on the web for it: the model's own estimate, marked as the model's.
+    expect(got.get("kokum")).toMatchObject({ source: "model", per: per(60, 1, 14, 0.5, 2) });
+    expect(store.rows.get("kokum")?.source).toBe("model");
+  });
+  it("no search on this Flock: none goes straight to the model's estimate, no web call", async () => {
+    const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "none", ...per(300, 20, 5, 22, 0) }] } });
+    const got = await ingredientValues(r.ask, ["Paneer"], { store: memoryStore() });
+    expect(r.purposes()).toEqual(["ingredients"]);
+    expect(got.get("paneer")?.source).toBe("model");
+  });
+  it("a failed pick call saves nothing: those ingredients stay unknown", async () => {
+    const r = rig({ ingredients: "invalid" });
+    const store = memoryStore();
+    const got = await ingredientValues(r.ask, ["Paneer"], { store });
+    expect(got.size).toBe(0);
+    expect(store.rows.size).toBe(0);
+  });
+});
+
+describe("readNumbers from ingredients", () => {
+  const dish = (name: string, ings: { name: string; grams: number }[], unit = "bowl") => ({ dish: name, unit, ingredients: ings });
+  it("each dish's numbers are summed from its ingredients, kept with their grams and sources; one ingredient batch for the read", async () => {
+    const r = rig({ numbers: { dishes: [dish("Upma", [{ name: "Semolina", grams: 40 }, { name: "Ghee", grams: 5 }]), dish("Plain dal", [{ name: "Pigeon peas", grams: 30 }])] },
+      ingredients: (user: string) => ({ ingredients: askedIngredients(user).map((x) => ({ name: x.name, pick: "none", ...per(100, 10, 10, 10, 1) })) }) });
+    const store = memoryStore([known("semolina", per(360, 12.7, 72.8, 1.1, 3.9)), known("ghee", per(900, 0, 0, 100, 0))]);
+    const got = await readNumbers(r.ask, ["Upma", "Plain dal"], undefined, undefined, { store });
+    expect(r.purposes()).toEqual(["numbers", "ingredients"]);
+    expect(askedIngredients(r.calls[1].user).map((x) => x.name)).toEqual(["Pigeon peas"]);
+    expect(got.ok && got.json).toEqual([
+      { dish: "Upma", unit: "bowl", per: per(189, 5.1, 29.1, 5.4, 1.6), ingredients: [{ name: "Semolina", grams: 40, source: "usda:1" }, { name: "Ghee", grams: 5, source: "usda:1" }] },
+      { dish: "Plain dal", unit: "bowl", per: per(30, 3, 3, 3, 0.3), ingredients: [{ name: "Pigeon peas", grams: 30, source: "model" }] },
+    ]);
+  });
+  it("an ingredient left unknown (a failed pick call): that dish has no numbers, its portions are still read", async () => {
+    const r = rig({ numbers: { dishes: [{ ...dish("Upma", [{ name: "Semolina", grams: 40 }, { name: "Cashews", grams: 5 }]), portions: [{ id: "dad", count: 1, stage: "adult" }] }] }, ingredients: "invalid" });
+    const got = await readNumbers(r.ask, ["Upma"], undefined, [{ id: "dad", name: "Dad", relation: "father", stage: "adult", age: null, about: [], needs: [], said: [], dishes: [{ dish: "Upma" }] }],
+      { store: memoryStore([known("semolina")]) });
+    expect(got.ok && got.json[0]).toMatchObject({ dish: "Upma", per: null, counts: [{ who: "dad", count: 1, stage: "adult" }] });
+  });
+  it("invalid_output: a failed call is tried once more; a batch failing twice leaves only its dishes out; all failing fails the read", async () => {
+    let n = 0;
+    const flaky = rig({ ingredients: { ingredients: [] } });
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose !== "numbers") return flaky.ask(purpose, prompt);
+      n++;
+      if (n === 1) return { ok: false, code: "invalid_output", message: "does not fit" };
+      const asked = JSON.parse(prompt.user.split("\n")[1]) as string[];
+      return { ok: true, json: { dishes: asked.map((d) => dish(d, [{ name: "Semolina", grams: 10 }])) } as any };
+    };
+    const once = await readNumbers(ask, ["Upma"], undefined, undefined, { store: memoryStore([known("semolina")]) });
+    expect(n).toBe(2);
+    expect(once.ok && once.json.map((x) => x.per?.kcal)).toEqual([10]);
+    // 30 dishes in two batches; the first batch's calls fail both times: the second batch's dishes are kept.
+    const lines: string[] = [];
+    const half: Ask = async (purpose, prompt) => {
+      const asked = JSON.parse(prompt.user.split("\n")[1]) as string[];
+      if (asked.includes("D0")) return { ok: false, code: "invalid_output", message: "does not fit" };
+      return { ok: true, json: { dishes: asked.map((d) => dish(d, [{ name: "Semolina", grams: 10 }])) } as any };
+    };
+    const names = Array.from({ length: 30 }, (_, i) => `D${i}`);
+    const part = await readNumbers(half, names, undefined, undefined, { store: memoryStore([known("semolina")]), log: (l) => lines.push(l) });
+    expect(part.ok && part.json.map((x) => x.dish)).toEqual(names.slice(25));
+    expect(lines.join("\n")).toContain("1 of 2 calls failed");
+    const none = await readNumbers(async () => ({ ok: false, code: "invalid_output", message: "x" }), names, undefined, undefined, { store: memoryStore() });
+    expect(none.ok).toBe(false);
+  });
+});
+
+describe("an older whole-dish guess is read again from ingredients (owner, 16 Dec: lazily, by source)", () => {
+  const node = (id: string, on = true) => ({ id, kind: "person", name: id, parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on }, portions: [{ dish: "Dal", count: 1, by: "family" }, { dish: "Rice", count: 1, by: "family" }] });
+  const h = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } }, node("dad")],
+    routine: { meals: [], where: [], cooks: [], words: [] } } as any;
+  const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Dal", "Rice"], plates: [{ who: "dad", dishes: ["Dal", "Rice"] }] }] as any;
+  it("a model's numbers with no ingredients are read again and kept with them; ones with ingredients, or the family's, are not", async () => {
+    const book: Record<string, any> = { dal: { unit: "bowl", per: per(150, 7, 20, 4, 3), from: "model" }, rice: { unit: "cup", per: per(200, 4, 44, 0.5, 0.6), from: "model", ingredients: [{ name: "white rice", grams: 60 }] } };
+    const kept: any[] = [];
+    const numbers = { of: (d: string) => book[d.toLowerCase()] ?? null, keep: (rows: any[]) => kept.push(...rows), ingredients: { store: memoryStore([known("pigeon peas", per(343, 21.7, 62.8, 1.5, 15))]) } };
+    const r = rig({ numbers: { dishes: [{ dish: "Dal", unit: "bowl", ingredients: [{ name: "Pigeon peas", grams: 30 }] }] } });
+    const got = await readUnknownNumbers(r.ask, h, plan, numbers, numbers.of);
+    expect(r.purposes()).toEqual(["numbers"]);
+    expect(r.calls[0].user).toContain('Dishes (JSON):\n["Dal"]');
+    expect(kept).toEqual([{ dish: "Dal", unit: "bowl", meal: "Lunch", per: per(102.9, 6.5, 18.8, 0.5, 4.5), ingredients: [{ name: "Pigeon peas", grams: 30, source: "usda:1" }] }]);
+    expect(got.learned).toEqual(["dal"]);
+    // The family's numbers are theirs: never read again.
+    book.dal = { ...book.dal, from: "family" };
+    const again = rig({});
+    await readUnknownNumbers(again.ask, h, plan, numbers, numbers.of);
+    expect(again.calls).toHaveLength(0);
+  });
+});

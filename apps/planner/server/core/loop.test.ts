@@ -6,7 +6,7 @@ import { emptyHousehold } from "./householdStore";
 import { withoutCodeChecked, type Scorer, type Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
 import type { DishNumbers, NumbersBook, NumbersRead } from "./nutrition";
-import { numbersAsked } from "./fakeModel.fixture";
+import { asIngredients, ingredientsAnswer, numbersAsked } from "./fakeModel.fixture";
 
 const household = {
   tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
@@ -428,8 +428,8 @@ describe("nutrition targets in the plan loop", () => {
     const of = (d: string): DishNumbers | null => {
       const k = d.toLowerCase();
       const r = kept.get(k);
-      if (r) return { unit: r.unit, per: r.per, from: "model" };
-      return known.includes(k) ? { unit: "bowl", per: per(PROTEIN[k]), from: "model" } : null;
+      if (r) return { unit: r.unit, per: r.per, from: "model", ingredients: r.ingredients ?? [] };
+      return known.includes(k) ? { unit: "bowl", per: per(PROTEIN[k]), from: "model", ingredients: [] } : null;
     };
     return { of, keep: (rows: NumbersRead[]) => rows.forEach((r) => kept.set(r.dish.toLowerCase(), r)) } satisfies NumbersBook;
   };
@@ -441,11 +441,13 @@ describe("nutrition targets in the plan loop", () => {
   const rig = (revised = "Plain rice", variety: (plan: PlannedMeal[]) => number = () => 8) => {
     const events: string[] = [], revisedIds: string[][] = [], seen: string[][] = [], returned = new Set<string>(), reviseUser: string[] = [];
     const ask: Ask = async (purpose, prompt) => {
+      // An ingredient's values (ingredients.ts): from the fixture food's name, not an event of the loop's.
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
       events.push(purpose);
       if (purpose === "numbers") {
         // The numbers and, with them, one portion of each dish for each person asked (round 6 fix I1).
         const asked = numbersAsked({ user: prompt.user } as never);
-        return { ok: true, json: { dishes: asked.dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10),
+        return { ok: true, json: { dishes: asked.dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, ...asIngredients({ unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
           portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
       }
       const want = ids(prompt.user);
