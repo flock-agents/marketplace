@@ -92,6 +92,10 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     expect(r.ok && r.json[0].counts).toEqual([{ who: "ekta", count: 3, stage: "woman" }, { who: "dev", count: 4, stage: "teen boy" }]);
     // The prompt sizes each stage word it may be given.
     for (const said of ["teen girl", "teen boy", "woman", "man", "seven eighths"]) expect(NUMBERS_SYSTEM).toContain(said);
+    // Live run 8 bug 2: her light snack of nuts came back as a 150 g bowl (780-1,006 kcal). A snack, a side or a drink is small.
+    const flat = NUMBERS_SYSTEM.replace(/\s+/g, " ");
+    expect(flat).toContain("Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter bowl at most).");
+    expect(flat).toContain("A snack, a side or a drink beside the day's meals is a small portion, never a meal's.");
   });
   it("a person with no stage keeps the stage the read sized them for: a teen as an adult, a toddler as a child; an unknown one is left out (round 7 fix I1)", async () => {
     const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "gran", count: 2, stage: "elder" }] },
