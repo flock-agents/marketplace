@@ -403,7 +403,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
   planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
   every dish of a sort. Said again, it replaces the old count; portions.remove lists { node, dish, meal } they take back.
-  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish, unit (the measure the numbers are
+  dishes: what a dish's numbers are, or what changes them ("our dal has paneer"): { dish (its name as planned or kept when
+  their words are about one of those: "our dal" with Moong daal planned is Moong daal; else their words), unit (the measure the numbers are
   for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your own estimate, only for the nutrients you can estimate,
   quote }.
 

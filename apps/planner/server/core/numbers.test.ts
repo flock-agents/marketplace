@@ -56,7 +56,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
   });
   it("the prompt works for any cuisine: life stages as a share of an adult's portion, no food kinds", () => {
     for (const said of ["life stage", "toddler", "child", "teen", "elder", "in the unit their dish gives"]) expect(NUMBERS_SYSTEM).toContain(said);
-    for (const gone of ["bread", "dal_curry"]) expect(NUMBERS_SYSTEM.toLowerCase()).not.toContain(gone);
+    for (const gone of ["dal_curry", "indian", "sabzi", "phulka"]) expect(NUMBERS_SYSTEM.toLowerCase()).not.toContain(gone);
   });
   it("readUnknownNumbers: one call for the dishes with no numbers and the tracked people's dishes with no portion; numbers kept only for the first", async () => {
     const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("dad", "Dad"), portions: [{ dish: "Dal", count: 1, by: "family" }] }, { ...node("mom", "Mom"), nutrition: { on: false } }] } as any;

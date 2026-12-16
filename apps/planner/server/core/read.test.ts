@@ -238,6 +238,8 @@ describe("nutrition in the read", () => {
     const bread = { unit: "piece" as const, per: { kcal: 70, protein_g: 2, carbs_g: 14, fat_g: 1, fibre_g: 2 }, from: "model" as const };
     expect(["Aloo paratha", "Aloo parathas", "Phulka", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([3, 3, null, null]);
     expect(READ_SYSTEM).toContain("never one row for");
+    // A dish's numbers name the planned dish their words are about (round 6 review m3), as its contents do.
+    expect(READ_SYSTEM).toContain(`"our dal" with Moong daal planned is Moong daal`);
   });
   it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {
     const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), withDad());

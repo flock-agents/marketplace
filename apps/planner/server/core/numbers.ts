@@ -10,12 +10,12 @@ import type { Household } from "./types";
 
 export const NUMBERS_BATCH = 40;
 
-export const NUMBERS_SYSTEM = `You estimate the nutrition of Indian home-cooked dishes, for a meal planner. For each dish name given, answer
-per ONE unit of the household measure that fits the dish, picked from this fixed list:
-- piece: only countable items, a phulka, an idli, an egg
-- bowl (150 ml): dal, sabzi, curd
-- cup (200 ml): cooked rice, poha, biryani, tea, milk
-- tbsp (15 ml) or tsp (5 ml): sugar, ghee, honey, oil added at the table
+export const NUMBERS_SYSTEM = `You estimate the nutrition of home-cooked dishes, for a meal planner, as the family's own cuisine makes them.
+For each dish name given, answer per ONE unit of the household measure that fits the dish, picked from this fixed list:
+- piece: only countable items, a flatbread, a dumpling, an egg, a chicken thigh
+- bowl (150 ml): a curry, stew, lentils, cooked vegetables, yoghurt
+- cup (200 ml): cooked rice, pasta, porridge, a one-pot meal, tea, milk
+- tbsp (15 ml) or tsp (5 ml): sugar, butter, honey, oil added at the table
 Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}), and the numbers for one unit as plain estimates: ${NUTRIENTS.join(", ")} (kcal; grams for the rest).
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
