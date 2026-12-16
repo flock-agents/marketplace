@@ -504,7 +504,8 @@ describe("nutrition targets in the plan loop", () => {
     expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
     expect(r.seen[0].some((f) => f.startsWith("2026-12-15 Lunch: Dad, Tue 15 Dec: 5 g protein of their 60 g a day"))).toBe(true);
     const why = r.reviseUser[0].split("\n").find((l) => l.includes("failed because: 2026-12-15 Lunch: Dad"))!;
-    expect(why).toContain("A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.");
+    // Protein tune: small steps over the day's meals, not a portion at one meal.
+    expect(why).toContain("A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink, a small portion step).");
     expect(why).not.toContain("preference");
     // The gap left (the revise changed nothing) is logged; the plan ships, nothing is marked.
     expect(logs).toContain("loop: firm target still not met after the last round: Dad, Tue 15 Dec: 5 g protein of their 60 g a day (Lunch 5)");

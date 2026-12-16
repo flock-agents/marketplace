@@ -103,7 +103,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     expect(model.purposes()).toContain("revise");
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
-    expect(revise.system.replace(/\s+/g, " ")).toContain("never a portion for a bigger eater than they are");
+    expect(revise.system.replace(/\s+/g, " ")).toContain("never more than a bigger eater at that meal has of it");
     expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal, 5 g protein; 3.6 g protein per 100 kcal), Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal)");
     // Said in plain words on its meal, the dishes the same; the target still missed is said as before (5 + 24 g of 60 g).
     expect(done.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", from: dishes, to: dishes, portions: ["Appa: 4 boiled eggs (usually 2 boiled eggs)"] }]);
@@ -151,23 +151,36 @@ describe("a target that pulls against what the family said", () => {
     const flat = (t: string) => t.replace(/\s+/g, " ");
     for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {
       // Owner, 17 Dec: a daily target is spread over the day; light is fewer calories, not less protein.
-      expect(text).toContain("A daily nutrition target is spread over that person's meals of the day");
+      expect(text).toContain("A daily nutrition target is met over that person's whole day");
       expect(text).toContain("breakfast and lunch carry most of it");
       expect(text).toContain("a smaller share");
       expect(text).toContain("Light means fewer calories and less on the plate, not less of the nutrient");
-      expect(text).toContain("a small portion of a dish dense in it fits a light meal");
+      expect(text).toContain("never trade a dense dish there for a less dense one");
+      // Live run 8 bugs 7 and 2: 3 chapatis and 1-1¼ bowls of soya curry on her light dinner; a "light snack" of a bowl of nuts.
+      expect(text).toContain("keeps its size (no extra staple, no raised portion there)");
+      expect(text).toContain("(a drink, a side or a snack is a small portion, never a meal's)");
       expect(text).toContain("Never make a meal they said is light heavy to close a gap");
-      // Swap before adding (owner, 17 Dec): a denser dish of theirs first, then a drink or small side beside a meal they have.
-      expect(text).toContain("first replace a dish low in the nutrient with a denser one this family eats");
-      expect(text).toContain("before adding a dish or raising a portion");
-      expect(text).toContain("a drink or a small side they have");
+      // Protein tune (owner, 17 Dec, the nutritionist's way): several small steps over the day, in order: a denser dish of theirs,
+      // a drink or small side beside a meal they have, a small raise; a dish changed for variety stays as dense; only the rest is short.
+      expect(text).toContain("several small steps over the day's meals, not one big change at one meal");
+      expect(text).toContain("breakfast and lunch carry most of it (each about a third of the day or more), each with a dish dense in it");
+      expect(text).toContain("starting at the meal furthest under its share");
+      expect(text).toContain("first replace a dish low in the nutrient with a denser one this family already eats");
+      expect(text).toContain("for everyone at that meal or on that person's plate only");
+      expect(text).toContain("then put a drink or a small side dense in it that they already have (curd, buttermilk, milk) beside a meal they already eat");
+      // Protein tune eval: rounds that cut the shortfall by a quarter were dropped for a side or a dense dish new to the family
+      // over the week's allowance: the steps use their own dishes first.
+      expect(text).toContain("A dish new to them counts against the week's new dishes, so these steps use their own dishes first.");
       expect(text).toContain("a raised portion stays a small step above their usual");
+      expect(text).toContain("A new main dish only for them never goes to a light meal");
+      expect(text).toContain("it changes to one as dense in the nutrient");
+      expect(text).toContain("what still cannot be met after these steps stays short");
     }
     expect(flat(REVISE_SYSTEM)).toContain("held_short");
-    // Item 5: every person still short that day, with that day's own reason: the one change that would close it and what it would
-    // break; never the same words for two days.
+    // Item 5: every person still short that day, with that day's own reason: what is left after the small steps, the one more change
+    // that would close it and what it would break; never the same words for two days.
     expect(flat(REVISE_SYSTEM)).toContain("Every person with a target still short on that day after your fix");
-    expect(flat(REVISE_SYSTEM)).toContain("the one change that would close that day's gap");
+    expect(flat(REVISE_SYSTEM)).toContain("what is still short after your steps, and the one more change that would close it");
     expect(flat(REVISE_SYSTEM)).toContain("never the same words for two days");
     expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("still short of a target on this day");
     // The revise's schema offers held_short only for the people with a target.

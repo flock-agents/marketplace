@@ -11,8 +11,10 @@ export const said = (quote: string, by: string | null = null, on: string | null 
 export const householdNode = (needs: Need[] = []): TreeNode => ({ id: "household", kind: "household", name: "Household", parent: null, about: [], needs, presence: HOME, said: [] });
 /** A person as the setup saved them; `sex` as the read writes it from the family's words (owner, 16 Dec: portion stages by age and sex). */
 export const person = (id: string, name: string, sex?: "man" | "woman"): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: HOME, said: [], ...(sex ? { sex } : {}) });
+/** A household's diet or faith rule as the read saves it: a plate need (read.ts: "plate" for a diet, an allergy; "range" only for
+ *  how often something comes), so code's checks and the dense-dish list see it as prod does. */
 export const hardNeed = (id: string, text: string, quote: string, by: string): Need =>
-  ({ id, text, meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "range", said: said(quote, by) });
+  ({ id, text, meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "plate", said: said(quote, by) });
 
 export const routine3 = (usual: { breakfast: string; lunch: string; dinner: string }) => ({
   meals: (["Breakfast", "Lunch", "Dinner"] as const).map((name): RoutineMeal => ({ id: name.toLowerCase(), name, usual: usual[name.toLowerCase() as "breakfast"], time: null, weekdays: [], dates: [], except: [], off: [] })),

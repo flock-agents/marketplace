@@ -6,7 +6,7 @@ import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Need, type PlannedMeal, type Said, type TreeNode } from "./types";
 import { dayLabel } from "../dates";
 import type { IngredientGrams, IngredientSource } from "./ingredients";
-import type { LifeStage } from "./stages";
+import { nodeStage, STAGE_SHARE, type LifeStage } from "./stages";
 
 export const NUTRIENTS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
 export type Nutrient = (typeof NUTRIENTS)[number];
@@ -183,7 +183,21 @@ export const portionNumbersText = (per: Numbers, count: number, ks: readonly Nut
 export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null): string[] {
   if (m.status !== "cook") return [];
   const people = new Map(tracked(h).filter((p) => p.targets?.length).map((p) => [p.id, p]));
-  return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).flatMap((plate) => {
+  const plates = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree);
+  // What bigger eaters at this meal have of a dish (targets2 open item 1): those whose stage has a larger share than the person's,
+  // with their count of it here; code only computes, the model reads it beside the person's own (PORTION_RULE).
+  const share = (n: TreeNode): number | null => { const s = stageFor(n); return s && s !== "infant" ? STAGE_SHARE[s] : null; };
+  const bigger = (person: TreeNode, dish: string, n: DishNumbers): string[] => {
+    const mine = share(person);
+    if (mine === null) return [];
+    return plates.flatMap((p) => {
+      const other = p.who !== person.id && p.dishes.some((d) => dishKey(d) === dishKey(dish)) ? h.tree.find((x) => x.id === p.who && x.kind === "person") : undefined;
+      const theirs = other ? share(other) : null;
+      const count = other && theirs !== null && theirs > mine ? servingsOf(dish, n, m.meal, other, other.needs ?? [], m.date) : null;
+      return count === null ? [] : [`${other!.name} ${count}`];
+    });
+  };
+  return plates.flatMap((plate) => {
     const person = people.get(plate.who);
     if (!person) return [];
     const family = (dish: string) => (person.portions ?? []).some((r) => r.by === "family" && !r.extra && !r.date && sameMeal(r.meal, m.meal)
@@ -195,12 +209,17 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
       const n = numbersOf(dish), count = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
       if (count === null) return [];
       const dense = ks.map((k) => densityText(n!.per, k)).filter(Boolean).join(", ");
-      return [`${dish} ${count} ${n!.unit} (${family(dish) ? "set by the family; " : ""}${portionNumbersText(n!.per, count, ks)}${dense ? `; ${dense}` : ""})`];
+      const big = bigger(person, dish, n!);
+      return [`${dish} ${count} ${n!.unit} (${family(dish) ? "set by the family; " : ""}${portionNumbersText(n!.per, count, ks)}${dense ? `; ${dense}` : ""}${big.length ? `; bigger eaters here have: ${big.join(", ")}` : ""})`];
     });
     const stage = person.portions?.find((r) => r.by === "model" && r.stage)?.stage;
     return parts.length ? [`- ${person.id} (${person.name}${stage ? `, ${stage}` : ""}): ${parts.join(", ")}`] : [];
   });
 }
+
+/** The life stage a person's portions are sized for: the stage on their model rows (what the numbers read used), else their own
+ *  node's (age, sex, adult, elder). null: unknown. */
+const stageFor = (n: TreeNode): LifeStage | null => (n.portions ?? []).find((r) => r.by === "model" && r.stage)?.stage as LifeStage | undefined ?? nodeStage(n);
 
 /** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4
  *  piece, usually 2)". Those the meal changes now (PlannedMeal.portions), and those an earlier revise set for this date and meal
@@ -384,7 +403,7 @@ export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: 
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}` })));
 }
 /** How a target gap reads to the revise round. */
-export const FIRM_LINE = "A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.";
+export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink, a small portion step).";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */

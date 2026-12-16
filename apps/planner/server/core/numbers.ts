@@ -73,7 +73,8 @@ about two thirds; a person with no stage given: judge it from their relation and
 A dish given with usual (that person's life stage's usual count of it) for a person whose family said something about their
 build or appetite (appetite): start from the usual count and judge theirs from those words, staying near it. A count of
 pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
-or two. A count
+or two. Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter bowl at most). A snack, a side or a
+drink beside the day's meals is a small portion, never a meal's. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
 (given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for: the one given, else
 yours (toddler, child, teen, adult or elder).`;

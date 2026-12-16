@@ -333,6 +333,21 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(portionChangeNote(m, h, "dad", numbersOf)).toBe("");
   });
 
+  test("the revise also reads what bigger eaters at the meal have of each dish, so a raise never passes theirs (targets2 open item 1)", async () => {
+    const { portionLines } = await import("./nutrition");
+    const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };
+    const h0 = house({ targets: [target], portions: [{ dish: "Boiled eggs", count: 2, by: "model", stage: "woman" }, { dish: "Toor dal", count: 0.75, by: "model", stage: "woman" }] });
+    // mom is sized as a man (a bigger eater), appa as an elder (not bigger); a dish nobody bigger eats has no count beside it.
+    const h: Household = { ...h0, tree: h0.tree.map((n) => n.id === "mom" ? { ...n, portions: [{ dish: "Boiled eggs", count: 3, by: "model", stage: "man" }] }
+      : n.id === "appa" ? { ...n, portions: [{ dish: "Boiled eggs", count: 1.5, by: "model", stage: "elder" }] } : n) };
+    const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Toor dal"], mom: ["Boiled eggs"], appa: ["Boiled eggs"] });
+    expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, woman): Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal; bigger eaters here have: mom 3), "
+      + "Toor dal 0.75 bowl (≈ 113 kcal, 6.8 g protein; 6 g protein per 100 kcal)"]);
+    // A count the family set for the bigger eater is theirs at this meal.
+    const fam: Household = { ...h, tree: h.tree.map((n) => n.id === "mom" ? { ...n, portions: [{ dish: "Boiled eggs", count: 3, by: "model", stage: "man" }, { dish: "Boiled eggs", count: 4, by: "family" }] } : n) };
+    expect(portionLines(m, fam, numbersOf)[0]).toContain("bigger eaters here have: mom 4)");
+  });
+
   test("a row holds only while it applies: the meal re-planned drops it, a past day's goes, a meal kept as it was keeps it (review I2)", async () => {
     const { withMealPortions } = await import("./nutrition");
     const raised = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });

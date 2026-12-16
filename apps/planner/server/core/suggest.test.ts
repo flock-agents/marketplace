@@ -145,6 +145,14 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
     const top = catalogDishNumbers().filter((x) => x.numbers.per.kcal > 0 && x.numbers.per.protein_g > 0).sort((a, b) => density(b.dish) - density(a.dish))[0].dish;
     expect(richDishes(free, gap("p2", "2026-12-17", 30), "Lunch").map(dishOf)[0]).toBe(top);
   });
+  it("a dish whose portion gives too little to move a day (under 3 g at their portion, else per unit) is not listed (protein tune)", () => {
+    // Live eval, protein tune: two chutneys (about 1 g at her portion, dense only because they are tiny) took 2 of the 8 places.
+    const woman = house([{ ...node("p1", "Asha", [need("n1", "No meat, fish, seafood or eggs")]), sex: "woman", adult: true }]);
+    const lines = richDishes(woman, gap("p1", "2026-12-17", 30), "Lunch");
+    expect(lines.length).toBe(MAX_RICH);
+    for (const l of lines) expect(Number(/Asha's portion [^:]+: ≈ \d+ kcal, (\d+(?:\.\d)?) g protein/.exec(l)?.[1] ?? 0)).toBeGreaterThanOrEqual(3);
+    expect(lines.join(" ")).not.toMatch(/chutney/i);
+  });
   it("a person whose stage is known: each dish also at their portion (the catalog's for their stage)", () => {
     const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);
     const line = richDishes(woman, gap("p1", "2026-12-17", 30), "Lunch")[0];
