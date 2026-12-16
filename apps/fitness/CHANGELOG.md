@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2-beta.7
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 1.1.2-beta.6
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.

@@ -1,6 +1,7 @@
 {
   "name": "Private Calendar",
-  "version": "3.1.1-beta.1",
+  "version": "3.1.1-beta.2",
+  "customizable": false,
   "usage": "app",
   "slug": "calendar-desk",
   "type": "fullstack",

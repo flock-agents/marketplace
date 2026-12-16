@@ -1,6 +1,7 @@
 {
   "name": "Slack Desk",
-  "version": "1.5.1-beta.1",
+  "version": "1.5.1-beta.2",
+  "customizable": false,
   "usage": "app",
   "slug": "slack-desk",
   "type": "fullstack",
