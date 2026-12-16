@@ -13,6 +13,8 @@ import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./ho
 import type { PlanStore } from "./planStore";
 import { dayNumbers, MEASURES, plateNumbers, servingsOf, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
 import { platesFor, presentAt } from "./presence";
+import { plateDishes, plateKey, type PlateDishes } from "./plateDishes";
+import { portionPeople } from "./numbers";
 import { dishKey } from "./shapes";
 import { namedTree, ownerName } from "./render";
 import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
@@ -189,19 +191,27 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // status: where the setup is and what to ask next.
   /** The family's numbers for a range of days when tracking is on (read only): each person's day and each meal's plate, and the
    *  people of the house (named as the Week page names them; with tracking on, everyone is tracked) with the targets each stated,
-   *  for the page's rings. Tracking off: empty. */
-  hono.get("/api/plan/nutrition", (c) => {
+   *  for the page's rings. Each plate also carries its dishes with the person's portions and numbers, their own dishes and whether
+   *  it is packed (plateDishes.ts), and each person their life stage, for the page's person tabs. Tracking off: empty. */
+  hono.get("/api/plan/nutrition", async (c) => {
     const date = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v ? v : null);
     const from = date(c.req.query("from")), to = date(c.req.query("to"));
     if (!from || !to) return c.json({ ok: false, reason: "from and to must be dates as YYYY-MM-DD" }, 400);
     if (to < from || addDays(from, 92) < to) return c.json({ ok: false, reason: "to must be on or after from, within 92 days" }, 400);
     const numbers = d.numbers;
     const stored = d.households.load(), household = stored.household;
-    const plates = numbers ? plateNumbers(d.plans.list(from, to), household, (dish) => numbers.of(dish)) : [];
+    const plan = d.plans.list(from, to);
+    const plates = numbers ? plateNumbers(plan, household, (dish) => numbers.of(dish)) : [];
     const on = numbers ? tracked(household) : [];
+    // The person tabs (owner, 16 Dec): each plate dish by dish with their portions, and each person's life stage for "Adult
+    // portions assumed": Flock's age, else the stage the numbers read sized their portions for, else none (as the read-back).
+    const byPlate = numbers && on.length ? plateDishes(plan, household, (dish) => numbers.of(dish)) : new Map<string, PlateDishes>();
+    const stages = on.length ? portionPeople(household, householdFacts(await d.household().catch(() => null))) : [];
+    const stageOf = (id: string) => stages.find((x) => x.id === id)?.stage ?? on.find((p) => p.id === id)?.portions?.find((r) => r.by === "model" && r.stage)?.stage ?? null;
     const people = on.length ? namedTree(household.tree, ownerName(household.tree, stored.setup.chat)).filter((n) => n.kind === "person")
-      .map((n) => { const t = on.find((p) => p.id === n.id); return { who: n.id, name: n.name, tracked: !!t, targets: t?.targets ?? [] }; }) : [];
-    return c.json({ days: dayNumbers(plates), plates, people });
+      .map((n) => { const t = on.find((p) => p.id === n.id); return { who: n.id, name: n.name, tracked: !!t, targets: t?.targets ?? [], stage: t ? stageOf(n.id) : null }; }) : [];
+    return c.json({ days: dayNumbers(plates), people,
+      plates: plates.map((p) => ({ ...p, ...(byPlate.get(plateKey(p.who, p.date, p.meal)) ?? { dishes: [], own: [], packed: false }) })) });
   });
 
   /** One dish at one meal, for its panel on the Week page (owner, 16 Dec: "portions can be edited"): with tracking on, each person

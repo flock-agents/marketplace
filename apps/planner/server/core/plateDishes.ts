@@ -1,0 +1,45 @@
+// Each person's plate dish by dish, for the Week page's person tabs (owner, 16 Dec; mockup "Week page — person tabs"): every
+// dish on their plate at a home meal with their portion (servingsOf, the same count the plate's numbers add up), the dish's
+// measure and that portion's numbers, and the dishes of their own in place of the meal's. Pure: code looks up and multiplies,
+// it never reads words. The plate's own totals stay plateNumbers' (they also count extras on a dish).
+import { platesFor, presentAt } from "./presence";
+import { servingsOf, tracked, type DishNumbers, type Measure, type Numbers } from "./nutrition";
+import { dishKey } from "./shapes";
+import type { Household, PlannedMeal } from "./types";
+
+/** One dish on a person's plate: their count of its measure (null: no portion yet) and that portion's numbers (null: not counted,
+ *  as plateNumbers lists it in `unknown`). `unit` null: the dish's numbers are not read yet. */
+export type PlateDish = { dish: string; count: number | null; unit: Measure | null; numbers: Numbers | null };
+/** A dish of their own on the plate in place of one of the meal's ("vegetable pulao instead of the soup"); `instead` null when the
+ *  meal lost no dish for it (an extra dish of theirs). */
+export type OwnDish = { dish: string; instead: string | null };
+export type PlateDishes = { dishes: PlateDish[]; own: OwnDish[]; packed: boolean };
+
+/** The key plateDishes answers by: the person, the date and the meal, as a plate names them. */
+export const plateKey = (who: string, date: string, meal: string): string => `${who}|${date}|${meal.trim().toLowerCase()}`;
+
+const times = (per: Numbers, n: number): Numbers =>
+  Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v * n])) as Numbers;
+
+/** Each tracked person's plate at each cooked meal, dish by dish (the plates plateNumbers adds up, in the same order). */
+export function plateDishes(plan: readonly PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): Map<string, PlateDishes> {
+  const people = new Map(tracked(h).map((p) => [p.id, p]));
+  const out = new Map<string, PlateDishes>();
+  for (const m of plan) {
+    if (m.status !== "cook") continue;
+    for (const plate of platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree)) {
+      const person = people.get(plate.who);
+      if (!person) continue;
+      const dishes = plate.dishes.map((dish): PlateDish => {
+        const n = numbersOf(dish);
+        const count = servingsOf(dish, n, m.meal, person, person.needs ?? []);
+        return { dish, count, unit: n?.unit ?? null, numbers: n && count !== null ? times(n.per, count) : null };
+      });
+      const mealKeys = new Set(m.dishes.map(dishKey)), plateKeys = new Set(plate.dishes.map(dishKey));
+      const left = m.dishes.filter((x) => !plateKeys.has(dishKey(x)));
+      const own = plate.dishes.filter((x) => !mealKeys.has(dishKey(x))).map((dish, i): OwnDish => ({ dish, instead: left[i] ?? null }));
+      out.set(plateKey(plate.who, m.date, m.meal), { dishes, own, packed: !!plate.packed });
+    }
+  }
+  return out;
+}
