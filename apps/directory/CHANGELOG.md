@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0-beta.3
+
+- A card with no picture shows its kind's drawing again, as before 1.2.0-beta.2: a toolbox for a plumber, a light bulb
+  for an electrician, a thali, a chai cup, a tiffin box, a broom, a washing machine, a plant; a phone for any other kind.
+  The gallery view sets it with `placeholder`, and the app carries those drawings again.
+- Phone is a phone field: it reads as a number to call, and a new value must look like a phone number (digits with
+  spaces, hyphens, dots or brackets, and a leading +). Numbers already kept are read as they are.
+- A customized copy: take `pages/gallery.json` (or add the `placeholder` to your own gallery view), the `objects` and
+  the `phone` field of `flock.app.json`. Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.2
 
 - The gallery is a page file, `pages/gallery.json`: one gallery block over the live entries, with the picture link as

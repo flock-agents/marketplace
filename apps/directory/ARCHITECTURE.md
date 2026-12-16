@@ -85,13 +85,17 @@ cards with search and filters; an entry opens as its own page.
 
 One table, `entries` (server/db/schema.ts), plus the kit's `id`, `created_at`, `updated_at`, `updated_by`.
 `name` (required), `kind` (free text, default Other; suggested: Plumber, Electrician, Restaurant, Cafe, Tiffin service, Cleaning, Appliance repair, Nursery, Other), `image`
-(an http(s) link or a /root-relative path; the card's picture), `phone`, `url`, `notes`. Each entry also has a body (its
+(an http(s) link or a /root-relative path; the card's picture), `phone` (declared a phone field: a new value must look
+like a phone number, digits with spaces, hyphens, dots or brackets and a leading +; rows kept before are read as they
+are), `url`, `notes`. Each entry also has a body (its
 own page's notes and lists), kept by the kit.
 
 ### Pages
 
 - `gallery` is the page file `pages/gallery.json`, drawn by `AppShell` with no page code: `all_entries`, a gallery by
-  name with `image` as each card's picture, its own search and filter, "+ New" to add.
+  name with `image` as each card's picture, its own search and filter, "+ New" to add. A card with no picture shows its
+  kind's drawing (`placeholder`: a toolbox for a plumber, a plant for a nursery; a phone for any other kind). The
+  drawings are the manifest's `objects`.
 - An entry opens as its own page (the library's row page): every field, editable, its body, what links to it, and Delete
   with Undo. It replaces the old entry page.
 - The fields are named once with `defineTableFields("entries", ...)` in `src/fields.ts`. The agent chat sits beside the
@@ -104,7 +108,8 @@ photos field, an area); row bodies; the owner's own lists and pages. Name and Ki
 
 ### What to change first
 
-1. The kinds are free text; `KINDS` in server/db/constants.ts are only the suggestions the Kind field offers.
+1. The kinds are free text; `KINDS` in server/db/constants.ts are only the suggestions the Kind field offers. A new
+   kind's drawing goes in `pages/gallery.json` `placeholder.pictures` and its object in the manifest's `objects`.
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.
 2. The seed entries and their bodies in server/db/seed.ts: replace the neighbourhood services with the owner's real ones.
 3. The page's blocks in `pages/gallery.json`, the nav name (`label("nav.gallery", "All")`) and the starter prompts in App.tsx.
