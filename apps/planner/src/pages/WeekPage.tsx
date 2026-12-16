@@ -10,8 +10,9 @@ import { PlannerObject } from "./PlannerObject";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-/** Narrower than this, the page is the phone's: a date strip, the day's meals, then its nutrition. */
-const PHONE_WIDTH = 640;
+/** Narrower than this, the page is the phone's: a date strip, the day's meals, then its nutrition. Two columns below it would squeeze
+ *  the dish names (review M2), so a small tablet gets the phone layout too. */
+const PHONE_WIDTH = 760;
 /** "Thursday 17 Dec". */
 const longDay = (date: string) => `${weekdayLong(date)} ${dayLabel(date).slice(4)}`;
 /** What a meal not cooked at home says in the list. */
@@ -194,17 +195,21 @@ export function WeekPage() {
   const subtitle = status === null ? `Not planned yet · ask ${agent} to plan it`
     : phone ? `Tell ${agent} to change anything`
     : `${week.data?.planned_at ? plannedText(week.data.planned_at) : "Planned"} · tell ${agent} to change anything`;
+  // While the numbers load, a placeholder where the panel goes (no jump when it lands); a failed read says so, with a retry.
   const nutritionPanel = tracked.length ? (
     <NutritionPanel days={personDays} dateText={longDay(day)} untracked={untracked} details={details} onDetails={() => setDetails((v) => !v)}
       heading={!phone} drawKey={`${day}-${draws}`} />
-  ) : null;
+  ) : !nutrition.data && nutrition.error ? (
+    <div className="pl-nutrition pl-nutrition-note"><span className="pl-quiet">{`Couldn't load the nutrition: ${nutrition.error}`}</span>
+      <Row><Button size="sm" variant="ghost" onClick={() => void nutrition.refetch()}>Try again</Button></Row></div>
+  ) : !nutrition.data ? <div className="pl-nutrition pl-nutrition-note"><Skeleton variant="card" lines={4} /></div> : null;
 
   // The other week: in the header when wide; on a phone beside the day's title, so the header is the title and the avatars (mockup).
   const weekSwitch = (variant: "soft" | "ghost") => weekStart === thisWeek
     ? <Button size="sm" variant={variant} icon="calendar" onClick={() => go(addDays(weekStart, 7))}>Next week</Button>
     : <Button size="sm" variant={variant} icon="calendar" onClick={() => go(thisWeek)}>This week</Button>;
   const wide = (
-    <div className="pl-week-cols">
+    <div className={nutritionPanel ? "pl-week-cols" : "pl-week-cols pl-week-one"}>
       <div className="pl-days">
         {dates.map((date) => {
           const sel = date === day;

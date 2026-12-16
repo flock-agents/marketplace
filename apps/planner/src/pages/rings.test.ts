@@ -39,6 +39,9 @@ describe("the rings' maths (one full turn = the aim)", () => {
     expect(aimCell(aimOf(AIMS, "kcal"), "kcal")).toBe("max 2,000");
     expect(aimCell(aimOf(AIMS, "protein_g"), "protein_g")).toBe("min 60 g");
     expect(aimCell(null, "kcal")).toBe("—");
+    // A zero aim is no aim: never "over" for any value.
+    expect(aimOf([{ id: "z", nutrient: "kcal", max: 0, said }], "kcal")).toBeNull();
+    expect(ringOf("kcal", 500, [{ id: "z", nutrient: "kcal", max: 0, said }], true).state).toBe("calm");
     expect(whole(12345.4)).toBe("12,345");
   });
   it("a day not judged (home meals only) shows no red and no green, and no status", () => {
@@ -99,9 +102,31 @@ describe("a tracked person's day", () => {
   it("a skipped meal or one not planned is not 'home meals only'; a dish with no numbers is partial", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped")], [plate("Breakfast", 500, 20)]);
     expect([d.homeOnly, d.meals.map((m) => m.note)]).toEqual([false, [null, "Skipped", "Not planned"]]);
-    expect(d.kcal.state).toBe("good");
+    // Dinner not planned yet: the day is not the whole day, so it is not judged.
+    expect([d.unplanned, d.empty, d.kcal.state, d.protein.state, d.protein.missingRed]).toEqual([true, false, "calm", "calm", false]);
+    // A skipped meal alone is nothing eaten: the day is still judged.
+    const s = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped"), meal("Dinner")], [plate("Breakfast", 500, 20), plate("Dinner", 900, 45)]);
+    expect([s.unplanned, s.homeOnly, s.kcal.state, s.protein.status]).toEqual([false, false, "good", "Met"]);
     const p = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20, ["Chutney"]), plate("Lunch", 500, 20), plate("Dinner", 500, 20)]);
     expect([p.partial, p.homeOnly, p.kcal.state]).toEqual([true, false, "calm"]);
+  });
+  it("an empty or unplanned day is never judged: no red, no green, no \"2,000 left\", only Nothing planned", () => {
+    for (const meals of [[], [meal("Breakfast", null), meal("Lunch", null)].map((m) => ({ ...m, dishes: [] }))]) {
+      const d = personDay(arjun, "2026-12-19", SLOTS, meals, []);
+      expect([d.empty, d.homeOnly, d.kcal.state, d.kcal.status, d.protein.state, d.protein.status, d.protein.missingRed, d.kcal.lapRed])
+        .toEqual([true, false, "calm", "", "calm", "", false, false]);
+      expect(d.meals.map((m) => m.note)).toEqual(["Not planned", "Not planned", "Not planned"]);
+      expect(ringsLabel(d)).toBe("Arjun: nothing planned this day.");
+    }
+    // Another person's plates that day do not make it planned for this one.
+    expect(personDay(arjun, "2026-12-19", SLOTS, [], [{ ...plate("Lunch", 500, 20), who: "wife", date: "2026-12-19" }]).empty).toBe(true);
+  });
+  it("a person away from a meal eats away from home: home meals only, not judged (owner: meals away from home are not tracked)", () => {
+    const d = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20), plate("Dinner", 1700, 70)]);
+    expect([d.meals[1]!.note, d.homeOnly, d.empty, d.kcal.state, d.kcal.status, d.protein.state]).toEqual(["Away", true, false, "calm", "", "calm"]);
+    // Away from every meal: still home meals only (with nothing counted), never "Nothing planned".
+    const all = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), []);
+    expect([all.homeOnly, all.empty]).toEqual([true, false]);
   });
 });
 

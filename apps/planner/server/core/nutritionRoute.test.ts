@@ -45,6 +45,16 @@ describe("nutrition route", () => {
     expect(week.days.every((d: any) => !("nutrition" in d))).toBe(true);
   });
 
+  it("names the owner as the week does, and lists a tracked person with no targets", async () => {
+    const k = await start(true);
+    const stored = k.planner.week.households.load();
+    const tree = [...HOUSE(true).tree, person("self", { name: "self", nutrition: { on: true } })];
+    k.planner.week.households.save({ ...stored, household: { ...HOUSE(true), tree } as never,
+      setup: { ...stored.setup, chat: [{ who: "Shiva", text: "track me too", relation: "self" }] } }, "test");
+    const people = (await get(k, "?from=2026-12-04&to=2026-12-06")).body.people;
+    expect(people.find((p: any) => p.who === "self")).toEqual({ who: "self", name: "Shiva", tracked: true, targets: [] });
+  });
+
   it("refuses a bad range", async () => {
     const k = await start(true);
     for (const q of ["", "?from=2026-12-04", "?from=nope&to=2026-12-06", "?from=2026-12-06&to=2026-12-04", "?from=2026-01-01&to=2026-12-31"]) expect((await get(k, q)).status).toBe(400);

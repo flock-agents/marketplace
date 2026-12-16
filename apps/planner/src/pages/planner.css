@@ -50,9 +50,11 @@
 /* ── Week (owner, 16 Dec; mockup "Meal Planner — Week page, rings") ── */
 .pl-week { min-width: 0; }
 .pl-quiet-inline { font-weight: 450; color: var(--ink-3); }
-.pl-week-cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+/* Two columns down to the phone's width: the picked day's rings never wrap a screen away below the seven days. */
+.pl-week-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+.pl-week-one { grid-template-columns: minmax(0, 1fr); }
 /* Wide: every day down the left, the picked one tinted; its meals one line each. */
-.pl-days { flex: 1.2 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-days { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pl-day { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; padding: 10px 12px; border-radius: var(--radius); cursor: pointer; }
 .pl-day:hover { background: var(--hover); }
 .pl-day-sel, .pl-day-sel:hover { background: var(--ua-soft); cursor: default; }
@@ -113,9 +115,10 @@
 .pl-slot-cap { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 
 /* The picked day's nutrition: a ring set and its readout per tracked person, one below the other. */
-.pl-nutrition { flex: 1 1 330px; box-sizing: border-box; min-width: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius);
+.pl-nutrition { box-sizing: border-box; min-width: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius);
   padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 14px; }
 .pl-week-phone .pl-nutrition { padding: 10px; }
+.pl-nutrition-note { gap: 8px; }
 .pl-nutrition-head { display: flex; flex-direction: column; gap: 2px; }
 .pl-nutrition-head span { font-size: 15px; font-weight: 550; letter-spacing: -0.015em; }
 .pl-nutrition-head small { font-size: 12.5px; color: var(--ink-3); }
@@ -138,7 +141,7 @@
 .pl-pill { display: inline-flex; align-items: center; font: 500 12px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint); color: var(--ink-3); }
 .pl-readout-ring { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .pl-readout-label { display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--body); }
-.pl-readout-value { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-readout-value { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .pl-readout-status { font-size: 12.5px; font-weight: 500; }
 .pl-good { color: var(--ok); }
 .pl-bad { color: var(--block); }
