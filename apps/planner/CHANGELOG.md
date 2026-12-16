@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.6.1-beta.1
+
+- The starting-rows schema and the catalogue list "out" as an event kind again: 5.6.0 added it to the kinds but never regenerated them, so a plan that marked someone out could be refused before it was made.
+
 ## 5.6.0-beta.2
 
 A simpler cart.
