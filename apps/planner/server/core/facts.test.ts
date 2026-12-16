@@ -174,5 +174,8 @@ describe("a target that pulls against what the family said", () => {
     const items = (revise.schema as any).properties.meals.items.properties;
     expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
     expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", aim: "at least 60 g", why: WHY }]);
+    // Still short after the run, with few meals a day: the light snack offer, once (owner, 17 Dec).
+    expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Appa on the days it fits?");
+    expect(k.planner.week.households.load().setup.nutritionAsked).toEqual(["snack:appa"]);
   });
 });

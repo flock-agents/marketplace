@@ -717,6 +717,19 @@ export function cycle(d: CycleDeps) {
     return { ok: true, facts };
   }
 
+  /** The planner's own nutrition question for this answer, if any (nutritionAsk.ts), saved open for the next reply and its keys
+   *  kept so nothing is asked twice. `before`: the household before this turn's changes; `short`: this answer's still_short. */
+  function nutritionAskNow(before: Household, short: readonly Short[], speaker: string | null): AskFact | null {
+    const cur = d.households.load(), now = new Date().toISOString();
+    const shortIds = cur.household.tree.filter((n) => short.some((s) => s.person === n.name || (s.person === "you" && n.id === speaker))).map((n) => n.id);
+    const nAsk = nutritionAskOf(before, cur.household, cur.setup.nutritionAsked ?? [], shortIds, speaker, now);
+    if (!nAsk) return null;
+    d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: nAsk.open, nutritionAsked: [...(cur.setup.nutritionAsked ?? []), ...nAsk.keys] } }, "app");
+    if (cur.setup.firstPlan) keepQuestion(nAsk.ask.text, now);
+    d.log(`nutrition ask: ${nAsk.keys.join(", ")}`);
+    return nAsk.ask;
+  }
+
   /** The update_plan run in flight: a second call (or tell's fallback) waits for it, then plans what is still owed. */
   let updating: Promise<unknown> = Promise.resolve();
   /** update_plan (owner, 10 Dec; owed.ts): re-plans exactly what tell left owed: the meals they changed this time (with their
@@ -806,6 +819,9 @@ export function cycle(d: CycleDeps) {
     const gap = gapFacts(now, gapsToSay(now, all, new Set(shownDates(whole ? weekFrom(shown, today) : shown)), topic), lastRun.found, all, lastSpeaker(stored));
     facts.still_short = gap.short;
     if (gap.offer) facts.ask.push(gap.offer);
+    // Someone still short after the run: the light snack offer, once (owner, 17 Dec).
+    const nAsk = nutritionAskNow(now, gap.short, lastSpeaker(stored));
+    if (nAsk) facts.ask.push(nAsk);
     return { ok: true, facts };
   }
 
@@ -1548,17 +1564,8 @@ export function cycle(d: CycleDeps) {
     if (gap.offer) asks.push(gap.offer);
     // The planner's own nutrition question (owner, 17 Dec): one follow-up for a number for a wish saved without one, and the offer of
     // a light snack; in one ask, each asked once.
-    {
-      const cur = d.households.load();
-      const shortIds = cur.household.tree.filter((n) => gap.short.some((s) => s.person === n.name || (s.person === "you" && n.id === speaker))).map((n) => n.id);
-      const nAsk = nutritionAskOf(known, cur.household, cur.setup.nutritionAsked ?? [], shortIds, speaker, now);
-      if (nAsk) {
-        asks.push(nAsk.ask);
-        d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: nAsk.open, nutritionAsked: [...(cur.setup.nutritionAsked ?? []), ...nAsk.keys] } }, "app");
-        if (cur.setup.firstPlan) keepQuestion(nAsk.ask.text, now);
-        d.log(`nutrition ask: ${nAsk.keys.join(", ")}`);
-      }
-    }
+    const nAsk = nutritionAskNow(known, gap.short, speaker);
+    if (nAsk) asks.push(nAsk);
     // What is saved, as they asked: listed and numbered from the saved rows (never the model's words), and kept so their next
     // line can pick one to remove.
     let rulesView: string | null = null;
@@ -1694,6 +1701,9 @@ export function cycle(d: CycleDeps) {
       const gap = gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastRun.found, plan, lastSpeaker(stored));
       facts.still_short = gap.short;
       if (gap.offer) facts.ask.push(gap.offer);
+      // Someone still short after the plan: the light snack offer, once (owner, 17 Dec).
+      const nAsk = nutritionAskNow(stored.household, gap.short, lastSpeaker(stored));
+      if (nAsk) facts.ask.push(nAsk);
     }
     if (opts?.quick) { offerSent(); facts.ask.push({ id: SETUP_OFFER_ID, text: SETUP_OFFER }); }
     return { ok: true, from: r.from, to: r.to, facts, trace: r.trace };
