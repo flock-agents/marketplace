@@ -728,10 +728,11 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     // when they have a target (after the change; owner, 15 Dec). Someone with no target is told their numbers only and never
     // starts a revise: their numbers are derived on read, so the message and the page show the new totals. Counts said with
     // tracking off only reach the next plan (plan.ts countsSection). Tracking turned back on with the same targets and portions
-    // re-checks nothing by itself (owner, 15 Dec: "track me again" re-planned the whole week); the family's tracking turned on for
-    // the first time ever (no switch saved before) with a target saved earlier does (review M3).
+    // re-checks nothing by itself (owner, 15 Dec: "track me again" re-planned the whole week), and neither does turning it on for
+    // the first time (owner, 16 Dec: nobody's rules change by turning it on, it only informs; live run 5: a home with no switch
+    // saved owed all 21 meals).
     if (b?.kind === "person" && trackingOf(after)?.on && (b.targets ?? []).length
-      && (j(theirs(a)) !== j(theirs(b)) || j(a?.targets ?? []) !== j(b.targets ?? []) || !trackingOf(before))) {
+      && (j(theirs(a)) !== j(theirs(b)) || j(a?.targets ?? []) !== j(b.targets ?? []))) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));

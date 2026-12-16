@@ -389,6 +389,13 @@ describe("what a household change is about (the generic re-check)", () => {
   const plan = ["2026-12-10", "2026-12-11", "2026-12-12"].flatMap((date) => ["Lunch", "Dinner"].map((meal) => ({ date, meal, status: "cook", dishes: [], plates: [] }) as unknown as PlannedMeal));
   const base = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", name: "Yash", relation: "son" }, { id: "father", name: "Dad", relation: "father" }] },
     routine: { slots: { upsert: [{ name: "Lunch" }, { name: "Dinner" }] } } } as any, "2026-12-10");
+  it("tracking turned on, even the first time ever (no switch saved), with a target saved earlier: no meal (owner, 16 Dec; live run 5)", async () => {
+    const { withTracking } = await import("./nutrition");
+    const target = { id: "father:protein_g", nutrient: "protein_g", min: 80, said: { quote: "80 g protein for Dad" } };
+    const before = { ...base, tree: base.tree.filter((n) => n.kind !== "household" || !n.nutrition).map((n) => (n.id === "father" ? { ...n, targets: [target] } : n)) } as Household;
+    const s = changeScope(before, withTracking(before, true), plan);
+    expect([...s.meals]).toEqual([]);
+  });
   it("a need on dinners is about the dinners only, and its person's plates", () => {
     const after = applyChanges(base, { needs: { upsert: [{ node: "household", text: "fancy dinners now and then", meals: ["Dinner"] }] } } as any, "2026-12-10");
     const s = changeScope(base, after, plan);

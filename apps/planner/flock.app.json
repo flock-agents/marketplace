@@ -725,7 +725,7 @@
       {
         "name": "set_tracking",
         "description": "Starts or stops nutrition tracking for the family, and nothing else: it reads no message and plans nothing. Tracking is one switch for the whole house: on, everyone's numbers are shown; targets apply only to the people who stated them. { on: true or false, who?: the name of the person you are talking to }. Answers facts { ok, saved, still_short, ask, view } (on: the portion sizes assumed for everyone and tomorrow's plates with each person's portions, as the view; send it unchanged as its own message).",
-        "use": "The family asked only to start or stop tracking protein, carbs or calories (for anyone: it is always the whole family). A tracking ask with a target or a portion (\"track my protein, at least N g\") goes to tell.",
+        "use": "The family asked only to start or stop tracking their nutrition, in any words (their food, protein, carbs, calories; for anyone: it is always the whole family). It comes here, not to tell. A tracking ask with a target or a portion (\"track my protein, at least N g\") goes to tell.",
         "input": {
           "type": "object",
           "properties": {

@@ -371,6 +371,24 @@ describe("the nutrition offer and the read-back", () => {
     expect(appa.portions!.filter((p) => p.by === "model").map((p) => p.dish)).not.toContain("Phulka");
   });
 
+  it("tracking turned on through tell: nobody's rules change, so nothing is owed and no meal is planned again; the read-back is the view (live run 5)", async () => {
+    const model = fakeModel({ read: [TRACK], ...answers() });
+    const k = await withPlan(model);
+    const stored = k.planner.week.households.load();
+    // Lata stated a protein target before tracking was on, and no switch was ever saved (the home of live run 5): turning it on
+    // only shows her numbers, it re-plans nothing.
+    const target = { id: "lata:protein_g", nutrient: "protein_g", min: 80, said: { quote: "80 g protein for Lata" } };
+    const tree = (stored.household.tree as { id: string; kind?: string; nutrition?: unknown }[]).map((n) => (n.id === "lata" ? { ...n, targets: [target] }
+      : n.kind === "household" ? (({ nutrition: _n, ...rest }) => rest)(n) : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    const r = await k.op("tell", { lines: [{ id: "t", text: "Please track nutrition for our family.", who: "Manish" }] });
+    expect(k.planner.week.households.owed().entries ?? []).toEqual([]);
+    expect(r.plan_update ?? null).toBeNull();
+    expect(model.purposes()).not.toContain("plan");
+    expect(r.view).toMatch(/^I have assumed .*portion sizes for you.*correct me if I am wrong\.\nTomorrow:/);
+    expect(r.view).not.toContain("not counted");
+  });
+
   it("the read-back speaks to the speaker: \"you\" for the person talking, anyone else by name (owner, 15 Dec); one for the house", async () => {
     const model = fakeModel({ read: [TRACK], ...answers() });
     const k = await withPlan(model);
@@ -722,7 +740,9 @@ describe("the nutrition offer and the read-back", () => {
     }, { calls: base.calls, purposes: base.purposes, unlisted: base.unlisted }) as unknown as ReturnType<typeof fakeModel>;
     const k = await withPlan(model);
     const first = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(said(first)).toContain("I have assumed portion sizes for you, Lata, Appa and Yash, correct me if I am wrong.");
+    // Nobody has a portion yet: nobody is said to have one assumed (live run 5); each dish says not counted yet.
+    expect(said(first)).not.toContain("I have assumed");
+    expect(said(first)).toContain("You: Phulka (not counted yet)");
     expect(said(first)).toContain("\nAppa: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
     expect(portionsAsked).toBe(3);
     const rows = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;

@@ -212,7 +212,7 @@ export function readBack(people: readonly { name: string; stage: string | null }
   groups.sort((a, b) => Number(a.stage !== null) - Number(b.stage !== null));
   const parts = groups.map((g, i) => `${i ? `${g.stage} ` : `${g.stage ? `${g.stage} ` : ""}portion sizes `}for ${andList(g.names)}`);
   const said = parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-  return [`I have assumed ${said}, correct me if I am wrong.`, ...(day && meals.length ? [`${day}:`] : []),
+  return [...(said ? [`I have assumed ${said}, correct me if I am wrong.`] : []), ...(day && meals.length ? [`${day}:`] : []),
     ...meals.flatMap((m) => [`${m.meal}:`, ...m.plates.map((p) => `${p.name}: ${p.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)])].join("\n");
 }
 const FRACTION_SIGN: Record<number, string> = { 0.25: "¼", 0.5: "½", 0.75: "¾" };

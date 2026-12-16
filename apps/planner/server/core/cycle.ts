@@ -560,7 +560,11 @@ export function cycle(d: CycleDeps) {
     });
     const dates = [...new Set(plan.map((m) => m.date))].sort();
     const eating = new Set(dates.flatMap((x) => mealsOn(x).flatMap((m) => m.plates.map((p) => p.who))));
-    const listed = people.some((p) => eating.has(p.id)) ? people.filter((p) => eating.has(p.id)) : people;
+    const shownPeople = people.some((p) => eating.has(p.id)) ? people.filter((p) => eating.has(p.id)) : people;
+    // Only someone with a portion is said to have one assumed (live run 5: the line named the adults, whose portions were not
+    // read yet); their plates still say "not counted yet".
+    const hasPortion = (p: TreeNode) => (p.portions ?? []).some((r) => r.dish && !r.extra) || dates.some((x) => mealsOn(x).some((m) => m.plates.some((q) => q.who === p.id && q.dishes.some((y) => y.count !== null))));
+    const listed = shownPeople.filter(hasPortion);
     const date = dates.filter((x) => x >= tomorrow).find((x) => mealsOn(x).length) ?? null;
     return readBack(listed.map((p) => ({ name: nameOf(p), stage: stages.find((x) => x.id === p.id)?.stage ?? p.portions?.find((r) => r.by === "model" && r.stage)?.stage ?? null })),
       date ? (date === tomorrow ? "Tomorrow" : weekdayLong(date)) : null, date ? mealsOn(date) : []);

@@ -137,9 +137,9 @@ describe("set_tracking: one switch for the family", () => {
     const { k, model } = await home(fakeModel({}), HOUSE);
     const r = await k.op("set_tracking", { on: true });
     expect(r.saved).toEqual(["Tracking on for the family."]);
-    // The call failed: no stage from Flock and none judged for Meera, so she is named first, with no stage word.
+    // The call failed: Meera has no portion, so she is not said to have one assumed (live run 5); her plate says not counted.
     const plates = PLATES("Phulka (not counted yet) · Dal (not counted yet)");
-    expect(r.view).toBe(`I have assumed portion sizes for Meera, adult for Ravi, and child for Kabir, correct me if I am wrong.\nTomorrow:\nLunch:\n${plates}\nDinner:\n${plates}`);
+    expect(r.view).toBe(`I have assumed adult portion sizes for Ravi, and child for Kabir, correct me if I am wrong.\nTomorrow:\nLunch:\n${plates}\nDinner:\n${plates}`);
     // The failed call is tried once more (numbers.ts readBatch).
     expect(model.purposes()).toEqual(["numbers", "numbers"]);
     expect(nodeOf(k, "wife").portions ?? []).toEqual([]);
