@@ -9,10 +9,7 @@
     "nav.plan": "Plan",
     "nav.bookings": "Bookings",
     "nav.packing": "Packing",
-    "nav.budget": "Budget",
-    "title.bookings": "Bookings",
-    "title.packing": "Packing",
-    "title.budget": "Budget"
+    "nav.budget": "Budget"
   },
   "tables": {
     "plan": {

@@ -10,7 +10,7 @@
 - Nothing is lost: no table or column changes. The plan never had a place for tickets, so none is added.
 - A customized copy: take `pages/budget.json`, `pages/packing.json` and the `trip_budget` fields `left` and `used` of
   `flock.app.json`. Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later.
-- The `title.plan` label is gone: a page file's title is the page's own name, renamed as data.
+- The `title.plan`, `title.bookings`, `title.packing` and `title.budget` labels are gone: a page file's title is the page's own name, renamed as data.
 
 ## 1.2.0-beta.7
 
