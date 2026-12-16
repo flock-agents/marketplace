@@ -9,7 +9,7 @@ import { bookPrep, keepModelPrep, resolvePrep } from "./prepBook";
 import { prepsOf, type Plate, type PlannedMeal, type PrepAhead } from "./types";
 
 /** A meal as stored: the plan's meal plus its row id, whether the family edited it, and each dish's id and ingredients. */
-export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string; asked: string[];
+export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string; /** When it was last saved again (a re-plan, an update), else null. */ updated_at: string | null; asked: string[];
   dishRows: { id: string; name: string; new: boolean; /** What it needs ahead, each prep ([]: nothing). */ prep: PrepAhead[]; ingredients: { id: string; item: string; amount: number | null; unit: string | null }[] }[] };
 
 /** A dish row's preps as stored: a comma list of PREPS_AHEAD (one value from before 5.5.0 reads the same); [] for nothing. */
@@ -54,7 +54,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     return rows.map((r) => {
       const mine = dishes.filter((d) => d.slot_day_id === r.id);
       return {
-        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, asked: askedOf(r.asked),
+        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at, updated_at: r.updated_at ?? null, asked: askedOf(r.asked),
         dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
         // The family's word in the dish book holds over what the row was saved with ("canned chole, no soaking").
         dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1, prep: effective(d.dish, prepCol(d.prep)),

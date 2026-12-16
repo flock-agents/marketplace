@@ -31,7 +31,7 @@ export type MealView = { id: string; date: string; slot: string; ordered_in: boo
   status: SlotDayStatus; dishes: DishView[];
   /** Its people's variations, who is off it, its packed plates: the lines the chat says too (mealNotes.ts). */ notes?: string[] };
 /** A week as the pages and the agent read it. `status` is null while the week has no slot-days, else "final" (a plan is a
- *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
+ *  suggestion, never a draft); `planned_at` is when its meals were last planned or updated, null with none. */
 export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null;
   /** slots: the family's slots that happen that date (live run 6: no "Snack box · Nothing planned" on a weekend); none before
    *  any slot is saved. */
@@ -64,7 +64,8 @@ export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const stored = d.households.load();
   const { tree, routine } = stored.household;
   const views = mealViews(db, meals, tree);
-  const planned = meals.map((m) => m.created_at).sort()[0] ?? null;
+  // The week's last re-plan or update (owner, 17 Dec; live run 7 bug 12: the header kept the first plan's time).
+  const planned = meals.map((m) => m.updated_at ?? m.created_at).sort().at(-1) ?? null;
   const numbers = d.numbers;
   const known = numbers && tracked(stored.household).length ? knownDays(stored.household, meals, (dish) => numbers.of(dish), namedTree(tree, ownerName(tree, stored.setup.chat))) : [];
   const nutritionOf = (date: string): DayNutrition[] => known.filter((x) => x.date === date).map((x) => ({ who: x.who, name: x.name, numbers: x.numbers, meals: x.meals, partial: x.partial, targets: x.targets }));

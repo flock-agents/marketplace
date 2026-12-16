@@ -23,6 +23,21 @@ describe("slot order", () => {
   });
 });
 
+// Owner, 17 Dec (live run 7 bug 12): the Week page's "Planned" time is the week's last re-plan or update, not its first plan.
+describe("the Week page's planned time", () => {
+  it("moves on with every re-plan or update of the week's meals", async () => {
+    const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
+    const week = async () => (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-03")}`)).body.planned_at as string;
+    const lunch = (dishes: string[]) => ({ date: "2026-12-03", meal: "Lunch", status: "cook", dishes, plates: [] }) as never;
+    k.planner.week.plans.save([lunch(["Phulka", "Dal"]), { date: "2026-12-04", meal: "Lunch", status: "cook", dishes: ["Rice"], plates: [] } as never], "test");
+    const first = await week();
+    await Bun.sleep(5);
+    k.planner.week.plans.save([lunch(["Phulka", "Rajma"])], "app");
+    const second = await week();
+    expect(second > first).toBe(true);
+  });
+});
+
 describe("a day's meals on the Week page", () => {
   // Live run 6: the Week page showed "Snack box · Nothing planned" on Saturday and Sunday, days the school box never happens.
   it("each day says the slots that happen on it, so a slot that does not happen that day is not shown as nothing planned", async () => {
