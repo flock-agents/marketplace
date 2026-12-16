@@ -12,124 +12,20 @@
 // - Pieces: the card's count (else as noted). A volume measure (bowl 150 ml, tbsp 15 ml, as core/nutrition.ts ML): the finished
 //   dish's weight, read as millilitres as the app does (core/numbers.ts: a bowl weighs about as many grams as it holds), from the
 //   card's total when given, else summed from the raw ingredients, the water kept, and what simmering or frying takes off.
-// - `median`: per ingredient across the dish's recipes (a recipe without it counts 0), substitutes summed first (any cooking fat;
-//   rice and parboiled rice; tomato, canned or puree; onion and shallots; yogurt and Greek; sugar, jaggery, honey; any fish) and
-//   named by the most used one. medianGrams below reproduces it.
-// - FOODS: the food each key name is valued with, a USDA FoodData Central one (bundled core/usda-foods.tsv) or, for the Indian
-//   ingredients IFCT 2017 has (owner, 16 Dec: paneer, poha, jaggery, the dals, atta, millets, Indian vegetables, goat), the INDB
-//   one (core/indb-foods.tsv), and its kind for the per-kind gram comparison; a note says where the closest food stands in.
+// - `median`: per ingredient across the dish's recipes (a recipe without it counts 0), substitutes summed first and named by the
+//   most used one: server/core/recipes.ts medianGrams (shared with the catalog build), which reproduces it.
+// - FOODS: the food each key name is valued with (server/core/recipe-foods.ts, KEY_FOODS there; shared with the catalog's recipes).
 import type { Measure } from "../../server/core/nutrition";
+import type { Recipe } from "../../server/core/recipes";
+import type { RecipeFood } from "../../server/core/recipe-foods";
 
-export type Kind = "fat" | "grain" | "pulse" | "dairy" | "meat" | "veg" | "other";
+export type { Kind } from "../../server/core/recipe-foods";
+export { FOODS } from "../../server/core/recipe-foods";
+export { medianGrams, ROLES } from "../../server/core/recipes";
 /** A key name's food: a USDA one (`fdc`) or an INDB one (`indb`, its food code in core/indb-foods.tsv). */
-export type KeyFood = ({ fdc: number; indb?: never } | { indb: string; fdc?: never }) & { kind: Kind; note?: string };
-export type KeyRecipe = { site: string; url: string; yield: string; grams: Record<string, number> };
+export type KeyFood = RecipeFood;
+export type KeyRecipe = Recipe;
 export type DishKey = { dish: string; measure: Measure; median: Record<string, number>; recipes: KeyRecipe[] };
-
-/** The key names that stand in for each other in a recipe: summed before the median, so a dish made with ghee in one recipe and
- *  oil in another still carries its fat. */
-export const ROLES: Record<string, string[]> = { fat: ["vegetable oil", "ghee", "butter", "mustard oil", "coconut oil", "sesame oil"], rice: ["rice", "parboiled rice"],
-  chicken: ["chicken", "chicken thigh"], tomato: ["tomato", "canned tomatoes", "tomato puree"], onion: ["onion", "shallots"], yogurt: ["yogurt", "greek yogurt"],
-  sugar: ["sugar", "jaggery", "honey"], fish: ["carp", "fish steak", "sardine"] };
-const ROLE_OF = new Map(Object.entries(ROLES).flatMap(([role, names]) => names.map((n) => [n, role] as const)));
-const r1 = (x: number) => Math.round(x * 10) / 10;
-const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-
-/** The median grams of one measure across the recipes (see the header), rounded to 0.1 g. */
-export function medianGrams(recipes: readonly KeyRecipe[]): Record<string, number> {
-  const roles = new Map<string, Set<string>>();
-  for (const x of recipes) for (const k of Object.keys(x.grams)) { const r = ROLE_OF.get(k) ?? k; roles.set(r, (roles.get(r) ?? new Set()).add(k)); }
-  const out: Record<string, number> = {};
-  for (const [role, members] of roles) {
-    const m = r1(median(recipes.map((x) => Object.entries(x.grams).reduce((a, [k, v]) => a + ((ROLE_OF.get(k) ?? k) === role ? v : 0), 0))));
-    if (m <= 0) continue;
-    const use = [...members].map((k) => ({ k, g: recipes.reduce((a, x) => a + (x.grams[k] ?? 0), 0) }));
-    use.sort((a, b) => Math.round(b.g * 1e6) - Math.round(a.g * 1e6) || (a.k < b.k ? -1 : 1));
-    out[use[0].k] = m;
-  }
-  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
-}
-
-export const FOODS: Record<string, KeyFood> = {
-  "all-purpose flour": { fdc: 168894, kind: "grain" },
-  "bell pepper": { fdc: 170427, kind: "veg" },
-  "butter": { fdc: 173430, kind: "fat" },
-  "canned tomatoes": { fdc: 170051, kind: "veg" },
-  "carp": { fdc: 171952, kind: "meat" },
-  "carrot": { fdc: 170393, kind: "veg" },
-  "cashews": { fdc: 170162, kind: "other" },
-  "cauliflower": { fdc: 169986, kind: "veg" },
-  "chana dal": { indb: "B001", kind: "pulse", note: "Bengal gram dal (IFCT 2017)" },
-  "chicken": { fdc: 171052, kind: "meat", note: "skinless meat, as Indian curry cut is; bone left out of the grams" },
-  "chicken thigh": { fdc: 173627, kind: "meat" },
-  "chickpea flour": { fdc: 174288, kind: "pulse" },
-  "chickpeas": { fdc: 173756, kind: "pulse" },
-  "coconut": { indb: "H007", kind: "other", note: "fresh kernel (IFCT 2017)" },
-  "coconut milk": { fdc: 170172, kind: "other" },
-  "coconut oil": { fdc: 171412, kind: "fat" },
-  "corn": { fdc: 169998, kind: "veg" },
-  "cornstarch": { fdc: 169698, kind: "grain" },
-  "cucumber": { fdc: 168409, kind: "veg" },
-  "dried coconut": { indb: "H006", kind: "other", note: "dry kernel (IFCT 2017)" },
-  "dried yellow peas": { indb: "B017", kind: "pulse", note: "dry peas (IFCT 2017)" },
-  "drumstick": { indb: "D046", kind: "veg" },
-  "dry milk": { fdc: 173454, kind: "dairy" },
-  "egg": { fdc: 171287, kind: "meat" },
-  "eggplant": { indb: "D031", kind: "veg", note: "brinjal, all varieties (IFCT 2017)" },
-  "fenugreek leaves": { indb: "C020", kind: "veg", note: "IFCT 2017 (was USDA spinach)" },
-  "fish steak": { fdc: 175122, kind: "meat", note: "seer or Indian salmon steaks: king mackerel" },
-  "garlic": { fdc: 169230, kind: "veg" },
-  "ghee": { fdc: 173412, kind: "fat" },
-  "goat": { indb: "O001", kind: "meat", note: "goat shoulder meat (IFCT 2017), as Indian curry-cut mutton is; was USDA game goat (2% fat)" },
-  "greek yogurt": { fdc: 171304, kind: "dairy" },
-  "green beans": { fdc: 169961, kind: "veg" },
-  "green peas": { indb: "D061", kind: "veg", note: "fresh peas (IFCT 2017)" },
-  "heavy cream": { fdc: 170859, kind: "dairy" },
-  "honey": { fdc: 169640, kind: "other" },
-  "jaggery": { indb: "I001", kind: "other", note: "cane jaggery (IFCT 2017; was USDA brown sugar)" },
-  "ketchup": { fdc: 168556, kind: "other" },
-  "kidney beans": { indb: "B020", kind: "pulse", note: "red rajmah (IFCT 2017)" },
-  "lamb": { fdc: 172500, kind: "meat", note: "lamb shoulder, lean and fat" },
-  "mango": { fdc: 169910, kind: "veg" },
-  "milk": { fdc: 746782, kind: "dairy" },
-  "mixed vegetables": { fdc: 170065, kind: "veg", note: "Kerala and Bengali vegetable mixes: canned mixed vegetables, drained" },
-  "moong dal": { indb: "B010", kind: "pulse", note: "green gram dal (IFCT 2017)" },
-  "moth beans": { indb: "B016", kind: "pulse" },
-  "mustard oil": { fdc: 172337, kind: "fat" },
-  "okra": { indb: "D056", kind: "veg", note: "ladies finger (IFCT 2017)" },
-  "onion": { fdc: 170000, kind: "veg" },
-  "paneer": { indb: "L003", kind: "dairy", note: "paneer (IFCT 2017; was USDA queso fresco)" },
-  "parboiled rice": { indb: "A014", kind: "grain" },
-  "peanuts": { indb: "H012", kind: "other", note: "groundnut (IFCT 2017)" },
-  "poha": { indb: "A011", kind: "grain", note: "rice flakes (IFCT 2017; was USDA raw white rice)" },
-  "pointed gourd": { indb: "D060", kind: "veg", note: "parwar (IFCT 2017; was USDA towel gourd)" },
-  "pomegranate": { fdc: 169134, kind: "veg" },
-  "poppy seeds": { fdc: 171330, kind: "other" },
-  "potato": { fdc: 170026, kind: "veg" },
-  "raisins": { fdc: 168165, kind: "other" },
-  "rice": { indb: "A015", kind: "grain", note: "raw milled rice (IFCT 2017)" },
-  "rice flour": { fdc: 169714, kind: "grain" },
-  "ridge gourd": { indb: "D068", kind: "veg" },
-  "roasted chana": { indb: "B001", kind: "pulse", note: "roasted gram: Bengal gram dal (IFCT 2017)" },
-  "sardine": { indb: "P071", kind: "meat", note: "IFCT 2017 (was USDA Spanish mackerel)" },
-  "semolina": { indb: "A022", kind: "grain", note: "IFCT 2017 semolina (sooji)" },
-  "sesame oil": { fdc: 171016, kind: "fat" },
-  "sesame seeds": { fdc: 170150, kind: "other" },
-  "shallots": { fdc: 170499, kind: "veg" },
-  "sorghum flour": { indb: "A005", kind: "grain", note: "jowar (IFCT 2017)" },
-  "spinach": { fdc: 168462, kind: "veg" },
-  "sugar": { fdc: 169655, kind: "other" },
-  "tamarind": { fdc: 167763, kind: "other" },
-  "tapioca pearls": { fdc: 169717, kind: "grain" },
-  "tomato": { fdc: 170457, kind: "veg" },
-  "tomato puree": { fdc: 170460, kind: "veg" },
-  "toor dal": { indb: "B021", kind: "pulse", note: "red gram dal (IFCT 2017)" },
-  "urad dal": { indb: "B003", kind: "pulse", note: "black gram dal, split and husked (IFCT 2017)" },
-  "vegetable oil": { fdc: 171025, kind: "fat" },
-  "whole urad": { indb: "B004", kind: "pulse", note: "whole black gram (IFCT 2017)" },
-  "whole wheat flour": { indb: "A019", kind: "grain", note: "atta (IFCT 2017)" },
-  "yogurt": { fdc: 2259793, kind: "dairy" },
-};
 
 export const RECIPE_KEY: DishKey[] = [
   { dish: "Idli", measure: "piece", median: {"parboiled rice": 16.3, "poha": 0.8, "urad dal": 5.7}, recipes: [

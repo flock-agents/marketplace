@@ -1,7 +1,8 @@
 // The shared dish catalog (kinds.json), optional context only: the planner sees its dish names as ideas, and the pantry gets a
 // planned dish's ingredient names when the catalog knows the dish. Planning never depends on it: the plan holds the dish names the
 // model chose. Each catalog dish's numbers per unit and default portions per life stage are read once ahead of time
-// (catalog-numbers.json, built by scripts/build-catalog-numbers.ts): the numbers read takes them with no model call.
+// (catalog-numbers.json, built by scripts/build-catalog-numbers.ts, from real recipes where catalog-recipes.json has them, else by
+// the model): the numbers read takes them with no model call.
 import catalogJson from "../kinds.json";
 import numbersJson from "../catalog-numbers.json";
 import { prepsOf, type PrepAhead } from "./types";
@@ -33,9 +34,11 @@ export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
 
-/** A catalog dish's numbers (catalog-numbers.json): its unit, its numbers per unit, its main ingredients per unit in raw grams
- *  with where each one's values are from, and the usual count of units at one home meal per life stage. */
-export type CatalogNumbers = { unit: Measure; per: Numbers; ingredients: { name: string; grams: number; source: string }[];
+/** A catalog dish's numbers (catalog-numbers.json): its unit, where they are from (`recipes`: summed from real recipes,
+ *  catalog-recipes.json, the audit trail; `model`: the numbers read, the dishes a later live recipe search reads), its numbers per
+ *  unit, its main ingredients per unit in raw grams with where each one's values are from, and the usual count of units at one
+ *  home meal per life stage. */
+export type CatalogNumbers = { unit: Measure; source: "recipes" | "model"; per: Numbers; ingredients: { name: string; grams: number; source: string }[];
   portions: Partial<Record<"toddler" | "child" | "teen" | "adult" | "elder", number>> };
 const NUMBERS = (numbersJson as unknown as { dishes: Record<string, CatalogNumbers> }).dishes;
 /** The numbers of the dish the catalog knows by this name (or aka); null for a dish it does not know or has no numbers for. */

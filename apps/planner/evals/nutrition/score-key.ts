@@ -2,9 +2,11 @@
 // bundled USDA and INDB foods through the app's own sum (core/ingredients.ts usdaFoods + dishPer); a dish total is right within ±25% of the
 // key's kcal and protein; and, per kind of ingredient (fat, grain, pulse, dairy, meat/fish/egg, vegetables), the model's grams over
 // the key's, so a prompt line can say where the model writes lean or heavy. Code only, no model.
-import { dishPer, indbFoods, ingredientKey, usdaFoods, type IngredientValue } from "../../server/core/ingredients";
+import { dishPer, type IngredientValue } from "../../server/core/ingredients";
 import { convert, type Measure, type Numbers } from "../../server/core/nutrition";
-import { FOODS, RECIPE_KEY, type DishKey, type Kind } from "./recipes";
+import { KEY_FOODS, recipeFoodValues } from "../../server/core/recipe-foods";
+import { gramsList } from "../../server/core/recipes";
+import { RECIPE_KEY, type DishKey, type Kind } from "./recipes";
 
 export const KINDS: Kind[] = ["fat", "grain", "pulse", "dairy", "meat", "veg", "other"];
 export const KIND_LABEL: Record<Kind, string> = { fat: "oil / fat", grain: "grain / flour", pulse: "dal / legume", dairy: "dairy", meat: "meat / fish / egg", veg: "vegetables / fruit", other: "sugar, nuts, seeds, coconut" };
@@ -17,29 +19,20 @@ export const KEY_TOLERANCE = 0.25;
  *  owner to set. */
 export const KEY_BAR = { kcal: 0.65, protein: 0.55 } as const;
 
-let values: Map<string, IngredientValue> | null = null;
-/** The key names' values per 100 g, from their USDA or INDB foods (the bundled tables the app reads). */
-export function keyValues(): Map<string, IngredientValue> {
-  if (values) return values;
-  const usda = new Map(usdaFoods().map((f) => [f.id, f])), indb = new Map(indbFoods().map((f) => [f.id, f]));
-  values = new Map(Object.entries(FOODS).map(([name, f]) => {
-    const u = f.indb ? indb.get(f.indb) : usda.get(f.fdc!);
-    if (!u) throw new Error(`recipe key: no ${f.indb ? `INDB food ${f.indb}` : `USDA food ${f.fdc}`} for ${name}`);
-    return [ingredientKey(name), { name, per: u.per, source: f.indb ? `indb:${u.id}` : `usda:${u.id}`, food: u.desc, at: "" }];
-  }));
-  return values;
-}
+/** The key names' values per 100 g, from their USDA or INDB foods (the bundled tables the app reads; server/core/recipe-foods.ts,
+ *  which holds the catalog's recipe names too). */
+export const keyValues = (): Map<string, IngredientValue> => recipeFoodValues();
 
-const grams = (g: Record<string, number>) => Object.entries(g).map(([name, grams]) => ({ name, grams }));
+const grams = gramsList;
 /** One measure's numbers from key grams. */
 export const keyNumbers = (g: Record<string, number>): Numbers => dishPer(grams(g), keyValues())!;
 export const keyFor = (dish: string): DishKey | undefined => RECIPE_KEY.find((k) => k.dish.toLowerCase() === dish.trim().toLowerCase());
 
 /** The kind of an ingredient as the model names it (generic American English, as the numbers prompt asks); key names classify
- *  by FOODS. Order matters: a fat before its source (coconut oil), coconut before dairy (coconut milk), pulses before grains
+ *  by the key's foods (KEY_FOODS: the catalog's recipe names are left to the words, as they were before they were added). Order matters: a fat before its source (coconut oil), coconut before dairy (coconut milk), pulses before grains
  *  (chickpea flour), the green beans and peas a vegetable. */
 export function kindOf(name: string): Kind {
-  const known = FOODS[name.trim().toLowerCase()];
+  const known = KEY_FOODS[name.trim().toLowerCase()];
   if (known) return known.kind;
   const n = ` ${name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ")} `;
   const has = (re: RegExp) => re.test(n);
