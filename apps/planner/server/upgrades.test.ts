@@ -283,8 +283,8 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect(k.rows("house")[0].data_version).toBe("5.7.6");
   });
 
-  it("nobody missing anything: done with no call", async () => {
-    const full = VIRU.map((n) => (n.kind === "person" ? { ...n, age: 40, sex: "woman" } : n));
+  it("nobody missing anything and nothing said of anyone (no count to read): done with no call", async () => {
+    const full = VIRU.map((n) => (n.kind === "person" ? { ...n, age: 40, sex: "woman", needs: [], said: [] } : n));
     const { k, model, ask } = await home([ANSWER], full);
     await run(k, ask);
     expect(model.calls).toHaveLength(0);
@@ -354,6 +354,42 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect(user).not.toContain('"id":"son"');
     const h = k.planner.week.households.load().household;
     expect(Object.fromEntries(portionPeople(h, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", mother: "elder", son: "child" });
+  });
+
+  // Portions leftover A (live run 7, bug 7): a count the family stated before portions existed ("maybe one roti at dinner", saved
+  // then only as a soft need) becomes that person's family portion row. The model reads it; code stores it, never over a family
+  // row already there, and once.
+  it("a count stated in a person's saved needs or quotes becomes their family portion row, never over one they have, once", async () => {
+    const { house } = await import("./db/schema");
+    const tree = [person("household", "Household", { kind: "household", nutrition: { on: true } }), person("self", "Viru", { sex: "man", adult: true }),
+      person("wife", "Ekta", { sex: "woman", adult: true, needs: [{ id: "n1", text: "maybe one roti with some sabzi or salad at dinner", meals: ["Dinner"], hard: false, scope: "range", said: { quote: "Ekta has maybe one roti with some sabzi at dinner", by: "Viru" } }],
+        portions: [{ dish: "Idli", meal: "Breakfast", count: 2, by: "family" }, { dish: "Roti", meal: "Dinner", count: 3, by: "model", stage: "woman" }] }),
+      person("son", "Anay", { age: 4, sex: "man" })];
+    const answer = { people: [{ id: "self", age: null, sex: null, adult: null, elder: null, appetite: null, counts: [] },
+      { id: "wife", age: null, sex: null, adult: null, elder: null, appetite: null, counts: [
+        { dish: "Roti", meal: "Dinner", count: 1, unit: "piece", quote: "maybe one roti with some sabzi at dinner" },
+        // A family row for idli at breakfast is there: never overwritten.
+        { dish: "Idli", meal: "Breakfast", count: 4, unit: "piece", quote: "four idlis" },
+        { dish: "", meal: null, count: 2, unit: "piece", quote: "x" }, { dish: "Dal", meal: null, count: 0, unit: "bowl", quote: "y" }] }] };
+    const { k, model, ask } = await home([answer, answer], tree);
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, routine: { ...stored.household.routine, meals: [{ name: "Breakfast" }, { name: "Dinner" }] } as never } }, "app");
+    k.kit.db.update(house).set({ data_version: "5.7.5" }).run();
+    await run(k, ask);
+    expect(model.purposes()).toEqual(["people"]);
+    expect(WHO_SYSTEM).toContain("counts:");
+    expect(JSON.stringify(WHO_SCHEMA)).toContain('"counts"');
+    // The family's meals are named, so a count's meal is one of them.
+    expect(model.calls[0].user).toContain("The family's meals: Breakfast, Dinner.");
+    const ekta = k.planner.week.households.load().household.tree.find((n) => n.id === "wife")!;
+    const family = (ekta.portions ?? []).filter((r) => r.by === "family");
+    expect(family).toEqual([{ dish: "Idli", meal: "Breakfast", count: 2, by: "family" },
+      { dish: "Roti", meal: "Dinner", count: 1, unit: "piece", by: "family", said: { quote: "maybe one roti with some sabzi at dinner", by: "Viru" } }]);
+    // Run again (a later step reading the same notes): nothing added twice.
+    k.kit.db.update(house).set({ data_version: "5.7.5" }).run();
+    await run(k, ask);
+    const again = k.planner.week.households.load().household.tree.find((n) => n.id === "wife")!;
+    expect((again.portions ?? []).filter((r) => r.by === "family")).toHaveLength(2);
   });
 
   it("before a plan turn (set_tracking here) on a home where it is due: filled first, so the read-back has the new stage words", async () => {

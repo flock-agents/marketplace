@@ -11,7 +11,7 @@ import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
 import type { Ask } from "./core/ask";
-import { missingWho, whoIsWho } from "./core/whoIsWho";
+import { toReadWho, whoIsWho } from "./core/whoIsWho";
 import type { TreeNode } from "./core/types";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
@@ -175,7 +175,9 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
     let tree: TreeNode[];
     try { tree = JSON.parse(h.tree); } catch { continue; }
     if (!Array.isArray(tree)) continue;
-    const fills = await whoIsWho(ask, missingWho(tree), tree);
+    let meals: string[] = [];
+    try { const r = JSON.parse(h.routine) as { meals?: { name?: unknown }[] }; meals = (r.meals ?? []).map((m) => String(m?.name ?? "")).filter(Boolean); } catch { /* none */ }
+    const fills = await whoIsWho(ask, toReadWho(tree), tree, meals);
     if (!fills) return null;
     if (!fills.size) continue;
     // Written over the tree as it is now (a turn may have saved it meanwhile): each field only where it is still missing.
@@ -188,10 +190,14 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
       const out = now.map((p) => {
         const f = fills.get(p.id);
         if (!f || p.kind !== "person") return p;
-        const add = Object.fromEntries(Object.entries(f).filter(([k]) => (p as Record<string, unknown>)[k] === undefined));
-        if (!Object.keys(add).length) return p;
+        const add = Object.fromEntries(Object.entries(f.fill).filter(([k]) => (p as Record<string, unknown>)[k] === undefined));
+        // A count the family stated (portions leftover A): a family row, only where they have none for that dish at that meal.
+        const sameMeal = (a?: string | null, b?: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+        const rows = f.counts.filter((c, i) => !(p.portions ?? []).some((r) => r.by === "family" && !r.extra && !!r.dish && wordKey(r.dish) === wordKey(c.dish) && sameMeal(r.meal, c.meal))
+          && f.counts.findIndex((x) => wordKey(x.dish) === wordKey(c.dish) && sameMeal(x.meal, c.meal)) === i);
+        if (!Object.keys(add).length && !rows.length) return p;
         n++;
-        return { ...p, ...add };
+        return { ...p, ...add, ...(rows.length ? { portions: [...(p.portions ?? []), ...rows] } : {}) };
       });
       if (n) tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
       return n;
