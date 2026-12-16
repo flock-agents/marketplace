@@ -42,6 +42,19 @@ describe("applyChanges", () => {
     expect(bad.tree.find((n) => n.id === "son")!.age).toBeUndefined();
   });
 
+  // Owner, 16 Dec (portions by life stage and sex): the read writes who is who; code keeps it.
+  it("a person's sex, adult and appetite words are kept when the read gives them and stay when a later change gives none", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "wife", kind: "person", name: "Ekta", sex: "woman", adult: true, appetite: "a small eater" } as never] } }, TODAY);
+    const two = applyChanges(one, { tree: { upsert: [{ id: "wife", about: ["works from home"], sex: null, adult: null, appetite: null } as never] } }, TODAY);
+    const three = applyChanges(two, { tree: { upsert: [{ id: "wife", appetite: "eats a lot these days" } as never] } }, TODAY);
+    expect(one.tree.find((n) => n.id === "wife")).toMatchObject({ sex: "woman", adult: true, appetite: "a small eater" });
+    expect(two.tree.find((n) => n.id === "wife")).toMatchObject({ sex: "woman", adult: true, appetite: "a small eater" });
+    expect(three.tree.find((n) => n.id === "wife")!.appetite).toBe("eats a lot these days");
+    const bad = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "x", kind: "person", name: "X", sex: "other", adult: "yes", appetite: "  " } as never] } }, TODAY);
+    const x = bad.tree.find((n) => n.id === "x")!;
+    expect([x.sex, x.adult, x.appetite]).toEqual([undefined, undefined, undefined]);
+  });
+
   it("removes nodes and needs by id, never the household", () => {
     const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ name: "Tera", kind: "person" }] }, needs: { upsert: [{ node: "household", text: "less oil" }] } }, TODAY);
     const two = applyChanges(one, { tree: { remove: ["tera", "household"] }, needs: { remove: ["less-oil"] } }, TODAY);

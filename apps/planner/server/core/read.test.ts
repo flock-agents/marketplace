@@ -18,6 +18,19 @@ describe("a person's age (live run 6)", () => {
   });
 });
 
+describe("who is who for portions (owner, 16 Dec: portions by life stage and sex)", () => {
+  it("the read gives a person's sex, whether someone with no age is clearly an adult, and their build or appetite words; code keeps them", () => {
+    const node = (READ_SCHEMA.properties as any).tree.properties.upsert.items;
+    expect(node.properties.sex).toEqual({ type: ["string", "null"], enum: ["man", "woman", null] });
+    expect(node.properties.adult).toEqual({ type: ["boolean", "null"] });
+    expect(node.properties.appetite).toEqual({ type: ["string", "null"] });
+    const said = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(said).toContain("sex (a person): man or woman (a boy or a girl too)");
+    expect(said).toContain("adult (a person): true when no age is said but they are clearly grown up");
+    expect(said).toContain("appetite (a person): what the family said about their build or appetite, in their words");
+  });
+});
+
 describe("a person's id is their relation", () => {
   it("is the relation to whoever set up the planner when said or clear, else the name, and never renamed", () => {
     expect(READ_SYSTEM).toContain("A person node's id is their relation to whoever set up the planner");

@@ -261,6 +261,10 @@ The household is mostly their own words, organised by group or person:
 - about (each node): short lasting facts that are not about food: age whenever it is said ("he's 6": "6 years old"), school, daycare,
   office; never an appointment or one day's event. Anything about food or health (diabetic, an allergy, a diet, a fast) is a need, never an "about" line: one place per fact.
 - age (a person): their age in years, as a number, whenever it is said (besides the about line; a baby under one: 0); null when not said.
+- sex (a person): man or woman (a boy or a girl too), when their relation, the words said of them (he, she) or their name make it
+  clear; null when not clear. adult (a person): true when no age is said but they are clearly grown up (a spouse, a parent, a
+  grandparent); null otherwise. appetite (a person): what the family said about their build or appetite, in their words ("eats a
+  lot", "a small eater", "tall"), besides any need; null when nothing is said. Send these again only to change them.
 - presence: usuallyHome false for someone in the family who visits (parents who come now and then). Visitors coming to stay ("my
   parents are coming next Friday for 10 days") are their own group or person node with usuallyHome false and the stay on that
   node, never on the household. A corrected stay or time away: put the old one (its from and to) in presence.drop and the new one
@@ -525,7 +529,7 @@ const SAID = { type: "object", properties: { quote: { type: "string" }, by: NS }
 const STRS = { type: "array", items: { type: "string" } };
 const DATED = { type: "array", items: { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, meals: STRS, words: NS } } };
 const NODE = { type: "object", properties: { id: NS, kind: { type: "string", enum: ["household", "group", "person"] }, name: { type: "string" },
-  parent: NS, about: STRS, age: { type: ["number", "null"] }, presence: { type: "object", properties: { usuallyHome: { type: "boolean" }, stays: DATED, away: DATED, drop: DATED } },
+  parent: NS, about: STRS, age: { type: ["number", "null"] }, sex: { type: ["string", "null"], enum: ["man", "woman", null] }, adult: { type: ["boolean", "null"] }, appetite: { type: ["string", "null"] }, presence: { type: "object", properties: { usuallyHome: { type: "boolean" }, stays: DATED, away: DATED, drop: DATED } },
   said: { type: "array", items: SAID } } };
 /** One dish or food in the family's own word; code resolves the word to a food group or a kind of dish when it is one. */
 const TARGET = { type: "object", description: "One dish or food in the family's own word: { dish: \"plain thepla\" }. Only in a fill does a target carry a count (always [{ dish: \"khakhra\", count: 2 }]); how many a person has of a dish is a portion, never a count here. Code resolves the word.",

@@ -83,6 +83,10 @@ function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today
     ...(had?.targets ? { targets: had.targets } : {}),
     // A person's age as the read gave it, else as kept.
     ...(typeof n.age === "number" && Number.isFinite(n.age) && n.age >= 0 ? { age: n.age } : typeof had?.age === "number" ? { age: had.age } : {}),
+    // Who is who for portions (owner, 16 Dec), as the read gave it, else as kept.
+    ...(n.sex === "man" || n.sex === "woman" ? { sex: n.sex } : had?.sex ? { sex: had.sex } : {}),
+    ...(n.adult === true ? { adult: true } : had?.adult ? { adult: true } : {}),
+    ...(str(n.appetite) ? { appetite: str(n.appetite) } : had?.appetite ? { appetite: had.appetite } : {}),
   };
 }
 
