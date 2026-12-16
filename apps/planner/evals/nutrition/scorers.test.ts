@@ -249,3 +249,24 @@ describe("judgeSoftPair", () => {
     expect((await judgeSoftPair(call, { ...o, trackedFirst: false })).better).toBe("baseline");
   });
 });
+
+// Protein tune T8: the spread check failed a person whose lunch is away on weekdays every such day: breakfast and dinner alone,
+// dinner always carried most. It counts only days whose meals are all planned for them.
+describe("targetSpread", () => {
+  const { targetSpread } = require("./score-plan") as typeof import("./score-plan");
+  const n = (protein_g: number) => ({ kcal: protein_g * 10, protein_g, carbs_g: 0, fat_g: 0, fibre_g: 0 });
+  const day = (date: string, meals: Record<string, number>, partial = false) =>
+    ({ who: "wife", date, partial, numbers: n(Object.values(meals).reduce((a, b) => a + b, 0)), meals: Object.fromEntries(Object.entries(meals).map(([k, v]) => [k, n(v)])) });
+  const holder = { id: "wife", kind: "person", name: "Ekta", targets: [{ id: "t", nutrient: "protein_g", min: 70, said: { quote: "" } }] } as unknown as TreeNode;
+  const slots = ["Breakfast", "Lunch", "Dinner"];
+  // Mon 2026-12-21 lunch away; Sat 2026-12-26 home all day.
+  const awayOn = (who: string, wd: string, meal: string) => who === "wife" && meal === "Lunch" && wd !== "Sat" && wd !== "Sun";
+  test("a day with a meal of theirs away is not judged; a whole day at home is", () => {
+    const r = targetSpread([day("2026-12-21", { Breakfast: 15, Dinner: 30 }), day("2026-12-26", { Breakfast: 15, Lunch: 25, Dinner: 30 })], [holder], slots, awayOn);
+    expect([r.days, r.failed, r.skipped]).toEqual([1, [], 1]);
+    const bad = targetSpread([day("2026-12-26", { Breakfast: 10, Lunch: 10, Dinner: 40 })], [holder], slots, awayOn);
+    expect(bad.failed).toEqual(["wife 2026-12-26: Dinner 40 of 60"]);
+    // A partial day, or one with no last meal planned for them, is not judged either.
+    expect(targetSpread([day("2026-12-26", { Breakfast: 10, Lunch: 10, Dinner: 40 }, true), day("2026-12-27", { Breakfast: 20, Lunch: 30 })], [holder], slots, awayOn).days).toBe(0);
+  });
+});

@@ -157,3 +157,21 @@ export function awayNotCounted(rows: readonly { who: string; date: string; meal:
   return rows.filter((r) => where.some((w) => w.where === "out" && w.who === r.who && w.meal.toLowerCase() === r.meal.toLowerCase() && (!w.weekdays.length || w.weekdays.includes(weekdayOf(r.date)))))
     .map((r) => `${r.who} ${r.date} ${r.meal}`);
 }
+
+/** Spread (owner, 17 Dec, target approach): on each whole day, the meals before the day's last carry most of a minimum target's
+ *  nutrient. Only days whose meals are all planned for them are judged (protein tune T8: a lunch away on weekdays left breakfast
+ *  and dinner alone, and dinner always carried most): a day with a meal of theirs away, or with no last meal planned for them, is
+ *  skipped; a partial day is not judged. */
+export function targetSpread(days: readonly { who: string; date: string; partial: boolean; numbers: Record<string, number>; meals: Record<string, Record<string, number>> }[],
+  holders: readonly TreeNode[], slots: readonly string[], awayOn: (who: string, weekday: Weekday, meal: string) => boolean): { days: number; failed: string[]; skipped: number } {
+  const last = slots[slots.length - 1] ?? "Dinner";
+  const failed: string[] = [];
+  let judged = 0, skipped = 0;
+  for (const p of holders) for (const t of (p.targets ?? []).filter((x) => x.min != null)) for (const d of days.filter((x) => x.who === p.id && !x.partial)) {
+    if (!d.meals[last] || slots.some((s) => awayOn(p.id, weekdayOf(d.date), s))) { skipped++; continue; }
+    const all = d.numbers[t.nutrient] ?? 0, end = d.meals[last]?.[t.nutrient] ?? 0;
+    judged++;
+    if (all > 0 && end / all > 0.5) failed.push(`${p.id} ${d.date}: ${last} ${Math.round(end)} of ${Math.round(all)}`);
+  }
+  return { days: judged, failed, skipped };
+}

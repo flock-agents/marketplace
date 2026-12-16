@@ -29,7 +29,7 @@ import { PLAN_HOUSEHOLDS as HOUSEHOLDS } from "./nutrition/households";
 import { judgeLightMeal, judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
-import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, weekdayOf } from "./nutrition/score-plan";
+import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, targetSpread, weekdayOf } from "./nutrition/score-plan";
 import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
@@ -173,15 +173,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
     // Owner, 17 Dec (target approach), code-scored on the saved plan and the model's own answers:
     const holders = hh.tree.filter((n) => n.kind === "person" && (n.targets ?? []).some((t) => t.min != null));
     const lastSlot = hh.routine.meals[hh.routine.meals.length - 1]?.name ?? "Dinner";
-    // Spread: on each whole day, breakfast and lunch (every meal but the day's last) carry most of a minimum target's nutrient.
-    const spread: string[] = [];
-    let spreadDays = 0;
-    for (const p of holders) for (const t of (p.targets ?? []).filter((x) => x.min != null)) for (const d of days.filter((x) => x.who === p.id && !x.partial)) {
-      const k = t.nutrient as Nutrient, all = d.numbers[k], last = d.meals[lastSlot]?.[k] ?? 0;
-      spreadDays++;
-      if (all > 0 && last / all > 0.5) spread.push(`${p.id} ${d.date}: ${lastSlot} ${Math.round(last)} of ${Math.round(all)}`);
-    }
-    if (holders.length) add("target spread: earlier meals carry most", !spread.length, spreadDays ? `${spreadDays} day(s); ${lastSlot} carrying most: ${spread.join("; ") || "none"}` : "no whole day");
+    // Spread: on each whole day planned for them, the meals before the day's last carry most of a minimum target's nutrient (T8).
+    const sp = targetSpread(days, holders, hh.routine.meals.map((m) => m.name), awayOn);
+    if (holders.length) add("target spread: earlier meals carry most", !sp.failed.length, sp.days ? `${sp.days} day(s)${sp.skipped ? ` (${sp.skipped} with a meal away or not planned, not judged)` : ""}; ${lastSlot} carrying most: ${sp.failed.join("; ") || "none"}` : "no whole day");
     // Swaps before adds: at each meal a revise changed for someone with a target, a plate that only grew (no dish taken off) is an add.
     const firstAt = (m: PlannedMeal, who: string) => (firstBy.get(`${m.date}|${m.meal}`)?.plates ?? []).find((x) => x.who === who)?.dishes ?? null;
     // A small side or drink beside a meal they have is allowed (owner, 17 Dec: curd, buttermilk, milk): counted apart, never an add.
