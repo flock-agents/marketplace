@@ -403,7 +403,7 @@ export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: 
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}` })));
 }
 /** How a target gap reads to the revise round. */
-export const FIRM_LINE = "A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.";
+export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink, a small portion step).";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */

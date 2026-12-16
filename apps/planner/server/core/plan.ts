@@ -103,23 +103,32 @@ own dishes first, and any real dish that fits them. When a meal comes with "fami
 ${MEAL_RULES}`;
 
 /** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): guidance only,
- *  kept near the person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls). */
+ *  kept near the person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls) and
+ *  never past what a bigger eater at the meal has, which "portions now" shows (targets2 open item 1). */
 export const PORTION_RULE = `A nutrition target a person is short of or over may also be met by that one person's portion of a dish
 on their plate at that meal: the meal's portions lists { who, dish, count }, the count in the dish's unit as given under "portions
 now", only for such a change; a dish name still never carries a count. A changed portion stays near that person's usual count of
-the dish under "portions now" (already sized for who they are): a small step up or down from it, never a portion for a bigger
-eater than they are; a gap bigger than that is met by a different dish rich in what is short, or stays short. A portion set by
-the family stays as it is.`;
+the dish under "portions now" (already sized for who they are): a small step up or down from it, never more than a bigger eater at
+that meal has of it (shown there); a gap bigger than that is met by a different dish or a small side rich in what is short, or stays
+short. A portion set by the family stays as it is.`;
 
-/** How a daily target is met over a person's day (owner, 17 Dec: "spreading a target is important"; 16 Dec, live run 6: protein
- *  against a light dinner): prompt guidance only, no code rule. */
-export const TARGET_HABIT_RULE = `A daily nutrition target is spread over that person's meals of the day: breakfast and lunch carry most of it,
-and a meal the family wants light (light, small, simple, only a little) carries a smaller share. Light means fewer calories and less on
-the plate, not less of the nutrient: a small portion of a dish dense in it fits a light meal. To move toward a target, first replace
-a dish low in the nutrient with a denser one this family eats (more of it per 100 kcal, as the numbers given show), before adding a
-dish or raising a portion; a drink or a small side they have (curd, buttermilk, milk) may go beside a meal they already eat, and a
-raised portion stays a small step above their usual. Never make a meal they said is light heavy to close a gap: what still cannot
-be met stays short.`;
+/** How a daily target is met over a person's day (owner, 17 Dec: "spreading a target is important", and a nutritionist's way: dense
+ *  swaps, a small side or drink beside a meal they have, small raises, the light meal kept light, only the rest reported short; 16
+ *  Dec, live run 6: protein against a light dinner): prompt guidance only, no code rule. */
+export const TARGET_HABIT_RULE = `A daily nutrition target is met over that person's whole day, the way a nutritionist would:
+breakfast and lunch carry most of it (each about a third of the day or more), each with a dish dense in it, and a meal the family
+wants light (light, small, simple, only a little) carries a smaller share. Light means fewer calories and less on the plate, not
+less of the nutrient: a light meal keeps a small portion of a dish dense in it and keeps its size (no extra staple, no raised
+portion there); never trade a dense dish there for a less dense one. Close a gap by several small steps over the day's meals, not
+one big change at one meal, starting at the meal furthest under its share (by each meal's numbers, where given), in this order:
+first replace a dish low in the nutrient with a denser one this family already eats (more of it per 100 kcal, as the numbers given
+show), for everyone at that meal or on that person's plate only; then put a drink or a small side dense in it that they already have
+(curd, buttermilk, milk) beside a meal they already eat, on that person's plate, at each meal where the day is still short (a drink,
+a side or a snack is a small portion, never a meal's); then, where portions may change, raise their portion of a dense dish (a
+raised portion stays a small step above their usual). A dish new to them counts against the week's new dishes, so these steps use
+their own dishes first. A new main dish only for them never goes to a light meal. When a dish on their plate changes for another
+reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
+what still cannot be met after these steps stays short.`;
 
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
 now, who eats it, the needs that hold there, why it failed and the findings that name it. Return only those meals, planned again so
@@ -131,9 +140,9 @@ ${MEAL_RULES}
 ${PORTION_RULE}
 
 ${TARGET_HABIT_RULE} Every person with a target still short on that day after your fix: held_short on one of that day's meals you
-return gives who, and why in plain words for that day: the day's own numbers and the one change that would close that day's gap
-(a dish or a portion at a meal) and what the family said it would break, or that nothing they eat that day could; never the same
-words for two days.`;
+return gives who, and why in plain words for that day: the day's own numbers, what is still short after your steps, and the one more
+change that would close it (a dish, a side or a portion at a meal) and what the family said it would break, or that nothing they eat
+that day could; never the same words for two days.`;
 
 /** The rule for a household that eats one meal together (routine.oneMeal), after the meal rules: it holds over them. */
 export const oneMealRule = (quote: string): string => `This family eats one meal together${quote.trim() ? ` (their words: "${quote.trim()}")` : ""}.
@@ -259,7 +268,7 @@ const PORTIONS = { type: "array", description: "Only to meet a nutrition target:
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
 /** A revise's people left short of a target at a meal, and why (TARGET_HABIT_RULE). */
-const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (the one change that would close it and what it would break). None: empty.",
+const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (what is still short after the small steps, the one more change that would close it and what it would break). None: empty.",
   items: { type: "object", properties: { who: { type: "string" }, why: { type: "string" } }, required: ["who", "why"] } };
 /** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE),
  *  only for the people with a nutrition target (review M1: never a group, the household, or someone told their numbers only). */

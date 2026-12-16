@@ -169,7 +169,8 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
     const revise = input("revise"), plan = input("plan");
     const flat = revise.system.replace(/\s+/g, " ");
     // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 bowls of rajma: a raise stays near her usual.
-    expect(flat).toContain('A changed portion stays near that person\'s usual count of the dish under "portions now" (already sized for who they are): a small step up or down from it, never a portion for a bigger eater than they are; a gap bigger than that is met by a different dish rich in what is short, or stays short. A portion set by the family stays as it is.');
+    // Targets2 open item 1: never past a bigger eater's count, which "portions now" shows beside each dish.
+    expect(flat).toContain('A changed portion stays near that person\'s usual count of the dish under "portions now" (already sized for who they are): a small step up or down from it, never more than a bigger eater at that meal has of it (shown there); a gap bigger than that is met by a different dish or a small side rich in what is short, or stays short. A portion set by the family stays as it is.');
     expect(flat).toContain("a raised portion stays a small step above their usual");
     expect(flat).toContain("a dish name still never carries a count");
     expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
