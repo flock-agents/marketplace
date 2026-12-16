@@ -22,7 +22,7 @@ function rig(by: Record<string, unknown | ((user: string) => unknown)>) {
   };
   return { ask, calls, purposes: () => calls.map((c) => c.purpose) };
 }
-const askedIngredients = (user: string) => JSON.parse(user.slice(user.indexOf("\n") + 1)) as { name: string; candidates: { id: string; food: string; table: string }[] }[];
+const askedIngredients = (user: string) => JSON.parse(user.slice(user.indexOf("\n") + 1)) as { name: string; candidates: { id: string; food: string; table: string; also?: string; note?: string }[] }[];
 
 describe("the bundled USDA set (scripts/build-usda.ts)", () => {
   it("holds Foundation Foods and SR Legacy, five values per 100 g each", () => {
@@ -108,9 +108,25 @@ describe("ingredientValues: the table, then USDA and INDB, the web, the model", 
       pick: x.candidates.find((c) => c.food === "Paneer")?.id ?? "none" })) }) });
     const store = memoryStore();
     const got = await ingredientValues(r.ask, ["Paneer"], { store });
-    expect(askedIngredients(r.calls[0].user)[0].candidates.find((c) => c.food === "Paneer")).toEqual({ id: "indb:L003", food: "Paneer", table: "India (IFCT 2017)" });
+    expect(askedIngredients(r.calls[0].user)[0].candidates.find((c) => c.food === "Paneer")).toEqual({ id: "indb:L003", food: "Paneer", table: "India (IFCT 2017)", also: "cottage cheese; chhena" });
     expect(got.get("paneer")).toMatchObject({ source: "indb:L003", food: "Paneer", per: per(258, 18.9, 12.4, 14.8, 0) });
     expect(store.rows.get("paneer")!.source).toBe("indb:L003");
+  });
+  it("an India-table candidate shows the names it goes by: plain \"wheat flour\" is atta's name, not refined flour's (owner, 16 Dec)", () => {
+    const c = candidatesFor("wheat flour");
+    expect(c.find((x) => x.id === "indb:A019")!.also).toContain("wheat flour");
+    expect(c.find((x) => x.id === "indb:A018")!.also).not.toContain("wheat flour");
+  });
+  it("a food the table has no fibre value for is marked, and picked anyway takes its closest USDA food's fibre, never 0 (owner, 16 Dec)", async () => {
+    expect(indbFoods().find((f) => f.id === "A505")).toMatchObject({ desc: "Flour, rice", noFibre: true });
+    expect(indbFoods().find((f) => f.id === "L003")!.noFibre).toBeUndefined();
+    const r = rig({ ingredients: { ingredients: [{ name: "Rice flour", pick: "indb:A505" }] } });
+    const got = await ingredientValues(r.ask, ["Rice flour"], { store: memoryStore() });
+    const asked = askedIngredients(r.calls[0].user)[0].candidates;
+    expect(asked.find((c) => c.id === "indb:A505")).toMatchObject({ note: "no fibre value" });
+    expect(asked.find((c) => c.id === "indb:A015")).not.toHaveProperty("note");
+    const usda = candidatesFor("Rice flour").find((c) => c.table === "USDA")!;
+    expect(got.get("rice flour")).toMatchObject({ source: "indb:A505", food: `Flour, rice (fibre: ${usda.food})`, per: { ...indbFoods().find((f) => f.id === "A505")!.per, fibre_g: usda.per.fibre_g } });
   });
   it("a pick of a candidate's id without its table is that candidate", async () => {
     const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "L003" }] } });

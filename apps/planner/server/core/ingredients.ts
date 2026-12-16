@@ -28,8 +28,9 @@ export const ingredientKey = (name: string): string => norm(name);
 
 export type UsdaFood = { id: number; desc: string; per: Numbers; words: string[]; head: string[] };
 /** An INDB ingredient (indb-foods.tsv): its food code (IFCT 2017's, or INDB's own for a CoFID row), where its values are from
- *  (`ifct2017` or `cofid`), and the other names it goes by (in `words`, so "toor dal" finds "Red gram, dal"). */
-export type IndbFood = { id: string; desc: string; per: Numbers; words: string[]; head: string[]; origin: string };
+ *  (`ifct2017` or `cofid`), and the other names it goes by (`also`, and in `words`, so "toor dal" finds "Red gram, dal").
+ *  `noFibre`: the table gives no fibre value (a CoFID row; its fibre_g is 0 here, unknown, never taken as 0: ingredientValues). */
+export type IndbFood = { id: string; desc: string; per: Numbers; words: string[]; head: string[]; origin: string; also: string[]; noFibre?: true };
 type SearchFood = { id: number | string; desc: string; words: string[]; head: string[] };
 
 const STOP = new Set(["and", "or", "with", "without", "of", "in", "the", "a", "to", "for", "from", "ns", "nfs"]);
@@ -61,9 +62,11 @@ export function indbFoods(): IndbFood[] {
   for (const line of indbText.split("\n")) {
     if (!line || line.startsWith("#")) continue;
     const [id, desc, k, p, c, f, fb, origin, also] = line.split("\t");
-    const n = [k, p, c, f, fb].map(Number);
+    const n = [k, p, c, f, fb || "0"].map(Number);
     if (n.some((x) => !Number.isFinite(x))) continue;
-    indb.push({ id, desc, origin, per: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i]])) as Numbers, words: wordsOf(`${desc} ${(also ?? "").replace(/;/g, " ")}`), head: wordsOf(desc.split(",")[0]) });
+    const names = (also ?? "").split(";").map((a) => a.trim()).filter(Boolean);
+    indb.push({ id, desc, origin, also: names, per: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i]])) as Numbers, words: wordsOf(`${desc} ${names.join(" ")}`),
+      head: wordsOf(desc.split(",")[0]), ...(fb ? {} : { noFibre: true as const }) });
   }
   return indb;
 }
@@ -122,14 +125,19 @@ const valuesOf = (x: Record<string, unknown> | null | undefined): Numbers | null
   const v = NUTRIENTS.map((k) => x?.[k]);
   return v.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) ? (Object.fromEntries(NUTRIENTS.map((k, i) => [k, v[i]])) as Numbers) : null;
 };
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 const VALUE_PROPS = Object.fromEntries(NUTRIENTS.map((k) => [k, { type: "number" }]));
 
 export const PICK_SYSTEM = `You match recipe ingredients to foods in two food tables, for a meal planner: USDA FoodData Central, and
 India's (IFCT 2017 and the foods the Indian Nutrient Databank adds). Each candidate shows its table.
 Each ingredient's grams are weighed raw: dry grains, flours and pulses, raw vegetables, fruit, meat and fish, dairy and fats as bought.
 For each ingredient, pick the candidate from either table that is the same food in that state, by its id: the closest in kind and
-state (a split, husked dal is not the whole seed). Answer "none" when no candidate is the same food: a different food, even a close
-one, is none. With none, also give your own best estimate of the ingredient's values
+state (a split, husked dal is not the whole seed). An India-table candidate's "also" are the names it goes by in Indian kitchens. A
+plain name is the food as a home kitchen of the cuisine buys it: in an Indian kitchen plain "wheat flour" or "atta" is whole wheat
+flour (atta); only "maida", "refined flour" or "all-purpose flour" is the refined one. A candidate marked "no fibre value" has no
+fibre value: pick another candidate that is the same food in that state when there is one; when you pick it, also give fibre_g,
+your best estimate of its fibre per 100 g. Answer "none" when no candidate is the same food: a different food,
+even a close one, is none. With none, also give your own best estimate of the ingredient's values
 per 100 g: ${NUTRIENTS.join(", ")} (kcal; grams for the rest). Answer every ingredient, by the name given.`;
 export const PICK_SCHEMA = { type: "object", properties: { ingredients: { type: "array", items: { type: "object", properties: {
   name: { type: "string" }, pick: { type: "string" }, ...VALUE_PROPS }, required: ["name", "pick"] } } }, required: ["ingredients"] };
@@ -158,7 +166,8 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
   const at = (src.now ?? (() => new Date()))().toISOString();
   const cands = new Map(unknown.map(([k, n]) => [k, candidatesFor(n)]));
   const r = await ask<{ ingredients?: Record<string, unknown>[] }>("ingredients", { system: PICK_SYSTEM, schema: PICK_SCHEMA,
-    user: `Ingredients (JSON):\n${JSON.stringify(unknown.map(([k, n]) => ({ name: n, candidates: cands.get(k)!.map((c) => ({ id: c.id, food: c.food, table: c.table })) })))}` });
+    user: `Ingredients (JSON):\n${JSON.stringify(unknown.map(([k, n]) => ({ name: n, candidates: cands.get(k)!.map((c) => ({ id: c.id, food: c.food, table: c.table,
+      ...(c.also?.length ? { also: c.also.join("; ") } : {}), ...(c.noFibre ? { note: "no fibre value" } : {}) })) })))}` });
   if (!r.ok) { log(`ingredients: not matched (${r.code}) for ${unknown.map(([, n]) => n).join(", ")}`); return out; }
   const found: IngredientValue[] = [];
   const none: { key: string; name: string; estimate: Numbers | null }[] = [];
@@ -168,7 +177,12 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
     if (!name || found.some((f) => f.name === k) || none.some((y) => y.key === k)) continue;
     const pick = String(x.pick ?? "").trim();
     const f = cands.get(k)!.find((c) => c.id === pick) ?? cands.get(k)!.find((c) => c.id.endsWith(`:${pick}`));
-    if (f) found.push({ name: k, per: f.per, source: f.id, food: f.food, at });
+    // A food the table gives no fibre for takes the pick's estimate of it, else its closest USDA food's (the first USDA
+    // candidate), never a silent 0.
+    const fibre = f?.noFibre ? num(x.fibre_g) : null, u = f?.noFibre && fibre === null ? cands.get(k)!.find((c) => c.table === "USDA") : undefined;
+    if (f?.noFibre && fibre === null && !u) log(`ingredients: ${name}: ${f.food} has no fibre value and no USDA food is near it: fibre counted as 0`);
+    if (f) found.push({ name: k, per: fibre !== null ? { ...f.per, fibre_g: fibre } : u ? { ...f.per, fibre_g: u.per.fibre_g } : f.per, source: f.id,
+      food: fibre !== null ? `${f.food} (fibre: estimate)` : u ? `${f.food} (fibre: ${u.food})` : f.food, at });
     else none.push({ key: k, name, estimate: valuesOf(x) });
   }
   // One the answer left out goes on as a none: one ingredient never costs its dish the numbers.
@@ -214,12 +228,12 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
 }
 
 /** An ingredient's candidates: its closest USDA foods, then its closest INDB ones, each id carrying its table (`usda:<fdcId>`,
- *  `indb:<code>`, the source it is saved with). */
-type Candidate = { id: string; food: string; table: string; per: Numbers };
+ *  `indb:<code>`, the source it is saved with); an INDB one with the names it goes by and whether it has no fibre value. */
+type Candidate = { id: string; food: string; table: string; per: Numbers; also?: string[]; noFibre?: true };
 const TABLE: Record<string, string> = { ifct2017: "India (IFCT 2017)", cofid: "India (INDB, from UK CoFID)" };
 export const candidatesFor = (name: string): Candidate[] => [
   ...usdaSearch(name).map((f) => ({ id: `usda:${f.id}`, food: f.desc, table: "USDA", per: f.per })),
-  ...indbSearch(name).map((f) => ({ id: `indb:${f.id}`, food: f.desc, table: TABLE[f.origin] ?? "India", per: f.per })),
+  ...indbSearch(name).map((f) => ({ id: `indb:${f.id}`, food: f.desc, table: TABLE[f.origin] ?? "India", per: f.per, ...(f.also.length ? { also: f.also } : {}), ...(f.noFibre ? { noFibre: f.noFibre } : {}) })),
 ];
 
 const r1 = (x: number) => Math.round(x * 10) / 10;

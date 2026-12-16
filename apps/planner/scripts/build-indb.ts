@@ -15,7 +15,8 @@
 //   2. bun scripts/build-indb.ts <folder with UK_fct.xlsx and recipes.xlsx> <folder with index.csv>
 //
 // Energy: IFCT states it in kJ (÷ 4.184); a value missing, or far from 4/4/9/2 kcal a gram of protein, carbohydrate, fat and fibre
-// (a misprint: chicken leg 1605 kJ), is that sum. CoFID "Tr" (trace) and "N" (not known) are 0; an "N" energy is the sum.
+// (a misprint: chicken leg 1605 kJ), is that sum. CoFID "Tr" (trace) is 0 and "N" (not known) 0, except fibre: a CoFID food with
+// no fibre value ("N" or blank) has an empty fibre cell, unknown, never 0 (core/ingredients.ts fills it); an "N" energy is the sum.
 import { execFileSync } from "child_process";
 import { readFileSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -50,7 +51,7 @@ function energy(stated: number | null, p: number, c: number, f: number, fb: numb
   return Math.abs(stated - sum) > Math.max(30, 0.5 * sum) ? sum : stated;
 }
 
-type Row = { code: string; desc: string; v: number[]; origin: "ifct2017" | "cofid"; also: string[] };
+type Row = { code: string; desc: string; v: number[]; origin: "ifct2017" | "cofid"; also: string[]; noFibre?: boolean };
 
 /** IFCT 2017: index.csv of @ifct2017/compositions ("Label; column" headers). Its `lang` gives local names by language. */
 function ifct(dir: string): Row[] {
@@ -74,7 +75,8 @@ function cofid(dir: string): Row[] {
   const v = (x: string) => (x === "Tr" || x === "N" || x === "" ? 0 : num(x) ?? 0);
   return byHead(sheet(join(dir, "UK_fct.xlsx"))).filter((r) => r.food_code).map((r) => {
     const p = v(r.protein_g), c = v(r.carb_g), fat = v(r.fat_g), fb = v(r.fibre_g);
-    return { code: r.food_code, desc: r.food_name, v: [energy(r.energy_kcal === "N" ? null : num(r.energy_kcal), p, c, fat, fb), p, c, fat, fb], origin: "cofid" as const, also: [] };
+    return { code: r.food_code, desc: r.food_name, v: [energy(r.energy_kcal === "N" ? null : num(r.energy_kcal), p, c, fat, fb), p, c, fat, fb], origin: "cofid" as const, also: [],
+      ...(r.fibre_g === "N" || r.fibre_g === "" ? { noFibre: true } : {}) };
   });
 }
 
@@ -105,7 +107,7 @@ if (import.meta.main) {
   const lines = rows.map((x) => {
     const desc = clean(x.desc).toLowerCase();
     const also = [...new Set([...x.also, ...(names.get(x.code) ?? [])].map((a) => clean(a).toLowerCase()))].filter((a) => a && a !== desc).slice(0, 6);
-    return [x.code, clean(x.desc), String(Math.round(x.v[0])), ...x.v.slice(1).map(r1), x.origin, also.join("; ")].join("\t");
+    return [x.code, clean(x.desc), String(Math.round(x.v[0])), ...x.v.slice(1, 4).map(r1), x.noFibre ? "" : r1(x.v[4]), x.origin, also.join("; ")].join("\t");
   });
   const out = join(import.meta.dir, "..", "server", "core", "indb-foods.tsv");
   writeFileSync(out, "# Indian Nutrient Databank (INDB, Vijayakumar et al. 2024, github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-), ingredient level, per 100 g edible portion:\n"

@@ -543,18 +543,18 @@ T011	Soyabean oil	900	0	0	100	0	ifct2017
 T012	Sunflower oil	900	0	0	100	0	ifct2017	
 T013	Ghee	900	0	0	100	0	ifct2017	
 T014	Vanaspati	900	0	0	100	0	ifct2017	
-G509	Agar, dried	16	1.3	0	1.2	0	cofid	
-E507	Amla	58	0.5	13.7	0.1	0	cofid	
+G509	Agar, dried	16	1.3	0	1.2		cofid	
+E507	Amla	58	0.5	13.7	0.1		cofid	
 V500	Apple juice, clear, ambient and chilled	37	0.1	9.7	0	0	cofid	
 O500	Bacon rashers, back, raw	215	16.5	0	16.5	0	cofid	bacon
 K500	Baking powder	163	5.2	37.8	0	0	cofid	baking soda; cooking soda
 E503	Bananas, raw, flesh only, weighed with skin	51	0.8	12.8	0	0.9	cofid	raw banana
-G511	Basil, dried, ground	251	14.4	43.2	4	0	cofid	basil
-G512	Bay leaf, dried	313	7.6	48.6	8.4	0	cofid	bay leaf; bay leaves
-D508	Beans, broad, whole, raw	59	5.7	7.2	1	0	cofid	
-B500	Beans, chick peas, Kabuli, whole, dried, raw	320	21.3	49.6	5.4	0	cofid	
-B501	Beansprouts, mung, boiled in unsalted water	25	2.5	2.8	0.5	0	cofid	sprouted moong; bean sprouts; sprouted moong dal; green gram sprouts
-K501	Bicarbonate of soda	0	0	0	0	0	cofid	baking soda; soda; soda bi carb; eno s salt
+G511	Basil, dried, ground	251	14.4	43.2	4		cofid	basil
+G512	Bay leaf, dried	313	7.6	48.6	8.4		cofid	bay leaf; bay leaves
+D508	Beans, broad, whole, raw	59	5.7	7.2	1		cofid	
+B500	Beans, chick peas, Kabuli, whole, dried, raw	320	21.3	49.6	5.4		cofid	
+B501	Beansprouts, mung, boiled in unsalted water	25	2.5	2.8	0.5		cofid	sprouted moong; bean sprouts; sprouted moong dal; green gram sprouts
+K501	Bicarbonate of soda	0	0	0	0		cofid	baking soda; soda; soda bi carb; eno s salt
 U500	Biscuits, digestive, plain	463	6.2	65.6	21.3	3.8	cofid	
 E500	Blueberries	40	0.9	9.1	0.2	1.5	cofid	
 U501	Bread, brown, average	207	7.9	42.1	2	5	cofid	brown bread
@@ -562,7 +562,7 @@ U502	Bread, brown, toasted	266	10.1	54	2.6	6.4	cofid
 U511	Bread, white, average	236	8.7	48.7	2.1	2.9	cofid	bread; bread crumbs; bread slice; bread slices; white bread; fresh bread
 A501	Breakfast cereal, crunchy clusters type, without nuts, unfortified	399	7.2	71	11.6	7.2	cofid	cornflakes
 C500	Broccoli, green, raw	34	4.3	3.2	0.6	4	cofid	broccoli
-A514	Buckwheat, groats	364	8.1	84.9	1.5	0	cofid	
+A514	Buckwheat, groats	364	8.1	84.9	1.5		cofid	
 T500	Butter, salted	744	0.6	0.6	82.2	0	cofid	
 T501	Butter, unsalted	744	0.6	0.6	82.2	0	cofid	butter; oil or butter; unsalted butter; white butter; melted butter; unsaltter butter
 L500	Cheese, Cheddar, English	416	25.4	0.1	34.9	0	cofid	cheddar cheese
@@ -570,43 +570,43 @@ L502	Cheese, cottage, plain	103	9.4	3.1	6	0	cofid	cottage cheese; paneer
 L506	Cheese, Feta	250	15.6	1.5	20.2	0	cofid	
 L503	Cheese, Mozzarella, fresh	257	18.6	0	20.3	0	cofid	
 L505	Cheese, processed, plain	297	17.8	5	23	0	cofid	cheese; processed cheese; grated cheese
-L511	Cheese, Ricotta	144	9.4	2	11	0	cofid	
-E511	Cherries, glace	294	0.4	78.1	0	0	cofid	glaced cherries; glaced cherry; glace cherry
-E504	Cherries, West Indian, flesh only	24	0.4	5	0.4	0	cofid	
-N500	Chicken, whole, corn-fed, raw, meat and skin, weighed with bone	142	12.2	0	10.3	0	cofid	bones and meat trimmings; chicken
+L511	Cheese, Ricotta	144	9.4	2	11		cofid	
+E511	Cherries, glace	294	0.4	78.1	0		cofid	glaced cherries; glaced cherry; glace cherry
+E504	Cherries, West Indian, flesh only	24	0.4	5	0.4		cofid	
+N500	Chicken, whole, corn-fed, raw, meat and skin, weighed with bone	142	12.2	0	10.3		cofid	bones and meat trimmings; chicken
 G516	Chilli powder	252	13.5	0	14.3	34.8	cofid	red chilli powder; red chilli; red chili powder; chilli flakes; kashmiri red chili powder; chili powder
 G517	Chilli sauce	40	1.3	7.3	0.8	2.2	cofid	
-I509	Chocolate, plain	510	5	63.5	28	0	cofid	chocolate; grated chocolate
+I509	Chocolate, plain	510	5	63.5	28		cofid	chocolate; grated chocolate
 G518	Cinnamon, ground	133	4	0	1.2	53.1	cofid	cinnamon; cinnamon powder; ground cinnamon; cinnamon clove powder; cinnamon stick
-V501	Cocoa powder	312	18.5	11.5	21.7	0	cofid	cocoa
-H501	Coconut milk	22	0.3	4.9	0.3	0	cofid	
+V501	Cocoa powder	312	18.5	11.5	21.7		cofid	cocoa
+H501	Coconut milk	22	0.3	4.9	0.3		cofid	
 V502	Coffee, powder, instant	75	14.6	4.5	0	0	cofid	coffee powder; instant coffee powder; instand coffee powder
 V503	Cola	41	0	10.9	0	0	cofid	soda
 A502	Couscous, plain, raw	364	12	79.2	2.1	3.7	cofid	
-E501	Cranberries	15	0.4	3.4	0.1	0	cofid	
-U505	Cream of tartar	0	0	0	0	0	cofid	
+E501	Cranberries	15	0.4	3.4	0.1		cofid	
+U505	Cream of tartar	0	0	0	0		cofid	
 L519	Cream, fresh, single	193	3.3	2.2	19.1	0	cofid	cream; fresh cream
 L512	Cream, fresh, whipping	381	2	2.7	40.3	0	cofid	cream; whipped cream; whipping cream
-D500	Curly kale, raw	33	3.4	1.4	1.6	0	cofid	kale
-E510	Currants	267	2.3	67.8	0.4	0	cofid	
-G520	Curry powder	233	9.5	26.1	10.8	0	cofid	
-K503	Custard powder	354	0.6	92	0.7	0	cofid	
-X508	Dips, sour-cream based, assorted flavours	360	2.9	4	37	0	cofid	
+D500	Curly kale, raw	33	3.4	1.4	1.6		cofid	kale
+E510	Currants	267	2.3	67.8	0.4		cofid	
+G520	Curry powder	233	9.5	26.1	10.8		cofid	
+K503	Custard powder	354	0.6	92	0.7		cofid	
+X508	Dips, sour-cream based, assorted flavours	360	2.9	4	37		cofid	
 X510	Dressing, French	335	0.3	11.7	32.2	0.5	cofid	french dressing
 X509	Dressing, thousand island	210	0.7	15.9	16.4	0.4	cofid	
-V504	Drinking chocolate, powder	377	6.4	79.7	5.8	0	cofid	drinking chocolate
+V504	Drinking chocolate, powder	377	6.4	79.7	5.8		cofid	drinking chocolate
 V505	Energy drink, carbonated	42	0	11.1	0	0	cofid	aerated soda
-G510	Fennel seeds	197	15.8	0	14.9	0	cofid	aniseeds; saunf powder; fennel powder; fennel; fennell seeds; roasted fennel powder
-A503	Flour, corn	354	0.6	92	0.7	0	cofid	cornflour; corn flour; corn starch
+G510	Fennel seeds	197	15.8	0	14.9		cofid	aniseeds; saunf powder; fennel powder; fennel; fennell seeds; roasted fennel powder
+A503	Flour, corn	354	0.6	92	0.7		cofid	cornflour; corn flour; corn starch
 A504	Flour, gram	353	22.7	57	5.4	10.1	cofid	besan; bengal gram flour; gram flour; chickpea flour
-A505	Flour, rice	366	6.4	80.1	0.8	0	cofid	rice flour
+A505	Flour, rice	366	6.4	80.1	0.8		cofid	rice flour
 B503	Flour, soya	409	34.3	18.7	22.4	18	cofid	
-E516	Fruit cocktail, canned in juice, whole contents	45	0.4	11.7	0	0	cofid	fruit cocktail
-V506	Fruit cocktail, canned in syrup, whole contents	57	0.4	14.8	0	0	cofid	
+E516	Fruit cocktail, canned in juice, whole contents	45	0.4	11.7	0		cofid	fruit cocktail
+V506	Fruit cocktail, canned in syrup, whole contents	57	0.4	14.8	0		cofid	
 V507	Fruit juice drink/squash, diluted	7	0	1.8	0	0	cofid	
 V508	Fruit juice drink/squash, undiluted	34	0.1	8.9	0	0	cofid	
-G523	Garam masala	379	15.6	45.2	15.1	0	cofid	garam masala powder
-G524	Garlic powder	246	18.7	42.7	1.2	0	cofid	
+G523	Garam masala	379	15.6	45.2	15.1		cofid	garam masala powder
+G524	Garlic powder	246	18.7	42.7	1.2		cofid	
 K504	Gelatine	338	84.4	0	0	0	cofid	gelatin
 T506	Ghee, butter	878	0.1	0	97.6	0	cofid	ghee; fat; melted fat; pure ghee; desi ghee
 D505	Gherkins, pickled, drained	14	0.9	2.6	0.1	1.5	cofid	
@@ -618,67 +618,67 @@ I501	Ice cream, dairy, vanilla, soft scoop	169	3.2	22	8.2	0.2	cofid	ice cream
 W501	Jelly, made with water	61	1.2	15.1	0	0	cofid	
 E502	Kiwi fruit, flesh only, raw	44	0.8	8.6	0.9	2.7	cofid	
 O502	Lamb, mince, raw	196	19.1	0	13.3	0	cofid	minced meat; keema
-E520	Lemons, flesh only, raw, weighed with peel and pips	9	0.5	1.4	0.2	0	cofid	lemon; lemon juice; lemon slices; lemon slice; lemon rind
+E520	Lemons, flesh only, raw, weighed with peel and pips	9	0.5	1.4	0.2		cofid	lemon; lemon juice; lemon slices; lemon slice; lemon rind
 W502	Marmalade	261	0.1	69.5	0	0.5	cofid	
 L507	Mayonnaise, standard, retail	686	1.1	2.4	74.8	0	cofid	mayonnaise
-H500	Melon seeds	583	28.5	9.9	47.7	0	cofid	
+H500	Melon seeds	583	28.5	9.9	47.7		cofid	
 L508	Milk, condensed, whole, sweetened	310	7.4	55.5	8	0	cofid	condensed milk; milkmaid
 L509	Milk, evaporated, light	107	7.8	10.3	4.1	0	cofid	
 L510	Milk, skimmed, dried, fortified	348	36.1	52.9	0.6	0	cofid	
-X512	Mint sauce, homemade	85	0.8	19.4	0.1	0	cofid	mint chutney
-G515	Mixed curry spices	173	13.2	0	13.3	0	cofid	chaat masala
-G521	Mixed herbs, dried	261	12.1	36.3	8.5	0	cofid	
-G533	Mustard powder	452	28.9	20.7	28.7	0	cofid	
+X512	Mint sauce, homemade	85	0.8	19.4	0.1		cofid	mint chutney
+G515	Mixed curry spices	173	13.2	0	13.3		cofid	chaat masala
+G521	Mixed herbs, dried	261	12.1	36.3	8.5		cofid	
+G533	Mustard powder	452	28.9	20.7	28.7		cofid	
 T507	Oil, coconut	899	0	0	99.9	0	cofid	fat
 T502	Oil, olive	899	0	0	99.9	0	cofid	olive oil; virgin olive oil; salad oil; extra virgin olive oil
 T509	Oil, sesame	898	0.2	0	99.7	0	cofid	
 T508	Oil, sunflower	899	0	0	99.9	0	cofid	oil; fat; refined oil; for folding; for kneading; vegetable oil
-D504	Olives, green, in brine, drained, flesh and skin	103	0.9	0	11	0	cofid	
-E518	Orange juice, freshly squeezed	33	0.6	8.1	0	0	cofid	orange juice; orange squash
+D504	Olives, green, in brine, drained, flesh and skin	103	0.9	0	11		cofid	
+E518	Orange juice, freshly squeezed	33	0.6	8.1	0		cofid	orange juice; orange squash
 G526	Oregano, dried, ground	160	9	0	4.3	42.5	cofid	oregano
 G545	Paprika	242	14.1	0	12.9	34.9	cofid	
-A507	Pasta, white, dried, raw	343	11.3	75.6	1.6	0	cofid	noodles; macaroni; spaghetti; dry lasagne sheets
-E508	Peaches, canned in syrup, whole contents	55	0.5	14	0	0	cofid	
+A507	Pasta, white, dried, raw	343	11.3	75.6	1.6		cofid	noodles; macaroni; spaghetti; dry lasagne sheets
+E508	Peaches, canned in syrup, whole contents	55	0.5	14	0		cofid	
 B504	Peanut butter, smooth	607	22.8	13.1	51.8	6.6	cofid	
 B505	Peanuts, dry roasted	590	25.7	10.3	49.8	7.6	cofid	
-E509	Pears, canned in juice, whole contents	33	0.3	8.5	0	0	cofid	canned or stewed pears
+E509	Pears, canned in juice, whole contents	33	0.3	8.5	0		cofid	canned or stewed pears
 G527	Pepper, white	113	10.4	0	2.1	26.2	cofid	white pepper powder; white pepper
 D506	Pickle, sweet	111	0.6	28	0.1	1.2	cofid	
 V509	Pineapple juice, unsweetened	41	0.3	10.5	0.1	0	cofid	pineapple juice
 X513	Pizza base, raw	290	7.8	57.5	4.8	2.5	cofid	
 A508	Porridge oats, unfortified	381	10.9	70.7	8.1	7.8	cofid	
-H518	Pumpkin seeds	565	24.4	15.2	45.6	0	cofid	
-E505	Redcurrants, raw	21	1.1	4.4	0	0	cofid	
+H518	Pumpkin seeds	565	24.4	15.2	45.6		cofid	
+E505	Redcurrants, raw	21	1.1	4.4	0		cofid	
 G525	Rosemary, dried	331	4.9	46.4	15.2	42.6	cofid	
-G529	Saffron	310	11.4	61.5	5.9	0	cofid	saffron strands
-I508	Sago, raw	355	0.2	94	0.2	0	cofid	sago
+G529	Saffron	310	11.4	61.5	5.9		cofid	saffron strands
+I508	Sago, raw	355	0.2	94	0.2		cofid	sago
 O503	Salami	438	20.9	0.5	39.2	0.4	cofid	
 G528	Salt	0	0	0	0	0	cofid	kms; sodium benzoate; kosher salt
 X500	Sauces, Indian cook in, other	67	1.4	8.7	3.2	2.5	cofid	
 O504	Sausages, premium, raw	254	13.8	2.6	21	0.5	cofid	
-G513	Sesame seeds	598	18.2	0.9	58	0	cofid	sesame seed
-G546	Shallots, raw	20	1.5	3.3	0.2	0	cofid	shallots
+G513	Sesame seeds	598	18.2	0.9	58		cofid	sesame seed
+G546	Shallots, raw	20	1.5	3.3	0.2		cofid	shallots
 X501	Soy sauce, light and dark varieties	79	3	17.9	0	0	cofid	soya sauce; soy sauce
 K502	Spirits, 40% volume	0	0	0	0	0	cofid	
-G547	Spring onions, bulbs and tops, raw	23	2	3	0.5	0	cofid	spring onion; with tops
-G501	Spring onions, bulbs only, raw	35	0.9	8.5	0	0	cofid	
+G547	Spring onions, bulbs and tops, raw	23	2	3	0.5		cofid	spring onion; with tops
+G501	Spring onions, bulbs only, raw	35	0.9	8.5	0		cofid	
 K506	Stock cubes, chicken	201	15.4	0	15.4	0.6	cofid	chicken stock; meat stock
 K507	Stock cubes, vegetable	213	13.5	0	17.3	1.8	cofid	stock; vegetable stock or water; vegetable stock
 I503	Sugar, brown	380	0.1	101.3	0	0	cofid	brown sugar
 I504	Sugar, icing	393	0	104.9	0	0	cofid	castor sugar; icing sugar; powdered sugar
 I502	Sugar, white	394	0	105	0	0	cofid	sugar; icing sugar; granulated sugar; castor sugar
-E506	Sultanas	275	2.7	69.4	0.4	0	cofid	
-D503	Sweetcorn, kernels, raw	60	3.4	8.1	1.8	0	cofid	sweet corn
-I505	Syrup, corn, dark	282	0	76.6	0	0	cofid	syrup; fruit syrup
+E506	Sultanas	275	2.7	69.4	0.4		cofid	
+D503	Sweetcorn, kernels, raw	60	3.4	8.1	1.8		cofid	sweet corn
+I505	Syrup, corn, dark	282	0	76.6	0		cofid	syrup; fruit syrup
 V510	Tea, black, infusion, average	0	0.1	0	0	0	cofid	tea leaves; tea bag
 V511	Tea, green, infusion	0	0.1	0	0	0	cofid	
 G531	Thyme, dried, ground	276	9.1	45.3	7.4	37	cofid	thyme
-B506	Tofu, soya bean, steamed	73	8.1	0.7	4.2	0	cofid	nutrinugget chunks; vadi
+B506	Tofu, soya bean, steamed	73	8.1	0.7	4.2		cofid	nutrinugget chunks; vadi
 X503	Tomato ketchup	115	1.6	28.6	0.1	0.9	cofid	
 X504	Tomato puree	67	4.4	12.9	0.2	4.7	cofid	
-X505	Tomato sauce, homemade	89	2.2	8.6	5.5	0	cofid	tomato sauce
+X505	Tomato sauce, homemade	89	2.2	8.6	5.5		cofid	tomato sauce
 D502	Tomatoes, cherry, raw	22	1.1	3.6	0.5	1.3	cofid	
-F501	Turnip, flesh only, raw	23	0.9	4.7	0.3	0	cofid	turnip
+F501	Turnip, flesh only, raw	23	0.9	4.7	0.3		cofid	turnip
 G532	Vinegar	22	0.4	0.6	0	0	cofid	white vinegar
 U509	Wafers, plain ice cream wafers, not filled	368	10.5	79.7	3	3.4	cofid	
 K505	Water, distilled	0	0	0	0	0	cofid	water; cold water; ice cubes; crushed ice; hot water; ice
