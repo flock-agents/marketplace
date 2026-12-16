@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { changesLeft, chipWords, ownLine, dishColour, dollops, halves, measureWord, ownText, portionKey, savedText, stepOf, stepPortion, withChanges } from "./portions";
+import { changesLeft, chipWords, countText, ownLine, dishColour, dollops, measureWord, ownText, portionKey, savedText, stepOf, stepPortion, withChanges } from "./portions";
 
 const n = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 
@@ -23,8 +23,19 @@ describe("portion chips", () => {
     expect(chipWords("Dal", 1.5, "bowl")).toEqual({ q: "1½", label: "bowls dal" });
     expect(chipWords("Chutney", 1, "tbsp")).toEqual({ q: "1", label: "tbsp chutney" });
     expect(chipWords("Mystery", null, null)).toEqual({ q: "", label: "mystery" });
-    expect([halves(0.5), halves(2.5), halves(3)]).toEqual(["½", "2½", "3"]);
+    expect([countText(0.5, "piece"), countText(2.5, "piece"), countText(3, "piece")]).toEqual(["½", "2½", "3"]);
     expect(measureWord(null, "piece")).toBe("piece");
+  });
+
+  it("a bowl, cup or spoon shows its quarters; a piece its halves (live run 7: ¾ bowl read as ½)", () => {
+    expect([0.25, 0.75, 1.25, 1.75, 2].map((c) => countText(c, "bowl"))).toEqual(["¼", "¾", "1¼", "1¾", "2"]);
+    expect(countText(1.75, "tbsp")).toBe("1¾");
+    expect(chipWords("Toor dal", 0.75, "bowl")).toEqual({ q: "¾", label: "bowl toor dal" });
+    expect(chipWords("Toor dal", 1.75, "bowl")).toEqual({ q: "1¾", label: "bowls toor dal" });
+    expect(savedText("Ekta", "Gajar matar", 1, "bowl")).toBe("Ekta’s gajar matar: 1 bowl at every meal from now");
+    expect(savedText("Ekta", "Gajar matar", 0.75, "bowl")).toBe("Ekta’s gajar matar: ¾ bowl at every meal from now");
+    // A piece in halves, a count off the step to the nearest one.
+    expect([countText(2.5, "piece"), countText(2.25, null), countText(1.8, "piece")]).toEqual(["2½", "2", "2"]);
   });
 
   it("the toast and the own-dish line", () => {

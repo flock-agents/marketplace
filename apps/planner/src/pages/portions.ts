@@ -20,10 +20,15 @@ export function stepPortion(count: number | null, dir: 1 | -1, unit: Measure | n
   return Math.min(PORTION_MAX, Math.max(PORTION_MIN, next));
 }
 
-/** "1½", "½", "2": a count in halves as it is said. */
-export function halves(count: number): string {
-  const whole = Math.floor(count), half = count - whole >= 0.5;
-  return whole === 0 ? (half ? "½" : "0") : `${whole}${half ? "½" : ""}`;
+/** The steps a count is shown in (live run 7: a ¾ bowl showed as ½): a bowl, cup or spoon in quarters, as portions are sized
+ *  (server/core/stages.ts); a piece, or a dish with no measure known, in halves. */
+const shownStep = (unit: Measure | null): number => (unit === null || unit === "piece" ? 0.5 : 0.25);
+const FRACTION: Record<number, string> = { 0: "", 1: "¼", 2: "½", 3: "¾" };
+/** "1¾", "¾", "2½", "2": a count as it is said, on its measure's step (the nearest one, a tie down, as portions round). */
+export function countText(count: number, unit: Measure | null): string {
+  const step = shownStep(unit), on = Math.max(0, Math.ceil(count / step - 0.5 - 1e-9) * step);
+  const whole = Math.floor(on), part = FRACTION[Math.round((on - whole) * 4)] ?? "";
+  return whole === 0 ? part || "0" : `${whole}${part}`;
 }
 
 const PLURAL: Record<Measure, string> = { piece: "pieces", bowl: "bowls", cup: "cups", tbsp: "tbsp", tsp: "tsp" };
@@ -34,12 +39,12 @@ export const measureWord = (count: number | null, unit: Measure): string => (cou
  *  word ("2 toast"). */
 export function chipWords(dish: string, count: number | null, unit: Measure | null): { q: string; label: string } {
   const name = dish.trim().toLowerCase();
-  return { q: count === null ? "" : halves(count), label: unit && unit !== "piece" ? `${measureWord(count, unit)} ${name}` : name };
+  return { q: count === null ? "" : countText(count, unit), label: unit && unit !== "piece" ? `${measureWord(count, unit)} ${name}` : name };
 }
 
 /** The toast after a change: "Ekta's phulka: 3 at every meal from now"; "Ekta's dal: 1½ bowls at every meal from now". */
 export function savedText(name: string, dish: string, count: number, unit: Measure | null): string {
-  return `${name}’s ${dish.trim().toLowerCase()}: ${halves(count)}${unit && unit !== "piece" ? ` ${measureWord(count, unit)}` : ""} at every meal from now`;
+  return `${name}’s ${dish.trim().toLowerCase()}: ${countText(count, unit)}${unit && unit !== "piece" ? ` ${measureWord(count, unit)}` : ""} at every meal from now`;
 }
 
 /** The line for a person's own dishes at a meal: "Own dish: vegetable pulao instead of the soup" (no pronouns). */
