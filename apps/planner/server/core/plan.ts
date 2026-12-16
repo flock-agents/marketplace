@@ -130,8 +130,10 @@ ${MEAL_RULES}
 
 ${PORTION_RULE}
 
-${TARGET_HABIT_RULE} A target left short at a meal for that reason: that meal's held_short gives who, and why in plain words (what
-the family said that meeting it there would break).`;
+${TARGET_HABIT_RULE} Every person with a target still short on that day after your fix: held_short on one of that day's meals you
+return gives who, and why in plain words for that day: the day's own numbers and the one change that would close that day's gap
+(a dish or a portion at a meal) and what the family said it would break, or that nothing they eat that day could; never the same
+words for two days.`;
 
 /** The rule for a household that eats one meal together (routine.oneMeal), after the meal rules: it holds over them. */
 export const oneMealRule = (quote: string): string => `This family eats one meal together${quote.trim() ? ` (their words: "${quote.trim()}")` : ""}.
@@ -257,7 +259,7 @@ const PORTIONS = { type: "array", description: "Only to meet a nutrition target:
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
 /** A revise's people left short of a target at a meal, and why (TARGET_HABIT_RULE). */
-const HELD_SHORT = { type: "array", description: "Only for a person's target left short at this meal because meeting it would break what the family said about them or this meal: who, and why in plain words. None: empty.",
+const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (the one change that would close it and what it would break). None: empty.",
   items: { type: "object", properties: { who: { type: "string" }, why: { type: "string" } }, required: ["who", "why"] } };
 /** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE),
  *  only for the people with a nutrition target (review M1: never a group, the household, or someone told their numbers only). */

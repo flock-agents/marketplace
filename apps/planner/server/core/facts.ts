@@ -82,6 +82,9 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
   /** The revise's reasons a person was left short, by person id and date (PlannedMeal.heldShort). */
   why: readonly { who: string; date: string; why: string }[] = []): Short[] {
   const seen = new Set<string>();
+  // A reason given word for word for an earlier day of the same person is said once, on its first day (owner, 17 Dec: a short
+  // day's reason is that day's own, never the same line repeated).
+  const told = new Set<string>();
   const out: Short[] = [];
   for (const g of [...gaps].sort((a, b) => a.date.localeCompare(b.date))) {
     const k = `${g.who}|${g.date}|${g.target.nutrient}`;
@@ -89,7 +92,9 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     seen.add(k);
     const kcal = g.target.nutrient === "kcal";
     const low = typeof g.target.min === "number" && g.have < g.target.min;
-    const because = [...new Set(why.filter((x) => x.who === g.who && x.date === g.date).map((x) => x.why))].join("; ");
+    const own = [...new Set(why.filter((x) => x.who === g.who && x.date === g.date).map((x) => x.why.trim()))].filter((w) => !told.has(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
+    own.forEach((w) => told.add(`${g.who}|${g.target.nutrient}|${w.toLowerCase()}`));
+    const because = own.join("; ");
     out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,
       ...(because ? { why: because } : {}) });

@@ -416,6 +416,11 @@ describe("the agent's interface", () => {
     // Round 4: tell answers facts; the reply is the Butler's own words, a view is sent unchanged, then the Butler goes on.
     expect(skill).toContain("Its answer is facts (`saved`, `changed`, `still_short`, `ask`, `view`): your reply is your own words from them.");
     expect(skill).not.toContain("word for word, as its own");
+    // Owner, 17 Dec (item 5): still_short is one entry a day; its why is that day's own, never the same line for every day.
+    const planner = guide.replace(/\s+/g, " ");
+    expect(planner).toContain("one entry a day with that day's numbers (`have`, `aim`)");
+    expect(planner).toContain("that day's own reason, the one change that would close it and what it would break");
+    expect(planner).toContain("never the same line for every day");
     // Owner 15 Dec: the focus's next question is never dropped for a later topic, and the Butler's own lines are only what it sent.
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");

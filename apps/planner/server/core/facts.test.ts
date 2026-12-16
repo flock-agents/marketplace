@@ -29,6 +29,15 @@ describe("facts in code's words", () => {
       { person: "you", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
   });
 
+  // Owner, 17 Dec (item 5): a short day's reason is that day's own: the same words given for two days are said once, on the first.
+  it("shortOf: a reason repeated word for word on a later day is said only on the first day", () => {
+    const target = { id: "p", nutrient: "protein_g", min: 75 } as never;
+    const gaps = ["2026-12-17", "2026-12-18", "2026-12-19"].map((date) => ({ who: "asha", date, target, have: 60, meals: [] }));
+    const why = [{ who: "asha", date: "2026-12-17", why: "Her dinner stays light." }, { who: "asha", date: "2026-12-18", why: "Her dinner stays light." },
+      { who: "asha", date: "2026-12-19", why: "Paneer at lunch would close it, but she has no paneer on fast days." }];
+    expect(shortOf(gaps, TREE, null, why).map((x) => x.why ?? null)).toEqual(["Her dinner stays light.", null, "Paneer at lunch would close it, but she has no paneer on fast days."]);
+  });
+
   it("nutritionSaved: the family's tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
     const before = house(TREE);
     const after = house([{ ...TREE[0], nutrition: { on: true } }, person("asha", "Asha", { targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
@@ -155,6 +164,12 @@ describe("a target that pulls against what the family said", () => {
       expect(text).toContain("a raised portion stays a small step above their usual");
     }
     expect(flat(REVISE_SYSTEM)).toContain("held_short");
+    // Item 5: every person still short that day, with that day's own reason: the one change that would close it and what it would
+    // break; never the same words for two days.
+    expect(flat(REVISE_SYSTEM)).toContain("Every person with a target still short on that day after your fix");
+    expect(flat(REVISE_SYSTEM)).toContain("the one change that would close that day's gap");
+    expect(flat(REVISE_SYSTEM)).toContain("never the same words for two days");
+    expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("still short of a target on this day");
     // The revise's schema offers held_short only for the people with a target.
     const items = (revise.schema as any).properties.meals.items.properties;
     expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
