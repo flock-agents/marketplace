@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0-beta.8
+
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- A customized copy: take the `services` page in `flock.app.json` `customize.pages`.
+
 ## 1.2.0-beta.7
 
 - Services has its line under the title again: "What people can book, and how long each takes".
