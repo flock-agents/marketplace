@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { aimCell, aimOf, arcPath, dayToOpen, FULL_SWEEP, LAP_MAX, namesText, personDay, pointAt, ringOf, ringPaths, ringsLabel, untrackedText, whole } from "./rings";
+import { aimCell, aimOf, arcPath, dayToOpen, FULL_SWEEP, LAP_MAX, namesText, personDay, pointAt, ringOf, ringPaths, ringsLabel, slotsEaten, untrackedText, whole } from "./rings";
 import type { NutritionTarget } from "../../server/core/nutrition";
 
 const said = { quote: "" };
@@ -120,6 +120,29 @@ describe("a tracked person's day", () => {
     }
     // Another person's plates that day do not make it planned for this one.
     expect(personDay(arjun, "2026-12-19", SLOTS, [], [{ ...plate("Lunch", 500, 20), who: "wife", date: "2026-12-19" }]).empty).toBe(true);
+  });
+  it("nothing of the day counted yet: Numbers not ready yet, no 0 rings and no aim; partly counted shows the counted amount", () => {
+    const none = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), SLOTS.map((s) => plate(s, 0, 0, ["Dal"])));
+    expect([none.notReady, none.partial, none.empty, none.kcal.state, none.protein.missingRed, none.kcal.status]).toEqual([true, true, false, "calm", false, ""]);
+    expect(none.meals.map((m) => [m.numbers, m.note])).toEqual(SLOTS.map(() => [null, "Not counted yet"]));
+    expect(ringsLabel(none)).toBe("Arjun: numbers not ready yet.");
+    const some = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 0, 0, ["Toast"]), plate("Lunch", 0, 0, ["Dal"]), plate("Dinner", 360, 8, ["Paratha"])]);
+    expect([some.notReady, some.partial, some.kcal.value, some.protein.value, some.kcal.state]).toEqual([false, true, 360, 8, "calm"]);
+    expect(some.protein.sweep).toBeGreaterThan(0);
+    expect(some.meals.map((m) => m.note)).toEqual(["Not counted yet", "Not counted yet", null]);
+  });
+  it("rows only for the slots a person eats at: no Snack box (and no Away) for someone with no snack", () => {
+    const slots = ["Breakfast", "Snack box", "Lunch", "Dinner"];
+    const week = [
+      { ...meal("Snack box"), people: ["Anay"] }, { ...meal("Breakfast"), people: ["Arjun", "Anay"] },
+      { ...meal("Lunch"), people: [] }, // Lunch: Arjun is at it by his plate below
+    ];
+    const plates = [plate("Lunch", 500, 20)];
+    expect(slotsEaten(arjun, slots, week, plates)).toEqual(["Breakfast", "Lunch", "Dinner"]); // Dinner planned nowhere: kept
+    expect(slotsEaten({ ...arjun, who: "kid", name: "Anay" }, slots, week, [])).toEqual(["Breakfast", "Snack box", "Dinner"]);
+    const d = personDay(arjun, "2026-12-17", slotsEaten(arjun, slots, week, plates), [meal("Breakfast"), meal("Snack box"), meal("Lunch"), meal("Dinner")],
+      [plate("Breakfast", 500, 20), plate("Lunch", 700, 30), plate("Dinner", 700, 30)]);
+    expect([d.meals.map((m) => m.slot), d.homeOnly, d.kcal.state]).toEqual([["Breakfast", "Lunch", "Dinner"], false, "good"]);
   });
   it("a person away from a meal eats away from home: home meals only, not judged (owner: meals away from home are not tracked)", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20), plate("Dinner", 1700, 70)]);

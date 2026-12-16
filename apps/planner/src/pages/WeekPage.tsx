@@ -4,7 +4,7 @@ import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayO
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
-import { dayToOpen, namesText, personDay, untrackedText, type NutritionAnswer } from "./rings";
+import { dayToOpen, namesText, personDay, slotsEaten, untrackedText, type NutritionAnswer } from "./rings";
 import { NutritionPanel } from "./NutritionRings";
 import { PlannerObject } from "./PlannerObject";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
@@ -90,7 +90,8 @@ export function WeekPage() {
   const people = nutrition.data?.people ?? [];
   const tracked = people.filter((p) => p.tracked);
   const dayMeals = days.find((d) => d.date === day)?.meals ?? [];
-  const personDays = tracked.map((p) => personDay(p, day, slots, dayMeals, nutrition.data?.plates ?? []));
+  const plates = nutrition.data?.plates ?? [];
+  const personDays = tracked.map((p) => personDay(p, day, slotsEaten(p, slots, allMeals, plates), dayMeals, plates));
   const untracked = untrackedText(people.filter((p) => !p.tracked).map((p) => p.name));
 
   const refetch = () => { void week.refetch(); void nutrition.refetch(); };

@@ -48,7 +48,8 @@
 }
 
 /* ── Week (owner, 16 Dec; mockup "Meal Planner — Week page, rings") ── */
-.pl-week { min-width: 0; }
+/* Room under the last card for the shell's floating Ask button, at every width. */
+.pl-week { min-width: 0; padding-bottom: 96px; }
 .pl-quiet-inline { font-weight: 450; color: var(--ink-3); }
 /* Two columns down to the phone's width: the picked day's rings never wrap a screen away below the seven days. */
 .pl-week-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }

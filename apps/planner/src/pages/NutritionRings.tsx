@@ -62,8 +62,8 @@ export function RingReadout({ day }: { day: PersonDay }) {
   return (
     <div className="pl-readout">
       <span className="pl-readout-name"><span>{day.person.name}</span>
-        {day.homeOnly ? <span className="pl-pill">Home meals only</span> : day.partial ? <span className="pl-pill">Some dishes not counted</span> : null}</span>
-      {day.empty ? <span className="pl-quiet">Nothing planned</span> : <>
+        {day.notReady ? null : day.homeOnly ? <span className="pl-pill">Home meals only</span> : day.partial ? <span className="pl-pill">Some dishes not counted</span> : null}</span>
+      {day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned" : "Numbers not ready yet"}</span> : <>
         {line(day.kcal, "flame", "Calories")}
         {line(day.protein, "dumbbell", "Protein")}
       </>}
@@ -85,8 +85,8 @@ export function DayTable({ day }: { day: PersonDay }) {
       </div>
       <div role="row" className="pl-dt-row pl-dt-total">
         <span role="rowheader">Total</span>
-        <span role="cell"><Mark ring={day.kcal} />{kcal(day.total.kcal)}</span>
-        <span role="cell"><Mark ring={day.protein} />{protein(day.total.protein_g)}</span>
+        <span role="cell">{day.notReady ? "—" : <><Mark ring={day.kcal} />{kcal(day.total.kcal)}</>}</span>
+        <span role="cell">{day.notReady ? "—" : <><Mark ring={day.protein} />{protein(day.total.protein_g)}</>}</span>
       </div>
       {day.meals.map((m) => (
         <div role="row" className="pl-dt-row" key={m.slot}>
@@ -95,9 +95,9 @@ export function DayTable({ day }: { day: PersonDay }) {
           <span role="cell">{m.numbers ? protein(m.numbers.protein_g) : m.note}</span>
         </div>
       ))}
-      <div role="row" className="pl-dt-row pl-dt-aim">
+      {day.notReady ? null : <div role="row" className="pl-dt-row pl-dt-aim">
         <span role="rowheader">Aim</span><span role="cell">{aimCell(day.kcal.aim, "kcal")}</span><span role="cell">{aimCell(day.protein.aim, "protein_g")}</span>
-      </div>
+      </div>}
     </div>
   );
 }
