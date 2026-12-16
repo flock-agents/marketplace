@@ -36,8 +36,7 @@ export type Portion = { dish?: string; kind?: PortionKind; extra?: string; meal?
 export type NutritionTarget = { id: string; nutrient: Nutrient; min?: number | null; max?: number | null; said: Said };
 
 /** One dish's numbers as read from a source, for the book to keep. */
-/** `theirs`: the dish is in the family's own words (loop.ts familyWorded), so a row made for it is theirs (round 4). */
-export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers; theirs?: boolean };
+export type NumbersRead = { dish: string; meal: string; kind: PortionKind; unit: Measure; per: Numbers };
 export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void };
 
 /** The general words for an everyday staple, by the kind they mean: a count said in one ("4 rotis", "a bowl of dal") is about every

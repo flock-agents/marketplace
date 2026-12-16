@@ -2,14 +2,11 @@
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
 // to the family.
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, library, orders, planner_household, slot_dishes } from "./db/schema";
+import { house, item_events, items, library, orders, slot_dishes } from "./db/schema";
 import { dishKey, PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
-import { familyWorded } from "./core/loop";
-import { ASSISTANT } from "./core/householdStore";
-import type { Household } from "./core/types";
 import { dropOldLines, emitAll, type Change } from "./cart";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
@@ -54,37 +51,9 @@ function plannerMade(tx: Db, _today: string, changes: Change[]): Record<string, 
   return { rows: rows.length };
 }
 
-/** The family's own words as the planner keeps them (round 4): their tree, routine and the lines they said in the chat kept with
- *  the household (never the Butler's), for familyWorded. Null when no household is kept or it does not read. */
-function householdWords(tx: Db): ((dish: string) => boolean) | null {
-  const row = tx.select().from(planner_household).get();
-  if (!row) return null;
-  try {
-    const h = { tree: JSON.parse(row.tree), routine: JSON.parse(row.routine) } as Household;
-    const chat = ((JSON.parse(row.setup) as { chat?: { who?: string; text?: string }[] }).chat ?? []).filter((l) => l.who !== ASSISTANT).map((l) => String(l.text ?? ""));
-    return familyWorded(h, chat);
-  } catch { return null; }
-}
-
-/** Dish book rows before round 4 (5.7.1, live 15 Dec): a model's numbers or contents read of a dish with no row made one as the
- *  planner's (`planner_made`), also for a dish the family had named themselves ("Dhokla", "Poha"). Such a row whose dish is in the
- *  family's own words as kept (their tree, routine and recent chat lines) becomes `family_added`.
- *  Not done (ruling, round 4): the older `family_added` rows a read made before 5.7 (the "Soy chunk … soup" variants) stay as
- *  they are. Nothing on a row tells them from a dish the family named at setup (both are written by "app" with no quote or
- *  provenance), the plans that held them are rewritten (so "never planned" is not known), and only the last chat lines are kept
- *  (so "never said" is not known either). */
-function dishOrigins(tx: Db, _today: string, changes: Change[]): Record<string, number> {
-  const worded = householdWords(tx);
-  if (!worded) return { theirs: 0 };
-  const theirs = tx.select().from(library).where(eq(library.origin, PLANNER_MADE)).all().filter((r) => worded(r.name));
-  for (const r of theirs) { tx.update(library).set({ origin: "family_added" }).where(eq(library.id, r.id)).run(); changes.push(["library", r.id, "update", "app"]); }
-  return { theirs: theirs.length };
-}
-
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
-  { version: "5.7", name: "dishes the planner made up", run: plannerMade },
-  { version: "5.7.1", name: "who first named each dish", run: dishOrigins }];
+  { version: "5.7", name: "dishes the planner made up", run: plannerMade }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

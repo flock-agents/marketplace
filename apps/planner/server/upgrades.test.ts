@@ -61,8 +61,8 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.7.1");
-    expect(logged).toHaveLength(3);
+    expect(k.rows("house")[0].data_version).toBe("5.7");
+    expect(logged).toHaveLength(2);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,8 +72,8 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(3);
-    expect(k.rows("house")[0].data_version).toBe("5.7.1");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(2);
+    expect(k.rows("house")[0].data_version).toBe("5.7");
   });
 
   it("versions compare by their numbers", () => {
@@ -94,29 +94,7 @@ describe("the 5.7 upgrade (review I1)", () => {
     row("Soy paneer dosa"); row("Rajma"); row("Tofu bhurji", { rating: "good" });
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7 (dishes the planner made up): {"rows":1}', 'data 5.7.1 (who first named each dish): {"theirs":0}']);
+    expect(logged).toEqual(['data 5.7 (dishes the planner made up): {"rows":1}']);
     expect(libraryNames(k.kit.db).sort()).toEqual(["Rajma", "Tofu bhurji"]);
-  });
-});
-
-describe("the 5.7.1 upgrade (round 4 E)", () => {
-  it("a planner_made dish the family named in their own words becomes theirs; older family_added rows stay as they are", async () => {
-    const { library, house } = await import("./db/schema");
-    const { libraryNames } = await import("./dishBook");
-    const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
-    k.kit.db.update(house).set({ data_version: "5.7" }).run();
-    const stored = k.planner.week.households.load();
-    const tree = [...stored.household.tree.map((n) => (n.id === "household" ? { ...n, needs: [{ id: "breakfast", text: "Breakfast is usually dhokla or poha", meals: ["Breakfast"], hard: false, said: { quote: "breakfast is usually dhokla or poha", by: "Asha" } }] } : n))];
-    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never },
-      setup: { ...stored.setup, chat: [{ who: "Asha", text: "we love methi thepla on Sundays" }, { who: "Assistant", text: "Want me to add Soy chunk soup?" }] } }, "test");
-    const row = (name: string, origin: string) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Breakfast", name, origin, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
-    row("Dhokla", "planner_made"); row("Poha", "planner_made"); row("Methi thepla", "planner_made"); row("Soy flour chilla", "planner_made");
-    row("Soy chunk soup", "family_added");
-    const logged: string[] = [];
-    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.1 (who first named each dish): {"theirs":3}']);
-    // Their words name Dhokla, Poha (a need) and Methi thepla (a chat line of theirs); the Butler's line names no dish of theirs.
-    expect(libraryNames(k.kit.db).sort()).toEqual(["Dhokla", "Methi thepla", "Poha", "Soy chunk soup"]);
   });
 });

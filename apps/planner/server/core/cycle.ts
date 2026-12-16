@@ -13,7 +13,7 @@ import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
-import { changeScope, dishKey, familyWorded, needWords, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
+import { changeScope, dishKey, needWords, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
@@ -688,13 +688,10 @@ export function cycle(d: CycleDeps) {
     }
     save(household);
     const plan = planAhead({ ...stored, household }, d.today());
-    // The plan's dishes with no numbers yet are read now (one call, as tell does when tracking turns on); a row made for a dish in
-    // the family's words is theirs.
+    // The plan's dishes with no numbers yet are read now (one call, as tell does when tracking turns on).
     if (unfilled && rows.length && d.numbers && plan.length) {
       const book = d.numbers;
-      const worded = familyWorded(household, d.dishNotes());
-      const keepAs = { ...book, keep: (read: Parameters<typeof book.keep>[0]) => book.keep(read.map((x) => (worded(x.dish) ? { ...x, theirs: true } : x))) };
-      await readUnknownNumbers(d.ask, household, plan, keepAs, (dish) => book.of(dish), d.log);
+      await readUnknownNumbers(d.ask, household, plan, book, (dish) => book.of(dish), d.log);
     }
     if (rows.length) {
       const back = readBacksOf(household, new Map([[node.id, { name: who, rows }]]), plan, speaker);
@@ -1212,10 +1209,7 @@ export function cycle(d: CycleDeps) {
     // plan itself is not changed here.
     if ((turnedOn.length || added.size) && d.numbers && ahead.length) {
       const book = d.numbers;
-      // A row made for a dish in the family's words is theirs (round 4).
-      const worded = familyWorded(household, d.dishNotes());
-      const keepAs = { ...book, keep: (read: Parameters<typeof book.keep>[0]) => book.keep(read.map((x) => (worded(x.dish) ? { ...x, theirs: true } : x))) };
-      await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), keepAs, (dish) => book.of(dish), d.log);
+      await readUnknownNumbers(d.ask, household, ahead.map(asPlanned), book, (dish) => book.of(dish), d.log);
     }
     // To the person speaking, "you" (owner, 15 Dec); anyone else by name.
     const readBacks = readBacksOf(household, added, ahead.map(asPlanned), speakerId(household.tree, theirs));

@@ -78,8 +78,7 @@ export const containsFood = (entries: readonly string[], food: readonly string[]
 /** Where what a dish contains is kept, and read from: the dish book (dishBook.ts contentsBook). `of`: what is known (the
  *  family's words, else the catalog's, else a model's), null for a dish none knows; `keep`: a model's lists, at the meal planned. */
 export type ContentsBook = { of: (dish: string) => string[] | null; keep: (read: ContentsRead[]) => void };
-/** `theirs`: the dish is in the family's own words (loop.ts familyWorded), so a row made for it is theirs (round 4). */
-export type ContentsRead = { dish: string; meal: string; contains: string[]; theirs?: boolean };
+export type ContentsRead = { dish: string; meal: string; contains: string[] };
 
 export const CONTENTS_SYSTEM = `You say what Indian home dishes contain, for a meal planner that keeps foods off the plates of people who
 can't eat them (an allergy, a diet, a fast). For each dish name given, answer:
