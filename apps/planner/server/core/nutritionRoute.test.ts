@@ -129,17 +129,25 @@ describe("nutrition route", () => {
       expect((await portions(k, "?date=2026-12-05&meal=Dinner&dish=Phulka")).people[0].count).toBe(3);
     });
 
-    it("refuses with tracking off, someone not a person of the family, a count that is not a half, and a unit that is not a measure", async () => {
+    it("refuses with tracking off, someone not a person of the family, a count not above 0, and a unit that is not a measure", async () => {
       const off = await start(false);
       expect((await post(off, { who: "appa", dish: "Phulka", count: 1 })).status).toBe(400);
       expect(appa(off).portions).toEqual([{ dish: "Phulka", count: 2, by: "family" }]);
       const k = await start(true);
-      for (const body of [{ who: "kids", dish: "Phulka", count: 1 }, { who: "nobody", dish: "Phulka", count: 1 }, { who: "appa", dish: "Phulka", count: 0 }, { who: "appa", dish: "Phulka", count: 1.3 },
+      for (const body of [{ who: "kids", dish: "Phulka", count: 1 }, { who: "nobody", dish: "Phulka", count: 1 }, { who: "appa", dish: "Phulka", count: 0 }, { who: "appa", dish: "Phulka", count: 51 },
         { who: "appa", dish: "Phulka", count: "2" }, { who: "appa", dish: "", count: 1 }, { who: "appa", dish: "Phulka", count: 1, unit: "plate" }])
         expect((await post(k, body)).status).toBe(400);
       expect(appa(k).portions).toEqual([{ dish: "Phulka", count: 2, by: "family" }]);
       // With tracking on, anyone of the family's portion can be set, with no target of their own.
       expect((await post(k, { who: "amma", dish: "Phulka", count: 1 })).status).toBe(200);
+    });
+
+    it("an Undo back to a count that is not a half (¾ from the numbers read) is saved (review I4)", async () => {
+      const k = await start(true);
+      expect((await post(k, { who: "appa", dish: "Phulka", count: 1.5 })).status).toBe(200);
+      const r = await post(k, { who: "appa", dish: "Phulka", count: 0.75 });
+      expect(r.status).toBe(200);
+      expect(appa(k).portions!.filter((x) => x.dish === "Phulka").map((x) => x.count)).toEqual([0.75]);
     });
 
     it("keeps the sent measure for a dish whose numbers are not read yet", async () => {

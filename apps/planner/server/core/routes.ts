@@ -245,8 +245,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const who = str(b.who) || refuse("who is required: the person's id");
     const dish = str(b.dish) || refuse("dish is required: the dish's name");
     const count = b.count;
-    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0 || count > 50 || Math.round(count * 2) !== count * 2)
-      refuse("count must be above 0 and at most 50, in halves");
+    // Any positive count (review I4: Undo sends back a ¾ the numbers read gave); the Week page's stepper steps by halves.
+    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0 || count > 50) refuse("count must be above 0 and at most 50");
     if (b.unit !== undefined && b.unit !== null && !(MEASURES as readonly unknown[]).includes(b.unit)) refuse(`unit must be one of ${MEASURES.join(", ")}`);
     const stored = d.households.load();
     const person = tracked(stored.household).find((p) => p.id === who) ?? refuse("a portion can be set only while nutrition tracking is on, for a person of the family");
