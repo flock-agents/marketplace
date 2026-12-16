@@ -1,6 +1,7 @@
 // Hyderabadi non-vegetarian (halal) home, two children and the grandmother: the family's tracking switched on, a soft "more
 // protein" on the teen then a reworded repeat of it (saves nothing, owes no meals), the younger child's portion at dinner, the
-// whole family's Saturday dinner out, kids' portions by stage (teen above child, child below the elder).
+// whole family's Saturday dinner out, the grandmother's hedged "maybe one roti" at dinner (her portion), kids' portions by stage
+// (teen above child, child below the elder).
 import { SETUP, hardNeed, history, householdNode, person, routine3 } from "../build";
 import type { NutritionHousehold } from "../types";
 
@@ -27,13 +28,15 @@ export const nonvegTwoKids: NutritionHousehold = {
     { who: "self", text: "Zoya eats only 1 roti at dinner." },
     { who: "self", text: "We eat out every Saturday night." },
     { who: "self", text: "Make sure Ayaan gets enough protein, he's shooting up these days." },
+    // Live run 7: a count said hedged, inside what a person's meal is made of, is still their portion of that dish.
+    { who: "self", text: "Ammi has maybe one roti with some sabzi or a salad at dinner." },
   ],
   truth: {
     track: true,
     targets: [],
     soft: [{ who: "ayaan", nutrient: "protein_g", words: "more protein", line: 1 }],
     hard: [],
-    portions: [{ who: "zoya", dish: "Roti", count: 1, meal: "Dinner", line: 2 }],
+    portions: [{ who: "zoya", dish: "Roti", count: 1, meal: "Dinner", line: 2 }, { who: "ammi", dish: "Roti", count: 1, meal: "Dinner", line: 5 }],
     away: [{ who: "household", meal: "Dinner", weekdays: ["Sat"], line: 3 }],
     repeats: [{ line: 4, of: 1, who: "ayaan" }],
   },
