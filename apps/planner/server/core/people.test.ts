@@ -161,3 +161,17 @@ describe("old duplicates still load, and stay", () => {
     expect(findPerson(tree, { name: "Appa", relation: "father" })?.id).toBe("father-in-law");
   });
 });
+
+// Portions leftover B (owner, 17 Dec): a stage a message changes (the read gives a sex now) sizes that person's model rows again at
+// the new stage: a catalog dish from the catalog, the rest cleared for the numbers read. Family rows stay.
+describe("a stage changed by a message", () => {
+  it("sizes the person's model rows of another stage again; family rows stay", async () => {
+    const { catalogNumbers } = await import("./catalog");
+    const viru = { ...person("self", "Viru"), adult: true, portions: [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" },
+      { dish: "Mushroom soup", count: 1, unit: "bowl", by: "model", stage: "adult" }, { dish: "Phulka", count: 2, by: "family" }] } as unknown as TreeNode;
+    const h = await tell(house([viru]), { tree: { upsert: [{ id: "self", kind: "person", sex: "man" }] } }, { who: "Viru", relation: "", text: "I'm Ekta's husband" });
+    const me = h.tree.find((n) => n.id === "self")!;
+    expect(me.sex).toBe("man");
+    expect(me.portions).toEqual([{ dish: "Idli", count: catalogNumbers("Idli")!.man, unit: "piece", by: "model", stage: "man" }, { dish: "Phulka", count: 2, by: "family" }]);
+  });
+});

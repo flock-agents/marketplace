@@ -9,6 +9,7 @@ import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers,
 import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
 import { dayNumbers, familyPortionsOnly, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, trackingOf, withMealPortions, withTracking, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
 import { familyNumbers, portionPeople, readNumbers, withPortions } from "./numbers";
+import { restaged } from "./stages";
 import type { IngredientGrams } from "./ingredients";
 import { platesFor, presentAt } from "./presence";
 import { keepWhatWasSaid } from "./guard";
@@ -1007,6 +1008,9 @@ export function cycle(d: CycleDeps) {
     // A soft nutrient wish saved now on a tracked person keeps their numbers on the plan as it was, for the scorer (owner, 15 Dec).
     const book = d.numbers;
     let household = needBaselines(known, applied0, ahead.map(asPlanned), book ? (dish) => book.of(dish) : null);
+    // A stage this message changed (an age, a sex, an elder word) sizes that person's model rows again (portions leftover B).
+    const sized = restaged(known.tree, household.tree);
+    if (sized !== household.tree) { d.log("a stage changed: model portions sized again"); household = { ...household, tree: [...sized] }; }
     // Tracking just turned on: the numbers of every dish in the shown plan, and everyone's portions with none, are read now
     // (one call), so its plates show them. No other turn reads them (fix C1, I1): a plan run does. The plan is not changed here.
     if (turnedOn) household = await readPlanNumbers(household, ahead.map(asPlanned));

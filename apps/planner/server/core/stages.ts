@@ -1,7 +1,9 @@
 // Portion stages by age and sex (owner, 16 Dec): each catalog dish holds one portion, the man's, in its unit; everyone else's is
 // a share of it by their life stage, computed here with no model call. Code only computes: who is a man, a woman or a child is
 // the family's words, written by the model as age and sex on the person (read.ts, upgrade 5.7.5).
-import { convert, type Measure } from "./nutrition";
+import { convert, type Measure, type Portion } from "./nutrition";
+import { catalogNumbers } from "./catalog";
+import type { TreeNode } from "./types";
 
 /** Man or woman, as the model read it from the family's words (a boy or a girl too). */
 export type Sex = "man" | "woman";
@@ -49,4 +51,33 @@ export function lifeStage(p: { age?: number | null; sex?: Sex | null; adult?: bo
   if (p.adult) return sex ?? "adult";
   if (p.child) return "child";
   return null;
+}
+
+/** A person's stage from what their own node holds (age, sex, adult, elder): what a change of it is judged on. */
+export const nodeStage = (n: Pick<TreeNode, "age" | "sex" | "adult" | "elder">): LifeStage | null =>
+  lifeStage({ age: n.age ?? null, sex: n.sex ?? null, adult: n.adult ?? null, elder: n.elder ?? null });
+
+/** The tree `after` with each person whose stage changed from `before` (to a known one) sized again (portions leftover B, owner
+ *  17 Dec; live run 7: Viru adult → man kept an adult's ⅞): each model row sized for another stage is, for a catalog dish with no
+ *  date, the catalog's portion at the new stage (no call); any other (a dish the catalog does not know, a revise's one-meal row, or
+ *  a person whose appetite the family described, for the numbers read to judge) is cleared, sized again by the next numbers read.
+ *  Family rows are never touched. Nothing changed: `after` itself. */
+export function restaged(before: readonly TreeNode[], after: readonly TreeNode[]): readonly TreeNode[] {
+  let changed = false;
+  const out = after.map((n) => {
+    if (n.kind !== "person" || !n.portions?.length) return n;
+    const was = before.find((x) => x.id === n.id);
+    const stage = nodeStage(n);
+    if (!was || !stage || stage === "infant" || nodeStage(was) === stage) return n;
+    const portions = n.portions.flatMap((r): Portion[] => {
+      if (r.by !== "model" || !r.stage || r.stage === stage) return [r];
+      const c = !r.date && !r.extra && !n.appetite && r.dish ? catalogNumbers(r.dish) : null;
+      const count = c && c.man > 0 ? stagePortion(c.man, c.unit, stage, r.unit ?? c.unit) : null;
+      return count ? [{ ...r, count, stage }] : [];
+    });
+    if (JSON.stringify(portions) === JSON.stringify(n.portions)) return n;
+    changed = true;
+    return { ...n, portions };
+  });
+  return changed ? out : after;
 }

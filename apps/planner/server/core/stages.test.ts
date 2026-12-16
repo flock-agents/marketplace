@@ -82,3 +82,32 @@ describe("a person's stage from their age and sex", () => {
     expect(lifeStage({ age: 45, sex: "woman", elder: true })).toBe("woman");
   });
 });
+
+// Portions leftover B (live run 7: Viru adult → man): when a person's stage changes, their model rows sized for another stage are
+// sized again: a catalog dish's from the catalog at the new stage, with no call; any other (and a revise's one-meal row) cleared, for
+// the numbers read to size again. Family rows are never touched.
+describe("restaged", () => {
+  const { restaged } = require("./stages") as typeof import("./stages");
+  const { catalogNumbers } = require("./catalog") as typeof import("./catalog");
+  const person = (extra: object) => ({ id: "self", kind: "person", name: "Viru", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra }) as never;
+  const rows = [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" }, { dish: "Mushroom soup", count: 1, unit: "bowl", by: "model", stage: "adult" },
+    { dish: "Rajma", meal: "Lunch", date: "2026-12-18", count: 1.5, unit: "bowl", by: "model", stage: "adult" }, { dish: "Roti", meal: "Dinner", count: 1, by: "family" },
+    { dish: "Toor dal", count: 1, unit: "bowl", by: "model", stage: "man" }];
+  it("sizes a catalog dish again at the new stage, clears the rest of the other stage's model rows, keeps family rows", () => {
+    const before = [person({ adult: true, portions: rows })], after = [person({ adult: true, sex: "man", portions: rows })];
+    const out = restaged(before, after) as any[];
+    const idli = catalogNumbers("Idli")!;
+    expect(out[0].portions).toEqual([{ dish: "Idli", count: idli.man, unit: "piece", by: "model", stage: "man" }, { dish: "Roti", meal: "Dinner", count: 1, by: "family" },
+      { dish: "Toor dal", count: 1, unit: "bowl", by: "model", stage: "man" }]);
+  });
+  it("no stage change (or no stage known now): the same tree", () => {
+    const same = [person({ adult: true, sex: "man", portions: rows })];
+    expect(restaged(same, same)).toBe(same);
+    const unknown = [person({ portions: rows })];
+    expect(restaged([person({ adult: true, portions: rows })], unknown)).toBe(unknown);
+  });
+  it("someone whose appetite the family described: every other stage's model row cleared (the numbers read judges them)", () => {
+    const out = restaged([person({ adult: true, portions: rows })], [person({ adult: true, sex: "man", appetite: "eats a lot", portions: rows })]) as any[];
+    expect(out[0].portions.map((r: any) => r.dish)).toEqual(["Roti", "Toor dal"]);
+  });
+});

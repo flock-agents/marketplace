@@ -392,6 +392,22 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect((again.portions ?? []).filter((r) => r.by === "family")).toHaveLength(2);
   });
 
+  // Portions leftover B (live run 7: Viru adult → man): a stage the step changes sizes the model rows again at the new stage.
+  it("a stage the step changes: model rows of another stage sized again (a catalog dish from the catalog, the rest cleared); family rows stay", async () => {
+    const { house } = await import("./db/schema");
+    const { catalogNumbers } = await import("./core/catalog");
+    const tree = [person("household", "Household", { kind: "household", nutrition: { on: true } }),
+      person("self", "Viru", { adult: true, portions: [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" }, { dish: "Mushroom soup", count: 1, unit: "bowl", by: "model", stage: "adult" },
+        { dish: "Phulka", count: 2, by: "family" }] }),
+      person("wife", "Ekta", { sex: "woman", adult: true, said: [{ quote: "Ekta and I cook ourselves.", by: "Viru" }] })];
+    const { k, ask } = await home([{ people: [{ id: "self", age: null, sex: "man", adult: true, elder: null, appetite: null, counts: [] }] }], tree);
+    k.kit.db.update(house).set({ data_version: "5.7.5" }).run();
+    await run(k, ask);
+    const viru = k.planner.week.households.load().household.tree.find((n) => n.id === "self")!;
+    expect(viru.sex).toBe("man");
+    expect(viru.portions).toEqual([{ dish: "Idli", count: catalogNumbers("Idli")!.man, unit: "piece", by: "model", stage: "man" }, { dish: "Phulka", count: 2, by: "family" }]);
+  });
+
   it("before a plan turn (set_tracking here) on a home where it is due: filled first, so the read-back has the new stage words", async () => {
     const { house } = await import("./db/schema");
     // Ekta's appetite words would send her portions to the numbers read: left out here, so no other call is made.

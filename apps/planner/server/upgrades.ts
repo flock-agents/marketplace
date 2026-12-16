@@ -12,6 +12,7 @@ import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
 import type { Ask } from "./core/ask";
 import { toReadWho, whoIsWho } from "./core/whoIsWho";
+import { restaged } from "./core/stages";
 import type { TreeNode } from "./core/types";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
@@ -199,7 +200,8 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
         n++;
         return { ...p, ...add, ...(rows.length ? { portions: [...(p.portions ?? []), ...rows] } : {}) };
       });
-      if (n) tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+      // A stage this step changed sizes that person's model rows again (portions leftover B): never a family row.
+      if (n) tx.update(planner_household).set({ tree: JSON.stringify(restaged(now, out)) }).where(eq(planner_household.id, h.id)).run();
       return n;
     });
     if (here) { changes.push(["planner_household", h.id, "update", "app"]); people += here; }
