@@ -617,11 +617,11 @@ export function cycle(d: CycleDeps) {
     const text = messageText({ title, meals: shown, ...view(stored), link: whole ? link ?? d.link(mondayOf(today)) : null, weekLink: d.link(mondayOf(today)) }).replace(/^\n+/, "");
     return { text, days: new Set(shownDates(shown)) };
   };
-  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): every tracked person's
-   *  gaps on the days the view shows, and the gaps of the people whose own numbers were this turn's topic (`topic`: tracking,
-   *  targets or portions changed), on any day ahead. A date and person filter only (round 7 S9); the Butler words them. */
+  /** The targets still missed that bear on this turn (round 4, owner 15 Dec: never on an unrelated reply): when the turn shows the
+   *  plan, every tracked person's gaps on the whole plan given (round 8: the planned week, not only the days the view shows); else
+   *  the gaps of the people whose own numbers were this turn's topic (`topic`: tracking, targets or portions changed). */
   const gapsToSay = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string>, topic: ReadonlySet<string>): Gap[] =>
-    gapsNow(h, plan).filter((g) => shownDays.has(g.date) || topic.has(g.who));
+    gapsNow(h, plan).filter((g) => shownDays.size > 0 || topic.has(g.who));
 
   /** set_tracking { person, on, who? } (round 4 C, fix round C1): tracking on or off for one person: no read of the family's
    *  words, no plan, score or search, nothing owed. The person by node id or name, as the chat names them; `who`: the sender, for
