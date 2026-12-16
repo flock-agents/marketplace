@@ -1,0 +1,15 @@
+[
+  { "type": "Columns", "id": "totals", "props": { "ratio": "1:1" }, "children": [
+    { "type": "HeroStat", "id": "worth", "props": { "label": "Worth today", "kind": "compact",
+      "bind": { "table": "holdings", "agg": { "calc": "sum", "field": "value" } } } },
+    { "type": "HeroStat", "id": "invested", "props": { "label": "Invested", "kind": "compact",
+      "bind": { "table": "holdings", "agg": { "calc": "sum", "field": "invested" } } } }
+  ] },
+  { "type": "Section", "id": "where", "props": { "title": "Where the money is" }, "children": [
+    { "type": "Chart", "id": "by_kind", "props": { "type": "share", "kind": "compact", "series": [{ "key": "value", "label": "Worth today" }],
+      "bind": { "table": "holdings", "agg": { "calc": "sum", "field": "value", "by": "kind" } } } }
+  ] },
+  { "type": "View", "id": "all_holdings", "props": {
+    "table": "holdings", "name": "Holdings",
+    "view": { "layout": "table", "properties": ["name", "kind", "invested", "value"], "sort": "-value" } } }
+]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { defineTableFields, kitFetch, subscribeEvents, type ColumnSpec } from "../flock/ui";
+import { defineTableFields, kitFetch, subscribeEvents } from "../flock/ui";
 import { leadSetting, type LeadSetting } from "./lead";
 import { CATEGORIES as CATS, KINDS as KINDS_ } from "../../server/db/constants";
 
@@ -37,28 +37,6 @@ export function useRoute<T>(route: string, tables: string[]) {
   return { data, error };
 }
 
-export type FieldDef = { type: "text" | "longtext" | "number" | "money" | "date" | "select" | "multi" | "checkbox" | "person" | "url"; name: string; label: string; options?: string[]; required?: boolean };
-
-/** The form fields for one transaction. "Money" says whether it went out or came in; the sign is worked out on save. */
-export const TRANSACTION_FIELDS: FieldDef[] = [
-  { type: "date", name: "date", label: "Date", required: true },
-  { type: "text", name: "merchant", label: "Merchant", required: true },
-  { type: "select", name: "direction", label: "Money", options: ["Spent", "Received"] },
-  { type: "money", name: "amount", label: "Amount", required: true },
-  { type: "select", name: "category", label: "Category", options: CATEGORIES, required: true },
-];
-/** Form values to a transaction: a negative amount is money spent. */
-export const toTransaction = (v: Record<string, any>): Partial<Transaction> => {
-  const { direction, amount, ...rest } = v;
-  return { ...rest, amount: direction === "Received" ? Math.round(Math.abs(amount)) : -Math.round(Math.abs(amount)) } as Partial<Transaction>;
-};
-export const HOLDING_FIELDS: FieldDef[] = [
-  { type: "text", name: "name", label: "Holding", required: true },
-  { type: "select", name: "kind", label: "Kind", options: KIND_LIST, required: true },
-  { type: "money", name: "invested", label: "Invested", required: true },
-  { type: "money", name: "value", label: "Worth today", required: true },
-];
-
 /** The overviewLead setting, kept current when it changes. */
 export function useOverviewLead(): LeadSetting {
   const [v, setV] = useState<LeadSetting>("auto");
@@ -72,7 +50,7 @@ export function useOverviewLead(): LeadSetting {
   return v;
 }
 
-// Each table's fields, named once: the page blocks (DataView), the opened row (RecordView) and the owner's own pages read them.
+// Each table's fields, named once: the page blocks (View), a row's own page and the owner's own pages read them.
 // The first field is the row's title. Labels match flock.app.json customize, so a renamed field reads the same everywhere.
 defineTableFields<Transaction>("transactions", () => [
   { key: "merchant", label: "Merchant", width: "wide" },
@@ -86,10 +64,9 @@ defineTableFields<Holding>("holdings", () => [
   { key: "invested", label: "Invested", kind: "money", align: "end" },
   { key: "value", label: "Worth today", kind: "money", align: "end" },
 ]);
-export const GOAL_COLUMNS: ColumnSpec<Goal>[] = [
+defineTableFields<Goal>("goals", () => [
   { key: "goal", label: "Goal", width: "wide" },
   { key: "saved", label: "Saved so far", kind: "money", align: "end" },
   { key: "target", label: "Target", kind: "money", align: "end" },
   { key: "by", label: "By", kind: "date" },
-];
-defineTableFields<Goal>("goals", () => GOAL_COLUMNS);
+]);

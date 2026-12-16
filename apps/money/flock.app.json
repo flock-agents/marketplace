@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -86,13 +86,15 @@
         "locked": true
       },
       "transactions": {
-        "label": "Transactions"
+        "label": "Transactions",
+        "open": true
       },
       "budgets": {
         "label": "Budgets"
       },
       "investments": {
-        "label": "Investments"
+        "label": "Investments",
+        "open": true
       },
       "goals": {
         "label": "Goals"
@@ -118,6 +120,26 @@
           "amount": {
             "label": "Amount",
             "locked": true
+          }
+        },
+        "body": true,
+        "rowTemplates": {
+          "spent": {
+            "label": "Money spent",
+            "values": {
+              "date": "$today",
+              "category": "Groceries",
+              "amount": 0
+            },
+            "default": true
+          },
+          "received": {
+            "label": "Money received",
+            "values": {
+              "date": "$today",
+              "category": "Other income",
+              "amount": 0
+            }
           }
         }
       },
@@ -158,6 +180,18 @@
             "label": "Worth today",
             "locked": true
           }
+        },
+        "body": true,
+        "rowTemplates": {
+          "holding": {
+            "label": "Holding",
+            "values": {
+              "kind": "Index funds",
+              "invested": 0,
+              "value": 0
+            },
+            "default": true
+          }
         }
       },
       "goals": {
@@ -180,6 +214,17 @@
             "label": "By",
             "locked": true
           }
+        },
+        "body": true,
+        "rowTemplates": {
+          "goal": {
+            "label": "Goal",
+            "values": {
+              "saved": 0,
+              "target": 100000
+            },
+            "default": true
+          }
         }
       }
     },
@@ -192,7 +237,9 @@
         "table": "holdings",
         "page": "investments"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {

@@ -92,12 +92,23 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
 ### Pages
 
 - `overview`: net worth, this month's income / spent / saved, six months of income against spending, recent transactions.
-- `transactions`: one `DataView` block, `all_transactions`, as a list: the merchant, with the date and category under it and the signed amount at the right, newest first. Search, Filter (a date range is a filter on Date) and the view's "⋯" come with the block. Open shows the transaction (a modal, a full page on phones) where every field edits in place, with Delete. Add opens the New form (Spent or Received sets the sign).
+- `transactions` (`pages/transactions.json`, drawn by AppShell): one View block, `all_transactions`, as a list: the merchant,
+  with the date and category under it and the signed amount at the right, newest first. Search, Filter and the view's "⋯"
+  come with the block. "+ New" starts from the "Money spent" row template (today, Groceries, amount 0); "Money received"
+  is the other. Money spent is a negative amount. A transaction opens as its own page, every field editable, with Delete.
 - `budgets`: one bar per category, red when over. Reads the app's own route `GET /api/budget-status?month=YYYY-MM`.
-- `investments`: the totals strip, a share bar by kind and one `DataView` block, `all_holdings`, as a table that edits in place (kind from a list, amounts in rupees); every field is required, so "+ New" opens the Add form. A holding opens only through Open, with Delete there.
-- `goals`: a bar per goal with its date; Open shows the goal in a RecordView to edit any field or delete it.
-- Five pages mean the nav is on the left. The agent chat sits beside the page; the row last opened is sent as its context.
-- The blocks are declared in `flock.app.json` `customize.views`, and the fields of transactions, holdings and goals are named once in `src/pages/shared.ts` (`defineTableFields`). A viewer without the app level "data" sees read-only cells and no Add.
+- `investments` (`pages/investments.json`): worth today and invested (HeroStats bound to the sums of holdings), the share
+  by kind (a Chart bound to holdings) and one View block, `all_holdings`, as a table that edits in place. "+ New" starts
+  from the "Holding" row template (Index funds, amounts 0). The gain is not shown: no page block works out worth minus
+  invested yet.
+- `goals` (code): a bar per goal, saved over its target, with its date; Open shows the goal as its own page. It stays
+  code because no page block draws a bar per row, and a template cannot ship a saved over target formula yet.
+- Five pages mean the nav is on the left. The agent chat sits beside the page; the open row page is sent as its context.
+- The fields of transactions, holdings and goals are named once in `src/pages/shared.ts` (`defineTableFields`). A viewer
+  without the app level "data" sees read-only cells and no "+ New".
+- What is open to reshape (`flock.app.json` `customize`): Overview is locked; blocks may be added anywhere on Transactions
+  and Investments; transactions, holdings and goals take the owner's own fields, a body and their row templates; the owner
+  may add their own lists and pages.
 
 ### The app's own routes (server/money-routes.ts, tested in server/budget-status.test.ts)
 

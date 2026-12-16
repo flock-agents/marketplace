@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- Transactions and Investments are page files, `pages/transactions.json` and `pages/investments.json`, drawn by AppShell.
+  Investments shows worth today and invested as two numbers bound to the holdings, the share by kind as a bound chart,
+  then the holdings table. The gain number is gone. `TransactionsPage.tsx`, `InvestmentsPage.tsx` and their Add forms are
+  gone. Overview, Budgets and Goals stay code (the month totals and budget status come from the server).
+- "+ New" starts from a row template, so every required field is filled: "Money spent" (default) and "Money received" for
+  transactions, "Holding" for holdings, "Goal" for goals. Money spent is a negative amount.
+- A transaction, holding or goal opens as its own page: every field, its own notes (its body) and Delete. Goals' Open now
+  goes there too. A sample holding and a sample goal come with a body.
+- More is open to reshape without code: blocks anywhere on Transactions and Investments, bodies on transactions, holdings
+  and goals, the owner's own lists and pages.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every rename, hidden page or field, own field, saved view and own page: both blocks keep their ids.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
