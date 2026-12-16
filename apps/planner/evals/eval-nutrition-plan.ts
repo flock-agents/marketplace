@@ -263,7 +263,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
         calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, keyOut: keyed.out, keySummary: ks, uncovered: keyed.uncovered.map((d) => d.dish),
         // Every planned dish's numbers per unit as the plan used them, so a later key or bar re-scores a saved run offline.
         dishNumbers: withNumbers,
-        days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g) })),
+        days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g),
+          // Each meal's calories and protein, so a light meal's size is read afterwards.
+          meals: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, { kcal: Math.round(n.kcal), protein_g: Math.round(n.protein_g) }])) })),
         stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs,
         // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
         mealPortions: arm.household.tree.flatMap((n) => (n.portions ?? []).filter((p) => p.date).map((p) => ({ who: n.id, date: p.date, meal: p.meal, dish: p.dish, count: p.count, unit: p.unit ?? null }))) },

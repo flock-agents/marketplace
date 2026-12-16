@@ -655,6 +655,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const better = hardNow !== hardBefore ? hardNow < hardBefore : left !== had ? left < had
       : firmCountNow !== firmCountBefore ? firmCountNow < firmCountBefore : inScope[0] !== inScope[1] ? inScope[0] < inScope[1] : shortNow !== shortBefore ? shortNow < shortBefore : totalNow > totalBefore;
     log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
+    // What decided it, in rank order (protein tune: a round with every small step was dropped and nothing said why).
+    if (!better) log(`loop: round ${round} compared: hard ${hardBefore}→${hardNow}, removed left ${had}→${left}, firm gaps and new dishes over the allowance ${firmCountBefore}→${firmCountNow}${tooNew(candidate).length ? ` (over the allowance: ${[...new Set(tooNew(candidate).flatMap((f) => f.ids.map((x) => x.split("|").pop())))].join(", ")})` : ""}, shortfall ${Math.round(shortBefore)}→${Math.round(shortNow)}, total ${totalBefore.toFixed(2)}→${totalNow.toFixed(2)}`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
     next.json.newToFamily.forEach((d) => newToFamily.add(d));
     best = candidate;
