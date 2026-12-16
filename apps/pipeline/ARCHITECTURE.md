@@ -88,15 +88,27 @@ One table (server/db/schema.ts) with the kit's `id`, `created_at`, `updated_at`,
 
 ### Pages
 
-Each page is one `DataView` block over `deals` (one saved view; declared in `flock.app.json` `customize.views`). The deal's fields are named once in `DEAL_FIELDS` (src/pages/shared.ts, `defineTableFields`).
-- `table` (All deals, first): a table, soonest due first (no due date last). Cells edit in place; "+ New" adds a deal; the Open button (a small icon on phones) opens the deal with every field and Delete. The strip above shows the value in each stage.
-- `board` (Pipeline): one lane per stage. Dragging a card (or the Move to menu on a focused card) changes its stage; a card opens the deal. Add opens the full New deal form.
-- Each block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new page" adds the owner's own page, which the app shell draws. The agent chat sits beside the page; the deal last opened is its context.
+Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code. The deal's fields are
+named once in `src/fields.ts` (`defineTableFields`), stage words and tones included.
+- `table` (All deals, first, `pages/table.json`): `value_by_stage`, the value in each stage (tap a number to see those
+  deals), and `all_deals`, a table soonest due first (no due date last). Cells edit in place; "+ New" adds a deal from the
+  "New lead" row template.
+- `board` (Pipeline, `pages/board.json`, locked): `pipeline`, one lane per stage. Dragging a card (or Move) changes its stage.
+- A deal opens as its own page: every field, its body (who to talk to, what they need) and what links to it.
+- Each View block's "⋯" changes its view for everyone (people with "customise") or just for this person; "Show as a new
+  page" adds the owner's own page. The agent chat sits beside the page; the open deal is its context.
 - A viewer without the "data" level sees everything read-only.
+
+### Open to the owner (flock.app.json `customize`)
+
+Rename or hide All deals and add blocks anywhere on it; rename Pipeline (locked: its board stays as it is); rename or hide
+Owner and Next step; add fields; row bodies, sub-items and row templates (the template ships "New lead",
+`templates/lead.json`, used by "+ New"); the owner's own lists and pages. Deal, Stage, Value and Due are locked (rename
+only): the blocks read them. Stage is a status field (Lead is to do, Talking and Proposal are doing, Won and Lost done).
 
 ### What to change first
 
-1. The stages: `STAGES` in server/db/constants.ts, and `STAGE_TONES` in src/pages/shared.ts.
+1. The stages: `STAGES` in server/db/constants.ts, `STAGE_TONES` in src/fields.ts and the stage options in `customize`.
    Renaming a column or table drops its rows at the next start, so do it before the app has real rows. Changing the stage names only means updating existing rows.
 2. The sample rows in server/db/seed.ts: replace them with the owner's real deals.
 3. The page titles and nav names (each `label("title.<page>", …)` and `label("nav.<page>", …)`), the starter prompts in src/App.tsx and the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour).
@@ -104,4 +116,4 @@ Each page is one `DataView` block over `deals` (one saved view; declared in `flo
 
 ### Words the owner can change (labels)
 
-`noun.one` / `noun.many` (default deal / deals) rename what a row is across the pages. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values. The value strip and card value appear only once some row has a value.
+`noun.one` (default deal) renames the first column and the chat's context; page names change by renaming the page. `stage.<Value>` (stage.Lead, stage.Talking, stage.Proposal, stage.Won, stage.Lost) reword a stage for display only: the stored stage stays one of Lead, Talking, Proposal, Won, Lost, so agents always write those values.

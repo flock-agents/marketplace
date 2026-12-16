@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -69,7 +69,8 @@
   "customize": {
     "pages": {
       "table": {
-        "label": "All deals"
+        "label": "All deals",
+        "open": true
       },
       "board": {
         "label": "Pipeline",
@@ -80,6 +81,8 @@
       "deals": {
         "label": "Deals",
         "addFields": true,
+        "body": true,
+        "subItems": true,
         "fields": {
           "title": {
             "label": "Deal",
@@ -87,7 +90,15 @@
           },
           "stage": {
             "label": "Stage",
-            "locked": true
+            "locked": true,
+            "type": "status",
+            "options": {
+              "Lead": "todo",
+              "Talking": "doing",
+              "Proposal": "doing",
+              "Won": "done",
+              "Lost": "done"
+            }
           },
           "owner": "Owner",
           "value": {
@@ -98,6 +109,16 @@
           "due": {
             "label": "Due",
             "locked": true
+          }
+        },
+        "rowTemplates": {
+          "lead": {
+            "label": "New lead",
+            "values": {
+              "stage": "Lead"
+            },
+            "body": "templates/lead.json",
+            "default": true
           }
         }
       }
@@ -111,7 +132,9 @@
         "table": "deals",
         "page": "board"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {

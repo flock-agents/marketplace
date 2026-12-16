@@ -1,14 +1,14 @@
 {
   "name": "pipeline",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
   "objects": [
     "briefcase"
   ],
   "labels": {
-    "nav.board": "Board",
-    "nav.table": "Table",
-    "title.board": "Deals",
+    "nav.board": "Pipeline",
+    "nav.table": "All deals",
+    "title.board": "Pipeline",
     "title.table": "All deals",
     "noun.one": "deal",
     "noun.many": "deals",

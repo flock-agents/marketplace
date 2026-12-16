@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { deals } from "./schema";
 
 /** An ISO date `days` from today, so the sample rows never look stale. */
@@ -26,6 +27,24 @@ export const staggered = (from = new Date()) => {
   return rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 };
 
+/** Sample bodies, by the deal: what a deal's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Whitefield apartment society app": [
+    { type: "Heading", props: { level: 3, children: "Who to talk to" } },
+    { type: "Markdown", props: { text: "Mr. Rao, the society secretary. Prefers WhatsApp, free after 7 pm." } },
+    { type: "Heading", props: { level: 3, children: "What they need" } },
+    { type: "Bullets", props: { items: ["Visitor passes at the gate", "Maintenance dues with UPI", "A notice board for 400 flats"] } },
+  ],
+  "Jayanagar bakery packaging": [
+    { type: "Markdown", props: { text: "Quote sent for boxes, bags and stickers. They liked the kraft paper sample best." } },
+    { type: "Checklist", props: { style: "task", items: [
+      { id: "samples", label: "Print three box samples", done: true },
+      { id: "decide", label: "Hear back on the quote", done: false },
+    ] } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
-  await db.insert(deals).values(staggered());
+  const made = db.insert(deals).values(staggered()).returning({ id: deals.id, title: deals.title }).all();
+  for (const r of made) if (sampleBodies[r.title]) seedBody(db, "deals", r.id, sampleBodies[r.title]!);
 }

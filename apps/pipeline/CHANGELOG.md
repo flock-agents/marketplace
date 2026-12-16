@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- Both pages are page files made of blocks over the live deals: `pages/table.json` (the value in each stage, then every
+  deal as a table) and `pages/board.json` (the board by stage). `src/pages/` (TablePage, BoardPage, shared) is gone; the
+  fields, stage words and tones live in `src/fields.ts`. The value strip always shows, and the board's cards show the
+  deal's fields as the view lists them.
+- A deal opens as its own page: every field, its body and what links to it. "+ New" starts from the "New lead" row
+  template, with headings for who to talk to and what they need. Two sample deals come with a body.
+- More is open to reshape without code: blocks anywhere on All deals, row bodies, sub-items, row templates, the owner's
+  own lists and pages. Stage is a status field with groups (to do, doing, done). Pipeline stays locked.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every change it had: renamed or hidden pages and fields, its own fields and pages, and changed
+  views of `all_deals` and `pipeline` all carry over. A copy whose code was changed: take `pages/`, `templates/`,
+  `src/fields.ts`, `src/App.tsx`, `server/index.ts`, `server/db/seed.ts` and the `customize` block of `flock.app.json`,
+  and delete `src/pages/`. Built with Flock's component library 1.16.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.

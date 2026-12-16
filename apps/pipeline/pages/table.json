@@ -1,0 +1,7 @@
+[
+  { "type": "StatStrip", "id": "value_by_stage", "props": {
+    "bind": { "table": "deals", "agg": { "calc": "sum", "field": "value", "by": "stage" } } } },
+  { "type": "View", "id": "all_deals", "props": {
+    "table": "deals", "name": "All deals",
+    "view": { "layout": "table", "properties": ["title", "stage", "owner", "value", "next_step", "due"], "sort": "due" } } }
+]

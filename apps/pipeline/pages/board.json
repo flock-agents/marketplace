@@ -1,0 +1,5 @@
+[
+  { "type": "View", "id": "pipeline", "props": {
+    "table": "deals", "name": "Pipeline",
+    "view": { "layout": "board", "groupBy": "stage", "properties": ["title", "owner", "value", "next_step", "due"] } } }
+]

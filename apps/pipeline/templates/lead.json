@@ -1,0 +1,6 @@
+[
+  { "type": "Heading", "id": "who", "props": { "level": 3, "children": "Who to talk to" } },
+  { "type": "Markdown", "id": "who_text", "props": { "text": "Name, role and the best way to reach them." } },
+  { "type": "Heading", "id": "need", "props": { "level": 3, "children": "What they need" } },
+  { "type": "Markdown", "id": "need_text", "props": { "text": "The problem in their words, the budget and by when." } }
+]

@@ -41,7 +41,7 @@ describe("pipeline package", () => {
   it("has the package files, the package and lock named by the slug, the title token Flock fills at serve time, no installed modules", () => {
     for (const f of ["ARCHITECTURE.md", "CHANGELOG.md", "bun.lock", "package.json", "tsconfig.json", "vite.config.ts", "index.html",
       "src/main.tsx", "src/App.tsx", "server/index.ts", "server/db/schema.ts", "server/db/constants.ts", "server/db/seed.ts",
-      "row-schema.json", "catalog.json", "settings.json", "e2e-rows.json"])
+      "row-schema.json", "catalog.json", "settings.json", "e2e-rows.json", "pages/table.json", "pages/board.json", "src/fields.ts"])
       expect(existsSync(join(ROOT, f)), f).toBe(true);
     for (const gone of ["template.json", "TEMPLATE.md", "node_modules", "dist", ".flock-out"]) expect(existsSync(join(ROOT, gone)), gone).toBe(false);
     expect(json("package.json").name).toBe("pipeline");
@@ -49,6 +49,16 @@ describe("pipeline package", () => {
     expect(json("package.json").scripts["app:build"]).toBe("bun install && tsc --noEmit && vite build && bun scripts/bundle-server.ts");
     expect(read("index.html")).toContain("<title>__APP_NAME__</title>");
     expect(read("CHANGELOG.md")).toContain(`## ${manifest.version}`);
+  });
+
+  it("each declared page is a page file of blocks, its View blocks over the deals", () => {
+    for (const page of manifest.pages) {
+      const blocks = json(`pages/${page}.json`) as { type: string; id: string; props: { table?: string; bind?: { table: string } } }[];
+      expect(blocks.length, page).toBeGreaterThan(0);
+      for (const b of blocks) expect(b.props.table ?? b.props.bind?.table, `${page}/${b.id}`).toBe("deals");
+    }
+    for (const [block, v] of Object.entries(manifest.customize.views) as [string, { page: string }][])
+      expect(json(`pages/${v.page}.json`).some((b: { id: string }) => b.id === block), block).toBe(true);
   });
 
   it("ARCHITECTURE.md carries the shared kit block, then this app's own section", () => {
