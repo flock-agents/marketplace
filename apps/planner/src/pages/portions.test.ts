@@ -1,20 +1,26 @@
 import { describe, expect, it } from "bun:test";
-import { changesLeft, chipWords, countText, ownLine, dishColour, dollops, measureWord, ownText, portionKey, savedText, stepOf, stepPortion, withChanges } from "./portions";
+import { changesLeft, chipWords, countText, ownLine, dishColour, dollops, measureWord, ownText, portionKey, portionMin, savedText, stepOf, stepPortion, withChanges } from "./portions";
 
 const n = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 
 describe("portion chips", () => {
-  it("steps a piece at a time, a bowl or spoon by halves; from none up to 1; never below a half or past 50", () => {
-    expect([stepOf("piece"), stepOf(null), stepOf("bowl"), stepOf("tbsp")]).toEqual([1, 1, 0.5, 0.5]);
-    expect(stepPortion(2, 1, "piece")).toBe(3);
+  it("steps a piece by halves, a bowl or spoon by quarters; from none up to 1; never below one step or past 50 (live run 7)", () => {
+    expect([stepOf("piece"), stepOf(null), stepOf("bowl"), stepOf("tbsp")]).toEqual([0.5, 0.5, 0.25, 0.25]);
+    expect([portionMin("piece"), portionMin(null), portionMin("bowl"), portionMin("cup")]).toEqual([0.5, 0.5, 0.25, 0.25]);
+    expect(stepPortion(2, 1, "piece")).toBe(2.5);
     expect(stepPortion(1, -1, "piece")).toBe(0.5);
-    expect(stepPortion(1, 1, "bowl")).toBe(1.5);
-    expect(stepPortion(0.5, -1, "bowl")).toBe(0.5);
+    expect(stepPortion(0.5, -1, "piece")).toBe(0.5);
+    // A ¾ bowl one up is 1, one down ½ (it jumped ¾ → 1½).
+    expect(stepPortion(0.75, 1, "bowl")).toBe(1);
+    expect(stepPortion(0.75, -1, "bowl")).toBe(0.5);
+    expect(stepPortion(1, 1, "bowl")).toBe(1.25);
+    expect(stepPortion(0.25, -1, "bowl")).toBe(0.25);
     expect(stepPortion(null, 1, "bowl")).toBe(1);
     expect(stepPortion(null, -1, "bowl")).toBeNull();
     expect(stepPortion(50, 1, "piece")).toBe(50);
-    // A model's count that is not a half lands on one.
-    expect(stepPortion(1.3, 1, "bowl")).toBe(2);
+    // A model's count that is off the step lands on one.
+    expect(stepPortion(1.3, 1, "bowl")).toBe(1.5);
+    expect(stepPortion(2.2, 1, "piece")).toBe(2.5);
   });
 
   it("says a chip as the mockup does: count, measure (none for pieces), dish", () => {

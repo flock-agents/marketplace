@@ -11,7 +11,7 @@ import type { Measure } from "../../server/core/nutrition";
 import type { PlateDish } from "../../server/core/plateDishes";
 import { PlannerObject } from "./PlannerObject";
 import { arcPath, assumedText, notCounted, ringsLabel, toneOf, type PersonDay, type Ring } from "./rings";
-import { chipWords, dishColour, dollops, ownText, PORTION_MAX, PORTION_MIN } from "./portions";
+import { chipWords, dishColour, dollops, ownText, PORTION_MAX, portionMin } from "./portions";
 
 // ── The person's bird ──
 
@@ -125,7 +125,7 @@ export function PortionChip({ who, dish, open, busy, onOpen, onClose, onStep }: 
   return (
     <span className="pl-portion-open" role="group" aria-label={`${who}’s ${dish.dish} portion`}>
       <span className="pl-portion-step">
-        <button type="button" aria-label="One less" disabled={busy || dish.count === null || dish.count <= PORTION_MIN} onClick={() => onStep(-1)}><Icon name="minus" size={16} /></button>
+        <button type="button" aria-label="One less" disabled={busy || dish.count === null || dish.count <= portionMin(dish.unit)} onClick={() => onStep(-1)}><Icon name="minus" size={16} /></button>
         <b aria-live="polite">{w.q || "–"}</b>
         <button type="button" aria-label="One more" disabled={busy || (dish.count !== null && dish.count >= PORTION_MAX)} onClick={() => onStep(1)}><Icon name="plus" size={16} /></button>
       </span>

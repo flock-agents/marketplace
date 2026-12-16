@@ -240,7 +240,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       return { body: { ok: true, who, restored: back } };
     }
     const count = b.count;
-    // Any positive count (review I4: Undo sends back a ¾ the numbers read gave); the Week page's stepper steps by halves.
+    // Any positive count (review I4: Undo sends back a ¾ the numbers read gave); the Week page's stepper steps by quarters of a bowl, halves of a piece.
     if (typeof count !== "number" || !Number.isFinite(count) || count <= 0 || count > 50) refuse("count must be above 0 and at most 50");
     if (b.unit !== undefined && b.unit !== null && !(MEASURES as readonly unknown[]).includes(b.unit)) refuse(`unit must be one of ${MEASURES.join(", ")}`);
     const stored = d.households.load();

@@ -6,27 +6,28 @@ import type { Measure, Numbers } from "../../server/core/nutrition";
 import type { OwnDish } from "../../server/core/plateDishes";
 import type { PlateView } from "./rings";
 
-export const PORTION_MIN = 0.5;
 export const PORTION_MAX = 50;
 
-/** A dish's step: one piece at a time for a dish counted in pieces (or with no measure known), a half of a bowl, cup or spoon. */
-export const stepOf = (unit: Measure | null): number => (unit === null || unit === "piece" ? 1 : 0.5);
+/** A dish's step on the stepper (live run 7: portions are sized in quarters of a bowl, the stepper moved in halves): half a piece
+ *  for a dish counted in pieces (or with no measure known), a quarter of a bowl, cup or spoon. */
+export const stepOf = (unit: Measure | null): number => (unit === null || unit === "piece" ? 0.5 : 0.25);
+/** The least a stepper goes down to: one step (the route keeps no 0). */
+export const portionMin = (unit: Measure | null): number => stepOf(unit);
 
-/** One step up or down: from none, up starts at 1 and down stays none; never below a half (the route keeps no 0) or above 50; a
- *  count that is not a half (a model's) lands on one. */
+/** One step up or down: from none, up starts at 1 and down stays none; never below one step or above 50; a count that is off the
+ *  step (a model's) lands on one. */
 export function stepPortion(count: number | null, dir: 1 | -1, unit: Measure | null): number | null {
   if (count === null) return dir > 0 ? 1 : null;
-  const next = Math.round((count + dir * stepOf(unit)) * 2) / 2;
-  return Math.min(PORTION_MAX, Math.max(PORTION_MIN, next));
+  const step = stepOf(unit), next = Math.round((count + dir * step) / step) * step;
+  return Math.min(PORTION_MAX, Math.max(portionMin(unit), next));
 }
 
-/** The steps a count is shown in (live run 7: a ¾ bowl showed as ½): a bowl, cup or spoon in quarters, as portions are sized
+/** A count is shown on its dish's step (live run 7: a ¾ bowl showed as ½): a bowl, cup or spoon in quarters, as portions are sized
  *  (server/core/stages.ts); a piece, or a dish with no measure known, in halves. */
-const shownStep = (unit: Measure | null): number => (unit === null || unit === "piece" ? 0.5 : 0.25);
 const FRACTION: Record<number, string> = { 0: "", 1: "¼", 2: "½", 3: "¾" };
 /** "1¾", "¾", "2½", "2": a count as it is said, on its measure's step (the nearest one, a tie down, as portions round). */
 export function countText(count: number, unit: Measure | null): string {
-  const step = shownStep(unit), on = Math.max(0, Math.ceil(count / step - 0.5 - 1e-9) * step);
+  const step = stepOf(unit), on = Math.max(0, Math.ceil(count / step - 0.5 - 1e-9) * step);
   const whole = Math.floor(on), part = FRACTION[Math.round((on - whole) * 4)] ?? "";
   return whole === 0 ? part || "0" : `${whole}${part}`;
 }
