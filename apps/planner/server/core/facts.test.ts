@@ -141,8 +141,12 @@ describe("a target that pulls against what the family said", () => {
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     const flat = (t: string) => t.replace(/\s+/g, " ");
     for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {
-      expect(text).toContain("first choose dishes that serve both");
-      expect(text).toContain("Swap a dish before adding one");
+      // Owner, 17 Dec: a daily target is spread over the day; light is fewer calories, not less protein.
+      expect(text).toContain("A daily nutrition target is spread over that person's meals of the day");
+      expect(text).toContain("breakfast and lunch carry most of it");
+      expect(text).toContain("a smaller share");
+      expect(text).toContain("Light means fewer calories and less on the plate, not less of the nutrient");
+      expect(text).toContain("a small portion of a dish dense in it fits a light meal");
       expect(text).toContain("Never make a meal they said is light heavy to close a gap");
     }
     expect(flat(REVISE_SYSTEM)).toContain("held_short");

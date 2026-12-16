@@ -111,12 +111,13 @@ the dish under "portions now" (already sized for who they are): a small step up 
 eater than they are; a gap bigger than that is met by a different dish rich in what is short, or stays short. A portion set by
 the family stays as it is.`;
 
-/** A firm target that pulls against what the family said about a person or a meal (owner, 16 Dec, live run 6: protein against
- *  a light dinner): prompt guidance only, no code rule. */
-export const TARGET_HABIT_RULE = `When a nutrition target pulls against something the family said about that person or that meal
-(light, small, simple, only a little), first choose dishes that serve both: a light meal gets light dishes rich in that nutrient.
-Swap a dish before adding one, and raise a portion only a small step above their usual. Never make a meal they said is light heavy to close a gap:
-what still cannot be met stays short.`;
+/** How a daily target is met over a person's day (owner, 17 Dec: "spreading a target is important"; 16 Dec, live run 6: protein
+ *  against a light dinner): prompt guidance only, no code rule. */
+export const TARGET_HABIT_RULE = `A daily nutrition target is spread over that person's meals of the day: breakfast and lunch carry most of it,
+and a meal the family wants light (light, small, simple, only a little) carries a smaller share. Light means fewer calories and less on
+the plate, not less of the nutrient: a small portion of a dish dense in it fits a light meal. Swap a dish before adding one, and
+raise a portion only a small step above their usual. Never make a meal they said is light heavy to close a gap: what still cannot
+be met stays short.`;
 
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
 now, who eats it, the needs that hold there, why it failed and the findings that name it. Return only those meals, planned again so
