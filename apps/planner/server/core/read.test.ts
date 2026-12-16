@@ -96,6 +96,8 @@ describe("shapes, fills and unplanned slots", () => {
     const e = resolveTargets({ exclude: [{ dish: "egg curry" }, { dish: "eggs" }] }) as { exclude: unknown[] };
     expect(e.exclude[0]).toEqual({ dish: "egg curry" });
     expect(e.exclude[1]).toEqual({ kind: "Egg" });
+    // "don't give him paneer": the food itself, never the kind of dish the catalog also calls by that word.
+    expect(resolveTargets({ exclude: [{ dish: "paneer" }, { kind: "paneer" }] })).toEqual({ exclude: [{ dish: "paneer" }, { dish: "paneer" }] });
     expect(r.include[2]).toEqual({ dish: "boiled egg", count: 4 });
     const f = resolveTargets({ from: { meal: "Breakfast", when: [{ dish: "dosa" }] }, always: [{ group: "nonsense" }] }) as { from: { when: unknown[] }; always: unknown[] };
     expect(f.from.when[0]).toEqual(targetOf("dosa"));
