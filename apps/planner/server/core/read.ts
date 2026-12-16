@@ -397,7 +397,7 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   track: [{ node, on }]: on true for "track <person>", false for "stop tracking".
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
-  number is saved once, here only: never also a need. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  number is saved once, here only, and never also as a need: "keep carbs under 130 g" is one target and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.

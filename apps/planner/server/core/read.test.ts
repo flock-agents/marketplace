@@ -205,7 +205,7 @@ describe("nutrition in the read", () => {
   });
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(t).toContain("A number is saved once, here only: never also a need.");
+    expect(t).toContain("A number is saved once, here only, and never also as a need: \"keep carbs under 130 g\" is one target and no needs upsert.");
     expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");
     expect(JSON.stringify(READ_SCHEMA)).not.toContain("guidance");
