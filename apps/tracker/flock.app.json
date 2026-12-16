@@ -38,10 +38,8 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.list",
   "labels": {
-    "nav.list": "All",
-    "title.list": "Tracker"
+    "nav.list": "All"
   },
   "useCases": {
     "for": [

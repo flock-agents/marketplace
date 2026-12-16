@@ -6,10 +6,8 @@
     "clipboard"
   ],
   "labels": {
-    "nav.list": "All",
-    "title.list": "Tracker"
+    "nav.list": "All"
   },
-  "titleFromName": "title.list",
   "tables": {
     "items": {
       "columns": {

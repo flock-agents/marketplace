@@ -6,6 +6,7 @@
   Tap a number to see those rows.
 - The Overdue list is a fixed list: its heading says what it shows, so it has no search box or filter of its own.
 - Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `pages/list.json`.
+- The `title.list` label and `titleFromName` are gone: a page file's title is the page's own name, renamed as data.
 
 ## 1.2.0-beta.6
 
