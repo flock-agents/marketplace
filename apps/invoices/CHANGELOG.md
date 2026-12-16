@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- An invoice's customer is a relation (`customer_id` declared `type: "relation"`, `to: "customers"`, `back: "Invoices"`) and
+  an invoice is named by its number (`tables.invoices.title`). A customer's page shows their invoices as chips by number,
+  and "Linked from" lists them by number too. The column and its values do not change.
+- The invoices list on a customer's page is a fixed list (`chrome: "none"`): its heading says what it is, so no search box
+  or filter chip of its own.
+- Built with Flock's component library 1.17.0. Needs Flock 0.34.0 or later. A customized copy: add `title` and the
+  `customer_id` field to `customize.tables.invoices`, and `"chrome": "none"` to `templates/customer-body.json`.
+
 ## 1.2.0-beta.6
 
 - The Customers page is a page file, `pages/customers.json`: the `all_customers` list, drawn by AppShell, with "+ New".

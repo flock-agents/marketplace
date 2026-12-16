@@ -657,7 +657,10 @@ describe("what the owner may reshape (flock.app.json customize)", () => {
     const view = (await get(hono, "/api/_app/custom")).body;
     expect(view.pages.every((p: any) => p.locked)).toBe(true);
     const fields = view.tables.find((t: any) => t.id === "customers").fields;
-    expect(fields.filter((f: any) => f.locked).map((f: any) => f.id)).toEqual(["name", "gstin", "address"]);
+    // The read-only "Invoices" back field of the invoice's customer relation is locked too.
+    expect(fields.filter((f: any) => f.locked).map((f: any) => f.id)).toEqual(["name", "gstin", "address", "invoices_customer_id_back"]);
+    const invoiceFields = view.tables.find((t: any) => t.id === "invoices").fields;
+    expect(invoiceFields.find((f: any) => f.id === "customer_id")).toMatchObject({ type: "relation", locked: true });
     const added = await hono.request("/api/_app/custom", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "customise" },
       body: JSON.stringify({ changes: [{ op: "add_field", table: "customers", label: "Account manager", type: "text" }] }) });
     expect(added.status).toBe(200);
