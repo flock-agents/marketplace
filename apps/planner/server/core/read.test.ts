@@ -56,7 +56,7 @@ describe("need rules", () => {
     expect(NEED_RULES).toContain("Milk comes about every day");
   });
   it("a wish about a planned meal is a touch, a need only when the words say always or from now on", () => {
-    expect(feedback()).toContain("phulka with paneer butter masala on Friday");
+    expect(feedback()).toContain("thepla with aloo sabzi on Thursday");
     expect(feedback()).toContain("touch only");
     expect(feedback()).toContain("always");
     expect(feedback()).toContain("from now on");
@@ -149,11 +149,14 @@ describe("shapes, fills and unplanned slots", () => {
 
 describe("hard rules from worked examples", () => {
   it("the read has one worked example per kind of hard rule", () => {
-    expect(READ_SYSTEM).toContain('a count: "Kabir has three idlis at breakfast"');
+    // Owner (round 8): a count a person has is a portion, never a count rule, so no worked example teaches one.
+    expect(READ_SYSTEM).not.toContain("a count: ");
+    expect(READ_SYSTEM).not.toContain("count 3");
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain('How many pieces or how much of a dish one person has, also said with "only" or "just": that is their portion (nutrition.portions), never a need or a shape.');
     expect(READ_SYSTEM).toContain('a pairing: "when there is rajma, no extra potato"');
     expect(READ_SYSTEM).toContain('a limit: "lunch is never more than three things"');
     expect(READ_SYSTEM).toContain('a never: "Mira never eats mushroom"');
-    expect(READ_SYSTEM).toContain('an only: "only fruit at night for Dadu"');
+    expect(READ_SYSTEM).toContain('an only: "only soup at night for Nanaji"');
     expect(READ_SYSTEM).toContain('a box\'s fixed items: "her gym box is a banana and two dates every time"');
     expect(READ_SYSTEM).toContain('{ from: { meal: "Lunch" }, always: [{ dish: "roti", count: 2 }] }');
   });
@@ -208,7 +211,9 @@ describe("nutrition in the read", () => {
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
     expect(t).toContain("A number is saved once, here only, and never in a need's text: \"keep fat below 45 g a day\" is one target and no needs upsert.");
-    expect(t).toContain("A condition or reason said with the number is its own need in its own words, without the number: \"she has a fatty liver, keep her fat below 45 g a day\" is the need \"Fatty liver\" and the target.");
+    // Owner: a reason said with the number stays with its one target (its quote), never a need of its own.
+    expect(t).toContain("is that target's reason: it stays in the target's quote, with the number, and is never a need of its own nor a need's nutrients: \"she has a fatty liver, keep her fat below 45 g a day\" is the one target, its quote the whole sentence, and no needs upsert.");
+    expect(t).not.toContain("is the need \"Fatty liver\"");
     expect(JSON.stringify(READ_SCHEMA)).toContain("Never a number a nutrition target holds: that number is the target's only.");
     expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");

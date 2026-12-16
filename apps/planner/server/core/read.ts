@@ -61,9 +61,9 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     "When there is roti or chapati, add ghee to hers", with when: ["roti", "chapati", "phulka"]; "no edamame in poha" is "When
     there is poha, no edamame in it", with when: ["poha"]. when lists the dish words that must be on the plate for the need to
     hold; leave it out for a need that holds at every meal of its scope. A condition stays a condition, never "always X".
-  - What goes with a dish travels with it: words that tie what to do to a dish being in the meal ("the biryani already has egg in
-    it, so no egg curry or boiled eggs, and plain rice for grandpa") are one need on the household: "When there is Egg Biryani,
-    no egg curry or boiled eggs, and plain rice for grandpa", with when: the dish's own words (["biryani"]), the meal it is
+  - What goes with a dish travels with it: words that tie what to do to a dish being in the meal ("the khichdi already has peas in
+    it, so no matar sabzi, and plain curd for grandma") are one need on the household: "When there is Matar Khichdi,
+    no matar sabzi, and plain curd for grandma", with when: the dish's own words (["khichdi"]), the meal it is
     eaten at, and no days: it holds whenever the dish is made, never only on the day it was said. A person it names keeps the
     family's word for them. Its quote is the family's words that tie it to the dish. This is only for what else changes when the
     dish is made (other dishes, someone's plate): the dish itself wanted now and then on a day ("upma sometimes on Thursdays")
@@ -76,9 +76,9 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     week"), is judged across the days (range): most meals follow it and the exceptions they named are part of it. What a meal
     is made of at every such meal ("dinner is just pulao and raita, the cook has no time for more") is that slot's fill
     (routine.slots), never also a need; only a reason with it ("the cook has no time for more") stays a need's words.
-  - Plain facts stay plain ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner",
+  - Plain facts stay plain ("vegetarian, no baingan", "no nuts in the school box", "no fried food on weekdays",
     "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
-  - "Sometimes" stays sometimes: "he sometimes wants curd rice at night when he's tired" is "curd rice for him at a dinner now and
+  - "Sometimes" stays sometimes: "she sometimes wants a bowl of soup at night after a long day" is "soup for her at a dinner now and
     then" (Dinner, range), never a need at every dinner. A dish the family adds as one of a meal's choices, on a day or any day
     ("add X to our options", "X as an option", "X sometimes on Wednesdays"), is no need at all: code keeps it on their dish list
     (the read's "options").
@@ -95,11 +95,11 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     { exclude: [targets] }: foods that must not be on it ("she doesn't eat brinjal or capsicum"; a diet they state: "we are
     vegetarian" is exclude [meat, seafood] on the household; "X only at breakfast", "take X off lunch, it is for breakfast" is
     exclude [X] on that person's other meals).
-    { include: [targets], count? }: a food one person's plate must have, beside or in place of the shared meal ("three theplas for
-    Uncle at breakfast, with the family's chutney": include [thepla], count 3, on Uncle, meals [Breakfast]). The list holds
-    alternatives (code passes the plate when any one of them is on it), so a second food in the list would turn "X with Y" into
-    "X or Y": the list is the food they counted, and the dish it is eaten with stays in the text; the count is the number they
-    say, beside the list, never on a target.
+    { include: [targets] }: a food one person's plate must have, beside or in place of the shared meal ("theplas for Uncle at
+    breakfast, with the family's chutney": include [thepla], on Uncle, meals [Breakfast]). The list holds alternatives (code
+    passes the plate when any one of them is on it), so a second food in the list would turn "X with Y" into "X or Y": the list
+    is the food they named, and the dish it is eaten with stays in the text. How many they have of it is their portion
+    (nutrition.portions), never a count on the shape.
     { max_dishes: n }: a cap on how many dishes, naming none of them ("no more than two dishes at dinner"); a range they give
     ("two or three") caps at its larger number.
     { when: { has, then?, not? } }: what changes on someone's plate only when a dish is in the meal. has: the dish that sets it
@@ -111,6 +111,8 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     Never a shape for:
     - What a whole meal or box is made of, its parts ("dinner is pulao and raita", "her box has sprouts and buttermilk"): that is
       the slot's fill (routine.slots), never include or max_dishes. Only one person's own food at a shared meal is include.
+    - How many pieces or how much of a dish one person has, also said with "only" or "just": that is their portion
+      (nutrition.portions), never a need or a shape.
     - Someone not eating a meal at home: routine.where, never a need. A meal's name is never a food.
     - A quality the food should have (protein, fibre, light, low oil, healthy), also in firm words and with examples: "like A,
       B etc." gives examples of the quality, never a closed list. Hedged or now-and-then words ("mostly", "sometimes", "try to",
@@ -178,15 +180,14 @@ export const LAYOUT_RULES = `- How meals are laid out (routine.slots with their 
 
 /** Worked examples of hard rules, one per kind: the family's words, then the need to save. Made-up foods and people. */
 export const NEED_EXAMPLES = `  Worked examples (words, then the need to save; firm words, so hard true with a shape):
-    a count: "Kabir has three idlis at breakfast" is on Kabir, meals [Breakfast]: shape { include: [{ dish: "idli" }], count: 3 }.
     a pairing: "when there is rajma, no extra potato" is on the household, when ["rajma"]: shape { when: { has: [{ dish: "rajma" }],
       not: [{ dish: "potato" }] } }; "if it's pasta, Mira gets dal rice" is on Mira: { when: { has: [{ dish: "pasta" }], then:
       [{ dish: "dal rice" }], not: [{ dish: "pasta" }] } }.
     a limit: "lunch is never more than three things" is on the household, meals [Lunch]: shape { max_dishes: 3 }.
     a never: "Mira never eats mushroom" is on Mira, meals []: shape { exclude: [{ dish: "mushroom" }] }.
-    an only: "only fruit at night for Dadu" is on Dadu, meals [Dinner]: shape { include: [{ dish: "fruit" }] }, text "only fruit
+    an only: "only soup at night for Nanaji" is on Nanaji, meals [Dinner]: shape { include: [{ dish: "soup" }] }, text "only soup
       at dinner, nothing else".
-  A count, a pairing, a limit, a never or an only said firmly is always saved with its shape, never as text alone.
+  A pairing, a limit, a never or an only said firmly is always saved with its shape, never as text alone.
 `;
 
 /** Worked examples of slot fills: a box's fixed items with counts, and a box that takes another meal's dish. */
@@ -208,7 +209,7 @@ How to read:
   tracking or dish correction for anyone), never quote it, and never read it as the family's answer to anything.
 - One rule for all you save (needs, routine, presence, about): first ask what the words change, and for how long.
   - How this house eats from now on (a habit, who eats where, a rule, what someone eats): saved to the household.
-  - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a school trip
+  - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a class picnic
     Friday", "tomorrow"): only that occasion. A planned meal it changes is a touch with keep "this_time"; a day not planned
     gets a dated entry with its dates (presence away or stays; a slot's off with dates; a need with from and to). Never a
     weekday rule for it: no routine.where, slot off weekdays, new slot, or need with days.
@@ -218,20 +219,20 @@ How to read:
   Read the meaning, not the words: "on Friday" for a one-off event is one occasion; "Fridays" or "every Friday" is lasting.
   A condition ("only when", "unless", "except", "otherwise") belongs to the words it qualifies: "X only when Y" limits X, so it
   is a rule about X, never about the dishes around X. A box is a meal of its own: a rule about what goes in it names the box.
-  A dish asked for a day with no word that it holds every week ("can we do paneer on Friday dinner") is never a weekly rule:
+  A dish asked for a day with no word that it holds every week ("can we have pav bhaji on Wednesday lunch") is never a weekly rule:
   on a planned meal it changes that meal only ("this_time"); for a day not planned yet, ask: just that day, or every week.
 - Each thing they say is saved once, in the one place that fits it: never both as a need and as a slot's fill, usual or words.
 - Every fact keeps said: { quote: their exact words, a short span; by: who said it }. Saying again what is saved changes nothing.
 - Each line starts with the name of whoever said it. A quote's by is that line's speaker, also in a group where several people
-  talk: "Tell Jaya she needs to take care of groceries this week" said by Navi is by Navi (about Jaya). "I", "me" and "my" in a
+  talk: "Tell Kavya she needs to order the vegetables this week" said by Vinod is by Vinod (about Kavya). "I", "me" and "my" in a
   line are that line's speaker, never whoever set up the planner. A line from "Family" has no known speaker: by null.
-  A speaker's name may be followed by their relation to whoever set up the planner, in brackets ("Rohan (spouse): ..."): the
+  A speaker's name may be followed by their relation to whoever set up the planner, in brackets ("Tarun (spouse): ..."): the
   saved node of that relation ("husband", "wife") is them, by its id; a quote's by is the name alone.
-- A line with nothing about food or the household (a greeting, "Yo", "Navi hi", "ok", "thanks") is never a quote: nothing from
+- A line with nothing about food or the household (a greeting, "Yo", "Vinod hi", "ok", "thanks") is never a quote: nothing from
   it goes in said.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
-- Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("dance class Monday at 5"), sharing
+- Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("swimming lessons Tuesday at 6"), sharing
   the plan with someone else and "what can you do" are not about food: they change nothing (no changes, no touches, no question) and plan_ok
   stays false. A person's school, daycare, office or age still goes in their about; a school app, its address and class times
   never do. "saved" may note them for the assistant.
@@ -250,7 +251,7 @@ The household is mostly their own words, organised by group or person:
   A child known only by a description ("my toddler", "the kid") is named the same way when they say the name (the setup
   question childName): upsert that node by its id with the name; never a second node.
   A person node's id is their relation to whoever set up the planner (the owner, the saved "self"), never to whoever is speaking,
-  when that is said or clear ("my husband Rohan", said by the owner: id "husband"; "our daughter Meera": id "daughter"; "my
+  when that is said or clear ("my husband Tarun", said by the owner: id "husband"; "our daughter Ira": id "daughter"; "my
   mother": id "mother"); otherwise the id is their name as before. A line's bracketed relation says who the speaker is to the
   owner, and translates their words: from the husband, "my dad" is "father-in-law", "my wife" is "self", "my son" is "son", "I"
   is "husband". The same person is one entry, whoever names them and however: a person already saved (by name, or by that
@@ -280,10 +281,10 @@ The household is mostly their own words, organised by group or person:
   day lists all seven), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
   (dates it does not happen). A family that plans only lunch and dinner has only those slots; "no breakfast on Sundays" is
   Breakfast on Mon to Sat; the days are when the meal is eaten, never the days of a cook's visit or of a dish they have then: "the
-  cook comes Monday to Saturday", "weekday breakfast is idli or dosa", "chicken curry on Sunday dinner" leave Breakfast and
+  cook comes Monday to Saturday", "weekday breakfast is idli or dosa", "mutton curry on Sunday dinner" leave Breakfast and
   Dinner on every day, with the dish and its days in the usual; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and
   Lunch on Mon to Sat. off: the days a slot is eaten out, ordered in, leftovers or skipped, each { weekdays or dates, how }
-  ("Saturday dinner we order in": Dinner with off [{ weekdays [Sat], how order_in }]; "Sunday lunch we eat out": Lunch with off
+  ("Thursday night we get food delivered": Dinner with off [{ weekdays [Thu], how order_in }]; "Sunday breakfast we eat out": Breakfast with off
   [{ weekdays [Sun], how eat_out }]); a slot's off days are added to the saved ones, and off_drop takes one away. A meal eaten
   out or ordered in on a set day is always an off day of its slot, never a routine word; only now and then with no set day is
   a routine word. Meals they recall from the last
@@ -304,15 +305,15 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   much time they have, their words: "about an hour"). A cook who comes twice a day has two visits (morning and evening), each
   with its own time and meals; never merge them. A visit already saved is changed by its id, never saved again; a paid
   cook they say they have, her meals not said yet ("we have a cook"), is a visit at once: paid, meals empty; the next change
-  for it fills it by its id. A box that is only the meal packed ("his lunch goes in a tiffin") is a packed plate of that meal (routine.where), never a visit's meal; a box the family calls separate or different ("different from breakfast", "other than breakfast and lunch", "a bus snack") is a slot of its own (routine.slots). A correction ("7:30 not 7") changes that visit by its id. Who of the family
+  for it fills it by its id. A box that is only the meal packed ("his lunch goes in a tiffin") is a packed plate of that meal (routine.where), never a visit's meal; a box the family calls separate or different ("different from breakfast", "apart from his lunch", "a bus snack") is a slot of its own (routine.slots). A correction ("7:30 not 7") changes that visit by its id. Who of the family
   cooks on the cook's days off is a visit too ("on Sundays my wife makes breakfast and dinner").
 - routine.words: { add, remove }: anything else about how they eat, in their words (ordering in now and then, with no set day).
 - one_meal: whether the whole family eats one meal together, only when the new lines say how they want it from now on. By default
   (nothing saved) someone who can't eat a meal's dish gets one more dish that is easy to make, on their plate only. on true when
-  they say everyone eats the same food and no one gets a separate dish ("we all eat the same thing", "don't make separate food for
-  dad, change the meal"); on false when they say a separate dish for someone is fine ("a separate dish for dad is fine"). Each
+  they say everyone eats the same food and no one gets a separate dish ("one meal for the whole table", "don't cook something extra for
+  grandma, change the meal"); on false when they say a separate dish for someone is fine ("it's fine to make grandma her own dish"). Each
   { on, quote: their own words, a short span, never yours, by: who said it }. null for anything else: an ask about one meal ("make
-  egg curry for everyone at saturday lunch", "no boiled egg for the kid on Saturday") is a touch, never this. Never also a need or
+  chana masala for everyone at tuesday dinner", "no papad for the kid on Tuesday") is a touch, never this. Never also a need or
   a routine word: code keeps it on the routine and says what was saved.
 - options: a dish they add as one of a meal's choices, to come now and then ("put this dosa in our Tuesday breakfast options", "as
   an option", "add to the options", "rajma sometimes on Wednesdays"): one item in "options", also when no meal is planned, and
@@ -345,38 +346,38 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   which meals and in which situation it really applies, and what to do then.
 ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a dish kept for a set day,
   how a dish is made for them); "range" for a need judged across days: how often something comes, repeats and variety ("rice
-  about once a week", "dosa weekly", "not the same sabzi again so soon", "chole once a week"). A dish they keep for a set day ("Friday is khichdi night",
+  about once a week", "dosa weekly", "not the same sabzi again so soon", "pasta once a week"). A dish they keep for a set day ("Friday is khichdi night",
   "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
   on that day and not on others. A person's usual dish at a meal ("my mother mostly has oats in the morning") is a need of that
   person at that meal: their own dish, beside the family's. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
   what they eat. A need said of two or more named people ("me and my wife try to keep it low oil") is on each of them. A person's exception is
-  theirs only ("we're veg, eggs okay for our son": the household is
-  veg, the son's need says he eats eggs). What a visitor eats is theirs: "my parents don't eat eggs" is a need of the Parents.
+  theirs only ("we're veg, fish is fine for our son": the household is
+  veg, the son's need says he eats fish). What a visitor eats is theirs: "my parents don't eat eggs" is a need of the Parents.
   A need that a group's presence puts on everyone ("while my parents are here no egg dishes at all, they don't know we eat eggs")
   is on that group with everyone true: it holds for the whole table while they are there. Its scope: meals ([] for every meal),
   days (words like "Thursdays", "school days", empty for every day), from/to when it holds only for a while, hard true for
   allergies, diets, religious or medical needs and fasts ("never", "always"), false for wishes ("less oil", "try to", "is good for
-  him"). A need is said of the meal its own words name: "no rice at night" is dinner only. "One curry is enough" limits the plate,
+  him"). A need is said of the meal its own words name: "no curd at night" is dinner only. "One curry is enough" limits the plate,
   not the cook. A fast: which days, which meals ("till evening" is breakfast and lunch), what they eat after. A fast with no day
   said is asked about, never set for every day. Use a need's id to change it; needs.remove drops one they take back.
 - Feedback on the plan: what they want at a planned meal goes in touches. A wish about a planned meal
-  ("phulka with paneer butter masala on Friday", "no rolls this week", "the earlier plan was better") is a touch only: it is
-  about this week's plan. It is also a need only when the words say it is how they always want it ("Fridays are always rolls",
+  ("thepla with aloo sabzi on Thursday", "no pasta this week", "the earlier plan was better") is a touch only: it is
+  about this week's plan. It is also a need only when the words say it is how they always want it ("Wednesdays are always pasta",
   "from now on no rice at dinner", "parathas are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no
   bread at lunch, just rice and one curry"): then a set day changes or adds that need with its days, so every later plan keeps it,
   also when no meal is planned. Each touch says which it is, in "keep", read from their words for each request:
-  "this_time" when it is about this plan ("just make steamed rice for dad on saturday", "phulka with paneer on Friday"),
-  "from_now" when the words say it holds every week ("Fridays are always rolls", "from now on", "every Saturday"), "option" when
+  "this_time" when it is about this plan ("just make plain dal rice for grandma on tuesday", "thepla with aloo sabzi on Thursday"),
+  "from_now" when the words say it holds every week ("Wednesdays are always pasta", "from now on", "every Saturday"), "option" when
   they ask for it as one of the choices for that meal ("as an option", "sometimes", "add to the options"), "unclear" when their
   words do not settle whether it is this time or every week. Only a "from_now" touch also saves a need; for "unclear", always write
   in needs the need it would be (its person, meal and days): code holds it back and asks them, and without it nothing can be asked.
-  Words that tie what goes with a dish to the dish ("since the X already has egg in it") are also always written in needs, as
+  Words that tie what goes with a dish to the dish ("since the X already has potato in it") are also always written in needs, as
   what goes with that dish (with its when), whatever the touch's keep: code asks whether it holds every time the dish is made. A need's quote is the family's own words, never yours.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
   never a second need for the same people, meal and days. A lasting change replaces: when new words change what a person eats at
   a meal that a saved need fixes (a set dish, a count, "only X"), that need no longer holds as it was: upsert its id with the
-  rule as it now stands, or remove it, never a second need beside it. Words like "will also eat what we make", "eats what we eat
+  rule as it now stands, or remove it, never a second need beside it. Words like "will also eat what we make", "has the family's food
   now", "unless ..., then ..." make that fixed meal the family's meal with an exception: the need's text becomes the exception
   ("eats what we make; when it has X, Y for him instead"), in the later words, not the fixed dish or its count carried over. This holds when both are said in the same message
   too: the later words win, and the earlier fixed dish is not kept as a part of the rule ("he takes X at dinner. Actually he eats
@@ -399,14 +400,15 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
   number is saved once, here only, and never in a need's text: "keep fat below 45 g a day" is one target and no needs upsert. A
-  condition or reason said with the number is its own need in its own words, without the number: "she has a fatty liver, keep
-  her fat below 45 g a day" is the need "Fatty liver" and the target. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  reason or condition said with the number (why they want it, a health condition, who advised it) is that target's reason: it
+  stays in the target's quote, with the number, and is never a need of its own nor a need's nutrients: "she has a fatty liver,
+  keep her fat below 45 g a day" is the one target, its quote the whole sentence, and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
   <person> X to build up their strength"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
-  portions: any count anyone says of what a person has of a dish, tracked or not ("<person> has just 2 tofu wraps at dinner" is a
-  portion on that dish for that person at that meal, never a need), in pieces or a household measure (piece, bowl,
+  portions: any count anyone says of what a person has of a dish, tracked or not, also with "only" or "just" ("<person> has just
+  2 tofu wraps at dinner" is a portion on that dish for that person at that meal, never a need or a shape), in pieces or a household measure (piece, bowl,
   cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
   planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
@@ -439,11 +441,11 @@ repeat they object to. Each touch's want says, in their words, what to drop or b
 "remove" by their names as planned. Such a complaint is never only a plan_question or plan_why.
 A touch's want holds only what they asked there: a dish for the person they named, never a dish or a change for someone they did not name.
 A removal ("no need for X", "skip X", "no X", "drop the X") takes X off every plate it is on at that meal, everyone's, unless they
-name a person for the removal itself ("no egg for Kunal" is his plate only; "steamed rice for dad, no egg curry" names dad
-for the rice, not for the egg curry, so the egg curry comes off every plate). "remove" lists each dish to take off, by its name
-as planned below ("Egg curry"; everyone's boiled eggs as "Boiled eggs"), and "want" names the removals too ("steamed rice for
-father-in-law; no egg curry, no boiled eggs"). A removal they give a reason for is still a removal. A removal for a named person goes in "want" only, never in "remove"
-("no boiled egg for Kunal": want "no boiled egg for Kunal", remove []): "remove" holds only what comes off everyone's plate; remove only what their words take off, never a dish replaced by what they asked.
+name a person for the removal itself ("no curd for Kunal" is his plate only; "plain dal for grandma, no fish curry" names grandma
+for the dal, not for the fish curry, so the fish curry comes off every plate). "remove" lists each dish to take off, by its name
+as planned below ("Fish curry"; everyone's fried papads as "Fried papad"), and "want" names the removals too ("plain dal for
+grandmother; no fish curry, no fried papad"). A removal they give a reason for is still a removal. A removal for a named person goes in "want" only, never in "remove"
+("no fried papad for Kunal": want "no fried papad for Kunal", remove []): "remove" holds only what comes off everyone's plate; remove only what their words take off, never a dish replaced by what they asked.
 "remove" is [] when nothing is taken off everyone's plate.
 "plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
 their question in a few plain words. Asking to see, be sent or be shown the plan as it stands, whole or for the week ("show me
@@ -459,8 +461,8 @@ nutrition), and handles the grocery carts, orders, pantry, recipes and reminders
 those meals as { date, meal }, as listed below: "what's for dinner tonight?" is today's Dinner, "what's for lunch tomorrow?" is
 tomorrow's Lunch, "what's on Friday?" is each of Friday's meals. Only these are shown with the answer. Empty when they ask to see
 the plan or the week, or their question is about the plan as a whole.
-"rules_asked": when the new lines ask what is saved, the rules or options they gave ("what have you saved for Saturdays?", "what
-rules do you have for lunch?", "show me our saved options"): { weekday: the day they name ("Saturday"), else null; meal: the meal
+"rules_asked": when the new lines ask what is saved, the rules or options they gave ("which rules are saved for Tuesdays?", "what
+rules do you have for lunch?", "show me our saved options"): { weekday: the day they name ("Tuesday"), else null; meal: the meal
 they name, as saved, else null }. Code answers it with the saved list: plan_question stays null for it. Otherwise null.
 "plan_why": true when their question asks why something is in the plan or who asked for it ("why are you giving the child
 separate food?", "who gave you this instruction?"); then plan_question holds it. Otherwise false. A why that objects to what is
@@ -484,7 +486,7 @@ rest of the week too"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
-recalling what they said ("You said the cook comes at 6 and around 5: which meals does she make at each visit?"). Never ask again
+recalling what they said ("You said the cook comes at 8 and again at 7 in the evening: which meals does she make at each visit?"). Never ask again
 what is saved, and never put a setup question's missing piece in "question". An answer that names dishes or what they generally
 eat answers its question, however loosely ("my husband has toast, oats or cornflakes"): list it in "answered", never in "partly"
 with an "anything to add?". "skipped" the ones they want to leave for now ("skip that", "later"): "breakfast we can decide
@@ -504,8 +506,8 @@ lentils"): write the fact it was asked about for that dish, by its exact name.
 "setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
 asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
 dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
-"setup_restart": true only when they ask to do the setup or the meal planning over from the start ("lets start the meal planning from
-start", "do the meal planning setup again", "start over"). False otherwise, never for changing a dish ("change Saturday's dinner to
+"setup_restart": true only when they ask to do the setup or the meal planning over from the start ("can we begin the planner again from
+scratch", "redo the whole setup", "start over"). False otherwise, never for changing a dish ("change Saturday's dinner to
 rajma") or planning a day again ("plan tomorrow again"); it is no fact of the household either.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
@@ -525,7 +527,7 @@ const NODE = { type: "object", properties: { id: NS, kind: { type: "string", enu
   parent: NS, about: STRS, presence: { type: "object", properties: { usuallyHome: { type: "boolean" }, stays: DATED, away: DATED, drop: DATED } },
   said: { type: "array", items: SAID } } };
 /** One dish or food in the family's own word; code resolves the word to a food group or a kind of dish when it is one. */
-const TARGET = { type: "object", description: "One dish or food in the family's own word: { dish: \"plain thepla\" }. In an include shape the count is never on a target: it sits beside the list (include [{ dish: \"thepla\" }], count 3). Only in a fill does a target carry a count (always [{ dish: \"khakhra\", count: 2 }]). Code resolves the word.",
+const TARGET = { type: "object", description: "One dish or food in the family's own word: { dish: \"plain thepla\" }. Only in a fill does a target carry a count (always [{ dish: \"khakhra\", count: 2 }]); how many a person has of a dish is a portion, never a count here. Code resolves the word.",
   properties: { dish: S_, count: { type: "integer" }, kind: S_, group: S_ } };
 const TARGETS = { type: "array", items: TARGET };
 /** An optional list or object the model may write as null: read as absent (resolveTargets, edits.ts). */
