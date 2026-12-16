@@ -1,22 +1,23 @@
-// The Week page's nutrition rings (owner, 16 Dec; mockup "Meal Planner — Week page, rings"): one ring set per tracked person for
-// the picked day, calories outside and protein inside, Apple-Watch style. One full turn is the aim; past it the ring laps over
-// itself. Red only when a day is judged (every meal of it eaten at home, every dish counted) and off its aim: calories over a
-// max, protein short of an "at least". No React and no library import here, so the maths and the words are tested on their own.
+// The Week page's person tabs (owner, 16 Dec; mockup "Week page — person tabs"): one tab per person of the house, each the
+// picked day for them: one ring set (calories outside, protein inside) split into meal arcs, then their plates. A person with a
+// stated aim gets a pale track the arcs fill toward, red when off it (calories over a max, protein short of an "at least") on a
+// day that is judged, green when met; no aim: the arcs close the circle, the day's total split by meal, never red or green.
+// No React and no library import here, so the maths and the words are tested on their own.
 import type { Numbers, NutritionTarget, PlateNumbers } from "../../server/core/nutrition";
+import type { OwnDish, PlateDish } from "../../server/core/plateDishes";
 
-/** A person of the house as GET /api/plan/nutrition names them: tracked or not, and a tracked person's targets. */
-export type NutritionPerson = { who: string; name: string; tracked: boolean; targets: NutritionTarget[] };
-/** GET /api/plan/nutrition's answer, as far as the page reads it: each tracked person's plate at each home meal, and the people. */
-export type NutritionAnswer = { plates: PlateNumbers[]; people?: NutritionPerson[] };
+/** A person of the house as GET /api/plan/nutrition names them: tracked (with the family's switch on, everyone), the targets
+ *  they stated, and the life stage their portions are sized for (null: none known). */
+export type NutritionPerson = { who: string; name: string; tracked: boolean; targets: NutritionTarget[]; stage?: string | null };
+/** A plate as the route gives it: its numbers, and dish by dish with the person's portions and their own dishes. */
+export type PlateView = PlateNumbers & { dishes?: PlateDish[]; own?: OwnDish[]; packed?: boolean };
+/** GET /api/plan/nutrition's answer, as far as the page reads it. */
+export type NutritionAnswer = { plates: PlateView[]; people?: NutritionPerson[] };
 
 /** The two rings, outer first. */
 export type RingNutrient = "kcal" | "protein_g";
 /** A person's aim for one nutrient: the lowest it may be, the highest, or both (a range). */
 export type Aim = { min: number | null; max: number | null };
-
-/** The base ring stops just short of a full circle (an SVG arc cannot close on itself); a lap at most this far round. */
-export const FULL_SWEEP = 359.6;
-export const LAP_MAX = 350;
 
 /** The aim for a nutrient from a person's targets: the first min and the first max said for it, above 0; none: null. */
 export function aimOf(targets: readonly NutritionTarget[], nutrient: RingNutrient): Aim | null {
@@ -27,48 +28,59 @@ export function aimOf(targets: readonly NutritionTarget[], nutrient: RingNutrien
 
 /** "2,158": a whole number with thousands marked. */
 export const whole = (n: number): string => new Intl.NumberFormat("en-IN").format(Math.round(n));
-const unitOf = (n: RingNutrient) => (n === "kcal" ? "" : " g");
+const unitOf = (n: RingNutrient) => (n === "kcal" ? "kcal" : "g");
 
-/** One ring, worked out: how far round it goes (`sweep`, degrees), how far its lap goes past the aim (`lap`), and its words.
- *  `judged` false (a meal of the day away from home, or a dish with no numbers): no red, no green, no status. No aim: an
- *  empty track, the value alone, no colour. */
+/** The meal arcs step down in tone from the day's first meal, so a meal's dot beside its numbers matches its arc (no legend). */
+export const MEAL_TONES = [1, 0.8, 0.62, 0.46, 0.34];
+export const toneOf = (i: number): number => MEAL_TONES[Math.min(i, MEAL_TONES.length - 1)]!;
+/** The words under a ring with no aim, and under one with an aim on a day that is not judged. */
+export const NO_AIM = "No aim · split by meal";
+export const NOT_JUDGED = "Not judged: not every meal counted";
+
+/** One arc of a ring, in degrees clockwise from the top, and the tone of its meal. */
+export type Arc = { from: number; to: number; tone: number };
+/** One ring, worked out: the meal arcs; with an aim its pale track, the part still missing (red, short of an "at least") and the
+ *  part past a max (red); its words. `judged` false (not every meal counted): no red, no green, no verdict. */
 export type Ring = {
-  nutrient: RingNutrient; value: number; aim: Aim | null;
-  sweep: number; lap: number;
+  nutrient: RingNutrient; value: number; aim: Aim | null; track: boolean;
+  arcs: Arc[]; missing: [number, number] | null; past: [number, number] | null;
   over: boolean; short: boolean; state: "good" | "bad" | "calm";
-  /** The lap is drawn red: calories (or any max) over, on a judged day. */ lapRed: boolean;
-  /** The track still missing is drawn red: short of an "at least" aim on a judged day. */ missingRed: boolean;
-  valueText: string; aimText: string | null; status: string;
+  /** "2,158"; "67". */ valueText: string;
+  /** "kcal"; "g of ≥80 g"; "kcal of max 2,000". */ unitText: string;
+  /** The verdict ("13 g short", "158 over", "625 left", "Aim met"), else why there is none. */ sub: string;
 };
 
-export function ringOf(nutrient: RingNutrient, value: number, targets: readonly NutritionTarget[], judged: boolean): Ring {
-  const v = Math.round(value), aim = aimOf(targets, nutrient), u = unitOf(nutrient);
+/** A ring from the day's value at each meal (in the meals' order; 0 for a meal with none). */
+export function ringOf(nutrient: RingNutrient, perMeal: readonly number[], targets: readonly NutritionTarget[], judged: boolean): Ring {
+  const total = Math.round(perMeal.reduce((s, v) => s + Math.max(0, v), 0));
+  const aim = aimOf(targets, nutrient), u = nutrient === "kcal" ? "" : " g";
   const full = aim ? (aim.max ?? aim.min!) : null;
-  const f = full && full > 0 ? v / full : 0;
-  const sweep = Math.min(Math.min(f, 1) * 360, FULL_SWEEP);
-  const lap = f > 1 ? Math.min((f - 1) * 360, LAP_MAX) : 0;
-  const over = !!aim && aim.max != null && v > aim.max;
-  const short = !!aim && aim.min != null && v < aim.min;
+  const scale = full ? Math.max(full, total) : total || 1;
+  const gap = nutrient === "kcal" ? 4 : 6;
+  const arcs: Arc[] = [];
+  let at = 0;
+  perMeal.forEach((v, i) => {
+    if (!(v > 0)) return;
+    const span = (v / scale) * 360;
+    if (span - gap > 0.2) arcs.push({ from: at + gap / 2, to: at + span - gap / 2, tone: toneOf(i) });
+    at += span;
+  });
+  const over = !!aim && aim.max != null && total > aim.max;
+  const short = !!aim && aim.min != null && total < aim.min;
   const state = !judged || !aim ? "calm" : over || short ? "bad" : "good";
   const aimText = !aim ? null : aim.min != null && aim.max != null ? `${whole(aim.min)}–${whole(aim.max)}${u}`
-    : aim.min != null ? `≥${whole(aim.min)}${u}` : `${whole(aim.max!)}${u}`;
-  const status = state === "calm" ? "" : over ? `${whole(v - aim!.max!)}${u} over` : short ? `${whole(aim!.min! - v)}${u} short`
-    : aim!.max != null ? `${whole(aim!.max - v)}${u} left` : "Met";
-  return { nutrient, value: v, aim, sweep, lap, over, short, state, lapRed: state === "bad" && over, missingRed: state === "bad" && short,
-    valueText: nutrient === "kcal" ? whole(v) : String(v), aimText, status };
-}
-
-/** The aim as the details table says it: "max 2,000", "min 60 g", "1,800–2,000", or a dash with none. */
-export function aimCell(aim: Aim | null, nutrient: RingNutrient): string {
-  const u = unitOf(nutrient);
-  if (!aim) return "—";
-  if (aim.min != null && aim.max != null) return `${whole(aim.min)}–${whole(aim.max)}${u}`;
-  return aim.min != null ? `min ${whole(aim.min)}${u}` : `max ${whole(aim.max!)}${u}`;
+    : aim.min != null ? `≥${whole(aim.min)}${u}` : `max ${whole(aim.max!)}${u}`;
+  const sub = !aim ? NO_AIM : !judged ? NOT_JUDGED : over ? `${whole(total - aim.max!)}${u} over` : short ? `${whole(aim.min! - total)}${u} short`
+    : aim.max != null ? `${whole(aim.max - total)}${u} left` : "Aim met";
+  return { nutrient, value: total, aim, track: !!aim, arcs,
+    missing: state === "bad" && short && at + gap / 2 < 360 - gap / 2 ? [at + gap / 2, 360 - gap / 2] : null,
+    past: state === "bad" && over ? [(aim!.max! / scale) * 360, 360 - gap / 2] : null,
+    over, short, state, valueText: nutrient === "kcal" ? whole(total) : String(total), unitText: aimText ? `${unitOf(nutrient)} of ${aimText}` : unitOf(nutrient), sub };
 }
 
 // ── Geometry: a 160 × 160 box, the rings round its centre, 0° at the top going clockwise ──
 
-/** A point `deg` round a circle of radius `r` about (c, c), as "x y". */
+/** A point `deg` round a circle of radius `r` about (c, c). */
 export function pointAt(r: number, deg: number, c = 80): [number, number] {
   const t = (deg * Math.PI) / 180;
   return [Number((c + r * Math.sin(t)).toFixed(2)), Number((c - r * Math.cos(t)).toFixed(2))];
@@ -76,49 +88,38 @@ export function pointAt(r: number, deg: number, c = 80): [number, number] {
 /** The arc from `from`° to `to`° clockwise, as an SVG path; nothing when it has no length. Never a whole circle (it would not draw). */
 export function arcPath(r: number, from: number, to: number, c = 80): string {
   if (to - from <= 0) return "";
-  const end = Math.min(to, from + FULL_SWEEP);
+  const end = Math.min(to, from + 359.6);
   const [x0, y0] = pointAt(r, from, c), [x1, y1] = pointAt(r, end, c);
   return `M ${x0} ${y0} A ${r} ${r} 0 ${end - from > 180 ? 1 : 0} 1 ${x1} ${y1}`;
 }
-/** The paths of one ring of radius `r`: its sweep, its lap (with where the lap's shadow sits, a little past its end), and the
- *  missing part of its track (only when that part is red). */
-export function ringPaths(ring: Pick<Ring, "sweep" | "lap" | "missingRed">, r: number) {
-  return {
-    base: ring.sweep > 0.5 ? arcPath(r, 0, ring.sweep) : "",
-    lap: ring.lap > 0 ? arcPath(r, 0, Math.max(ring.lap, 0.5)) : "",
-    shadow: ring.lap > 0 ? pointAt(r, ring.lap + 5) : null,
-    missing: ring.missingRed ? arcPath(r, ring.sweep + 1, 359.5) : "",
-  };
-}
 
-// ── A tracked person's day ──
+// ── A person's day ──
 
 /** A meal of the day as the page has it: its slot, whether it is cooked at home, and why not. */
 export type DayMeal = { slot: string; ordered_in: boolean; skip: string | null; dishes: readonly unknown[] };
-/** One meal's row for a person: their plate's numbers, or why there are none ("Eaten out", "Away", …). */
-export type MealCell = { slot: string; numbers: Numbers | null; note: string | null };
-/** A tracked person's picked day: the total, each meal, whether only home meals are counted, both rings. */
+/** One meal for a person: their plate's numbers and its dishes with their portions, or why there are none ("Eaten out", "Away",
+ *  …); `box` when it is a packed box (drawn as a two-part tiffin). */
+export type MealCell = { slot: string; numbers: Numbers | null; note: string | null; dishes: PlateDish[]; own: OwnDish[]; box: boolean };
+/** A person's picked day: the total, each meal, whether only home meals are counted, both rings, and the tab's dot. */
 export type PersonDay = { person: NutritionPerson; total: Numbers; meals: MealCell[];
-  /** Nothing of theirs is planned that day (no plate, and no meal away from home): no rings' verdict, only "Nothing planned". */ empty: boolean;
-  /** Plates, but not one dish of them counted yet (no portion or numbers): no 0 rings and no aim, only "Numbers not ready yet". */ notReady: boolean;
-  homeOnly: boolean; partial: boolean; kcal: Ring; protein: Ring };
+  /** Nothing of theirs is planned that day (no plate, and no meal away from home): no rings, only "Nothing planned". */ empty: boolean;
+  /** Plates, but not one dish of them counted yet (no portion or numbers): no 0 rings, only "Numbers not ready yet". */ notReady: boolean;
+  homeOnly: boolean; partial: boolean; kcal: Ring; protein: Ring;
+  /** The tab's dot: off a stated aim that day (red), meeting it (green), else none. */ dot: "off" | "ok" | null };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const SKIP_WORDS: Record<string, string> = { eaten_out: "Eaten out", ordered_in: "Ordered in", leftovers: "Leftovers", skipped: "Skipped" };
 /** A meal not counted for that reason means the day's numbers are not the whole day. A skipped meal is nothing eaten. */
 const NOT_ALL_COUNTED = new Set(["Eaten out", "Ordered in", "Leftovers", "Away"]);
 const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibre_g: 0 });
+/** A meal drawn as a box: a packed plate, or a slot named as one ("Snack box", "Tiffin"). */
+const isBox = (slot: string, packed: boolean) => packed || /\b(box|tiffin|dabba)\b/i.test(slot);
 
-/** A tracked person's day from the plates: each of the day's slots with their plate's numbers, else why not (the meal not
- *  cooked at home, they are away from it, or nothing planned). "Home meals only" when any meal they would eat is not counted;
- *  `partial` when a dish on a plate has no numbers. A person away from a meal eats away from home, so that is "home meals only"
- *  too (owner: meals away from home are not tracked). A day with nothing of theirs planned is `empty`; one with a meal not planned
- *  yet is still judged. Any of these: the rings are not judged (no red, no green, no status). */
 /** A week's meal as the page has it, with who is at it (the people with a plate). */
 export type WeekMeal = DayMeal & { people?: readonly string[] };
-/** The slots a person eats at, for their rows: a slot planned somewhere in the week counts for them only when they are at one of
- *  its meals (a plate, or named among its people); a slot planned nowhere that week is kept (nothing to tell). So "Snack box" is
- *  not a row, nor "Away", for someone who has no snack. */
+/** The slots a person eats at, for their plates: a slot planned somewhere in the week counts for them only when they are at one
+ *  of its meals (a plate, or named among its people); a slot planned nowhere that week is kept (nothing to tell). So "Snack box"
+ *  is not a plate, nor "Away", for someone who has no snack. */
 export function slotsEaten(person: NutritionPerson, slots: readonly string[], week: readonly WeekMeal[], plates: readonly PlateNumbers[]): string[] {
   return slots.filter((slot) => {
     const planned = week.filter((m) => same(m.slot, slot) && (m.ordered_in || m.dishes.length > 0));
@@ -127,49 +128,50 @@ export function slotsEaten(person: NutritionPerson, slots: readonly string[], we
   });
 }
 
-export function personDay(person: NutritionPerson, date: string, slots: readonly string[], meals: readonly DayMeal[], plates: readonly PlateNumbers[]): PersonDay {
+/** A person's day from the plates: each of the day's slots with their plate (numbers, dishes), else why not (the meal not cooked
+ *  at home, they are away from it, or nothing planned). "Home meals only" when any meal they would eat is not counted; `partial`
+ *  when a dish on a plate has no numbers. A person away from a meal eats away from home, so that is "home meals only" too (owner:
+ *  meals away from home are not tracked). A day with nothing of theirs planned is `empty`; one with a meal not planned yet is
+ *  still judged. Any of these: the rings are not judged (no red, no green, no verdict). */
+export function personDay(person: NutritionPerson, date: string, slots: readonly string[], meals: readonly DayMeal[], plates: readonly PlateView[]): PersonDay {
   const mine = plates.filter((p) => p.who === person.who && p.date === date);
   const total = zero();
   for (const p of mine) for (const k of Object.keys(total) as (keyof Numbers)[]) total[k] += p.numbers[k];
+  const cell = (slot: string, p: PlateView): MealCell => ({ slot, dishes: p.dishes ?? [], own: p.own ?? [], box: isBox(slot, !!p.packed),
+    // A plate none of whose dishes is counted yet (no portion or numbers) is not a 0.
+    ...(p.unknown.length && Object.values(p.numbers).every((v) => v === 0) ? { numbers: null, note: "Not counted yet" } : { numbers: p.numbers, note: null }) });
   const cells: MealCell[] = slots.map((slot) => {
     const plate = mine.find((p) => same(p.meal, slot));
-    // A plate none of whose dishes is counted yet (no portion or numbers) is not a 0.
-    if (plate) return plate.unknown.length && Object.values(plate.numbers).every((v) => v === 0)
-      ? { slot, numbers: null, note: "Not counted yet" } : { slot, numbers: plate.numbers, note: null };
+    if (plate) return cell(slot, plate);
     const m = meals.find((x) => same(x.slot, slot));
-    if (!m || (!m.ordered_in && !m.dishes.length)) return { slot, numbers: null, note: "Not planned" };
-    if (m.ordered_in) return { slot, numbers: null, note: SKIP_WORDS[m.skip ?? "ordered_in"] ?? "Not at home" };
-    return { slot, numbers: null, note: "Away" };
+    const why = !m || (!m.ordered_in && !m.dishes.length) ? "Not planned" : m.ordered_in ? SKIP_WORDS[m.skip ?? "ordered_in"] ?? "Not at home" : "Away";
+    return { slot, numbers: null, note: why, dishes: [], own: [], box: isBox(slot, false) };
   });
-  // A plate in a slot the house does not list (an extra meal) still counts, as its own row.
-  for (const p of mine) if (!slots.some((s) => same(s, p.meal))) cells.push({ slot: p.meal, numbers: p.numbers, note: null });
+  // A plate in a slot the house does not list (an extra meal) still counts, as its own plate.
+  for (const p of mine) if (!slots.some((s) => same(s, p.meal))) cells.push(cell(p.meal, p));
   const homeOnly = cells.some((c) => c.note !== null && NOT_ALL_COUNTED.has(c.note));
   const partial = mine.some((p) => p.unknown.length > 0);
   const empty = !mine.length && !homeOnly;
   const notReady = mine.length > 0 && partial && Object.values(total).every((v) => v === 0);
   const judged = !homeOnly && !partial && !empty;
-  return { person, total, meals: cells, empty, notReady, homeOnly, partial,
-    kcal: ringOf("kcal", total.kcal, person.targets, judged), protein: ringOf("protein_g", total.protein_g, person.targets, judged) };
+  const kcal = ringOf("kcal", cells.map((c) => c.numbers?.kcal ?? 0), person.targets, judged);
+  const protein = ringOf("protein_g", cells.map((c) => c.numbers?.protein_g ?? 0), person.targets, judged);
+  const dot = kcal.state === "bad" || protein.state === "bad" ? "off" : kcal.state === "good" || protein.state === "good" ? "ok" : null;
+  return { person, total, meals: cells, empty, notReady, homeOnly, partial, kcal, protein, dot };
 }
 
-/** What the ring button says to a screen reader: each ring's state in words, and that a tap shows the split. */
+/** What the rings say to a screen reader: each ring's number and its verdict or why there is none. */
 export function ringsLabel(d: PersonDay): string {
-  const words = (r: Ring, what: string) => !r.aim ? `${what} ${r.valueText}${unitOf(r.nutrient)}, no aim`
-    : r.state === "calm" ? `${what} ${r.valueText} of ${r.aimText}` : r.over ? `${what} over aim` : r.short ? `${what} short of aim` : `${what} within aim`;
   if (d.empty) return `${d.person.name}: nothing planned this day.`;
   if (d.notReady) return `${d.person.name}: numbers not ready yet.`;
-  const lead = d.homeOnly ? "home meals only, " : d.partial ? "some dishes not counted, " : "";
-  return `${d.person.name}: ${lead}${words(d.kcal, "calories")}, ${words(d.protein, "protein")}. Tap for the meal split.`;
+  const words = (r: Ring, what: string) => `${what} ${r.valueText} ${r.unitText}, ${r.sub}`;
+  return `${d.person.name}: ${words(d.kcal, "calories")}; ${words(d.protein, "protein")}.`;
 }
 
-/** "Arjun", "Arjun and Meera", "Arjun, Meera and Kabir". */
-export function namesText(names: readonly string[]): string {
-  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-/** The line under the rings for the people not tracked: "Kabir and Anya aren't tracked, so no numbers for them."; none: null. */
-export function untrackedText(names: readonly string[]): string | null {
-  if (!names.length) return null;
-  return `${namesText(names)} ${names.length === 1 ? "isn't" : "aren't"} tracked, so no numbers for them.`;
+/** The quiet line under the rings: "Adult portions assumed · tap a dish to change"; no stage known: "Portions assumed · …". */
+export function assumedText(stage: string | null | undefined): string {
+  const s = stage?.trim();
+  return `${s ? `${s[0]!.toUpperCase()}${s.slice(1).toLowerCase()} portions` : "Portions"} assumed · tap a dish to change`;
 }
 
 /** The day the page opens on in a week: today when it is in the week, else its first day. */

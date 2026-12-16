@@ -1,20 +1,23 @@
-// A dish's portions in its panel on the Week page (owner, 16 Dec: "portions can be edited and those portions should become the
-// default for next meals as well"): each tracked person with the dish on their plate, their count in halves and the dish's
-// measure. No React here, so the steps and the words are tested on their own.
-import type { Measure } from "../../server/core/nutrition";
+// A person's portions on their plates in the Week page's person tabs (owner, 16 Dec: "portions can be edited and those portions
+// should become the default for next meals as well"; mockup "Week page — person tabs"): each dish a chip ("1 bowl paneer
+// bhurji", "2 toast"), tapped open into a − n + stepper that saves on each tap as their portion of the dish at every meal from
+// now (POST /api/plan/portions). The plate drawings' dollops are here too. No React here, so the steps and the words are tested.
+import type { Measure, Numbers } from "../../server/core/nutrition";
+import type { OwnDish } from "../../server/core/plateDishes";
+import type { PlateView } from "./rings";
 
-/** GET /api/plan/portions's answer: the dish's measure (null: its numbers are not read yet) and each tracked person with it on
- *  their plate at that meal, with their count (null: none yet). */
-export type PortionsAnswer = { dish: string; unit: Measure | null; people: { who: string; name: string; count: number | null }[] };
-
-export const PORTION_STEP = 0.5;
+export const PORTION_MIN = 0.5;
 export const PORTION_MAX = 50;
 
-/** One step up or down, in halves: from none, up starts at 1 and down stays none; never below a half or above the most. */
-export function stepPortion(count: number | null, dir: 1 | -1): number | null {
+/** A dish's step: one piece at a time for a dish counted in pieces (or with no measure known), a half of a bowl, cup or spoon. */
+export const stepOf = (unit: Measure | null): number => (unit === null || unit === "piece" ? 1 : 0.5);
+
+/** One step up or down: from none, up starts at 1 and down stays none; never below a half (the route keeps no 0) or above 50; a
+ *  count that is not a half (a model's) lands on one. */
+export function stepPortion(count: number | null, dir: 1 | -1, unit: Measure | null): number | null {
   if (count === null) return dir > 0 ? 1 : null;
-  const next = Math.round((count + dir * PORTION_STEP) * 2) / 2;
-  return Math.min(PORTION_MAX, Math.max(PORTION_STEP, next));
+  const next = Math.round((count + dir * stepOf(unit)) * 2) / 2;
+  return Math.min(PORTION_MAX, Math.max(PORTION_MIN, next));
 }
 
 /** "1½", "½", "2": a count in halves as it is said. */
@@ -24,21 +27,89 @@ export function halves(count: number): string {
 }
 
 const PLURAL: Record<Measure, string> = { piece: "pieces", bowl: "bowls", cup: "cups", tbsp: "tbsp", tsp: "tsp" };
-/** The measure's word for a count: "piece" for one or less, "pieces" for more; tbsp and tsp never change. */
+/** The measure's word for a count: "bowl" for one or less, "bowls" for more; tbsp and tsp never change. */
 export const measureWord = (count: number | null, unit: Measure): string => (count !== null && count > 1 ? PLURAL[unit] : unit);
 
-/** "1½ bowls"; no count: "Not set yet"; no measure: the count alone. */
-export function portionText(count: number | null, unit: Measure | null): string {
-  if (count === null) return "Not set yet";
-  return unit ? `${halves(count)} ${measureWord(count, unit)}` : halves(count);
+/** A chip's words: the count (empty when none yet) and the rest, "bowl paneer bhurji"; a dish counted in pieces has no measure
+ *  word ("2 toast"). */
+export function chipWords(dish: string, count: number | null, unit: Measure | null): { q: string; label: string } {
+  const name = dish.trim().toLowerCase();
+  return { q: count === null ? "" : halves(count), label: unit && unit !== "piece" ? `${measureWord(count, unit)} ${name}` : name };
 }
 
-/** The people whose count was changed from what was read, as the route takes each one: { who, count, unit? }. A count back
- *  to what it was is no change; a count left at none is never sent. */
-export function portionsToSave(read: PortionsAnswer["people"], now: Record<string, number | null>, unit: Measure | null, dish: string):
-  { who: string; dish: string; count: number; unit?: Measure }[] {
-  return read.flatMap((p) => {
-    const c = now[p.who];
-    return c === undefined || c === null || c === p.count ? [] : [{ who: p.who, dish, count: c, ...(unit ? { unit } : {}) }];
+/** The toast after a change: "Ekta's phulka: 3 at every meal from now"; "Ekta's dal: 1½ bowls at every meal from now". */
+export function savedText(name: string, dish: string, count: number, unit: Measure | null): string {
+  return `${name}’s ${dish.trim().toLowerCase()}: ${halves(count)}${unit && unit !== "piece" ? ` ${measureWord(count, unit)}` : ""} at every meal from now`;
+}
+
+/** The line for a person's own dishes at a meal: "Own dish: vegetable pulao instead of the soup" (no pronouns). */
+export function ownText(own: readonly OwnDish[]): string | null {
+  if (!own.length) return null;
+  return own.map((o) => `Own dish: ${o.dish.trim().toLowerCase()}${o.instead ? ` instead of the ${o.instead.trim().toLowerCase()}` : ""}`).join(" · ");
+}
+
+/** A changed portion's key: the person and the dish. */
+export const portionKey = (who: string, dish: string): string => `${who}|${dish.trim().toLowerCase()}`;
+
+/** The plates with portions just changed on the page (`changed`: portionKey → count) already in them, so the chips and the
+ *  rings move with the tap, before the read comes back: a counted dish's numbers scale with its count; a dish not counted yet
+ *  only shows its count (its numbers come with the read). The plate's numbers move by the same difference. */
+export function withChanges(plates: readonly PlateView[], changed: Readonly<Record<string, number>>): PlateView[] {
+  if (!Object.keys(changed).length) return [...plates];
+  return plates.map((p) => {
+    if (!p.dishes?.some((d) => portionKey(p.who, d.dish) in changed)) return p;
+    const numbers = { ...p.numbers };
+    const dishes = p.dishes.map((d) => {
+      const to = changed[portionKey(p.who, d.dish)];
+      if (to === undefined || to === d.count) return d;
+      if (!d.numbers || !d.count) return { ...d, count: to };
+      const scaled = Object.fromEntries(Object.entries(d.numbers).map(([k, v]) => [k, (v / d.count!) * to])) as Numbers;
+      for (const k of Object.keys(numbers) as (keyof Numbers)[]) numbers[k] += scaled[k] - d.numbers[k];
+      return { ...d, count: to, numbers: scaled };
+    });
+    return { ...p, numbers, dishes };
   });
+}
+/** The changes the read has caught up with (the plates now carry that count) are dropped; the rest are kept. */
+export function changesLeft(plates: readonly PlateView[], changed: Readonly<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(changed)) {
+    const read = plates.flatMap((p) => (p.dishes ?? []).filter((d) => portionKey(p.who, d.dish) === k));
+    if (!read.length || read.some((d) => d.count !== v)) out[k] = v;
+  }
+  return out;
+}
+
+// ── The plate drawings: each dish a dollop in its colour, sized by its kcal ──
+
+/** The object palette a dish's dollop is drawn in, picked by its name (the chip's dot repeats it). */
+const DOLLOPS = ["yellow", "orange", "coral", "green", "tan", "brown", "blue", "green-soft", "pink"] as const;
+export function dishColour(dish: string): (typeof DOLLOPS)[number] {
+  let h = 0x811c9dc5;
+  for (const ch of dish.trim().toLowerCase()) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return DOLLOPS[h % DOLLOPS.length]!;
+}
+/** Where the dollops sit on a round plate and in a two-part box (a 96 × 96 drawing), for one to four dishes. */
+const SPOTS = {
+  round: [[[48, 48]], [[36, 48], [60, 48]], [[37, 38], [60, 38], [48, 61]], [[36, 36], [60, 36], [36, 60], [60, 60]]],
+  box: [[[48, 48]], [[31, 48], [65, 48]], [[30, 48], [65, 37], [65, 60]], [[30, 37], [30, 60], [65, 37], [65, 60]]],
+} as const;
+export type Dollop = { x: number; y: number; r: number; colour: string; dish: string };
+/** The first four dishes as dollops: a counted dish sized by its kcal, one not counted yet at the smallest size. */
+export function dollops(dishes: readonly { dish: string; numbers: Numbers | null }[], box: boolean): Dollop[] {
+  const shown = dishes.slice(0, 4);
+  if (!shown.length) return [];
+  const spots = SPOTS[box ? "box" : "round"][shown.length - 1]!;
+  const most = box ? 13 : shown.length >= 4 ? 12 : shown.length === 3 ? 13.5 : 16;
+  return shown.map((d, i) => ({ x: spots[i]![0], y: spots[i]![1], dish: d.dish, colour: dishColour(d.dish),
+    r: Number(Math.min(most, Math.max(7, 5 + Math.sqrt(Math.max(0, d.numbers?.kcal ?? 0)) * 0.62)).toFixed(1)) }));
+}
+
+/** The week list's line under a meal for the people with a dish of their own there ("Anay: vegetable pulao"), from their plates;
+ *  none: null. `nameOf` names a person by id. */
+export function ownLine(plates: readonly PlateView[], date: string, slot: string, nameOf: (who: string) => string): string | null {
+  const key = slot.trim().toLowerCase();
+  const lines = plates.filter((p) => p.date === date && p.meal.trim().toLowerCase() === key && p.own?.length)
+    .map((p) => `${nameOf(p.who)}: ${p.own!.map((o) => o.dish.trim().toLowerCase()).join(", ")}`);
+  return lines.length ? [...new Set(lines)].join(" · ") : null;
 }

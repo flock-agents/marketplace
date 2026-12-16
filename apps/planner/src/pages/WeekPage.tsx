@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AvatarStack, Button, Confirm, ErrorCard, Icon, Page, Row, Skeleton, Value, safeHref, useApp, useTable, useToast } from "../flock/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Confirm, ErrorCard, Icon, Page, Row, Skeleton, Value, safeHref, useApp, useTable, useToast } from "../flock/ui";
 import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayOf } from "../../server/dates";
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
-import { dayToOpen, namesText, personDay, slotsEaten, untrackedText, type NutritionAnswer } from "./rings";
-import { NutritionPanel } from "./NutritionRings";
+import { dayToOpen, personDay, slotsEaten, type NutritionAnswer, type PersonDay } from "./rings";
+import { BirdStack, PersonTab, PersonView, unitSent } from "./NutritionRings";
+import { changesLeft, ownLine, portionKey, savedText, stepPortion, withChanges } from "./portions";
 import { PlannerObject } from "./PlannerObject";
+import type { PlateDish } from "../../server/core/plateDishes";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
 
 const sameSlot = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -34,10 +36,11 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-/** The week (owner, 16 Dec; mockup "Meal Planner — Week page, rings"). Wide: every day down the left with its Breakfast, Lunch
- *  and Dinner, the picked day's nutrition on the right. Phone: the seven days as a strip, the picked day's meals, then its
- *  nutrition. A meal's Edit opens it in place: its dishes with × to take one off, + to add one, Done. Nutrition only for tracked
- *  people: rings per person (NutritionRings.tsx, rings.ts). */
+/** The week (owner, 16 Dec; mockups "Meal Planner — Week page, rings" and "Week page — person tabs"). Wide: every day down the
+ *  left with its meals; with the family's nutrition on, the right is one panel with a tab per person of the house, the picked day
+ *  for them (rings split by meal, their plates and portions: NutritionRings.tsx, rings.ts, portions.ts). Phone: the seven days as
+ *  a strip, then tabs "Menu" (the day's whole-house meals) and one per person. A meal's Edit opens it in place: its dishes with ×
+ *  to take one off, + to add one, Done. Nutrition off: the meals alone. */
 export function WeekPage() {
   const thisWeek = mondayOf(todayStr());
   // The planned week: the one the link names ("#/week?week=…", the Sunday message), else next week. The page opens on it when
@@ -60,7 +63,12 @@ export function WeekPage() {
   const [editing, setEditing] = useState<string | null>(null);                       // the meal open for edit: "date|slot"
   const [panel, setPanel] = useState<{ key: string; dish: string } | null>(null);    // a dish's full editor: its id, or "new"
   const [busy, setBusy] = useState(false);
-  const [details, setDetails] = useState(false);
+  const [tab, setTab] = useState<string | null>(null);                               // wide: the person whose tab is open
+  const [phoneTab, setPhoneTab] = useState<string>("menu");                         // phone: "menu" or a person
+  const [chip, setChip] = useState<string | null>(null);                            // the portion chip open: "slot|dish"
+  const [changed, setChanged] = useState<Record<string, number>>({});              // portions saved, ahead of the read
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const said = useRef<{ key: string; from: number | null; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [asking, setAsking] = useState<{ date: string; slot: string; dishes: number } | null>(null);
 
   const go = (to: string) => { setEditing(null); setPanel(null); setPicked(null); setChosen(true); setWeekStart(to); };
@@ -76,7 +84,7 @@ export function WeekPage() {
   const today = todayStr();
   const dates = weekDates(weekStart);
   const day = picked && dates.includes(picked) ? picked : dayToOpen(weekStart, dates, today);
-  const pick = (date: string) => { if (date === day) return; setPicked(date); setEditing(null); setPanel(null); setDraws((n) => n + 1); };
+  const pick = (date: string) => { if (date === day) return; setPicked(date); setEditing(null); setPanel(null); setChip(null); setDraws((n) => n + 1); };
   const days = week.data?.days ?? [];
   const allMeals = days.flatMap((d) => d.meals);
   // The house's slots in planning order (Breakfast, Lunch and Dinner until any is saved); any other slot a meal was planned in after them.
@@ -86,13 +94,47 @@ export function WeekPage() {
   const mealAt = (date: string, slot: string) => days.find((d) => d.date === date)?.meals.find((m) => sameSlot(m.slot, slot));
   const everyone = (family.data?.people ?? []).map((p) => p.name);
 
-  // Nutrition: the tracked people's picked day; nobody tracked, none at all.
+  // Nutrition: with the family's switch on, everyone's picked day (portions just changed already in it); off, none at all.
   const people = nutrition.data?.people ?? [];
   const tracked = people.filter((p) => p.tracked);
   const dayMeals = days.find((d) => d.date === day)?.meals ?? [];
-  const plates = nutrition.data?.plates ?? [];
+  const read = nutrition.data?.plates;
+  const plates = withChanges(read ?? [], changed);
   const personDays = tracked.map((p) => personDay(p, day, slotsEaten(p, slots, allMeals, plates), dayMeals, plates));
-  const untracked = untrackedText(people.filter((p) => !p.tracked).map((p) => p.name));
+  // A change the read has caught up with is the read's now.
+  useEffect(() => { if (read) setChanged((c) => (Object.keys(c).length ? changesLeft(read, c) : c)); }, [read]);
+  const shown = personDays.find((d) => d.person.who === tab) ?? personDays[0] ?? null;
+  const phoneShown = personDays.find((d) => d.person.who === phoneTab) ?? null;
+
+  /** One step of a person's portion of a dish, saved at once (in the order tapped) as their portion of it at every meal from now
+   *  (POST /api/plan/portions); the toast comes once the taps stop, its Undo back to the count before them (none to go back to
+   *  for a dish that had no portion: the route keeps no "none"). */
+  const savePortion = (who: string, dish: string, count: number, unit: PlateDish["unit"]) => {
+    const key = portionKey(who, dish);
+    setChanged((c) => ({ ...c, [key]: count }));
+    const run = saving.current.then(() => send("plan/portions", { who, dish, count, ...unitSent(unit) }));
+    saving.current = run.catch(() => undefined);
+    return run.catch((e) => {
+      setChanged((c) => { const { [key]: _gone, ...rest } = c; return rest; });
+      toast.show({ message: `Couldn't save the portion: ${why(e)}`, tone: "danger" });
+      throw e;
+    });
+  };
+  const step = (p: PersonDay, d: PlateDish, dir: 1 | -1) => {
+    const to = stepPortion(d.count, dir, d.unit);
+    if (to === null || to === d.count) return;
+    const key = portionKey(p.person.who, d.dish);
+    const from = said.current?.key === key ? said.current.from : d.count;
+    if (said.current) { clearTimeout(said.current.timer); if (said.current.key !== key) said.current = null; }
+    savePortion(p.person.who, d.dish, to, d.unit).then(() => {
+      const timer = setTimeout(() => {
+        said.current = null;
+        toast.show({ message: savedText(p.person.name, d.dish, to, d.unit),
+          ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => void savePortion(p.person.who, d.dish, from, d.unit).catch(() => undefined) } } : {}) });
+      }, 700);
+      said.current = { key, from, timer };
+    }, () => undefined);
+  };
 
   const refetch = () => { void week.refetch(); void nutrition.refetch(); };
   const save = async (date: string, slot: string, body: object) => {
@@ -134,7 +176,9 @@ export function WeekPage() {
       return <span className="pl-away">{m.skip === "eaten_out" ? <PlannerObject name="hotel-bell" size={18} /> : null}{phone && m.skip === "eaten_out" ? `${words} · no numbers` : words}</span>;
     }
     if (!m || !m.dishes.length) return <span className="pl-quiet">Nothing planned</span>;
-    const under = mealLines(m, everyone).secondary;
+    // Under the dishes: what differs from everyone eating them, and (nutrition on) whose plate has a dish of their own.
+    const own = ownLine(plates, m.date, m.slot, (who) => people.find((p) => p.who === who)?.name ?? who);
+    const under = [mealLines(m, everyone).secondary, own].filter(Boolean).join(" · ") || undefined;
     return (
       <span className="pl-meal-what">
         <span className="pl-dishes">{[...new Set(m.dishes.map((d) => d.name))].join(", ")}</span>
@@ -197,20 +241,32 @@ export function WeekPage() {
     : phone ? `Tell ${agent} to change anything`
     : `${week.data?.planned_at ? plannedText(week.data.planned_at) : "Planned"} · tell ${agent} to change anything`;
   // While the numbers load, a placeholder where the panel goes (no jump when it lands); a failed read says so, with a retry.
-  const nutritionPanel = tracked.length ? (
-    <NutritionPanel days={personDays} dateText={longDay(day)} untracked={untracked} details={details} onDetails={() => setDetails((v) => !v)}
-      heading={!phone} drawKey={`${day}-${draws}`} />
-  ) : !nutrition.data && nutrition.error ? (
-    <div className="pl-nutrition pl-nutrition-note"><span className="pl-quiet">{`Couldn't load the nutrition: ${nutrition.error}`}</span>
+  const nutritionNote = !nutrition.data && nutrition.error ? (
+    <div className="pl-nutrition-note"><span className="pl-quiet">{`Couldn't load the nutrition: ${nutrition.error}`}</span>
       <Row><Button size="sm" variant="ghost" onClick={() => void nutrition.refetch()}>Try again</Button></Row></div>
-  ) : !nutrition.data ? <div className="pl-nutrition pl-nutrition-note"><Skeleton variant="card" lines={4} /></div> : null;
+  ) : !nutrition.data ? <div className="pl-nutrition-note"><Skeleton variant="card" lines={4} /></div> : null;
+  const personView = (d: PersonDay, title: ReactNode) => (
+    <PersonView key={`${day}-${d.person.who}-${draws}`} day={d} title={title} phone={phone} open={chip} busy={false}
+      onOpen={setChip} onStep={(dish, dir) => step(d, dish, dir)} />
+  );
+  // Wide: one panel, a tab per person; the panel joins the open tab.
+  const tabsPanel = shown ? (
+    <section className="pl-tabs-col" aria-label="Nutrition">
+      <div className="pl-tabs" role="tablist" aria-label="Whose plates">
+        {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone={false} selected={d === shown} onPick={() => { setTab(d.person.who); setChip(null); }} />)}
+      </div>
+      <div className="pl-tab-panel" role="tabpanel">
+        {personView(shown, <span className="pl-tab-title">{`${shown.person.name} · ${longDay(day)}`}</span>)}
+      </div>
+    </section>
+  ) : tracked.length ? null : nutritionNote;
 
   // The other week: in the header when wide; on a phone beside the day's title, so the header is the title and the avatars (mockup).
   const weekSwitch = (variant: "soft" | "ghost") => weekStart === thisWeek
     ? <Button size="sm" variant={variant} icon="calendar" onClick={() => go(addDays(weekStart, 7))}>Next week</Button>
     : <Button size="sm" variant={variant} icon="calendar" onClick={() => go(thisWeek)}>This week</Button>;
   const wide = (
-    <div className={nutritionPanel ? "pl-week-cols" : "pl-week-cols pl-week-one"}>
+    <div className={tabsPanel ? "pl-week-cols" : "pl-week-cols pl-week-one"}>
       <div className="pl-days">
         {dates.map((date) => {
           const sel = date === day;
@@ -239,7 +295,7 @@ export function WeekPage() {
           );
         })}
       </div>
-      {nutritionPanel}
+      {tabsPanel}
     </div>
   );
   const narrow = (
@@ -252,20 +308,32 @@ export function WeekPage() {
           </button>
         ))}
       </div>
-      <div className="pl-day-title-row"><div className="pl-day-title">{longDay(day)}</div>{weekSwitch("ghost")}</div>
-      {slots.map((slot) => {
-        const key = `${day}|${slot}`;
-        return (
-          <div className="pl-meal-card" key={slot}>
-            <div className="pl-meal-card-head">
-              <span className="pl-meal-card-main"><span className="pl-slot-cap">{slot}</span>{mealWhat(mealAt(day, slot))}</span>
-              {editButton(key)}
-            </div>
-            {editing === key ? editor(day, slot) : null}
-          </div>
-        );
-      })}
-      {nutritionPanel ? <><div className="pl-section-title">Nutrition</div>{nutritionPanel}</> : null}
+      {tracked.length ? (
+        <div className="pl-tabs pl-tabs-phone" role="tablist" aria-label="Menu or whose plates" style={{ gridTemplateColumns: `repeat(${personDays.length + 1}, minmax(0, 1fr))` }}>
+          <button type="button" role="tab" aria-selected={!phoneShown} className={phoneShown ? "pl-tab" : "pl-tab pl-tab-sel"} onClick={() => { setPhoneTab("menu"); setChip(null); }}>
+            <span className="pl-tab-bird"><PlannerObject name="thali" size={28} /></span><span>Menu</span>
+          </button>
+          {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone selected={d === phoneShown} onPick={() => { setPhoneTab(d.person.who); setChip(null); }} />)}
+        </div>
+      ) : nutritionNote}
+      <div className={tracked.length ? "pl-tab-panel pl-tab-panel-phone" : "pl-menu-plain"} role={tracked.length ? "tabpanel" : undefined}>
+        {phoneShown ? personView(phoneShown, <span className="pl-day-title">{longDay(day)}</span>) : <>
+          <div className="pl-day-title-row"><div className="pl-day-title">{longDay(day)}</div>{weekSwitch("ghost")}</div>
+          {slots.map((slot) => {
+            const key = `${day}|${slot}`;
+            return (
+              <div className="pl-meal-card" key={slot}>
+                <div className="pl-meal-card-head">
+                  <span className="pl-meal-card-main"><span className="pl-slot-cap">{slot}</span>{mealWhat(mealAt(day, slot))}</span>
+                  {editButton(key)}
+                </div>
+                {editing === key ? editor(day, slot) : null}
+              </div>
+            );
+          })}
+          {tracked.length ? <span className="pl-quiet">Tap a name above for that person’s plates and numbers.</span> : null}
+        </>}
+      </div>
     </div>
   );
 
@@ -275,8 +343,8 @@ export function WeekPage() {
       actions={
         <Row>
           {status === "draft" ? <Value kind="select" value="Draft" tones={{ Draft: "warning" }} /> : null}
-          {tracked.length && !phone ? <span className="pl-quiet">{`Tracking ${namesText(tracked.map((p) => p.name))}`}</span> : null}
-          {tracked.length ? <AvatarStack people={people} /> : null}
+          {tracked.length && !phone ? <span className="pl-quiet">Nutrition on for the whole family</span> : null}
+          {tracked.length ? <BirdStack names={people.map((p) => p.name)} /> : null}
           {phone ? null : weekSwitch("soft")}
         </Row>
       }
