@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0-beta.1
+
+- Recent and Readings are new pages, made of blocks: `pages/recent.json` (how many events of each kind, then every event)
+  and `pages/readings.json` (every reading, grouped by label). AppShell draws them; the app now has three tabs. Overview
+  keeps the numbers and the trend, in code, and is locked. Its readings list and Recent section moved to the new pages, so
+  `useDelete.tsx`, the Edit form, `App.css` and its layout test are gone.
+- An event or a reading opens as its own page: every field, its notes and Delete with Undo. Two sample events come with a
+  body.
+- The app now opens its shape to reshaping without code (`customize`): renames, the owner's own fields on readings and
+  events, event bodies, the "Note" (default) and "Alert" row templates, blocks anywhere on Recent and Readings, the
+  owner's own lists and pages. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- A customized copy: add `pages/`, `templates/`, `src/fields.ts` and the `customize` declaration, and take `App.tsx` with
+  its three pages. Readings and events are kept as they are.
+
 ## 1.1.3-beta.2
 
 - The events list on the Overview page follows the kit's layout rules: its buttons are spaced by `Row` instead of an inline style. Needs Flock 0.22.0 or later (the library with `Row`).
