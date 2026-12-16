@@ -158,3 +158,69 @@ the slot model were removed (they scored tables that no longer exist).
 `results/setup-heldout-tuned`: after the how-often read and the scorer/persona fixes of 23 Nov (a whole-house avoid kept per
 person counts; any row of a dish on its slot may carry its frequency; "veg" = "vegetable" and `aka` in dish names; the persona
 never adds a how often the facts don't give).
+
+## Nutrition evals: four households with kids (16 Dec)
+
+Owner scope (16 Dec): the main use case is families with kids, so four households, vegetarian × non-vegetarian, × one kid /
+two kids (`evals/nutrition/households/`; generic names, no real family). Each household's lines and truth were written from
+the family's words before reading the read or plan prompts. All three run on **prod's models** (`lib/prod.ts`: read, verify,
+numbers on fast = DeepSeek V4.1 Flash, reasoning off; plan and revise on GPT-6.1 Terra; prod's decision scorer
+`typesafe/jev-1.14`), with Flock's household facts (ages) given to the app, the **web search stubbed** (every search answers no
+results, so suggest runs on the model's own knowledge; each report says how many searches were stubbed), and the commit SHA in
+every result. Judges are Anthropic's (`anthropic/claude-sonnet-5.5`): a vendor the planner does not run on, blind (no arm
+names). `--fake` runs everything end to end on fake models with no paid call: plumbing only, its scores mean nothing.
+
+| household | who | checks spread on it |
+|---|---|---|
+| `veg-one-kid` | Tamil vegetarian (no egg): Meena 38 (speaker), Ravi 41, Anu 7, Paati 70; tracks Meena, Anu, Paati | "Anu eats 3 idlis", an elder's portion at one meal, a soft "more fibre" for the child, a firm carbs max for the elder, child below adult |
+| `veg-two-kids` | North Indian vegetarian (no egg): Neha 40, Rohit 43, Kabir 14, Isha 9, Dadaji 74 (diabetic); tracks Rohit, Kabir, Dadaji | firm carbs max, soft "more protein" for a teen, "don't give Kabir paneer for protein" (a hard No paneer), an elder's phulkas at lunch, some people tracked only |
+| `nonveg-one-kid` | Bengali non-veg: Riya 34, Sourav 37 (lifts), Rimi 5; tracks Riya, Sourav | firm protein min, "don't add soya chunks for his protein", his weekday office lunch away, "around 1600 calories" (a max of 1600) |
+| `nonveg-two-kids` | Hyderabadi non-veg (halal): Sana 38, Imran 42, Ayaan 13, Zoya 6, Ammi 68; tracks the kids and Ammi | soft "more protein" then a reworded repeat (saves nothing, owes no meals, "already noted"), the child's roti at dinner, Saturday dinner out, teen above child |
+
+```
+cd apps/planner
+bun evals/eval-nutrition-read.ts --fake                 # plumbing, no paid call (likewise eval-nutrition-plan.ts, eval-dish-numbers.ts)
+bun evals/eval-nutrition-read.ts --only nonveg-one-kid --runs 1   # calibrate on one household first
+bun evals/eval-nutrition-read.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
+bun evals/eval-nutrition-plan.ts [--runs 3] [--only a,b] [--concurrency 4] [--no-judge]
+bun evals/eval-dish-numbers.ts [--runs 3]
+bun --config=<an empty bunfig.toml> test ./evals/nutrition/scorers.test.ts       # the pure scorers (24 tests)
+```
+
+A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`, then put `@flock/app-kit` and
+`@flock/app-sdk` there (flock `origin/stage`: `flock-app/packages/app-kit`, `flock-app/server/src/app-sdk`).
+
+- **Read** (`eval-nutrition-read.ts`, `nutrition/score-read.ts`): seeded with no tracking, targets or portions; the lines go one
+  turn at a time through `tell` alone (update_plan never runs). Code: tracking exactly as named; each number one target (right
+  node, nutrient, bound, value); no twin need beside a number; no extra target; a wish with no number one soft need and no
+  target; "No X" a hard need on the right node (gating), with an exclude shape (reported); family portion rows per dish (count,
+  meal when said) and no others; the meal away saved (a where rule "out" on those weekdays, or the slot's off day); only the named
+  nodes change; no node added; the repeat saves nothing, owes no meals and says already noted; a tell makes no plan, revise,
+  score or suggest call and at most one numbers call. Judge: each saved wish keeps what was asked (one call per household per
+  run). Bars: tracking, targets, hard rules, right person every run; the rest ≥ 2 of 3.
+- **Plan** (`eval-nutrition-plan.ts`, `nutrition/score-plan.ts`): seeded with the read truth already saved
+  (`nutrition/build.ts expectedTree`), 7 days planned twice on fresh homes, **baseline** (no tracking, targets, portions or
+  nutrient wishes; hard rules and meals away kept, so only nutrition differs) and **tracked**; then set_tracking off and on per
+  tracked person for the read-back. Code: no forbidden word on any plate it must not be on (the eval's own lists, fail-closed;
+  the app's own check reported beside); `still_short` names every gap left on the saved plan and nothing else; no dish the
+  model did not name; ≥ 90% of dishes the range table covers inside their bands; the family's portions kept and counted; default
+  portions in stage order; the read-back's shape (stage, name or "you", day, meals in order, away meals left out, a portion on
+  each dish); meals away never counted or cooked. Judge (one call per household per run): hidden ingredients that break a hard
+  rule, implausible numbers for dishes no range covers, read-backs that read wrong; and one blind pairwise call per soft wish
+  (tracked vs baseline week for that person, A/B order alternated), with the nutrient's shift per day as a number. Reported
+  across households: firm gaps on the first plan closed or shrunk (proposed bar ≥ 50%), soft pairs won by the tracked week
+  (proposed ≥ 60%), usual-dish share both arms, calls and cost per arm.
+- **Dish numbers** (`eval-dish-numbers.ts`, `nutrition/ranges.ts`): 45 dishes (South 12, North 13, East 8, West 8, everywhere 4;
+  veg, egg, non-veg) through the numbers call alone, as the planner asks it, with one person per life stage (2, 8, 15, 35, 72)
+  asking a default portion of each. Scored against per-dish bands (kcal and protein per unit, a portion band per stage; IFCT 2017
+  ingredient values through a common home recipe, cross-checked with NIN serving tables and USDA for dairy, egg, meat and fish;
+  each row notes its source). A volume answer converts through ml; a piece for a bowl dish is a unit miss. Proposed bar: ≥ 80%
+  of dishes in range for kcal and for protein.
+
+**Calls, cost, time (estimates, before calibration; prices move):**
+
+| eval | calls a run (all households) | 3 runs | cost (3 runs) | wall clock (3 runs, concurrency 4) |
+|---|---|---|---|---|
+| read | 20 tells × ~1.5 (read, verify, ≤ 1 numbers) + 3 judge ≈ 33 | ≈ 100 | < $0.50 (DeepSeek Flash; ~9 Sonnet judge calls) | ~5–10 min (turns in order within a household; a read is 5–30 s) |
+| plan | per household ≈ 8 baseline + ~20 tracked (plan, 3–6 revise on Terra, numbers, contents, ~1 suggest, decisions) + ~3 set_tracking numbers + ~2 judge ≈ 33; × 4 ≈ 130 | ≈ 400 (≈ 100 of them decisions) | ≈ $4–10 (mostly Terra plan/revise; ~21 Sonnet judge calls ≈ $0.40) | ~15–25 min |
+| dish numbers | 1 numbers call (45 dishes × 5 stages, one batch) | 3 | < $0.05 | ~1–3 min |
