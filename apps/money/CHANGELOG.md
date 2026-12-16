@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- The catalogue tells agents to send `direction` (Spent or Received) with every transaction and the amount in plain rupees; a negative amount alone still means money spent.
+- Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
+- Investments says how many holdings there are under its title, hides its worth, invested and gain strip until there is a holding, and shows each holding's change as a coloured +29.2% or −3.1% again, as 1.1 did.
+- Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
+- Built with Flock's component library 1.18 (subtitles, `hideZero`, the `change` kind, empty words). Needs Flock 0.34.0 or later. A customized copy: take `pages/investments.json` and the `transactions` and `investments` pages in `flock.app.json`.
+
 ## 1.2.0-beta.8
 
 - The sign of a transaction's amount is given through Flock's kit (`beforeWrite`, library 1.18.0) instead of swapping the

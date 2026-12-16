@@ -103,9 +103,9 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
   received" is the other. Either way the amount is typed as a plain number and stored with its sign. A transaction opens
   as its own page, every field editable (Receipt takes photos and files), with Delete.
 - `budgets`: one bar per category, red when over. Reads the app's own route `GET /api/budget-status?month=YYYY-MM`.
-- `investments` (`pages/investments.json`): worth today, invested and the gain (a StatStrip, `summary`, of the sums of
-  holdings, in compact rupees), the share by kind (a Chart bound to holdings) and one View block, `all_holdings`, as a
-  table that edits in place, with each holding's change. "+ New" starts from the "Holding" row template (Index funds,
+- `investments` (`pages/investments.json`): "N holdings" under the title; worth today, invested and the gain (a StatStrip,
+  `summary`, of the sums of holdings, in compact rupees, left out while every sum is 0: `hideZero`), the share by kind (a Chart bound to holdings) and one View block, `all_holdings`, as a
+  table that edits in place, with each holding's change as a coloured +29.2% (`kinds: { change: "change" }`). "+ New" starts from the "Holding" row template (Index funds,
   amounts 0).
 - `goals` (code): a bar per goal, saved over its target, with its date; Open shows the goal as its own page (with its
   Progress). It stays code because no page block draws a bar per row.

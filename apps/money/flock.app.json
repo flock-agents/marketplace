@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.2.0-beta.8",
+  "version": "1.2.0-beta.9",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -85,14 +85,27 @@
       },
       "transactions": {
         "label": "Transactions",
-        "open": true
+        "open": true,
+        "empty": {
+          "title": "No transactions",
+          "hint": "Add one, or ask the assistant to."
+        }
       },
       "budgets": {
         "label": "Budgets"
       },
       "investments": {
         "label": "Investments",
-        "open": true
+        "open": true,
+        "subtitle": {
+          "table": "holdings",
+          "one": "holding",
+          "many": "holdings"
+        },
+        "empty": {
+          "title": "No investments yet",
+          "hint": "Ask the assistant to add what you hold."
+        }
       },
       "goals": {
         "label": "Goals"
@@ -150,7 +163,8 @@
               "amount": 0
             }
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "budgets": {
         "label": "Budgets",
@@ -167,7 +181,8 @@
             "label": "Limit",
             "locked": true
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "holdings": {
         "label": "Holdings",
@@ -213,7 +228,8 @@
             },
             "default": true
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       },
       "goals": {
         "label": "Goals",
@@ -252,7 +268,8 @@
             },
             "default": true
           }
-        }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
       }
     },
     "views": {

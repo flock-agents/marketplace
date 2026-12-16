@@ -9,8 +9,8 @@ export const transactions = sqliteTable("transactions", {
   date: text("date").notNull(),                       // ISO date
   merchant: text("merchant").notNull(),
   category: text("category").notNull(),
-  amount: integer("amount").notNull(),                // negative = spend
-  direction: text("direction"),                       // Spent | Received: the amount's sign follows it (server/direction.ts)
+  amount: integer("amount").notNull(),                // whole rupees; send it with direction (a negative amount alone is money spent)
+  direction: text("direction"),                       // Spent | Received: send it with every transaction; the amount's sign follows it (server/direction.ts)
   receipt: text("receipt"),                           // files: a JSON list of _files ids (declared "files" in flock.app.json)
 });
 
