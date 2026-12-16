@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { convert, dayNumbers, gapText, nutritionFindings, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
+import { convert, dayNumbers, gapText, nutritionFindings, plateNumbers, portionChangeNote, portionLines, servingsOf, withMealPortions, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
 import type { Household, Need, PlannedMeal, TreeNode } from "./types";
 
 const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
@@ -343,5 +343,33 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(portionChangeNote(m, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
     // Another day: nothing changed there.
     expect(portionChangeNote(meal("2026-12-16", "Breakfast", { dad: ["Boiled eggs"] }), h, "dad", numbersOf)).toBe("");
+  });
+});
+
+describe("an old kind row (live run 5: it crashed every plan)", () => {
+  // Exactly the row Viru's home kept from before round 6: a family count for a kind, no dish.
+  const OLD = { kind: "bread", meal: "Dinner", count: 3, unit: "piece", by: "family", said: { quote: "I eat 3 rotis at dinner" } } as unknown as Portion;
+  const viru = (row: Portion) => house({ portions: [row, { dish: "Toor dal", count: 1, by: "model" }], targets: [{ id: "dad:protein_g", nutrient: "protein_g", min: 60, said: { quote: "60 g" } } as NutritionTarget] });
+  const dinner = meal("2026-12-16", "Dinner", { dad: ["Phulka", "Toor dal"] });
+
+  test("as stored, it never throws and is not read as any dish's count", () => {
+    const h = viru(OLD);
+    expect(() => servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [], "2026-12-16")).not.toThrow();
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [])).toBeNull();
+    expect(() => portionLines(dinner, h, numbersOf)).not.toThrow();
+    expect(() => portionChangeNote(dinner, h, "dad", numbersOf)).not.toThrow();
+    expect(() => withMealPortions(h, [{ ...dinner, portions: [{ who: "dad", dish: "Phulka", count: 2 }] }])).not.toThrow();
+    expect(() => plateNumbers([dinner], h, numbersOf)).not.toThrow();
+  });
+
+  test("named for its catalog kind (the 5.7.2 upgrade), it is the stated count for every dish of that kind at that meal", () => {
+    const h = viru({ ...OLD, kind: "Roti" });
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(h), [])).toBe(3);
+    expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h), [])).toBeNull();
+    expect(servingsOf("Toor dal", nums("toor dal"), "Dinner", dad(h), [])).toBe(1);
+    expect(portionLines(dinner, h, numbersOf)).toEqual(["- dad (dad): Phulka 3 piece (set by the family), Toor dal 1 bowl"]);
+    // A dish row for that dish still comes first.
+    const both = house({ portions: [{ ...OLD, kind: "Roti" }, { dish: "Phulka", meal: "Dinner", count: 2, by: "family" }] });
+    expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(both), [])).toBe(2);
   });
 });

@@ -1,6 +1,7 @@
 // Nutrition math, pure: what a person's plate holds in numbers, per meal and per day. Code only adds up the numbers the model or
 // the family gave; it never changes a plan. A dish with no numbers is unknown (never 0) and makes that person's day partial.
 import { dishKey, matches } from "./shapes";
+import { kindNamed, kindOf } from "./catalog";
 import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Need, type PlannedMeal, type Said, type TreeNode } from "./types";
 import { dayLabel } from "../dates";
@@ -31,9 +32,13 @@ export const staleNumbers = (n: DishNumbers | null): boolean => !!n && n.from ==
 /** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */
 export type Tracking = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
- *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish (an old kind row) is ignored. `date`
+ *  or none for any meal. `unit`: none means the dish's own unit. A stored row with no dish is an old kind row (`kind`). `date`
  *  (with `meal`): that one meal only, a revise round's change (owner, 16 Dec; withMealPortions). */
-export type Portion = { dish: string; extra?: string; meal?: string | null; date?: string; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
+export type Portion = { dish: string; extra?: string;
+  /** An old kind row (from before round 6) has no dish: `kind` is the catalog kind its count was said for (the 5.7.2 upgrade names
+   *  it from what the family said, "I eat 3 rotis at dinner": Roti). A family one still counts for every dish of that kind at its
+   *  meal (servingsOf); one whose kind the catalog does not know is ignored. */
+  kind?: string; meal?: string | null; date?: string; count: number; unit?: Measure; by: "model" | "family"; said?: Said;
   /** On a model row: the life stage the numbers read sized it for (round 7 fix I1), what the read-back names without Flock's age. */
   stage?: "child" | "adult" | "elder" };
 /** A number the family stated for a person's day. Any number is firm (owner, 15 Dec: "about 1800 kcal" and "try to keep carbs under
@@ -46,6 +51,17 @@ export type NumbersRead = { dish: string; meal: string; unit: Measure; per: Numb
 /** `ingredients`: the ingredient table and search the numbers read sums dishes from (core/ingredients.ts); none: a table in
  *  memory, no search. */
 export type NumbersBook = { of: (dish: string) => DishNumbers | null; keep: (read: NumbersRead[]) => void; ingredients?: IngredientSource };
+
+/** A row for this very dish; never an old kind row, which has no dish (live run 5: a kind row crashed every plan). */
+const forDish = (r: Portion, dish: string): boolean => typeof r.dish === "string" && dishKey(r.dish) === dishKey(dish);
+/** The catalog kind a dish is of (its item's kind, or the kind a bare kind name names), else null. */
+const catalogKindOf = (dish: string): string | null => kindOf(dish) ?? kindNamed(dish);
+
+/** An old kind row the family said for the catalog kind this dish is of. */
+const ofKind = (r: Portion, dish: string): boolean => {
+  const k = !r.dish && typeof r.kind === "string" ? kindNamed(r.kind) : null;
+  return !!k && k === catalogKindOf(dish);
+};
 
 const sameMeal = (a: string | null | undefined, b: string) => !a || a.trim().toLowerCase() === b.trim().toLowerCase();
 const exactMeal = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -70,7 +86,7 @@ export const tracked = (h: Household): TreeNode[] => (trackingOf(h)?.on ? h.tree
  *  silent 1). At one level a family row beats a model row; a row in a measure that will not convert is skipped; extras never count. */
 export function servingsOf(dish: string, numbers: DishNumbers | null, meal: string, person: TreeNode, needs: Need[], date?: string): number | null {
   const key = dishKey(dish);
-  const all = (person.portions ?? []).filter((r) => !r.extra && r.dish && dishKey(r.dish) === key);
+  const all = (person.portions ?? []).filter((r) => !r.extra && forDish(r, dish));
   const rows = all.filter((r) => !r.date);
   const theirs = rows.some((r) => r.by === "family" && sameMeal(r.meal, meal));
   const pick = (level: Portion[]): number | null => {
@@ -83,6 +99,11 @@ export function servingsOf(dish: string, numbers: DishNumbers | null, meal: stri
   const dated = date && !theirs ? pick(all.filter((r) => r.date === date && exactMeal(r.meal, meal))) : null;
   const got = dated ?? pick(rows.filter((r) => exactMeal(r.meal, meal))) ?? pick(rows.filter((r) => !r.meal)) ?? pick(rows);
   if (got !== null) return got;
+  // A count the family said for a kind of dish, in an old kind row ("I eat 3 rotis at dinner"): every dish of that kind at that
+  // meal, the meal's own row before an any-meal one.
+  const said = (person.portions ?? []).filter((r) => !r.extra && !r.date && r.by === "family" && ofKind(r, dish) && sameMeal(r.meal, meal));
+  const stated = pick(said.filter((r) => exactMeal(r.meal, meal))) ?? pick(said);
+  if (stated !== null) return stated;
   for (const n of needs) {
     if (n.meals.length && !n.meals.some((m) => sameMeal(m, meal))) continue;
     const s = n.shape;
@@ -126,7 +147,7 @@ export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: 
   const replanned = was ? plan.filter((m) => was.get(`${m.date}|${m.meal}`) !== m.dishes.join("|")) : [];
   const stale = (r: Portion) => !!r.date && ((!!o.today && r.date < o.today) || (r.by === "model" && replanned.some((m) => m.date === r.date && exactMeal(r.meal, m.meal))));
   if (!rows.length && !h.tree.some((n) => n.portions?.some(stale))) return h;
-  const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && dishKey(r.dish) === dishKey(x.dish);
+  const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && forDish(r, x.dish);
   return { ...h, tree: h.tree.map((n) => {
     const mine = rows.filter((x) => x.who === n.id).map((x) => x.row);
     if (!mine.length && !n.portions?.some(stale)) return n;
@@ -143,7 +164,8 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
   return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).flatMap((plate) => {
     const person = people.get(plate.who);
     if (!person) return [];
-    const family = (dish: string) => (person.portions ?? []).some((r) => r.by === "family" && !r.extra && !r.date && dishKey(r.dish) === dishKey(dish) && sameMeal(r.meal, m.meal));
+    const family = (dish: string) => (person.portions ?? []).some((r) => r.by === "family" && !r.extra && !r.date && sameMeal(r.meal, m.meal)
+      && (forDish(r, dish) || ofKind(r, dish)));
     const parts = plate.dishes.flatMap((dish) => {
       const n = numbersOf(dish), count = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
       return count === null ? [] : [`${dish} ${count} ${n!.unit}${family(dish) ? " (set by the family)" : ""}`];
@@ -163,7 +185,7 @@ export function portionChangeNote(m: PlannedMeal, h: Household, who: string, num
   const mine = (m.portions ?? []).filter((p) => p.who === who).map((p) => ({ dish: p.dish, count: p.count as number | null }));
   const plate = m.status === "cook" ? platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who)?.dishes ?? [] : [];
   const kept = plate.filter((dish) => !mine.some((p) => dishKey(p.dish) === dishKey(dish))
-    && (person.portions ?? []).some((r) => r.date === m.date && !r.extra && exactMeal(r.meal, m.meal) && dishKey(r.dish) === dishKey(dish)))
+    && (person.portions ?? []).some((r) => r.date === m.date && !r.extra && exactMeal(r.meal, m.meal) && forDish(r, dish)))
     .map((dish) => ({ dish, count: servingsOf(dish, numbersOf?.(dish) ?? null, m.meal, person, person.needs ?? [], m.date) }));
   const parts = [...mine, ...kept].flatMap((p) => {
     const n = numbersOf?.(p.dish) ?? null, usual = servingsOf(p.dish, n, m.meal, person, person.needs ?? []);
