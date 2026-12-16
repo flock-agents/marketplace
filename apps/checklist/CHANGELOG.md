@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-beta.7
+
+- The progress bar is back (block `done_bar`): how many items are done out of all of them.
+- The list ticks in place again as a checklist in parts by group, with who does each under it (block `ticks`, in place
+  of the `checklist` list view).
+- "Who does what", folded away, groups the items by person (block `who_items`); the table below still filters by Who.
+- Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later. A customized copy: take `pages/list.json`.
+
 ## 1.2.0-beta.6
 
 - The page is a page file, `pages/list.json`, made of blocks over the live list: how many are left (tap it to see them),

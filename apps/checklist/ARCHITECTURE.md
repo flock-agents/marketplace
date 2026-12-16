@@ -89,8 +89,9 @@ Each item also has a body (its own page's notes, ticks and lists), kept by the k
 ### Pages
 
 - One page, `list`, is the page file `pages/list.json`, drawn by `AppShell` with no page code: `left` (how many are not
-  done, live; tap it for those items), `checklist` (a list grouped by `group_name` in the order the groups first appear,
-  ticked in place, "+ New" at the end) and, folded away, `all_items` (every item as a table that edits in place).
+  done, live; tap it for those items), `done_bar` (a progress bar, done out of all), `ticks` (a bound Checklist in parts
+  by `group_name`, who under each item, ticked in place) and, folded away, `who_items` (the items grouped by who) and
+  `all_items` (every item as a table that edits in place, "+ New" adds one).
 - An item opens as its own page: every field, its body, and what links to it.
 - The fields are named once with `defineTableFields("tasks", ...)` in `src/fields.ts`.
 - Viewers without the "data" level see the list read-only. The agent chat sits beside the page.
