@@ -26,7 +26,9 @@ export function convert(count: number, from: Measure, to: Measure): number | nul
 /** A dish's numbers per one unit (round 6: no food kind; a stored row's old `kind` is ignored). `ingredients`: what one unit is
  *  made of in raw grams, the numbers summed from them (owner, 16 Dec); a model's numbers without them are an older whole-dish
  *  guess, read again from ingredients the next time the numbers step meets the dish (staleNumbers). */
-export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family"; ingredients?: IngredientGrams[] };
+export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family"; ingredients?: IngredientGrams[];
+  /** The catalog's, for a dish the dish book keeps no numbers of yet (dishNumbers): nothing was read or kept for it. */
+  catalogOnly?: true };
 /** A model's whole-dish guess from before ingredients (no grams kept): read again the next time the numbers step meets the dish. */
 export const staleNumbers = (n: DishNumbers | null): boolean => !!n && n.from === "model" && !n.ingredients;
 /** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */

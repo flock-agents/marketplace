@@ -120,8 +120,9 @@ describe("set_tracking: one switch for the family", () => {
     // Ravi and Kabir have their portions: only Meera is asked about, each dish once.
     const asked = numbersAsked(model.calls[0]);
     expect(asked.dishes).toEqual(["Phulka", "Dal"]);
-    // Phulka is a catalog dish (catalog-numbers.json): Meera, with no stage, is asked her portion of it in its unit.
-    expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka", unit: "piece" }, { dish: "Dal" }]]]);
+    // Phulka is a catalog dish (catalog-numbers.json), and Dal its kind's bare name (Moong dal's numbers): Meera, with no stage,
+    // is asked her portion of each in its unit.
+    expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka", unit: "piece" }, { dish: "Dal", unit: "bowl" }]]]);
     // Each row keeps the stage the numbers read sized it for: the read-back names it (round 7 fix I1).
     expect(nodeOf(k, "wife").portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "model", stage: "adult" }, { dish: "Dal", count: 0.5, unit: "bowl", by: "model", stage: "adult" }]);
     expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);

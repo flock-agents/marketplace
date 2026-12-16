@@ -38,6 +38,11 @@ describe("the bundled USDA set (scripts/build-usda.ts)", () => {
     expect(descs("pigeon peas").every((d) => /^pigeon ?peas/i.test(d))).toBe(true);
     expect(descs("ghee")[0]).toBe("Butter, Clarified butter (ghee)");
     expect(usdaSearch("paneer")).toEqual([]);
+    // A spelling a letter apart finds the food (live run 5: "yoghurt" went to the web though USDA has "yogurt"); a word some
+    // food has is read only as itself.
+    expect(descs("yoghurt", 1)[0]).toMatch(/^Yogurt, /);
+    expect(indbSearch("yoghurt", 1)[0].desc).toMatch(/^Yogurt, /);
+    expect(descs("pasta").every((d) => /^Pasta/.test(d))).toBe(true);
     // A raw food over a cooked one, a plain food over a restaurant's.
     expect(descs("chickpea flour")[0]).toBe("Chickpea flour (besan)");
     expect(descs("whole milk", 10)).toContain("Milk, whole, 3.25% milkfat, with added vitamin D");

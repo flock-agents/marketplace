@@ -86,15 +86,41 @@ export function usdaSearch(name: string, n = 10, all: readonly UsdaFood[] = usda
 /** The closest few INDB ingredients to a name, best first, the same way (their other names count as their words). */
 export const indbSearch = (name: string, n = 6, all: readonly IndbFood[] = indbFoods()): IndbFood[] => foodSearch(name, n, all);
 
+// Every word of a table's foods, once a table (the spelling step below).
+const VOCAB = new WeakMap<readonly SearchFood[], Set<string>>();
+const vocabOf = (all: readonly SearchFood[]): Set<string> => {
+  let v = VOCAB.get(all);
+  if (!v) { v = new Set(all.flatMap((f) => f.words)); VOCAB.set(all, v); }
+  return v;
+};
+/** One letter added, dropped or changed (live run 5: "yoghurt" never found USDA's "yogurt", so it went to the web). */
+const oneEditApart = (a: string, b: string): boolean => {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+};
+/** A word of the name no food of the table has, spelt a letter apart from one or more that some food has (5 letters or more):
+ *  read as those. A word some food has is read only as itself. */
+const spellings = (q: readonly string[], all: readonly SearchFood[]): string[][] => {
+  const vocab = vocabOf(all);
+  return q.map((w) => (w.length < 5 || vocab.has(w) ? [w] : [w, ...[...vocab].filter((v) => v.length >= 4 && oneEditApart(w, v))]));
+};
+
 function foodSearch<T extends SearchFood>(name: string, n: number, all: readonly T[]): T[] {
-  const q = wordsOf(name);
+  const spelt = wordsOf(name).length ? spellings(wordsOf(name), all) : [];
+  const q = spelt.map((ws) => ws.find((w) => vocabOf(all).has(w)) ?? ws[0]);
   if (!q.length) return [];
   const raw = norm(name).split(" ").filter((w) => w && !STOP.has(w));
   const joined = raw.slice(1).map((w, i) => stem(`${raw[i]}${w}`));
   const scored: { f: T; s: number }[] = [];
   for (const f of all) {
     const has = new Set(f.words);
-    const hit = q.map((w) => has.has(w));
+    const hit = spelt.map((ws) => ws.some((w) => has.has(w)));
     joined.forEach((j, i) => { if (has.has(j)) { hit[i] = true; hit[i + 1] = true; } });
     const matched = hit.filter(Boolean).length;
     if (!matched) continue;

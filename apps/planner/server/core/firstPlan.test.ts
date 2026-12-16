@@ -636,7 +636,8 @@ describe("the nutrition offer and the read-back", () => {
       const k = await withPlan(model);
       await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
       expect(model.purposes()).not.toContain("numbers");
-      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toBeNull();
+      // The read's guess is not kept: only the catalog's numbers read for it.
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toMatchObject({ from: "model", catalogOnly: true });
       expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
     });
 
@@ -649,7 +650,8 @@ describe("the nutrition offer and the read-back", () => {
       expect(said(r)).toContain("I couldn't tell what's in Dal from that, so nothing is changed.");
       expect(said(r).toLowerCase()).not.toContain("noted");
       expect(dishContents(k.kit.db, "Dal")?.from ?? null).not.toBe("family");
-      expect(dishNumbers(k.kit.db, "Dal")).toBeNull();
+      // Nothing kept: the catalog's numbers of a dal (a bare kind name) are all it reads.
+      expect(dishNumbers(k.kit.db, "Dal")).toMatchObject({ from: "model", catalogOnly: true });
     });
 
     it("the re-estimate fails: the read's guess is not kept either", async () => {

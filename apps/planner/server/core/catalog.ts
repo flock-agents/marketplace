@@ -9,7 +9,7 @@ import { prepsOf, type PrepAhead } from "./types";
 import type { Measure, Numbers } from "./nutrition";
 
 type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[] };
-type JsonKind = { name: string; aka?: string[]; staple?: boolean; items: JsonItem[] };
+type JsonKind = { name: string; aka?: string[]; staple?: boolean; bare?: string; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
 /** A name as dishes are compared: lowercase letters and digits, single spaces. */
@@ -42,7 +42,16 @@ export type CatalogNumbers = { unit: Measure; source: "recipes" | "model"; per: 
   portions: Partial<Record<"toddler" | "child" | "teen" | "adult" | "elder", number>> };
 const NUMBERS = (numbersJson as unknown as { dishes: Record<string, CatalogNumbers> }).dishes;
 /** The numbers of the dish the catalog knows by this name (or aka); null for a dish it does not know or has no numbers for. */
-export const catalogNumbers = (dish: string): CatalogNumbers | null => { const it = ITEMS.get(norm(dish)); return (it && NUMBERS[it.name]) ?? null; };
+/** The dish its kind's bare name means (kinds.json `bare`, else the kind's first dish): a plan's "Dosa" is "Plain dosa", its
+ *  "Poha" "Kanda poha" (live run 5: a bare kind name missed the catalog's numbers). */
+const BARE = new Map<string, JsonItem>();
+for (const k of KINDS) { const it = k.items.find((i) => k.bare && norm(i.name) === norm(k.bare)) ?? k.items[0]; if (it) BARE.set(k.name, it); }
+/** The catalog's numbers of a dish by its name or aka, else, a bare kind name, of the dish that name means. */
+export const catalogNumbers = (dish: string): CatalogNumbers | null => {
+  const k = kindNamed(dish);
+  const it = ITEMS.get(norm(dish)) ?? (k ? BARE.get(k) : undefined);
+  return (it && NUMBERS[it.name]) ?? null;
+};
 /** Every catalog dish with numbers, with its kind (for the revise's list of dishes rich in a nutrient). */
 export const catalogDishNumbers = (): { dish: string; kind: string; numbers: CatalogNumbers }[] =>
   KINDS.flatMap((k) => k.items.filter((it) => NUMBERS[it.name]).map((it) => ({ dish: it.name, kind: k.name, numbers: NUMBERS[it.name] })));

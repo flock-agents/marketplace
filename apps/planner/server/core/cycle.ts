@@ -1113,7 +1113,8 @@ export function cycle(d: CycleDeps) {
     /** One numbers call for a dish with the family's words about it, kept as theirs (from "family", so no later read writes over
      *  it). Only when its numbers are kept already or anyone is tracked (no call nobody would see). */
     const estimateAgain = async (dish: string, note: string): Promise<void> => {
-      if (!d.numbers || !d.setNumbers || (!d.numbers.of(dish) && !tracked(household).length)) return;
+      const kept = d.numbers?.of(dish);
+      if (!d.numbers || !d.setNumbers || ((!kept || kept.catalogOnly) && !tracked(household).length)) return;
       const got = await readNumbers(d.ask, [dish], { [dish]: note }, undefined, d.numbers.ingredients);
       const row = got.ok ? got.json.find((x) => x.per) : undefined;
       if (!row?.per) { d.log(`numbers of ${dish} not estimated again${got.ok ? "" : ` (${got.code})`}: kept as they were`); return; }

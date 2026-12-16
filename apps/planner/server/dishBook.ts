@@ -426,14 +426,15 @@ const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
   } catch { return null; }
 };
 
-/** A dish's numbers, the family's first, then a model's; null when none are kept. A model's older whole-dish guess (staleNumbers)
+/** A dish's numbers, the family's first, then a model's, then the catalog's; null when none knows. A model's older whole-dish guess (staleNumbers)
  *  of a dish the catalog knows reads as the catalog's numbers (catalog-numbers.json, summed from ingredients): the catalog over an
  *  old guess (owner, 16 Dec). The family's numbers and portions are never touched. */
 export function dishNumbers(db: Db, dish: string): DishNumbers | null {
   const all = rowsByKey(db, dish).map(numbersOfRow).filter((n): n is DishNumbers => !!n);
   const kept = all.find((n) => n.from === "family") ?? all[0] ?? null;
-  const c = staleNumbers(kept) ? catalogNumbers(dish) : null;
-  return c ? { unit: c.unit, per: { ...c.per }, from: "model", ingredients: c.ingredients.map((g) => ({ ...g })) } : kept;
+  // No row yet reads the catalog too (live run 5: a catalog dish new to the book was read again by a model call).
+  const c = !kept || staleNumbers(kept) ? catalogNumbers(dish) : null;
+  return c ? { unit: c.unit, per: { ...c.per }, from: "model", ingredients: c.ingredients.map((g) => ({ ...g })), ...(kept ? {} : { catalogOnly: true as const }) } : kept;
 }
 
 /** Keep a model's numbers on the dishes' rows (a row made at the meal it was planned at when it has none). A dish the family

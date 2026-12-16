@@ -63,12 +63,12 @@ describe("nutrition route", () => {
     const stored = k.planner.week.households.load();
     const house = HOUSE(true);
     // Amma's portions were sized by the numbers read for a child; Appa's stage is Flock's age. Amma has her own dish at dinner.
-    const tree = house.tree.map((n) => (n.id === "amma" ? { ...n, portions: [{ dish: "Phulka", count: 1, by: "model", stage: "child" }, { dish: "Phulka", meal: "Dinner", date: "2026-12-04", count: 2, by: "model" }, { dish: "Khichdi", count: 1.5, by: "model", stage: "child" }] } : n));
+    const tree = house.tree.map((n) => (n.id === "amma" ? { ...n, portions: [{ dish: "Phulka", count: 1, by: "model", stage: "child" }, { dish: "Phulka", meal: "Dinner", date: "2026-12-04", count: 2, by: "model" }, { dish: "Nani's khichdi", count: 1.5, by: "model", stage: "child" }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...house, tree } as never }, "test");
     setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
     setFamilyNumbers(k.kit.db, { dish: "Dal", meal: "Dinner", numbers: per(150, 9), unit: "bowl" }, "test");
     k.planner.week.plans.save([{ date: "2026-12-04", meal: "Dinner", status: "cook", dishes: ["Phulka", "Dal"],
-      plates: [{ who: "household", dishes: ["Phulka", "Dal"] }, { who: "amma", dishes: ["Phulka", "Khichdi"] }] }], "app");
+      plates: [{ who: "household", dishes: ["Phulka", "Dal"] }, { who: "amma", dishes: ["Phulka", "Nani's khichdi"] }] }], "app");
     const r = (await get(k, "?from=2026-12-04&to=2026-12-04")).body;
     const appa = r.plates.find((p: any) => p.who === "appa"), amma = r.plates.find((p: any) => p.who === "amma");
     // Appa: 2 phulka counted, dal has no portion of his yet (not counted, as `unknown` says).
@@ -77,9 +77,9 @@ describe("nutrition route", () => {
     expect(appa.own).toEqual([]);
     // Amma: khichdi in place of the dal; its numbers are not read, so its measure is unknown.
     // Her phulka at this one meal was changed by a revise round (a dated row): the dish and the plate's numbers both count 2.
-    expect(amma.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Khichdi", count: 1.5, unit: null, numbers: null }]);
+    expect(amma.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Nani's khichdi", count: 1.5, unit: null, numbers: null }]);
     expect(amma.numbers.kcal).toBe(140);
-    expect(amma.own).toEqual([{ dish: "Khichdi", instead: "Dal" }]);
+    expect(amma.own).toEqual([{ dish: "Nani's khichdi", instead: "Dal" }]);
     expect(amma.packed).toBe(false);
     expect(r.people.map((p: any) => [p.who, p.stage])).toEqual([["appa", "adult"], ["amma", "child"]]);
   });
