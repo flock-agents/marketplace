@@ -398,7 +398,9 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   when they ask to stop tracking; left out otherwise.
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
-  number is saved once, here only, and never also as a need: "keep carbs under 130 g" is one target and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  number is saved once, here only, and never in a need's text: "keep fat under 40 g a day" is one target and no needs upsert. A
+  condition or reason said with the number is its own need in its own words, without the number: "he has high cholesterol, keep
+  his fat under 40 g a day" is the need "High cholesterol" and the target. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
   her paneer for protein"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
@@ -536,7 +538,7 @@ const SHAPE = { type: ["object", "null"], description: "The rule as code checks 
 const FILL = { type: ["object", "null"], description: "What a box or slot holds: from a meal's dish, its own dishes, what always goes in. null clears the saved one.",
   properties: { from: { type: ["object", "null"], properties: { meal: S_ }, required: ["meal"] }, own: TARGETS_N, always: TARGETS_N } };
 // days: a list the model may write for the string is read as its items (edits.ts).
-const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string" }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
+const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string", description: "The need in the family's words. Never a number a nutrition target holds: that number is the target's only." }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
   from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID,
   nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } } }, required: ["node", "text", "hard", "scope"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },

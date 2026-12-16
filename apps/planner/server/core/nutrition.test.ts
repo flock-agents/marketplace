@@ -281,3 +281,37 @@ describe("portions per dish (round 6, owner 16 Dec)", () => {
     expect(readBack([{ name: "Ravi", stage: "adult" }, { name: "Asha", stage: "adult" }], null, [])).toBe("I have assumed adult portion sizes for Ravi and Asha, correct me if I am wrong.");
   });
 });
+
+describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
+  test("kept as the person's model row for the dish at that date and meal: read there only, and a family count still wins", async () => {
+    const { withMealPortions } = await import("./nutrition");
+    const raised = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });
+    const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "model" }] }), [{ ...raised, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }]);
+    expect(dad(h).portions).toEqual([{ dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Breakfast", date: "2026-12-15", count: 4, by: "model" }]);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(h), [], "2026-12-15")).toBe(4);
+    // Another day, another meal, or no date: the usual one.
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(h), [], "2026-12-16")).toBe(2);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Lunch", dad(h), [], "2026-12-15")).toBe(2);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(h), [])).toBe(2);
+    expect(plateNumbers([raised], h, numbersOf)[0].numbers.protein_g).toBe(24);
+    // Changed again at the same meal: one row, the new count.
+    const again = withMealPortions(h, [{ ...raised, portions: [{ who: "dad", dish: "boiled eggs", count: 3 }] }]);
+    expect(dad(again).portions!.filter((r) => r.date).map((r) => r.count)).toEqual([3]);
+    // The family's count for the dish (at no meal, or at this one) is read over the change.
+    const theirs = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "family" }] }), [{ ...raised, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }]);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(theirs), [], "2026-12-15")).toBe(2);
+    // No change on the plan: the household as it is.
+    const plain = house();
+    expect(withMealPortions(plain, [raised])).toBe(plain);
+  });
+
+  test("the revise reads each person with a target and their portions at the meal; a scorer reads the change with the usual one", async () => {
+    const { portionLines, portionChangeNote } = await import("./nutrition");
+    const target: NutritionTarget = { id: "p", nutrient: "protein_g", min: 60, said: { quote: "" } };
+    const h = house({ targets: [target], portions: [{ dish: "Boiled eggs", count: 2, by: "model", stage: "adult" }, { dish: "Phulka", count: 3, by: "family" }] });
+    const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Phulka", "Mystery"], appa: ["Phulka"] });
+    expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)"]);
+    expect(portionChangeNote({ ...m, portions: [{ who: "dad", dish: "Boiled eggs", count: 4 }] }, h, "dad", numbersOf)).toBe(" (portion changed at this meal: Boiled eggs 4 piece, usually 2)");
+    expect(portionChangeNote(m, h, "dad", numbersOf)).toBe("");
+  });
+});

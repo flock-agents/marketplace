@@ -158,3 +158,22 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
     expect(planPrompt(input(HOME)).user).not.toContain(line);
   });
 });
+
+describe("a revise may change one person's portion (owner, 16 Dec: prompt guidance only)", () => {
+  const input = (purpose: "plan" | "revise") => planPrompt({ household: HOME, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", why: ["short of protein"], portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
+    fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] } as unknown as Parameters<typeof planPrompt>[0], purpose);
+  it("only the revise is told how, sees the portions now and may answer portions, by the household's ids", () => {
+    const revise = input("revise"), plan = input("plan");
+    const flat = revise.system.replace(/\s+/g, " ");
+    expect(flat).toContain("A portion must be one a real person of that age would eat at one meal; prefer a different dish over an oversized portion. A portion set by the family stays as it is.");
+    expect(flat).toContain("a dish name still never carries a count");
+    expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
+    const meal = (s: object) => (s as any).properties.meals.items.properties;
+    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(HOME.tree.map((n) => n.id));
+    expect(meal(plan.schema).portions).toBeUndefined();
+    expect(plan.system).not.toContain("A portion must be one");
+    expect(plan.user).not.toContain("portions now");
+    // Counts never go back into dish names, also in the plate note's words.
+    expect(JSON.stringify(revise.schema)).not.toContain("Four boiled eggs");
+  });
+});

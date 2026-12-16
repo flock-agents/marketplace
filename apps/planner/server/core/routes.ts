@@ -231,7 +231,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       for (const plate of platesFor(m, presentAt(household.tree, household.routine.where, m.date, m.meal, household.routine.meals), household.tree)) {
         const person = on.get(plate.who);
         if (!person || people.some((p) => p.who === person.id) || !plate.dishes.some((x) => dishKey(x) === dishKey(dish))) continue;
-        people.push({ who: person.id, name: names.get(person.id) ?? person.name, count: servingsOf(dish, d.numbers?.of(dish) ?? null, m.meal, person, person.needs ?? []) });
+        people.push({ who: person.id, name: names.get(person.id) ?? person.name, count: servingsOf(dish, d.numbers?.of(dish) ?? null, m.meal, person, person.needs ?? [], m.date) });
       }
     }
     return c.json({ dish, unit, people });

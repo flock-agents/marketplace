@@ -111,7 +111,13 @@ export type PlannedMeal = {
   /** What a dish needs done the night before, by dish name, as the plan step marked it (plan.ts prep_ahead): kept on the dish's
    *  row for the evening reminder; the catalog's own word wins (planStore.ts). Never shown on a plate. */
   prep?: Record<string, PrepAhead[]>;
+  /** A person's portion of a dish changed at this meal by a revise round (owner, 16 Dec: a firm target may be met by one person's
+   *  portion, guided by the prompt only): carried while the loop holds the plan, then kept as that person's model row for the dish
+   *  at this date and meal (nutrition.ts withMealPortions). Never stored on the meal. */
+  portions?: PortionChange[];
 };
+/** One person's portion of one dish at one meal, in the dish's own unit, as a revise round set it. */
+export type PortionChange = { who: string; dish: string; count: number };
 /** The steps ahead a dish can need (the catalog's words, kinds.json `prep`): soak, batter (ferment_overnight), set curd, marinate,
  *  sprout (two nights), dough (core/prep.ts PREP_RULES). */
 export const PREPS_AHEAD = ["soak_overnight", "ferment_overnight", "set_curd", "marinate", "sprout", "dough"] as const;

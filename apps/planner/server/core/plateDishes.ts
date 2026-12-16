@@ -21,7 +21,8 @@ export const plateKey = (who: string, date: string, meal: string): string => `${
 const times = (per: Numbers, n: number): Numbers =>
   Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v * n])) as Numbers;
 
-/** Each tracked person's plate at each cooked meal, dish by dish (the plates plateNumbers adds up, in the same order). */
+/** Each tracked person's plate at each cooked meal, dish by dish: the plates plateNumbers adds up, in the same order, with the same
+ *  counts (a revise round's change of one meal's portion too). */
 export function plateDishes(plan: readonly PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): Map<string, PlateDishes> {
   const people = new Map(tracked(h).map((p) => [p.id, p]));
   const out = new Map<string, PlateDishes>();
@@ -32,7 +33,7 @@ export function plateDishes(plan: readonly PlannedMeal[], h: Household, numbersO
       if (!person) continue;
       const dishes = plate.dishes.map((dish): PlateDish => {
         const n = numbersOf(dish);
-        const count = servingsOf(dish, n, m.meal, person, person.needs ?? []);
+        const count = servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date);
         return { dish, count, unit: n?.unit ?? null, numbers: n && count !== null ? times(n.per, count) : null };
       });
       const mealKeys = new Set(m.dishes.map(dishKey)), plateKeys = new Set(plate.dishes.map(dishKey));

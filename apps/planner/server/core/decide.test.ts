@@ -258,6 +258,22 @@ describe("tracked plates carry their numbers", () => {
     expect(targetsText(withAsha({ nutrition: { on: true }, targets: [{ ...targets[0], level: "guidance" }] }), "asha")).toBe("at least 60 g protein");
   });
 
+  it("a portion a revise changed at the meal is said with that plate, with the usual one, and both scorers hold it to a sane size (owner, 16 Dec)", async () => {
+    const { platesText, SCORE_SYSTEM } = await import("./score");
+    const { MEAL_GUIDE } = await import("./decide");
+    const { withMealPortions } = await import("./nutrition");
+    const m = { ...meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]), portions: [{ who: "asha", dish: "Phulka", count: 4 }] };
+    // The loop hands the scorer the household with the change (loop.ts hh): the numbers count it, "usually" is the row of other meals.
+    const h = withMealPortions(withAsha({ nutrition: { on: true }, targets }), [m]);
+    const items = decisionItems(input(h, true, [m]));
+    expect(plateOf(items, "asha").text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (portion changed at this meal: Phulka 4 piece, usually 1) (≈ 480 kcal · 14 g protein · 80 g carbs · 8 g fat · 11 g fibre)");
+    expect(plateOf(items, "ravi").text).not.toContain("portion changed");
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (portion changed at this meal: Phulka 4 piece, usually 1) (≈ 480 kcal");
+    const sane = "A portion changed at one meal (said with the plate) is one a real person of that age would eat at one meal; a bigger one is not a meal for them.";
+    expect(MEAL_GUIDE.replace(/\s+/g, " ")).toContain(sane);
+    expect(SCORE_SYSTEM.replace(/\s+/g, " ")).toContain(sane);
+  });
+
   it("the LLM scorer's plate lines carry the same numbers and targets, and are unchanged without numbersOf", async () => {
     const { platesText } = await import("./score");
     const h = withAsha({ nutrition: { on: true }, targets });
