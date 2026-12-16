@@ -30,6 +30,15 @@
 /* One row of an editor's list: its fields side by side, its Remove at the end; stacked on a phone. */
 .pl-ingredient, .pl-editrow { display: grid; grid-template-columns: 2fr 1fr 1fr auto; align-items: end; gap: var(--space-2); min-width: 0; }
 .pl-editrow { grid-template-columns: 1fr 1.4fr 1.4fr auto; }
+/* A tracked person's portion of a dish in its panel: name, a − count + stepper in halves (the kit's ItemPicker stepper look), the
+ *  dish's measure. */
+.pl-portion { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5em; align-items: center; gap: var(--space-3); min-width: 0; }
+.pl-portion-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pl-portion-step { display: inline-flex; align-items: center; border-radius: 999px; background: var(--ua); color: var(--on-ua); overflow: hidden; }
+.pl-portion-step button { appearance: none; border: 0; background: none; color: inherit; width: 32px; height: 34px; font: 600 17px var(--body); cursor: pointer; }
+.pl-portion-step button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.pl-portion-step button:disabled { cursor: default; opacity: .55; }
+.pl-portion-step output { min-width: 26px; text-align: center; font: 600 14px var(--body); font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .pl-ingredient, .pl-editrow { grid-template-columns: 1fr 1fr; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
 }
