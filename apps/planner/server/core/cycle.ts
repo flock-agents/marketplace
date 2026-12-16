@@ -9,6 +9,7 @@ import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers,
 import { dishSaid, type ContentsBook, type DishSaid } from "./contents";
 import { dayNumbers, familyPortionsOnly, needBaselines, plateNumbers, servingsOf, targetGaps, tracked, type DishNumbers, type Gap, type Measure, Numbers, NumbersBook, type Portion } from "./nutrition";
 import { familyNumbers, portionPeople, readNumbers, withPortions } from "./numbers";
+import type { IngredientGrams } from "./ingredients";
 import { platesFor, presentAt } from "./presence";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
@@ -192,7 +193,7 @@ export type CycleDeps = {
    *  when it was not kept. */
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
   /** Keep the numbers the family gave a dish (dishBook.ts setFamilyNumbers): the dish's numbers as kept, null when it was not kept. */
-  setNumbers?: (x: { dish: string; unit?: Measure; meal?: string; numbers: Numbers }, by: string) => DishNumbers | null;
+  setNumbers?: (x: { dish: string; unit?: Measure; meal?: string; numbers: Numbers; ingredients?: IngredientGrams[] }, by: string) => DishNumbers | null;
   /** Flock's web search (model.ts sdkSearch): dishes for a target the family's own cannot meet are looked for with it (suggest.ts);
    *  without it, the suggest call answers from its own knowledge. */
   search?: WebSearch;
@@ -1080,11 +1081,11 @@ export function cycle(d: CycleDeps) {
      *  it). Only when its numbers are kept already or anyone is tracked (no call nobody would see). */
     const estimateAgain = async (dish: string, note: string): Promise<void> => {
       if (!d.numbers || !d.setNumbers || (!d.numbers.of(dish) && !tracked(household).length)) return;
-      const got = await readNumbers(d.ask, [dish], { [dish]: note });
-      const row = got.ok ? got.json[0] : undefined;
-      if (!row) { d.log(`numbers of ${dish} not estimated again${got.ok ? "" : ` (${got.code})`}: kept as they were`); return; }
+      const got = await readNumbers(d.ask, [dish], { [dish]: note }, undefined, d.numbers.ingredients);
+      const row = got.ok ? got.json.find((x) => x.per) : undefined;
+      if (!row?.per) { d.log(`numbers of ${dish} not estimated again${got.ok ? "" : ` (${got.code})`}: kept as they were`); return; }
       const meal = ahead.find((m) => m.dishes.some((y) => dishKey(y) === dishKey(dish)))?.meal;
-      const saved = d.setNumbers({ dish, unit: row.unit, ...(meal ? { meal } : {}), numbers: row.per }, opts.by);
+      const saved = d.setNumbers({ dish, unit: row.unit, ...(meal ? { meal } : {}), numbers: row.per, ingredients: row.ingredients }, opts.by);
       if (saved) reestimated.add(dishKey(dish));
       d.log(saved ? `numbers of ${dish} estimated again with ${JSON.stringify(note)}, kept per ${row.unit}` : `numbers of ${dish} not kept`);
     };
@@ -1132,9 +1133,9 @@ export function cycle(d: CycleDeps) {
       }
       let had = d.numbers?.of(x.dish) ?? null;
       if (!had && d.numbers) {
-        const got = await readNumbers(d.ask, [x.dish]);
+        const got = await readNumbers(d.ask, [x.dish], undefined, undefined, d.numbers.ingredients);
         const row = got.ok ? got.json[0] : undefined;
-        if (row) had = { unit: row.unit, per: row.per, from: "model" };
+        if (row?.per) had = { unit: row.unit, per: row.per, from: "model" };
         else d.log(`numbers of ${x.dish} not read first${got.ok ? "" : ` (${got.code})`}: only the family's own are kept`);
       }
       const merged = familyNumbers(had, x);

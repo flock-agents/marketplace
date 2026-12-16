@@ -43,7 +43,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const log = d.log ?? ((l: string) => console.log(`[planner] ${l}`));
   const ask = askWith(d.model);
   const score = (d.scorer ?? scorerOf()) === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask, log) : llmScorer(ask);
-  const numbers = numbersBook(d.db, d.emit);
+  const numbers = numbersBook(d.db, d.emit, "app", d.search, log);
   const run = cycle({
     households, plans, ask, score, today: () => todayStr(householdClock(d.now())), time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => newDishesAllowance(setting(d.db, "new_dishes_per_week")), dishNotes: () => dishNotes(d.db),
@@ -71,7 +71,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     keepFound: (found, by) => { try { keepFoundDishes(d.db, found, by, d.emit); } catch (e) { log(`found dishes not kept: ${e instanceof Error ? e.message : String(e)}`); } },
     takeUpDishes: (dishes, by) => { try { return takeUpFound(d.db, dishes, by, d.emit); } catch (e) { log(`dishes not taken up: ${e instanceof Error ? e.message : String(e)}`); return []; } },
     setNumbers: (x, by) => {
-      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}) }, by, d.emit); }
+      try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}), ...(x.ingredients ? { ingredients: x.ingredients } : {}) }, by, d.emit); }
       catch (e) { log(`numbers of ${x.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }
     },
     setContents: (c, by) => {

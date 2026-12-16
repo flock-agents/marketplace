@@ -5,7 +5,7 @@
 // writes a video with set_dish_video; how a dish went comes from what the family tells the planner (rateDishes).
 import type { Hono } from "hono";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { library, slot_days, slot_dishes } from "./db/schema";
+import { ingredient_values, library, slot_days, slot_dishes } from "./db/schema";
 import { RATINGS_KEPT, type DishRating } from "./db/constants";
 import { dishKey, PLANNER_MADE, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
@@ -14,6 +14,8 @@ import type { PlannedMeal } from "./core/types";
 import { ingredientsOf } from "./core/catalog";
 import { containsFood, words as foodWords, type ContentsBook, type ContentsRead } from "./core/contents";
 import type { DishNumbers, NumbersBook, NumbersRead, Measure } from "./core/nutrition";
+import { ingredientKey, type IngredientGrams, type IngredientStore, type IngredientValue } from "./core/ingredients";
+import type { WebSearch } from "./model";
 import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
 
 type LibraryRow = typeof library.$inferSelect;
@@ -420,7 +422,7 @@ export const contentsBook = (db: Db, emit?: Emit, by = "app"): ContentsBook => (
 const numbersOfRow = (r: Pick<LibraryRow, "nutrition">): DishNumbers | null => {
   try {
     const v = JSON.parse(r.nutrition ?? "null");
-    return v && typeof v === "object" && v.per && v.unit ? { unit: v.unit, per: v.per, from: v.from } : null;
+    return v && typeof v === "object" && v.per && v.unit ? { unit: v.unit, per: v.per, from: v.from, ...(Array.isArray(v.ingredients) ? { ingredients: v.ingredients } : {}) } : null;
   } catch { return null; }
 };
 
@@ -440,7 +442,7 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
       if (!x.dish.trim() || !x.meal.trim()) continue;
       const rows = rowsByKey(tx, x.dish);
       if (rows.some((r) => numbersOfRow(r)?.from === "family")) continue;
-      const set = { nutrition: JSON.stringify({ unit: x.unit, per: x.per, from: "model" } satisfies DishNumbers) };
+      const set = { nutrition: JSON.stringify({ unit: x.unit, per: x.per, from: "model", ...(x.ingredients ? { ingredients: x.ingredients } : {}) } satisfies DishNumbers) };
       if (rows.length) updateLibraryByName(tx, x.dish, set, by, changes);
       else { const row = addLibrary(tx, x.dish, x.meal, by, changes, PLANNER_MADE); tx.update(library).set(set).where(eq(library.id, row.id)).run(); }
     }
@@ -451,7 +453,7 @@ export function keepReadNumbers(db: Db, read: readonly NumbersRead[], by: string
 /** The family's numbers for a dish, kept on all its rows over a model's. The unit stays as it was unless given; a dish with no
  *  numbers yet needs one (null, nothing kept, without). A dish with no row gets one at the meal it was last
  *  planned at, else the meal given; with neither it is not kept (null). */
-export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; unit?: Measure }, by: string, emit?: Emit): DishNumbers | null {
+export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null; numbers: DishNumbers["per"]; unit?: Measure; ingredients?: IngredientGrams[] }, by: string, emit?: Emit): DishNumbers | null {
   if (!x.dish.trim()) return null;
   const changes: Change[] = [];
   const out = db.transaction((t) => {
@@ -465,7 +467,7 @@ export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null
       if (!meal) return null;
       addLibrary(tx, planned?.dish ?? x.dish, meal, by, changes);
     }
-    const kept: DishNumbers = { unit, per: x.numbers, from: "family" };
+    const kept: DishNumbers = { unit, per: x.numbers, from: "family", ...(x.ingredients ? { ingredients: x.ingredients } : {}) };
     updateLibraryByName(tx, x.dish, { nutrition: JSON.stringify(kept) }, by, changes);
     return kept;
   });
@@ -473,8 +475,31 @@ export function setFamilyNumbers(db: Db, x: { dish: string; meal?: string | null
   return out;
 }
 
-/** The dish book as the planner's loop reads and keeps what dishes' portions have in them. */
-export const numbersBook = (db: Db, emit?: Emit, by = "app"): NumbersBook => ({
+/** The app's ingredient table (ingredient_values, core/ingredients.ts): each ingredient's values per 100 g by its normalised name,
+ *  saved once. Server only: no change events. */
+export function ingredientStore(db: Db, by = "app"): IngredientStore {
+  return {
+    get: (names) => {
+      const keys = [...new Set(names.map(ingredientKey))].filter(Boolean);
+      if (!keys.length) return new Map();
+      const rows = db.select().from(ingredient_values).where(inArray(ingredient_values.name, keys)).all();
+      return new Map(rows.map((r) => [r.name, { name: r.name, per: { kcal: r.kcal, protein_g: r.protein_g, carbs_g: r.carbs_g, fat_g: r.fat_g, fibre_g: r.fibre_g }, source: r.source, food: r.food, at: r.read_at } satisfies IngredientValue]));
+    },
+    put: (rows) => {
+      for (const r of rows) {
+        const name = ingredientKey(r.name);
+        if (!name) continue;
+        const v = { ...r.per, source: r.source, food: r.food ?? null, read_at: r.at, updated_by: by, updated_at: new Date().toISOString() };
+        db.insert(ingredient_values).values({ name, ...v }).onConflictDoUpdate({ target: ingredient_values.name, set: v }).run();
+      }
+    },
+  };
+}
+
+/** The dish book as the planner's loop reads and keeps what dishes' portions have in them, with the ingredient table and Flock's
+ *  web search the numbers read sums them from. */
+export const numbersBook = (db: Db, emit?: Emit, by = "app", search?: WebSearch, log?: (line: string) => void): NumbersBook => ({
   of: (dish) => dishNumbers(db, dish),
   keep: (read) => keepReadNumbers(db, read, by, emit),
+  ingredients: { store: ingredientStore(db, by), ...(search ? { search } : {}), ...(log ? { log } : {}) },
 });

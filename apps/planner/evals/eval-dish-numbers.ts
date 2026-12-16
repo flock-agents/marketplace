@@ -1,11 +1,13 @@
-// Dish-numbers eval (cuisine breadth, cheap): the planner's numbers call alone (core/numbers.ts readNumbers, as the planner asks it,
-// on the fast tier = DeepSeek V4.1 Flash) on the range table's dishes (nutrition/ranges.ts: North, South, East and West Indian; veg,
+// Dish-numbers eval (cuisine breadth, cheap): the planner's numbers read alone (core/numbers.ts readNumbers, as the planner asks it,
+// on the fast tier = DeepSeek V4.1 Flash: each dish's ingredients in raw grams, then their values from a fresh ingredient table, the
+// bundled USDA set, the web and the model, core/ingredients.ts) on the range table's dishes (nutrition/ranges.ts: North, South, East and West Indian; veg,
 // egg, non-veg), with one person of each life stage asking a default portion of every dish. No planning. Scored by code against
 // plausible ranges: per-unit kcal and protein in the dish's band (a volume answer converts through ml; a piece vs a volume is a
 // unit miss), each stage's default portion in its band, and the stages in order (toddler ≤ child ≤ adult, child ≤ teen).
 //
 //   bun evals/eval-dish-numbers.ts --fake          plumbing only, fake model, no paid call
-//   bun evals/eval-dish-numbers.ts [--runs 3]       one numbers call a run (the dishes fit one batch of 40; more split)
+//   bun evals/eval-dish-numbers.ts [--runs 3]       a numbers call per 15 dishes, one ingredients call a run (each run starts
+//                                                   with an empty ingredient table); the web search is stubbed (no results)
 //
 // Out: evals/results/dish-numbers-<timestamp>/report.md + results.json. Exit 1 unless ≥ 80% of dishes are in range for kcal and
 // for protein on every run (a proposed bar, for the owner to set).
@@ -13,8 +15,9 @@ import { join } from "path";
 import { askWith } from "../server/core/ask";
 import { norm } from "../server/core/catalog";
 import { readNumbers, type PortionPerson } from "../server/core/numbers";
+import { memoryStore } from "../server/core/ingredients";
 import { appModel, arg, flag, spend, type CallRow } from "./lib/model";
-import { PROD_UPSTREAM } from "./lib/prod";
+import { PROD_UPSTREAM, stubSearch } from "./lib/prod";
 import { fakePlannerModel } from "./nutrition/fake";
 import { RANGES, STAGES, scoreNumbers, type Stage } from "./nutrition/ranges";
 import { save, SHA } from "./nutrition/harness";
@@ -31,26 +34,39 @@ const calls: CallRow[] = [];
 const model = FAKE ? fakePlannerModel(null, Object.fromEntries(STAGES.map((s) => [s, s]))) : appModel({ upstream: PROD_UPSTREAM, prodTiers: true, sink: calls });
 const t0 = Date.now();
 const runs = [];
+const search = stubSearch();
+const sourceOf = (s: string) => s.split(":")[0];
 for (let run = 1; run <= RUNS; run++) {
-  const r = await readNumbers(askWith(model), dishes, undefined, people);
-  if (!r.ok) { runs.push({ run, ok: false, error: `${r.code} ${r.message}`, rows: [] }); continue; }
+  const store = memoryStore(), logs: string[] = [], before = calls.length;
+  const r = await readNumbers(askWith(model), dishes, undefined, people, { store, search, log: (l) => logs.push(l) });
+  const used = calls.slice(before);
+  const sources = { distinct: {} as Record<string, number>, uses: {} as Record<string, number> };
+  for (const v of store.rows.values()) sources.distinct[sourceOf(v.source)] = (sources.distinct[sourceOf(v.source)] ?? 0) + 1;
+  const meta = { logs, sources, calls: Object.fromEntries([...new Set(used.map((c) => c.purpose))].map((p) => [p, used.filter((c) => c.purpose === p).length])),
+    cost: used.reduce((a, c) => a + c.cost, 0), ingredients: [...store.rows.values()].map((v) => ({ name: v.name, source: v.source, food: v.food ?? null, per: v.per })) };
+  if (!r.ok) { runs.push({ run, ok: false, error: `${r.code} ${r.message}`, rows: [], ...meta }); continue; }
+  for (const x of r.json) for (const g of x.ingredients) { const s = sourceOf(g.source ?? "none"); sources.uses[s] = (sources.uses[s] ?? 0) + 1; }
   const rows = RANGES.map((row) => {
     const got = r.json.find((x) => norm(x.dish) === norm(row.dish));
     if (!got) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const };
     const portions = Object.fromEntries((got.counts ?? []).map((c) => [c.who, c.count])) as Partial<Record<Stage, number>>;
+    if (!got.per) return { dish: row.dish, region: row.region, diet: row.diet, answered: false as const, ingredients: got.ingredients };
     const s = scoreNumbers(row, { unit: got.unit, kcal: got.per.kcal, protein_g: got.per.protein_g }, portions);
-    return { dish: row.dish, region: row.region, diet: row.diet, answered: true as const, unit: got.unit, rowUnit: row.unit, per: got.per, band: { kcal: row.kcal, protein: row.protein }, ...s };
+    return { dish: row.dish, region: row.region, diet: row.diet, answered: true as const, unit: got.unit, rowUnit: row.unit, per: got.per, ingredients: got.ingredients, band: { kcal: row.kcal, protein: row.protein }, ...s };
   });
-  runs.push({ run, ok: true, rows });
+  runs.push({ run, ok: true, rows, ...meta });
 }
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "–");
 const lines = [`# Dish-numbers eval — ${new Date().toISOString().slice(0, 16)}`, "",
-  `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${FAKE ? "FAKE model (plumbing only)" : `numbers on fast (${PROD_UPSTREAM.fast}, reasoning off)`}; ${RANGES.length} dishes; ${RUNS} run(s); ${((Date.now() - t0) / 1000).toFixed(0)} s; spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`, ""];
+  `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${FAKE ? "FAKE model (plumbing only)" : `numbers on fast (${PROD_UPSTREAM.fast}, reasoning off)`}; ${RANGES.length} dishes; ${RUNS} run(s); ${((Date.now() - t0) / 1000).toFixed(0)} s; spend $${spend.cost.toFixed(4)} (${spend.calls} calls)`,
+  `web search STUBBED (no results; ${search.asked.length} searches asked): an ingredient no USDA food is gets the model's own estimate`, ""];
 let pass = runs.length > 0;
 for (const r of runs) {
   if (!r.ok) { pass = false; lines.push(`## Run ${r.run}: the numbers call FAILED (${(r as { error?: string }).error})`, ""); continue; }
   const rows = r.rows as any[];
+  const m = r as unknown as { sources: { distinct: Record<string, number>; uses: Record<string, number> }; calls: Record<string, number>; cost: number; logs: string[] };
+  const nCalls = Object.values(m.calls).reduce((a, b) => a + b, 0);
   const ans = rows.filter((x) => x.answered), n = rows.length;
   const kcal = ans.filter((x) => x.kcalOk).length, prot = ans.filter((x) => x.proteinOk).length, units = ans.filter((x) => x.unitOk).length;
   const portionCells = ans.flatMap((x) => Object.values(x.portions ?? {}).filter(Boolean)) as { ok: boolean }[];
@@ -58,15 +74,18 @@ for (const r of runs) {
   if (kcal / n < 0.8 || prot / n < 0.8) pass = false;
   lines.push(`## Run ${r.run}`, "", `answered ${ans.length}/${n}; unit convertible ${units}/${n}; **kcal in range ${kcal}/${n} (${pct(kcal, n)})**; **protein in range ${prot}/${n} (${pct(prot, n)})**; ` +
     `stage portions in band ${portionCells.filter((c) => c.ok).length}/${portionCells.length}; stages in order on ${ordered}/${ans.length} dishes`, "",
+    `ingredients (distinct, saved): ${Object.entries(m.sources.distinct).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; ingredient uses in dishes: ${Object.entries(m.sources.uses).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}`,
+    `calls: ${Object.entries(m.calls).map(([k, v]) => `${k} ${v}`).join(", ")} (${(nCalls / n).toFixed(2)} a dish); $${m.cost.toFixed(4)} ($${(m.cost / n).toFixed(5)} a dish)`, "",
     "| by | dishes | kcal in range | protein in range |", "|---|---|---|---|",
     ...[...new Set(rows.map((x) => x.region)), ...new Set(rows.map((x) => x.diet))].map((g) => {
       const xs = rows.filter((x) => x.region === g || x.diet === g);
       return `| ${g} | ${xs.length} | ${pct(xs.filter((x) => x.kcalOk).length, xs.length)} | ${pct(xs.filter((x) => x.proteinOk).length, xs.length)} |`;
     }), "",
-    "| dish | region | diet | unit (band's) | kcal [band] | protein g [band] | " + STAGES.join(" | ") + " | order |", "|---|---|---|---|---|---|" + STAGES.map(() => "---").join("|") + "|---|",
-    ...rows.map((x) => !x.answered ? `| ${x.dish} | ${x.region} | ${x.diet} | NOT ANSWERED |||||||||`
+    "| dish | region | diet | unit (band's) | kcal [band] | protein g [band] | " + STAGES.join(" | ") + " | order | ingredients (g) |", "|---|---|---|---|---|---|" + STAGES.map(() => "---").join("|") + "|---|---|",
+    ...rows.map((x) => !x.answered ? `| ${x.dish} | ${x.region} | ${x.diet} | NOT ANSWERED ||||||||| ${(x.ingredients ?? []).map((g: any) => `${g.name} ${g.grams}`).join(", ")} |`
       : `| ${x.dish} | ${x.region} | ${x.diet} | ${x.unit} (${x.rowUnit}) | ${x.unitOk ? `${x.kcalOk ? "" : "**"}${x.kcal}${x.kcalOk ? "" : "**"}` : "unit miss"} [${x.band.kcal.join("–")}] | ${x.unitOk ? `${x.proteinOk ? "" : "**"}${x.protein}${x.proteinOk ? "" : "**"}` : "–"} [${x.band.protein.join("–")}] | ` +
-        STAGES.map((s) => { const c = x.portions?.[s]; return c ? `${c.ok ? "" : "**"}${c.count}${c.ok ? "" : "**"}` : "–"; }).join(" | ") + ` | ${x.order?.join("; ") || "ok"} |`), "");
+        STAGES.map((s) => { const c = x.portions?.[s]; return c ? `${c.ok ? "" : "**"}${c.count}${c.ok ? "" : "**"}` : "–"; }).join(" | ") + ` | ${x.order?.join("; ") || "ok"} | ${x.ingredients.map((g: any) => `${g.name} ${g.grams}${g.source ? ` (${g.source.split(":")[0]})` : ""}`).join(", ")} |`), "",
+    ...m.logs.map((l) => `- ${l}`), "");
 }
 lines.push("Bands and sources: evals/nutrition/ranges.ts (per-row source note). Portion counts are in the band's unit.");
 save(OUT, lines, { kind: "dish-numbers", fake: FAKE, commit: SHA, model: FAKE ? "fake" : PROD_UPSTREAM.fast, runs, calls, spend });

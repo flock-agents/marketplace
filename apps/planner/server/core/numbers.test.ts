@@ -3,12 +3,15 @@ import type { Ask } from "./ask";
 import { NUMBERS_SCHEMA, NUMBERS_SYSTEM, familyNumbers, portionPeople, readNumbers } from "./numbers";
 import { readUnknownNumbers } from "./loop";
 import { householdFacts } from "./setup";
+import { memoryStore } from "./ingredients";
 
 const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } });
 const H = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] },
   node("baby", "Mia"), node("kid", "Ravi", ["4 years old"]), node("father-in-law", "Raman"), node("me", "Lata")] } as any;
 const per5 = { kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 };
-const row = (dish: string, unit = "piece") => ({ dish, unit, kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 });
+// One unit is 100 g of a food the table knows (per5 per 100 g): no ingredients call.
+const row = (dish: string, unit = "piece") => ({ dish, unit, ingredients: [{ name: "Flour", grams: 100 }] });
+const src = () => ({ store: memoryStore([{ name: "flour", per: per5, source: "usda:1", at: "" }]) });
 
 describe("portionPeople", () => {
   // Round 7 S6: only Flock's own age gives a stage in code; an age in notes or a relation is the numbers read's to judge.
@@ -26,14 +29,14 @@ describe("portionPeople", () => {
 describe("readNumbers", () => {
   it("keeps valid rows", async () => {
     const ask: Ask = async () => ({ ok: true, json: { dishes: [row("Phulka"), row("Thing", "bucket")] } as any });
-    const r = await readNumbers(ask, ["Phulka", "Thing"]);
-    expect(r.ok && r.json.map((x) => x.dish)).toEqual(["Phulka"]);
+    const r = await readNumbers(ask, ["Phulka", "Thing"], undefined, undefined, src());
+    expect(r.ok && r.json.map((x) => [x.dish, x.per])).toEqual([["Phulka", per5]]);
   });
-  it("splits past 40", async () => {
+  it("splits past 15", async () => {
     let calls = 0;
     const ask: Ask = async (_p, prompt) => { calls++; const d = JSON.parse(prompt.user.split("\n")[1]); return { ok: true, json: { dishes: d.map((x: string) => row(x)) } as any }; };
-    const r = await readNumbers(ask, Array.from({ length: 45 }, (_, i) => `D${i}`));
-    expect(calls).toBe(2);
+    const r = await readNumbers(ask, Array.from({ length: 45 }, (_, i) => `D${i}`), undefined, undefined, src());
+    expect(calls).toBe(3);
     expect(r.ok && r.json.length).toBe(45);
   });
 });
@@ -42,24 +45,26 @@ const dad = { id: "dad", name: "Dad", relation: "father", stage: "adult" as cons
   dishes: [{ dish: "Aloo paratha" }, { dish: "Curd", unit: "bowl" as const }] };
 
 describe("default portions come with the numbers (round 6 fix I1: no call of their own)", () => {
-  it("each count keeps the stage the read sized it for; an unknown stage is left out (round 7 fix I1)", async () => {
+  it("each count keeps the stage the read sized it for; a teen is kept as an adult, a toddler as a child; an unknown stage is left out (round 7 fix I1)", async () => {
     const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "dad", count: 2, stage: "elder" }] },
-      { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1, stage: "infant" }] }] } as any });
-    const r = await readNumbers(ask, ["Aloo paratha", "Dal"], undefined, [{ ...dad, dishes: [{ dish: "Aloo paratha" }, { dish: "Dal" }] }]);
-    expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "dad", count: 2, stage: "elder" }], [{ who: "dad", count: 1 }]]);
-    expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["child","adult","elder"]}');
+      { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1, stage: "infant" }] }, { ...row("Rice", "cup"), portions: [{ id: "dad", count: 1, stage: "teen" }] },
+      { ...row("Curd", "bowl"), portions: [{ id: "dad", count: 0.5, stage: "toddler" }] }] } as any });
+    const r = await readNumbers(ask, ["Aloo paratha", "Dal", "Rice", "Curd"], undefined, [{ ...dad, dishes: [{ dish: "Aloo paratha" }, { dish: "Dal" }, { dish: "Rice" }, { dish: "Curd" }] }], src());
+    expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "dad", count: 2, stage: "elder" }], [{ who: "dad", count: 1 }], [{ who: "dad", count: 1, stage: "adult" }], [{ who: "dad", count: 0.5, stage: "child" }]]);
+    // The stage given is echoed: a teen or a toddler is a valid answer (run 2's invalid_output: the schema allowed only three).
+    expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["toddler","child","teen","adult","elder"]}');
   });
   it("readNumbers with people: one call; each row keeps the counts of the people asked about that dish, positive only", async () => {
     const asked: string[] = [];
     const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [
       { ...row("Aloo paratha"), portions: [{ id: "dad", count: 2 }, { id: "ghost", count: 1 }] },
       { ...row("Curd", "bowl"), portions: [{ id: "dad", count: 0 }] }, { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1 }] }] } as any }; };
-    const r = await readNumbers(ask, ["Aloo paratha", "Curd", "Dal"], undefined, [dad]);
+    const r = await readNumbers(ask, ["Aloo paratha", "Curd", "Dal"], undefined, [dad], src());
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('People (JSON):\n[{"id":"dad"');
     expect(r.ok && r.json.map((x) => [x.dish, x.counts ?? []])).toEqual([["Aloo paratha", [{ who: "dad", count: 2 }]], ["Curd", []], ["Dal", []]]);
     // No people: the prompt is as before.
-    await readNumbers(ask, ["Dal"]);
+    await readNumbers(ask, ["Dal"], undefined, undefined, src());
     expect(asked[1]).not.toContain("People");
   });
   it("the prompt works for any cuisine: life stages as a share of an adult's portion, no food kinds", () => {
@@ -70,7 +75,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("dad", "Dad"), portions: [{ dish: "Dal", count: 1, by: "family" }] }, { ...node("mom", "Mom"), nutrition: { on: false } }] } as any;
     const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Aloo paratha", "Curd", "Dal"], plates: [{ who: "household", dishes: ["Aloo paratha", "Curd", "Dal"] }] }] as any;
     const kept: any[] = [];
-    const book = { of: (d: string) => (d === "Aloo paratha" ? null : { unit: "bowl", per: per5, from: "model" }) as any, keep: (rows: any[]) => kept.push(...rows) };
+    const book = { of: (d: string) => (d === "Aloo paratha" ? null : { unit: "bowl", per: per5, from: "model", ingredients: [{ name: "flour", grams: 100 }] }) as any, keep: (rows: any[]) => kept.push(...rows), ingredients: src() };
     const asked: string[] = [];
     const ok: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [
       { ...row("Aloo paratha"), portions: [{ id: "dad", count: 2 }] }, { ...row("Curd", "cup"), portions: [{ id: "dad", count: 0.5 }] }] } as any }; };

@@ -256,6 +256,21 @@ export const household_dishes = sqliteTable("household_dishes", {
   said: text("said"),                                          // JSON Said: who named it, when
 });
 
+/** What one ingredient holds per 100 g (core/ingredients.ts), one row per ingredient by its normalised English name: read once by
+ *  the dish numbers and never asked again. Written only by the server. */
+export const ingredient_values = sqliteTable("ingredient_values", {
+  ...kitColumns(),
+  name: text("name").notNull().unique(),                       // normalised (core/ingredients.ts ingredientKey)
+  kcal: real("kcal").notNull(),                                // per 100 g, as the source gives it
+  protein_g: real("protein_g").notNull(),
+  carbs_g: real("carbs_g").notNull(),
+  fat_g: real("fat_g").notNull(),
+  fibre_g: real("fibre_g").notNull(),
+  source: text("source").notNull(),                            // usda:<fdcId> | web:<url> | model (the numbers read's own estimate)
+  food: text("food"),                                          // the USDA food's description or the page's title it was read from; null = none
+  read_at: text("read_at").notNull(),                          // when it was saved (ISO moment)
+});
+
 /** The household model of the 5.0 core (core/householdStore.ts): one row, each part JSON. Written only by the cycle. */
 export const planner_household = sqliteTable("planner_household", {
   ...kitColumns(),

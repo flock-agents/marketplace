@@ -3,7 +3,7 @@
 // as the plan and revise answer); the decision scorer passes everything; the judge answers in shape. A fake run checks the
 // plumbing, never the planner: its scores say nothing about quality.
 import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../../server/model";
-import { numbersAnswer } from "../../server/core/fakeModel.fixture";
+import { ingredientsAnswer, numbersAnswer } from "../../server/core/fakeModel.fixture";
 import { addDays } from "../../server/dates";
 import { portionBand, rangeFor, type Stage } from "./ranges";
 import type { JudgeCall } from "./judge";
@@ -37,6 +37,8 @@ export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<st
     purposes.push(p);
     if (p === "read") return { ok: true, json: { touches: [], answered: [], saved: [] }, model: "fake" };
     if (p === "numbers") return { ok: true, json: numbers(req), model: "fake" };
+    if (p === "ingredients") return { ok: true, json: ingredientsAnswer(req), model: "fake" };
+    if (p === "ingredient_web") return { ok: true, json: { foods: [] }, model: "fake" };
     if (p === "plan" || p === "revise") return { ok: true, json: week(), model: "fake" };
     return { ok: false, code: "unavailable", message: `no fake answer for ${p}` };
   }) as ModelCall & { purposes: string[] };

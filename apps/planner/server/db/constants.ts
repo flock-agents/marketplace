@@ -139,5 +139,5 @@ export const OLD_TABLES = ["ingredients", "recipes", "recipe_ingredients", "meal
  *  empty): set_subscription needs a source, and the pill then says just "Subscription". */
 export const SUBSCRIPTION_UNNAMED = "outside the apps";
 
-/** The app's own tables only its routes touch (mountKit privateTables): the household model the cycle writes. */
-export const PRIVATE_TABLES = ["planner_household"];
+/** The app's own tables only its routes touch (mountKit privateTables): the household model the cycle writes, and the ingredient values the dish numbers read. */
+export const PRIVATE_TABLES = ["planner_household", "ingredient_values"];
