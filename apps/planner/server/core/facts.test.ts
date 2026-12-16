@@ -194,9 +194,13 @@ describe("a target that pulls against what the family said", () => {
     // Item 5: every person still short that day, with that day's own reason: what is left after the small steps, the one more change
     // that would close it and what it would break; never the same words for two days.
     expect(flat(REVISE_SYSTEM)).toContain("Every person with a target still short on that day after your fix");
-    expect(flat(REVISE_SYSTEM)).toContain("what is still short after your steps, and the one more change that would close it");
+    // Protein tune T6: the model's sums were off ("about 57 g" when code counts 50): it writes only the change; code adds the numbers.
+    expect(flat(REVISE_SYSTEM)).toContain("only the one more change that would close it");
+    expect(flat(REVISE_SYSTEM)).toContain("no numbers, sums or totals of the day: code adds them");
+    expect(flat(REVISE_SYSTEM)).not.toContain("the day's own numbers");
     expect(flat(REVISE_SYSTEM)).toContain("never the same words for two days");
     expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("still short of a target on this day");
+    expect((revise.schema as any).properties.meals.items.properties.held_short.description).toContain("no numbers or sums");
     // The revise's schema offers held_short only for the people with a target.
     const items = (revise.schema as any).properties.meals.items.properties;
     expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);

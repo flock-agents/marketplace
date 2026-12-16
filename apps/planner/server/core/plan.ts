@@ -140,9 +140,9 @@ ${MEAL_RULES}
 ${PORTION_RULE}
 
 ${TARGET_HABIT_RULE} Every person with a target still short on that day after your fix: held_short on one of that day's meals you
-return gives who, and why in plain words for that day: the day's own numbers, what is still short after your steps, and the one more
-change that would close it (a dish, a side or a portion at a meal) and what the family said it would break, or that nothing they eat
-that day could; never the same words for two days.`;
+return gives who, and why in plain words for that day: only the one more change that would close it (a dish, a side or a portion
+at a meal) and what the family said it would break, or that nothing they eat that day could; no numbers, sums or totals of the day:
+code adds them; never the same words for two days.`;
 
 /** The rule for a household that eats one meal together (routine.oneMeal), after the meal rules: it holds over them. */
 export const oneMealRule = (quote: string): string => `This family eats one meal together${quote.trim() ? ` (their words: "${quote.trim()}")` : ""}.
@@ -268,7 +268,7 @@ const PORTIONS = { type: "array", description: "Only to meet a nutrition target:
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
 /** A revise's people left short of a target at a meal, and why (TARGET_HABIT_RULE). */
-const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (what is still short after the small steps, the one more change that would close it and what it would break). None: empty.",
+const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (only the one more change that would close it and what it would break; no numbers or sums, code adds the day's numbers). None: empty.",
   items: { type: "object", properties: { who: { type: "string" }, why: { type: "string" } }, required: ["who", "why"] } };
 /** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE),
  *  only for the people with a nutrition target (review M1: never a group, the household, or someone told their numbers only). */
