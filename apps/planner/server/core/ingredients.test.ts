@@ -1,7 +1,7 @@
 // Dish numbers from ingredients (owner, 16 Dec): the bundled USDA set, the ingredient table, the pick / web / model order, the sum.
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { dishPer, ingredientValues, memoryStore, usdaFoods, usdaSearch, type IngredientValue } from "./ingredients";
+import { candidatesFor, dishPer, indbFoods, indbSearch, ingredientValues, memoryStore, usdaFoods, usdaSearch, type IngredientValue } from "./ingredients";
 import { readNumbers } from "./numbers";
 import { readUnknownNumbers } from "./loop";
 import type { WebSearch } from "../model";
@@ -22,7 +22,7 @@ function rig(by: Record<string, unknown | ((user: string) => unknown)>) {
   };
   return { ask, calls, purposes: () => calls.map((c) => c.purpose) };
 }
-const askedIngredients = (user: string) => JSON.parse(user.slice(user.indexOf("\n") + 1)) as { name: string; candidates: { id: string; food: string }[] }[];
+const askedIngredients = (user: string) => JSON.parse(user.slice(user.indexOf("\n") + 1)) as { name: string; candidates: { id: string; food: string; table: string }[] }[];
 
 describe("the bundled USDA set (scripts/build-usda.ts)", () => {
   it("holds Foundation Foods and SR Legacy, five values per 100 g each", () => {
@@ -44,6 +44,31 @@ describe("the bundled USDA set (scripts/build-usda.ts)", () => {
   });
 });
 
+describe("the bundled INDB ingredients (scripts/build-indb.ts: IFCT 2017, then the CoFID foods INDB adds)", () => {
+  it("holds both, five values per 100 g each, with where each is from", () => {
+    const all = indbFoods();
+    expect(all.filter((f) => f.origin === "ifct2017").length).toBeGreaterThan(500);
+    expect(all.filter((f) => f.origin === "cofid").length).toBeGreaterThan(100);
+    expect(all.find((f) => f.id === "L003")).toMatchObject({ desc: "Paneer", per: per(258, 18.9, 12.4, 14.8, 0) });
+    expect(all.find((f) => f.id === "I001")!.desc).toBe("Jaggery, cane");
+  });
+  it("finds the Indian foods USDA has no match for, also by the names recipes call them", () => {
+    const first = (n: string) => indbSearch(n)[0]?.desc;
+    expect(first("paneer")).toBe("Paneer");
+    expect(first("jaggery")).toBe("Jaggery, cane");
+    expect(first("flattened rice")).toBe("Rice flakes");
+    expect(first("fenugreek leaves")).toBe("Fenugreek leaves");
+    expect(first("toor dal")).toBe("Red gram, dal");
+    expect(first("okra")).toBe("Ladies finger");
+  });
+  it("an ingredient's candidates come from both tables, each id and table naming its source", () => {
+    const c = candidatesFor("pigeon peas, split");
+    expect(c.some((x) => x.id.startsWith("usda:") && x.table === "USDA")).toBe(true);
+    expect(c.find((x) => x.food === "Red gram, dal")).toMatchObject({ id: "indb:B021", table: "India (IFCT 2017)" });
+    expect(candidatesFor("paneer").map((x) => x.id)).toContain("indb:L003");
+  });
+});
+
 describe("dishPer: one unit's numbers are each ingredient's grams / 100 × its values, summed", () => {
   const values = new Map([["semolina", known("semolina", per(360, 12.7, 72.8, 1.1, 3.9))], ["ghee", known("ghee", per(900, 0, 0, 100, 0))]]);
   it("sums", () => {
@@ -54,7 +79,7 @@ describe("dishPer: one unit's numbers are each ingredient's grams / 100 × its v
   });
 });
 
-describe("ingredientValues: the table, then USDA, the web, the model", () => {
+describe("ingredientValues: the table, then USDA and INDB, the web, the model", () => {
   it("a table hit costs no model call", async () => {
     const r = rig({});
     const store = memoryStore([known("semolina")]);
@@ -77,6 +102,20 @@ describe("ingredientValues: the table, then USDA, the web, the model", () => {
     // Saved once: asked again, no call.
     await ingredientValues(r.ask, ["Pigeon peas", "Ghee"], { store });
     expect(r.calls).toHaveLength(1);
+  });
+  it("a pick of an INDB food is saved as indb:<code> with its values (paneer: no USDA food is it)", async () => {
+    const r = rig({ ingredients: (user: string) => ({ ingredients: askedIngredients(user).map((x) => ({ name: x.name,
+      pick: x.candidates.find((c) => c.food === "Paneer")?.id ?? "none" })) }) });
+    const store = memoryStore();
+    const got = await ingredientValues(r.ask, ["Paneer"], { store });
+    expect(askedIngredients(r.calls[0].user)[0].candidates.find((c) => c.food === "Paneer")).toEqual({ id: "indb:L003", food: "Paneer", table: "India (IFCT 2017)" });
+    expect(got.get("paneer")).toMatchObject({ source: "indb:L003", food: "Paneer", per: per(258, 18.9, 12.4, 14.8, 0) });
+    expect(store.rows.get("paneer")!.source).toBe("indb:L003");
+  });
+  it("a pick of a candidate's id without its table is that candidate", async () => {
+    const r = rig({ ingredients: { ingredients: [{ name: "Paneer", pick: "L003" }] } });
+    const got = await ingredientValues(r.ask, ["Paneer"], { store: memoryStore() });
+    expect(got.get("paneer")!.source).toBe("indb:L003");
   });
   it("a pick that is not one of its candidates is none", async () => {
     const r = rig({ ingredients: { ingredients: [{ name: "Ghee", pick: "999999999", ...per(880, 0, 0, 99, 0) }] } });

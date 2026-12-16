@@ -1,0 +1,689 @@
+# Indian Nutrient Databank (INDB, Vijayakumar et al. 2024, github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-), ingredient level, per 100 g edible portion:
+# ifct2017 = Indian Food Composition Tables 2017, ICMR-NIN (Longvah et al.), as digitised by @ifct2017/compositions; cofid = UK CoFID 2021 rows INDB adds. Built by scripts/build-indb.ts.
+# code	description	kcal	protein_g	carbs_g	fat_g	fibre_g	origin	also
+A001	Amaranth seed, black	356	14.6	60	5.7	7	ifct2017	ramdana
+A002	Amaranth seed, pale brown	356	13.3	61.5	5.6	7.5	ifct2017	ramdana
+A003	Bajra	348	11	61.8	5.4	11.5	ifct2017	pearl millet; pearl millet dehusked; pearl millet flour
+A004	Barley	316	10.9	61.3	1.3	15.6	ifct2017	jau
+A005	Jowar	334	10	67.7	1.7	10.2	ifct2017	sorghum
+A006	Maize, dry	334	8.8	64.8	3.8	12.2	ifct2017	corn; makka
+A007	Maize, tender, local	120	3.6	22.7	1.4	3.7	ifct2017	corn; makka
+A008	Maize, tender, sweet	97	4.2	16.4	1.4	3.3	ifct2017	corn; makka
+A009	Quinoa	328	13.1	53.7	5.5	14.7	ifct2017	
+A010	Ragi	321	7.2	66.8	1.9	11.2	ifct2017	finger millet; ragi flour
+A011	Rice flakes	354	7.4	76.8	1.1	3.5	ifct2017	flattened rice, beaten rice; poha; flaked rice
+A012	Rice puffed	362	7.5	77.7	1.6	2.6	ifct2017	muramure; puffed rice
+A013	Rice, raw, brown	354	9.2	74.8	1.2	4.4	ifct2017	whole grain rice; chawal
+A014	Rice, parboiled, milled	352	7.8	77.2	0.6	3.7	ifct2017	converted rice; usna chawal; rice; raw milled; rice paraboiled sela; raw rice
+A015	Rice, raw, milled	356	7.9	78.2	0.5	2.8	ifct2017	chawal
+A016	Samai	346	10.1	65.6	3.9	7.7	ifct2017	little millet; shavan
+A017	Varagu	332	8.9	66.2	2.6	6.4	ifct2017	kodo millet
+A018	Wheat flour, refined	352	10.4	74.3	0.8	2.8	ifct2017	maida; refined flour; refined wheat flour; all purpose flour; flour
+A019	Wheat flour, atta	320	10.6	64.2	1.5	11.4	ifct2017	atta; whole wheat flour; wheat flour
+A020	Wheat, whole	322	10.6	64.7	1.5	11.2	ifct2017	gehun
+A021	Wheat, bulgur	342	10.8	69.1	1.5	8.8	ifct2017	burghul, groats, durum wheat, pasta wheat, macaroni wheat; dalia
+A022	Wheat, semolina	334	11.4	68.4	0.7	9.7	ifct2017	durum wheat, pasta wheat, macaroni wheat; gehun suji; semolina; suji; rava
+A023	Wheat, vermicelli	333	9.7	70.4	0.5	9.3	ifct2017	very thin pasta; siwain
+A024	Wheat, vermicelli, roasted	340	10.4	71.4	0.5	9.6	ifct2017	very thin pasta; siwain; vermicelli
+B001	Bengal gram, dal	329	21.6	46.7	5.3	15.2	ifct2017	split bengal gram, chickpea; chan-ki-dal; channa dal; bengal gram dehusked; chana dal; bengal gram
+B002	Bengal gram, whole	287	18.8	39.6	5.1	25.2	ifct2017	chickpea; chana, kala chana
+B003	Black gram, dal	324	23.1	51	1.7	11.9	ifct2017	urad bean, mungo bean, black matpe bean; urad dal; black gram dehusked; washed urad dal; black gram dal; black gram
+B004	Black gram, whole	291	22	44	1.6	20.4	ifct2017	urad bean, mungo bean, black matpe bean; chhilke wali urad dal
+B005	Cowpea, brown	320	20.4	54.6	1.2	11.5	ifct2017	black eyed peas, lobia peas; lobia
+B006	Cowpea, white	320	21.3	53.8	1.1	11.7	ifct2017	black eyed peas, lobia peas; lobia
+B007	Field bean, black	276	19.9	43.5	0.9	23.4	ifct2017	common bean, fieldbean, broad bean, string bean; sem
+B008	Field bean, brown	283	19.9	45.2	1	22.4	ifct2017	common bean, fieldbean, broad bean, string bean; sem
+B009	Field bean, white	280	19.8	44.5	0.9	23	ifct2017	common bean, fieldbean, broad bean, string bean; sem
+B010	Green gram, dal	326	23.9	52.6	1.4	9.4	ifct2017	mung bean, maash, moong; mug dal; green gram dehusked; washed moong dal; moong dal; moong dal washed
+B011	Green gram, whole	294	22.5	46.1	1.1	17	ifct2017	mung bean, maash, moong; mung
+B012	Horse gram, whole	330	21.7	57.2	0.6	7.9	ifct2017	kulthi bean, hurali, madras gram; kulthi
+B013	Lentil dal	322	24.4	52.5	0.8	10.4	ifct2017	masoor dal; lentil; lentils
+B014	Lentil whole, brown	299	22.5	48.5	0.6	16.8	ifct2017	masur dal
+B015	Lentil whole, yellowish	298	22.9	47.9	0.6	16.7	ifct2017	masur dal
+B016	Moth bean	309	19.8	52.1	1.8	15.1	ifct2017	mat bean, turkish gram, dew bean; motha
+B017	Peas, dry	303	20.4	48.9	1.9	17	ifct2017	sukhi matar
+B018	Rajmah, black	298	19	49.6	1.6	17.7	ifct2017	rajma, razma; rajmah
+B019	Rajmah, brown	298	19.5	48.8	1.7	17	ifct2017	rajma, razma; rajmah
+B020	Rajmah, red	299	19.9	48.6	1.8	16.6	ifct2017	rajma, razma; rajmah
+B021	Red gram, dal	331	21.7	55.2	1.6	9.1	ifct2017	arhar dal; pigeon pea; red gram dal; toor dal
+B022	Red gram, whole	274	20.5	42.5	1.4	22.8	ifct2017	pigeon pea; arhar sabud
+B023	Ricebean	302	20	51.3	0.7	13.4	ifct2017	meth
+B024	Soya bean, brown	381	35.6	12.8	19.8	21.6	ifct2017	soybean; bhatmas
+B025	Soya bean, white	377	37.8	10.2	19.4	22.6	ifct2017	soybean; bhatmas; soyabean
+C001	Agathi leaves	71	8	5.2	1.4	8.6	ifct2017	august tree leaves, humming bird tree leaves, spinach; agasthi
+C002	Amaranth leaves, green	31	3.3	2.3	0.7	4.4	ifct2017	chaulai
+C003	Amaranth leaves, red mix	33	3.9	2.4	0.6	4.9	ifct2017	chaulai
+C004	Amaranth leaves, red and green mix	32	3.1	2.9	0.5	4.6	ifct2017	chaulai
+C005	Amaranth spinosus, leaves, green mix	26	3.5	1.6	0.4	5.1	ifct2017	kantewali-notya
+C006	Amaranth spinosus, leaves, red and green mix	24	2.8	1.5	0.3	5.6	ifct2017	kantewali-notya
+C007	Basella leaves	20	1.6	2	0.5	2.2	ifct2017	malabar spinach; palak
+C008	Bathua leaves	28	2.5	2.6	0.4	4	ifct2017	bathua sagu; bathua
+C009	Beet greens	35	2.4	3.9	0.8	3.6	ifct2017	chukandhar sag
+C010	Betel leaves, big (kolkata)	48	2.5	7.4	0.8	2.1	ifct2017	pan ka patha
+C011	Betel leaves, small	44	2.6	6.2	0.8	2	ifct2017	pan ka patha
+C012	Brussels sprouts	44	4.3	5.1	0.5	4.3	ifct2017	choote gobi
+C013	Cabbage, Chinese	18	1.6	2.4	0.1	2	ifct2017	
+C014	Cabbage, collard greens	30	3.6	2.8	0.3	3	ifct2017	
+C015	Cabbage, green	22	1.4	3.3	0.1	2.8	ifct2017	bandh gobi; cabbage; shredded cabbage; whole cabbage leaves
+C016	Cabbage, violet	23	1.4	3.5	0.2	2.2	ifct2017	red cabbage, purple cabbage, red kraut, blur kraut; bandh gobi
+C017	Cauliflower leaves	35	3.9	3.4	0.4	3.4	ifct2017	phul gobi patta
+C018	Colocasia leaves, green	43	3.4	3.7	1.4	5.6	ifct2017	arvi ka sag
+C019	Drumstick leaves	67	6.4	5.6	1.6	8.2	ifct2017	horseradish leaves, benzoil leaves; saijan patta
+C020	Fenugreek leaves	34	3.7	2.2	0.8	4.9	ifct2017	methi sag; dry fenugreek leaves; methi; dried fenugreek leaves; kasuri methi; fenugrrek leaves
+C021	Garden cress	50	5.6	4.5	0.8	2.6	ifct2017	halim ka patta
+C022	Gogu leaves, green	36	1.9	4.1	1.1	4.6	ifct2017	roselle leaves; pitwa
+C023	Gogu leaves, red	37	1.9	4.2	1.1	3.9	ifct2017	roselle leaves; pitwa
+C024	Knol-Khol, leaves	43	3.1	6.2	0.4	2.8	ifct2017	knol knol, kohlrabi, wild cabbage greens; ganth gobi ka sag
+C025	Lettuce	22	1.5	3	0.3	1.8	ifct2017	salad ka patta; salad leaves; lettuce leaf; lettuce leaves
+C026	Mustard leaves	30	3.5	2.4	0.5	3.9	ifct2017	mustard greens; sarson ka sag
+C027	Pak Choi leaves	16	1.4	1.8	0.3	1.9	ifct2017	bok choy, horse`s ear, chinese celery cabbage, white mustard cabbage
+C028	Parsley	73	5.6	9.4	1.1	3.9	ifct2017	garden parsley
+C029	Ponnaganni	51	5.3	5.2	0.7	6.7	ifct2017	saranthi sag
+C030	Pumpkin leaves, tender	44	4.2	4.8	0.7	2.3	ifct2017	kumhra sag
+C031	Radish leaves	26	2.2	2.8	0.5	1.8	ifct2017	muli ka sag
+C032	Rumex leaves	20	1.6	2.3	0.3	1.3	ifct2017	
+C033	Spinach	24	2.1	2.1	0.6	2.4	ifct2017	palak
+C034	Tamarind leaves, tender	71	5.8	10	0.5	10.7	ifct2017	imli patte
+D001	Ash gourd	17	0.8	2.8	0.1	3.4	ifct2017	wax gourd, white gourd, winter gourd, tallow gourd, ash pumpkin, winter melon, chinese preserving melon; petha
+D002	Bamboo shoot, tender	16	1.3	1.7	0.4	1.6	ifct2017	bamboo sprouts; baans
+D003	Bean scarlet, tender	43	2.9	5.2	1	4.5	ifct2017	runner bean, scarlet runner bean, multiflora bean; sem
+D004	Bitter gourd, jagged, teeth ridges, elongate	21	1.4	2.8	0.2	3.8	ifct2017	bitter melon, bitter squash, balsam pear; karela
+D005	Bitter gourd, jagged, teeth ridges, short	19	1.3	2.5	0.2	3.5	ifct2017	bitter melon, bitter squash, balsam pear; karela
+D006	Bitter gourd, jagged, smooth ridges, elongate	19	1.6	2.3	0.3	3.7	ifct2017	bitter melon, bitter squash, balsam pear; karela
+D007	Bottle gourd, elongate, pale green	11	0.5	1.7	0.1	2.1	ifct2017	calabash, white flowered gourd; lowki; bottle gourd; ghia
+D008	Bottle gourd, round, pale green	14	0.4	2.5	0.1	2.1	ifct2017	calabash, white flowered gourd; lowki
+D009	Bottle gourd, elongate, dark green	13	0.5	2.3	0.1	2.1	ifct2017	calabash, white flowered gourd; lowki
+D010	Brinjal-1	27	1.8	3.5	0.4	3.6	ifct2017	eggplant, aubergine; baingan
+D011	Brinjal-2	24	1.8	2.7	0.3	4	ifct2017	eggplant, aubergine; baingan
+D012	Brinjal-3	24	1.4	3.4	0.3	4.3	ifct2017	eggplant, aubergine; baingan
+D013	Brinjal-4	24	1.5	3.2	0.3	4	ifct2017	eggplant, aubergine; baingan
+D014	Brinjal-5	27	1.4	4	0.3	4.1	ifct2017	eggplant, aubergine; baingan
+D015	Brinjal-6	23	1.5	3.3	0.3	3.7	ifct2017	eggplant, aubergine; baingan
+D016	Brinjal-7	23	1.4	3.1	0.4	3.3	ifct2017	eggplant, aubergine; baingan
+D017	Brinjal-8	28	1.8	3.8	0.3	4	ifct2017	eggplant, aubergine; baingan
+D018	Brinjal-9	25	1.5	3.5	0.4	4	ifct2017	eggplant, aubergine; baingan
+D019	Brinjal-10	28	1.7	4.1	0.3	3.9	ifct2017	eggplant, aubergine; baingan
+D020	Brinjal-11	25	1.4	3.5	0.3	4.1	ifct2017	eggplant, aubergine; baingan
+D021	Brinjal-12	22	1.6	2.7	0.3	3.9	ifct2017	eggplant, aubergine; baingan
+D022	Brinjal-13	30	1.5	4.5	0.3	3.9	ifct2017	eggplant, aubergine; baingan
+D023	Brinjal-14	25	1.6	3.3	0.4	3.9	ifct2017	eggplant, aubergine; baingan
+D024	Brinjal-15	27	1.6	4	0.3	4	ifct2017	eggplant, aubergine; baingan
+D025	Brinjal-16	25	1.3	3.5	0.3	3.7	ifct2017	eggplant, aubergine; baingan
+D026	Brinjal-17	22	1.2	2.9	0.4	3.9	ifct2017	eggplant, aubergine; baingan
+D027	Brinjal-18	28	1.5	4.1	0.3	4.4	ifct2017	eggplant, aubergine; baingan
+D028	Brinjal-19	24	1.3	3.4	0.3	4	ifct2017	eggplant, aubergine; baingan
+D029	Brinjal-20	24	1.4	3.2	0.3	3.7	ifct2017	eggplant, aubergine; baingan
+D030	Brinjal-21	27	1.4	3.9	0.4	3.9	ifct2017	eggplant, aubergine; baingan
+D031	Brinjal - all varieties	25	1.5	3.5	0.3	4	ifct2017	eggplant, aubergine; baingan; brinjal
+D032	Broad beans	29	3.9	2.1	0.2	8.6	ifct2017	fava bean, faba bean, field bean, bell bean, tic bean; bakla
+D033	Capsicum, green	16	1.1	1.8	0.3	2.1	ifct2017	shimla mirch; capsicum; chopped capsicum
+D034	Capsicum, red	20	1.5	2.1	0.5	2.2	ifct2017	shimla mirch; red bell pepper
+D035	Capsicum, yellow	19	1.4	2	0.4	2.2	ifct2017	shimla mirch
+D036	Cauliflower	23	2.2	2	0.4	3.7	ifct2017	phul gobi; gobi
+D037	Celery stalk	16	1	2.3	0.2	2.1	ifct2017	ajmud; celery
+D038	Cho-cho-marrow	19	0.7	3.5	0.2	1.6	ifct2017	cho cho marrow, chayote
+D039	Cluster beans	40	3.6	4.9	0.4	4.8	ifct2017	guar; gaur-ki-phalli
+D040	Colocasia, stem, black	24	0.8	3.8	0.3	3	ifct2017	arwi-ki-dandi
+D041	Colocasia, stem, green	19	0.9	2.9	0.2	2.3	ifct2017	arwi-ki-dandi
+D042	Corn, Baby	73	2.7	11.7	1.3	6.1	ifct2017	baby corn cobs
+D043	Cucumber, green, elongate	20	0.7	3.5	0.2	2.1	ifct2017	kheera, kachumbar; cucumber
+D044	Cucumber, green, short	17	0.8	2.8	0.2	2.1	ifct2017	kheera, kachumbar
+D045	Cucumber, orange, round	20	1	3	0.2	2.5	ifct2017	kakadi
+D046	Drumstick	29	2.6	3.8	0.1	6.8	ifct2017	horseradish, benzoil; saijan-ki-phalli
+D047	Field beans, tender, broad	31	3.1	2.8	0.6	5.6	ifct2017	common bean, fieldbean, broad bean, string bean; sem
+D048	Field beans, tender, lean	33	3.7	2.9	0.6	6.2	ifct2017	common bean, fieldbean, broad bean, string bean; sem
+D049	French beans, country	24	2.5	2.7	0.3	4.4	ifct2017	green beans; bakla
+D050	French beans, hybrid	22	2.1	2.6	0.2	4.2	ifct2017	green beans; bakla; french beans; beans
+D051	Jack fruit, raw	26	2	3.5	0.4	7.7	ifct2017	jackfruit; kathal
+D052	Jack fruit, seed, mature	77	5.8	11.8	0.4	8.6	ifct2017	jackfruit; kathal
+D053	Knol - Khol	16	1.6	1.4	0.4	2.8	ifct2017	wild cabbage; kohl-rabi
+D054	Kovai, big	17	1.4	2	0.2	3	ifct2017	ivy gourd, scarlet gourd; konduri, kowai
+D055	Kovai, small	19	1.2	2.4	0.2	3.3	ifct2017	ivy gourd, scarlet gourd; konduri, kowai
+D056	Ladies finger	27	2.1	3.6	0.2	4.1	ifct2017	okra, okro, ochro; bhindi; lady s finger
+D057	Mango, green, raw	49	0.7	10.6	0.1	3	ifct2017	katcha aam; raw mango; raw mangoes
+D058	Onion, stalk	26	2.1	3	0.3	5.2	ifct2017	spring onion, onion greens; pyaz
+D059	Papaya, raw	24	0.5	4.4	0.2	2.3	ifct2017	papaw, pawpaw; katcha pepita
+D060	Parwar	24	1.4	3.5	0.3	2.6	ifct2017	pointed gourd; parwal
+D061	Peas, fresh	81	7.3	11.9	0.1	6.3	ifct2017	matar; peas; unshelled; shelled; green peas; peas shelled
+D062	Plantain, flower	21	1.5	2.2	0.6	5.3	ifct2017	banana flower; kele-ka phool
+D063	Plantain, green	80	1.2	17.6	0.2	3.6	ifct2017	cooking banana; kele (hara)
+D064	Plantain, stem	39	0.4	8.6	0.2	2.1	ifct2017	banana stem; kele-ka-tana
+D065	Pumpkin, green, cylindrical	25	0.9	4.2	0.2	2.5	ifct2017	kaddu
+D066	Pumpkin, orange, round	23	0.8	4	0.2	2.6	ifct2017	kaddu; pumpkin
+D067	Red gram, tender, fresh	124	8.1	19.5	0.9	5.9	ifct2017	pigeon pea; arhar ki fali
+D068	Ridge gourd	13	0.9	1.7	0.1	1.8	ifct2017	luffa, loofah; torai
+D069	Ridge gourd, smooth skin	15	1	2.2	0.1	1.9	ifct2017	luffa, loofah; torai
+D070	Snake gourd, long, pale green	12	1	1.3	0.3	2.3	ifct2017	chachinda
+D071	Snake gourd, long, dark green	12	0.9	1.2	0.3	2.3	ifct2017	chachinda
+D072	Snake gourd, short	15	0.5	2.2	0.3	2.3	ifct2017	chachinda
+D073	Tinda, tender	14	1	1.9	0.2	2	ifct2017	indian squash, round melon, indian round gourd, apple gourd, indian baby pumpkin; tinda
+D074	Tomato, green	21	1.1	3.2	0.3	1.6	ifct2017	tamator
+D075	Tomato, ripe, hybrid	19	0.8	3.2	0.3	1.6	ifct2017	tamator; tomato; tomatoes; tomato puree; tomato slices
+D076	Tomato, ripe, local	20	0.9	2.7	0.5	1.8	ifct2017	tamator
+D077	Zucchini, green	20	1.1	2.3	0.5	2.3	ifct2017	courgette, summer squash; sabed kaddu
+D078	Zucchini, yellow	19	1.3	2.2	0.4	1.8	ifct2017	courgette, summer squash; sabed kaddu
+E001	Apple, big	62	0.3	13.1	0.6	2.6	ifct2017	sev; apple; apples; cooking apples; cooking apple; red apple
+E002	Apple, green	51	0.5	10.7	0.5	2.5	ifct2017	sev
+E003	Apple, small	64	0.3	14	0.5	2.1	ifct2017	sev
+E004	Apple, small, Kashmir	64	0.3	14	0.6	2.1	ifct2017	sev
+E005	Apricot, dried	316	3.2	72.6	0.7	3.3	ifct2017	khoomani
+E006	Apricot, processed	56	1.5	10.9	0.6	0.6	ifct2017	khoomani
+E007	Avocado fruit	144	3	1.8	13.9	6.7	ifct2017	makhanphal
+E008	Bael fruit	136	2.6	28.2	0.6	6.3	ifct2017	indian bael, bengal quince, golden apple, japanese bitter orange, stone apple, wood apple; bel
+E009	Banana, ripe, montham	111	1.3	25	0.3	2.2	ifct2017	kela; banana
+E010	Banana, ripe, poovam	106	1.5	23.4	0.4	2.3	ifct2017	kela
+E011	Banana, ripe, red	112	1.3	25.2	0.3	2	ifct2017	kela
+E012	Banana, ripe, robusta	105	1.2	23.6	0.3	1.9	ifct2017	kela
+E013	Black berry	54	0.9	10.6	0.6	4.4	ifct2017	blackberry; kala jamun
+E014	Cherries, red	60	1.5	11.9	0.5	2.1	ifct2017	gilas; cherry; cherries
+E015	Currants, black	54	1.5	9.9	0.5	4.1	ifct2017	zante currants, corinth raisins, corinthian raisins; munakka; currants
+E016	Custard apple	99	1.6	20.4	0.7	5.1	ifct2017	sugar apple, sweetsop; sharifa
+E017	Dates, dry, pale brown	320	2.5	74.9	0.4	9	ifct2017	date palm; chuhara; dates
+E018	Dates, dry, dark brown	311	2.4	72.7	0.4	9.1	ifct2017	date palm; khajur
+E019	Dates, processed	286	1.2	68	0.4	6.5	ifct2017	date palm; khajur
+E020	Fig	82	2	16.3	0.4	4.6	ifct2017	common fig; anjeer
+E021	Goosberry	24	0.3	4.4	0.2	7.8	ifct2017	indian gooseberry; amla
+E022	Grapes, seeded, round, black	61	0.8	13.2	0.3	1.4	ifct2017	angoor; grapes; black grapes
+E023	Grapes, seeded, round, green	56	0.8	12.2	0.3	1.3	ifct2017	angoor
+E024	Grapes, seeded, round, red	58	1	12.6	0.3	1.3	ifct2017	angoor
+E025	Grapes, seedless, oval, black	94	1.4	20.5	0.5	1.6	ifct2017	angoor
+E026	Grapes, seedless, round, green	54	0.6	11.8	0.3	1.3	ifct2017	angoor
+E027	Grapes, seedless, round, black	89	1.2	19.9	0.4	1.2	ifct2017	angoor
+E028	Guava, white flesh	32	1.4	5.1	0.3	8.6	ifct2017	amrud; guava
+E029	Guava, pink flesh	47	1.2	9.1	0.3	7.4	ifct2017	amrud
+E030	Jack fruit, ripe	72	2.7	14	0.2	3.6	ifct2017	jakfruit, jak; kathal; jackfruit
+E031	Jambu fruit, ripe	56	0.8	12.3	0.2	3.1	ifct2017	java apple, semarang rose apple, wax jambu; jamun
+E032	Karonda fruit	34	1.2	2.9	1.7	7.3	ifct2017	balalak, dindimi
+E033	Lemon, juice	37	0.4	0	0.8	0	ifct2017	nimbhu; lemon juice; lime juice
+E034	Lime, sweet, pulp	27	0.8	5.2	0.2	2.1	ifct2017	mosambi; lime
+E035	Litchi	54	1	11.4	0.3	1.3	ifct2017	lychee; lichi
+E036	Mango, ripe, banganapalli	42	0.5	8.2	0.6	1.9	ifct2017	aam (paka); mango; mango pulp
+E037	Mango, ripe, gulabkhas	50	0.5	10.3	0.5	1.7	ifct2017	aam (paka)
+E038	Mango, ripe, himsagar	45	0.5	9	0.5	1.6	ifct2017	aam (paka)
+E039	Mango, ripe, kesar	55	0.5	11.4	0.6	2	ifct2017	aam (paka)
+E040	Mango, ripe, neelam	43	0.7	8.2	0.6	1.8	ifct2017	aam (paka)
+E041	Mango, ripe, paheri	45	0.7	8.7	0.6	2	ifct2017	aam (paka)
+E042	Mango, ripe, totapari	59	0.4	12.8	0.5	1.7	ifct2017	aam (paka)
+E043	Mangosteen	52	0.6	11.4	0.2	1.9	ifct2017	purple mangosteen; mangustan
+E044	Manila tamarind	82	3.6	13.5	1.1	4.4	ifct2017	ganga imli/ jangal jalebi
+E045	Musk melon, orange flesh	23	0.4	4.2	0.4	1.5	ifct2017	muskmelon; kharbooja
+E046	Musk melon, yellow flesh	28	0.5	5.4	0.3	1.5	ifct2017	muskmelon; kharbooja
+E047	Orange, pulp	37	0.7	7.9	0.1	1.3	ifct2017	santra; orange; orange juice
+E048	Palm fruit, tender	24	0.5	4.9	0.1	2.4	ifct2017	doub palm, palmyra palm, tala palm, toddy palm, wine palm, ice apple; tar
+E049	Papaya, ripe	24	0.4	4.6	0.2	2.8	ifct2017	papaw, pawpaw; papita
+E050	Peach	40	0.9	7.8	0.4	2.1	ifct2017	nectarine; aroo
+E051	Pear	38	0.4	8.1	0.3	4.5	ifct2017	nashpati
+E052	Phalsa	71	1.7	15.1	0.1	4.5	ifct2017	falsa
+E053	Pineapple	43	0.5	9.4	0.2	3.5	ifct2017	ananas; pineapple slice; pineapple slices
+E054	Plum	57	0.6	12.1	0.4	2.1	ifct2017	alubokhara; plums
+E055	Pomegranate, maroon seeds	55	1.3	11.6	0.2	2.8	ifct2017	anar; pomegranate seeds
+E056	Pummelo	50	0.7	10.6	0.4	0.8	ifct2017	pomelo; chakotra
+E057	Raisins, dried, black	306	2.6	71.3	0.3	3.9	ifct2017	dried grape; kishmish; raisins
+E058	Raisins, dried, golden	297	2.8	68.8	0.4	4.6	ifct2017	dried grape; kishmish
+E059	Rambutan	73	0.7	16.8	0.2	1	ifct2017	
+E060	Sapota	73	0.9	13.9	1.3	9.6	ifct2017	sapodilla; chiku
+E061	Soursop	62	0.7	11.9	0.9	5	ifct2017	shul-ram fal
+E062	Star fruit	26	0.8	4.5	0.4	2.8	ifct2017	carambola, starfruit; kazmal/kamrakh
+E063	Strawberry	25	1	3.4	0.6	2.5	ifct2017	
+E064	Tamarind, pulp	288	2.9	67.4	0.2	5.3	ifct2017	imli; tamarind; seedless
+E065	Water melon, dark green (sugar baby)	20	0.6	3.9	0.2	0.7	ifct2017	watermelon; tarbuj
+E066	Water melon, pale green	17	0.6	3	0.2	0.8	ifct2017	watermelon; tarbuj
+E067	Wood Apple	78	3.1	7.5	3.6	5.2	ifct2017	elephant apple; kaith
+E068	Zizyphus	49	1.3	9.4	0.4	3.7	ifct2017	jujube, ziziphus; ber
+F001	Beet root	36	2	6.2	0.1	3.3	ifct2017	beetroot, beet, table beet, garden beet, red beet, golden beet; chukandar
+F002	Carrot, orange	33	1	5.6	0.5	4.2	ifct2017	gajar; carrot; carrots
+F003	Carrot, red	38	1	6.7	0.5	4.5	ifct2017	gajar
+F004	Colocasia	89	3.3	17.9	0.2	3.2	ifct2017	taro; arwi
+F005	Lotus root	79	1.9	14.7	0.9	4.7	ifct2017	kamal gatta, kamal kakdi; kamal kakri
+F006	Potato, brown skin, big	70	1.5	14.9	0.2	1.7	ifct2017	alu; potato; potatoes; boiled potatoes
+F007	Potato, brown skin, small	61	1.4	12.9	0.2	1.7	ifct2017	alu
+F008	Potato, red skin	73	1.8	15.4	0.2	1.7	ifct2017	alu
+F009	Radish, elongate, red skin	32	0.7	6.7	0.1	2.5	ifct2017	muli
+F010	Radish, elongate, white skin	32	0.8	6.6	0.2	2.7	ifct2017	muli; radish
+F011	Radish, round, red skin	31	0.9	6.1	0.2	2.3	ifct2017	muli
+F012	Radish, round, white skin	31	0.8	6.1	0.1	2.4	ifct2017	muli
+F013	Sweet potato, brown skin	109	1.3	24.3	0.3	4	ifct2017	shakarkand
+F014	Sweet potato, pink skin	108	1.3	23.9	0.3	3.9	ifct2017	shakarkand
+F015	Tapioca	80	1	17.8	0.2	4.6	ifct2017	simla alu
+F016	Water Chestnut	96	0.9	21.5	0.4	3	ifct2017	shingara
+F017	Yam, elephant	84	2.6	17.5	0.1	4.2	ifct2017	elephant foot yam, whitespot giant arum; zimikandha
+F018	Yam, ordinary	83	2.2	17.7	0.2	4.1	ifct2017	white yam, winged yam, water yam, purple yam; sooran; yam
+F019	Yam, wild	103	3.1	21	0.3	4.6	ifct2017	suaralu
+G001	Chillies, green-1	46	2.6	6.3	0.7	4.9	ifct2017	chili pepper; hara mirchi
+G002	Chillies, green-2	40	2.3	5.3	0.8	5.1	ifct2017	chili pepper; hara mirchi
+G003	Chillies, green-3	40	2.4	5.2	0.8	5.1	ifct2017	chili pepper; hara mirchi
+G004	Chillies, green-4	45	2.3	6.6	0.7	4.2	ifct2017	chili pepper; hara mirchi
+G005	Chillies, green-5	43	2	6.6	0.7	4	ifct2017	chili pepper; hara mirchi
+G006	Chillies, green-6	42	3	5.3	0.6	5.2	ifct2017	chili pepper; hara mirchi
+G007	Chillies, green-7	39	2.1	5.6	0.6	5	ifct2017	chili pepper; hara mirchi
+G008	Chillies, green - all varieties	42	2.4	5.9	0.7	4.8	ifct2017	chili pepper; hara mirchi; green chilli; green chillies; green chilies; green chili
+G009	Coriander leaves	31	3.5	1.9	0.7	4.7	ifct2017	cilantro, chinese parsley; hara dhania; coriander
+G010	Curry leaves	64	7.4	4.5	1.1	16.8	ifct2017	sweet neem leaves; gandhela
+G011	Garlic, big clove	124	6.9	21.9	0.2	5.2	ifct2017	lehsan
+G012	Garlic, small clove	123	6.8	21.8	0.1	5.5	ifct2017	lehsan; garlic; ginger garlic paste; garlic paste; garlic cloves; chilli garlic sauce
+G013	Garlic, single clove, Kashmir	125	6.1	23.5	0.2	4	ifct2017	lehsan
+G014	Ginger, fresh	55	2.2	9	0.9	5.4	ifct2017	adrak; ginger; ginger paste; ginger garlic paste; shredded ginger; grated ginger
+G015	Mango ginger	42	1.5	7	0.7	4.7	ifct2017	aam adhrak
+G016	Mint leaves	37	4.7	2.4	0.7	5.9	ifct2017	mentha; pudina; mint; fresh mint
+G017	Onion, big	48	1.5	9.6	0.2	2.5	ifct2017	bulb onion, common onion; pyaz; onion; onion rings; onions; sliced onion
+G018	Onion, small	57	1.8	11.6	0.2	1.2	ifct2017	bulb onion, common onion; pyaaz kali
+G019	Asafoetida	332	6.3	72	1.3	5.1	ifct2017	food of the gods, jowani badian, hengu, ingu, kayam, ting; hing; asafoetida powder
+G020	Cardamom, green	255	8.1	47.8	2.6	23.1	ifct2017	true cardamom; elaychi; green cardamom; cardamom; cardamom powder; green cardamon
+G021	Cardamom, black	271	6.7	52.5	2.8	23.5	ifct2017	hill cardamom, bengal cardamom, greater cardamom, indian cardamom, nepal cardamom, winged cardamom, brown cardamom; badi elaychi; black cardamom; black cardamon; cardamom; black cardamoms
+G022	Chillies, red	237	12.7	29.5	6.4	31.2	ifct2017	red chilli pepper; mirchi; whole red chilli; red chilli; whole red chillies; red chilli whole
+G023	Cloves	187	5.9	18.7	8.4	34.5	ifct2017	lavang; clove; clove powder; cinnamon clove powder
+G024	Coriander seeds	269	10.7	13	17.5	44.8	ifct2017	cilantro seeds, chinese parsley seeds; dhania; coriander powder; coriander; dry coriander seeds; dhania powder
+G025	Cumin seeds	304	13.9	22.6	16.6	30.4	ifct2017	jira; roasted cumin seed powder; roasted cumin powder; cumin powder; jeera; cumin
+G026	Fenugreek seeds	235	25.4	10.6	5.7	47.6	ifct2017	methi; fenugreek
+G027	Mace	356	6.2	26.5	24.4	20.3	ifct2017	nutmeg; avithri; blade of mace
+G028	Nutmeg	464	6.3	27.6	36.5	12	ifct2017	fragrant nutmeg, true nutmeg; jaiphal; nutmeg powder
+G029	Omum	357	15.9	24.5	21.1	20.6	ifct2017	ajwain, ajowan, ajowan caraway, ajman, bishop`s weed, carom; ajwan
+G030	Pippali	217	10.5	35.7	2.3	34.1	ifct2017	long pepper, indian long pepper; pipli
+G031	Pepper, black	217	10.1	36.2	2.7	33.2	ifct2017	peppercorn; kalimirchi; pepper; pepper powder; black pepper powder; pepper corns
+G032	Poppy seeds	423	20.3	12.4	30.4	26.7	ifct2017	postdana; khuskhus; khuskhus seeds
+G033	Turmeric powder	281	7.7	49.2	5	21.4	ifct2017	haldi; haldi powder; turmeric; powdered turmeric
+H001	Almond	609	18.4	3	58.5	13.1	ifct2017	badam; almonds; blanched and shredded; blanched almonds
+H002	Arecanut, dried, brown	351	5.8	70.4	4.4	11.4	ifct2017	areca nut, betel nut; supari
+H003	Arecanut, dried, red color	353	6.5	70.3	4.5	11.1	ifct2017	areca nut, betel nut; supari
+H004	Arecanut, fresh	245	2.7	45	5.5	7.6	ifct2017	areca nut, betel nut; supari
+H005	Cashew nut	583	18.8	25.5	45.2	3.9	ifct2017	kaju; cashewnuts; cashew; cashew nuts; cashews
+H006	Coconut, kernal, dry	624	7.3	8	63.3	15.9	ifct2017	nariyal; coconut; dessicated coconut; coconut powder; dry coconut; desiccated coconut
+H007	Coconut, kernel, fresh	409	3.8	6.3	41.4	10.4	ifct2017	nariyal; fresh coconut; fresh coconut grated; coconut; dessicated coconut
+H008	Garden cress, seeds	445	23.4	33.7	23.7	8.3	ifct2017	halim
+H009	Gingelly seeds, black	508	19.2	10.3	43.1	17.2	ifct2017	sesame seeds; til
+H010	Gingelly seeds, brown	516	21.6	9.8	43.2	17.2	ifct2017	sesame seeds; til
+H011	Gingelly seeds, white	520	21.7	10.8	43.1	17	ifct2017	sesame seeds; til
+H012	Ground nut	520	23.7	17.3	39.6	10.4	ifct2017	peanut, groundnut, goober; moog phali; peanuts; groundnut; ground nuts; groundnuts
+H013	Mustard seeds	510	19.5	16.8	40.2	14.1	ifct2017	rai; mustard seed; mustard seeds powder; mustard
+H014	Linseeds	444	18.6	11	35.7	26.2	ifct2017	flax seeds, common flax; alsi
+H015	Niger seeds, black	512	18.9	23	38.6	10.9	ifct2017	kala til
+H016	Niger seeds, gray	509	18.3	20.6	39.5	11	ifct2017	kala til
+H017	Pine seed	594	12.6	26.8	48.8	3.8	ifct2017	pine nut; chilgoza
+H018	Pistachio nuts	539	23.4	15.8	42.5	10.6	ifct2017	pista; pistachios; pistachionut; blanched and shredded
+H019	Safflower seeds	473	17.7	30.2	30.9	13.5	ifct2017	kardi
+H020	Sunflower seeds	586	23.5	6.9	51.9	10.8	ifct2017	surya mukhi
+H021	Walnut	671	14.9	10.1	64.3	5.4	ifct2017	akhrot; walnuts
+I001	Jaggery, cane	354	1.9	84.9	0.2	0	ifct2017	gud; jaggery
+I002	Sugarcane, juice	58	0.2	13.1	0.4	0.6	ifct2017	ganne-ka-ras
+J001	Button mushroom, fresh	27	3.7	2	0.4	3.1	ifct2017	common mushroom, portobello mushroom; mushrooms; mushroom
+J002	Chicken mushroom, fresh	21	1.8	2.8	0.3	2	ifct2017	
+J003	Shiitake mushroom, fresh	58	3.2	9	0.8	3	ifct2017	
+J004	Oyster mushroom, dried	244	19	33.1	2.9	39.1	ifct2017	
+K001	Toddy	24	0.2	5.7	0	0	ifct2017	palm wine; tarai
+K002	Coconut Water	15	0.3	3.2	0.2	0	ifct2017	nariyal ka pani
+L001	Milk, whole, Buffalo	107	3.7	8.4	6.6	0	ifct2017	bhains ka dhood
+L002	Milk, whole, Cow	73	3.3	4.9	4.5	0	ifct2017	gai ka doodh; milk; hot milk; cow s milk; full cream milk; whole milk
+L003	Paneer	258	18.9	12.4	14.8	0	ifct2017	cottage cheese; chhena
+L004	Khoa	316	16.3	16.5	20.6	0	ifct2017	khoya
+M001	Egg, poultry, whole, raw	135	13.3	0	9.2	0	ifct2017	egg; eggs; hard boiled
+M002	Egg, poultry, white, raw	45	10.8	0	0.1	0	ifct2017	egg white
+M003	Egg, poultry, yolk, raw	297	15.7	0	26.3	0	ifct2017	egg yolk
+M004	Egg, poultry, whole, boiled	148	13.4	0	10.5	0	ifct2017	
+M005	Egg, poultry, white, boiled	53	12.4	0	0.3	0	ifct2017	
+M006	Egg, poultry, yolk, boiled	308	16.1	0	27.5	0	ifct2017	
+M007	Egg, poultry, omlet	170	16.5	0	11.6	0	ifct2017	
+M008	Egg, country hen, whole, raw	168	13.1	0	13	0	ifct2017	
+M009	Egg, country hen, whole, boiled	183	14.4	0	14.1	0	ifct2017	
+M010	Egg, country hen, omlet	204	14.8	0	16.3	0	ifct2017	
+M011	Egg, duck, whole, boiled	176	13.8	0	13.6	0	ifct2017	
+M012	Egg, duck, whole, raw	182	14.6	0	13.8	0	ifct2017	
+M013	Egg, duck, whole, omlet	192	15.1	0	14.8	0	ifct2017	
+M014	Egg, quial, whole, raw	152	12.4	0	11.5	0	ifct2017	
+M015	Egg, quial, whole, boiled	155	13	0	11.5	0	ifct2017	
+N001	Chicken, poultry, leg, skinless	192	19.4	0	12.6	0	ifct2017	
+N002	Chicken, poultry, thigh, skinless	200	18.2	0	14.2	0	ifct2017	
+N003	Chicken, poultry, breast, skinless	168	21.8	0	9	0	ifct2017	chicken
+N004	Chicken, poultry, wing, skinless	193	17.4	0	13.8	0	ifct2017	
+N005	Poultry, chicken, liver	124	21.6	0	4.1	0	ifct2017	
+N006	Poultry, chicken, gizzard	92	18.2	0	2.1	0	ifct2017	
+N007	Country hen, leg, with skin	173	17	0	11.7	0	ifct2017	
+N008	Country hen, thigh, with skin	188	18.3	0	12.8	0	ifct2017	
+N009	Country hen, breast, with skin	180	22.1	0	10.2	0	ifct2017	
+N010	Country hen, wing, with skin	183	18.7	0	12.1	0	ifct2017	
+N011	Duck, meat, with skin	131	19.1	0	6	0	ifct2017	
+N012	Emu, meat, skinless	133	22.7	0	4.6	0	ifct2017	
+N013	Guinea fowl, meat, with skin	112	20.5	0	3.2	0	ifct2017	
+N014	Pigeon, meat, with skin	126	17.9	0	6	0	ifct2017	
+N015	Quail, meat, skinless	138	20.9	0	6	0	ifct2017	
+N016	Turkey, leg, with skin	155	20.3	0	8.2	0	ifct2017	
+N017	Turkey, thigh, with skin	139	20.5	0	6.3	0	ifct2017	
+N018	Turkey, breast, with skin	160	22	0	8	0	ifct2017	
+N019	Turkey, wing, with skin	184	21.9	0	10.8	0	ifct2017	
+O001	Goat, shoulder, meat	188	20.3	0	11.9	0	ifct2017	
+O002	Goat, chops	136	20.4	0	6	0	ifct2017	
+O003	Goat, legs	160	22.1	0	7.9	0	ifct2017	
+O004	Goat, brain	127	13.8	0	8.1	0	ifct2017	
+O005	Goat, tongue	189	16.6	0	13.7	0	ifct2017	
+O006	Goat, lungs	96	16.9	0	3.1	0	ifct2017	
+O007	Goat, heart	118	19.4	0	4.4	0	ifct2017	
+O008	Goat, liver	126	20.3	0	4.9	0	ifct2017	
+O009	Goat, tripe	92	15.4	0	3.4	0	ifct2017	
+O010	Goat, spleen	96	18.5	0	2.4	0	ifct2017	
+O011	Goat, kidneys	89	15.6	0	2.9	0	ifct2017	
+O012	Goat, tube (small intestine)	125	12.9	0	8.3	0	ifct2017	
+O013	Goat, testis	71	12.3	0	2.4	0	ifct2017	
+O014	Sheep, shoulder	201	18.2	0	14.3	0	ifct2017	
+O015	Sheep, chops	119	18	0	5.2	0	ifct2017	
+O016	Sheep, leg	164	21.4	0	8.7	0	ifct2017	
+O017	Sheep, brain	118	13.1	0	7.3	0	ifct2017	
+O018	Sheep, tongue	187	16.6	0	13.5	0	ifct2017	
+O019	Sheep, lungs	87	16.1	0	2.4	0	ifct2017	
+O020	Sheep, heart	106	18.2	0	3.7	0	ifct2017	
+O021	Sheep, liver	134	22.3	0	4.9	0	ifct2017	
+O022	Sheep, tripe	104	16.8	0	4.1	0	ifct2017	
+O023	Sheep, spleen	92	16	0	3	0	ifct2017	
+O024	Sheep, kidneys	92	16.2	0	2.9	0	ifct2017	
+O025	Beef, shoulder	212	20.6	0	14.6	0	ifct2017	
+O026	Beef, chops	140	19.8	0	6.7	0	ifct2017	
+O027	Beef, round (leg)	157	22.6	0	7.4	0	ifct2017	
+O028	Beef, brain	125	10.6	0	9.3	0	ifct2017	
+O029	Beef, tongue	175	15.6	0	12.6	0	ifct2017	
+O030	Beef, lungs	84	15.7	0	2.3	0	ifct2017	
+O031	Beef, heart	103	17.7	0	3.6	0	ifct2017	
+O032	Beef, liver	119	20.7	0	4	0	ifct2017	
+O033	Beef, tripe	76	13.1	0	2.5	0	ifct2017	
+O034	Beef, spleen	90	17.4	0	2.2	0	ifct2017	
+O035	Beef, kidneys	105	17.1	0	4	0	ifct2017	
+O036	Calf, shoulder	151	21	0	7.5	0	ifct2017	
+O037	Calf, chops	125	22.5	0	3.9	0	ifct2017	
+O038	Calf, round (leg)	147	21.1	0	6.9	0	ifct2017	
+O039	Calf, brain	107	9.8	0	7.6	0	ifct2017	
+O040	Calf, tongue	176	17.8	0	11.8	0	ifct2017	
+O041	Calf, heart	110	18.8	0	3.8	0	ifct2017	
+O042	Calf, liver	120	21	0	4	0	ifct2017	
+O043	Calf, spleen	91	17.7	0	2.1	0	ifct2017	
+O044	Calf, kidneys	92	15.2	0	3.5	0	ifct2017	
+O045	Mithun, shoulder	176	19.1	0	11.1	0	ifct2017	
+O046	Mithun, chops	128	18.2	0	6.1	0	ifct2017	
+O047	Mithun, round (leg)	116	19.6	0	4.1	0	ifct2017	
+O048	Pork, shoulder	237	17.4	0	18.8	0	ifct2017	
+O049	Pork, chops	179	19.4	0	11.3	0	ifct2017	
+O050	Pork, ham	240	18.8	0	18.6	0	ifct2017	
+O051	Pork, lungs	86	15.1	0	2.7	0	ifct2017	
+O052	Pork, heart	109	16.3	0	4.9	0	ifct2017	
+O053	Pork, liver	116	19.9	0	3.9	0	ifct2017	
+O054	Pork, stomach	131	15.4	0	7.8	0	ifct2017	
+O055	Pork, spleen	85	15.1	0	2.7	0	ifct2017	
+O056	Pork, kidneys	91	14.4	0	3.7	0	ifct2017	
+O057	Pork, tube (small intestine)	140	15	0	9	0	ifct2017	
+O058	Hare, shoulder	144	21.1	0	6.6	0	ifct2017	
+O059	Hare, chops	106	20.6	0	2.6	0	ifct2017	
+O060	Hare, leg	120	20.5	0	4.2	0	ifct2017	
+O061	Rabbit, shoulder	152	20	0	8	0	ifct2017	
+O062	Rabbit, chops	135	22.6	0	4.9	0	ifct2017	
+O063	Rabbit, leg	140	21.3	0	6	0	ifct2017	
+P001	Allathi	97	21.8	0	1	0	ifct2017	tenpounder, ladyfish, indo pacific tarpon
+P002	Aluva	104	21.6	0	1.8	0	ifct2017	black pomfret, brown pomfret, pomfret
+P003	Anchovy	88	19.9	0	0.8	0	ifct2017	indian anchovy, hardenberg`s anchovy
+P004	Ari fish	99	22	0	1.1	0	ifct2017	green jobfish
+P005	Betki	68	15.3	0	0.3	0	ifct2017	barramundi, asian sea bass, cockup, cock up, giant sea perch, giant seaperch
+P006	Black snapper	90	19.5	0	1.2	0	ifct2017	
+P007	Bombay duck	69	13.5	0	1	0	ifct2017	bummalo
+P008	Bommuralu	116	22.3	0	2.9	0	ifct2017	daggertooth pike conger, dagger tooth pike conger
+P009	Cat fish	109	22.2	0	2.1	0	ifct2017	
+P010	Chakla	97	20.2	0	1.7	0	ifct2017	cobia, black kingfish, black king fish, butterfish, black salmon, ling, lemonfish, crabeater, prodigal son, black bonito
+P011	Chappal	76	17.2	0	0.7	0	ifct2017	unicorn leatherjacket
+P012	Chelu	87	20	0	0.7	0	ifct2017	rainbow runner, rainbow yellowtail, spanish jack, hawaiian salmon
+P013	Chembali	97	20.1	0	1.8	0	ifct2017	five lined snapper, blue striped snapper, fivelines seaperch, gold striped sea-perch., five line snapper, fivelined snapper
+P014	Eri meen	109	22.3	0	2	0	ifct2017	crimson jobfish, crimson snapper, opakapaka, hawaiian pink snapper
+P015	Gobro	87	19.4	0	0.9	0	ifct2017	coral cod, six barred reef cod, thornycheek grouper, spinycheek grouper, grouper, six barred reef cod, seabass, coral trout
+P016	Guitar fish	96	22.6	0	0.4	0	ifct2017	
+P017	Hilsa	259	21.8	0	18.5	0	ifct2017	ilish, hilsa, river shad, indian shad, hilsa shad
+P018	Jallal	100	21.6	0	1.5	0	ifct2017	arius
+P019	Jathi vela meen	108	22.5	0	1.9	0	ifct2017	pig face bream, silver spotted sea bream, bridled pigface bream
+P020	Kadal bral	88	18.7	0	1.3	0	ifct2017	indian lizardfish
+P021	Kadali	127	22.1	0	4.2	0	ifct2017	redfilament threadfin bream
+P022	Kalamaara	125	20.9	0	4.5	0	ifct2017	indian threadfin, monk fish, thread fin, row ball, bastard mullets, bamin, threadfin, indian salmon, giant threadfin, indian threadfin
+P023	Kalava	89	19.4	0	1.2	0	ifct2017	orange spotted grouper, estuary cod
+P024	Kanamayya	88	20.2	0	0.7	0	ifct2017	blubberlip snapper, maori snapper, multi coloured snapper
+P025	Kannadi paarai	101	22.1	0	1.3	0	ifct2017	diamond trevally, indian threadfish, indian threadfin, mirror fish, plumed trevally
+P026	Karimeen	92	19.7	0	1.4	0	ifct2017	green chromide, pearlspot cichlid, banded pearlspot, striped chromide, pearl spot, banded etroplus
+P027	Karnagawala	87	19.5	0	0.8	0	ifct2017	broad striped anchovy
+P028	Kayrai	109	20.2	0	3	0	ifct2017	yellowfin tuna, yellow fin tuna
+P029	Kiriyan	133	22.5	0	4.7	0	ifct2017	yellowtail scad, northern yellowtail scad, one finlet scad, deep trevally, omaka, horse mackerel
+P030	Kite fish	99	23.1	0	0.6	0	ifct2017	shortfin devil ray
+P031	Korka	126	23.7	0	3.4	0	ifct2017	crescent grunter, target fish, crescent bass, crescent perch, tiger bass, jarbua terapon, tiger perch, squeaking perch
+P032	Kulam paarai	120	21.6	0	3.6	0	ifct2017	yellowspotted trevally, yellowspotted kingfish, goldspotted trevally, tarrum
+P033	Maagaa	87	20.1	0	0.7	0	ifct2017	striped threadfin
+P034	Mackerel	101	21.5	0	1.5	0	ifct2017	indian mackerel, rake gillat mackerel; singhara fish
+P035	Manda clathi	95	21.3	0	1	0	ifct2017	reticulated unicornfish
+P036	Matha	93	21.2	0	0.8	0	ifct2017	elongate surgeonfish, blue lined surgeonfish
+P037	Milk fish	106	23.7	0	1.1	0	ifct2017	milkfish, milk fish, white mullet
+P038	Moon fish	126	20.7	0	4.7	0	ifct2017	moonfish
+P039	Mullet	94	20.2	0	1.3	0	ifct2017	flathead grey mullet, flathead greymullet
+P040	Mural	82	19	0	0.6	0	ifct2017	houndfish, crocodile needlefish, giant longtom
+P041	Myil meen	98	22.9	0	0.6	0	ifct2017	indo pacific sailfish, peacock fish, sail fish, indian sail fish, sailfish
+P042	Nalla bontha	87	19.8	0	0.7	0	ifct2017	giant rock cod, malabar rockcod, brown-spotted grouper, estuary rock cod, malabar grouper, morgan`s cod, blackspot cod, malabar reef cod, speckled grouper., blacksaddle grouper, malabar cod, speckled grouper, grouper, greasy grouper, blackspotted rockcod, malabar reefcod, estuary cod, malabar rock cod
+P043	Narba	103	22	0	1.6	0	ifct2017	bigeye trevally, bigeye jack, great trevally, six banded trevally, dusky jack, dusk jack, tille jack
+P044	Paarai	104	21.6	0	1.8	0	ifct2017	blacktip trevally, blacktip kingfish, yellowtail kingfish
+P045	Padayappa	86	19.7	0	0.7	0	ifct2017	rough triggerfish, spotted oceanic triggerfish
+P046	Pali kora	94	19.3	0	1.8	0	ifct2017	panna croaker
+P047	Pambada	128	22	0	4.4	0	ifct2017	savalai hairtail, small head hairtail, small headed hairtail, small headed ribbon fish, small headed ribbonfish, silver ribbon fish, hair tail, ribbon fish
+P048	Pandukopa	86	19.7	0	0.7	0	ifct2017	larimichthys polyactis, redlip croaker, small yellow croaker, little yellow croaker, yellow corvina
+P049	Parava	112	21.5	0	2.7	0	ifct2017	false trevally, big jawed jumper, big jawed jumber
+P050	Parcus	86	19.9	0	0.6	0	ifct2017	indian halibut, indian turbot
+P051	Parrot fish	90	20.8	0	0.6	0	ifct2017	blue barred parrotfish, blue trim parrotfish, cream parrotfish, globe headed parrotfish, green blotched parrotfish, yellow scale parrotfish, bluechin parrotfish
+P052	Perinkilichai	92	20.9	0	0.9	0	ifct2017	pinjalo snapper
+P053	Phopat	101	22.1	0	1.3	0	ifct2017	mahi mahi, common dolphinfish, common dolphin fish
+P054	Piranha	131	20.5	0	5.4	0	ifct2017	
+P055	Pomfret, black	123	18.9	0	4.8	0	ifct2017	black pomfret, brown pomfret
+P056	Pomfret, snub nose	90	21.1	0	0.5	0	ifct2017	snubnose pampano
+P057	Pomfret, white	123	19	0	5.1	0	ifct2017	silver pomfret, white pomfret; fish; pomfret
+P058	Pranel	97	19.7	0	1.9	0	ifct2017	whipfin silver biddy, deepbody mojarra
+P059	Pulli paarai	95	20.1	0	1.6	0	ifct2017	golden trevally, golden kingfish, banded trevally, king trevally, golden toothless trevally, horse mackerel
+P060	Queen fish	96	21	0	1.2	0	ifct2017	doubledotted queenfish, talang queenfish
+P061	Raai fish	103	21.6	0	1.7	0	ifct2017	atlantic tripletail, brown tripletail, tripple tail, brown tripletail
+P062	Raai vanthu	98	19.4	0	2.2	0	ifct2017	brown spotted reef cod, souman, brownspotted grouper, brown spotted grouper, brownspotted rockcod., brown spotted reef cod
+P063	Rani	90	18.8	0	1.5	0	ifct2017	
+P064	Ray fish, bow head, spotted	83	19	0	0.7	0	ifct2017	bowmouth guitarfish, shark ray, mud skate, bowmouthed guitarfish
+P065	Red snapper	104	22.8	0	1.3	0	ifct2017	mangrove red snapper, mangrove jack, creek red bream, stuart evader, dog bream, purple sea perch, purple seaperch, red bass, red bream, red perch, red reef bream, river roman, rock barramundi, yellow snapper, silver spotted grey snapper, gray snapper, malabar red snapper
+P066	Red snapper, small	108	21.5	0	2.3	0	ifct2017	lunar-tailed bigeye, goggle eye, moontail bullseye, red bullseye, lunar-tailed bullseye, red big eye, crescent tail bigeye, lunar tailed bigeye, dusky-finned bullseye, spot-finned bull`s eye., moontail bullseye, bigeye snapper, black-spot big-eye, lunar-tailed glasseye, duskyfin bulleye, goggle-eye
+P067	Sadaya	110	20.7	0	3	0	ifct2017	orbicular batfish, circular batfish, orbiculate batfish, round batfish, orbic batfish
+P068	Salmon	172	21	0	9.9	0	ifct2017	atlantic salmon
+P069	Sangada	106	20.3	0	2.7	0	ifct2017	japanese threadfin bream
+P070	Sankata paarai	104	21.9	0	1.7	0	ifct2017	giant trevally, lowly trevally, barrier trevally, giant kingfish, ulua, yellowfin jack
+P071	Sardine	152	17.9	0	9	0	ifct2017	indian oil sardine, malabar sardine
+P072	Shark	95	21.6	0	0.8	0	ifct2017	spot-tail shark, sorrah shark
+P073	Shark, hammer head	103	23.4	0	0.8	0	ifct2017	great hammerhead
+P074	Shark, spotted	92	21	0	0.8	0	ifct2017	zebra shark
+P075	Shelavu	107	22.5	0	1.7	0	ifct2017	pickhandle barracuda, banded barracuda, sea pike
+P076	Silan	151	22.7	0	6.7	0	ifct2017	silond catfish, silondia vacha, silong catfish
+P077	Silk fish	98	20.7	0	1.5	0	ifct2017	alfonsino, alfonsin, longfinned beryx, red bream, imperador
+P078	Silver carp	133	21.7	0	5.2	0	ifct2017	
+P079	Sole fish	88	19.1	0	1.2	0	ifct2017	largescale tongue-sole
+P080	Stingray	98	24	0	0.7	0	ifct2017	common stingray, blue stingray
+P081	Tarlava	99	21.7	0	1.2	0	ifct2017	spotted sicklefish, moon-fish, spotted bat-fish, spotted drepane
+P082	Tholam	103	20.8	0	2.1	0	ifct2017	minstrel sweetlips, grey sweetlip
+P083	Tilapia	83	18.5	0	1.1	0	ifct2017	nile tilapia
+P084	Tuna	112	24.5	0	1.4	0	ifct2017	mackerel tuna, kawakawa, little tuna
+P085	Tuna, striped	96	21.3	0	1.1	0	ifct2017	skipjack tuna, aku, arctic bonito, mushmouth, oceanic bonito, striped tuna, victor fish, oceanic skipjack
+P086	Valava	98	21.8	0	1.1	0	ifct2017	whitefin wolf-herring, tenpounder
+P087	Vanjaram	136	22.3	0	5.2	0	ifct2017	narrow-barred spanish mackerel, barred seer fish, king seer
+P088	Vela meen	128	22.2	0	4.3	0	ifct2017	green jobfish
+P089	Vora	101	20.1	0	2.1	0	ifct2017	streaked spinefoot
+P090	Whale shark	96	21.8	0	0.8	0	ifct2017	tiger shark
+P091	Xiphinis	88	19.8	0	0.9	0	ifct2017	swordfish, broadbills, sword fish
+P092	Eggs, Cat fish	143	24.7	0	5.3	0	ifct2017	butter catfish
+Q001	Crab	82	10.2	0	1.4	0	ifct2017	florida stone crab
+Q002	Crab, sea	68	15.4	0	0.6	0	ifct2017	three-spot swimming crab, blood-spotted swimming crab, red-spotted swimming crab
+Q003	Lobster, brown	70	16	0	0.6	0	ifct2017	flathead lobster, bay lobster, moreton bay bug
+Q004	Lobster, king size	90	18.5	0	0.8	0	ifct2017	flathead lobster, bay lobster, moreton bay bug
+Q005	Mud crab	45	10	0	0.6	0	ifct2017	mangrove crab, mud crab
+Q006	Oyster	60	9.5	0	2.4	0	ifct2017	indian backwater oyster
+Q007	Tiger prawns, brown	65	14.9	0	0.6	0	ifct2017	
+Q008	Tiger Prawns, orange	65	14.3	0	0.7	0	ifct2017	giant tiger prawn, asian tiger shrimp
+R001	Clam, green shell	58	12.1	0	1	0	ifct2017	asian green mussel, green-lipped mussel
+R002	Clam, white shell, ribbed	60	11.8	0	1.3	0	ifct2017	asiatic hard clam
+R003	Octopus	80	14.7	0	1.1	0	ifct2017	common octopus
+R004	Squid, black	80	16.1	0	1.1	0	ifct2017	
+R005	Squid, hard shell	76	16.8	0	0.9	0	ifct2017	pharaoh cuttlefish
+R006	Squid, red	79	16.3	0	1.4	0	ifct2017	
+R007	Squid, white, small	84	17.4	0	1.2	0	ifct2017	indian ocean squid, indian squid
+S001	Cat fish	124	15.9	0	6.2	0	ifct2017	eel-tailed catfish, dewfish, freshwater catfish, jewfish, tandan
+S002	Catla	94	17.9	0	2.2	0	ifct2017	major carp; catla, bhakur, boassa, katla, chepti
+S003	Freshwater Eel	108	20.4	0	2.6	0	ifct2017	european eel
+S004	Gold fish	95	16.9	0	2.9	0	ifct2017	goldfish
+S005	Pangas	204	17.1	0	16.8	0	ifct2017	iridescent shark
+S006	Rohu	102	19.7	0	2.4	0	ifct2017	rohu, rui, roho labeo; bhobhari, rohu
+S007	Crab	78	13.2	0	0.9	0	ifct2017	
+S008	Prawns, big	91	19.2	0	0.5	0	ifct2017	giant freshwater prawn, giant river prawn
+S009	Prawns, small	71	13.1	0	0.8	0	ifct2017	
+S010	Tiger prawns	68	14.2	0	0.7	0	ifct2017	
+T001	Coconut oil	900	0	0	100	0	ifct2017	
+T002	Corn oil	900	0	0	100	0	ifct2017	
+T003	Cotton seed oil	900	0	0	100	0	ifct2017	
+T004	Gingelly oil	900	0	0	100	0	ifct2017	
+T005	Groundnut oil	900	0	0	100	0	ifct2017	
+T006	Mustard oil	900	0	0	100	0	ifct2017	
+T007	Palm oil	900	0	0	100	0	ifct2017	
+T008	Rice bran oil	900	0	0	100	0	ifct2017	
+T009	Safflower oil	900	0	0	100	0	ifct2017	
+T010	Safflower oil (blended)	900	0	0	100	0	ifct2017	
+T011	Soyabean oil	900	0	0	100	0	ifct2017	
+T012	Sunflower oil	900	0	0	100	0	ifct2017	
+T013	Ghee	900	0	0	100	0	ifct2017	
+T014	Vanaspati	900	0	0	100	0	ifct2017	
+G509	Agar, dried	16	1.3	0	1.2	0	cofid	
+E507	Amla	58	0.5	13.7	0.1	0	cofid	
+V500	Apple juice, clear, ambient and chilled	37	0.1	9.7	0	0	cofid	
+O500	Bacon rashers, back, raw	215	16.5	0	16.5	0	cofid	bacon
+K500	Baking powder	163	5.2	37.8	0	0	cofid	baking soda; cooking soda
+E503	Bananas, raw, flesh only, weighed with skin	51	0.8	12.8	0	0.9	cofid	raw banana
+G511	Basil, dried, ground	251	14.4	43.2	4	0	cofid	basil
+G512	Bay leaf, dried	313	7.6	48.6	8.4	0	cofid	bay leaf; bay leaves
+D508	Beans, broad, whole, raw	59	5.7	7.2	1	0	cofid	
+B500	Beans, chick peas, Kabuli, whole, dried, raw	320	21.3	49.6	5.4	0	cofid	
+B501	Beansprouts, mung, boiled in unsalted water	25	2.5	2.8	0.5	0	cofid	sprouted moong; bean sprouts; sprouted moong dal; green gram sprouts
+K501	Bicarbonate of soda	0	0	0	0	0	cofid	baking soda; soda; soda bi carb; eno s salt
+U500	Biscuits, digestive, plain	463	6.2	65.6	21.3	3.8	cofid	
+E500	Blueberries	40	0.9	9.1	0.2	1.5	cofid	
+U501	Bread, brown, average	207	7.9	42.1	2	5	cofid	brown bread
+U502	Bread, brown, toasted	266	10.1	54	2.6	6.4	cofid	
+U511	Bread, white, average	236	8.7	48.7	2.1	2.9	cofid	bread; bread crumbs; bread slice; bread slices; white bread; fresh bread
+A501	Breakfast cereal, crunchy clusters type, without nuts, unfortified	399	7.2	71	11.6	7.2	cofid	cornflakes
+C500	Broccoli, green, raw	34	4.3	3.2	0.6	4	cofid	broccoli
+A514	Buckwheat, groats	364	8.1	84.9	1.5	0	cofid	
+T500	Butter, salted	744	0.6	0.6	82.2	0	cofid	
+T501	Butter, unsalted	744	0.6	0.6	82.2	0	cofid	butter; oil or butter; unsalted butter; white butter; melted butter; unsaltter butter
+L500	Cheese, Cheddar, English	416	25.4	0.1	34.9	0	cofid	cheddar cheese
+L502	Cheese, cottage, plain	103	9.4	3.1	6	0	cofid	cottage cheese; paneer
+L506	Cheese, Feta	250	15.6	1.5	20.2	0	cofid	
+L503	Cheese, Mozzarella, fresh	257	18.6	0	20.3	0	cofid	
+L505	Cheese, processed, plain	297	17.8	5	23	0	cofid	cheese; processed cheese; grated cheese
+L511	Cheese, Ricotta	144	9.4	2	11	0	cofid	
+E511	Cherries, glace	294	0.4	78.1	0	0	cofid	glaced cherries; glaced cherry; glace cherry
+E504	Cherries, West Indian, flesh only	24	0.4	5	0.4	0	cofid	
+N500	Chicken, whole, corn-fed, raw, meat and skin, weighed with bone	142	12.2	0	10.3	0	cofid	bones and meat trimmings; chicken
+G516	Chilli powder	252	13.5	0	14.3	34.8	cofid	red chilli powder; red chilli; red chili powder; chilli flakes; kashmiri red chili powder; chili powder
+G517	Chilli sauce	40	1.3	7.3	0.8	2.2	cofid	
+I509	Chocolate, plain	510	5	63.5	28	0	cofid	chocolate; grated chocolate
+G518	Cinnamon, ground	133	4	0	1.2	53.1	cofid	cinnamon; cinnamon powder; ground cinnamon; cinnamon clove powder; cinnamon stick
+V501	Cocoa powder	312	18.5	11.5	21.7	0	cofid	cocoa
+H501	Coconut milk	22	0.3	4.9	0.3	0	cofid	
+V502	Coffee, powder, instant	75	14.6	4.5	0	0	cofid	coffee powder; instant coffee powder; instand coffee powder
+V503	Cola	41	0	10.9	0	0	cofid	soda
+A502	Couscous, plain, raw	364	12	79.2	2.1	3.7	cofid	
+E501	Cranberries	15	0.4	3.4	0.1	0	cofid	
+U505	Cream of tartar	0	0	0	0	0	cofid	
+L519	Cream, fresh, single	193	3.3	2.2	19.1	0	cofid	cream; fresh cream
+L512	Cream, fresh, whipping	381	2	2.7	40.3	0	cofid	cream; whipped cream; whipping cream
+D500	Curly kale, raw	33	3.4	1.4	1.6	0	cofid	kale
+E510	Currants	267	2.3	67.8	0.4	0	cofid	
+G520	Curry powder	233	9.5	26.1	10.8	0	cofid	
+K503	Custard powder	354	0.6	92	0.7	0	cofid	
+X508	Dips, sour-cream based, assorted flavours	360	2.9	4	37	0	cofid	
+X510	Dressing, French	335	0.3	11.7	32.2	0.5	cofid	french dressing
+X509	Dressing, thousand island	210	0.7	15.9	16.4	0.4	cofid	
+V504	Drinking chocolate, powder	377	6.4	79.7	5.8	0	cofid	drinking chocolate
+V505	Energy drink, carbonated	42	0	11.1	0	0	cofid	aerated soda
+G510	Fennel seeds	197	15.8	0	14.9	0	cofid	aniseeds; saunf powder; fennel powder; fennel; fennell seeds; roasted fennel powder
+A503	Flour, corn	354	0.6	92	0.7	0	cofid	cornflour; corn flour; corn starch
+A504	Flour, gram	353	22.7	57	5.4	10.1	cofid	besan; bengal gram flour; gram flour; chickpea flour
+A505	Flour, rice	366	6.4	80.1	0.8	0	cofid	rice flour
+B503	Flour, soya	409	34.3	18.7	22.4	18	cofid	
+E516	Fruit cocktail, canned in juice, whole contents	45	0.4	11.7	0	0	cofid	fruit cocktail
+V506	Fruit cocktail, canned in syrup, whole contents	57	0.4	14.8	0	0	cofid	
+V507	Fruit juice drink/squash, diluted	7	0	1.8	0	0	cofid	
+V508	Fruit juice drink/squash, undiluted	34	0.1	8.9	0	0	cofid	
+G523	Garam masala	379	15.6	45.2	15.1	0	cofid	garam masala powder
+G524	Garlic powder	246	18.7	42.7	1.2	0	cofid	
+K504	Gelatine	338	84.4	0	0	0	cofid	gelatin
+T506	Ghee, butter	878	0.1	0	97.6	0	cofid	ghee; fat; melted fat; pure ghee; desi ghee
+D505	Gherkins, pickled, drained	14	0.9	2.6	0.1	1.5	cofid	
+G554	Ginger, ground	284	7.4	60	3.3	14.1	cofid	ginger; ginger powder; dry ginger powder; saunth; dried ginger powder
+O501	Ham	107	18.4	1	3.3	0.1	cofid	
+H502	Hazelnuts, kernel only	650	14.1	6	63.5	6.9	cofid	
+I507	Honey	288	0.4	76.4	0	0	cofid	
+I501	Ice cream, dairy, vanilla, soft scoop	169	3.2	22	8.2	0.2	cofid	ice cream
+W501	Jelly, made with water	61	1.2	15.1	0	0	cofid	
+E502	Kiwi fruit, flesh only, raw	44	0.8	8.6	0.9	2.7	cofid	
+O502	Lamb, mince, raw	196	19.1	0	13.3	0	cofid	minced meat; keema
+E520	Lemons, flesh only, raw, weighed with peel and pips	9	0.5	1.4	0.2	0	cofid	lemon; lemon juice; lemon slices; lemon slice; lemon rind
+W502	Marmalade	261	0.1	69.5	0	0.5	cofid	
+L507	Mayonnaise, standard, retail	686	1.1	2.4	74.8	0	cofid	mayonnaise
+H500	Melon seeds	583	28.5	9.9	47.7	0	cofid	
+L508	Milk, condensed, whole, sweetened	310	7.4	55.5	8	0	cofid	condensed milk; milkmaid
+L509	Milk, evaporated, light	107	7.8	10.3	4.1	0	cofid	
+L510	Milk, skimmed, dried, fortified	348	36.1	52.9	0.6	0	cofid	
+X512	Mint sauce, homemade	85	0.8	19.4	0.1	0	cofid	mint chutney
+G515	Mixed curry spices	173	13.2	0	13.3	0	cofid	chaat masala
+G521	Mixed herbs, dried	261	12.1	36.3	8.5	0	cofid	
+G533	Mustard powder	452	28.9	20.7	28.7	0	cofid	
+T507	Oil, coconut	899	0	0	99.9	0	cofid	fat
+T502	Oil, olive	899	0	0	99.9	0	cofid	olive oil; virgin olive oil; salad oil; extra virgin olive oil
+T509	Oil, sesame	898	0.2	0	99.7	0	cofid	
+T508	Oil, sunflower	899	0	0	99.9	0	cofid	oil; fat; refined oil; for folding; for kneading; vegetable oil
+D504	Olives, green, in brine, drained, flesh and skin	103	0.9	0	11	0	cofid	
+E518	Orange juice, freshly squeezed	33	0.6	8.1	0	0	cofid	orange juice; orange squash
+G526	Oregano, dried, ground	160	9	0	4.3	42.5	cofid	oregano
+G545	Paprika	242	14.1	0	12.9	34.9	cofid	
+A507	Pasta, white, dried, raw	343	11.3	75.6	1.6	0	cofid	noodles; macaroni; spaghetti; dry lasagne sheets
+E508	Peaches, canned in syrup, whole contents	55	0.5	14	0	0	cofid	
+B504	Peanut butter, smooth	607	22.8	13.1	51.8	6.6	cofid	
+B505	Peanuts, dry roasted	590	25.7	10.3	49.8	7.6	cofid	
+E509	Pears, canned in juice, whole contents	33	0.3	8.5	0	0	cofid	canned or stewed pears
+G527	Pepper, white	113	10.4	0	2.1	26.2	cofid	white pepper powder; white pepper
+D506	Pickle, sweet	111	0.6	28	0.1	1.2	cofid	
+V509	Pineapple juice, unsweetened	41	0.3	10.5	0.1	0	cofid	pineapple juice
+X513	Pizza base, raw	290	7.8	57.5	4.8	2.5	cofid	
+A508	Porridge oats, unfortified	381	10.9	70.7	8.1	7.8	cofid	
+H518	Pumpkin seeds	565	24.4	15.2	45.6	0	cofid	
+E505	Redcurrants, raw	21	1.1	4.4	0	0	cofid	
+G525	Rosemary, dried	331	4.9	46.4	15.2	42.6	cofid	
+G529	Saffron	310	11.4	61.5	5.9	0	cofid	saffron strands
+I508	Sago, raw	355	0.2	94	0.2	0	cofid	sago
+O503	Salami	438	20.9	0.5	39.2	0.4	cofid	
+G528	Salt	0	0	0	0	0	cofid	kms; sodium benzoate; kosher salt
+X500	Sauces, Indian cook in, other	67	1.4	8.7	3.2	2.5	cofid	
+O504	Sausages, premium, raw	254	13.8	2.6	21	0.5	cofid	
+G513	Sesame seeds	598	18.2	0.9	58	0	cofid	sesame seed
+G546	Shallots, raw	20	1.5	3.3	0.2	0	cofid	shallots
+X501	Soy sauce, light and dark varieties	79	3	17.9	0	0	cofid	soya sauce; soy sauce
+K502	Spirits, 40% volume	0	0	0	0	0	cofid	
+G547	Spring onions, bulbs and tops, raw	23	2	3	0.5	0	cofid	spring onion; with tops
+G501	Spring onions, bulbs only, raw	35	0.9	8.5	0	0	cofid	
+K506	Stock cubes, chicken	201	15.4	0	15.4	0.6	cofid	chicken stock; meat stock
+K507	Stock cubes, vegetable	213	13.5	0	17.3	1.8	cofid	stock; vegetable stock or water; vegetable stock
+I503	Sugar, brown	380	0.1	101.3	0	0	cofid	brown sugar
+I504	Sugar, icing	393	0	104.9	0	0	cofid	castor sugar; icing sugar; powdered sugar
+I502	Sugar, white	394	0	105	0	0	cofid	sugar; icing sugar; granulated sugar; castor sugar
+E506	Sultanas	275	2.7	69.4	0.4	0	cofid	
+D503	Sweetcorn, kernels, raw	60	3.4	8.1	1.8	0	cofid	sweet corn
+I505	Syrup, corn, dark	282	0	76.6	0	0	cofid	syrup; fruit syrup
+V510	Tea, black, infusion, average	0	0.1	0	0	0	cofid	tea leaves; tea bag
+V511	Tea, green, infusion	0	0.1	0	0	0	cofid	
+G531	Thyme, dried, ground	276	9.1	45.3	7.4	37	cofid	thyme
+B506	Tofu, soya bean, steamed	73	8.1	0.7	4.2	0	cofid	nutrinugget chunks; vadi
+X503	Tomato ketchup	115	1.6	28.6	0.1	0.9	cofid	
+X504	Tomato puree	67	4.4	12.9	0.2	4.7	cofid	
+X505	Tomato sauce, homemade	89	2.2	8.6	5.5	0	cofid	tomato sauce
+D502	Tomatoes, cherry, raw	22	1.1	3.6	0.5	1.3	cofid	
+F501	Turnip, flesh only, raw	23	0.9	4.7	0.3	0	cofid	turnip
+G532	Vinegar	22	0.4	0.6	0	0	cofid	white vinegar
+U509	Wafers, plain ice cream wafers, not filled	368	10.5	79.7	3	3.4	cofid	
+K505	Water, distilled	0	0	0	0	0	cofid	water; cold water; ice cubes; crushed ice; hot water; ice
+C502	Watercress, raw	10	1.9	0	0.3	1.5	cofid	
+X506	White sauce, savoury, made with whole milk, homemade	158	4.4	11.6	10.8	0.3	cofid	
+X507	Worcestershire sauce	113	1.4	28.3	0.1	0	cofid	
+G534	Yeast extract	180	40.7	3.5	0.4	0	cofid	
+L520	Yogurt, whole milk, plain	79	5.7	7.8	3	0	cofid	curds; curd; yogurt

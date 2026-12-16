@@ -1,16 +1,18 @@
 // What an ingredient holds per 100 g (owner, 16 Dec): the numbers read (numbers.ts) names each dish's main ingredients in raw
 // grams, and code turns them into the dish's numbers. An ingredient's values come, in order, from the app's ingredient table (a
-// known one costs nothing), the bundled USDA FoodData Central set (code finds the closest few by their words, one small model call
-// picks the same food or none), a web search the model reads the values from, and last the model's own estimate. Each is saved
-// once with where it came from. Code finds, sums and stores; the model judges which food is the same and reads the values.
+// known one costs nothing), the two bundled food tables, USDA FoodData Central and the Indian Nutrient Databank's ingredients
+// (IFCT 2017 first: indb-foods.tsv; code finds the closest few of each by their words, one small model call picks the same food
+// from either or none), a web search the model reads the values from, and last the model's own estimate. Each is saved once with
+// where it came from. Code finds, sums and stores; the model judges which food is the same and reads the values.
 import usdaText from "./usda-foods.tsv" with { type: "text" };
+import indbText from "./indb-foods.tsv" with { type: "text" };
 import type { Ask } from "./ask";
 import { norm } from "./catalog";
 import { NUTRIENTS, type Numbers } from "./nutrition";
 import type { WebSearch } from "../model";
 
-/** One ingredient's values per 100 g, and where they came from: `usda:<fdcId>`, `web:<url>` or `model`. `food`: the USDA
- *  description or the page's title it was read from, when there is one. `at`: when it was saved. */
+/** One ingredient's values per 100 g, and where they came from: `usda:<fdcId>`, `indb:<food code>`, `web:<url>` or `model`.
+ *  `food`: the table's description or the page's title it was read from, when there is one. `at`: when it was saved. */
 export type IngredientValue = { name: string; per: Numbers; source: string; food?: string | null; at: string };
 /** The app's ingredient table (dishBook.ts ingredientStore), by normalised name. */
 export type IngredientStore = { get: (names: readonly string[]) => Map<string, IngredientValue>; put: (rows: readonly IngredientValue[]) => void };
@@ -23,6 +25,10 @@ export type IngredientGrams = { name: string; grams: number; source?: string };
 export const ingredientKey = (name: string): string => norm(name);
 
 export type UsdaFood = { id: number; desc: string; per: Numbers; words: string[]; head: string[] };
+/** An INDB ingredient (indb-foods.tsv): its food code (IFCT 2017's, or INDB's own for a CoFID row), where its values are from
+ *  (`ifct2017` or `cofid`), and the other names it goes by (in `words`, so "toor dal" finds "Red gram, dal"). */
+export type IndbFood = { id: string; desc: string; per: Numbers; words: string[]; head: string[]; origin: string };
+type SearchFood = { id: number | string; desc: string; words: string[]; head: string[] };
 
 const STOP = new Set(["and", "or", "with", "without", "of", "in", "the", "a", "to", "for", "from", "ns", "nfs"]);
 /** A word's plain form, so "peas" finds "pea" and "tomatoes" "tomato". */
@@ -45,6 +51,21 @@ export function usdaFoods(): UsdaFood[] {
   return foods;
 }
 
+let indb: IndbFood[] | null = null;
+/** The bundled INDB ingredients (indb-foods.tsv, built by scripts/build-indb.ts), read once. */
+export function indbFoods(): IndbFood[] {
+  if (indb) return indb;
+  indb = [];
+  for (const line of indbText.split("\n")) {
+    if (!line || line.startsWith("#")) continue;
+    const [id, desc, k, p, c, f, fb, origin, also] = line.split("\t");
+    const n = [k, p, c, f, fb].map(Number);
+    if (n.some((x) => !Number.isFinite(x))) continue;
+    indb.push({ id, desc, origin, per: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i]])) as Numbers, words: wordsOf(`${desc} ${(also ?? "").replace(/;/g, " ")}`), head: wordsOf(desc.split(",")[0]) });
+  }
+  return indb;
+}
+
 const RAW = new Set(["raw"]);
 const PREPARED = new Set(["cooked", "boiled", "canned", "fried", "roasted", "baked", "stewed", "braised", "grilled", "prepared"]);
 const MIXED = ["restaurant", "fast food", "babyfood", "baby food", "infant formula", "school lunch"];
@@ -55,11 +76,17 @@ const FOUNDATION_FROM = 300_000;
  *  has (two words written as one count too: "pigeon peas" finds "Pigeonpeas"), its words at the description's head, a raw or dry
  *  food over a prepared one, a short description over a long one, a plain food over a restaurant's or a baby food. No match: none. */
 export function usdaSearch(name: string, n = 10, all: readonly UsdaFood[] = usdaFoods()): UsdaFood[] {
+  return foodSearch(name, n, all);
+}
+/** The closest few INDB ingredients to a name, best first, the same way (their other names count as their words). */
+export const indbSearch = (name: string, n = 6, all: readonly IndbFood[] = indbFoods()): IndbFood[] => foodSearch(name, n, all);
+
+function foodSearch<T extends SearchFood>(name: string, n: number, all: readonly T[]): T[] {
   const q = wordsOf(name);
   if (!q.length) return [];
   const raw = norm(name).split(" ").filter((w) => w && !STOP.has(w));
   const joined = raw.slice(1).map((w, i) => stem(`${raw[i]}${w}`));
-  const scored: { f: UsdaFood; s: number }[] = [];
+  const scored: { f: T; s: number }[] = [];
   for (const f of all) {
     const has = new Set(f.words);
     const hit = q.map((w) => has.has(w));
@@ -74,7 +101,7 @@ export function usdaSearch(name: string, n = 10, all: readonly UsdaFood[] = usda
     if (f.words.some((w) => PREPARED.has(w))) s -= 1;
     const low = f.desc.toLowerCase();
     if (MIXED.some((m) => low.startsWith(m))) s -= 3;
-    if (f.id >= FOUNDATION_FROM) s += 0.5;
+    if (typeof f.id === "number" && f.id >= FOUNDATION_FROM) s += 0.5;
     // A word of the head the name lacks is another food ("Milk shakes"); one after it is a kind or a state ("Milk, whole").
     s -= f.head.filter((w) => !q.includes(w) && !joined.includes(w)).length + 0.1 * f.words.slice(f.head.length).filter((w) => !q.includes(w)).length;
     scored.push({ f, s });
@@ -95,10 +122,12 @@ const valuesOf = (x: Record<string, unknown> | null | undefined): Numbers | null
 };
 const VALUE_PROPS = Object.fromEntries(NUTRIENTS.map((k) => [k, { type: "number" }]));
 
-export const PICK_SYSTEM = `You match recipe ingredients to foods in the USDA FoodData Central table, for a meal planner.
+export const PICK_SYSTEM = `You match recipe ingredients to foods in two food tables, for a meal planner: USDA FoodData Central, and
+India's (IFCT 2017 and the foods the Indian Nutrient Databank adds). Each candidate shows its table.
 Each ingredient's grams are weighed raw: dry grains, flours and pulses, raw vegetables, fruit, meat and fish, dairy and fats as bought.
-For each ingredient, pick the candidate that is the same food in that state, by its id. Answer "none" when no candidate is the
-same food: a different food, even a close one, is none. With none, also give your own best estimate of the ingredient's values
+For each ingredient, pick the candidate from either table that is the same food in that state, by its id: the closest in kind and
+state (a split, husked dal is not the whole seed). Answer "none" when no candidate is the same food: a different food, even a close
+one, is none. With none, also give your own best estimate of the ingredient's values
 per 100 g: ${NUTRIENTS.join(", ")} (kcal; grams for the rest). Answer every ingredient, by the name given.`;
 export const PICK_SCHEMA = { type: "object", properties: { ingredients: { type: "array", items: { type: "object", properties: {
   name: { type: "string" }, pick: { type: "string" }, ...VALUE_PROPS }, required: ["name", "pick"] } } }, required: ["ingredients"] };
@@ -112,8 +141,8 @@ export const WEB_SCHEMA = { type: "object", properties: { foods: { type: "array"
 /** The most foods one web search asks about. */
 const SEARCH_BATCH = 5;
 
-/** Each ingredient's values per 100 g, by normalised name: the table's first; the rest in one pick call over their closest USDA
- *  foods, then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. One the pick
+/** Each ingredient's values per 100 g, by normalised name: the table's first; the rest in one pick call over their closest foods
+ *  of both bundled tables (USDA, INDB), then a web search for the ones no USDA food is (one read call a search), then the pick call's own estimate. One the pick
  *  answer leaves out goes on like a none; a none with no estimate gets one more call for it. All found are saved once. An
  *  ingredient none of these gives (a failed call) is left out, so its dish has no numbers yet. */
 export async function ingredientValues(ask: Ask, names: readonly string[], src: IngredientSource): Promise<Map<string, IngredientValue>> {
@@ -125,9 +154,9 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
   const unknown = keys.filter(([k]) => !out.has(k));
   if (!unknown.length) return out;
   const at = (src.now ?? (() => new Date()))().toISOString();
-  const cands = new Map(unknown.map(([k, n]) => [k, usdaSearch(n)]));
+  const cands = new Map(unknown.map(([k, n]) => [k, candidatesFor(n)]));
   const r = await ask<{ ingredients?: Record<string, unknown>[] }>("ingredients", { system: PICK_SYSTEM, schema: PICK_SCHEMA,
-    user: `Ingredients (JSON):\n${JSON.stringify(unknown.map(([k, n]) => ({ name: n, candidates: cands.get(k)!.map((f) => ({ id: String(f.id), food: f.desc })) })))}` });
+    user: `Ingredients (JSON):\n${JSON.stringify(unknown.map(([k, n]) => ({ name: n, candidates: cands.get(k)!.map((c) => ({ id: c.id, food: c.food, table: c.table })) })))}` });
   if (!r.ok) { log(`ingredients: not matched (${r.code}) for ${unknown.map(([, n]) => n).join(", ")}`); return out; }
   const found: IngredientValue[] = [];
   const none: { key: string; name: string; estimate: Numbers | null }[] = [];
@@ -135,8 +164,9 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
     const k = ingredientKey(String(x?.name ?? ""));
     const name = unknown.find(([u]) => u === k)?.[1];
     if (!name || found.some((f) => f.name === k) || none.some((y) => y.key === k)) continue;
-    const f = cands.get(k)!.find((c) => String(c.id) === String(x.pick ?? "").trim());
-    if (f) found.push({ name: k, per: f.per, source: `usda:${f.id}`, food: f.desc, at });
+    const pick = String(x.pick ?? "").trim();
+    const f = cands.get(k)!.find((c) => c.id === pick) ?? cands.get(k)!.find((c) => c.id.endsWith(`:${pick}`));
+    if (f) found.push({ name: k, per: f.per, source: f.id, food: f.food, at });
     else none.push({ key: k, name, estimate: valuesOf(x) });
   }
   // One the answer left out goes on as a none: one ingredient never costs its dish the numbers.
@@ -180,6 +210,15 @@ export async function ingredientValues(ask: Ask, names: readonly string[], src: 
   log(`ingredients: ${found.map((f) => `${f.name} (${f.source})`).join(", ") || "none"} saved${missed.length ? `; not found: ${missed.join(", ")}` : ""}`);
   return out;
 }
+
+/** An ingredient's candidates: its closest USDA foods, then its closest INDB ones, each id carrying its table (`usda:<fdcId>`,
+ *  `indb:<code>`, the source it is saved with). */
+type Candidate = { id: string; food: string; table: string; per: Numbers };
+const TABLE: Record<string, string> = { ifct2017: "India (IFCT 2017)", cofid: "India (INDB, from UK CoFID)" };
+export const candidatesFor = (name: string): Candidate[] => [
+  ...usdaSearch(name).map((f) => ({ id: `usda:${f.id}`, food: f.desc, table: "USDA", per: f.per })),
+  ...indbSearch(name).map((f) => ({ id: `indb:${f.id}`, food: f.desc, table: TABLE[f.origin] ?? "India", per: f.per })),
+];
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 /** One unit of a dish in numbers: each ingredient's grams / 100 × its values, summed (rounded to 0.1). Null when any ingredient
