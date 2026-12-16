@@ -10,7 +10,8 @@
 // pairwise call per soft wish.
 //
 //   bun evals/eval-nutrition-plan.ts --fake                     plumbing only, fake models, no paid call
-//   bun evals/eval-nutrition-plan.ts [--runs 3] [--only nonveg-one-kid,...] [--concurrency 4] [--no-judge]
+//   bun evals/eval-nutrition-plan.ts [--runs 3] [--only nonveg-one-kid,...] [--concurrency 4] [--no-judge] [--dump]
+//   (--dump keeps the tracked arm's plan and revise prompts and answers in results.json)
 //
 // Prod models: plan/revise on GPT-6.1 Terra, numbers on DeepSeek V4.1 Flash, scored by the decision model. The web search is a
 // stub (no results). Costs real money unless --fake. Out: evals/results/nutrition-plan-<timestamp>/report.md + results.json.
@@ -33,7 +34,7 @@ import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-ke
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
 
-const FAKE = flag("fake"), RUNS = Number(arg("runs") ?? (FAKE ? 1 : 3)), JUDGE = !flag("no-judge");
+const FAKE = flag("fake"), RUNS = Number(arg("runs") ?? (FAKE ? 1 : 3)), JUDGE = !flag("no-judge"), DUMP = flag("dump");
 const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 const OUT = arg("out") ?? join(import.meta.dir, "results", `nutrition-plan-${FAKE ? "fake-" : ""}${stamp}`);
 const only = arg("only")?.split(",").filter(Boolean);
@@ -85,7 +86,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
     let book: Map<string, ReturnType<ReturnType<typeof numbersBook>["of"]>> = new Map();
     let servings: Record<string, number | null> = {};
     const reviseUsers: string[] = [];
-    const arm = await withHome(h, { fake: FAKE, capture: (p, j, user) => { if (p === "plan" || p === "revise") ansT.push({ purpose: p, json: j }); if (p === "revise" && user) reviseUsers.push(user); } }, async (k) => {
+    // --dump: the tracked arm's plan and revise prompts with their answers, kept in results.json for reading a run afterwards.
+    const prompts: { purpose: string; user?: string; json: unknown }[] = [];
+    const arm = await withHome(h, { fake: FAKE, capture: (p, j, user) => { if (p === "plan" || p === "revise") { ansT.push({ purpose: p, json: j }); if (DUMP) prompts.push({ purpose: p, user, json: j }); } if (p === "revise" && user) reviseUsers.push(user); } }, async (k) => {
       const a = await plan(k, h, seedT, ansT);
       const nb = numbersBook(k.kit.db);
       for (const d of new Set([...a.plan, ...base.plan].flatMap((m) => m.dishes))) book.set(dishKey(d), nb.of(d));
@@ -264,7 +267,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
         stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs,
         // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
         mealPortions: arm.household.tree.flatMap((n) => (n.portions ?? []).filter((p) => p.date).map((p) => ({ who: n.id, date: p.date, meal: p.meal, dish: p.dish, count: p.count, unit: p.unit ?? null }))) },
-      plans: { baseline: base.plan, tracked: arm.plan } };
+      plans: { baseline: base.plan, tracked: arm.plan }, ...(DUMP ? { prompts } : {}) };
   } catch (e) { return { household: h.id, run, ok: false, ms: Date.now() - t0, error: String((e as Error)?.stack ?? e).slice(0, 600), checks: [] as Check[], soft: [] as { better: string }[] }; }
 }
 

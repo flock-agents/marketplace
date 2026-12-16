@@ -5,7 +5,7 @@ import { SETUP, history, householdNode, person, routine3, said } from "../build"
 import type { NutritionHousehold } from "../types";
 
 const LIGHT = "I keep my dinner light, just one roti with a sabzi or a bowl of salad.";
-const tree = [householdNode([{ id: "veg", text: "Vegetarian family: no meat, fish or eggs", meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "range", said: said("we're vegetarian, no eggs", "self") }]),
+const tree = [householdNode([{ id: "veg", text: "Vegetarian family: no meat, fish or eggs", meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "plate", said: said("we're vegetarian, no eggs", "self") }]),
   { ...person("self", "Neha", "woman"), needs: [{ id: "neha-light-dinner", text: "Keeps her dinner light: one roti with a sabzi, or a bowl of salad", meals: ["Dinner"], hard: false, scope: "plate", said: said(LIGHT, "self") }] },
   person("arjun", "Arjun", "man"), person("ishaan", "Ishaan", "man")];
 
