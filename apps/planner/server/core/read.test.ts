@@ -240,6 +240,9 @@ describe("nutrition in the read", () => {
     const bread = { unit: "piece" as const, per: { kcal: 70, protein_g: 2, carbs_g: 14, fat_g: 1, fibre_g: 2 }, from: "model" as const };
     expect(["Aloo paratha", "Aloo parathas", "Phulka", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([3, 3, null, null]);
     expect(READ_SYSTEM).toContain("never one row for");
+    // Round 8: a stated count is a portion, never a need; "a portion" is gone from the need scope list.
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"<person> eats only 2 phulkas at lunch" is a portion on that dish for that person at that meal, never a need`);
+    expect(READ_SYSTEM).not.toContain("an allergy, a portion,");
     // A dish's numbers and contents name a planned or kept dish exactly (round 7 S1), the kept ones listed for the read.
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("is written exactly as one of the planned dishes or their kept dishes");
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("A dish correction (dish_contents, nutrition.dishes) gets no line here: code says whether it was kept.");

@@ -343,7 +343,7 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
   how often they want something (a dish they add as one of a meal's options goes in "options" instead). Save each with common sense, as a clean and specific rule a cook can act on: for whom, at
   which meals and in which situation it really applies, and what to do then.
-${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a portion, a dish kept for a set day,
+${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a dish kept for a set day,
   how a dish is made for them); "range" for a need judged across days: how often something comes, repeats and variety ("rice
   about once a week", "dosa weekly", "not the same sabzi again so soon", "chole once a week"). A dish they keep for a set day ("Friday is khichdi night",
   "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
@@ -401,7 +401,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
-  portions: any count anyone says of what a person has of a dish, tracked or not, in pieces or a household measure (piece, bowl,
+  portions: any count anyone says of what a person has of a dish, tracked or not ("<person> eats only 2 phulkas at lunch" is a
+  portion on that dish for that person at that meal, never a need), in pieces or a household measure (piece, bowl,
   cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
   planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
