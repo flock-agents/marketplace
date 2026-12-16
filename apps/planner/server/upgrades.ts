@@ -10,6 +10,9 @@ import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
+import type { Ask } from "./core/ask";
+import { missingWho, whoIsWho } from "./core/whoIsWho";
+import type { TreeNode } from "./core/types";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
 
@@ -157,6 +160,84 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7.3", name: "ages from the notes", run: agesFromNotes },
   { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade }];
 
+/** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
+ *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The
+ *  sync steps never pass a model step that is not done. */
+type ModelUpgrade = { version: string; name: string; run: (ask: Ask, db: Db, changes: Change[]) => Promise<Record<string, number> | null> };
+
+/** Who is who from the notes (owner, 16 Dec: portions by life stage and sex): in a home set up before the read kept a person's age
+ *  and sex, one small model call over each person's saved notes and relation (core/whoIsWho.ts) fills them where missing, with
+ *  whether someone with no age is clearly an adult and their appetite words. The model judges, code stores. A failed call fills
+ *  nothing (portions as before). */
+async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record<string, number> | null> {
+  let people = 0;
+  for (const h of db.select().from(planner_household).all()) {
+    let tree: TreeNode[];
+    try { tree = JSON.parse(h.tree); } catch { continue; }
+    if (!Array.isArray(tree)) continue;
+    const fills = await whoIsWho(ask, missingWho(tree));
+    if (!fills) return null;
+    if (!fills.size) continue;
+    // Written over the tree as it is now (a turn may have saved it meanwhile): each field only where it is still missing.
+    const here = db.transaction((txRaw) => {
+      const tx = txRaw as unknown as Db;
+      const row = tx.select().from(planner_household).where(eq(planner_household.id, h.id)).get();
+      let now: TreeNode[];
+      try { now = JSON.parse(row?.tree ?? "[]"); } catch { return 0; }
+      let n = 0;
+      const out = now.map((p) => {
+        const f = fills.get(p.id);
+        if (!f || p.kind !== "person") return p;
+        const add = Object.fromEntries(Object.entries(f).filter(([k]) => (p as Record<string, unknown>)[k] === undefined));
+        if (!Object.keys(add).length) return p;
+        n++;
+        return { ...p, ...add };
+      });
+      if (n) tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+      return n;
+    });
+    if (here) { changes.push(["planner_household", h.id, "update", "app"]); people += here; }
+  }
+  return { people };
+}
+
+/** The upgrades that need the model, oldest first, in version order with UPGRADES. */
+export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name: "who is who from the notes", run: whoFromNotes }];
+
+/** The model upgrade this home is due: the first not done, once every sync step before it is done (a home that has not had
+ *  its sync steps, such as a test's, is never due). */
+export function modelUpgradeDue(db: Db): ModelUpgrade | null {
+  const v = getHouse(db).data_version ?? null;
+  const m = MODEL_UPGRADES.find((u) => olderThan(v, u.version));
+  if (!m) return null;
+  const before = UPGRADES.filter((u) => olderThan(u.version, m.version));
+  return before.every((u) => !olderThan(v, u.version)) ? m : null;
+}
+
+/** Run each model upgrade this home is due, in order, then the sync steps after it; a failed one stops here (tried again on the
+ *  next call: the next boot, or the next plan turn). */
+export async function runModelUpgrades(db: Db, emit: Emit, ask: Ask, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): Promise<string[]> {
+  const out: string[] = [];
+  for (let m = modelUpgradeDue(db); m; m = modelUpgradeDue(db)) {
+    const changes: Change[] = [];
+    let did: Record<string, number> | null;
+    try { did = await m.run(ask, db, changes); } catch (e) { did = null; log(`data ${m.version} (${m.name}): ${e instanceof Error ? e.message : String(e)}`); }
+    if (!did) { const line = `data ${m.version} (${m.name}): not done, tried again next time`; out.push(line); log(line); emitAll(emit, changes); return out; }
+    const version = m.version;
+    db.transaction((txRaw) => {
+      const tx = txRaw as unknown as Db, h = getHouse(tx);
+      tx.update(house).set({ data_version: version }).where(eq(house.id, h.id)).run();
+      changes.push(["house", h.id, "update", "app"]);
+    });
+    emitAll(emit, changes);
+    const line = `data ${m.version} (${m.name}): ${JSON.stringify(did)}`;
+    out.push(line);
+    log(line);
+    out.push(...runUpgrades(db, emit, now, log));
+  }
+  return out;
+}
+
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {
   if (!a) return true;
@@ -170,6 +251,8 @@ export function runUpgrades(db: Db, emit: Emit, now: Date = new Date(), log: (li
   const out: string[] = [];
   for (const u of UPGRADES) {
     if (!olderThan(getHouse(db).data_version ?? null, u.version)) continue;
+    // A model step before this one not done yet: wait for it (runModelUpgrades).
+    if (MODEL_UPGRADES.some((m) => olderThan(m.version, u.version) && olderThan(getHouse(db).data_version ?? null, m.version))) break;
     const changes: Change[] = [];
     const did = db.transaction((txRaw) => {
       const tx = txRaw as unknown as Db;

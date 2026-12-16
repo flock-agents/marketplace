@@ -184,6 +184,9 @@ export type CycleDeps = {
   contents?: ContentsBook;
   /** What Flock knows of the household's people (ages), for sizing a newly tracked person's default portions. */
   facts?: () => Promise<HouseholdFacts | null>;
+  /** Run before each turn (a message, a plan, a top-up, tracking): a data upgrade that needs the model and is due (upgrades.ts
+   *  runModelUpgrades), so a turn reads the household it filled. Never fails a turn. */
+  beforeTurn?: () => Promise<void>;
   /** What dishes' portions have in them (dishBook.ts numbersBook). */
   numbers?: NumbersBook;
   /** Every dish in the family's dish book (dishBook.ts libraryNames): a correction naming a general dish ("our dal") is matched
@@ -1715,7 +1718,7 @@ export function cycle(d: CycleDeps) {
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
   let running: Promise<unknown> = Promise.resolve();
   const inTurn = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => {
-    const next = running.then(() => f(...a));
+    const next = running.then(async () => { await d.beforeTurn?.().catch(() => undefined); return f(...a); });
     running = next.catch(() => undefined);
     return next;
   };

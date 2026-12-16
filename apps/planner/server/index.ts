@@ -53,6 +53,8 @@ orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
   household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), search: (req) => sdkSearch(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); },
   attached: () => (flock.env.agent?.id ? `agent:${flock.env.agent.id}` : null) });
+// The data upgrades that need the model (upgrades.ts runModelUpgrades), after the boot's; each turn tries again while one is due.
+void planner.upgrade();
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;

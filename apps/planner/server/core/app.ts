@@ -18,6 +18,7 @@ import { planStore } from "./planStore";
 import { prepHabits, prepOpenOf, setPrepHabit } from "./prepBook";
 import { mountCoreRoutes } from "./routes";
 import { householdFacts, interviewOpen, openSetupQuestions, setupStatus } from "./setup";
+import { runModelUpgrades } from "../upgrades";
 
 /** New dishes a week as saved: a number of 0 or more as it is (a saved 0 stays 0); unset or unreadable is the setting's own
  *  default, 2 (db/constants.ts; owner, 15 Dec: the 5.0 core fell back to 0). */
@@ -35,7 +36,9 @@ export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: stri
   log?: (line: string) => void;
   /** The planner's paired agent as a caller (`agent:<id>`), null when unpaired (core/routes.ts RouteDeps.attached). */
   attached?: () => string | null };
-export type Planner = { week: WeekDeps; cycle: Cycle };
+/** `upgrade`: the data upgrades that need the model, when due (upgrades.ts runModelUpgrades); the boot calls it, and so does each
+ *  turn. One at a time. */
+export type Planner = { week: WeekDeps; cycle: Cycle; upgrade: () => Promise<void> };
 
 export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const households = householdStore(d.db, d.emit);
@@ -44,7 +47,11 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const ask = askWith(d.model);
   const score = (d.scorer ?? scorerOf()) === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask, log) : llmScorer(ask);
   const numbers = numbersBook(d.db, d.emit, "app", d.search, log);
+  let upgrading: Promise<void> | null = null;
+  const upgrade = (): Promise<void> => (upgrading ??= runModelUpgrades(d.db, d.emit, ask, d.now(), log).then(() => undefined, (e) => log(`a model data upgrade did not run: ${e instanceof Error ? e.message : String(e)}`))
+    .finally(() => { upgrading = null; }));
   const run = cycle({
+    beforeTurn: upgrade,
     households, plans, ask, score, today: () => todayStr(householdClock(d.now())), time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => newDishesAllowance(setting(d.db, "new_dishes_per_week")), dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
@@ -83,5 +90,5 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     setPrepHabit: (h, by) => setPrepHabit(d.db, h, by, d.emit),
   });
   mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, numbers, household: d.household, now: d.now, ...(d.attached ? { attached: d.attached } : {}) });
-  return { week: { plans, households, numbers }, cycle: run };
+  return { week: { plans, households, numbers }, cycle: run, upgrade };
 }

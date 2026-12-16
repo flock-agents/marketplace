@@ -3,7 +3,10 @@
 // an app order that was never paid; the stock questions' state; an unpaid order still to be spoken of. Today is Monday 14 Dec.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { olderThan, runUpgrades, UPGRADES } from "./upgrades";
+import { MODEL_UPGRADES, modelUpgradeDue, olderThan, runModelUpgrades, runUpgrades, UPGRADES } from "./upgrades";
+import { askWith } from "./core/ask";
+import { fakeModel } from "./core/fakeModel.fixture";
+import { portionPeople } from "./core/numbers";
 
 const LAST = UPGRADES[UPGRADES.length - 1].version;
 
@@ -210,5 +213,103 @@ describe("the 5.7.3 upgrade (live run 6: a person's age was only in their notes)
     const tree = k.planner.week.households.load().household.tree;
     expect(tree.map((n) => [n.id, n.age ?? null])).toEqual([["household", null], ["son", 4], ["daughter", 11], ["gran", 70], ["baby", null], ["self", null]]);
     expect(tree.find((n) => n.id === "son")!.about).toEqual(["4 years old"]);
+  });
+});
+
+// Owner, 16 Dec (portions by life stage and sex): older homes get each person's age and sex from what the family already said, by
+// one small model call over each person's saved notes and relation; the model judges, code stores. A failed call leaves the fields
+// empty (portions as before) and is tried again on the next upgrade or plan run.
+describe("the 5.7.5 upgrade: who is who from the notes", () => {
+  const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  const VIRU = [person("household", "Household", { kind: "household", nutrition: { on: true } }), person("self", "Viru", { about: ["works in Pune"] }),
+    person("wife", "Ekta", { needs: [{ id: "n1", text: "A light dinner", meals: ["Dinner"], hard: false, said: { quote: "Ekta keeps dinner light", by: "Viru" } }] }),
+    person("son", "Anay", { about: ["goes to playschool"], said: [{ quote: "my son Anay is four" }] }), person("mother", "Kamla", { age: 70 })];
+  const ANSWER = { people: [{ id: "self", age: null, sex: "man", adult: true, appetite: null }, { id: "wife", age: null, sex: "woman", adult: true, appetite: "a small eater" },
+    { id: "son", age: 4, sex: "man", adult: null, appetite: null }, { id: "mother", age: 99, sex: "woman", adult: true, appetite: null }, { id: "ghost", age: 30, sex: "man" }] };
+  async function home(answers: unknown[], tree: object[] = VIRU) {
+    const { house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    k.kit.db.update(house).set({ data_version: "5.7.4" }).run();
+    const model = fakeModel({ people: answers });
+    return { k, model, ask: askWith(model) };
+  }
+  const run = (k: Awaited<ReturnType<typeof boot>>, ask: ReturnType<typeof askWith>, logged: string[] = []) => runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
+
+  it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
+    expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5"]);
+    expect(UPGRADES.every((u) => olderThan(u.version, "5.7.5"))).toBe(true);
+  });
+
+  it("on Viru-like notes (a wife, a son aged four): one call; age and sex filled where missing; a kept age stays; stages follow", async () => {
+    const { k, model, ask } = await home([ANSWER]);
+    const logged: string[] = [];
+    await run(k, ask, logged);
+    expect(model.purposes()).toEqual(["people"]);
+    const user = model.calls[0].user;
+    // Each person's relation, notes and the words said of them; never the household node.
+    for (const said of ['"id":"wife"', '"name":"Ekta"', "A light dinner", "my son Anay is four", "goes to playschool", '"id":"mother"']) expect(user).toContain(said);
+    expect(user).not.toContain('"id":"household"');
+    const tree = k.planner.week.households.load().household.tree;
+    const of = (id: string) => tree.find((n) => n.id === id)! as any;
+    expect([of("self").sex, of("self").adult, of("self").age]).toEqual(["man", true, undefined]);
+    expect([of("wife").sex, of("wife").adult, of("wife").appetite]).toEqual(["woman", true, "a small eater"]);
+    expect([of("son").age, of("son").sex]).toEqual([4, "man"]);
+    expect([of("mother").age, of("mother").sex]).toEqual([70, "woman"]);
+    expect(tree.some((n) => n.id === "ghost")).toBe(false);
+    expect(Object.fromEntries(portionPeople(k.planner.week.households.load().household, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", wife: "woman", son: "child", mother: "elder" });
+    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+    expect(logged).toContain('data 5.7.5 (who is who from the notes): {"people":4}');
+    // Once: the next run asks nothing.
+    await run(k, ask);
+    expect(model.calls).toHaveLength(1);
+  });
+
+  it("a failed call leaves the fields empty and the version where it was; the next run tries again", async () => {
+    const { k, ask: down } = await home([]);
+    const logged: string[] = [];
+    await run(k, down, logged);
+    expect(k.rows("house")[0].data_version).toBe("5.7.4");
+    expect(k.planner.week.households.load().household.tree.some((n) => (n as any).sex)).toBe(false);
+    expect(logged.some((l) => l.startsWith("data 5.7.5 (who is who from the notes): not done"))).toBe(true);
+    const model = fakeModel({ people: [ANSWER] });
+    await run(k, askWith(model));
+    expect(model.calls).toHaveLength(1);
+    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+  });
+
+  it("nobody missing anything: done with no call", async () => {
+    const full = VIRU.map((n) => (n.kind === "person" ? { ...n, age: 40, sex: "woman" } : n));
+    const { k, model, ask } = await home([ANSWER], full);
+    await run(k, ask);
+    expect(model.calls).toHaveLength(0);
+    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+  });
+
+  it("due only on a home whose sync steps are done: a fresh test home (no version) is never asked", async () => {
+    const k = await boot({ now: () => NOW });
+    expect(modelUpgradeDue(k.kit.db)).toBeNull();
+    const { k: old } = await home([ANSWER]);
+    expect(modelUpgradeDue(old.kit.db)?.version).toBe("5.7.5");
+  });
+
+  it("before a plan turn (set_tracking here) on a home where it is due: filled first, so the read-back has the new stage words", async () => {
+    const { house } = await import("./db/schema");
+    // Ekta's appetite words would send her portions to the numbers read: left out here, so no other call is made.
+    const model = fakeModel({ people: [{ people: ANSWER.people.map((p) => ({ ...p, appetite: null })) }] });
+    const k = await boot({ model, now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const stored = k.planner.week.households.load();
+    const off = VIRU.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: false } } : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: off as never, routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] } as never },
+      setup: { ...stored.setup, firstPlan: { from: "2026-12-10", to: "2026-12-12" }, settledAt: "2026-12-11T10:00:00.000Z" } }, "test");
+    k.kit.db.update(house).set({ data_version: "5.7.4" }).run();
+    k.planner.week.plans.save([{ date: TOMORROW, meal: "Lunch", status: "cook", dishes: ["Besan chilla"], plates: [{ who: "household", dishes: ["Besan chilla"] }] }], "app");
+    const r = await k.op("set_tracking", { on: true });
+    expect(model.purposes()).toEqual(["people"]);
+    expect(r.view).toBe("I have assumed man portion sizes for Viru, woman for Ekta, child for Anay, and elder for Kamla, correct me if I am wrong.\nTomorrow:\nLunch:\n"
+      + "Viru: Besan chilla 3\nEkta: Besan chilla 2\nAnay: Besan chilla 1½\nKamla: Besan chilla 2");
   });
 });
