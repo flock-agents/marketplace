@@ -53,6 +53,10 @@ describe("applyChanges", () => {
     const bad = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "x", kind: "person", name: "X", sex: "other", adult: "yes", appetite: "  " } as never] } }, TODAY);
     const x = bad.tree.find((n) => n.id === "x")!;
     expect([x.sex, x.adult, x.appetite]).toEqual([undefined, undefined, undefined]);
+    // Elder (upgrade 5.7.6's fill) stays across a later change too.
+    const gran = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "father-in-law", kind: "person", name: "Appa", sex: "man", adult: true, elder: true } as never] } }, TODAY);
+    const later = applyChanges(gran, { tree: { upsert: [{ id: "father-in-law", about: ["walks every morning"] } as never] } }, TODAY);
+    expect(later.tree.find((n) => n.id === "father-in-law")).toMatchObject({ sex: "man", adult: true, elder: true });
   });
 
   it("removes nodes and needs by id, never the household", () => {

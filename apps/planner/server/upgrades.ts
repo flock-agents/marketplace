@@ -175,7 +175,7 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
     let tree: TreeNode[];
     try { tree = JSON.parse(h.tree); } catch { continue; }
     if (!Array.isArray(tree)) continue;
-    const fills = await whoIsWho(ask, missingWho(tree));
+    const fills = await whoIsWho(ask, missingWho(tree), tree);
     if (!fills) return null;
     if (!fills.size) continue;
     // Written over the tree as it is now (a turn may have saved it meanwhile): each field only where it is still missing.
@@ -202,7 +202,10 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
 }
 
 /** The upgrades that need the model, oldest first, in version order with UPGRADES. */
-export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name: "who is who from the notes", run: whoFromNotes }];
+export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name: "who is who from the notes", run: whoFromNotes },
+  // Live run 7: 5.7.5 left the owner's sex empty (the call did not know how people relate). Run again with the relations: it fills
+  // only what is still missing.
+  { version: "5.7.6", name: "who is who from the notes, again", run: whoFromNotes }];
 
 /** The model upgrade this home is due: the first not done, once every sync step before it is done (a home that has not had
  *  its sync steps, such as a test's, is never due). */
@@ -218,10 +221,14 @@ export function modelUpgradeDue(db: Db): ModelUpgrade | null {
  *  next call: the next boot, or the next plan turn). */
 export async function runModelUpgrades(db: Db, emit: Emit, ask: Ask, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): Promise<string[]> {
   const out: string[] = [];
+  // A step run again under a later version ("again") is done with no call when it already ran in this pass.
+  const ran = new Set<ModelUpgrade["run"]>();
   for (let m = modelUpgradeDue(db); m; m = modelUpgradeDue(db)) {
     const changes: Change[] = [];
     let did: Record<string, number> | null;
-    try { did = await m.run(ask, db, changes); } catch (e) { did = null; log(`data ${m.version} (${m.name}): ${e instanceof Error ? e.message : String(e)}`); }
+    if (ran.has(m.run)) did = {};
+    else try { did = await m.run(ask, db, changes); } catch (e) { did = null; log(`data ${m.version} (${m.name}): ${e instanceof Error ? e.message : String(e)}`); }
+    if (did) ran.add(m.run);
     if (!did) { const line = `data ${m.version} (${m.name}): not done, tried again next time`; out.push(line); log(line); emitAll(emit, changes); return out; }
     const version = m.version;
     db.transaction((txRaw) => {

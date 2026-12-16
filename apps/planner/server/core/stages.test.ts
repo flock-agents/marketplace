@@ -75,4 +75,10 @@ describe("a person's stage from their age and sex", () => {
     expect(lifeStage({ sex: "man" })).toBeNull();
     expect(lifeStage({})).toBeNull();
   });
+  it("no age: of the grandparents' generation (the model read them so: a grandparent, a parent-in-law) is an elder (owner, 17 Dec)", () => {
+    expect(lifeStage({ sex: "man", adult: true, elder: true })).toBe("elder");
+    expect(lifeStage({ elder: true })).toBe("elder");
+    // An age said comes first.
+    expect(lifeStage({ age: 45, sex: "woman", elder: true })).toBe("woman");
+  });
 });

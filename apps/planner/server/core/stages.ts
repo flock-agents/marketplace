@@ -31,9 +31,10 @@ export function stagePortion(man: number, manUnit: Measure, stage: LifeStage, un
   return n === null ? null : roundPortion(n, unit);
 }
 
-/** A person's stage from what is known of them: their age (years) and sex; with no age, `adult` (the model read them as clearly
- *  grown up) goes by sex alone, `child` (Flock's child group) is a child; else null: unknown, the model judges their portions. */
-export function lifeStage(p: { age?: number | null; sex?: Sex | null; adult?: boolean | null; child?: boolean | null }): LifeStage | null {
+/** A person's stage from what is known of them: their age (years) and sex; with no age, `elder` (the model read them as of the
+ *  grandparents' generation) is an elder, `adult` (clearly grown up) goes by sex alone, `child` (Flock's child group) is a child;
+ *  else null: unknown, the model judges their portions. */
+export function lifeStage(p: { age?: number | null; sex?: Sex | null; adult?: boolean | null; elder?: boolean | null; child?: boolean | null }): LifeStage | null {
   const sex = p.sex ?? null;
   if (typeof p.age === "number" && Number.isFinite(p.age) && p.age >= 0) {
     const a = p.age;
@@ -44,6 +45,7 @@ export function lifeStage(p: { age?: number | null; sex?: Sex | null; adult?: bo
     if (a <= 60) return sex ?? "adult";
     return "elder";
   }
+  if (p.elder) return "elder";
   if (p.adult) return sex ?? "adult";
   if (p.child) return "child";
   return null;

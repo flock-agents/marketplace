@@ -65,6 +65,9 @@ export type TreeNode = {
    *  when no age is said but they are clearly grown up. With the age, code knows their portion stage (stages.ts lifeStage). */
   sex?: "man" | "woman";
   adult?: boolean;
+  /** True when no age is said but the model read them as of the grandparents' generation (a grandparent, a parent-in-law;
+   *  owner, 17 Dec): an elder's portions. */
+  elder?: boolean;
   /** What the family said about this person's build or appetite, in their words ("eats a lot", "small eater", "tall"): their
    *  portions are then the numbers read's to judge from their stage's usual (owner, 16 Dec). */
   appetite?: string;

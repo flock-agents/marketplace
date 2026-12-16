@@ -257,7 +257,7 @@ export function portionPeople(h: Household, facts: HouseholdFacts | null): Porti
   return tracked(h).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
     const age: number | null = f?.age ?? (typeof n.age === "number" ? n.age : null);
-    const stage = lifeStage({ age, sex: n.sex ?? null, adult: n.adult ?? null, child: f?.child ?? null });
+    const stage = lifeStage({ age, sex: n.sex ?? null, adult: n.adult ?? null, elder: n.elder ?? null, child: f?.child ?? null });
     return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: (n.portions ?? []).filter((r) => r.by === "family"),
       ...(n.sex ? { sex: n.sex } : {}), ...(n.appetite ? { appetite: n.appetite } : {}) };
   });

@@ -86,6 +86,7 @@ function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today
     // Who is who for portions (owner, 16 Dec), as the read gave it, else as kept.
     ...(n.sex === "man" || n.sex === "woman" ? { sex: n.sex } : had?.sex ? { sex: had.sex } : {}),
     ...(n.adult === true ? { adult: true } : had?.adult ? { adult: true } : {}),
+    ...((n as { elder?: unknown }).elder === true ? { elder: true } : had?.elder ? { elder: true } : {}),
     ...(str(n.appetite) ? { appetite: str(n.appetite) } : had?.appetite ? { appetite: had.appetite } : {}),
   };
 }

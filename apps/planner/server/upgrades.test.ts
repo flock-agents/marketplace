@@ -7,6 +7,7 @@ import { MODEL_UPGRADES, modelUpgradeDue, olderThan, runModelUpgrades, runUpgrad
 import { askWith } from "./core/ask";
 import { fakeModel } from "./core/fakeModel.fixture";
 import { portionPeople } from "./core/numbers";
+import { WHO_SCHEMA, WHO_SYSTEM } from "./core/whoIsWho";
 
 const LAST = UPGRADES[UPGRADES.length - 1].version;
 
@@ -239,7 +240,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
   const run = (k: Awaited<ReturnType<typeof boot>>, ask: ReturnType<typeof askWith>, logged: string[] = []) => runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
-    expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5"]);
+    expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6"]);
     expect(UPGRADES.every((u) => olderThan(u.version, "5.7.5"))).toBe(true);
   });
 
@@ -260,8 +261,10 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect([of("mother").age, of("mother").sex]).toEqual([70, "woman"]);
     expect(tree.some((n) => n.id === "ghost")).toBe(false);
     expect(Object.fromEntries(portionPeople(k.planner.week.households.load().household, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", wife: "woman", son: "child", mother: "elder" });
-    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+    expect(k.rows("house")[0].data_version).toBe("5.7.6");
     expect(logged).toContain('data 5.7.5 (who is who from the notes): {"people":4}');
+    // 5.7.6 runs the same step again: done with no second call in the same run.
+    expect(logged).toContain('data 5.7.6 (who is who from the notes, again): {}');
     // Once: the next run asks nothing.
     await run(k, ask);
     expect(model.calls).toHaveLength(1);
@@ -277,7 +280,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     const model = fakeModel({ people: [ANSWER] });
     await run(k, askWith(model));
     expect(model.calls).toHaveLength(1);
-    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+    expect(k.rows("house")[0].data_version).toBe("5.7.6");
   });
 
   it("nobody missing anything: done with no call", async () => {
@@ -285,7 +288,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     const { k, model, ask } = await home([ANSWER], full);
     await run(k, ask);
     expect(model.calls).toHaveLength(0);
-    expect(k.rows("house")[0].data_version).toBe("5.7.5");
+    expect(k.rows("house")[0].data_version).toBe("5.7.6");
   });
 
   it("due only on a home whose sync steps are done: a fresh test home (no version) is never asked", async () => {
@@ -293,6 +296,45 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect(modelUpgradeDue(k.kit.db)).toBeNull();
     const { k: old } = await home([ANSWER]);
     expect(modelUpgradeDue(old.kit.db)?.version).toBe("5.7.5");
+  });
+
+  // Live run 7: 5.7.5 left Viru's sex empty (he was only "self", with his name and quotes; nothing said Ekta was his wife), so he
+  // got an adult's ⅞. The call is given how everyone relates to whoever set up the planner, and who said each quote.
+  const LIVE7 = [person("household", "Household", { kind: "household", nutrition: { on: true } }),
+    person("self", "Viru", { said: [{ quote: "Ekta and I cook ourselves.", by: "Viru" }] }),
+    person("wife", "Ekta", { sex: "woman", adult: true, said: [{ quote: "Ekta and I cook ourselves.", by: "Viru" }] }),
+    person("son", "Anay", { age: 4, sex: "man" }), person("father-in-law", "Appa"), person("meera", "Meera", { about: ["in class 8"] })];
+  it("tells the call who set up the planner and each person's relation to them, and who said each quote", async () => {
+    const { k, model, ask } = await home([{ people: [{ id: "self", age: null, sex: "man", adult: true, elder: null, appetite: null }] }], LIVE7);
+    await run(k, ask);
+    const user = model.calls[0].user;
+    expect(user).toContain("Whoever set up the planner: Viru.");
+    for (const said of ['"id":"self","name":"Viru","relation":"set up the planner"', '"id":"father-in-law","name":"Appa","relation":"father in law"',
+      '"id":"meera","name":"Meera","relation":null', '{"quote":"Ekta and I cook ourselves.","by":"Viru"}']) expect(user).toContain(said);
+    // The family line names everyone with their relation, those already known too (Ekta, Anay).
+    for (const said of ["Ekta: wife", "Anay: son", "Appa: father in law"]) expect(user).toContain(said);
+    expect(user).not.toContain('"id":"son"');
+  });
+  it("the prompt reads sex from relation words both ways, the planner's owner and anyone married as adults, a grandparent or parent-in-law with no age as an elder, a school year as an age", () => {
+    for (const said of ["both ways", "whoever set up the planner", "married", "grandparent", "parent-in-law", "school year", "N + 5"]) expect(WHO_SYSTEM).toContain(said);
+    expect(JSON.stringify(WHO_SCHEMA)).toContain('"elder":{"type":["boolean","null"]}');
+    for (const name of ["Viru", "Ekta", "Priya", "Meera", "Appa"]) expect(WHO_SYSTEM).not.toContain(name);
+  });
+  it("a home already at 5.7.5 whose owner's sex is still empty is asked again (5.7.6) and filled; an elder with no age is an elder", async () => {
+    const { house } = await import("./db/schema");
+    const answer = { people: [{ id: "self", age: null, sex: "man", adult: true, elder: null, appetite: null },
+      { id: "father-in-law", age: null, sex: "man", adult: true, elder: true, appetite: null }, { id: "meera", age: 13, sex: "woman", adult: null, elder: null, appetite: null }] };
+    const { k, model, ask } = await home([answer], LIVE7);
+    k.kit.db.update(house).set({ data_version: "5.7.5" }).run();
+    const logged: string[] = [];
+    await run(k, ask, logged);
+    expect(model.purposes()).toEqual(["people"]);
+    expect(k.rows("house")[0].data_version).toBe("5.7.6");
+    expect(logged).toContain('data 5.7.6 (who is who from the notes, again): {"people":3}');
+    const h = k.planner.week.households.load().household;
+    expect(Object.fromEntries(portionPeople(h, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", wife: "woman", son: "child", "father-in-law": "elder", meera: "teen girl" });
+    await run(k, ask);
+    expect(model.calls).toHaveLength(1);
   });
 
   it("before a plan turn (set_tracking here) on a home where it is due: filled first, so the read-back has the new stage words", async () => {
