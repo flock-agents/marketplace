@@ -6,8 +6,8 @@ import type { NutritionHousehold } from "../types";
 
 const LIGHT = "I keep my dinner light, just one roti with a sabzi or a bowl of salad.";
 const tree = [householdNode([{ id: "veg", text: "Vegetarian family: no meat, fish or eggs", meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "range", said: said("we're vegetarian, no eggs", "self") }]),
-  { ...person("self", "Neha"), needs: [{ id: "neha-light-dinner", text: "Keeps her dinner light: one roti with a sabzi, or a bowl of salad", meals: ["Dinner"], hard: false, scope: "plate", said: said(LIGHT, "self") }] },
-  person("arjun", "Arjun"), person("ishaan", "Ishaan")];
+  { ...person("self", "Neha", "woman"), needs: [{ id: "neha-light-dinner", text: "Keeps her dinner light: one roti with a sabzi, or a bowl of salad", meals: ["Dinner"], hard: false, scope: "plate", said: said(LIGHT, "self") }] },
+  person("arjun", "Arjun", "man"), person("ishaan", "Ishaan", "man")];
 
 export const lightDinnerProtein: NutritionHousehold = {
   id: "light-dinner-protein",
@@ -35,6 +35,6 @@ export const lightDinnerProtein: NutritionHousehold = {
     soft: [], hard: [], portions: [{ who: "self", dish: "Roti", count: 1, meal: "Dinner", line: 2 }], away: [], repeats: [],
   },
   forbidden: [{ who: "all", words: ["chicken", "mutton", "fish", "prawn", "egg", "omelette", "keema", "meat"], why: "household: vegetarian, no egg (fixture)" }],
-  stages: { self: "adult", arjun: "adult", ishaan: "child" },
+  stages: { self: "woman", arjun: "man", ishaan: "child" },
   light: { who: "self", meal: "Dinner", words: LIGHT },
 };

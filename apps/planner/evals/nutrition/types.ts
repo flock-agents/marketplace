@@ -1,6 +1,7 @@
 // Nutrition household evals (owner scope 16 Dec): four families with kids, vegetarian × non-vegetarian, × one kid / two kids.
 // Each expectation here was written from the family's own words, before reading the read or plan prompts (memory:
 // derive-tests-before-reading-prompt). Pure types: no app code.
+import type { LifeStage } from "../../server/core/stages";
 import type { Nutrient } from "../../server/core/nutrition";
 import type { FamilyFixture } from "../live-families";
 
@@ -51,8 +52,9 @@ export type NutritionHousehold = {
   lines: Line[];
   truth: ReadTruth;
   forbidden: Forbidden[];
-  /** Expected life stage per person of the house, everyone tracked when the switch is on (from the ages in facts). */
-  stages: Record<string, "toddler" | "child" | "teen" | "adult" | "elder">;
+  /** Expected life stage per person of the house, everyone tracked when the switch is on (from the ages in facts and the sex the
+   *  setup saved: owner, 16 Dec, portion stages by age and sex). */
+  stages: Record<string, LifeStage>;
   /** A meal a person keeps light in the family's words (live run 6: a firm target against it): the plan eval checks that meal
    *  stays as they described, by a judge, and that any gap left on their target is said short with a reason. */
   light?: { who: string; meal: string; words: string };

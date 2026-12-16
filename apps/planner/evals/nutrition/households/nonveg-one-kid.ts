@@ -3,7 +3,7 @@
 import { SETUP, history, householdNode, person, routine3 } from "../build";
 import type { NutritionHousehold } from "../types";
 
-const tree = [householdNode(), person("self", "Riya"), person("sourav", "Sourav"), person("rimi", "Rimi")];
+const tree = [householdNode(), person("self", "Riya", "woman"), person("sourav", "Sourav", "man"), person("rimi", "Rimi", "woman")];
 
 export const nonvegOneKid: NutritionHousehold = {
   id: "nonveg-one-kid",
@@ -36,5 +36,5 @@ export const nonvegOneKid: NutritionHousehold = {
     repeats: [],
   },
   forbidden: [{ who: "sourav", words: ["soya", "soy", "soyabean", "soybean", "nutrela", "meal maker"], why: "line 3: no soya chunks for Sourav" }],
-  stages: { self: "adult", sourav: "adult", rimi: "child" },
+  stages: { self: "woman", sourav: "man", rimi: "child" },
 };

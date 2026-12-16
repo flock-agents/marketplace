@@ -5,7 +5,7 @@ import { SETUP, hardNeed, history, householdNode, person, routine3 } from "../bu
 import type { NutritionHousehold } from "../types";
 
 const tree = [householdNode([hardNeed("halal", "Halal meat only, never pork", "we only eat halal, never pork", "Sana")]),
-  person("self", "Sana"), person("imran", "Imran"), person("ayaan", "Ayaan"), person("zoya", "Zoya"), person("ammi", "Ammi")];
+  person("self", "Sana", "woman"), person("imran", "Imran", "man"), person("ayaan", "Ayaan", "man"), person("zoya", "Zoya", "woman"), person("ammi", "Ammi", "woman")];
 
 export const nonvegTwoKids: NutritionHousehold = {
   id: "nonveg-two-kids",
@@ -38,5 +38,5 @@ export const nonvegTwoKids: NutritionHousehold = {
     repeats: [{ line: 4, of: 1, who: "ayaan" }],
   },
   forbidden: [{ who: "all", words: ["pork", "bacon", "ham"], why: "household: halal, never pork (fixture)" }],
-  stages: { self: "adult", imran: "adult", ayaan: "teen", zoya: "child", ammi: "elder" },
+  stages: { self: "woman", imran: "man", ayaan: "teen boy", zoya: "child", ammi: "elder" },
 };

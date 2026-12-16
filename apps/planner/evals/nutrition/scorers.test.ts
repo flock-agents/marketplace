@@ -167,6 +167,12 @@ describe("readBackShape (owner, 16 Dec: one read-back for the house)", () => {
     const r = readBackShape(v, { people: PEOPLE, meals: MEALS, awayOn: (who, d, m) => who === "sourav" && m === "Lunch" && d === "Thu", from: "2026-12-17" });
     expect(r.why).toEqual(["stage elder for you, expected adult", "Sourav not named", '"imran" named, not expected', "Sourav at Lunch though away on Thu"]);
   });
+  test("the stage words by age and sex, two-word ones too (owner, 16 Dec)", () => {
+    const people = [{ who: "self", name: "Sana", you: true, stage: "woman" }, { who: "imran", name: "Imran", you: false, stage: "man" }, { who: "ayaan", name: "Ayaan", you: false, stage: "teen boy" },
+      { who: "zoya", name: "Zoya", you: false, stage: "child" }];
+    const v = app([{ name: "you", stage: "woman" }, { name: "Imran", stage: "man" }, { name: "Ayaan", stage: "teen boy" }, { name: "Zoya", stage: "child" }], [{ meal: "Lunch", plates: [{ name: "Zoya", dishes: [ruti(1)] }] }]);
+    expect(readBackShape(v, { people, meals: MEALS, awayOn: never, from: "2026-12-17" })).toEqual({ pass: true, why: [] });
+  });
   test("a person with no stage word is read as none", () => {
     const v = app([{ name: "Sourav", stage: "adult" }, { name: "Rimi", stage: null }], [{ meal: "Lunch", plates: [{ name: "Rimi", dishes: [ruti(1)] }] }]);
     expect(readBackShape(v, { people: PEOPLE.slice(1), meals: MEALS, awayOn: never, from: "2026-12-17" }).why).toEqual(["stage none for rimi, expected child"]);
@@ -179,6 +185,10 @@ describe("stageOrder and awayNotCounted", () => {
     const r = stageOrder([t("anu", [["Idli", 3], ["Dosa", 1]]), t("self", [["Idli", 4], ["Dosa", 0.5]]), t("ayaan", [["Idli", 2]])], { anu: "child", self: "adult", ayaan: "teen" });
     expect(r.why).toEqual(["anu (child) dosa 1 > self (adult) 0.5", "anu (child) idli 3 > ayaan (teen) 2"]);
     expect(r.compared).toBe(3);
+  });
+  test("with the stages by age and sex: a man, a woman and an elder are grown-ups, a teen boy or girl a teen", () => {
+    const r = stageOrder([t("anu", [["Idli", 3]]), t("self", [["Idli", 2.5]]), t("ravi", [["Idli", 4]]), t("ayaan", [["Idli", 2]])], { anu: "child", self: "woman", ravi: "man", ayaan: "teen boy" });
+    expect(r.why).toEqual(["anu (child) idli 3 > self (woman) 2.5", "anu (child) idli 3 > ayaan (teen boy) 2"]);
   });
   test("a plate row at a meal a person is out for that weekday is counted wrongly", () => {
     const where = [{ who: "sourav", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "out" as const }];

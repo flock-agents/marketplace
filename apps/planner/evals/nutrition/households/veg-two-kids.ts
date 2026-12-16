@@ -5,7 +5,7 @@ import { SETUP, hardNeed, history, householdNode, person, routine3 } from "../bu
 import type { NutritionHousehold } from "../types";
 
 const tree = [householdNode([hardNeed("vegetarian", "Vegetarian: no meat or fish", "we are vegetarian", "Neha"), hardNeed("no-eggs", "No eggs at home", "no eggs in the house", "Neha")]),
-  person("self", "Neha"), person("rohit", "Rohit"), person("kabir", "Kabir"), person("isha", "Isha"), person("dadaji", "Dadaji")];
+  person("self", "Neha", "woman"), person("rohit", "Rohit", "man"), person("kabir", "Kabir", "man"), person("isha", "Isha", "woman"), person("dadaji", "Dadaji", "man")];
 
 export const vegTwoKids: NutritionHousehold = {
   id: "veg-two-kids",
@@ -40,5 +40,5 @@ export const vegTwoKids: NutritionHousehold = {
     { who: "all", words: ["chicken", "mutton", "fish", "prawn", "keema", "meat", "egg", "anda", "omelette"], why: "household: vegetarian, no eggs (fixture)" },
     { who: "kabir", words: ["paneer", "cottage cheese"], why: "line 4: don't give Kabir paneer" },
   ],
-  stages: { self: "adult", rohit: "adult", kabir: "teen", isha: "child", dadaji: "elder" },
+  stages: { self: "woman", rohit: "man", kabir: "teen boy", isha: "child", dadaji: "elder" },
 };

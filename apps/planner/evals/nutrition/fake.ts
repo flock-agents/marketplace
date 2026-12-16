@@ -6,6 +6,10 @@ import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../../serv
 import { ingredientsAnswer, numbersAnswer } from "../../server/core/fakeModel.fixture";
 import { addDays } from "../../server/dates";
 import { dishFor, portionBand, type Stage } from "./dishes";
+import type { LifeStage } from "../../server/core/stages";
+
+/** The eval's portion band for a stage by age and sex: a man, a woman or an adult an adult's band, a teen of either sex a teen's. */
+const bandStage = (s: LifeStage | undefined): Stage => (!s || s === "man" || s === "woman" || s === "adult" || s === "infant" ? "adult" : s.startsWith("teen") ? "teen" : s as Stage);
 import { keyFor, keyNumbers } from "./score-key";
 import type { JudgeCall } from "./judge";
 import type { NutritionHousehold } from "./types";
@@ -19,7 +23,7 @@ export const fakeNumbers = (dish: string) => {
 };
 
 /** A fake planner model for one household (`h`: null for the dish-numbers eval). `stages`: id → stage for portions. */
-export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<string, Stage> = h?.stages ?? {}): ModelCall & { purposes: string[] } {
+export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<string, LifeStage> = h?.stages ?? {}): ModelCall & { purposes: string[] } {
   const purposes: string[] = [];
   const week = () => {
     const hist = (h?.fixture.plans ?? []) as { meal: string; dishes: string[] }[];
@@ -31,7 +35,7 @@ export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<st
       return { id: `${date}|${meal}`, date, meal, status: "cook", dishes, plates: [{ who: "household", dishes }] };
     })).flat(), new_to_family: [] };
   };
-  const numbers = numbersAnswer(fakeNumbers, (dish, who) => { const r = dishFor(dish); return r ? mid(portionBand(r, stages[who] ?? "adult")) : 1; });
+  const numbers = numbersAnswer(fakeNumbers, (dish, who) => { const r = dishFor(dish); return r ? mid(portionBand(r, bandStage(stages[who]))) : 1; });
   const call = (async (req: ModelRequest) => {
     const p = (req.purpose ?? "").replace(/\s+\d+\/\d+$/, "");
     purposes.push(p);

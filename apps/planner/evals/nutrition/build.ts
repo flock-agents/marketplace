@@ -9,7 +9,8 @@ const HOME = { usuallyHome: true, stays: [], away: [] };
 export const said = (quote: string, by: string | null = null, on: string | null = "2026-12-01") => ({ quote, by, on });
 
 export const householdNode = (needs: Need[] = []): TreeNode => ({ id: "household", kind: "household", name: "Household", parent: null, about: [], needs, presence: HOME, said: [] });
-export const person = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: HOME, said: [] });
+/** A person as the setup saved them; `sex` as the read writes it from the family's words (owner, 16 Dec: portion stages by age and sex). */
+export const person = (id: string, name: string, sex?: "man" | "woman"): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: HOME, said: [], ...(sex ? { sex } : {}) });
 export const hardNeed = (id: string, text: string, quote: string, by: string): Need =>
   ({ id, text, meals: [], days: null, from: null, to: null, hard: true, everyone: true, scope: "range", said: said(quote, by) });
 

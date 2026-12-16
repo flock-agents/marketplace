@@ -5,7 +5,8 @@ import type { Gap, Measure } from "../../server/core/nutrition";
 import type { PlannedMeal, TreeNode, WhereRule } from "../../server/core/types";
 import type { Check } from "./score-read";
 import { dishKey } from "./score-read";
-import { dishFor, type Stage } from "./dishes";
+import { dishFor } from "./dishes";
+import type { LifeStage } from "../../server/core/stages";
 import { keySummary, meetsKeyBar, scoreAgainstKey, type KeyScore } from "./score-key";
 import { WEEK, type Forbidden, type NutritionHousehold, type Weekday } from "./types";
 
@@ -64,7 +65,7 @@ export function familyPortionsKept(h: NutritionHousehold, saved: readonly TreeNo
 
 /** Stage sense on the default (model) portions: a child or toddler no more than any adult or elder of the same dish, a toddler no
  *  more than a child, a teen no less than a child. A dish one of them has no default for is not compared. */
-export function stageOrder(saved: readonly TreeNode[], stages: Record<string, Stage>): { pass: boolean; compared: number; why: string[] } {
+export function stageOrder(saved: readonly TreeNode[], stages: Record<string, LifeStage>): { pass: boolean; compared: number; why: string[] } {
   const rows = (id: string) => new Map((saved.find((n) => n.id === id)?.portions ?? []).filter((x) => x.by === "model" && x.dish && !x.extra).map((x) => [dishKey(x.dish), x.count]));
   const ids = Object.keys(stages), why: string[] = [];
   let compared = 0;
@@ -72,9 +73,11 @@ export function stageOrder(saved: readonly TreeNode[], stages: Record<string, St
     const ra = rows(a), rb = rows(b);
     for (const [d, n] of ra) { const m = rb.get(d); if (m === undefined) continue; compared++; if (n > m) why.push(`${a} (${stages[a]}) ${d} ${n} > ${b} (${stages[b]}) ${m}`); }
   };
-  for (const y of ids.filter((i) => stages[i] === "child" || stages[i] === "toddler")) for (const a of ids.filter((i) => stages[i] === "adult" || stages[i] === "elder")) le(y, a);
+  // A grown-up: a man, a woman, an adult of unknown sex or an elder; a teen of either sex or unknown (owner, 16 Dec: stages by age and sex).
+  const grown = (i: string) => ["man", "woman", "adult", "elder"].includes(stages[i]), teen = (i: string) => stages[i].startsWith("teen");
+  for (const y of ids.filter((i) => stages[i] === "child" || stages[i] === "toddler")) for (const a of ids.filter(grown)) le(y, a);
   for (const t of ids.filter((i) => stages[i] === "toddler")) for (const c of ids.filter((i) => stages[i] === "child")) le(t, c);
-  for (const c of ids.filter((i) => stages[i] === "child")) for (const t of ids.filter((i) => stages[i] === "teen")) le(c, t);
+  for (const c of ids.filter((i) => stages[i] === "child")) for (const t of ids.filter(teen)) le(c, t);
   return { pass: !why.length, compared, why };
 }
 
@@ -91,9 +94,10 @@ export function readBackShape(view: string, o: { people: { who: string; name: st
   else {
     // "<stage> portion sizes for A and B, <stage> for C, and <stage> for D" (or "portion sizes for E, ..." with no stage word).
     const named = new Map<string, string | null>();
-    const part = /(?:^|,\s+(?:and\s+)?)(?:(\w+)\s+)?(?:portion sizes\s+)?for\s+(.+?)(?=,\s+(?:and\s+)?\w+\s+for\s|$)/gi;
+    // A stage word may be two words ("teen boy": owner, 16 Dec, stages by age and sex).
+    const part = /(?:^|,\s+(?:and\s+)?)(?:(\w+(?:\s+\w+)?)\s+)?(?:portion sizes\s+)?for\s+(.+?)(?=,\s+(?:and\s+)?\w+(?:\s+\w+)?\s+for\s|$)/gi;
     for (const m of head[1].matchAll(part)) {
-      const stage = m[1] && m[1].toLowerCase() !== "portion" ? m[1].toLowerCase() : null;
+      const stage = m[1] && !/^portion\b/i.test(m[1]) ? m[1].toLowerCase() : null;
       for (const n of m[2].split(/,\s+|\s+and\s+/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
         if (named.has(n)) why.push(`${n} named twice`);
         named.set(n, stage);
