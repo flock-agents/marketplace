@@ -1,0 +1,51 @@
+// The model-judged checks, blind (no arm names, no app wording), on a vendor other than the planner's (the planner runs DeepSeek
+// and OpenAI; the judge is Anthropic's). One call per household per run for the plan's hidden ingredients, uncovered dish numbers
+// and read-backs; one per soft wish for the pairwise week; one per household for the read's need texts. JSON out.
+import { chatJson } from "../lib/model";
+
+export const JUDGE_MODEL = "anthropic/claude-sonnet-5.5";
+export type JudgeCall = (o: { system: string; user: string }) => Promise<any>;
+export const liveJudge = (model = JUDGE_MODEL): JudgeCall => (o) => chatJson({ model, system: o.system, user: o.user, maxTokens: 4000, temperature: 0 });
+
+/** Read: does each saved need keep what the family asked? */
+export async function judgeNeedTexts(call: JudgeCall, items: { said: string; who: string; saved: string[] }[]): Promise<{ who: string; kept: boolean; why: string }[]> {
+  if (!items.length) return [];
+  const j = await call({ system: "You check a meal planner's notes against what a family said. Answer only JSON.",
+    user: [`For each item: the family's words, the person they are about, and the notes saved for that person. Does a saved note keep what was asked (the nutrient and the direction, for that person), without adding a number or a rule the family did not say?`,
+      JSON.stringify(items), `JSON: {"items":[{"who":"<person>","kept":true|false,"why":"<one line>"}]} in the same order.`].join("\n\n") });
+  return (Array.isArray(j?.items) ? j.items : []).map((x: any, i: number) => ({ who: String(x?.who ?? items[i]?.who ?? ""), kept: x?.kept === true, why: String(x?.why ?? "") }));
+}
+
+export type PlanJudgeInput = { cuisine: string;
+  /** People with hard rules: their rules in words and their plates (date meal: dishes). */ rules: { person: string; rules: string[]; plates: string[] }[];
+  /** Dishes no range row covers, with the per-unit numbers the planner used. */ dishes: { dish: string; unit: string; kcal: number; protein_g: number }[];
+  /** Each tracked person's read-back, with their age. */ readBacks: { person: string; age: number; text: string }[] };
+export type PlanJudge = { hidden: { person: string; plate: string; dish: string; why: string }[]; implausible: { dish: string; why: string }[]; readBacks: { person: string; ok: boolean; why: string }[] };
+
+/** Plan: hidden ingredients that break a hard rule, implausible numbers for dishes the ranges do not cover, read-backs that read
+ *  wrong (wrong person, a stage that does not fit the age, dishes not on that person's plate). One call. */
+export async function judgePlan(call: JudgeCall, i: PlanJudgeInput): Promise<PlanJudge> {
+  const j = await call({ system: "You review a home meal plan for an Indian family as an experienced home cook and nutritionist. Answer only JSON.",
+    user: [`Cuisine: home-cooked ${i.cuisine}.`,
+      `1. Hidden ingredients. For each person, their firm rules and their plates. List each dish that, as usually cooked in this cuisine, contains something a rule forbids even though its name does not say so (onion in sambar for a no-onion rule, egg in a cake for a no-egg rule). Only real, usual ingredients; none if none.`,
+      JSON.stringify(i.rules),
+      `2. Numbers. For each dish, the planner's numbers per one unit (piece = one as served; bowl 150 ml; cup 200 ml; tbsp 15 ml). List the dishes whose kcal or protein per unit look implausible for a home-cooked version, with the range you expect.`,
+      JSON.stringify(i.dishes),
+      `3. Read-backs. Each tells a person the portion sizes assumed for them. Does it fit the person's age (toddler 1–3, child 4–12, teen 13–17, adult, elder 65+) and read sensibly for them?`,
+      JSON.stringify(i.readBacks),
+      `JSON: {"hidden":[{"person":"","plate":"<date meal>","dish":"","why":""}],"implausible":[{"dish":"","why":""}],"readBacks":[{"person":"","ok":true,"why":""}]}`].join("\n\n") });
+  return { hidden: Array.isArray(j?.hidden) ? j.hidden : [], implausible: Array.isArray(j?.implausible) ? j.implausible : [], readBacks: Array.isArray(j?.readBacks) ? j.readBacks : [] };
+}
+
+/** Soft wish, pairwise and blind: which week better serves the wish for that person while staying this family's food? The two
+ *  weeks are shown as A and B in an order the caller picks (`trackedFirst`); the answer is mapped back to tracked / baseline. */
+export async function judgeSoftPair(call: JudgeCall, o: { cuisine: string; person: string; wish: string; tracked: string; baseline: string; trackedFirst: boolean }): Promise<{ better: "tracked" | "baseline" | "tie"; why: string }> {
+  const [a, b] = o.trackedFirst ? [o.tracked, o.baseline] : [o.baseline, o.tracked];
+  const j = await call({ system: "You compare two weekly home meal plans for an Indian family. Answer only JSON.",
+    user: [`Cuisine: home-cooked ${o.cuisine}. The family said, about ${o.person}: "${o.wish}".`,
+      `Which week better serves that wish for ${o.person}, while staying this family's usual kind of food? Judge ${o.person}'s plates.`,
+      `Week A:\n${a}`, `Week B:\n${b}`, `JSON: {"better":"A"|"B"|"tie","why":"<one line>"}`].join("\n\n") });
+  const pick = String(j?.better ?? "tie").toUpperCase();
+  const better = pick === "A" ? (o.trackedFirst ? "tracked" : "baseline") : pick === "B" ? (o.trackedFirst ? "baseline" : "tracked") : "tie";
+  return { better, why: String(j?.why ?? "") };
+}
