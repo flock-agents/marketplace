@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One list of things to tick off, grouped, with who and by when: a move, a trip, a launch.",
-  "version": "1.2.0-beta.5",
+  "version": "1.2.0-beta.6",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -59,13 +59,15 @@
     "pages": {
       "list": {
         "label": "Checklist",
-        "locked": true
+        "open": true
       }
     },
     "tables": {
       "tasks": {
         "label": "Items",
         "addFields": true,
+        "body": true,
+        "subItems": true,
         "fields": {
           "label": {
             "label": "Item",
@@ -79,14 +81,8 @@
             "label": "Done",
             "locked": true
           },
-          "who": {
-            "label": "Who",
-            "locked": true
-          },
-          "due": {
-            "label": "Due",
-            "locked": true
-          }
+          "who": "Who",
+          "due": "Due"
         }
       }
     },
@@ -95,7 +91,9 @@
         "table": "tasks",
         "page": "list"
       }
-    }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   },
   "widgets": [
     {

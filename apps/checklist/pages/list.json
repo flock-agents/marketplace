@@ -1,0 +1,12 @@
+[
+  { "type": "HeroStat", "id": "left", "props": { "label": "Left to do",
+    "bind": { "table": "tasks", "filter": [{ "field": "done", "op": "eq", "value": false }], "agg": { "calc": "count" } } } },
+  { "type": "View", "id": "checklist", "props": {
+    "table": "tasks", "name": "Checklist",
+    "view": { "layout": "list", "properties": ["label", "who", "due", "done"], "groupBy": "group_name", "sort": "created_at" } } },
+  { "type": "Toggle", "id": "edit_items", "props": { "title": "Every item as a table" }, "children": [
+    { "type": "View", "id": "all_items", "props": {
+      "table": "tasks", "name": "All items",
+      "view": { "layout": "table", "properties": ["label", "group_name", "who", "due", "done"], "sort": "created_at" } } }
+  ] }
+]

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0-beta.6
+
+- The page is a page file, `pages/list.json`, made of blocks over the live list: how many are left (tap it to see them),
+  the items grouped under their headings and ticked in place, and every item as a table, folded away under "Every item as
+  a table". `src/pages/` (ListPage, ManageItems, shared) and its test are gone; the fields live in `src/fields.ts`. The
+  "Who" filter and the progress bar give way to the list's own search and filter.
+- An item opens as its own page: every field, its own notes and ticks (its body), and what links to it. Two sample items
+  come with a body.
+- More is open to reshape without code: blocks anywhere on the page, hiding Who and Due, row bodies, sub-items, row
+  templates, the owner's own lists and pages.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every change it had: a renamed page or field, its own fields and pages, and a changed view of
+  `all_items` all carry over. A copy whose code was changed: take `pages/`, `src/fields.ts`, `src/App.tsx`,
+  `server/index.ts`, `server/db/seed.ts` and the `customize` block of `flock.app.json`, and delete `src/pages/`. Built
+  with Flock's component library 1.16.0; needs Flock 0.34.0 or later.
+
 ## 1.2.0-beta.5
 
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.

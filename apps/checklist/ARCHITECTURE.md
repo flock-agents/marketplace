@@ -78,30 +78,33 @@ An installed copy that nobody edited follows its package and the component libra
 ## This app: Checklist
 
 For one list of things to tick off together: a house move, a trip, an event, a launch. Start here when the owner says
-"make me a checklist for…". It is one page: items grouped under headings, a progress bar, a filter by person and an add row.
+"make me a checklist for…". It is one page: how many are left, then the items grouped under headings, ticked in place.
 
 ### Data
 
 One table, `tasks` (server/db/schema.ts), plus the kit's `id`, `created_at`, `updated_at`, `updated_by`.
 `label` (required), `group_name` (the heading it sits under), `done` (true or false), `who` (a person), `due` (ISO date).
+Each item also has a body (its own page's notes, ticks and lists), kept by the kit.
 
 ### Pages
 
-- One page, `list` (src/pages/ListPage.tsx). `nav` is `auto`: with one page there is no navigation, only the list; a page
-  the owner makes from the table's view joins it (`customPages` in App.tsx).
-  Items are grouped by `group_name` in the order the groups first appear (oldest item first), with a "N of M" line and a progress bar.
-  The "Who" filter lists the people on the items and narrows both the list and the progress.
-  Ticking an item saves at once. The add row at the end adds an item to the last group, or to "General" on an empty list.
-- "Edit items" swaps the list for the `all_items` block (src/pages/ManageItems.tsx): a `DataView` over `tasks`, declared in
-  `flock.app.json` `customize.views`. Every cell edits in place, "+ New" adds an item, and Open shows one item with every
-  field and Delete (it asks first). The fields are named once with `defineTableFields("tasks", ...)`.
-- Viewers without the "data" level (`useAccess().mayEdit`) see the list read-only: no Edit items, no add row, no ticking.
-- The agent chat sits beside the page.
+- One page, `list`, is the page file `pages/list.json`, drawn by `AppShell` with no page code: `left` (how many are not
+  done, live; tap it for those items), `checklist` (a list grouped by `group_name` in the order the groups first appear,
+  ticked in place, "+ New" at the end) and, folded away, `all_items` (every item as a table that edits in place).
+- An item opens as its own page: every field, its body, and what links to it.
+- The fields are named once with `defineTableFields("tasks", ...)` in `src/fields.ts`.
+- Viewers without the "data" level see the list read-only. The agent chat sits beside the page.
+
+### Open to the owner (flock.app.json `customize`)
+
+Everything that makes sense for a short list: rename the page and add blocks anywhere on it, rename or hide Who and Due,
+add fields, sub-items, row templates, row bodies, the owner's own lists and pages. Item, Group and Done are locked
+(rename only): the page's blocks read them.
 
 ### What to change first
 
-1. The seed rows in server/db/seed.ts: replace the house move with the owner's own list and groups.
-2. The page title (`label("title.list", "Checklist")` in ListPage.tsx) and the starter prompts in App.tsx.
+1. The seed rows and their bodies in server/db/seed.ts: replace the house move with the owner's own list and groups.
+2. The page's blocks in `pages/list.json` and the starter prompts in App.tsx.
 3. The accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour) and the object (`notebook`; find others with find-object.sh).
-4. To add a column (a link, a cost), add it in server/db/schema.ts, show it in the `meta` line in ListPage.tsx and add it to `TASK_FIELDS` in ManageItems.tsx.
+4. To add a column (a link, a cost), add it in server/db/schema.ts and to the fields in `src/fields.ts`.
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.

@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { tasks } from "./schema";
 
 /** An ISO date `days` from today, so the sample rows never look stale. */
@@ -27,6 +28,21 @@ const SAMPLE = (from: Date) => [
   { group_name: "After the move", label: "Return the security deposit cheque from the old landlord", who: "Maya", due: inDays(30, from), done: false },
 ];
 
+/** Sample bodies, by the item: what an item's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Book Agarwal Packers and Movers for the 18th": [
+    { type: "Markdown", props: { text: "Quote: 14,500 rupees for a 2BHK, packing and unpacking included. Truck at 8 am. Insurance is 1% of the declared value." } },
+  ],
+  "Sort the kitchen: pressure cookers, tiffin boxes, the big kadai": [
+    { type: "Checklist", props: { style: "task", items: [
+      { id: "steel", label: "Steel vessels in the blue drum", done: false },
+      { id: "glass", label: "Glass jars wrapped in newspaper", done: false },
+      { id: "first", label: "A first-night box: kettle, cups, tea, Maggi", done: false },
+    ] } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
-  await db.insert(tasks).values(sampleTasks());
+  const made = db.insert(tasks).values(sampleTasks()).returning({ id: tasks.id, label: tasks.label }).all();
+  for (const r of made) if (sampleBodies[r.label]) seedBody(db, "tasks", r.id, sampleBodies[r.label]!);
 }
