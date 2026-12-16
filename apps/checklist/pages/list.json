@@ -4,7 +4,7 @@
   { "type": "Progress", "id": "done_bar", "props": { "label": "Done",
     "bind": { "table": "tasks", "done": [{ "field": "done", "op": "eq", "value": true }] } } },
   { "type": "Checklist", "id": "ticks", "props": { "grouped": true,
-    "bind": { "table": "tasks", "sort": "created_at", "group": "group_name", "meta": ["who", "due"], "chips": "who" } } },
+    "bind": { "table": "tasks", "sort": ["done", "due", "created_at"], "limit": 500, "group": "group_name", "meta": ["who", "due"], "chips": "who" } } },
   { "type": "Toggle", "id": "by_who", "props": { "title": "Who does what" }, "children": [
     { "type": "View", "id": "who_items", "props": {
       "table": "tasks", "name": "Who does what",
