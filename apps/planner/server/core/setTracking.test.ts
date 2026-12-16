@@ -145,6 +145,26 @@ describe("set_tracking: one switch for the family", () => {
     expect(nodeOf(k, "wife").portions ?? []).toEqual([]);
   });
 
+  // Live run 6: Anay had four model rows (child), none of them on tomorrow's plates, and the read-back said "I have assumed child
+  // portion sizes for Anay" over plates all "not counted yet". It claims only the portions on the plates it shows.
+  it("a person whose portions are all on other days is not said to have any assumed, and gives no stage word", async () => {
+    const elsewhere = [{ dish: "Banana", count: 1, unit: "piece", by: "model", stage: "child" }];
+    const house = { ...HOUSE, tree: HOUSE.tree.map((n) => (n.id === "son" ? { ...n, portions: elsewhere } : n.id === "self" ? { ...n, portions: [] } : n)) };
+    const { k } = await home(fakeModel({}), house);
+    const r = await k.op("set_tracking", { on: true });
+    const none = "Phulka (not counted yet) · Dal (not counted yet)";
+    const plates = `Ravi: ${none}\nKabir: ${none}\nMeera: ${none}`;
+    expect(r.view).toBe(`Tomorrow:\nLunch:\n${plates}\nDinner:\n${plates}`);
+  });
+
+  it("the stage word comes from the rows behind the portions shown, never from a row on another day", async () => {
+    const son = [{ dish: "Phulka", count: 1, unit: "piece", by: "model", stage: "child" }, { dish: "Dal", count: 0.5, unit: "bowl", by: "model", stage: "child" },
+      { dish: "Banana", count: 1, unit: "piece", by: "model", stage: "elder" }];
+    const house = { ...HOUSE_ALL, tree: HOUSE_ALL.tree.map((n) => (n.id === "son" ? { ...n, portions: [son[2], son[0], son[1]] } : n)) };
+    const { k } = await home(fakeModel({}), house);
+    expect((await k.op("set_tracking", { on: true })).view).toStartWith("I have assumed adult portion sizes for Ravi and Meera, and child for Kabir,");
+  });
+
   it("tomorrow with no home meal: the next planned day, named; meals away from home are left out", async () => {
     const house = { ...HOUSE_ALL, routine: { ...ROUTINE, where: [{ who: "son", meal: "Lunch", weekdays: ["Fri"], where: "out" }] } };
     const away = (date: string, meal: string) => ({ ...cook(date, meal), status: "eat_out" as const, dishes: [], plates: [] });

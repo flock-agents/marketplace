@@ -66,18 +66,20 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     // The stage given is echoed: a teen or a toddler is a valid answer (run 2's invalid_output: the schema allowed only three).
     expect(JSON.stringify(NUMBERS_SCHEMA)).toContain('"stage":{"type":"string","enum":["toddler","child","teen","adult","elder"]}');
   });
-  it("readNumbers with people: one call; each row keeps the counts of the people asked about that dish, positive only", async () => {
+  it("readNumbers with people: one call (and one more for a count left out); each row keeps the counts of the people asked about that dish, positive only", async () => {
     const asked: string[] = [];
     const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [
       { ...row("Aloo paratha"), portions: [{ id: "dad", count: 2 }, { id: "ghost", count: 1 }] },
       { ...row("Curd", "bowl"), portions: [{ id: "dad", count: 0 }] }, { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1 }] }] } as any }; };
     const r = await readNumbers(ask, ["Aloo paratha", "Curd", "Dal"], undefined, [dad], src());
-    expect(asked).toHaveLength(1);
+    // Curd's count was 0 (no count): asked once more, alone (live run 6).
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain('Dishes (JSON):\n["Curd"]');
     expect(asked[0]).toContain('People (JSON):\n[{"id":"dad"');
     expect(r.ok && r.json.map((x) => [x.dish, x.counts ?? []])).toEqual([["Aloo paratha", [{ who: "dad", count: 2 }]], ["Curd", []], ["Dal", []]]);
     // No people: the prompt is as before.
     await readNumbers(ask, ["Dal"], undefined, undefined, src());
-    expect(asked[1]).not.toContain("People");
+    expect(asked[2]).not.toContain("People");
   });
   it("the prompt works for any cuisine: life stages as a share of an adult's portion, no food kinds", () => {
     for (const said of ["life stage", "toddler", "child", "teen", "elder", "in the unit their dish gives"]) expect(NUMBERS_SYSTEM).toContain(said);
@@ -147,6 +149,50 @@ describe("a dish the catalog knows (owner, 16 Dec: catalog-numbers.json, read wi
     const r = await readNumbers(ask, ["Rajma"], undefined, undefined, src());
     expect(calls).toBe(1);
     expect(r.ok && r.json[0].per).toEqual(per5);
+  });
+});
+
+describe("live run 6: turning tracking on gave nobody a portion", () => {
+  // The cause, reproduced on the live call (25 dishes, 3 people; and at 8 dishes): with portions optional in the schema, the model
+  // left them off every row when several people were asked (one person: given). Size was not it.
+  const withCatalog = (log?: (l: string) => void) => ({ ...src(), catalog: catalogNumbers, ...(log ? { log } : {}) });
+  const idli = catalogNumbers("Idli")!;
+  const nobody = (id: string, name: string, dishes: { dish: string; unit?: any }[]) => ({ ...dad, id, name, relation: id, stage: null, dishes });
+  it("with people asked, every row must carry portions; with none, the schema is as before", async () => {
+    const schemas: any[] = [];
+    const ask: Ask = async (_p, prompt) => { schemas.push(prompt.schema); return { ok: true, json: { dishes: [{ ...row("Stew", "bowl"), portions: [{ id: "dad", count: 1, stage: "adult" }] }] } as any }; };
+    await readNumbers(ask, ["Stew"], undefined, [nobody("dad", "Dad", [{ dish: "Stew" }])], src());
+    await readNumbers(ask, ["Stew"], undefined, undefined, src());
+    expect(schemas[0].properties.dishes.items.required).toContain("portions");
+    expect(schemas[1].properties.dishes.items.required).not.toContain("portions");
+    expect(NUMBERS_SYSTEM).toContain("[] for a dish no listed person has");
+  });
+  it("a dish the catalog knows, asked only for portions, keeps the counts its row gives even with no ingredients or unit", async () => {
+    const ask: Ask = async () => ({ ok: true, json: { dishes: [{ dish: "Idli", weight_g: 0, ingredients: [], portions: [{ id: "wife", count: 2, stage: "adult" }] }] } as any });
+    const r = await readNumbers(ask, ["Idli"], undefined, [nobody("wife", "Ekta", [{ dish: "Idli", unit: idli.unit }])], withCatalog());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json).toEqual([{ dish: "Idli", unit: idli.unit, per: idli.per, ingredients: idli.ingredients, counts: [{ who: "wife", count: 2, stage: "adult" }] }]);
+  });
+  it("counts missing from the answer are asked once more, for those dishes and people only; still missing is logged, and so is each answer", async () => {
+    const asked: string[] = [], logged: string[] = [];
+    const answers = [
+      { dishes: [{ ...row("Stew", "bowl"), portions: [{ id: "wife", count: 1, stage: "adult" }] }, { dish: "Idli", unit: "piece", weight_g: 40, ingredients: [{ name: "Flour", grams: 20 }], portions: [] }] },
+      { dishes: [{ dish: "Idli", unit: "piece", weight_g: 40, ingredients: [], portions: [{ id: "self", count: 3, stage: "adult" }] }] }];
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: answers[asked.length - 1] ?? { dishes: [] } } as any; };
+    const people = [nobody("self", "Viru", [{ dish: "Idli", unit: idli.unit }, { dish: "Stew" }]), nobody("wife", "Ekta", [{ dish: "Idli", unit: idli.unit }, { dish: "Stew" }])];
+    const r = await readNumbers(ask, ["Stew", "Idli"], undefined, people, withCatalog((l) => logged.push(l)));
+    if (!r.ok) throw new Error("read failed");
+    expect(asked).toHaveLength(2);
+    // The second call: only the dishes with a count missing, only for the people missing it.
+    expect(asked[1]).toContain('Dishes (JSON):\n["Stew","Idli"]');
+    expect(asked[1]).toContain('"id":"self","name":"Viru"');
+    expect(asked[1]).toContain('"id":"wife","name":"Ekta","relation":"wife","stage":null,"age":null,"about":[],"needs":[],"said":[],"dishes":[{"dish":"Idli","unit":"piece"}]');
+    const counts = Object.fromEntries(r.json.map((x) => [x.dish, x.counts ?? []]));
+    expect(counts.Idli).toEqual([{ who: "self", count: 3, stage: "adult" }]);
+    expect(counts.Stew).toEqual([{ who: "wife", count: 1, stage: "adult" }]);
+    expect(logged.filter((l) => l.startsWith("numbers: answer "))).toHaveLength(2);
+    expect(logged).toContain("numbers: portions missing for Viru: Stew");
+    expect(logged).toContain("numbers: portions missing for Ekta: Idli");
   });
 });
 

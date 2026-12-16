@@ -65,7 +65,7 @@ split), never a generic "lentils". Every dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
-listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
+listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
 portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count of
 pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
@@ -85,6 +85,12 @@ export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "a
   portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 },
     stage: { type: "string", enum: Object.keys(STAGE_KEPT) } }, required: ["id", "count", "stage"] } } },
   required: ["dish", "unit", "weight_g", "ingredients"] } } }, required: ["dishes"] };
+/** The schema when people are asked: every row must carry portions (live run 6: optional, the model left them off every row of
+ *  a call that asked several people, reproduced at 25 dishes and at 8; with one person it gave them). */
+const NUMBERS_SCHEMA_PEOPLE = { ...NUMBERS_SCHEMA, properties: { dishes: { ...NUMBERS_SCHEMA.properties.dishes, items: {
+  ...NUMBERS_SCHEMA.properties.dishes.items, required: [...NUMBERS_SCHEMA.properties.dishes.items.required, "portions"] } } } };
+/** How much of each answer the planner log keeps. */
+const ANSWER_LOGGED = 800;
 
 /** The family's numbers for a dish (said per one `unit`, some nutrients or all) over what is kept (`had`), to save as theirs: in the
  *  kept unit, their values converted to it (convert), the nutrients they did not give staying as kept. With nothing kept, or a unit
@@ -110,31 +116,38 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 export type NumbersRow = { dish: string; unit: Measure; per: Numbers | null; ingredients: IngredientGrams[]; counts?: { who: string; count: number; stage?: Portion["stage"] }[] };
 type ReadRow = Omit<NumbersRow, "per">;
 
-async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Record<string, string>> = {}, people: readonly PortionPerson[] = []): Promise<Asked<ReadRow[]>> {
+/** One numbers call. `portionOnly`: the dishes whose numbers are known (the catalog's, by normalised name, with its unit): only
+ *  their portions are taken, so a row of one with no ingredients or no unit still gives its counts (it is never read for numbers). */
+async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Record<string, string>> = {}, people: readonly PortionPerson[] = [],
+  portionOnly: ReadonlyMap<string, Measure> = new Map(), log?: (l: string) => void): Promise<Asked<ReadRow[]>> {
   const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
   const here = new Set(dishes.map(norm));
   const who = people.map((p) => ({ ...p, dishes: (p.dishes ?? []).filter((x) => here.has(norm(x.dish))) })).filter((p) => p.dishes.length);
   const user = `Dishes (JSON):\n${JSON.stringify(dishes)}${said.length ? `\n\nWhat the family says about how they make these (read the ingredients with it):\n${said.join("\n")}` : ""}`
     + (who.length ? `\n\nPeople (JSON):\n${JSON.stringify(who)}` : "");
+  const schema = who.length ? NUMBERS_SCHEMA_PEOPLE : NUMBERS_SCHEMA;
   // One more try on a failed call (a schema miss is already retried by Flock's model call once).
-  let r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema: NUMBERS_SCHEMA });
-  if (!r.ok) r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema: NUMBERS_SCHEMA });
+  let r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema });
+  if (!r.ok) r = await ask<{ dishes?: Record<string, unknown>[] }>("numbers", { system: NUMBERS_SYSTEM, user, schema });
   if (!r.ok) return r;
+  log?.(`numbers: answer ${JSON.stringify(r.json).slice(0, ANSWER_LOGGED)}`);
   const byName = new Map(dishes.map((d) => [norm(d), d]));
   const out = new Map<string, ReadRow>();
   for (const x of Array.isArray(r.json?.dishes) ? r.json.dishes : []) {
     const dish = byName.get(norm(String(x?.dish ?? "")));
-    if (!dish || out.has(dish) || !isMeasure(x.unit)) continue;
+    if (!dish || out.has(dish)) continue;
+    const known = portionOnly.get(norm(dish));
+    if (!known && !isMeasure(x.unit)) continue;
     const ingredients = (Array.isArray(x.ingredients) ? x.ingredients : []).flatMap((g: { name?: unknown; grams?: unknown }) => {
       const name = String(g?.name ?? "").trim(), grams = num(g?.grams);
       return name && grams ? [{ name, grams }] : [];
     });
-    if (!ingredients.length) continue;
+    if (!known && !ingredients.length) continue;
     const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
       const id = String(c?.id ?? ""), count = num(c?.count), stage = STAGE_KEPT[c?.stage as Stage];
       return count && who.some((p) => p.id === id && p.dishes.some((y) => norm(y.dish) === norm(dish))) ? [{ who: id, count, ...(stage ? { stage } : {}) }] : [];
     });
-    out.set(dish, { dish, unit: x.unit, ingredients, ...(counts.length ? { counts } : {}) });
+    out.set(dish, { dish, unit: known ?? (x.unit as Measure), ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
   }
   return { ok: true, json: [...out.values()] };
 }
@@ -172,13 +185,32 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
     return { dish: d, unit: c.unit, per: { ...c.per }, ingredients: c.ingredients.map((g) => ({ ...g })), ...(all.length ? { counts: all } : {}) };
   };
   if (!toAsk.length) return { ok: true, json: dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!)) };
-  const chunks: string[][] = [];
-  for (let i = 0; i < toAsk.length; i += NUMBERS_BATCH) chunks.push(toAsk.slice(i, i + NUMBERS_BATCH));
-  const rs = await Promise.all(chunks.map((c) => readBatch(ask, c, notes, askPeople)));
+  const portionOnly = new Map(toAsk.filter((d) => known.has(norm(d))).map((d) => [norm(d), known.get(norm(d))!.unit]));
+  const batches = (names: readonly string[], who: readonly PortionPerson[]) => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < names.length; i += NUMBERS_BATCH) chunks.push(names.slice(i, i + NUMBERS_BATCH));
+    return Promise.all(chunks.map((c) => readBatch(ask, c, notes, who, portionOnly, src.log)));
+  };
+  const rs = await batches(toAsk, askPeople);
   const failed = rs.filter((r) => !r.ok);
   if (failed.length && failed.length === rs.length && !known.size) return failed[0] as Extract<Asked<never>, { ok: false }>;
   if (failed.length) src.log?.(`numbers: ${failed.length} of ${rs.length} calls failed: their dishes are read again the next time`);
   const rows = rs.flatMap((r) => (r.ok ? r.json : []));
+  // A count asked and not answered (on a call that answered) is asked once more, for those dishes and people only (live run 6).
+  const answered = new Set(rs.flatMap((r, i) => (r.ok ? chunkOf(toAsk, i).map(norm) : [])));
+  const has = (who: string, dish: string) => rows.some((x) => norm(x.dish) === norm(dish) && x.counts?.some((c) => c.who === who));
+  const missingOf = () => askPeople.map((p) => ({ ...p, dishes: p.dishes!.filter((x) => answered.has(norm(x.dish)) && !has(p.id, x.dish)) })).filter((p) => p.dishes.length);
+  const again = missingOf();
+  if (again.length) {
+    const names = toAsk.filter((d) => again.some((p) => p.dishes.some((x) => norm(x.dish) === norm(d))));
+    for (const r of await batches(names, again)) if (r.ok) for (const x of r.json) for (const c of x.counts ?? []) {
+      if (has(c.who, x.dish) || !again.some((p) => p.id === c.who && p.dishes.some((y) => norm(y.dish) === norm(x.dish)))) continue;
+      const row = rows.find((y) => norm(y.dish) === norm(x.dish));
+      if (row) row.counts = [...(row.counts ?? []), c];
+      else rows.push({ ...x, counts: [c] });
+    }
+    for (const p of missingOf()) src.log?.(`numbers: portions missing for ${p.name}: ${p.dishes.map((x) => x.dish).join(", ")}`);
+  }
   const read = rows.filter((x) => !known.has(norm(x.dish)));
   const values = read.length ? await ingredientValues(ask, read.flatMap((x) => x.ingredients.map((g) => g.name)), src) : new Map();
   return { ok: true, json: [
@@ -188,6 +220,9 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
       return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
     }) ] };
 }
+
+/** The names the `i`th call of a read is given (NUMBERS_BATCH a call, in order). */
+const chunkOf = (names: readonly string[], i: number): readonly string[] => names.slice(i * NUMBERS_BATCH, (i + 1) * NUMBERS_BATCH);
 
 export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";
 /** A tracked person for the portions asked with the numbers: their stage and notes, the counts the family said (their own portion
