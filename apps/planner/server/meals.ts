@@ -12,7 +12,7 @@ import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
 import { dishesFor, namedTree, notesFor, ownerName } from "./core/render";
 import { knownDays, tracked, type Numbers, type NumbersBook, type NutritionTarget } from "./core/nutrition";
-import { inSlotOrder } from "./core/slots";
+import { inSlotOrder, slotsOnDate } from "./core/slots";
 import { prepWhat } from "./core/catalog";
 import type { TreeNode } from "./core/types";
 
@@ -32,7 +32,10 @@ export type MealView = { id: string; date: string; slot: string; ordered_in: boo
   /** Its people's variations, who is off it, its packed plates: the lines the chat says too (mealNotes.ts). */ notes?: string[] };
 /** A week as the pages and the agent read it. `status` is null while the week has no slot-days, else "final" (a plan is a
  *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
-export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[]; nutrition?: DayNutrition[] }[] };
+export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null;
+  /** slots: the family's slots that happen that date (live run 6: no "Snack box · Nothing planned" on a weekend); none before
+   *  any slot is saved. */
+  days: { date: string; meals: MealView[]; slots?: string[]; nutrition?: DayNutrition[] }[] };
 /** A tracked person's day on the Week page: each meal's numbers and the day's, `partial` when a dish had no numbers, their targets. Absent when nobody is tracked. */
 export type DayNutrition = { who: string; name: string; numbers: Numbers; meals: Record<string, Numbers>; partial: boolean; targets: NutritionTarget[] };
 
@@ -67,7 +70,8 @@ export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const nutritionOf = (date: string): DayNutrition[] => known.filter((x) => x.date === date).map((x) => ({ who: x.who, name: x.name, numbers: x.numbers, meals: x.meals, partial: x.partial, targets: x.targets }));
   // A day's meals in the family's slot order (Lunch before Dinner), not the order they were saved in.
   return { week_start: weekStart, status: meals.length ? "final" : null, planned_at: planned,
-    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot), ...(numbers && tracked(stored.household).length ? { nutrition: nutritionOf(date) } : {}) })) };
+    days: weekDates(weekStart).map((date) => ({ date, meals: inSlotOrder(routine.meals, views.filter((m) => m.date === date), (m) => m.slot),
+      ...(routine.meals.length ? { slots: slotsOnDate(routine.meals, date) } : {}), ...(numbers && tracked(stored.household).length ? { nutrition: nutritionOf(date) } : {}) })) };
 }
 
 // ── What was sent, checked ──

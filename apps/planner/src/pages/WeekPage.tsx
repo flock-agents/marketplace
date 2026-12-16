@@ -3,7 +3,7 @@ import { Button, Confirm, ErrorCard, Icon, Page, Row, Skeleton, Value, safeHref,
 import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayOf } from "../../server/dates";
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
-import { agentName, dishNote, linkWeek, mealLines, plannedText, textList, weekTitle, weekToOpen } from "./format";
+import { agentName, dishNote, linkWeek, mealLines, plannedText, slotsOnDay, textList, weekTitle, weekToOpen } from "./format";
 import { dayToOpen, personDay, slotsEaten, type NutritionAnswer, type PersonDay } from "./rings";
 import { BirdStack, PersonTab, PersonView, unitSent } from "./NutritionRings";
 import { changesLeft, ownLine, portionKey, savedText, stepPortion, withChanges } from "./portions";
@@ -92,6 +92,8 @@ export function WeekPage() {
   const slots = saved.length ? [...saved] : ["Breakfast", "Lunch", "Dinner"];
   for (const m of allMeals) if ((m.ordered_in || m.dishes.length) && !slots.some((s) => sameSlot(s, m.slot))) slots.push(m.slot);
   const mealAt = (date: string, slot: string) => days.find((d) => d.date === date)?.meals.find((m) => sameSlot(m.slot, slot));
+  // A day shows only the slots that happen on it, and any slot with a meal saved there (no weekend "Snack box · Nothing planned").
+  const slotsOn = (date: string) => slotsOnDay(slots, days.find((d) => d.date === date));
   const everyone = (family.data?.people ?? []).map((p) => p.name);
 
   // Nutrition: with the family's switch on, everyone's picked day (portions just changed already in it); off, none at all.
@@ -294,7 +296,7 @@ export function WeekPage() {
                 <small>{weekdayOf(date)}</small><b className={sel || date === today ? "pl-day-num pl-day-now" : "pl-day-num"}>{Number(date.slice(8))}</b>
               </button>
               <span className="pl-day-meals">
-                {slots.map((slot) => {
+                {slotsOn(date).map((slot) => {
                   const key = `${date}|${slot}`;
                   return (
                     <span className="pl-day-meal" key={slot}>
@@ -337,7 +339,7 @@ export function WeekPage() {
       <div className={tracked.length ? "pl-tab-panel pl-tab-panel-phone" : "pl-menu-plain"} role={tracked.length ? "tabpanel" : undefined}>
         {phoneShown ? personView(phoneShown, <span className="pl-day-title">{longDay(day)}</span>) : <>
           <div className="pl-day-title-row"><div className="pl-day-title">{longDay(day)}</div>{weekSwitch("ghost")}</div>
-          {slots.map((slot) => {
+          {slotsOn(day).map((slot) => {
             const key = `${day}|${slot}`;
             return (
               <div className="pl-meal-card" key={slot}>

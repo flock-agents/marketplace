@@ -284,3 +284,11 @@ export function weekToOpen(o: { thisWeek: string; today: string; planned: string
   if (!o.other) return null;
   return o.other.days.some((d) => d.meals.length) ? o.planned : o.thisWeek;
 }
+
+/** The slots the Week page shows on one day (live run 6: "Snack box · Nothing planned" on a weekend the box never happens): the
+ *  page's slots that happen that day, and any slot with a meal saved there; every slot when the day says none (no routine yet). */
+export function slotsOnDay(slots: readonly string[], day: { slots?: readonly string[]; meals: readonly { slot: string; dishes: readonly unknown[]; ordered_in?: boolean | null }[] } | undefined): string[] {
+  if (!day?.slots) return [...slots];
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  return slots.filter((s) => day.slots!.some((x) => same(x, s)) || day.meals.some((m) => same(m.slot, s) && (m.ordered_in || m.dishes.length > 0)));
+}

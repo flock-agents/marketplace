@@ -24,6 +24,25 @@ describe("slot order", () => {
 });
 
 describe("a day's meals on the Week page", () => {
+  // Live run 6: the Week page showed "Snack box · Nothing planned" on Saturday and Sunday, days the school box never happens.
+  it("each day says the slots that happen on it, so a slot that does not happen that day is not shown as nothing planned", async () => {
+    const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
+    const s = k.planner.week.households.load();
+    const routine = { meals: [{ name: "Snack box", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"] }, { name: "Lunch" }, { name: "Dinner", except: ["2026-12-04"] }], where: [], cooks: [], words: [] };
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine } }, "test");
+    const days = (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-03")}`)).body.days as { date: string; slots?: string[] }[];
+    expect(days.find((d) => d.date === "2026-12-03")!.slots).toEqual(["Snack box", "Lunch", "Dinner"]);
+    expect(days.find((d) => d.date === "2026-12-04")!.slots).toEqual(["Snack box", "Lunch"]);
+    expect(days.find((d) => d.date === "2026-12-05")!.slots).toEqual(["Lunch", "Dinner"]);
+    const { slotsOnDay } = await import("../../src/pages/format");
+    const all = ["Snack box", "Lunch", "Dinner"];
+    // Saturday: no Snack box; a meal saved at a slot that does not happen still shows; no slots said (no routine yet): all.
+    expect(slotsOnDay(all, { slots: ["Lunch", "Dinner"], meals: [] })).toEqual(["Lunch", "Dinner"]);
+    expect(slotsOnDay(all, { slots: ["Lunch", "Dinner"], meals: [{ slot: "snack box", dishes: [{}], ordered_in: false }] })).toEqual(all);
+    expect(slotsOnDay(all, { meals: [] })).toEqual(all);
+    expect(slotsOnDay(all, undefined)).toEqual(all);
+  });
+
   it("are listed in the family's slot order, not the order they were saved in", async () => {
     const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
     const s = k.planner.week.households.load();
