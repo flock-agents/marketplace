@@ -1,0 +1,5 @@
+[
+  { "type": "View", "id": "all_entries", "props": {
+    "table": "entries", "name": "All entries",
+    "view": { "layout": "gallery", "cover": "image", "properties": ["name", "kind", "phone"], "sort": "name" } } }
+]

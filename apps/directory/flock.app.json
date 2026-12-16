@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A browsable set of people, places or things with a picture and contact details.",
-  "version": "1.2.0-beta.1",
-  "minFlockVersion": "0.33.0",
+  "version": "1.2.0-beta.2",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -28,21 +28,12 @@
   },
   "assemble": true,
   "pages": [
-    "gallery",
-    "detail"
+    "gallery"
   ],
   "tables": [
     "entries"
   ],
   "objects": [
-    "toolbox",
-    "light-bulb",
-    "thali",
-    "chai-cup",
-    "tiffin-box",
-    "broom",
-    "washing-machine",
-    "plant",
     "phone"
   ],
   "nav": "auto",
@@ -69,17 +60,14 @@
     "pages": {
       "gallery": {
         "label": "All",
-        "locked": true
-      },
-      "detail": {
-        "label": "Entry",
-        "locked": true
+        "open": true
       }
     },
     "tables": {
       "entries": {
         "label": "Entries",
         "addFields": true,
+        "body": true,
         "fields": {
           "name": {
             "label": "Name",
@@ -95,6 +83,14 @@
           "notes": "Notes"
         }
       }
-    }
+    },
+    "views": {
+      "all_entries": {
+        "table": "entries",
+        "page": "gallery"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
   }
 }

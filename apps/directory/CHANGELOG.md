@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0-beta.2
+
+- The gallery is a page file, `pages/gallery.json`: one gallery block over the live entries, with the picture link as
+  each card's picture, its own search and filter, and "+ New". An entry opens as its own page, with every field
+  editable, its own notes and lists (its body), what links to it, and Delete with Undo. `src/pages/` (GalleryPage,
+  DetailPage, shared) and its test are gone; the fields live in `src/fields.ts`. A card with no picture shows a plain
+  placeholder in place of the kind's drawing, so the app carries only the `phone` object now.
+- The entry page (`detail`, route `#/entry/<id>`) left `pages`: a copy that renamed it keeps the name, unused.
+- More is open to reshape without code: blocks anywhere on the page, row bodies, the owner's own lists and pages. Two
+  sample entries come with a body.
+- `server/index.ts` no longer passes `customize`: the kit reads it from `flock.app.json`, with the files it names.
+- A customized copy keeps every change it had: renamed pages and fields, hidden fields, its own fields and pages. A copy
+  whose code was changed: take `pages/`, `src/fields.ts`, `src/App.tsx`, `server/index.ts`, `server/db/seed.ts` and the
+  `customize` block of `flock.app.json`, and delete `src/pages/`. Built with Flock's component library 1.16.0; needs
+  Flock 0.34.0 or later.
+
 ## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Phone, Website, Picture link and Notes fields of entries (a hidden picture shows the kind's object instead), and add their own fields to entries. The All and entry pages, Name and Kind are locked (rename only): the gallery, search, the kind filter and the entry page read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).

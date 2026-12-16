@@ -78,25 +78,34 @@ An installed copy that nobody edited follows its package and the component libra
 ## This app: Directory
 
 For a browsable set of people, places or things you look up by name or kind: trusted vendors, restaurants, contacts, a plant collection.
-Start here when the owner says "keep a list of…" and each entry has a picture and a phone or link. It has a gallery of cards
-with search and a kind filter (each card is a tinted cover with the kind's object when there is no picture), and a page per entry.
+Start here when the owner says "keep a list of…" and each entry has a picture and a phone or link. It is a gallery of
+cards with search and filters; an entry opens as its own page.
 
 ### Data
 
 One table, `entries` (server/db/schema.ts), plus the kit's `id`, `created_at`, `updated_at`, `updated_by`.
 `name` (required), `kind` (free text, default Other; suggested: Plumber, Electrician, Restaurant, Cafe, Tiffin service, Cleaning, Appliance repair, Nursery, Other), `image`
-(an http(s) link or a /root-relative path; empty shows a placeholder), `phone`, `url`, `notes`.
+(an http(s) link or a /root-relative path; the card's picture), `phone`, `url`, `notes`. Each entry also has a body (its
+own page's notes and lists), kept by the kit.
 
 ### Pages
 
-- `gallery` (src/pages/GalleryPage.tsx): cards, a search over name, kind and notes (done in the page), a kind filter (the suggestions plus every kind the entries use), and an Add form.
-- `detail` (src/pages/DetailPage.tsx, route `#/entry/<id>`): the picture (or the kind's object when there is none), every field, an inline edit form, and Delete with a confirm and an Undo.
-- The agent chat sits beside the page. The open entry is sent as its context.
+- `gallery` is the page file `pages/gallery.json`, drawn by `AppShell` with no page code: `all_entries`, a gallery by
+  name with `image` as each card's picture, its own search and filter, "+ New" to add.
+- An entry opens as its own page (the library's row page): every field, editable, its body, what links to it, and Delete
+  with Undo. It replaces the old entry page.
+- The fields are named once with `defineTableFields("entries", ...)` in `src/fields.ts`. The agent chat sits beside the
+  page; the open entry is its context.
+
+### Open to the owner (flock.app.json `customize`)
+
+Rename the page and add blocks anywhere on it; rename or hide Phone, Website, Picture link and Notes; add fields (a
+photos field, an area); row bodies; the owner's own lists and pages. Name and Kind are locked (rename only).
 
 ### What to change first
 
-1. The kinds are free text; `KINDS` in server/db/constants.ts are only the suggestions the form and the filter offer (the entries' own kinds join them). Edit the suggestions there, and the object drawn for each in `KIND_OBJECTS` (find objects with find-object.sh; add the ones you use to the app).
+1. The kinds are free text; `KINDS` in server/db/constants.ts are only the suggestions the Kind field offers.
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.
-2. The seed entries in server/db/seed.ts: replace the neighbourhood services with the owner's real ones.
-3. The page title (`label("title.gallery", "Directory")` in GalleryPage.tsx), the nav name (`label("nav.gallery", "All")`) and the starter prompts in App.tsx.
+2. The seed entries and their bodies in server/db/seed.ts: replace the neighbourhood services with the owner's real ones.
+3. The page's blocks in `pages/gallery.json`, the nav name (`label("nav.gallery", "All")`) and the starter prompts in App.tsx.
 4. The accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour) and the header object (`phone`).
