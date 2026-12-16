@@ -7,7 +7,7 @@ import { dishesFor, mealText } from "./render";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
-/** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for Anay" for a dish of one
+/** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
  *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now. */
 export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[] };
 /** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the

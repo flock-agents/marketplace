@@ -187,7 +187,7 @@ export function youtubeThumb(url: string): string | null {
 export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for anyone?";
 
 /** The one offer of dishes found for a target the family's own could not meet (owner, 15 Dec): "Want me to add moong chilla and
- *  sprouts to Asha's breakfasts?" A yes adds them to the family's dishes for later plans. */
+ *  sprouts to <name>'s breakfasts?" A yes adds them to the family's dishes for later plans. */
 export const dishOfferLine = (dishes: string[], name: string, meal: string, you = false): string =>
   `Want me to add ${andList(dishes)} to ${you ? "your" : `${name}'s`} ${mealsWord(meal)}?`;
 /** "breakfast" → "breakfasts", "lunch" → "lunches". */

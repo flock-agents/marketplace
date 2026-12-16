@@ -681,8 +681,8 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     const p = (n?: TreeNode) => n?.presence ?? { usuallyHome: true, stays: [], away: [] };
     const dated = changed([...(p(a).stays ?? []), ...(p(a).away ?? [])], [...(p(b).stays ?? []), ...(p(b).away ?? [])]);
     for (const d of dated) take(d);
-    // A need is compared by what it asks, never by who said it or the baseline kept beside it (round 4, live: "Ekta needs a bit
-    // more protein too", an existing wish said again with a new quote, owed the whole week: 26 meals, 19 model calls, a search).
+    // A need is compared by what it asks, never by who said it or the baseline kept beside it (round 4, live: an existing wish
+    // said again with a new quote owed the whole week: 26 meals, 19 model calls, a search).
     const needs = changed((a?.needs ?? []).map(needContent), (b?.needs ?? []).map(needContent));
     for (const n of needs) take(n);
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
