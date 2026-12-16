@@ -13,12 +13,17 @@ import type { Household } from "./types";
 export const NUMBERS_BATCH = 25;
 
 export const NUMBERS_SYSTEM = `You read what home-cooked dishes are made of, for a meal planner, as the family's own cuisine makes them.
-For each dish name given, pick the household measure that fits the dish, from this fixed list:
-- piece: only countable items, a flatbread, a dumpling, an egg, a chicken thigh
-- bowl (150 ml): a curry, stew, lentils, cooked vegetables, yoghurt
-- cup (200 ml): cooked rice, pasta, porridge, a one-pot meal, tea, milk
-- tbsp (15 ml) or tsp (5 ml): sugar, butter, honey, oil added at the table
-Never a plate: a one-dish meal is a bowl or a cup of it. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
+For each dish name given, pick the household measure by how the dish is served and eaten, from this fixed list:
+- piece: only what is eaten one at a time and counted: a flatbread, a dumpling, a pancake, an egg, a fritter or a fried slice, a
+  filled bread or sandwich held in the hand, a chicken leg
+- bowl (150 ml): what is served by the ladle or spoon: a curry, stew, lentils, cooked vegetables, yoghurt, a salad, cooked rice
+  and every rice dish (plain, mixed or layered rice, a rice and lentil one-pot), noodles, pasta, a porridge eaten with a spoon, a
+  snack eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a bowl of the curry with the
+  bread one person eats with it counted in
+- cup (200 ml): what is drunk: tea, coffee, milk, buttermilk, juice, a malt or a thin porridge drunk from a cup
+- tbsp (15 ml) or tsp (5 ml): a condiment eaten a little at a time beside a meal: a chutney, a pickle, a dry chutney powder, a
+  sauce or a dip; and sugar, butter, ghee, honey or oil added at the table
+Never a plate: a one-dish meal is a bowl of it. Dishes of the same sort take the same measure. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
 weight_g: what ONE unit of the finished dish weighs as served, in grams (a bowl or a cup of a dish weighs about as many grams as it
 holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
 its main ingredients that carry nutrition (grains and flours, dals and other pulses, milk and other dairy, oil, ghee and butter,
@@ -39,13 +44,16 @@ spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes
 - a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g; a deep-fried
   piece soaks up about a fifth of its flour's weight in oil.
 Name each ingredient in plain generic American English, the name the USDA food table gives it, translating any local or regional
-name. Every dish has at least one ingredient.
+name; a flour by its grain and milling (whole wheat flour for atta, all-purpose flour for maida or refined flour, rice flour). Every
+dish has at least one ingredient.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer). Judge it from the dish and the person's life stage: a
 toddler (up to 3) has about a quarter to a third of an adult's portion, a child (4 to 12) about half, a teen and an adult a full
-portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count
+portion, an elder a little less than an adult; a person with no stage given: judge it from their relation and notes. A count of
+pieces is how many such pieces the person eats at one meal: several of a small one. A condiment is a small portion: a tablespoon
+or two. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
 (given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for (toddler, child, teen,
 adult or elder): the one given, else yours.`;
