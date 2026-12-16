@@ -29,6 +29,16 @@ describe("who is who for portions (owner, 16 Dec: portions by life stage and sex
     expect(said).toContain("adult (a person): true when no age is said but they are clearly grown up");
     expect(said).toContain("appetite (a person): what the family said about their build or appetite, in their words");
   });
+  // Portions leftover C (owner, 17 Dec): the setup read holds the same three rules as the upgrade's who-is-who call.
+  it("the read holds the upgrade call's rules: whoever set up the planner and anyone married is an adult, a grandparent, a parent-in-law or an adult's own parent with no age is an elder, a school year is an age", () => {
+    const node = (READ_SCHEMA.properties as any).tree.properties.upsert.items;
+    expect(node.properties.elder).toEqual({ type: ["boolean", "null"] });
+    const said = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(said).toContain("whoever set up the planner and anyone married");
+    expect(said).toContain("elder (a person): true when no age is said and they are a grandparent, a parent-in-law or an adult's own parent");
+    expect(said).toContain("A school year said is an age: class or grade N is about N + 5 years");
+    for (const name of ["Viru", "Ekta", "Priya", "Meera", "Appa"]) expect(READ_SYSTEM).not.toContain(name);
+  });
 });
 
 describe("a person's id is their relation", () => {
