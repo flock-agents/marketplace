@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- Packing is a checklist in parts again, one per person: tick items off, and add an item inside a person's part, where it
+  becomes theirs (block `packing_ticks`). The list by who (`packing_list`) is still there, folded away under "Every item
+  as a list" (block `packing_all`).
+- Each plan kind shows its icon again: a plane for a flight, a bed for a stay, food and a sun for things to do.
+- Built with Flock's component library 1.18.0 (a bound Checklist adds in place; a select's `icons`). Needs Flock 0.34.0 or
+  later. A customized copy: take `pages/packing.json` and `src/fields.ts`.
+
 ## 1.2.0-beta.8
 
 - Budget shows what was planned and what is left again, beside the total spent, as before 1.2.0-beta.7. Each category

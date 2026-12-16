@@ -95,11 +95,13 @@ Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `upda
 
 Each page is a page file of blocks (`pages/<id>.json`), drawn by `AppShell` with no page code; the fields of each table
 are named once in `src/fields.ts` (`defineTableFields`).
-- `plan` (`pages/plan.json`): `plan_by_day`, a list grouped by day, each thing at its time with its kind and detail.
+- `plan` (`pages/plan.json`): `plan_by_day`, a list grouped by day, each thing at its time with its kind (an icon for each:
+  plane, bed, food, sun, named in `src/fields.ts`) and detail.
 - `bookings` (`pages/bookings.json`): `by_status`, how many bookings are at each status (tap one to see them), then
   `all_bookings`, every booking as a table that edits in place; "+ New" adds one.
 - `packing` (`pages/packing.json`): `left_to_pack`, how many are not packed, `packed_bar`, packed out of all, then
-  `packing_list`, a list grouped by who carries each item, ticked in place.
+  `packing_ticks`, a checklist in parts by who carries each item, ticked in place, with an "Add item" row in each part
+  (the item is that person's), and folded away `packing_all` holding `packing_list`, every item as a list by who.
 - `budget` (`pages/budget.json`): `spent`, the total spent so far, `planned_left`, the total planned and what is left
   (compact rupees), then `budget_by_category` (with Left and Used) and `bookings_with_cost` (most expensive first). Both
   are fixed lists (`chrome: "none"`): no search box or filter chips, the heading says what they hold.

@@ -7,9 +7,10 @@ export interface PackItem { id: string; item: string; who: string; packed: boole
 export interface BudgetRow { id: string; category: string; spent: number | null; limit_amount: number }
 
 const STATUS_TONES = { Confirmed: "success", Pending: "warning", Cancelled: "danger" } as const;
-/** Plan kinds: the word shown and the tone of each. */
+/** Plan kinds: the word shown, the tone and the icon of each. */
 const KIND_LABELS = { flight: "Flight", stay: "Stay", food: "Food", do: "Activity" };
 const KIND_TONES = { flight: "info", stay: "accent", food: "warning", do: "success" } as const;
+const KIND_ICONS = { flight: "plane", stay: "bed-double", food: "utensils", do: "sun" };
 
 /** Every field of each table, named once: the pages' blocks, a row's own page and any page the owner adds read them. The
  *  plan item a booking books takes its kind (a link) from flock.app.json `customize`. */
@@ -17,7 +18,7 @@ defineTableFields<PlanItem>("plan", (): ColumnSpec<PlanItem>[] => [
   { key: "title", label: "What", width: "wide" },
   { key: "day", label: "Day", kind: "date" },
   { key: "time", label: "Time" },
-  { key: "kind", label: "Kind", kind: "select", options: [...KINDS], labels: KIND_LABELS, tones: KIND_TONES },
+  { key: "kind", label: "Kind", kind: "select", options: [...KINDS], labels: KIND_LABELS, tones: KIND_TONES, icons: KIND_ICONS },
   { key: "detail", label: "Detail", width: "wide" },
 ]);
 defineTableFields<Booking>("bookings", (): ColumnSpec<Booking>[] => [

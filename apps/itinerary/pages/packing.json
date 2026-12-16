@@ -3,7 +3,11 @@
     "bind": { "table": "packing", "filter": [{ "field": "packed", "op": "eq", "value": false }], "agg": { "calc": "count" } } } },
   { "type": "Progress", "id": "packed_bar", "props": { "label": "Packed",
     "bind": { "table": "packing", "done": [{ "field": "packed", "op": "eq", "value": true }] } } },
-  { "type": "View", "id": "packing_list", "props": {
-    "table": "packing", "name": "Packing",
-    "view": { "layout": "list", "properties": ["item", "packed"], "groupBy": "who", "sort": "item" } } }
+  { "type": "Checklist", "id": "packing_ticks", "props": { "grouped": true,
+    "bind": { "table": "packing", "sort": ["who", "item"], "group": "who" } } },
+  { "type": "Toggle", "id": "packing_all", "props": { "title": "Every item as a list" }, "children": [
+    { "type": "View", "id": "packing_list", "props": {
+      "table": "packing", "name": "Packing",
+      "view": { "layout": "list", "properties": ["item", "packed"], "groupBy": "who", "sort": "item" } } }
+  ] }
 ]
