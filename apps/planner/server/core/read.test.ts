@@ -169,7 +169,7 @@ describe("nutrition in the read", () => {
   // Dad is saved: a count or target on no one is dropped (knownNutrition).
   const withDad = () => ({ ...input(), household: applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] } } as never, TODAY) }) as Parameters<typeof readStep>[1];
   const raw = { nutrition: {
-    track: [{ node: "dad", on: true }],
+    track: true,
     targets: { upsert: [
       { node: "dad", nutrient: "protein_g", min: 60, level: "firm", said: { quote: "the doctor says 60 g protein" } },
       { node: "dad", nutrient: "kcal", max: 1800, said: { quote: "about 1800 kcal" } },
@@ -184,7 +184,7 @@ describe("nutrition in the read", () => {
     const r = await readStep(fake(raw), withDad());
     if (!r.ok) throw new Error("read failed");
     const n = r.json.changes.nutrition!;
-    expect(n.track).toEqual([{ node: "dad", on: true }]);
+    expect(n.track).toBe(true);
     expect(n.targets!.upsert!.map((t) => [t.nutrient, t.min ?? null, t.max ?? null])).toEqual([["protein_g", 60, null], ["kcal", null, 1800]]);
     for (const t of n.targets!.upsert!) expect(t).not.toHaveProperty("level");
   });
@@ -205,7 +205,9 @@ describe("nutrition in the read", () => {
   });
   it("the read prompt: any number is a target, no number is a need, never both", () => {
     const t = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(t).toContain("A number is saved once, here only, and never also as a need: \"keep carbs under 130 g\" is one target and no needs upsert.");
+    expect(t).toContain("A number is saved once, here only, and never in a need's text: \"keep fat under 40 g a day\" is one target and no needs upsert.");
+    expect(t).toContain("A condition or reason said with the number is its own need in its own words, without the number: \"he has high cholesterol, keep his fat under 40 g a day\" is the need \"High cholesterol\" and the target.");
+    expect(JSON.stringify(READ_SCHEMA)).toContain("Never a number a nutrition target holds: that number is the target's only.");
     expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");
     expect(JSON.stringify(READ_SCHEMA)).not.toContain("guidance");
@@ -235,7 +237,7 @@ describe("nutrition in the read", () => {
     expect(n.portions!.upsert!.map((p) => [p.dish, p.extra ?? null, p.count, p.unit])).toEqual([["Aloo paratha", null, 3, "piece"], ["rice", "ghee", 1, "tsp"]]);
     expect(n.portions!.remove).toEqual([{ node: "dad", dish: "Chapati" }]);
     const { servingsOf } = await import("./nutrition");
-    const h = applyChanges(applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] }, nutrition: { track: [{ node: "dad", on: true }] } }, TODAY), { nutrition: { portions: { upsert: n.portions!.upsert } } }, TODAY);
+    const h = applyChanges(applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }] }, nutrition: { track: true } }, TODAY), { nutrition: { portions: { upsert: n.portions!.upsert } } }, TODAY);
     const dad = h.tree.find((x) => x.id === "dad")!;
     const bread = { unit: "piece" as const, per: { kcal: 70, protein_g: 2, carbs_g: 14, fat_g: 1, fibre_g: 2 }, from: "model" as const };
     expect(["Aloo paratha", "Aloo parathas", "Phulka", "Methi paratha"].map((d) => servingsOf(d, bread, "Dinner", dad, []))).toEqual([3, 3, null, null]);
@@ -264,7 +266,7 @@ describe("nutrition in the read", () => {
     expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","bowl","cup","tbsp","tsp"]},"per"');
   });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {
-    const r = await readStep(fake({ nutrition: { track: [{ node: "", on: true }] } }), withDad());
+    const r = await readStep(fake({ nutrition: { track: null } }), withDad());
     if (!r.ok) throw new Error("read failed");
     expect(r.json.changes).not.toHaveProperty("nutrition");
     expect(READ_SYSTEM).toContain("- nutrition:");
@@ -282,17 +284,23 @@ describe("nutrition said of oneself: the read's node, else dropped", () => {
     if (!r.ok) throw new Error("read failed");
     return { n: r.json.changes.nutrition, logs };
   };
-  it("the speaker's node as the read wrote it is kept", async () => {
-    const { n } = await run(tree(true), { track: [{ node: "wife", on: true }], targets: { upsert: [{ node: "Kavya", nutrient: "protein_g", min: 50, said: { quote: "50 g" } }] } });
-    expect(n!.track).toEqual([{ node: "wife", on: true }]);
+  it("the speaker's node as the read wrote it is kept; tracking is the family's switch, on no one", async () => {
+    const { n } = await run(tree(true), { track: true, targets: { upsert: [{ node: "Kavya", nutrient: "protein_g", min: 50, said: { quote: "50 g" } }] } });
+    expect(n!.track).toBe(true);
     expect(n!.targets!.upsert!.map((t) => t.node)).toEqual(["Kavya"]);
     expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain(`"I", "me" or "my" is that line's speaker, in any language, never whoever set up the planner`);
   });
   it("on no one: logged and dropped, never put on the owner", async () => {
-    const { n, logs } = await run(tree(false), { track: [{ node: "self", on: true }] }, { who: "Ravi", relation: "brother", text: "track my protein" });
-    expect(n!.track).toEqual([]);
-    expect(logs).toEqual(['nutrition tracking for "self" is on no one: dropped']);
-    const { n: n2 } = await run(tree(true), { track: [{ node: "father", on: true }] }, { who: "Rohan", text: "track Appa" });
-    expect(n2!.track).toEqual([{ node: "father", on: true }]);
+    const { n, logs } = await run(tree(false), { portions: { upsert: [{ node: "self", dish: "Phulka", count: 3 }] } }, { who: "Ravi", relation: "brother", text: "I eat 3 phulkas" });
+    expect(n!.portions!.upsert).toEqual([]);
+    expect(logs).toEqual(['nutrition count for "self" is on no one: dropped']);
+    const { n: n2 } = await run(tree(true), { portions: { upsert: [{ node: "father", dish: "Phulka", count: 2 }] } }, { who: "Rohan", text: "Appa eats 2 phulkas" });
+    expect(n2!.portions!.upsert!.map((p) => p.node)).toEqual(["father"]);
+  });
+  it("the prompt reads any tracking ask as the family's one switch (owner, 16 Dec)", () => {
+    const flat = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(flat).toContain("track: one switch for the whole family: true when they ask to track nutrition (for anyone: it is always for everyone), false when they ask to stop tracking; left out otherwise.");
+    expect(flat).not.toContain("track <person>");
+    expect(JSON.stringify(READ_SCHEMA)).toContain('"track":{"type":["boolean","null"]');
   });
 });

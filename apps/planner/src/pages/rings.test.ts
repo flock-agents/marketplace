@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { aimCell, aimOf, arcPath, dayToOpen, FULL_SWEEP, LAP_MAX, namesText, personDay, pointAt, ringOf, ringPaths, ringsLabel, slotsEaten, untrackedText, whole } from "./rings";
+import { aimOf, arcPath, assumedText, dayToOpen, NO_AIM, NOT_JUDGED, personDay, pointAt, ringOf, ringsLabel, slotsEaten, toneOf, whole } from "./rings";
 import type { NutritionTarget } from "../../server/core/nutrition";
 
 const said = { quote: "" };
@@ -8,52 +8,46 @@ const protMin = (min: number): NutritionTarget => ({ id: "p", nutrient: "protein
 const AIMS = [kcalMax(2000), protMin(60)];
 const n = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 
-describe("the rings' maths (one full turn = the aim)", () => {
-  it("sweeps in proportion to the aim, a full turn at it, and laps past it", () => {
-    expect(ringOf("kcal", 1000, AIMS, true).sweep).toBe(180);
-    expect(ringOf("kcal", 1000, AIMS, true).lap).toBe(0);
-    expect(ringOf("kcal", 2000, AIMS, true).sweep).toBe(FULL_SWEEP);
-    expect(ringOf("kcal", 2000, AIMS, true).lap).toBe(0);
-    const past = ringOf("kcal", 2500, AIMS, true);
-    expect(past.sweep).toBe(FULL_SWEEP);
-    expect(past.lap).toBe(90);
-    // A lap never closes on itself.
-    expect(ringOf("kcal", 9000, AIMS, true).lap).toBe(LAP_MAX);
-    expect(ringOf("kcal", 0, AIMS, true).sweep).toBe(0);
+describe("a ring split by meal", () => {
+  it("no aim: the meal arcs close the circle, the day's total split by meal, never red or green", () => {
+    const r = ringOf("kcal", [455, 180, 480, 260], [], true);
+    expect([r.value, r.valueText, r.unitText, r.sub, r.state, r.track, r.missing, r.past]).toEqual([1375, "1,375", "kcal", NO_AIM, "calm", false, null, null]);
+    expect(r.arcs).toHaveLength(4);
+    // Clockwise from the top with a 4° gap between meals; the last ends 2° short of the full turn.
+    expect(r.arcs[0]!.from).toBe(2);
+    expect(r.arcs[3]!.to).toBeCloseTo(358, 6);
+    expect(r.arcs.map((a) => a.tone)).toEqual([1, 0.8, 0.62, 0.46]);
+    // A meal with nothing (eaten out, not counted) has no arc, and the next keeps its own tone.
+    const gap = ringOf("protein_g", [23, 0, 20], [], true);
+    expect(gap.arcs.map((a) => a.tone)).toEqual([1, 0.62]);
+    expect(gap.unitText).toBe("g");
   });
-  it("red is over a max or short of an at-least aim; green is within or met", () => {
-    const over = ringOf("kcal", 2158, AIMS, true);
-    expect([over.state, over.lapRed, over.missingRed, over.status]).toEqual(["bad", true, false, "158 over"]);
-    const left = ringOf("kcal", 1894, AIMS, true);
-    expect([left.state, left.lapRed, left.status]).toEqual(["good", false, "106 left"]);
-    const short = ringOf("protein_g", 53, AIMS, true);
-    expect([short.state, short.missingRed, short.lapRed, short.status]).toEqual(["bad", true, false, "7 g short"]);
-    const met = ringOf("protein_g", 72, AIMS, true);
-    expect([met.state, met.missingRed, met.lapRed, met.status, Math.round(met.lap)]).toEqual(["good", false, false, "Met", 72]);
+  it("short of an at-least aim: a pale track, the arcs fill toward the aim, the rest red; '13 g short'", () => {
+    const r = ringOf("protein_g", [23, 6, 20, 18], [protMin(80)], true);
+    expect([r.valueText, r.unitText, r.sub, r.state, r.track]).toEqual(["67", "g of ≥80 g", "13 g short", "bad", true]);
+    // 67 of 80: the arcs end at 67/80 of the turn, the missing part runs from there to the top.
+    expect(r.missing![0]).toBeCloseTo((67 / 80) * 360 + 3, 6);
+    expect(r.missing![1]).toBe(357);
+    expect(r.past).toBeNull();
   });
-  it("the readout's words: value, the aim with ≥ for an at-least aim, whole numbers", () => {
-    expect([ringOf("kcal", 2157.6, AIMS, true).valueText, ringOf("kcal", 2157.6, AIMS, true).aimText]).toEqual(["2,158", "2,000"]);
-    expect([ringOf("protein_g", 53.2, AIMS, true).valueText, ringOf("protein_g", 53.2, AIMS, true).aimText]).toEqual(["53", "≥60 g"]);
-    const range = ringOf("kcal", 1700, [{ id: "r", nutrient: "kcal", min: 1800, max: 2200, said }], true);
-    expect([range.aimText, range.status, range.missingRed]).toEqual(["1,800–2,200", "100 short", true]);
-    expect(aimCell(aimOf(AIMS, "kcal"), "kcal")).toBe("max 2,000");
-    expect(aimCell(aimOf(AIMS, "protein_g"), "protein_g")).toBe("min 60 g");
-    expect(aimCell(null, "kcal")).toBe("—");
-    // A zero aim is no aim: never "over" for any value.
+  it("over a max: the scale is the total, the part past the aim red; within a max: what is left; at least met: Aim met", () => {
+    const over = ringOf("kcal", [1000, 1158], [kcalMax(2000)], true);
+    expect([over.sub, over.state, over.unitText]).toEqual(["158 over", "bad", "kcal of max 2,000"]);
+    expect(over.past![0]).toBeCloseTo((2000 / 2158) * 360, 6);
+    expect(ringOf("kcal", [1375], [kcalMax(2000)], true).sub).toBe("625 left");
+    const met = ringOf("protein_g", [50, 40], AIMS, true);
+    expect([met.sub, met.state, met.missing]).toEqual(["Aim met", "good", null]);
+    const range = ringOf("kcal", [1700], [{ id: "r", nutrient: "kcal", min: 1800, max: 2200, said }], true);
+    expect([range.unitText, range.sub, range.state]).toEqual(["kcal of 1,800–2,200", "100 short", "bad"]);
+  });
+  it("a day not judged: no red, no green, no verdict, only why", () => {
+    const r = ringOf("protein_g", [20], AIMS, false);
+    expect([r.state, r.sub, r.missing, r.past, r.track]).toEqual(["calm", NOT_JUDGED, null, null, true]);
+    // A zero aim is no aim.
     expect(aimOf([{ id: "z", nutrient: "kcal", max: 0, said }], "kcal")).toBeNull();
-    expect(ringOf("kcal", 500, [{ id: "z", nutrient: "kcal", max: 0, said }], true).state).toBe("calm");
+    expect(ringOf("kcal", [500], [{ id: "z", nutrient: "kcal", max: 0, said }], true).sub).toBe(NO_AIM);
     expect(whole(12345.4)).toBe("12,345");
-  });
-  it("a day not judged (home meals only) shows no red and no green, and no status", () => {
-    const r = ringOf("kcal", 2400, AIMS, false);
-    expect([r.state, r.lapRed, r.status]).toEqual(["calm", false, ""]);
-    expect(r.lap).toBeGreaterThan(0);
-    const p = ringOf("protein_g", 20, AIMS, false);
-    expect([p.state, p.missingRed]).toEqual(["calm", false]);
-  });
-  it("no aim: an empty track, no colour, no status", () => {
-    const r = ringOf("kcal", 1800, [protMin(60)], true);
-    expect([r.aim, r.sweep, r.lap, r.state, r.aimText, r.status]).toEqual([null, 0, 0, "calm", null, ""]);
+    expect(toneOf(9)).toBe(0.34);
   });
 });
 
@@ -65,18 +59,9 @@ describe("the rings' geometry", () => {
     expect(arcPath(62, 0, 270)).toContain(" 0 1 1 ");
     expect(arcPath(62, 10, 10)).toBe("");
   });
-  it("a ring's paths: the lap's shadow a little past its end; the missing track only when red", () => {
-    const short = ringPaths(ringOf("protein_g", 30, AIMS, true), 40);
-    expect(short.base).not.toBe("");
-    expect(short.missing.startsWith(`M ${pointAt(40, 181).join(" ")}`)).toBe(true);
-    expect([short.lap, short.shadow]).toEqual(["", null]);
-    const lapped = ringPaths(ringOf("kcal", 2500, AIMS, true), 62);
-    expect(lapped.shadow).toEqual(pointAt(62, 95));
-    expect(lapped.missing).toBe("");
-  });
 });
 
-describe("a tracked person's day", () => {
+describe("a person's day", () => {
   const arjun = { who: "self", name: "Arjun", tracked: true, targets: AIMS };
   const plate = (meal: string, kcal: number, protein: number, unknown: string[] = []) => ({ who: "self", date: "2026-12-17", meal, numbers: n(kcal, protein), unknown });
   const meal = (slot: string, skip: string | null = null) => ({ slot, ordered_in: skip !== null, skip, dishes: skip ? [] : [{}] });
@@ -86,35 +71,35 @@ describe("a tracked person's day", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20), plate("lunch", 900, 25), plate("Dinner", 758, 8),
       { ...plate("Dinner", 999, 99), who: "wife" }, { ...plate("Dinner", 999, 99), date: "2026-12-18" }]);
     expect(d.total.kcal).toBe(2158);
-    expect([d.homeOnly, d.partial, d.kcal.status, d.protein.status]).toEqual([false, false, "158 over", "7 g short"]);
+    expect([d.homeOnly, d.partial, d.kcal.sub, d.protein.sub]).toEqual([false, false, "158 over", "7 g short"]);
     expect(d.meals.map((m) => [m.slot, m.numbers?.kcal ?? m.note])).toEqual([["Breakfast", 500], ["Lunch", 900], ["Dinner", 758]]);
-    expect(ringsLabel(d)).toBe("Arjun: calories over aim, protein short of aim. Tap for the meal split.");
+    expect(ringsLabel(d)).toBe("Arjun: calories 2,158 kcal of max 2,000, 158 over; protein 53 g of ≥60 g, 7 g short.");
+    expect(d.dot).toBe("off");
   });
   it("a meal eaten out, ordered in, or one they are away from: home meals only, no red or green", () => {
     for (const [meals, note] of [[[meal("Breakfast"), meal("Lunch"), meal("Dinner", "eaten_out")], "Eaten out"],
       [[meal("Breakfast"), meal("Lunch"), meal("Dinner", "ordered_in")], "Ordered in"],
       [[meal("Breakfast"), meal("Lunch"), meal("Dinner")], "Away"]] as const) {
       const d = personDay(arjun, "2026-12-17", SLOTS, meals, [plate("Breakfast", 500, 20), plate("Lunch", 1900, 25)]);
-      expect([d.homeOnly, d.meals[2]!.note, d.kcal.state, d.kcal.status, d.protein.state]).toEqual([true, note, "calm", "", "calm"]);
-      expect(ringsLabel(d)).toStartWith("Arjun: home meals only, ");
+      expect([d.homeOnly, d.meals[2]!.note, d.kcal.state, d.kcal.sub, d.protein.state, d.dot]).toEqual([true, note, "calm", NOT_JUDGED, "calm", null]);
     }
   });
   it("a skipped meal or one not planned is not 'home meals only'; a dish with no numbers is partial", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped")], [plate("Breakfast", 500, 20)]);
     expect([d.homeOnly, d.meals.map((m) => m.note)]).toEqual([false, [null, "Skipped", "Not planned"]]);
     // Dinner not planned (a slot the family may rarely plan): the day is still judged on what is planned.
-    expect([d.empty, d.kcal.state, d.protein.state, d.protein.missingRed]).toEqual([false, "good", "bad", true]);
+    expect([d.empty, d.kcal.state, d.protein.state, d.protein.missing !== null]).toEqual([false, "good", "bad", true]);
     // A skipped meal alone is nothing eaten: the day is still judged.
     const s = personDay(arjun, "2026-12-17", SLOTS, [meal("Breakfast"), meal("Lunch", "skipped"), meal("Dinner")], [plate("Breakfast", 500, 20), plate("Dinner", 900, 45)]);
-    expect([s.homeOnly, s.kcal.state, s.protein.status]).toEqual([false, "good", "Met"]);
+    expect([s.homeOnly, s.kcal.state, s.protein.sub, s.dot]).toEqual([false, "good", "Aim met", "ok"]);
     const p = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20, ["Chutney"]), plate("Lunch", 500, 20), plate("Dinner", 500, 20)]);
     expect([p.partial, p.homeOnly, p.kcal.state]).toEqual([true, false, "calm"]);
   });
   it("a day with no meal planned is never judged: no red, no green, no \"2,000 left\", only Nothing planned", () => {
     for (const meals of [[], [meal("Breakfast", null), meal("Lunch", null)].map((m) => ({ ...m, dishes: [] }))]) {
       const d = personDay(arjun, "2026-12-19", SLOTS, meals, []);
-      expect([d.empty, d.homeOnly, d.kcal.state, d.kcal.status, d.protein.state, d.protein.status, d.protein.missingRed, d.kcal.lapRed])
-        .toEqual([true, false, "calm", "", "calm", "", false, false]);
+      expect([d.empty, d.homeOnly, d.kcal.state, d.protein.state, d.protein.missing, d.kcal.past, d.dot])
+        .toEqual([true, false, "calm", "calm", null, null, null]);
       expect(d.meals.map((m) => m.note)).toEqual(["Not planned", "Not planned", "Not planned"]);
       expect(ringsLabel(d)).toBe("Arjun: nothing planned this day.");
     }
@@ -123,12 +108,12 @@ describe("a tracked person's day", () => {
   });
   it("nothing of the day counted yet: Numbers not ready yet, no 0 rings and no aim; partly counted shows the counted amount", () => {
     const none = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), SLOTS.map((s) => plate(s, 0, 0, ["Dal"])));
-    expect([none.notReady, none.partial, none.empty, none.kcal.state, none.protein.missingRed, none.kcal.status]).toEqual([true, true, false, "calm", false, ""]);
+    expect([none.notReady, none.partial, none.empty, none.kcal.state, none.protein.missing]).toEqual([true, true, false, "calm", null]);
     expect(none.meals.map((m) => [m.numbers, m.note])).toEqual(SLOTS.map(() => [null, "Not counted yet"]));
     expect(ringsLabel(none)).toBe("Arjun: numbers not ready yet.");
     const some = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 0, 0, ["Toast"]), plate("Lunch", 0, 0, ["Dal"]), plate("Dinner", 360, 8, ["Paratha"])]);
     expect([some.notReady, some.partial, some.kcal.value, some.protein.value, some.kcal.state]).toEqual([false, true, 360, 8, "calm"]);
-    expect(some.protein.sweep).toBeGreaterThan(0);
+    expect(some.protein.arcs).toHaveLength(1);
     expect(some.meals.map((m) => m.note)).toEqual(["Not counted yet", "Not counted yet", null]);
   });
   it("rows only for the slots a person eats at: no Snack box (and no Away) for someone with no snack", () => {
@@ -146,21 +131,26 @@ describe("a tracked person's day", () => {
   });
   it("a person away from a meal eats away from home: home meals only, not judged (owner: meals away from home are not tracked)", () => {
     const d = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), [plate("Breakfast", 500, 20), plate("Dinner", 1700, 70)]);
-    expect([d.meals[1]!.note, d.homeOnly, d.empty, d.kcal.state, d.kcal.status, d.protein.state]).toEqual(["Away", true, false, "calm", "", "calm"]);
+    expect([d.meals[1]!.note, d.homeOnly, d.empty, d.kcal.state, d.kcal.sub, d.protein.state]).toEqual(["Away", true, false, "calm", NOT_JUDGED, "calm"]);
     // Away from every meal: still home meals only (with nothing counted), never "Nothing planned".
     const all = personDay(arjun, "2026-12-17", SLOTS, SLOTS.map((s) => meal(s)), []);
     expect([all.homeOnly, all.empty]).toEqual([true, false]);
   });
+  it("each meal carries the plate's dishes with portions and own dishes; a box slot or a packed plate is drawn as a box", () => {
+    const dishes = [{ dish: "Phulka", count: 3, unit: "piece" as const, numbers: n(210, 7.5) }];
+    const d = personDay(arjun, "2026-12-17", ["Breakfast", "Snack box", "Lunch"], [meal("Breakfast"), meal("Snack box"), meal("Lunch")],
+      [{ ...plate("Lunch", 210, 7.5), dishes, own: [{ dish: "Pulao", instead: "Soup" }] }, { ...plate("Breakfast", 100, 3), packed: true }, plate("Snack box", 90, 2)]);
+    expect(d.meals.map((m) => [m.slot, m.box, m.dishes.length, m.own.length])).toEqual([["Breakfast", true, 0, 0], ["Snack box", true, 0, 0], ["Lunch", false, 1, 1]]);
+    // Each meal's arc is in the meals' order, so its tone matches the dot beside its numbers.
+    expect(d.kcal.arcs.map((a) => a.tone)).toEqual([1, 0.8, 0.62]);
+  });
 });
 
 describe("the words around the rings", () => {
-  it("names, the untracked line, and the day the page opens on", () => {
-    expect(namesText(["Arjun"])).toBe("Arjun");
-    expect(namesText(["Arjun", "Meera"])).toBe("Arjun and Meera");
-    expect(namesText(["Arjun", "Meera", "Kabir"])).toBe("Arjun, Meera and Kabir");
-    expect(untrackedText(["Kabir", "Anya"])).toBe("Kabir and Anya aren't tracked, so no numbers for them.");
-    expect(untrackedText(["Kabir"])).toBe("Kabir isn't tracked, so no numbers for them.");
-    expect(untrackedText([])).toBeNull();
+  it("the portions line and the day the page opens on", () => {
+    expect(assumedText("adult")).toBe("Adult portions assumed · tap a dish to change");
+    expect(assumedText("child")).toBe("Child portions assumed · tap a dish to change");
+    expect(assumedText(null)).toBe("Portions assumed · tap a dish to change");
     const week = ["2026-12-14", "2026-12-15", "2026-12-16"];
     expect(dayToOpen("2026-12-14", week, "2026-12-16")).toBe("2026-12-16");
     expect(dayToOpen("2026-12-14", week, "2026-12-30")).toBe("2026-12-14");

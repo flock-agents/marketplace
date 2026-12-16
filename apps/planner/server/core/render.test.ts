@@ -198,13 +198,14 @@ describe("nutrition lines in the plan message", () => {
     dal: { unit: "bowl", per: per(150, 9, 22, 3, 4), from: "model" },
   };
   const numbersOf = (d: string) => book[d.toLowerCase()] ?? null;
-  const house = (appa: Partial<TreeNode> = {}): Household => ({ tree: [{ ...node("household", "Household"), kind: "household" }, node("yogesh", "Yogesh"), { ...node("appa", "Appa"), ...appa }],
+  // Tracking is the family's switch (owner, 16 Dec): `nutrition` goes on the household node. Yogesh has no portions: nothing known, no line.
+  const house = ({ nutrition, ...appa }: Partial<TreeNode> = {}): Household => ({ tree: [{ ...node("household", "Household"), kind: "household", ...(nutrition ? { nutrition } : {}) }, node("yogesh", "Yogesh"), { ...node("appa", "Appa"), ...appa }],
     routine: { meals: [], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] } });
   const dinner = (dishes: string[]): PlannedMeal => ({ date: "2026-12-03", meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
   const tracked = { nutrition: { on: true }, portions: [{ dish: "Phulka", count: 2, by: "family" as const }, { dish: "Dal", count: 1, by: "model" as const }] };
   const lines = (h: Household, plan: PlannedMeal[]) => nutritionLines(h, h.tree, numbersOf, () => plan);
 
-  it("daysText adds a line per tracked person, after the day's meals, fat left to the page, targets beside their nutrient", () => {
+  it("daysText adds a line per person with anything known, after the day's meals, fat left to the page, targets beside their nutrient", () => {
     const plan = [dinner(["Phulka", "Dal"])];
     const h = house({ ...tracked, targets: [{ id: "t1", nutrient: "protein_g", min: 60, level: "firm", said: { by: "x", quote: "q" } as never }, { id: "t2", nutrient: "carbs_g", max: 150, level: "guidance", said: { by: "x", quote: "q" } as never },
       { id: "t3", nutrient: "kcal", min: 1800, max: 2000, level: "guidance", said: { by: "x", quote: "q" } as never }] });
@@ -221,7 +222,7 @@ describe("nutrition lines in the plan message", () => {
     expect(daysText(none, h.tree, undefined, lines(h, none))).toBe("*Thursday*\n• Dinner: Mystery stew");
   });
 
-  it("daysText unchanged when nobody tracked", () => {
+  it("daysText unchanged when tracking is off", () => {
     const plan = [dinner(["Phulka", "Dal"])];
     const h = house();
     expect(daysText(plan, h.tree, undefined, lines(h, plan))).toBe(daysText(plan, h.tree));

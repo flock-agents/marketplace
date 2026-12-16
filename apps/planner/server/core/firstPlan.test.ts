@@ -275,21 +275,25 @@ describe("new dishes a week", () => {
 // dishes, fills in the model's usual portion of each dish with none (round 6: per person per dish) and says tomorrow's plates back.
 // The plan itself is never changed by it.
 describe("the nutrition offer and the read-back", () => {
-  const OFFER = "Want me to track protein, carbs and calories for anyone?";
-  // Round 6 (owner, 16 Dec): his life stage, then his plates for tomorrow, each dish with his portion.
-  const READ_BACK = "I have assumed elder portion sizes for Appa, correct me if I am wrong.\nTomorrow:\nBreakfast: Ragi dosa 2 · Coconut chutney ½ bowl\n"
-    + "Lunch: Steamed rice 1 bowl · Drumstick sambar 1 bowl · Beans poriyal 1 bowl · Curd ½ bowl\nDinner: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl";
+  const OFFER = "Want me to track protein, carbs and calories for the family?";
+  // Owner, 16 Dec: one read-back for the house: everyone by life stage ("you" for the sender), then tomorrow's plates, a line a
+  // person, each dish with their portion (Yash's are half an adult's here).
+  const LUNCH_ADULT = "Steamed rice 1 bowl · Drumstick sambar 1 bowl · Beans poriyal 1 bowl · Curd ½ bowl";
+  const READ_BACK = "I have assumed adult portion sizes for you and Lata, elder for Appa, and child for Yash, correct me if I am wrong.\nTomorrow:\n"
+    + "Breakfast:\nYou: Idli 2 · Coconut chutney ½ bowl\nLata: Idli 2 · Coconut chutney ½ bowl\nAppa: Ragi dosa 2 · Coconut chutney ½ bowl\nYash: Idli 1 · Coconut chutney ¼ bowl\n"
+    + `Lunch:\nYou: ${LUNCH_ADULT}\nLata: ${LUNCH_ADULT}\nAppa: ${LUNCH_ADULT}\nYash: Steamed rice ½ bowl · Drumstick sambar ½ bowl · Beans poriyal ½ bowl · Curd ¼ bowl\n`
+    + "Dinner:\nYou: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nLata: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nAppa: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nYash: Phulka 1½ · Dal ½ bowl · Bhindi sabzi ½ bowl";
   // The read-back asks for the correction itself: no separate question.
   const noPortionsAsk = (r: { ask?: { id: string }[] }) => expect((r.ask ?? []).some((a) => a.id === "portions")).toBe(false);
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
   const OK = { touches: [], answered: [], saved: [], plan_ok: true };
-  const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "appa", on: true }] } };
+  const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: true } };
   // The model answers each dish asked, for everyone asked.
   const COUNT: Record<string, number> = { Phulka: 3, "Ragi dosa": 2, Idli: 2, "Coconut chutney": 0.5, Curd: 0.5 };
   const PIECES = ["Phulka", "Ragi dosa", "Idli"];
   // The numbers and, with them (round 6 fix I1), each asked person's portion.
-  const numbersFor = numbersAnswer((dish) => ({ unit: PIECES.includes(dish) ? "piece" : "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }), (dish) => COUNT[dish] ?? 1,
-    (who) => (who === "appa" ? "elder" : "adult"));
+  const numbersFor = numbersAnswer((dish) => ({ unit: PIECES.includes(dish) ? "piece" : "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }), (dish, who) => (COUNT[dish] ?? 1) * (who === "yash" ? 0.5 : 1),
+    (who) => (who === "appa" ? "elder" : who === "yash" ? "child" : "adult"));
   const withPlan = async (model: ReturnType<typeof fakeModel>) => {
     const k = await setup(model);
     k.planner.week.plans.save(FIRST.meals, "app");
@@ -339,11 +343,12 @@ describe("the nutrition offer and the read-back", () => {
     expect(said(r)).not.toContain("already fits");
     expect(r.view).toBe(READ_BACK);
     noPortionsAsk(r);
-    expect(r.saved).toContain("Tracking on for Appa.");
-    // One numbers call brings the numbers and his portions (round 6 fix I1).
+    expect(r.saved).toContain("Tracking on for the family.");
+    // One numbers call brings the numbers and everyone's portions (round 6 fix I1).
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
-    const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
-    expect(appa.nutrition).toEqual({ on: true });
+    const tree = k.planner.week.households.load().household.tree;
+    const appa = tree.find((n) => n.id === "appa")!;
+    expect([tree.find((n) => n.kind === "household")!.nutrition, appa.nutrition]).toEqual([{ on: true }, undefined]);
     expect(appa.portions!.every((p) => p.by === "model")).toBe(true);
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"))).toBe(before);
   });
@@ -356,8 +361,8 @@ describe("the nutrition offer and the read-back", () => {
       { dish: "Phulka", count: 2, unit: "piece", by: "family" }, { dish: "Dal", count: 1.5, unit: "bowl", by: "family" }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.view).toContain("\nDinner: Phulka 2 · Dal 1½ bowls · Bhindi sabzi 1 bowl");
-    const asked = numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people[0].dishes.map((d) => d.dish);
+    expect(r.view).toContain("\nAppa: Phulka 2 · Dal 1½ bowls · Bhindi sabzi 1 bowl");
+    const asked = numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.find((p) => p.id === "appa")!.dishes.map((d) => d.dish);
     expect(asked).not.toContain("Phulka");
     expect(asked).not.toContain("Dal");
     const appa = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
@@ -365,22 +370,22 @@ describe("the nutrition offer and the read-back", () => {
     expect(appa.portions!.filter((p) => p.by === "model").map((p) => p.dish)).not.toContain("Phulka");
   });
 
-  it("the read-back speaks to the speaker: \"you\" for the person talking, anyone else by name (owner, 15 Dec)", async () => {
-    const both = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }, { node: "appa", on: true }] } };
-    const model = fakeModel({ read: [both], ...answers() });
+  it("the read-back speaks to the speaker: \"you\" for the person talking, anyone else by name (owner, 15 Dec); one for the house", async () => {
+    const model = fakeModel({ read: [TRACK], ...answers() });
     const k = await withPlan(model);
-    const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Manish" }] });
+    const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Lata" }] });
     const lines = (said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed"));
-    expect(lines).toEqual(["I have assumed adult portion sizes for you, correct me if I am wrong.", "I have assumed elder portion sizes for Appa, correct me if I am wrong."]);
-    expect(said(r)).not.toContain("for Manish");
-    // One numbers call for both, their portions with it.
+    expect(lines).toEqual(["I have assumed adult portion sizes for Manish and you, elder for Appa, and child for Yash, correct me if I am wrong."]);
+    expect(said(r)).not.toContain("for Lata");
+    expect(said(r)).toContain("\nYou: Idli 2 · Coconut chutney ½ bowl\n");
+    // One numbers call for everyone, their portions with it.
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
-    expect(numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.map((p) => p.id)).toEqual(["manish", "appa"]);
+    expect(numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.map((p) => p.id)).toEqual(["manish", "lata", "appa", "yash"]);
   });
 
   it("tracking back on after off reads back the kept portions, with no new call and no re-check of an unchanged target (owner, 15 Dec)", async () => {
-    const off = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: false }] } };
-    const on = { touches: [], answered: [], saved: [], nutrition: { track: [{ node: "manish", on: true }] } };
+    const off = { touches: [], answered: [], saved: [], nutrition: { track: false } };
+    const on = { touches: [], answered: [], saved: [], nutrition: { track: true } };
     const model = fakeModel({ read: [on, off, on], ...answers() });
     const k = await withPlan(model);
     await tellAndUpdate(k, { lines: [{ id: "t1", text: "track me", who: "Manish" }] });
@@ -406,8 +411,10 @@ describe("the nutrition offer and the read-back", () => {
   const tracked = async (model: ReturnType<typeof fakeModel>, targets: object[] = []) => {
     const k = await withPlan(model);
     const stored = k.planner.week.households.load();
-    const tree = (stored.household.tree as { id: string }[]).map((n) => (n.id === "appa" ? { ...n, nutrition: { on: true }, targets,
-      portions: [...new Set([...FIRST.meals, ...rest].flatMap((m) => m.dishes))].map((dish) => ({ dish, count: 1, by: "model" })) } : n));
+    // Tracking is the family's switch (owner, 16 Dec); everyone has a portion of every dish, Appa alone the targets.
+    const portions = [...new Set([...FIRST.meals, ...rest].flatMap((m) => m.dishes))].map((dish) => ({ dish, count: 1, by: "model" }));
+    const tree = (stored.household.tree as { id: string; kind: string }[]).map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } }
+      : n.kind === "person" ? { ...n, portions, ...(n.id === "appa" ? { targets } : {}) } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     return k;
   };
@@ -697,8 +704,8 @@ describe("the nutrition offer and the read-back", () => {
     }, { calls: base.calls, purposes: base.purposes, unlisted: base.unlisted }) as unknown as ReturnType<typeof fakeModel>;
     const k = await withPlan(model);
     const first = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(said(first)).toContain("I have assumed portion sizes for Appa, correct me if I am wrong.");
-    expect(said(first)).toContain("Dinner: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
+    expect(said(first)).toContain("I have assumed portion sizes for you, Lata, Appa and Yash, correct me if I am wrong.");
+    expect(said(first)).toContain("\nAppa: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
     expect(portionsAsked).toBe(3);
     const rows = k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
     expect(rows.length).toBeGreaterThan(0);
@@ -712,7 +719,7 @@ describe("the nutrition offer and the read-back", () => {
     const model = fakeModel({ read: [TRACK], plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY] });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.view).toContain("Dinner: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
+    expect(r.view).toContain("Dinner:\nYou: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)\nLata: Phulka (not counted yet)");
     noPortionsAsk(r);
   });
 

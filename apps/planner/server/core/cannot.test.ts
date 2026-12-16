@@ -23,7 +23,7 @@ describe("a request the Meal Planner cannot meet", () => {
   it("the read prompt names what the planner lacks, reads a wish for nutrition numbers as tracking and keeps a food wish a need", () => {
     expect(READ_SYSTEM).toContain("\"cannot\"");
     expect(READ_SYSTEM).not.toContain("no nutrition figures");
-    expect(READ_SYSTEM).toContain("\"give nutrition info for each meal\" is tracking (nutrition.track)");
+    expect(READ_SYSTEM).toContain("\"give nutrition info for each meal\" is tracking for the family (nutrition.track true)");
     expect(READ_SYSTEM).toContain("\"focus on protein\"");
     expect(CANNOT_SAY).toContain("Never say it is saved, done or coming");
   });

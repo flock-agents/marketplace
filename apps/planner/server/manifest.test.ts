@@ -469,16 +469,20 @@ describe("the agent's interface", () => {
   it("the Butler hands nutrition to the planner: never says tracking is on, never offers another tracker (owner, 15 Dec)", () => {
     const g = guide.replace(/\s+/g, " ");
     for (const said of ["Anything else about tracking, a nutrition target or how much someone eats goes to `tell` as the family said it",
-      "Only starting or stopping it for someone", "goes to `planner_set_tracking { person: their name, on, who: the sender's name }`, never to `tell`: it plans nothing",
-      "except one that only starts or stops tracking someone, \"stop tracking X\", \"track X again\": `planner_set_tracking`", "at least N g",
+      "tracking is one switch for the whole family", "goes to `planner_set_tracking { on, who: the sender's name }`, never to `tell`: it plans nothing",
+      "except one that only starts or stops nutrition tracking for the family, \"stop tracking\", \"track our food again\": `planner_set_tracking`", "at least N g",
       "never say tracking is on yourself", "never offer or build another tracker or app for it", "any number is a firm target", "no number: a need like any other"]) expect(g, said).toContain(said);
     for (const gone of ["an aim: dishes lean toward it", "give me nutrition info"]) expect(g, gone).not.toContain(gone);
     // Round 6: the same exception in tell's own text and in the setup skill, so no reader sends a tracking switch to tell.
     const tell = operations.find((o: { name: string }) => o.name === "tell") as { description: string; use: string };
-    expect(tell.description).toContain("except a message that only starts or stops tracking someone's nutrition: that goes to set_tracking");
-    expect(tell.use).toContain("except one that only starts or stops tracking someone (set_tracking)");
+    expect(tell.description).toContain("except a message that only starts or stops nutrition tracking for the family: that goes to set_tracking");
+    expect(tell.use).toContain("except one that only starts or stops nutrition tracking for the family (set_tracking)");
+    // Owner, 16 Dec: one family-level switch; set_tracking names no person.
+    const st = operations.find((o: { name: string }) => o.name === "set_tracking") as { description: string; input: { properties: object; required: string[] } };
+    expect([Object.keys(st.input.properties), st.input.required]).toEqual([["on", "who"], ["on"]]);
+    expect(st.description).toContain("Starts or stops nutrition tracking for the family");
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
-    expect(setupSkill).toContain("except one that only starts or stops tracking someone's nutrition: `planner_set_tracking { person, on, who }`, which plans nothing");
+    expect(setupSkill).toContain("except one that only starts or stops nutrition tracking for the family: `planner_set_tracking { on, who }`, which plans nothing");
     // Prompts stay generic (fix round I1): no live run's own numbers.
     for (const text of [guide, JSON.stringify(manifest)]) expect(text).not.toContain("75 g");
   });

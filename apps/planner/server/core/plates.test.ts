@@ -120,21 +120,23 @@ describe("plan input lists family counts", () => {
     expect(user).not.toContain("5 bowl dal");
     expect(user).not.toContain('"portions"');
   });
-  it("lists an untracked person's counts too, and with none (or only model rows) the input is as before", () => {
+  it("lists counts with tracking off too, and with none (or only model rows) the input is as before", () => {
     const base = planPrompt(input(HOME)).user;
-    expect(planPrompt(input(tree({ nutrition: { on: false }, portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- roti — Yogesh: 2\n");
+    expect(planPrompt(input(tree({ portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- roti — Yogesh: 2\n");
     expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "bowl", by: "model" }] }))).user).toBe(base);
   });
 });
 
-describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
+describe("plan input lists the targets people stated, with tracking on (owner, 15 Dec)", () => {
   const input = (h: unknown) => ({ household: h, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner" }], fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] }) as unknown as Parameters<typeof planPrompt>[0];
-  const tree = (extra: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra } : n)) });
+  // Tracking is the family's switch (owner, 16 Dec): `nutrition` goes on the household node, the rest on Yogesh.
+  const tree = ({ nutrition, ...extra }: { nutrition?: { on: boolean } } & object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, ...extra }
+    : n.kind === "household" && nutrition ? { ...n, nutrition } : n)) });
   const targets = [
     { id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } },
     { id: "t2", nutrient: "carbs_g", max: 150, said: { quote: "carbs under 150" } },
   ];
-  it("a tracked person's targets read as the family's numbers, firm, after the counts", () => {
+  it("a person's targets read as the family's numbers, firm, after the counts", () => {
     const user = planPrompt(input(tree({ nutrition: { on: true }, targets }))).user;
     // Said once, in plain words: the household JSON carries no targets or tracking keys.
     expect(user).not.toContain('"targets"');
@@ -142,10 +144,10 @@ describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
     expect(user).not.toContain("aim");
     expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n\nMeals to plan:");
   });
-  it("the plan input is byte-identical when no tracked person has a target", () => {
+  it("the plan input is byte-identical when tracking is off or nobody has a target", () => {
     const strip = (h: typeof HOME) => JSON.parse(JSON.stringify(h, (k, v) => (k === "targets" || k === "nutrition" ? undefined : v)));
     const line = "Their nutrition targets";
-    // Untracked with targets, tracked with none, nobody tracked: no targets line, and nothing else moves.
+    // Tracking off with targets, on with none: no targets line, and nothing else moves.
     for (const extra of [{ nutrition: { on: false }, targets }, { nutrition: { on: true } }, { nutrition: { on: true }, targets: [] }]) {
       const h = tree(extra);
       const user = planPrompt(input(h)).user;
@@ -154,5 +156,24 @@ describe("plan input lists tracked people's targets (owner, 15 Dec)", () => {
       expect(user).toBe(planPrompt(input(strip(h))).user);
     }
     expect(planPrompt(input(HOME)).user).not.toContain(line);
+  });
+});
+
+describe("a revise may change one person's portion (owner, 16 Dec: prompt guidance only)", () => {
+  const input = (purpose: "plan" | "revise") => planPrompt({ household: HOME, today: "2026-12-03", targets: [{ date: "2026-12-03", meal: "Dinner", why: ["short of protein"], portions: ["- yogesh (Yogesh, adult): Phulka 3 piece"] }],
+    fixed: [], history: [], newDishesPerWeek: 2, dishNotes: [] } as unknown as Parameters<typeof planPrompt>[0], purpose);
+  it("only the revise is told how, sees the portions now and may answer portions, by the household's ids", () => {
+    const revise = input("revise"), plan = input("plan");
+    const flat = revise.system.replace(/\s+/g, " ");
+    expect(flat).toContain("A portion must be one a real person of that age would eat at one meal; prefer a different dish over an oversized portion. A portion set by the family stays as it is.");
+    expect(flat).toContain("a dish name still never carries a count");
+    expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
+    const meal = (s: object) => (s as any).properties.meals.items.properties;
+    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(HOME.tree.map((n) => n.id));
+    expect(meal(plan.schema).portions).toBeUndefined();
+    expect(plan.system).not.toContain("A portion must be one");
+    expect(plan.user).not.toContain("portions now");
+    // Counts never go back into dish names, also in the plate note's words.
+    expect(JSON.stringify(revise.schema)).not.toContain("Four boiled eggs");
   });
 });

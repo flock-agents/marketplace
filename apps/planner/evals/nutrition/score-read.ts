@@ -21,7 +21,7 @@ const mentions = (n: Need, food: string) => {
   const inShape = n.shape && "exclude" in n.shape && n.shape.exclude.some((t) => Object.values(t).some((v) => typeof v === "string" && v.toLowerCase().includes(w)));
   return { shape: !!inShape, text: n.text.toLowerCase().includes(w) };
 };
-/** What a node holds that the read may change, as one comparable text. */
+/** What a node holds that the read may change, as one comparable text (the household node's tracking switch with it). */
 const nutritionState = (n: TreeNode | undefined) => JSON.stringify({ on: !!n?.nutrition?.on, targets: n?.targets ?? [], portions: (n?.portions ?? []).filter((p) => p.by === "family"),
   needs: (n?.needs ?? []).map((x) => ({ id: x.id, text: x.text, hard: x.hard })) });
 
@@ -29,9 +29,9 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
   const t = h.truth, out: Check[] = [];
   const add = (check: string, pass: boolean, detail: string, bar: Check["bar"] = "most") => out.push({ check, pass, detail, bar });
 
-  // Tracking: exactly the people named.
-  const on = people(tree).filter((n) => n.nutrition?.on).map((n) => n.id).sort();
-  add("tracking", JSON.stringify(on) === JSON.stringify([...t.tracked].sort()), `tracked ${on.join(", ") || "nobody"}; expected ${t.tracked.join(", ")}`, "all");
+  // Tracking: the family's one switch, on the household node, as asked; never on a person (owner, 16 Dec).
+  const on = !!tree.find((n) => n.kind === "household")?.nutrition?.on, own = people(tree).filter((n) => n.nutrition).map((n) => n.id);
+  add("tracking", on === t.track && !own.length, `family switch ${on ? "on" : "off"}; expected ${t.track ? "on" : "off"}${own.length ? `; on a person: ${own.join(", ")}` : ""}`, "all");
 
   // Each stated number: one target, right node, nutrient, bound, value.
   for (const g of t.targets) {
@@ -91,7 +91,7 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
   }
 
   // Right person, nothing else: only the nodes the lines name change; no node added or removed.
-  const expected = new Set(["household", ...t.tracked, ...t.targets.map((x) => x.who), ...t.soft.map((x) => x.who), ...t.hard.map((x) => x.who), ...t.portions.map((x) => x.who)]);
+  const expected = new Set(["household", ...t.targets.map((x) => x.who), ...t.soft.map((x) => x.who), ...t.hard.map((x) => x.who), ...t.portions.map((x) => x.who)]);
   const changed = tree.filter((n) => nutritionState(n) !== nutritionState(nodeOf(seed, n.id))).map((n) => n.id);
   const wrong = changed.filter((id) => !expected.has(id));
   add("right person", !wrong.length, wrong.length ? `changed: ${wrong.join(", ")}` : `changed ${changed.join(", ") || "nothing"}`, "all");

@@ -16,7 +16,7 @@ import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
-import { baselineNote, NUMBERS_INFO_ONLY, plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
+import { baselineNote, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
@@ -38,7 +38,8 @@ export const MEAL_GUIDE = `How to judge one meal of an Indian family's plan, as 
 - A plate is one person's plate at one meal. It is complete as this family eats that meal (their own words for the meal define
   complete), its dishes go together, it keeps the needs listed for that person there, and every dish is one specific dish someone
   can cook from its name (a category such as "Dal", "Sabzi" or "Curry" fails the plate). During a fast the plate is what the fast
-  allows. A note that only restates a standing need is a small issue, never a failure. Judge only the plate and needs given.
+  allows. A note that only restates a standing need is a small issue, never a failure. ${PORTION_SANE} Judge only the
+  plate and needs given.
 - A need is kept at a meal when the plates it holds for keep it. A need that does not apply on that day or at that meal is kept.
 - A cooking session is the meals one cook makes in one go. Its effort is judged by what its dishes share (a variation from the
   same dough, batter or pot adds little), against the time the family said that cook has.`;
@@ -92,7 +93,7 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   const plateText = (p: (typeof plates)[number]) => `${nameOf(h.tree, p.who)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
   for (const p of plates) {
     const shown = plateNumbersNote(m, h, p.who, numbersOf);
-    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${shown}`;
+    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, p.who, numbersOf)}${shown}`;
     const aims = numbersOf ? targetsText(h, p.who) : "";
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
       instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${aims ? ` Their nutrition targets (code checks the day): ${aims}.` : ""}${shown || aims ? ` ${NUMBERS_INFO_ONLY}` : ""}${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });

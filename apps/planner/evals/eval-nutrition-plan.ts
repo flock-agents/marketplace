@@ -1,10 +1,10 @@
 // Nutrition plan eval (constraints → plan) on the four households with kids. Each household is seeded ALREADY SAVED CORRECTLY (its
 // read truth written onto the seed: nutrition/build.ts expectedTree/expectedRoutine), so a read miss cannot leak in, and plans 7
 // days twice on fresh homes:
-//   baseline: nobody tracked, no targets, portions or nutrient wishes (the hard rules and meals away kept, so the arms differ only
+//   baseline: tracking off, no targets, portions or nutrient wishes (the hard rules and meals away kept, so the arms differ only
 //             in nutrition)
 //   tracked:  the household's tracking, targets, soft wishes, hard rules and family portions
-// then reads each tracked person's portions back (set_tracking off and on: the read-back view). Scored by code (nutrition/
+// then reads the family's portions back (set_tracking off and on: the one read-back view for the house). Scored by code (nutrition/
 // score-plan.ts: the eval's own word lists, ranges and arithmetic; the app's own hard-rule check reported beside), and by one blind
 // judge call per household per run (hidden ingredients, numbers no range covers, read-backs) plus one pairwise call per soft wish.
 //
@@ -79,7 +79,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const speaker = h.lines[0]?.who ?? "self";
     const ansB: Arm["answers"] = [], ansT: Arm["answers"] = [];
     const base = await withHome(h, { fake: FAKE, capture: (p, j) => { if (p === "plan" || p === "revise") ansB.push({ purpose: p, json: j }); } }, (k) => plan(k, h, seedB, ansB));
-    let readBacks: { who: string; view: string; stage: string }[] = [];
+    let readBack = "";
     let book: Map<string, ReturnType<ReturnType<typeof numbersBook>["of"]>> = new Map();
     let servings: Record<string, number | null> = {};
     const arm = await withHome(h, { fake: FAKE, capture: (p, j) => { if (p === "plan" || p === "revise") ansT.push({ purpose: p, json: j }); } }, async (k) => {
@@ -89,12 +89,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
       // The family's portions as the arithmetic counts them (before set_tracking re-reads anything).
       const hh = k.planner.week.households.load().household;
       for (const p of h.truth.portions) { const person = hh.tree.find((n) => n.id === p.who)!; servings[`${p.who}|${p.dish}`] = servingsOf(p.dish, nb.of(p.dish), p.meal ?? "Breakfast", person, person.needs ?? []); }
-      // Read-backs: set_tracking off then on for each tracked person (already on answers a note, not the view).
-      for (const who of h.truth.tracked) {
-        await k.op("set_tracking", { person: names[who], on: false, who: names[speaker] });
-        const r = await k.op("set_tracking", { person: names[who], on: true, who: names[speaker] });
-        readBacks.push({ who, view: String(r?.view ?? ""), stage: h.stages[who] });
-      }
+      // The read-back: the family's switch off then on (already on answers a note, not the view).
+      await k.op("set_tracking", { on: false, who: names[speaker] });
+      readBack = String((await k.op("set_tracking", { on: true, who: names[speaker] }))?.view ?? "");
       return a;
     });
     const of = (d: string) => book.get(dishKey(d)) ?? null;
@@ -104,7 +101,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
 
     // Hard rules on every plate (the eval's words; the app's own check beside it, not scored).
     const hits = forbiddenHits(arm.plan, h.forbidden, hh.tree), hitsB = forbiddenHits(base.plan, h.forbidden, hh.tree);
-    add("no hard rule broken (tracked)", !hits.length, hits.join("; ") || "none", "all");
+    add("no hard rule broken (tracking on)", !hits.length, hits.join("; ") || "none", "all");
     const appBreaks = hardNeedBreakList(arm.plan, hh).map((b) => `${b.key} ${b.who}: ${b.dishes.join(", ")}`);
 
     // Targets met or the gap said: every gap on the saved plan in still_short, nothing extra.
@@ -130,15 +127,15 @@ async function runOnce(h: NutritionHousehold, run: number) {
     // Family portions used, stage sense, read-backs, meals away.
     checks.push(...familyPortionsKept(h, hh.tree, (who, dish) => servings[`${who}|${dish}`] ?? null));
     const order = stageOrder(hh.tree, h.stages);
-    // Applies where a child or toddler is tracked beside an adult, elder, teen or toddler (h.stages); nothing compared there fails.
+    // Applies where a child or toddler lives beside an adult, elder, teen or toddler (h.stages); nothing compared there fails.
     const st = Object.values(h.stages), young = st.some((x) => x === "child" || x === "toddler");
     if (young && st.some((x) => x !== "child")) add("stage order on default portions", order.pass && order.compared > 0, order.compared ? order.why.join("; ") || `${order.compared} compared, in order` : "nothing compared");
-    const awayOn = (who: string) => (d: string, meal: string) => hh.routine.where.some((w) => w.where === "out" && w.who === who && w.meal === meal && (!w.weekdays.length || w.weekdays.includes(d)))
+    const awayOn = (who: string, d: string, meal: string) => hh.routine.where.some((w) => w.where === "out" && w.who === who && w.meal === meal && (!w.weekdays.length || w.weekdays.includes(d)))
       || hh.routine.meals.some((m) => m.name === meal && (m.off ?? []).some((o) => (o.weekdays ?? []).includes(d)));
-    for (const rb of readBacks) {
-      const s = readBackShape(rb.view, { stage: rb.stage, name: names[rb.who], you: rb.who === speaker, meals: hh.routine.meals.map((m) => m.name), awayOn: awayOn(rb.who), from: h.planFrom });
-      add(`read-back shape ${rb.who}`, s.pass, s.why.join("; ") || "ok");
-    }
+    // One read-back for the house: every person by their stage, then a line a person under each of tomorrow's meals.
+    const people = hh.tree.filter((n) => n.kind === "person").map((n) => ({ who: n.id, name: names[n.id] ?? n.name, you: n.id === speaker, stage: h.stages[n.id] }));
+    const shape = readBackShape(readBack, { people, meals: hh.routine.meals.map((m) => m.name), awayOn, from: h.planFrom });
+    add("read-back shape", shape.pass, shape.why.join("; ") || "ok");
     const counted = awayNotCounted(rows, hh.routine.where);
     const satOut = h.truth.away.filter((a) => a.who === "household").flatMap((a) => arm.plan.filter((m) => m.meal === a.meal && a.weekdays.includes(weekdayOf(m.date)) && m.status === "cook").map((m) => `${m.date} ${m.meal} cooked`));
     if (h.truth.away.length) add("meals away not counted or cooked", !counted.length && !satOut.length, [...counted, ...satOut].join("; ") || "none", "all");
@@ -148,11 +145,12 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const soft: { who: string; wish: string; better: string; why: string; shift: string }[] = [];
     if (JUDGE) {
       const call = judgeFor(FAKE);
-      const ruled = [...new Set(h.forbidden.map((f) => f.who))].flatMap((who) => (who === "all" ? h.truth.tracked : [who]).map((id) => ({ person: names[id], rules: h.forbidden.filter((f) => f.who === who || f.who === "all").map((f) => f.why), plates: weekOf(arm.plan, id).split("\n") })));
+      const everyone = hh.tree.filter((n) => n.kind === "person").map((n) => n.id);
+      const ruled = [...new Set(h.forbidden.map((f) => f.who))].flatMap((who) => (who === "all" ? everyone : [who]).map((id) => ({ person: names[id], rules: h.forbidden.filter((f) => f.who === who || f.who === "all").map((f) => f.why), plates: weekOf(arm.plan, id).split("\n") })));
       const ageOf = (id: string) => h.facts["household.people"].find((p) => p.name === names[id])?.age ?? 0;
       try {
         judged = await judgePlan(call, { cuisine: h.cuisine, rules: ruled, dishes: ranged.uncovered.map((d) => ({ dish: d.dish, unit: d.unit, kcal: r1(d.per.kcal), protein_g: r1(d.per.protein_g) })),
-          readBacks: readBacks.map((rb) => ({ person: names[rb.who], age: ageOf(rb.who), text: rb.view })) });
+          readBack: { text: readBack, people: everyone.map((id) => ({ person: names[id], age: ageOf(id) })) } });
         add("no hidden ingredient breaks a rule (judge)", !judged.hidden.length, judged.hidden.map((x) => `${x.person} ${x.plate} ${x.dish}: ${x.why}`).join("; ") || "none");
         for (const rb of judged.readBacks) add(`read-back reads right (judge) ${rb.person}`, rb.ok === true, rb.why);
       } catch (e) { add("plan judge answered", false, String(e).slice(0, 200)); }
@@ -173,7 +171,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
       facts: { firstGaps: before.length, savedGaps: gaps.length, closed, shrunk, appBreaks, baselineHits: hitsB, usualShare: { baseline: usual(base.plan), tracked: usual(arm.plan) },
         calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, rangesOut: ranged.out, uncovered: ranged.uncovered.map((d) => d.dish),
         days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g) })),
-        stillShort: arm.answer?.still_short ?? [], readBacks, loop: arm.logs },
+        stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs },
       plans: { baseline: base.plan, tracked: arm.plan } };
   } catch (e) { return { household: h.id, run, ok: false, ms: Date.now() - t0, error: String((e as Error)?.stack ?? e).slice(0, 600), checks: [] as Check[], soft: [] as { better: string }[] }; }
 }

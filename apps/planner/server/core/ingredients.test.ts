@@ -146,16 +146,16 @@ describe("readNumbers from ingredients", () => {
     const once = await readNumbers(ask, ["Upma"], undefined, undefined, { store: memoryStore([known("semolina")]) });
     expect(n).toBe(2);
     expect(once.ok && once.json.map((x) => x.per?.kcal)).toEqual([10]);
-    // 20 dishes in two batches; the first batch's calls fail both times: the second batch's dishes are kept.
+    // 30 dishes in two batches; the first batch's calls fail both times: the second batch's dishes are kept.
     const lines: string[] = [];
     const half: Ask = async (purpose, prompt) => {
       const asked = JSON.parse(prompt.user.split("\n")[1]) as string[];
       if (asked.includes("D0")) return { ok: false, code: "invalid_output", message: "does not fit" };
       return { ok: true, json: { dishes: asked.map((d) => dish(d, [{ name: "Semolina", grams: 10 }])) } as any };
     };
-    const names = Array.from({ length: 20 }, (_, i) => `D${i}`);
+    const names = Array.from({ length: 30 }, (_, i) => `D${i}`);
     const part = await readNumbers(half, names, undefined, undefined, { store: memoryStore([known("semolina")]), log: (l) => lines.push(l) });
-    expect(part.ok && part.json.map((x) => x.dish)).toEqual(names.slice(15));
+    expect(part.ok && part.json.map((x) => x.dish)).toEqual(names.slice(25));
     expect(lines.join("\n")).toContain("1 of 2 calls failed");
     const none = await readNumbers(async () => ({ ok: false, code: "invalid_output", message: "x" }), names, undefined, undefined, { store: memoryStore() });
     expect(none.ok).toBe(false);
@@ -164,7 +164,7 @@ describe("readNumbers from ingredients", () => {
 
 describe("an older whole-dish guess is read again from ingredients (owner, 16 Dec: lazily, by source)", () => {
   const node = (id: string, on = true) => ({ id, kind: "person", name: id, parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on }, portions: [{ dish: "Dal", count: 1, by: "family" }, { dish: "Rice", count: 1, by: "family" }] });
-  const h = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] }, node("dad")],
+  const h = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } }, node("dad")],
     routine: { meals: [], where: [], cooks: [], words: [] } } as any;
   const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Dal", "Rice"], plates: [{ who: "dad", dishes: ["Dal", "Rice"] }] }] as any;
   it("a model's numbers with no ingredients are read again and kept with them; ones with ingredients, or the family's, are not", async () => {

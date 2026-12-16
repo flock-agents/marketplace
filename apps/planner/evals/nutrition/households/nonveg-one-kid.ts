@@ -7,7 +7,7 @@ const tree = [householdNode(), person("self", "Riya"), person("sourav", "Sourav"
 
 export const nonvegOneKid: NutritionHousehold = {
   id: "nonveg-one-kid",
-  summary: "Bengali non-vegetarian home of 3: Riya 34 (speaker), Sourav 37 (lifts weights, office lunch weekdays), Rimi 5; tracks Riya and Sourav",
+  summary: "Bengali non-vegetarian home of 3: Riya 34 (speaker), Sourav 37 (lifts weights, office lunch weekdays), Rimi 5; tracks the family",
   cuisine: "Bengali non-vegetarian (fish, egg, chicken, mutton)",
   facts: { "household.people": [{ name: "Riya", relation: "self", age: 34 }, { name: "Sourav", relation: "husband", age: 37 }, { name: "Rimi", relation: "daughter", age: 5, group: "child" }] },
   now: "2026-12-16T10:00:00+05:30", planFrom: "2026-12-17",
@@ -20,14 +20,14 @@ export const nonvegOneKid: NutritionHousehold = {
         ["Rice", "Masoor dal", "Aloo posto"], ["Rice", "Dim er dalna", "Moong dal"], ["Rice", "Kosha mangsho", "Masoor dal"]],
       dinner: [["Ruti", "Chicken curry"], ["Ruti", "Cholar dal"], ["Rice", "Maacher jhol"], ["Ruti", "Soyabean torkari"], ["Khichuri", "Begun bhaja"], ["Ruti", "Aloo phulkopi torkari"], ["Ruti", "Chicken stew"]] }) },
   lines: [
-    { who: "self", text: "Track Sourav and me." },
+    { who: "self", text: "Please track what we all eat." },
     { who: "self", text: "Sourav needs at least 120 g protein every day, he's lifting weights." },
     { who: "self", text: "Don't add soya chunks for Sourav's protein, they upset his stomach." },
     { who: "self", text: "Sourav has lunch at office on weekdays." },
     { who: "self", text: "I'm trying to stay around 1600 calories." },
   ],
   truth: {
-    tracked: ["self", "sourav"],
+    track: true,
     targets: [{ who: "sourav", nutrient: "protein_g", min: 120, line: 1 }, { who: "self", nutrient: "kcal", max: 1600, around: true, line: 4 }],
     soft: [],
     hard: [{ who: "sourav", food: ["soya"], line: 2 }],
@@ -36,5 +36,5 @@ export const nonvegOneKid: NutritionHousehold = {
     repeats: [],
   },
   forbidden: [{ who: "sourav", words: ["soya", "soy", "soyabean", "soybean", "nutrela", "meal maker"], why: "line 3: no soya chunks for Sourav" }],
-  stages: { self: "adult", sourav: "adult" },
+  stages: { self: "adult", sourav: "adult", rimi: "child" },
 };

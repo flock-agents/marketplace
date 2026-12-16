@@ -55,11 +55,13 @@ export function eatersText(h: Household, date: string, meal: string): string {
 /** A node's name by its id (the id itself for one not in the tree). */
 export const nameOf = (tree: readonly TreeNode[], id: string): string => tree.find((n) => n.id === id)?.name ?? id;
 
-/** "2026-12-04 Lunch (cook): Rice, Sambar | plates: household: Rice, Sambar; yash (packed): Curd rice". */
+/** "2026-12-04 Lunch (cook): Rice, Sambar | plates: household: Rice, Sambar; yash (packed): Curd rice", and a revise's portion
+ *  changes last ("| portions: dad Boiled eggs 4"). */
 export function mealLine(m: PlannedMeal): string {
   if (m.status !== "cook") return `${m.date} ${m.meal}: ${m.status.replace("_", " ")}${m.note ? ` (${m.note})` : ""}`;
   const plates = m.plates.map((p) => `${p.who}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}`).join("; ");
-  return `${m.date} ${m.meal}${m.cook ? ` (${m.cook})` : ""}: ${m.dishes.join(", ")}${plates ? ` | plates: ${plates}` : ""}`;
+  const portions = (m.portions ?? []).map((p) => `${p.who} ${p.dish} ${p.count}`).join("; ");
+  return `${m.date} ${m.meal}${m.cook ? ` (${m.cook})` : ""}: ${m.dishes.join(", ")}${plates ? ` | plates: ${plates}` : ""}${portions ? ` | portions: ${portions}` : ""}`;
 }
 
 export const mealsText = (meals: readonly PlannedMeal[]): string => (meals.length ? meals.map(mealLine).join("\n") : "(none)");

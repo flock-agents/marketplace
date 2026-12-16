@@ -5,7 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
-import { NUMBERS_INFO_ONLY, plateNumbersNote, targetsText, type DishNumbers } from "./nutrition";
+import { NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -35,7 +35,7 @@ four things and return JSON. Judge only from the household and the plan given (t
    note ("less spicy", "less salt"): it names the dish to change or set aside for them. A note is only for what is different on that plate at
    that meal (their own dish, or a one-off instruction for this meal); a note that only restates a standing need ("less oil",
    "extra ghee on her chapati"), a prep step or a cooking tip is a minor issue: score the plate a little lower, never fail it for
-   that alone. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
+   that alone. ${PORTION_SANE} who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
    their needs; 0: not a meal for them), ok false when it fails, why.
 2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
    dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi
@@ -100,7 +100,7 @@ export function platesText(h: Household, m: PlannedMeal, numbersOf?: (dish: stri
   return [`${mealKey(m)}:`, ...present.map((e) => {
     const p = plates.find((x) => x.who === e.who);
     const shown = p ? plateNumbersNote(m, h, e.who, numbersOf) : "";
-    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}${shown}` : "no plate at this meal";
+    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, e.who, numbersOf)}${shown}` : "no plate at this meal";
     const aims = numbersOf ? targetsText(h, e.who) : "";
     return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}${aims ? ` | Their nutrition targets (code checks the day): ${aims}` : ""}${shown || aims ? ` | ${NUMBERS_INFO_ONLY}` : ""}`;
   })].join("\n");

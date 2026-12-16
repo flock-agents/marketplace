@@ -6,7 +6,7 @@
 // unit miss), each stage's default portion in its band, and the stages in order (toddler ≤ child ≤ adult, child ≤ teen).
 //
 //   bun evals/eval-dish-numbers.ts --fake          plumbing only, fake model, no paid call
-//   bun evals/eval-dish-numbers.ts [--runs 3]       a numbers call per 15 dishes, one ingredients call a run (each run starts
+//   bun evals/eval-dish-numbers.ts [--runs 3]       a numbers call per 25 dishes, one ingredients call a run (each run starts
 //                                                   with an empty ingredient table); the web search is stubbed (no results);
 //                                                   then the ingredient mapping and unknown-ingredient checks (two to four
 //                                                   small calls; --no-checks skips them, --runs 0 runs only them)

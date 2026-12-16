@@ -21,7 +21,9 @@ export type Target = { date: string; meal: string; now?: PlannedMeal | null; wan
   /** The dishes the family asked to take off this meal: on no plate of it. */
   remove?: string[];
   /** The family's option dishes due at this meal (dishBook.ts dueOptions): brought in here unless they do not suit it. */
-  options?: string[] };
+  options?: string[];
+  /** For a revise: the portions now of the people with a target who eat this meal (nutrition.ts portionLines). */
+  portions?: string[] };
 export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[] };
 
 /** How a meal is planned: shared by the plan and the revise prompts. */
@@ -100,12 +102,20 @@ own dishes first, and any real dish that fits them. When a meal comes with "fami
 
 ${MEAL_RULES}`;
 
+/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): guidance only. */
+export const PORTION_RULE = `A nutrition target a person is short of or over may also be met by that one person's portion of a dish
+on their plate at that meal: the meal's portions lists { who, dish, count }, the count in the dish's unit as given under "portions
+now", only for such a change; a dish name still never carries a count. A portion must be one a real person of that age would eat
+at one meal; prefer a different dish over an oversized portion. A portion set by the family stays as it is.`;
+
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
 now, who eats it, the needs that hold there, why it failed and the findings that name it. Return only those meals, planned again so
 they no longer fail, each as a whole meal. The other meals are fixed: they are listed by their dishes only so you can keep variety;
 never return them. Return JSON.
 
-${MEAL_RULES}`;
+${MEAL_RULES}
+
+${PORTION_RULE}`;
 
 /** The rule for a household that eats one meal together (routine.oneMeal), after the meal rules: it holds over them. */
 export const oneMealRule = (quote: string): string => `This family eats one meal together${quote.trim() ? ` (their words: "${quote.trim()}")` : ""}.
@@ -117,7 +127,7 @@ still differ per person.`;
 const systemFor = (base: string, h: Household): string => (h.routine.oneMeal ? `${base}\n\n${oneMealRule(h.routine.oneMeal.said?.quote ?? "")}` : base);
 
 const PLATE = { type: "object", properties: { who: { type: "string", description: "The id of whom this plate is for, as listed under eating (a person's, a group's or the household's id), never a name." }, dishes: { type: "array", items: { type: "string" } }, packed: { type: "boolean" }, note: { type: "string",
-  description: "Only an instruction that no dish on this plate says (\"no rice\", \"less spicy\", \"half portion\"). Never restates or counts a dish on this plate: a person's own dish carries its amount in its name (\"Four boiled eggs\")." } },
+  description: "Only an instruction that no dish on this plate says (\"no rice\", \"less spicy\", \"half portion\"). Never restates or counts a dish on this plate: how many someone has is their portion." } },
   required: ["who", "dishes"] };
 export const PLAN_SCHEMA = {
   type: "object",
@@ -165,6 +175,7 @@ function targetLine(h: Household, t: Target, focused: boolean): string {
   const key = mealKey(t);
   return [`- ${targetId(t)}`, t.now ? `  now: ${mealLine(t.now).slice(key.length + 1).trim()}` : null, `  ${eatersText(h, t.date, t.meal)}`,
     focused ? `  needs here: ${needsAt(h, t.date, t.meal).map((x) => x.id).join(", ") || "none"}` : null,
+    focused && t.portions?.length ? `  portions now (each in its dish's unit):\n${t.portions.map((l) => `    ${l}`).join("\n")}` : null,
     t.want ? `  family wants: ${t.want} (for this meal, what they asked beats their standing needs, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate; the needs hold at every other meal)` : null, t.remove?.length ? `  taken off every plate of this meal: ${t.remove.join(", ")}` : null,
     t.options?.length ? `  an option for this meal, due: ${t.options.join(", ")} (on the family's options for this meal and not had lately: plan it here, as a dish of the family's meal, unless it does not suit who is eating)` : null,
     ...goesWith(h, t), ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
@@ -215,13 +226,18 @@ export const SAME_DAY_LINE = "Today's meals: no new dish that needs something do
  *  (owner, 11 Dec: the soaking rule is never a code check). */
 export const NEXT_DAY_LINE = "Tomorrow's meals: no new sprouts dish (sprouts salad, sprouts curry, usal): sprouts take two nights. A dish already on the meal stays.";
 
-/** The plan schema for this household: a plate's who is one of the tree's ids. */
-export function planSchema(h: Pick<Household, "tree">): object {
+/** A revise's portion changes on a meal (PORTION_RULE). */
+const PORTIONS = { type: "array", description: "Only to meet a nutrition target: one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
+  items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
+
+/** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE). */
+export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise" = "plan"): object {
   const ids = h.tree.map((n) => n.id);
-  if (!ids.length) return PLAN_SCHEMA;
-  const plate = { ...PLATE, properties: { ...PLATE.properties, who: { ...PLATE.properties.who, enum: ids } } };
   const meal = PLAN_SCHEMA.properties.meals.items;
-  return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate } } } } } };
+  const portions = purpose === "revise" ? { portions: ids.length ? { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: ids } } } } : PORTIONS } : {};
+  if (!ids.length && !portions.portions) return PLAN_SCHEMA;
+  const plate = ids.length ? { ...PLATE, properties: { ...PLATE.properties, who: { ...PLATE.properties.who, enum: ids } } } : PLATE;
+  return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate }, ...portions } } } } };
 }
 
 /** What people say they have, one line a dish, only for the counts the family said (never a model's default), tracked or not:
@@ -245,7 +261,7 @@ export function targetsSection(h: Household): string[] {
 
 /** The plan prompt; a revise gets the small, focused one. */
 export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): { system: string; user: string; schema: object } {
-  const schema = planSchema(i.household);
+  const schema = planSchema(i.household, purpose);
   const sameDay = [...(i.targets.some((t) => t.date === i.today) ? [SAME_DAY_LINE, ""] : []), ...(i.targets.some((t) => t.date === addDays(i.today, 1)) ? [NEXT_DAY_LINE, ""] : [])];
   if (purpose === "revise") return { system: systemFor(REVISE_SYSTEM, i.household), schema, user: [
     `Today: ${i.today}.`, "", ...sameDay,
@@ -270,7 +286,8 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
   return { system: systemFor(PLAN_SYSTEM, i.household), user, schema };
 }
 
-type RawMeal = { id?: string; date?: string; meal?: string; status?: string; cook?: string; dishes?: string[]; plates?: Partial<Plate>[]; prep_ahead?: { dish?: unknown; prep?: unknown }[] };
+type RawMeal = { id?: string; date?: string; meal?: string; status?: string; cook?: string; dishes?: string[]; plates?: Partial<Plate>[]; prep_ahead?: { dish?: unknown; prep?: unknown }[];
+  portions?: { who?: unknown; dish?: unknown; count?: unknown }[] };
 /** The plan step's prep words as the catalog says them. */
 const PREP_WORDS: Record<string, PrepAhead> = { soak: "soak_overnight", soak_overnight: "soak_overnight", ferment: "ferment_overnight", ferment_overnight: "ferment_overnight",
   batter: "ferment_overnight", sprout: "sprout", sprouts: "sprout", dough: "dough", marinate: "marinate", set_curd: "set_curd" };
@@ -304,7 +321,9 @@ function mealOf(m: RawMeal): PlannedMeal {
   // A meal's dishes are its own list and every plate's: a plate's dish is a dish of that meal.
   const dishes = status === "cook" ? [...new Set([...(Array.isArray(m.dishes) ? m.dishes : []).map(name), ...plates.flatMap((p) => p.dishes)].filter(Boolean))] : [];
   const prep = status === "cook" ? prepOf(m, dishes) : undefined;
-  return { date: str(m.date), meal: str(m.meal), status, dishes, plates: status === "cook" ? plates : [], cook: str(m.cook) || null, note: null, ...(prep ? { prep } : {}) };
+  const portions = status === "cook" && Array.isArray(m.portions) ? m.portions.flatMap((p) => (str(p?.who) && str(p?.dish) && typeof p?.count === "number" && Number.isFinite(p.count) && p.count > 0
+    ? [{ who: str(p.who), dish: str(p.dish), count: p.count }] : [])) : [];
+  return { date: str(m.date), meal: str(m.meal), status, dishes, plates: status === "cook" ? plates : [], cook: str(m.cook) || null, note: null, ...(prep ? { prep } : {}), ...(portions.length ? { portions } : {}) };
 }
 
 /** A cooked meal's plates, one per person eating it: their own plate, else their group's, else the shared one the model gave. */

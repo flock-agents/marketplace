@@ -391,13 +391,16 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
 - bars: only when their words show they want the plan checked stricter or looser on something: { bar: plate (each person's
   plate), need (their rules), effort (the cook's time) or variety (repeats), way: stricter or looser, why: their words }. "That's
   fine, we don't mind repeats" is variety looser; "she's very particular about her food" is plate stricter. Never for one meal.
-- nutrition: only when the lines speak of tracking someone's numbers, a number to aim for, how much someone has of a food, or what a
+- nutrition: only when the lines speak of tracking numbers, a number to aim for, how much someone has of a food, or what a
   dish has in it. Each person is a node (id or name): "I", "me" or "my" is that line's speaker, in any language, never whoever
   set up the planner; for "everyone" write one entry for each person.
-  track: [{ node, on }]: on true for "track <person>", false for "stop tracking".
+  track: one switch for the whole family: true when they ask to track nutrition (for anyone: it is always for everyone), false
+  when they ask to stop tracking; left out otherwise.
   targets: a number they state for a person's day, never one you work out: { node, nutrient (kcal, protein_g, carbs_g, fat_g,
   fibre_g), min and/or max, quote }, however it is worded ("at least", "try to keep under", "about": all the same target). A
-  number is saved once, here only, and never also as a need: "keep carbs under 130 g" is one target and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
+  number is saved once, here only, and never in a need's text: "keep fat under 40 g a day" is one target and no needs upsert. A
+  condition or reason said with the number is its own need in its own words, without the number: "he has high cholesterol, keep
+  his fat under 40 g a day" is the need "High cholesterol" and the target. Words with no number ("more protein", "less carbs", "lighter dinners") are
   a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none. "Don't give X" or "no X" for a person, even with a reason ("don't give
   her paneer for protein"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
@@ -448,10 +451,9 @@ the plan", "what's the plan?"), is a plan_question with plan_meals empty: it is 
 for it (plan_range stays null), and it is no sharing of the plan with someone else. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
 "cannot": what the new lines ask the Meal Planner to give or do that it does not have, each in a few plain words. The Meal
-Planner plans the meals, keeps their food rules, tracks calories, protein, carbs, fat and fibre for the people who ask (see
+Planner plans the meals, keeps their food rules, tracks calories, protein, carbs, fat and fibre for the family when asked (see
 nutrition), and handles the grocery carts, orders, pantry, recipes and reminders. A wish for nutrition numbers is never this:
-"give nutrition info for each meal" is tracking (nutrition.track) for the people it names, each person for "everyone", the one
-speaking when it names no one. Nothing it lacks is saved: never a need, never a routine word. A food wish is not this either:
+"give nutrition info for each meal" is tracking for the family (nutrition.track true). Nothing it lacks is saved: never a need, never a routine word. A food wish is not this either:
 "focus on protein", "more protein, we're vegetarian" or "less oil" is a need as usual. [] when they ask nothing it lacks.
 "plan_meals": when plan_question is about some of the planned meals only (a meal, a day, tonight, tomorrow's lunch), each of
 those meals as { date, meal }, as listed below: "what's for dinner tonight?" is today's Dinner, "what's for lunch tomorrow?" is
@@ -536,7 +538,7 @@ const SHAPE = { type: ["object", "null"], description: "The rule as code checks 
 const FILL = { type: ["object", "null"], description: "What a box or slot holds: from a meal's dish, its own dishes, what always goes in. null clears the saved one.",
   properties: { from: { type: ["object", "null"], properties: { meal: S_ }, required: ["meal"] }, own: TARGETS_N, always: TARGETS_N } };
 // days: a list the model may write for the string is read as its items (edits.ts).
-const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string" }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
+const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string", description: "The need in the family's words. Never a number a nutrition target holds: that number is the target's only." }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
   from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID,
   nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } } }, required: ["node", "text", "hard", "scope"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
@@ -563,7 +565,7 @@ export const READ_SCHEMA = {
     weights: { type: ["object", "null"], properties: { plates: { type: "number" }, effort: { type: "number" }, variety: { type: "number" }, needs: { type: "number" } } },
     bars: { type: "array", items: BAR },
     nutrition: { type: "object", description: "Tracking, targets, counts people have and dish numbers, only as the lines say them.", properties: {
-      track: { type: "array", items: { type: "object", properties: { node: S_, on: { type: "boolean" } }, required: ["node", "on"] } },
+      track: { type: ["boolean", "null"], description: "The family's tracking switch: true to track, false to stop; null when not asked." },
       portions: { type: "object", properties: {
         upsert: { type: "array", items: { type: "object", properties: { node: S_, dish: S_, extra: S_, meal: NS, count: { type: "number" },
           unit: { type: "string", enum: [...MEASURES] }, said: SAID }, required: ["node", "count"] } },
@@ -697,7 +699,7 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
   if (!isRec(raw)) return undefined;
   const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRec) : []);
   const said = (v: unknown) => (isRec(v) && str(v.quote) ? { quote: str(v.quote), by: str(v.by) || null, on: "" } : undefined);
-  const track = list(raw.track).filter((t) => str(t.node) && typeof t.on === "boolean").map((t) => ({ node: str(t.node), on: t.on as boolean }));
+  const track = typeof raw.track === "boolean" ? raw.track : null;
   const p = isRec(raw.portions) ? raw.portions : {};
   const portions = list(p.upsert).flatMap((u) => {
     const count = numOf(u.count), unit = isIn(MEASURES, u.unit), dish = str(u.dish);
@@ -723,7 +725,7 @@ export function cleanNutrition(raw: unknown): Changes["nutrition"] {
       ...(isIn(MEASURES, d.unit) ? { unit: isIn(MEASURES, d.unit) as Measure } : {}), per, stated: d.stated === true, quote: str(d.quote) }] : [];
   });
   const out: NonNullable<Changes["nutrition"]> = {
-    ...(track.length ? { track } : {}),
+    ...(track !== null ? { track } : {}),
     ...(portions.length || gone.length ? { portions: { ...(portions.length ? { upsert: portions } : {}), ...(gone.length ? { remove: gone } : {}) } } : {}),
     ...(targets.length || targetsGone.length ? { targets: { ...(targets.length ? { upsert: targets } : {}), ...(targetsGone.length ? { remove: targetsGone } : {}) } } : {}),
     ...(dishes.length ? { dishes } : {}) };

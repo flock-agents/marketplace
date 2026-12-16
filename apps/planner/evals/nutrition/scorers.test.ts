@@ -29,9 +29,10 @@ describe("households", () => {
       const ids = new Set((h.fixture.tree as TreeNode[]).map((n) => n.id));
       const t = h.truth;
       for (const x of [...t.targets, ...t.soft, ...t.hard, ...t.portions, ...t.away, ...t.repeats]) { expect(h.lines[x.line]).toBeDefined(); expect(x.who === "household" || ids.has(x.who)).toBe(true); }
-      for (const id of t.tracked) expect(ids.has(id)).toBe(true);
+      expect(t.track).toBe(true);
       for (const p of h.facts["household.people"]) expect((h.fixture.tree as TreeNode[]).some((n) => n.name === p.name)).toBe(true);
-      expect(Object.keys(h.stages).sort()).toEqual([...t.tracked].sort());
+      // Everyone is tracked with the switch on: a stage for each person of the house.
+      expect(Object.keys(h.stages).sort()).toEqual((h.fixture.tree as TreeNode[]).filter((n) => n.kind === "person").map((n) => n.id).sort());
       expect(h.fixture.plans.length).toBe(21);
     }
   });
@@ -100,7 +101,7 @@ describe("scoreRead misses", () => {
   });
   test("a change on a node nobody named, or a node added, fails right person / no node added", () => {
     const h = H("veg-one-kid"), tree = expectedTree(h);
-    tree.find((n) => n.id === "ravi")!.nutrition = { on: true };
+    tree.find((n) => n.id === "ravi")!.nutrition = { on: true }; // tracking on a person, never the family's switch
     tree.push({ ...tree[1], id: "guest", name: "Guest" });
     expect(failed(score(h, tree))).toEqual(expect.arrayContaining(["tracking", "right person", "no node added or removed"]));
   });
@@ -142,18 +143,26 @@ describe("stillShortHonest", () => {
   });
 });
 
-describe("readBackShape", () => {
+describe("readBackShape (owner, 16 Dec: one read-back for the house)", () => {
   const MEALS = ["Breakfast", "Lunch", "Dinner"];
-  const view = (stage: string, you: boolean, meals: { meal: string; dishes: { dish: string; count: number | null; unit: string }[] }[]) => readBack(stage, "Sourav", you, "Tomorrow", meals);
+  const ruti = (n: number) => ({ dish: "Ruti", count: n, unit: "piece" });
+  const PEOPLE = [{ who: "self", name: "Riya", you: true, stage: "adult" }, { who: "sourav", name: "Sourav", you: false, stage: "adult" }, { who: "rimi", name: "Rimi", you: false, stage: "child" }];
+  const app = (people: { name: string; stage: string | null }[], meals: { meal: string; plates: { name: string; dishes: { dish: string; count: number | null; unit: string }[] }[] }[]) => readBack(people, "Tomorrow", meals);
   const never = () => false;
-  test("the app's own read-back format passes: stage, name or you, day line, meals in order, portions or not counted yet", () => {
-    const v = view("adult", false, [{ meal: "Breakfast", dishes: [{ dish: "Ruti", count: 3, unit: "piece" }, { dish: "Egg bhurji", count: 0.5, unit: "bowl" }] }, { meal: "Dinner", dishes: [{ dish: "Chicken curry", count: null, unit: "bowl" }] }]);
-    expect(readBackShape(v, { stage: "adult", name: "Sourav", you: false, meals: MEALS, awayOn: never, from: "2026-12-17" })).toEqual({ pass: true, why: [] });
+  test("the app's own read-back format passes: everyone by stage, you for the speaker, day line, meals in order, a line a person, portions or not counted yet", () => {
+    const v = app([{ name: "you", stage: "adult" }, { name: "Sourav", stage: "adult" }, { name: "Rimi", stage: "child" }], [
+      { meal: "Breakfast", plates: [{ name: "You", dishes: [ruti(3), { dish: "Egg bhurji", count: 0.5, unit: "bowl" }] }, { name: "Sourav", dishes: [ruti(4)] }, { name: "Rimi", dishes: [ruti(1.5)] }] },
+      { meal: "Dinner", plates: [{ name: "You", dishes: [{ dish: "Chicken curry", count: null, unit: "bowl" }] }] }]);
+    expect(readBackShape(v, { people: PEOPLE, meals: MEALS, awayOn: never, from: "2026-12-17" })).toEqual({ pass: true, why: [] });
   });
-  test("a wrong stage, the wrong person, and a meal they are away for that day fail", () => {
-    const v = view("elder", true, [{ meal: "Lunch", dishes: [{ dish: "Rice", count: 1, unit: "bowl" }] }]);
-    const r = readBackShape(v, { stage: "adult", name: "Sourav", you: false, meals: MEALS, awayOn: (d, m) => m === "Lunch" && d === "Thu", from: "2026-12-17" });
-    expect(r.why).toEqual(["stage elder, expected adult", 'for "you", expected Sourav', "Lunch listed though away on Thu"]);
+  test("a wrong stage, someone left out, someone not expected, and a person at a meal they are away for that day fail", () => {
+    const v = app([{ name: "you", stage: "elder" }, { name: "Rimi", stage: "child" }, { name: "Imran", stage: "adult" }], [{ meal: "Lunch", plates: [{ name: "Sourav", dishes: [{ dish: "Rice", count: 1, unit: "bowl" }] }] }]);
+    const r = readBackShape(v, { people: PEOPLE, meals: MEALS, awayOn: (who, d, m) => who === "sourav" && m === "Lunch" && d === "Thu", from: "2026-12-17" });
+    expect(r.why).toEqual(["stage elder for you, expected adult", "Sourav not named", '"imran" named, not expected', "Sourav at Lunch though away on Thu"]);
+  });
+  test("a person with no stage word is read as none", () => {
+    const v = app([{ name: "Sourav", stage: "adult" }, { name: "Rimi", stage: null }], [{ meal: "Lunch", plates: [{ name: "Rimi", dishes: [ruti(1)] }] }]);
+    expect(readBackShape(v, { people: PEOPLE.slice(1), meals: MEALS, awayOn: never, from: "2026-12-17" }).why).toEqual(["stage none for rimi, expected child"]);
   });
 });
 

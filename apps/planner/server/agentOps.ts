@@ -20,7 +20,8 @@ export const ROUTES: Record<string, Route> = {
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
   // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
-  // Tracking on or off for one person (round 4: no read, no plan; a first-time on assumes portions): core/cycle.ts setTracking.
+  // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
+  // core/cycle.ts setTracking.
   set_tracking: (p) => ({ method: "POST", path: "/api/tracking", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   read_until: (p) => ({ method: "POST", path: "/api/order-history/read-until", body: p }),
@@ -65,7 +66,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start"] },
   update_plan: { fields: ["meals"] },
-  set_tracking: { fields: ["person", "on", "who"], need: ["person", "on"] },
+  set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },

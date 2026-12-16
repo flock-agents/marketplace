@@ -61,8 +61,8 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.7");
-    expect(logged).toHaveLength(2);
+    expect(k.rows("house")[0].data_version).toBe("5.7.1");
+    expect(logged).toHaveLength(3);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,8 +72,8 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(2);
-    expect(k.rows("house")[0].data_version).toBe("5.7");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(3);
+    expect(k.rows("house")[0].data_version).toBe("5.7.1");
   });
 
   it("versions compare by their numbers", () => {
@@ -94,7 +94,42 @@ describe("the 5.7 upgrade (review I1)", () => {
     row("Soy paneer dosa"); row("Rajma"); row("Tofu bhurji", { rating: "good" });
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7 (dishes the planner made up): {"rows":1}']);
+    expect(logged[0]).toBe('data 5.7 (dishes the planner made up): {"rows":1}');
     expect(libraryNames(k.kit.db).sort()).toEqual(["Rajma", "Tofu bhurji"]);
+  });
+});
+
+describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family switch)", () => {
+  const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  const HOUSE = { id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] };
+  const TARGET = { id: "dad:protein_g", nutrient: "protein_g", min: 60, said: { quote: "60 g protein for me" } };
+  const PORTION = { dish: "Phulka", count: 3, by: "family" };
+  async function home(tree: object[]) {
+    const { house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.7" }).run();
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    return k;
+  }
+
+  it("anyone tracked before turns the family's switch on; the people's own field goes, their targets and portions stay", async () => {
+    const k = await home([HOUSE, person("dad", { nutrition: { on: true }, targets: [TARGET], portions: [PORTION] }), person("mom", { nutrition: { on: false } }), person("kabir")]);
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.1 (nutrition tracking for the family): {"rows":1,"on":1}']);
+    const tree = k.planner.week.households.load().household.tree;
+    expect(tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null], ["mom", null], ["kabir", null]]);
+    expect(tree.find((n) => n.id === "dad")).toMatchObject({ targets: [TARGET], portions: [PORTION] });
+  });
+
+  it("nobody tracked: the switch stays off; a home with no household node gets one only when someone was tracked", async () => {
+    const off = await home([HOUSE, person("dad", { nutrition: { on: false }, portions: [PORTION] })]);
+    runUpgrades(off.kit.db, () => {}, NOW, () => {});
+    expect(off.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", null], ["dad", null]]);
+    const bare = await home([person("dad", { nutrition: { on: true } })]);
+    runUpgrades(bare.kit.db, () => {}, NOW, () => {});
+    expect(bare.planner.week.households.load().household.tree.map((n) => [n.id, n.nutrition ?? null])).toEqual([["household", { on: true }], ["dad", null]]);
   });
 });

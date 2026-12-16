@@ -1,4 +1,4 @@
-// The nutrition read: each tracked person's day and plates for a range, read only.
+// The nutrition read: with the family's tracking on (owner, 16 Dec: one switch), each person's day and plates for a range, read only.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { setFamilyNumbers } from "../dishBook";
@@ -8,8 +8,9 @@ const NOW = () => new Date("2026-12-02T10:00:00");
 const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
 const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], presence: { usuallyHome: true }, said: [], needs: [], ...extra });
 const AIM = { id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } };
-const HOUSE = (tracked: boolean) => ({ tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [] },
-  person("appa", tracked ? { nutrition: { on: true }, portions: [{ dish: "Phulka", count: 2, by: "family" }], targets: [AIM] } : {}),
+/** Appa has a portion and a target; Amma neither (inform only); Kids is a group, never a person. */
+const HOUSE = (tracked: boolean) => ({ tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [], ...(tracked ? { nutrition: { on: true } } : {}) },
+  person("appa", { portions: [{ dish: "Phulka", count: 2, by: "family" }], targets: [AIM] }),
   person("amma"), { id: "kids", kind: "group", name: "Kids", parent: "household", about: [], presence: { usuallyHome: true }, said: [], needs: [] }],
   routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } });
 const dinner = (date: string, dishes: string[]): PlannedMeal => ({ date, meal: "Dinner", status: "cook", dishes, plates: [{ who: "household", dishes }] });
@@ -29,30 +30,58 @@ describe("nutrition route", () => {
     const k = await start(true);
     const r = await get(k, "?from=2026-12-04&to=2026-12-06");
     expect(r.status).toBe(200);
-    expect(r.body.days.map((d: any) => [d.who, d.date, d.numbers.kcal, d.partial])).toEqual([["appa", "2026-12-04", 140, false], ["appa", "2026-12-05", 140, true]]);
-    expect(r.body.plates).toHaveLength(2);
-    expect(r.body.plates[1].unknown).toEqual(["Mystery"]);
-    // The house's people for the Week page's rings: who is tracked, with their targets; a group is not a person.
-    expect(r.body.people).toEqual([{ who: "appa", name: "appa", tracked: true, targets: [AIM] }, { who: "amma", name: "amma", tracked: false, targets: [] }]);
+    // Everyone present is counted; Amma has no portion yet, so her days are partial and count nothing.
+    expect(r.body.days.map((d: any) => [d.who, d.date, d.numbers.kcal, d.partial])).toEqual([["appa", "2026-12-04", 140, false], ["amma", "2026-12-04", 0, true],
+      ["appa", "2026-12-05", 140, true], ["amma", "2026-12-05", 0, true]]);
+    expect(r.body.plates).toHaveLength(4);
+    expect(r.body.plates.find((p: any) => p.who === "appa" && p.date === "2026-12-05").unknown).toEqual(["Mystery"]);
+    // The house's people for the Week page's rings: everyone, with the targets each stated; a group is not a person.
+    expect(r.body.people).toEqual([{ who: "appa", name: "appa", tracked: true, targets: [AIM], stage: null }, { who: "amma", name: "amma", tracked: true, targets: [], stage: null }]);
     const week = (await (await k.hono.request("/api/weeks/2026-11-30")).json()) as any;
     expect(week.days.find((d: any) => d.date === "2026-12-04").nutrition).toMatchObject([{ who: "appa", name: "appa", partial: false, numbers: { kcal: 140 } }]);
   });
 
-  it("is empty with nobody tracked, and the week carries no nutrition", async () => {
+  it("is empty with tracking off, and the week carries no nutrition", async () => {
     const k = await start(false);
     expect((await get(k, "?from=2026-12-04&to=2026-12-06")).body).toEqual({ days: [], plates: [], people: [] });
     const week = (await (await k.hono.request("/api/weeks/2026-11-30")).json()) as any;
     expect(week.days.every((d: any) => !("nutrition" in d))).toBe(true);
   });
 
-  it("names the owner as the week does, and lists a tracked person with no targets", async () => {
+  it("names the owner as the week does, and lists a person with no targets", async () => {
     const k = await start(true);
     const stored = k.planner.week.households.load();
-    const tree = [...HOUSE(true).tree, person("self", { name: "self", nutrition: { on: true } })];
+    const tree = [...HOUSE(true).tree, person("self", { name: "self" })];
     k.planner.week.households.save({ ...stored, household: { ...HOUSE(true), tree } as never,
       setup: { ...stored.setup, chat: [{ who: "Shiva", text: "track me too", relation: "self" }] } }, "test");
     const people = (await get(k, "?from=2026-12-04&to=2026-12-06")).body.people;
-    expect(people.find((p: any) => p.who === "self")).toEqual({ who: "self", name: "Shiva", tracked: true, targets: [] });
+    expect(people.find((p: any) => p.who === "self")).toEqual({ who: "self", name: "Shiva", tracked: true, targets: [], stage: null });
+  });
+
+  it("gives each plate dish by dish with the person's portions, their own dishes, and each person's life stage", async () => {
+    const k = await boot({ now: NOW, household: async () => ({ "household.people": [{ name: "appa", age: 40 }] }) });
+    const stored = k.planner.week.households.load();
+    const house = HOUSE(true);
+    // Amma's portions were sized by the numbers read for a child; Appa's stage is Flock's age. Amma has her own dish at dinner.
+    const tree = house.tree.map((n) => (n.id === "amma" ? { ...n, portions: [{ dish: "Phulka", count: 1, by: "model", stage: "child" }, { dish: "Phulka", meal: "Dinner", date: "2026-12-04", count: 2, by: "model" }, { dish: "Khichdi", count: 1.5, by: "model", stage: "child" }] } : n));
+    k.planner.week.households.save({ ...stored, household: { ...house, tree } as never }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Dal", meal: "Dinner", numbers: per(150, 9), unit: "bowl" }, "test");
+    k.planner.week.plans.save([{ date: "2026-12-04", meal: "Dinner", status: "cook", dishes: ["Phulka", "Dal"],
+      plates: [{ who: "household", dishes: ["Phulka", "Dal"] }, { who: "amma", dishes: ["Phulka", "Khichdi"] }] }], "app");
+    const r = (await get(k, "?from=2026-12-04&to=2026-12-04")).body;
+    const appa = r.plates.find((p: any) => p.who === "appa"), amma = r.plates.find((p: any) => p.who === "amma");
+    // Appa: 2 phulka counted, dal has no portion of his yet (not counted, as `unknown` says).
+    expect(appa.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Dal", count: null, unit: "bowl", numbers: null }]);
+    expect(appa.unknown).toEqual(["Dal"]);
+    expect(appa.own).toEqual([]);
+    // Amma: khichdi in place of the dal; its numbers are not read, so its measure is unknown.
+    // Her phulka at this one meal was changed by a revise round (a dated row): the dish and the plate's numbers both count 2.
+    expect(amma.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Khichdi", count: 1.5, unit: null, numbers: null }]);
+    expect(amma.numbers.kcal).toBe(140);
+    expect(amma.own).toEqual([{ dish: "Khichdi", instead: "Dal" }]);
+    expect(amma.packed).toBe(false);
+    expect(r.people.map((p: any) => [p.who, p.stage])).toEqual([["appa", "adult"], ["amma", "child"]]);
   });
 
   it("refuses a bad range", async () => {
@@ -68,10 +97,10 @@ describe("nutrition route", () => {
     const portions = async (k: Awaited<ReturnType<typeof start>>, q: string) => (await (await k.hono.request(`/api/plan/portions${q}`)).json()) as any;
     const appa = (k: Awaited<ReturnType<typeof start>>) => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!;
 
-    it("reads each tracked person with the dish at that meal, with the dish's unit", async () => {
+    it("reads each person with the dish at that meal, with the dish's unit", async () => {
       const k = await start(true);
-      expect(await portions(k, "?date=2026-12-04&meal=dinner&dish=phulka")).toEqual({ dish: "phulka", unit: "piece", people: [{ who: "appa", name: "appa", count: 2 }] });
-      // Not on the plate there, or nobody tracked: nobody.
+      expect(await portions(k, "?date=2026-12-04&meal=dinner&dish=phulka")).toEqual({ dish: "phulka", unit: "piece", people: [{ who: "appa", name: "appa", count: 2 }, { who: "amma", name: "amma", count: null }] });
+      // Not on the plate there, or tracking off: nobody.
       expect((await portions(k, "?date=2026-12-04&meal=Dinner&dish=Mystery")).people).toEqual([]);
       expect((await portions(await start(false), "?date=2026-12-04&meal=Dinner&dish=Phulka")).people).toEqual([]);
       expect((await k.hono.request("/api/plan/portions?date=nope&meal=Dinner&dish=Phulka")).status).toBe(400);
@@ -95,17 +124,22 @@ describe("nutrition route", () => {
       await post(k, { who: "appa", dish: "phulka", count: 3 });
       expect(appa(k).portions!.filter((x) => x.dish.toLowerCase() === "phulka" && !x.extra).map((x) => x.count)).toEqual([3]);
       // Another day's meal with the dish is counted with it: 3 × 70 kcal.
-      const days = (await get(k, "?from=2026-12-04&to=2026-12-05")).body.days;
+      const days = (await get(k, "?from=2026-12-04&to=2026-12-05")).body.days.filter((x: any) => x.who === "appa");
       expect(days.map((x: any) => x.numbers.kcal)).toEqual([210, 210]);
       expect((await portions(k, "?date=2026-12-05&meal=Dinner&dish=Phulka")).people[0].count).toBe(3);
     });
 
-    it("refuses an untracked person, a count that is not a half, and a unit that is not a measure", async () => {
+    it("refuses with tracking off, someone not a person of the family, a count that is not a half, and a unit that is not a measure", async () => {
+      const off = await start(false);
+      expect((await post(off, { who: "appa", dish: "Phulka", count: 1 })).status).toBe(400);
+      expect(appa(off).portions).toEqual([{ dish: "Phulka", count: 2, by: "family" }]);
       const k = await start(true);
-      for (const body of [{ who: "amma", dish: "Phulka", count: 1 }, { who: "appa", dish: "Phulka", count: 0 }, { who: "appa", dish: "Phulka", count: 1.3 },
+      for (const body of [{ who: "kids", dish: "Phulka", count: 1 }, { who: "nobody", dish: "Phulka", count: 1 }, { who: "appa", dish: "Phulka", count: 0 }, { who: "appa", dish: "Phulka", count: 1.3 },
         { who: "appa", dish: "Phulka", count: "2" }, { who: "appa", dish: "", count: 1 }, { who: "appa", dish: "Phulka", count: 1, unit: "plate" }])
         expect((await post(k, body)).status).toBe(400);
       expect(appa(k).portions).toEqual([{ dish: "Phulka", count: 2, by: "family" }]);
+      // With tracking on, anyone of the family's portion can be set, with no target of their own.
+      expect((await post(k, { who: "amma", dish: "Phulka", count: 1 })).status).toBe(200);
     });
 
     it("keeps the sent measure for a dish whose numbers are not read yet", async () => {

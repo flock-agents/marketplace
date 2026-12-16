@@ -5,8 +5,9 @@ import { readUnknownNumbers } from "./loop";
 import { householdFacts } from "./setup";
 import { memoryStore } from "./ingredients";
 
-const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } });
-const H = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [] },
+const node = (id: string, name: string, about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, said: [], presence: { usuallyHome: true }, needs: [] });
+// Tracking is the family's switch (owner, 16 Dec): on, on the household node.
+const H = { tree: [{ id: "household", kind: "household", name: "Household", about: [], said: [], presence: { usuallyHome: true }, needs: [], nutrition: { on: true } },
   node("baby", "Mia"), node("kid", "Ravi", ["4 years old"]), node("father-in-law", "Raman"), node("me", "Lata")] } as any;
 const per5 = { kcal: 100, protein_g: 3, carbs_g: 20, fat_g: 1, fibre_g: 2 };
 // One unit is 100 g of a food the table knows (per5 per 100 g): no ingredients call.
@@ -26,17 +27,27 @@ describe("portionPeople", () => {
   });
 });
 
+describe("portionPeople: what the family said", () => {
+  // A revise round's one-meal change and a model's default are never passed as said (the read would take a raised count as theirs).
+  it("passes only the family's own portion rows", () => {
+    const fam = { by: "family" as const, dish: "Phulka", count: 2 };
+    const h = { ...H, tree: [{ ...H.tree[0], nutrition: { on: true } }, { ...node("me", "Lata"), portions: [fam, { dish: "Dal", count: 1, by: "model", stage: "adult" },
+      { dish: "Paneer curry", count: 2, by: "model", date: "2026-12-17", meal: "Lunch" }] }] } as any;
+    expect(portionPeople(h, null).find((p) => p.id === "me")?.said).toEqual([fam]);
+  });
+});
+
 describe("readNumbers", () => {
   it("keeps valid rows", async () => {
     const ask: Ask = async () => ({ ok: true, json: { dishes: [row("Phulka"), row("Thing", "bucket")] } as any });
     const r = await readNumbers(ask, ["Phulka", "Thing"], undefined, undefined, src());
     expect(r.ok && r.json.map((x) => [x.dish, x.per])).toEqual([["Phulka", per5]]);
   });
-  it("splits past 15", async () => {
+  it("splits past 25", async () => {
     let calls = 0;
     const ask: Ask = async (_p, prompt) => { calls++; const d = JSON.parse(prompt.user.split("\n")[1]); return { ok: true, json: { dishes: d.map((x: string) => row(x)) } as any }; };
     const r = await readNumbers(ask, Array.from({ length: 45 }, (_, i) => `D${i}`), undefined, undefined, src());
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
     expect(r.ok && r.json.length).toBe(45);
   });
 });
@@ -71,8 +82,9 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     for (const said of ["life stage", "toddler", "child", "teen", "elder", "in the unit their dish gives"]) expect(NUMBERS_SYSTEM).toContain(said);
     for (const gone of ["dal_curry", "indian", "sabzi", "phulka"]) expect(NUMBERS_SYSTEM.toLowerCase()).not.toContain(gone);
   });
-  it("readUnknownNumbers: one call for the dishes with no numbers and the tracked people's dishes with no portion; numbers kept only for the first", async () => {
-    const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("dad", "Dad"), portions: [{ dish: "Dal", count: 1, by: "family" }] }, { ...node("mom", "Mom"), nutrition: { on: false } }] } as any;
+  it("readUnknownNumbers: one call for the dishes with no numbers and each person's dishes with no portion; numbers kept only for the first", async () => {
+    const mine = ["Aloo paratha", "Curd", "Dal"].map((dish) => ({ dish, count: 1, by: "family" }));
+    const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("dad", "Dad"), portions: [{ dish: "Dal", count: 1, by: "family" }] }, { ...node("mom", "Mom"), portions: mine }] } as any;
     const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Aloo paratha", "Curd", "Dal"], plates: [{ who: "household", dishes: ["Aloo paratha", "Curd", "Dal"] }] }] as any;
     const kept: any[] = [];
     const book = { of: (d: string) => (d === "Aloo paratha" ? null : { unit: "bowl", per: per5, from: "model", ingredients: [{ name: "flour", grams: 100 }] }) as any, keep: (rows: any[]) => kept.push(...rows), ingredients: src() };
@@ -82,7 +94,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     const got = await readUnknownNumbers(ok, h, plan, book, book.of);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('Dishes (JSON):\n["Aloo paratha","Curd"]');
-    // Only Dad (tracked); Dal has his own count; Curd is asked in the unit it is kept in.
+    // Only Dad (Mom has every portion of her own); Dal has his own count; Curd is asked in the unit it is kept in.
     expect(asked[0]).toContain('"dishes":[{"dish":"Aloo paratha"},{"dish":"Curd","unit":"bowl"}]');
     expect(asked[0]).not.toContain("Mom");
     expect(kept.map((x) => x.dish)).toEqual(["Aloo paratha"]);

@@ -414,9 +414,9 @@ describe("nutrition targets in the plan loop", () => {
   /** `level`: a row stored before 5.7.0-beta.1 round 2 may carry one; it is no longer read (owner, 15 Dec: any number is firm). */
   const fam = (on: boolean, level?: "guidance" | "firm") => ({
     tree: [
-      { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } },
+      { id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true }, nutrition: { on } },
       { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true },
-        nutrition: { on }, targets: [{ id: "protein", nutrient: "protein_g", min: 60, ...(level ? { level } : {}), said: { quote: "Dad needs 60 g protein" } }] },
+        targets: [{ id: "protein", nutrient: "protein_g", min: 60, ...(level ? { level } : {}), said: { quote: "Dad needs 60 g protein" } }] },
     ],
     routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
     weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
@@ -496,12 +496,35 @@ describe("nutrition targets in the plan loop", () => {
     expect(r.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
     expect(r.seen[0].some((f) => f.startsWith("2026-12-15 Lunch: Dad, Tue 15 Dec: 5 g protein of their 60 g a day"))).toBe(true);
     const why = r.reviseUser[0].split("\n").find((l) => l.includes("failed because: 2026-12-15 Lunch: Dad"))!;
-    expect(why).toContain("A target the family set: change dishes on this day toward it; never the person's portions.");
+    expect(why).toContain("A target the family set: change dishes on this day toward it, or this person's portion of a dish at one meal.");
     expect(why).not.toContain("preference");
     // The gap left (the revise changed nothing) is logged; the plan ships, nothing is marked.
     expect(logs).toContain("loop: firm target still not met after the last round: Dad, Tue 15 Dec: 5 g protein of their 60 g a day (Lunch 5)");
     expect(logs.some((l) => l.includes("guidance"))).toBe(false);
     expect(out.unfixed).toEqual([]);
+  });
+
+  it("a revise may change one person's portion at a meal (owner, 16 Dec): it sees the portions now, the round counts the change, the scorer sees it, the meal carries it", async () => {
+    const r = rig("Dal rice");
+    const ask: Ask = async (purpose, prompt) => {
+      const res = await r.ask(purpose, prompt);
+      if (purpose === "revise" && res.ok) for (const m of (res.json as any).meals) m.portions = [{ who: "dad", dish: "Dal rice", count: 2 }, { who: "dad", dish: "Rice", count: 0 }];
+      return res;
+    };
+    const inputs: Parameters<Scorer>[0][] = [];
+    const scorer: Scorer = async (input) => { inputs.push(input); return r.scorer(input); };
+    const out = await planLoop(ask, scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: bookOf(["plain rice", "paneer curry"]) });
+    if (!out.ok) throw new Error("loop failed");
+    // The revise is told Dad's portion now (the numbers read's default) and how a portion may change.
+    expect(r.reviseUser[0]).toContain("  portions now (each in its dish's unit):\n    - dad (Dad): Plain rice 1 bowl");
+    // Two bowls of dal rice close the 60 g gap: no protein finding left, the round kept, the meal carrying the one valid change.
+    const day = out.plan.find((m) => m.date === "2026-12-15")!;
+    expect(day.dishes).toEqual(["Dal rice"]);
+    expect(day.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
+    expect(out.changed.find((m) => m.date === "2026-12-15")!.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
+    expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
+    // The scorer reads the household with the change, at that meal only.
+    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, by: "model" }]);
   });
 
   it("a revise round that closes part of a gap with an equal score is kept", async () => {
@@ -690,7 +713,7 @@ describe("changeScope for nutrition changes", () => {
   const plan = ["2026-12-10", "2026-12-11"].flatMap((date) => [{ date, meal: "Lunch", status: "cook", dishes: ["Dal"], plates: [{ who: "dad", dishes: ["Dal"] }] },
     { date, meal: "Dinner", status: "cook", dishes: ["Dal"], plates: [{ who: "son", dishes: ["Dal"] }] }] as unknown as PlannedMeal[]);
   const base = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "dad", kind: "person", name: "Dad" }, { id: "son", kind: "person", name: "Son" }] },
-    nutrition: { track: [{ node: "dad", on: true }] } }, "2026-12-10");
+    nutrition: { track: true } }, "2026-12-10");
   const firm = applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 150 }] } } }, "2026-12-10");
   const none = (s: ReturnType<typeof changeScope>) => { expect(s.meals.size).toBe(0); expect(s.who.size).toBe(0); };
   it("a new target re-checks that person's meals only", () => {
@@ -703,7 +726,7 @@ describe("changeScope for nutrition changes", () => {
     none(changeScope(emptyHousehold(), base, plan));
     none(changeScope(base, applyChanges(base, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "bowl" }] } } } as never, "2026-12-10"), plan));
   });
-  it("a tracked person with a target: a new count re-checks their meals; an untracked person's checks nothing", () => {
+  it("a person with a target: a new count re-checks their meals; a count of someone with no target (inform only) checks nothing", () => {
     const count = (node: string) => ({ nutrition: { portions: { upsert: [{ node, dish: "dal", count: 2, unit: "bowl" }] } } }) as never;
     expect(changeScope(firm, applyChanges(firm, count("dad"), "2026-12-10"), plan).meals.size).toBe(2);
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));

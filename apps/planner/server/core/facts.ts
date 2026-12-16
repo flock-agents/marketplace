@@ -4,12 +4,15 @@
 import { weekdayLong } from "../dates";
 import { amountText } from "../messages";
 import { dishesFor, mealText } from "./render";
-import type { Gap } from "./nutrition";
+import { trackingOf, type Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 /** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
- *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now. */
-export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[] };
+ *  person's own). `from` is [] for a meal that had no dishes (eaten out, not planned); `to` is [] for one that has none now.
+ *  `portions`: a person's portion this turn changed there, in plain words ("Ravi: 4 boiled eggs, usually 2"). */
+export type ChangedMeal = { day: string; date: string; meal: string; from: string[]; to: string[]; portions?: string[] };
+/** A portion a plan run changed at one meal (owner, 16 Dec), in plain words (cycle.ts planRun). */
+export type PortionChanged = { date: string; meal: string; text: string };
 /** A tracked person's target still missed on a day: `person` is "you" for whoever sent the message, else their name; `what` the
  *  nutrient in plain words; `have` and `aim` with their unit ("58 g", "at least 75 g"). */
 export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string };
@@ -53,6 +56,21 @@ export function changedMeals(before: readonly PlannedMeal[], after: readonly Pla
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** The changed meals with each portion change said on its meal (owner, 16 Dec: the Butler can say it); a meal whose dishes stayed
+ *  gets its own entry, its dishes as they are (`plan`) before and after. In date order. */
+export function withPortionChanges(changed: readonly ChangedMeal[], portions: readonly PortionChanged[], plan: readonly PlannedMeal[], tree: readonly TreeNode[]): ChangedMeal[] {
+  const out = changed.map((c) => ({ ...c }));
+  for (const p of portions) {
+    let at = out.find((c) => key(c) === key(p));
+    if (!at) {
+      const dishes = dishesOf(plan.find((m) => key(m) === key(p)), tree);
+      out.push(at = { day: weekdayLong(p.date), date: p.date, meal: p.meal, from: dishes, to: dishes });
+    }
+    if (!(at.portions ??= []).includes(p.text)) at.portions.push(p.text);
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 const NUTRIENT_WORD: Record<string, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
 const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10} kcal` : `${Math.round(n)} g`);
 
@@ -82,15 +100,15 @@ const portionWords = (p: { dish: string; extra?: string; meal?: string | null; c
   `${amountText(p.count, p.unit, (p.extra ? `${p.extra} with ${p.dish}` : p.dish).toLowerCase())}${p.meal ? ` at ${p.meal.toLowerCase()}` : ""}`;
 
 /** What a message saved about nutrition, in code's plain words from the tree before and after (`names`: the tree as the chat
- *  names people): tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
+ *  names people): the family's tracking turned on or off, a daily target set, changed or removed, and a portion the family gave. */
 export function nutritionSaved(before: Household, after: Household, speaker: string | null, names: readonly TreeNode[]): string[] {
   const out: string[] = [];
+  const on = !!trackingOf(after)?.on;
+  if (on !== !!trackingOf(before)?.on) out.push(`Tracking ${on ? "on" : "off"} for the family.`);
   for (const n of after.tree) {
     if (n.kind !== "person") continue;
     const was = before.tree.find((x) => x.id === n.id);
     const who = said(n.id, speaker, names);
-    const on = !!n.nutrition?.on, wasOn = !!was?.nutrition?.on;
-    if (on !== wasOn) out.push(`Tracking ${on ? "on" : "off"} for ${who}.`);
     const t0 = new Map((was?.targets ?? []).map((t) => [t.nutrient, t]));
     for (const t of n.targets ?? []) {
       const had = t0.get(t.nutrient);

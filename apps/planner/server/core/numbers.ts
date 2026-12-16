@@ -1,16 +1,16 @@
 // The numbers read: what one household measure of each home dish is made of, its main ingredients in raw grams (owner, 16 Dec:
-// code sums the dish's numbers from them, core/ingredients.ts), in batched calls of at most 15 dishes, and in the same call a
+// code sums the dish's numbers from them, core/ingredients.ts), in batched calls of at most 25 dishes, and in the same call a
 // tracked person's usual portion of each dish on their plates the family has not told (round 6: per dish, no food kinds; fix I1:
 // no call of its own). Code only reads, sums and cleans the answers; it never asks the family and never changes a plan.
 import type { Ask, Asked } from "./ask";
 import { norm } from "./catalog";
-import { convert, MEASURES, NUTRIENTS, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
+import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
 import type { Household } from "./types";
 
 /** The most dishes one numbers call reads: more are split into calls asked at once. */
-export const NUMBERS_BATCH = 15;
+export const NUMBERS_BATCH = 25;
 
 export const NUMBERS_SYSTEM = `You read what home-cooked dishes are made of, for a meal planner, as the family's own cuisine makes them.
 For each dish name given, pick the household measure that fits the dish, from this fixed list:
@@ -102,7 +102,7 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
   return { ok: true, json: [...out.values()] };
 }
 
-/** The numbers of these dishes, by the names asked: one call for up to 15, more split into calls asked at once, each tried twice.
+/** The numbers of these dishes, by the names asked: one call for up to 25, more split into calls asked at once, each tried twice.
  *  A row with an unknown unit or no ingredients is dropped. A failed call leaves its dishes out (read again the next time); only
  *  when every call failed does the read fail. Then each ingredient's values (core/ingredients.ts ingredientValues: the table, then
  *  USDA, the web and the model, in one batch for the whole read), and each dish's numbers summed from them. `notes`: what the
@@ -126,22 +126,23 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
 }
 
 export type Stage = "toddler" | "child" | "teen" | "adult" | "elder";
-/** A tracked person for the portions asked with the numbers: their stage and notes, the counts already said, and the dishes to
- *  fill (with each dish's unit, when its numbers are known). */
+/** A tracked person for the portions asked with the numbers: their stage and notes, the counts the family said (their own portion
+ *  rows only: never a model's default nor a revise round's one-meal change, which the read must not take as said), and the dishes
+ *  to fill (with each dish's unit, when its numbers are known). */
 export type PortionPerson = { id: string; name: string; relation: string; stage: Stage | null; age: number | null; about: string[]; needs: string[]; said: Portion[];
   dishes?: { dish: string; unit?: Measure }[] };
 
 const stageOf = (age: number): Stage => (age <= 3 ? "toddler" : age <= 12 ? "child" : age <= 17 ? "teen" : age <= 64 ? "adult" : "elder");
 
-/** The people the household tracks, with the stage Flock's facts give (its age, else its child group), else null: the numbers
+/** The people of the house when tracking is on, with the stage Flock's facts give (its age, else its child group), else null: the numbers
  *  read judges it from their relation and notes (round 7 S6: no kin-word list or age regex in code). */
 export function portionPeople(h: Household, facts: HouseholdFacts | null): PortionPerson[] {
   const low = (v: string) => v.trim().toLowerCase();
-  return h.tree.filter((n) => n.kind === "person" && n.nutrition?.on).map((n) => {
+  return tracked(h).map((n) => {
     const f = facts?.people.find((p) => low(p.name) === low(n.name) || low(p.name) === low(n.id));
     const age: number | null = f?.age ?? null;
     const stage: Stage | null = age !== null ? stageOf(age) : f?.child ? "child" : null;
-    return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: n.portions ?? [] };
+    return { id: n.id, name: n.name, relation: n.id, stage, age, about: n.about, needs: (n.needs ?? []).map((x) => x.text), said: (n.portions ?? []).filter((r) => r.by === "family") };
   });
 }
 

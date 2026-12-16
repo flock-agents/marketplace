@@ -12,8 +12,8 @@ export type Line = { text: string; who: string };
 
 /** What the read should save, written from the lines alone. Node ids are the fixture's. */
 export type ReadTruth = {
-  /** Exactly these people have nutrition.on after the lines; nobody else. */
-  tracked: string[];
+  /** The family's tracking switch is on after the lines (owner, 16 Dec: one switch for the house, on its household node). */
+  track: boolean;
   /** Each stated number: one target on that node, that nutrient, that bound. `max`/`min` the value said (±0). For "around N"
    *  (`around: true`) a max of N is required and any min ≤ N (or none) is accepted. */
   targets: { who: string; nutrient: Nutrient; min?: number; max?: number; around?: boolean; line: number }[];
@@ -43,7 +43,7 @@ export type NutritionHousehold = {
   summary: string;
   cuisine: string;
   facts: Facts;
-  /** The seed: tree with no tracking, targets or portions; routine; a week of history; setup past its first plan. */
+  /** The seed: tree with tracking off and no targets or portions; routine; a week of history; setup past its first plan. */
   fixture: FamilyFixture;
   /** When the lines are said, and the first day the plan eval plans (7 days). */
   now: string;
@@ -51,6 +51,6 @@ export type NutritionHousehold = {
   lines: Line[];
   truth: ReadTruth;
   forbidden: Forbidden[];
-  /** Expected life stage per tracked node (from the ages in facts). */
+  /** Expected life stage per person of the house, everyone tracked when the switch is on (from the ages in facts). */
   stages: Record<string, "toddler" | "child" | "teen" | "adult" | "elder">;
 };

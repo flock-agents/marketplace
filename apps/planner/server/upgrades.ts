@@ -2,7 +2,7 @@
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
 // to the family.
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, library, orders, slot_dishes } from "./db/schema";
+import { house, item_events, items, library, orders, planner_household, slot_dishes } from "./db/schema";
 import { dishKey, PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { getHouse, type Db, type Emit } from "./family";
@@ -51,9 +51,32 @@ function plannerMade(tx: Db, _today: string, changes: Change[]): Record<string, 
   return { rows: rows.length };
 }
 
+/** Nutrition tracking is one switch for the family (owner, 16 Dec): a household where anyone was tracked has the switch on (on
+ *  its household node, added when the tree has none); every person's own tracking field goes. Their targets, wishes and portions
+ *  are kept as they are. */
+function familyTracking(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let on = 0, rows = 0;
+  for (const r of tx.select().from(planner_household).all()) {
+    let tree: { kind?: string; nutrition?: { on?: boolean } }[];
+    try { tree = JSON.parse(r.tree); } catch { continue; }
+    if (!Array.isArray(tree) || !tree.some((n) => n?.kind === "person" && n.nutrition)) continue;
+    const was = tree.some((n) => n?.kind === "person" && n.nutrition?.on === true);
+    const people = tree.map((n) => { if (n?.kind !== "person" || !n.nutrition) return n; const { nutrition: _gone, ...rest } = n; return rest; });
+    const out = !was ? people : people.some((n) => n?.kind === "household")
+      ? people.map((n) => (n?.kind === "household" ? { ...n, nutrition: { on: true } } : n))
+      : [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [], nutrition: { on: true } }, ...people];
+    tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, r.id)).run();
+    changes.push(["planner_household", r.id, "update", "app"]);
+    rows++;
+    if (was) on++;
+  }
+  return { rows, on };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
-  { version: "5.7", name: "dishes the planner made up", run: plannerMade }];
+  { version: "5.7", name: "dishes the planner made up", run: plannerMade },
+  { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

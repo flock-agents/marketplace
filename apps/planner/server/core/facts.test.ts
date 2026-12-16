@@ -29,12 +29,12 @@ describe("facts in code's words", () => {
       { person: "you", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
   });
 
-  it("nutritionSaved: tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
+  it("nutritionSaved: the family's tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
     const before = house(TREE);
-    const after = house([TREE[0], person("asha", "Asha", { nutrition: { on: true }, targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
+    const after = house([{ ...TREE[0], nutrition: { on: true } }, person("asha", "Asha", { targets: [{ id: "p", nutrient: "protein_g", min: 75 }] }),
       person("ravi", "Ravi", { portions: [{ kind: "bread", count: 3, unit: "piece", by: "family", dish: "Phulka", meal: "Dinner" }] })]);
-    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for you.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 phulkas at dinner."]);
-    expect(nutritionSaved(after, before, null, TREE)).toEqual(["Tracking off for Asha.", "Daily target removed for Asha: at least 75 g protein."]);
+    expect(nutritionSaved(before, after, "asha", TREE)).toEqual(["Tracking on for the family.", "Daily target for you: at least 75 g protein.", "Portion for Ravi: 3 phulkas at dinner."]);
+    expect(nutritionSaved(after, before, null, TREE)).toEqual(["Tracking off for the family.", "Daily target removed for Asha: at least 75 g protein."]);
   });
 
   it("a portion is said by its dish in the family's words; a stored row with no dish (an old food kind) is left out (round 6)", () => {
@@ -67,5 +67,47 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     expect(done.view).not.toMatch(/Updated the plan|already fits/);
     expect(done.send_to).toBeDefined();
     expect(model.purposes()).not.toContain("reply");
+  });
+});
+
+describe("a portion a revise changed (owner, 16 Dec)", () => {
+  it("is kept as the person's row for that meal, said in changed, still short when it is, shown and edited like any portion", async () => {
+    const { setFamilyNumbers } = await import("../dishBook");
+    const NOW = () => new Date("2026-12-02T10:00:00");
+    const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
+    const dishes = ["Phulka", "Boiled eggs"];
+    const appa = person("appa", "Appa", { targets: [{ id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } }],
+      portions: [{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }] });
+    const HOUSE = { tree: [{ ...TREE[0], nutrition: { on: true } }, appa], routine: { meals: [{ name: "Dinner", usual: "roti" }], where: [], cooks: [], words: [] },
+      weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
+    const dinner = (extra: object = {}) => ({ ...meal("2026-12-04", "Dinner", dishes, [{ who: "appa", dishes }]), id: "2026-12-04|Dinner", ...extra });
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter" }], answered: [], saved: [], plan_ok: false }],
+      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 4 }] })] }], score: [allPass([dinner()])] });
+    const k = await boot({ model, now: NOW });
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Boiled eggs", meal: "Dinner", numbers: per(70, 6), unit: "piece" }, "test");
+    k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
+    const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter", who: "Shiva" }] });
+    const done = await k.op("update_plan", { meals: told.plan_update.meals });
+    expect(model.purposes()).toContain("revise");
+    // The revise prompt said the sanity rule and Appa's portions now.
+    const revise = model.calls.find((c) => c.purpose === "revise")!;
+    expect(revise.system.replace(/\s+/g, " ")).toContain("prefer a different dish over an oversized portion");
+    expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family), Boiled eggs 2 piece");
+    // Said in plain words on its meal, the dishes the same; the target still missed is said as before (5 + 24 g of 60 g).
+    expect(done.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", from: dishes, to: dishes, portions: ["Appa: 4 boiled eggs (usually 2 boiled eggs)"] }]);
+    expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", date: "2026-12-04", have: "29 g", aim: "at least 60 g" }]);
+    // Kept as Appa's model row for that meal only; the family's count and the usual row stay.
+    const rows = () => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
+    expect(rows()).toEqual([{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Dinner", date: "2026-12-04", count: 4, by: "model" }]);
+    // The Week page shows it like any portion, and the family's edit takes its place.
+    const shown = async () => ((await (await k.hono.request("/api/plan/portions?date=2026-12-04&meal=Dinner&dish=Boiled%20eggs")).json()) as any).people;
+    expect(await shown()).toEqual([{ who: "appa", name: "Appa", count: 4 }]);
+    const r = await k.hono.request("/api/plan/portions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ who: "appa", dish: "Boiled eggs", count: 3 }) });
+    expect(r.status).toBe(200);
+    expect(rows().filter((x) => x.dish === "Boiled eggs")).toEqual([{ dish: "Boiled eggs", count: 3, unit: "piece", by: "family" }]);
+    expect(await shown()).toEqual([{ who: "appa", name: "Appa", count: 3 }]);
   });
 });

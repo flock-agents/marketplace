@@ -30,15 +30,6 @@
 /* One row of an editor's list: its fields side by side, its Remove at the end; stacked on a phone. */
 .pl-ingredient, .pl-editrow { display: grid; grid-template-columns: 2fr 1fr 1fr auto; align-items: end; gap: var(--space-2); min-width: 0; }
 .pl-editrow { grid-template-columns: 1fr 1.4fr 1.4fr auto; }
-/* A tracked person's portion of a dish in its panel: name, a − count + stepper in halves (the kit's ItemPicker stepper look), the
- *  dish's measure. */
-.pl-portion { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5em; align-items: center; gap: var(--space-3); min-width: 0; }
-.pl-portion-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.pl-portion-step { display: inline-flex; align-items: center; border-radius: 999px; background: var(--ua); color: var(--on-ua); overflow: hidden; }
-.pl-portion-step button { appearance: none; border: 0; background: none; color: inherit; width: 32px; height: 34px; font: 600 17px var(--body); cursor: pointer; }
-.pl-portion-step button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
-.pl-portion-step button:disabled { cursor: default; opacity: .55; }
-.pl-portion-step output { min-width: 26px; text-align: center; font: 600 14px var(--body); font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .pl-ingredient, .pl-editrow { grid-template-columns: 1fr 1fr; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
 }
@@ -90,7 +81,7 @@
   border-radius: 12px; color: var(--ink-2); cursor: pointer; }
 .pl-day-line .pl-edit { min-height: 30px; }
 .pl-edit:hover { background: var(--hover); color: var(--ink); }
-.pl-edit:focus-visible, .pl-x:focus-visible, .pl-add:focus-visible, .pl-dish-name:focus-visible, .pl-details:focus-visible, .pl-chip-day:focus-visible, .pl-rings:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-edit:focus-visible, .pl-x:focus-visible, .pl-add:focus-visible, .pl-dish-name:focus-visible, .pl-chip-day:focus-visible, .pl-tab:focus-visible, .pl-portion-chip:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
 .pl-editor { padding: 8px 6px 2px 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pl-edit-dish { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14.5px; min-width: 0; }
 .pl-dish-name { all: unset; cursor: pointer; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
@@ -124,54 +115,97 @@
 .pl-meal-card-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .pl-slot-cap { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 
-/* The picked day's nutrition: a ring set and its readout per tracked person, one below the other. */
-.pl-nutrition { box-sizing: border-box; min-width: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius);
-  padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 14px; }
-.pl-week-phone .pl-nutrition { padding: 10px; }
-.pl-nutrition-note { gap: 8px; }
-.pl-nutrition-head { display: flex; flex-direction: column; gap: 2px; }
-.pl-nutrition-head span { font-size: 15px; font-weight: 550; letter-spacing: -0.015em; }
-.pl-nutrition-head small { font-size: 12.5px; color: var(--ink-3); }
-.pl-nutrition .pl-quiet { font-size: 12.5px; }
-.pl-people { display: flex; flex-direction: column; gap: 10px; }
-.pl-person { display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 10px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
-.pl-rings { all: unset; position: relative; flex: none; width: 136px; height: 136px; cursor: pointer; border-radius: 50%; }
+/* Person tabs (owner, 16 Dec; mockup "Week page — person tabs"): a tab per person of the house over one warm panel, the open tab
+ *  joined to it; the panel is that person's picked day: rings split by meal, numbers, then a plate per meal with portion chips. */
+.pl-tabs-col { min-width: 0; display: flex; flex-direction: column; }
+.pl-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; padding: 0 12px; }
+.pl-tab { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 9px; min-height: 52px; padding: 8px 16px 8px 9px; border-radius: 14px 14px 0 0;
+  font: 500 15px var(--body); letter-spacing: -0.015em; color: var(--ink-3); cursor: pointer; }
+.pl-tab:hover { color: var(--ink); }
+.pl-tab-sel { font-weight: 600; color: var(--ink); background: var(--bg-warm); cursor: default; }
+.pl-tab .pl-bird { opacity: .75; }
+.pl-tab-sel .pl-bird { opacity: 1; }
+.pl-tab-bird { position: relative; display: inline-flex; flex: none; }
+.pl-tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--bg); }
+.pl-tab-dot-off { background: var(--block); }
+.pl-tab-dot-ok { background: var(--ok); }
+.pl-tab-panel { box-sizing: border-box; min-width: 0; background: var(--bg-warm); border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+.pl-nutrition-note { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pl-person-view { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pl-tab-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+.pl-tab-title { font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.pl-pill { display: inline-flex; align-items: center; font: 500 12.5px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint-2); color: var(--ink-2); }
+.pl-ring-row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.pl-rings { position: relative; flex: none; }
 .pl-rings svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.pl-ring-track { fill: none; stroke-opacity: .2; stroke-width: 20; }
-.pl-ring-arc { fill: none; stroke-width: 20; stroke-linecap: round; stroke-dasharray: 100; animation: pl-ring-draw .9s cubic-bezier(.3, .7, .3, 1) var(--pl-d, 0s) both; }
-.pl-ring-lap { animation-duration: .6s; }
-/* Opaque, over the pale track, so the shortfall reads red, not a mauve blend with the blue. */
-.pl-ring-missing { fill: none; stroke: color-mix(in srgb, var(--block) 80%, var(--surface)); stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
-.pl-ring-shadow { fill: var(--obj-ink); fill-opacity: .4; filter: blur(2.5px); animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
-.pl-ring-mark { position: absolute; left: 50%; transform: translate(-50%, -50%); line-height: 0; pointer-events: none; }
-.pl-ring-face { position: absolute; inset: 0; margin: auto; width: 34%; height: 34%; border-radius: 50%; display: grid; place-items: center; font-size: 24px; line-height: 1;
+.pl-ring-track { fill: none; stroke-opacity: .14; stroke-width: 20; }
+.pl-ring-arc { fill: none; stroke-width: 20; stroke-dasharray: 100; animation: pl-ring-draw .5s cubic-bezier(.3, .7, .3, 1) var(--pl-d, 0s) both; }
+.pl-ring-missing { fill: none; stroke: var(--block); stroke-opacity: .5; stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
+.pl-ring-past { fill: none; stroke: var(--block); stroke-width: 20; animation: pl-show .3s ease-out var(--pl-d, 0s) both; }
+.pl-ring-face { position: absolute; inset: 0; margin: auto; border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2);
   animation: pl-wobble .7s ease-in-out .1s both; }
-.pl-readout { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.pl-readout-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
-.pl-pill { display: inline-flex; align-items: center; font: 500 12px var(--body); letter-spacing: 0; border-radius: var(--radius-pill); padding: 3px 9px; white-space: nowrap; background: var(--tint); color: var(--ink-3); }
-.pl-readout-ring { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.pl-readout-label { display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px var(--body); }
-.pl-readout-value { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.pl-readout-status { font-size: 12.5px; font-weight: 500; }
+.pl-readout { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.pl-readout-ring { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-readout-label { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--body); }
+.pl-readout-value { font: 600 26px/1.1 var(--body); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-readout-value span { font-size: 14px; font-weight: 450; letter-spacing: 0; color: var(--ink-3); }
+.pl-readout-sub { font-size: 13px; font-weight: 450; }
+.pl-readout-judged { font-weight: 600; }
 .pl-good { color: var(--ok); }
 .pl-bad { color: var(--block); }
 .pl-calm { color: var(--ink-3); }
-.pl-nutrition-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pl-details { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; font: 600 13px/1 var(--body); padding: 0 12px; min-height: 36px; border-radius: 12px;
-  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink-2); cursor: pointer; }
-.pl-details:hover { color: var(--ink); }
-.pl-chev { display: inline-flex; transition: transform .15s; }
-.pl-chev-up { transform: rotate(180deg); }
-.pl-tables { display: flex; flex-direction: column; gap: 10px; }
-.pl-daytable { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; font-size: 14px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
-.pl-dt-row { display: contents; }
-.pl-dt-row > span { padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--ink-2); }
-.pl-dt-row > span + span { text-align: right; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.pl-dt-head > span { padding: 9px 10px; background: var(--surface-2); font: 500 13px var(--body); color: var(--ink-3); }
-.pl-dt-head > span:first-child { font-weight: 550; color: var(--ink); }
-.pl-dt-total > span { font-weight: 600; color: var(--ink); }
-.pl-dt-aim > span { border-bottom: 0; color: var(--ink-3); }
-.pl-mark { display: inline-flex; }
+.pl-plates { display: flex; flex-direction: column; gap: 18px; }
+.pl-plate-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pl-plate { position: relative; display: block; }
+.pl-plate svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(2px 2px 0 var(--obj-shadow)); }
+.pl-plate-bell { position: absolute; inset: 0; display: grid; place-items: center; }
+.pl-plate-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.pl-plate-head { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.pl-plate-head b { font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+.pl-plate-nums { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-plate-nums > span { display: inline-flex; align-items: center; gap: 5px; }
+.pl-plate-nums i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pl-own { font-size: 13px; color: var(--t-violet-ink); }
+.pl-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pl-portion-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px 0 9px; border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2); background: var(--surface); font: 450 14px var(--body); color: var(--ink); white-space: nowrap; box-shadow: 0 1px 0 var(--line); cursor: pointer; }
+.pl-portion-chip:hover { background: var(--hover); }
+.pl-portion-chip b { font-weight: 650; }
+.pl-chip-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-sizing: border-box; border: 1.5px solid var(--obj-ink); }
+.pl-portion-open { display: inline-flex; align-items: center; gap: 8px; border-radius: var(--radius-pill); padding: 3px 12px 3px 3px; background: var(--ua-soft); box-shadow: inset 0 0 0 1.5px var(--ua); }
+.pl-portion-step { display: inline-flex; align-items: center; border-radius: var(--radius-pill); background: var(--ua); color: var(--on-ua); }
+.pl-portion-step button { all: unset; box-sizing: border-box; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; }
+.pl-portion-step button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.pl-portion-step button:disabled { cursor: default; opacity: .5; }
+.pl-portion-step button:focus-visible, .pl-portion-word:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.pl-portion-step b { min-width: 22px; text-align: center; font: 650 16px var(--body); font-variant-numeric: tabular-nums; }
+.pl-portion-word { all: unset; min-height: 40px; display: inline-flex; align-items: center; font: 500 14px var(--body); color: var(--t-coral-ink); cursor: pointer; white-space: nowrap; }
+/* The person's passport bird (vendor/bird): the face parts Flock animates by state are left out, as on its resting avatars. */
+.pl-bird { display: inline-block; flex: none; line-height: 0; border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); }
+.pl-bird svg { width: 100%; height: 100%; display: block; }
+.pl-bird .fly, .pl-bird .eh, .pl-bird .es, .pl-bird .esq, .pl-bird .mouth, .pl-bird .zzz { display: none; }
+.pl-bird-stack { display: inline-flex; }
+.pl-bird-stack .pl-bird { box-shadow: 0 0 0 2px var(--surface); }
+.pl-bird-stack .pl-bird + .pl-bird { margin-left: -8px; }
+/* Phone: sticky tabs "Menu" and one per person over the warm panel. */
+.pl-tabs-phone { display: grid; gap: 2px; padding: 0; position: sticky; top: 0; z-index: 1; background: var(--bg); margin-top: 4px; }
+.pl-tabs-phone .pl-tab { flex-direction: column; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 4px 6px; font-size: 13px; min-width: 0; }
+.pl-tabs-phone .pl-tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tabs-phone .pl-tab-dot { position: absolute; right: -2px; top: -1px; }
+.pl-tab-panel-phone { padding: 14px; gap: 14px; margin-top: -12px; }
+.pl-menu-plain { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pl-tab-panel-phone .pl-meal-card { background: var(--surface); }
+.pl-week-phone .pl-ring-row { gap: 14px; flex-wrap: nowrap; }
+.pl-week-phone .pl-readout { gap: 10px; flex: 1 1 auto; }
+.pl-week-phone .pl-readout-value { font-size: 21px; }
+.pl-week-phone .pl-readout-value span { font-size: 13px; }
+.pl-week-phone .pl-plates { gap: 16px; }
+.pl-week-phone .pl-plate-row { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; }
+.pl-week-phone .pl-plate svg { filter: drop-shadow(1.5px 1.5px 0 var(--obj-shadow)); }
+.pl-week-phone .pl-plate-main { gap: 7px; padding-top: 2px; }
+.pl-week-phone .pl-plate-head { flex-direction: column; align-items: flex-start; gap: 1px; }
+.pl-week-phone .pl-plate-head b { font-size: 15px; }
+.pl-week-phone .pl-plate-nums { font-size: 13px; }
 /* The page's own objects beside words and on the rings (PlannerObject.tsx). */
 .pl-obj { display: inline-block; line-height: 0; flex: none; }
 .pl-obj svg { display: block; overflow: visible; }
@@ -179,4 +213,4 @@
 @keyframes pl-ring-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @keyframes pl-show { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pl-wobble { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-8deg); } 60% { transform: rotate(6deg); } }
-@media (prefers-reduced-motion: reduce) { .pl-rings, .pl-rings * { animation: none !important; } .pl-chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pl-rings, .pl-rings * { animation: none !important; } }
