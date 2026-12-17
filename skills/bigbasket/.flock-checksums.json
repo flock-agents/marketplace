@@ -1,10 +1,10 @@
 {
   "version": 1,
   "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.4.6-beta.1",
-  "sourceTag": "bigbasket-v1.4.6-beta.1",
+  "sourceVersion": "1.4.6",
+  "sourceTag": "bigbasket-v1.4.6",
   "files": {
-    "CHANGELOG.md": "ad7c2bb6fc7777d8b4fedefb4d9e7ea4b0625a95f648883e80745eb771c25b8f",
+    "CHANGELOG.md": "b55cfcdcf47ed4a271b33d50e30d66a061c4c9106ae57ae213f254310065794c",
     "icon.svg": "05865e6104573352015d59d9dde26a2379b99d1458183318959f4bf015b8a8c6",
     "scripts/track-order.ts": "479803b93fd055c88cc061896029701c632bfed8394b3002030bdca00c5ba95b",
     "scripts/search-products.ts": "0d17816bb250635fd4910e887b5409c7507b37f6d0931821d16621226a9af040",
@@ -20,7 +20,7 @@
     "scripts/view-order-history.ts": "d0d8b04ca4484ef76ac430f33a011c74e31b3fc34536c5af84849dfbf489e64b",
     "scripts/_shop_run.ts": "f23bc894f144118cc3f7ea99683af55293963838adfe8d3af34cfbcabb83e450",
     "scripts/_shop.ts": "3d0404219aff42398f74374327904e9b88b0c4e037a1dae8f1358aa9653b742a",
-    "flock.skill.json": "67e6553fbf8bb9831bd968d7da7bcaeeeea58eb796f895ee2a08d2d56a4662e3",
+    "flock.skill.json": "b7e92468017a6df9aeb039df9fed99278d07da7d09eb48db7e95e9777b15ea49",
     "instructions.md": "222ad4ab20537e844e933c695735e7514a76244b0fcfb194b9617bc3815875b7"
   }
 }

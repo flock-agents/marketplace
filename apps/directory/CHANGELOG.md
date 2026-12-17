@@ -1,17 +1,13 @@
 # Changelog
 
-## 1.2.0-beta.5
+## 1.2.0
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
-
-## 1.2.0-beta.4
 
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - The page is titled by the directory's own name again (`heading: "$app"`; the tab still reads All), and says how many entries it holds under the title.
 - Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
 - Built with Flock's component library 1.19.0 (page headings, empty words, subtitles). Needs Flock 0.34.0 or later. A customized copy: take the `gallery` page in `flock.app.json` `customize.pages`.
-
-## 1.2.0-beta.3
 
 - A card with no picture shows its kind's drawing again, as before 1.2.0-beta.2: a toolbox for a plumber, a light bulb
   for an electrician, a thali, a chai cup, a tiffin box, a broom, a washing machine, a plant; a phone for any other kind.
@@ -21,8 +17,6 @@
 - A customized copy: take `pages/gallery.json` (or add the `placeholder` to your own gallery view), the `objects` and
   the `phone` field of `flock.app.json`. Built with Flock's component library 1.17.0; needs Flock 0.34.0 or later.
 - The `title.gallery` label and `titleFromName` are gone: a page file's title is the page's own name, renamed as data.
-
-## 1.2.0-beta.2
 
 - The gallery is a page file, `pages/gallery.json`: one gallery block over the live entries, with the picture link as
   each card's picture, its own search and filter, and "+ New". An entry opens as its own page, with every field
@@ -37,8 +31,6 @@
   whose code was changed: take `pages/`, `src/fields.ts`, `src/App.tsx`, `server/index.ts`, `server/db/seed.ts` and the
   `customize` block of `flock.app.json`, and delete `src/pages/`. Built with Flock's component library 1.16.0; needs
   Flock 0.34.0 or later.
-
-## 1.2.0-beta.1
 
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename or hide the Phone, Website, Picture link and Notes fields of entries (a hidden picture shows the kind's object instead), and add their own fields to entries. The All and entry pages, Name and Kind are locked (rename only): the gallery, search, the kind filter and the entry page read them. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
 

@@ -1,10 +1,8 @@
 # Changelog
 
-## 3.1.2-beta.2
+## 3.1.2
 
 - The assistant's notes and the app's tool descriptions use no long dashes: a colon, comma or full stop instead.
-
-## 3.1.2-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
 

@@ -79,8 +79,8 @@ describe("Private Calendar 3.0 (event store, step 3)", () => {
     expect(manifest.assemble).toBe(true);
     expect(manifest.version).toBe(marketplace.version);
     expect(manifest.processConfig).toEqual({ command: "bun", args: ["server/index.js"], healthCheckPath: "/api/health" });
-    expect(manifest.minFlockVersion).toBe("0.32.0-beta.1");
-    expect(marketplace.minFlockVersion).toBe("0.32.0-beta.1");
+    expect(manifest.minFlockVersion).toBe("0.32.0");
+    expect(marketplace.minFlockVersion).toBe("0.32.0");
   });
   test("is the Private Calendar, keeps the calendar-desk slug so existing copies upgrade, and declares the event store", () => {
     expect(manifest.name).toBe("Private Calendar");

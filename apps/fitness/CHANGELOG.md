@@ -1,18 +1,12 @@
 # Changelog
 
-## 1.1.3-beta.4
+## 1.1.3
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
 
-## 1.1.3-beta.3
-
 - A meal line written with a long dash still reads as its meal (the dash is matched by code, not written in it).
 
-## 1.1.3-beta.2
-
 - The shared workout and meal plans and the Zepp sync alert read without long dashes: "Goblet squat: 3x12", "Besan chilla + curd (330 kcal · …)" and "Zepp sync failed. Sign in to Zepp again, …".
-
-## 1.1.3-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
