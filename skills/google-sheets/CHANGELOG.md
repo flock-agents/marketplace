@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.2-beta.1
+## 1.0.2
 
 - The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
 

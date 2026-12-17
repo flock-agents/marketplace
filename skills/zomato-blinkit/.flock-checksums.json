@@ -1,10 +1,10 @@
 {
   "version": 1,
   "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.4.5-beta.1",
-  "sourceTag": "zomato-blinkit-v1.4.5-beta.1",
+  "sourceVersion": "1.4.5",
+  "sourceTag": "zomato-blinkit-v1.4.5",
   "files": {
-    "CHANGELOG.md": "e49cf9a870269cd9f92428e28395da1e401e73a1edd9b10a975efcc696173f2c",
+    "CHANGELOG.md": "08a5e735973b1dfe24de5f4afbfdabf3e704da9d65ea7f6401df96f4d2945c87",
     "icon.svg": "02c183b473fc849d6f3c94dd98cbf8028ec0a9ea1e47f59be1d5efd777d46c1a",
     "scripts/track-order.ts": "e863f0d229b408ec9acd68128853e4cec2a157fa7f4514d15da91f3c9c2cbf3c",
     "scripts/_blinkit.ts": "253f42e93477e0c36b7134ff28314372619909bde88fe8c31a5ce8edc231ff8c",
@@ -20,7 +20,7 @@
     "scripts/view-order-history.ts": "a8481df620310e7acd65cdc7a8b019be32b0afdfffd2ad91db4a25e2af2ec26c",
     "scripts/_shop_run.ts": "f23bc894f144118cc3f7ea99683af55293963838adfe8d3af34cfbcabb83e450",
     "scripts/_shop.ts": "3d0404219aff42398f74374327904e9b88b0c4e037a1dae8f1358aa9653b742a",
-    "flock.skill.json": "eba2c323f6a1246ce615699ffdf18b4a49dd13debbee17855eb46be6e12974f7",
+    "flock.skill.json": "2c008047390e824c4fbf67ac3dc8b6f4ee4dbc92bcb3ca0b6407d50d29bd13ab",
     "instructions.md": "de6903d45cfe14bd268e9a7a1439f7ccf29ee4d60c959d43cfe11bf09310d0a8"
   }
 }

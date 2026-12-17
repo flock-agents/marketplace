@@ -1,14 +1,10 @@
 # Changelog
 
-## 1.2.0-beta.10
+## 1.2.0
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
 
-## 1.2.0-beta.9
-
 - An empty balance shows "-" instead of a long dash.
-
-## 1.2.0-beta.8
 
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
 - The Customers page is titled by what you call the people you bill (`noun.many`, "Clients" once you rename them), and its count says it in the same word, as in 1.1.
@@ -20,8 +16,6 @@
   `server/gstin.ts`, the `beforeWrite` line in `server/index.ts`, `pages/customers.json` and the Customers page's
   `subtitle` in `flock.app.json`.
 
-## 1.2.0-beta.7
-
 - An invoice's customer is a relation (`customer_id` declared `type: "relation"`, `to: "customers"`, `back: "Invoices"`) and
   an invoice is named by its number (`tables.invoices.title`). A customer's page shows their invoices as chips by number,
   and "Linked from" lists them by number too. The column and its values do not change.
@@ -29,8 +23,6 @@
   or filter chip of its own.
 - Built with Flock's component library 1.17.0. Needs Flock 0.34.0 or later. A customized copy: add `title` and the
   `customer_id` field to `customize.tables.invoices`, and `"chrome": "none"` to `templates/customer-body.json`.
-
-## 1.2.0-beta.6
 
 - The Customers page is a page file, `pages/customers.json`: the `all_customers` list, drawn by AppShell, with "+ New".
   `src/pages/CustomersPage.tsx` (and its Add form) is gone. The Invoices, invoice and Settings pages stay code (GST,
@@ -45,20 +37,13 @@
   server tests follow the current kit: a field the code drops is kept while it holds data.
 - A customized copy keeps every rename, hidden field, own field, saved view and own page: the Customers block keeps its id.
 
-## 1.2.0-beta.5
-
 - Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
 
-## 1.2.0-beta.4
-
 - Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
-
-## 1.2.0-beta.3
 
 - Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
 - Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
 
-## 1.2.0-beta.2
 - Tables stay tables on phones and edit in place (component library 1.14.0). The Invoices table scrolls sideways with the number pinned; a draft's Issued and Due dates edit in the cell (an issued invoice's are refused with the reason, by the same guard as before); the number, customer, total, balance and status are read-only. A row opens only through Open; "+ New" opens New invoice. `phone: "hide"` and the `due_text` column are gone (Due is the date itself).
 - Customers is a `DataView` block (`all_customers`, declared in `flock.app.json` `customize.views`) laid out as a list: the name, with the phone and GSTIN under it. Open shows the customer in a RecordView (a modal, a full page on phones) where each field edits in place, with Delete. `CustomerPanel` and its Edit form are gone; the Add form stays. Search, Filter and the "⋯" view settings come with the block, so a person can filter or sort just for themselves and someone with the "customise" level can change the view for everyone or show it as a new page.
 - The fields of `customers` and `invoices` are named once with `defineTableFields` in `src/pages/shared.ts`, for the block, the opened row and the owner's own pages.
@@ -66,7 +51,6 @@
 - A viewer without the app level "data" sees no Add or New invoice and read-only cells.
 - For a customized copy: take the library (1.14.0), then in `CustomersPage.tsx` replace the Search + Table + `CustomerPanel` with the `DataView` block and add `customize.views.all_customers`; in `InvoicesPage.tsx` drop `phone: "hide"` and `due_text`, give the Table `onCellChange` (a `PATCH` of the one field, showing a 409's message) and `onAdd`, and mark the computed columns `editable: false` or `render`; add the customers' GSTIN guard in `server/invoice-routes.ts` (it sits inside `guardInvoiceWrites`, so `server/index.ts` needs no change). Server tests send `X-Flock-App-Level` with `X-Flock-User`, as the kit now needs a level for undo, Clear samples and customize.
 
-## 1.2.0-beta.1
 - The owner (or their agent, through `flock_customize`) can shape the app without changing its code: rename the Invoices, Customers and Settings pages (all locked: each is linked from the others, and issuing needs the customers and the business settings), rename a customer's name, GSTIN and address (locked: an issued invoice bills them and GSTIN decides IGST), rename or hide email and phone, and add their own fields to customers. Invoices, their lines and payments stay as they are: every field feeds the totals, the status or the printed tax invoice, and an issued invoice is fixed. The changes are the app's data, so every later update keeps them and the app stays updatable. Declared in `flock.app.json` `customize`. Needs Flock 0.33.0 or later (the kit with customization).
 - A Home widget, declared in `flock.app.json` `widgets` with no app code: how many invoices are still drafts. Unpaid and overdue totals are not offered as widgets: the app works them out from the lines and payments, so a plain table query would get them wrong.
 

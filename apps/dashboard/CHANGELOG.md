@@ -1,10 +1,8 @@
 # Changelog
 
-## 1.2.0-beta.5
+## 1.2.0
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
-
-## 1.2.0-beta.4
 
 - Built with Flock's component library 1.19.0 (empty words, `confirmDelete`). Needs Flock 0.34.0 or later (a 0.34.0 beta counts).
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.
@@ -13,14 +11,10 @@
 - Each page says what it shows when it has nothing yet, in this app's own words again (the page's `empty` in `flock.app.json`).
 - A customized copy: take `src/pages/OverviewPage.tsx` and the `recent` and `readings` pages in `flock.app.json`.
 
-## 1.2.0-beta.3
-
 - The chosen number's last five readings show in its own format again: a reading in rupees as money (₹34,600), a % as a
   share, minutes as minutes.
 - Built with Flock's component library 1.18.0 (a View's `kinds`). Needs Flock 0.34.0 or later. A customized copy: take
   `src/pages/OverviewPage.tsx`.
-
-## 1.2.0-beta.2
 
 - Overview shows again what it showed before the page files: under the trend, the chosen number's last five readings, and
   the five latest events as "Recent". Each is a fixed list (`View` with `chrome: "none"`, "Show all" past five) and a
@@ -29,8 +23,6 @@
   bound StatStrip cannot work out.
 - Built with Flock's component library 1.17.0. Needs Flock 0.34.0 or later. A customized copy: take
   `src/pages/OverviewPage.tsx`.
-
-## 1.2.0-beta.1
 
 - Recent and Readings are new pages, made of blocks: `pages/recent.json` (how many events of each kind, then every event)
   and `pages/readings.json` (every reading, grouped by label). AppShell draws them; the app now has three tabs. Overview

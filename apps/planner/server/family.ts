@@ -5,7 +5,7 @@ import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { asc, eq } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { house } from "./db/schema";
-import { appName, appOf, isKnownApp, KNOWN_APPS, SETTINGS, type GroceryApp } from "./db/constants";
+import { appName, appOf, DATA_VERSION, isKnownApp, KNOWN_APPS, SETTINGS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
 import { slotsToRead } from "./core/slots";
@@ -44,9 +44,9 @@ export const ANY_READER = "*";
 /** The household's one row when it is there: a read that makes nothing. */
 export const findHouse = (db: Db): HouseRow | undefined => db.select().from(house).orderBy(asc(house.created_at)).limit(1).get();
 
-/** The household's one row, made the first time anything asks for it. */
+/** The household's one row, made the first time anything asks for it, at the newest data version (nothing to upgrade). */
 export function getHouse(db: Db): HouseRow {
-  return findHouse(db) ?? db.insert(house).values({ updated_by: "app" }).returning().get();
+  return findHouse(db) ?? db.insert(house).values({ updated_by: "app", data_version: DATA_VERSION }).returning().get();
 }
 
 export const list = <T>(json: string | null): T[] => { try { const v = json ? JSON.parse(json) : []; return Array.isArray(v) ? v : []; } catch { return []; } };

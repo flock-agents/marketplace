@@ -1,10 +1,10 @@
 {
   "version": 1,
   "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.1.15-beta.1",
-  "sourceTag": "amazon-v1.1.15-beta.1",
+  "sourceVersion": "1.1.15",
+  "sourceTag": "amazon-v1.1.15",
   "files": {
-    "CHANGELOG.md": "3d6238e1c5c75dd7f7a682bfdf94ed029e41972e7433a6de4ffc2b8c9c6493b3",
+    "CHANGELOG.md": "7bf86a32f21d8661dfcc4f85c048be533cca5468cefd7272e97e0c999f69464f",
     "icon.svg": "5d7735254f99d2fb9a467608bc2a73d2543f571ca3b1221ef503c405e1dc7b5f",
     "scripts/read-products.ts": "d44f7c7474f4287094bee9a5ad03379e7dc975e46f6cea625605adf890e2da43",
     "scripts/read-variants.ts": "1b971793588e27ca07994abf7709af23f8db0bcbc4b3aaf810a5ec06939a81da",
@@ -13,7 +13,7 @@
     "scripts/_cards.ts": "218a843f47efbcd7817d4d285e8065a4557ba2f6d8c86501e53d9b98db1aaa45",
     "scripts/_variants.ts": "8278c13b427b650c179700c52751b6b80ca46d10e8bf35fab8e982e876e69933",
     "scripts/_amazon.ts": "af8583edddd1e7db84acbad86e966d5cd986e13df1eb393dab41b2909339438b",
-    "flock.skill.json": "bc241c0dd8bca536d61029a2ef824d6ff7af0cc9978ac7b2d85ff00a844e25ac",
+    "flock.skill.json": "7a2ee5b94d73e8c6c5d15abcf9e235d3b49a91a740c46d5eaf7f435adcd01ed6",
     "instructions.md": "8ecbc607fdf3dbb931fd77f26059d4b23c7476979778c313934acad2f0e99e32"
   }
 }

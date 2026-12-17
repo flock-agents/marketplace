@@ -1,10 +1,10 @@
 {
   "version": 1,
   "generatedAt": "2026-12-17T09:30:00.000Z",
-  "sourceVersion": "1.0.2-beta.1",
-  "sourceTag": "google-drive-v1.0.2-beta.1",
+  "sourceVersion": "1.0.2",
+  "sourceTag": "google-drive-v1.0.2",
   "files": {
-    "CHANGELOG.md": "2ecc5e3e7c3627f3afc17659804ee0c815b7b166dc4f6079e2b639f552f7b2df",
+    "CHANGELOG.md": "00d25dc3392c583b66b212e0d5029f60acef7eebfca8bee1fcb82d2bac2ac310",
     "icon.svg": "3b2e3ffcfb624bfbf8dc3d5a284a6f05e7ebfe9c2058e8c0c6e6e28ee6208eaa",
     "scripts/drive-exec.sh": "3f02fabcea6dea08c71e80bc742e46d61c873aa406994fee811588405ebbc60e",
     "scripts/getFile.sh": "65de9dabc42bcfea2d5ca996e899aa0b87520baeea6e60516f6dbbfe8c7723ee",
@@ -16,7 +16,7 @@
     "scripts/listFiles.sh": "e2ab09faa49cfbda86adfb3b21f8894e592abfb74e7505e311201a9949054561",
     "scripts/downloadFile.sh": "9ed7078ca6ce4e4ae3f54846240b075a68c7fdb43364329cae91c4f0bb819ef6",
     "scripts/getFile.ts": "ce7542c276defa06a2edf5f50f0f9f45bd8794ee639196e1f31a2b962b71fa98",
-    "flock.skill.json": "5b1f22298d4107021835b98122260f837bffcc706f574a77687436fd9bfa9207",
+    "flock.skill.json": "9a560b869f00a60e324b6668194f18864dd8cdfad769971677790cd1ccc95059",
     "instructions.md": "99e0e21791cad49be0cd1eb4cafa44775b5e54e365bffb7c6fc65ead5e210ff1"
   }
 }

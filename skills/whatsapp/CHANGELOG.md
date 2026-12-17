@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.3
+- Release of the betas below as a plain version.
+
 ## 2.3.3-beta.1
 
 - Failed connections no longer pause WhatsApp for good (prod 2026-12-06: Flock's own egress proxy answered 407 for a while, 3 failed WebSocket connections paused two homes as "refused", and their groups went unread for a week). 3 failed connections in a row (the network, the egress, no answer in time; not WhatsApp's verdict) now pause for an hour. Then the next call may try one connection: if it connects, the pause and the failed count clear; if not, it pauses an hour more. One try an hour, never a loop.

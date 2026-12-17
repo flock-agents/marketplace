@@ -1,6 +1,6 @@
 {
   "name": "Slack Desk",
-  "version": "1.5.2-beta.3",
+  "version": "1.5.2",
   "customizable": false,
   "usage": "app",
   "slug": "slack-desk",
@@ -124,7 +124,7 @@
     }
   ],
   "buildCommand": "bun run app:build",
-  "minFlockVersion": "0.32.0-beta.1",
+  "minFlockVersion": "0.32.0",
   "assemble": true,
   "deployDir": ".flock-out"
 }
