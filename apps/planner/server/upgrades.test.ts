@@ -3,7 +3,9 @@
 // an app order that was never paid; the stock questions' state; an unpaid order still to be spoken of. Today is Monday 14 Dec.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { olderThan, runUpgrades } from "./upgrades";
+import { olderThan, runUpgrades, UPGRADES } from "./upgrades";
+import { getHouse } from "./family";
+import { DATA_VERSION } from "./db/constants";
 
 const NOW = new Date(2026, 11, 14, 10);
 const TODAY = "2026-12-14", TOMORROW = "2026-12-15";
@@ -70,10 +72,16 @@ describe("the 5.6 upgrade", () => {
     expect(k.rows("order_lines").map((l) => l.id)).toContain("l-new");
   });
 
-  it("runs on a home with nothing in it", async () => {
+  it("leaves a new home empty: no household row is made, and the row made later starts at the newest version", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(1);
-    expect(k.rows("house")[0].data_version).toBe("5.6");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+    expect(k.rows("house")).toEqual([]);
+    expect(getHouse(k.kit.db).data_version).toBe(DATA_VERSION);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+  });
+
+  it("names the newest upgrade as the data version a new household row starts at", () => {
+    expect(UPGRADES[UPGRADES.length - 1].version).toBe(DATA_VERSION);
   });
 
   it("versions compare by their numbers", () => {

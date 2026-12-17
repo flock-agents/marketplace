@@ -113,7 +113,8 @@ describe("stopping", () => {
         env: { PATH: process.env.PATH ?? "", MCP_DATA_DIR: dir, HTTPS_PROXY: `http://127.0.0.1:${proxy.port}`, NO_PROXY: "localhost,127.0.0.1" },
       });
       proc.stdin.write(`${JSON.stringify(call(1, "link", { qr: true }))}\n`);
-      for (let i = 0; i < 250 && !held; i++) await Bun.sleep(20);
+      // Up to 15 s for the server to start and reach the proxy twice: under a full test run its start alone can pass 5 s.
+      for (let i = 0; i < 750 && !held; i++) await Bun.sleep(20);
       expect(held).not.toBeNull();
       await Bun.sleep(100);
       const started = Date.now();

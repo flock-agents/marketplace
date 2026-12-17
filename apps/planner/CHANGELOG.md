@@ -2,6 +2,7 @@
 
 ## 5.6.1
 
+- A new home opens empty again: the 5.6 data upgrade no longer makes a household row on a home with nothing in it. A household row made fresh starts at data version 5.6, so it is never upgraded again.
 - The plan notes the planner writes (removed dishes, broken rules) use no long dashes: a colon or comma instead.
 
 - The starting-rows schema and the catalogue list "out" as an event kind again: 5.6.0 added it to the kinds but never regenerated them, so a plan that marked someone out could be refused before it was made.

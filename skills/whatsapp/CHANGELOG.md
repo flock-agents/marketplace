@@ -1,10 +1,9 @@
 # Changelog
 
-## 2.3.4
-
-- No change from 2.3.3: the stage beta 2.3.3-beta.1 was already released as 2.3.3, so this release only moves stage off the beta.
-
 ## 2.3.3
+- Release of the betas below as a plain version.
+
+## 2.3.3-beta.1
 
 - Failed connections no longer pause WhatsApp for good (prod 2026-12-06: Flock's own egress proxy answered 407 for a while, 3 failed WebSocket connections paused two homes as "refused", and their groups went unread for a week). 3 failed connections in a row (the network, the egress, no answer in time; not WhatsApp's verdict) now pause for an hour. Then the next call may try one connection: if it connects, the pause and the failed count clear; if not, it pauses an hour more. One try an hour, never a loop.
 - While paused this way, every call is refused with `PAUSED_REFUSED` (the code monitoring matches) saying WhatsApp can't be reached right now, when it will try again by itself, and that the agent must not tell the person or retry. The call that makes the pause says the same with `WHATSAPP_REFUSED`. Its reason says WhatsApp could not be reached, never that WhatsApp refused. `link-status` shows the retry time as `paused.retriesAt`.
