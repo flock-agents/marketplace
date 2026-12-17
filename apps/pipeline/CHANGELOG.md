@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.10
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.2.0-beta.9
 
 - The value strip shows every stage again, a stage with no value as ₹0, as 1.1 did (Flock's library keeps every option of a choice field in a strip). It still hides while every stage is ₹0.

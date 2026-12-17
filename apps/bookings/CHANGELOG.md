@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.2.0-beta.8
 
 - Built with Flock's component library 1.19.0 (empty words, `confirmDelete`). Needs Flock 0.34.0 or later (a 0.34.0 beta counts).

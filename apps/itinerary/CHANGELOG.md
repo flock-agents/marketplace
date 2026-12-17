@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.11
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.2.0-beta.10
 
 - The packing list shows up to 500 items, so it no longer stops at 100 while the Packed bar counts every item (1.1 read 200).

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.10
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.2.0-beta.9
 
 - An empty balance shows "-" instead of a long dash.

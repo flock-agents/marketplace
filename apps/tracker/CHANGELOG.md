@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.11
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.2.0-beta.10
 
 - The sample items are titled with a colon instead of a long dash ("Gupta Carpentry: wardrobe in the master bedroom"). Lists already set up keep their own titles.
