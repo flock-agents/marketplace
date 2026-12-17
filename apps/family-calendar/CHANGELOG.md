@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.4.1-beta.2
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 4.4.1-beta.1
 
 - The Events page says where each event is and where it came from ("from Shiva's email", or who added it) under its title again, as 4.4.0 did.

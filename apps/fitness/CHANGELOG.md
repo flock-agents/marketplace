@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3-beta.4
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
 ## 1.1.3-beta.3
 
 - A meal line written with a long dash still reads as its meal (the dash is matched by code, not written in it).
