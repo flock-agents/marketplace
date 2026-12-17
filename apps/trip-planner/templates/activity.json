@@ -1,0 +1,4 @@
+[
+  { "type": "Heading", "id": "before_you_go", "props": { "level": 3, "children": "Before you go" } },
+  { "type": "Markdown", "id": "plan_notes", "props": { "text": "Tickets, opening hours and what to carry." } }
+]

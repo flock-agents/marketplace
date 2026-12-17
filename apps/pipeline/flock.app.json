@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "People or deals moving through stages: hiring candidates, leads, proposals, orders, applications.",
-  "version": "1.1.3",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -28,8 +28,8 @@
   },
   "assemble": true,
   "pages": [
-    "board",
-    "table"
+    "table",
+    "board"
   ],
   "tables": [
     "deals"
@@ -39,12 +39,9 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.board",
   "labels": {
-    "nav.board": "Board",
-    "nav.table": "Table",
-    "title.board": "Deals",
-    "title.table": "All deals",
+    "nav.board": "Pipeline",
+    "nav.table": "All deals",
     "noun.one": "deal",
     "noun.many": "deals",
     "stage.Lead": "Lead",
@@ -65,5 +62,145 @@
       "A one-off list to tick off (use checklist)",
       "Invoicing a deal once it is won (use invoices)"
     ]
-  }
+  },
+  "customize": {
+    "pages": {
+      "table": {
+        "label": "All deals",
+        "subtitle": {
+          "table": "deals",
+          "one": "deal",
+          "many": "deals",
+          "label": "noun"
+        },
+        "open": true,
+        "empty": {
+          "title": "Nothing in the pipeline yet",
+          "hint": "Add the first one, or ask the assistant to."
+        }
+      },
+      "board": {
+        "label": "Pipeline",
+        "subtitle": {
+          "table": "deals",
+          "one": "deal",
+          "many": "deals",
+          "label": "noun"
+        },
+        "locked": true,
+        "heading": {
+          "label": "noun.many",
+          "text": "Deals"
+        },
+        "empty": {
+          "title": "Nothing in the pipeline yet",
+          "hint": "Add the first one, or ask the assistant to."
+        }
+      }
+    },
+    "tables": {
+      "deals": {
+        "label": "Deals",
+        "addFields": true,
+        "body": true,
+        "subItems": true,
+        "fields": {
+          "title": {
+            "label": "Deal",
+            "locked": true
+          },
+          "stage": {
+            "label": "Stage",
+            "locked": true,
+            "type": "status",
+            "options": {
+              "Lead": "todo",
+              "Talking": "doing",
+              "Proposal": "doing",
+              "Won": "done",
+              "Lost": "done"
+            }
+          },
+          "owner": "Owner",
+          "value": {
+            "label": "Value",
+            "locked": true
+          },
+          "next_step": "Next step",
+          "due": {
+            "label": "Due",
+            "locked": true
+          }
+        },
+        "rowTemplates": {
+          "lead": {
+            "label": "New lead",
+            "values": {
+              "stage": "Lead"
+            },
+            "body": "templates/lead.json",
+            "default": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "all_deals": {
+        "table": "deals",
+        "page": "table"
+      },
+      "pipeline": {
+        "table": "deals",
+        "page": "board"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
+  },
+  "widgets": [
+    {
+      "id": "proposals",
+      "title": "Proposals out",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Proposal"
+        },
+        "sort": "due",
+        "show": "list",
+        "titleField": "title",
+        "subtitleFields": [
+          "owner",
+          "next_step"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "leads",
+      "title": "New leads",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Lead"
+        },
+        "show": "count",
+        "label": "leads"
+      }
+    },
+    {
+      "id": "won",
+      "title": "Won so far",
+      "query": {
+        "table": "deals",
+        "where": {
+          "stage": "Won"
+        },
+        "show": "sum",
+        "sumField": "value",
+        "label": "won (₹)"
+      }
+    }
+  ]
 }

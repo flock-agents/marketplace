@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { inDays, sampleTasks } from "./seed";
+import { inDays, sampleBodies, sampleTasks } from "./seed";
 
 describe("checklist sample rows", () => {
   const rows = sampleTasks(new Date(2026, 9, 8));
@@ -26,5 +26,12 @@ describe("checklist sample order", () => {
     for (let i = 1; i < rows.length; i++) expect(rows[i].created_at > rows[i - 1].created_at).toBe(true);
     const groups = rows.map((r) => r.group_name).filter((g, i, a) => a.indexOf(g) === i);
     expect(groups).toEqual(["Two weeks before", "Pack", "Move day", "After the move"]);
+  });
+});
+
+describe("checklist sample bodies", () => {
+  it("belong to sample items", () => {
+    const labels = new Set(sampleTasks().map((r) => r.label));
+    for (const l of Object.keys(sampleBodies)) expect(labels.has(l)).toBe(true);
   });
 });

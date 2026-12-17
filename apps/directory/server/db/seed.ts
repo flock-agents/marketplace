@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { entries } from "./schema";
 
 /** Sample entries: a Bengaluru neighbourhood's go-to people and places. Replace them with the owner's own. */
@@ -16,6 +17,18 @@ export const sampleEntries = () => [
 /** One second apart, so the rows keep this order instead of tying on created_at. */
 export const staggered = (from = new Date()) => sampleEntries().map((e, i) => ({ ...e, created_at: new Date(from.getTime() + i * 1000).toISOString() }));
 
+/** Sample bodies, by the entry: what an entry's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Amma's Tiffin": [
+    { type: "Heading", props: { level: 3, children: "This week's lunch" } },
+    { type: "Bullets", props: { items: ["Monday: bisi bele bath, curd rice", "Wednesday: chapati, palya, rasam", "Friday: lemon rice, vada"] } },
+  ],
+  "Ramesh Plumbing Works": [
+    { type: "Markdown", props: { text: "Last visit: the geyser inlet valve, replaced with a Jaquar one. He keeps the old part if you want to see it." } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
-  await db.insert(entries).values(staggered());
+  const made = db.insert(entries).values(staggered()).returning({ id: entries.id, name: entries.name }).all();
+  for (const r of made) if (sampleBodies[r.name]) seedBody(db, "entries", r.id, sampleBodies[r.name]!);
 }

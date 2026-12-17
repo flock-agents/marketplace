@@ -1,6 +1,6 @@
 {
   "name": "directory",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "description": "A browsable set of people, places or things with a picture and contact details.",
   "objects": [
     "toolbox",
@@ -14,10 +14,8 @@
     "phone"
   ],
   "labels": {
-    "nav.gallery": "All",
-    "title.gallery": "Directory"
+    "nav.gallery": "All"
   },
-  "titleFromName": "title.gallery",
   "tables": {
     "entries": {
       "columns": {

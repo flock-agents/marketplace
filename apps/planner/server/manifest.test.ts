@@ -37,7 +37,7 @@ describe("the routines start when the planner is ready", () => {
       "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
     // Flock 0.32.0-beta.1 is the release with platform.jobs (the order and shop-read jobs) and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.32.0");
-    expect(manifest.version).toBe("5.6.0");
+    expect(manifest.version).toBe("5.6.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -170,7 +170,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.0");
+    expect(manifest.version).toBe("5.6.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -415,7 +415,11 @@ describe("the agent's interface", () => {
     // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
     for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
     // A5: tell's message is sent first, word for word, then the Butler goes on.
-    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word.");
+    expect(skill).toContain("Its `message`, when there is one, is sent first, word for word, as its own");
+    // Owner 15 Dec: the focus's next question is never dropped for a later topic, and the Butler's own lines are only what it sent.
+    expect(skill).toContain("Never drop it, never swap it for a later topic.");
+    expect(skill).toContain("Your own lines are only messages you really sent");
+    expect(skill).not.toContain("message_sent");
     expect(operations.find((o) => o.name === "tell")!.description).toContain("send its message first, word for word");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.

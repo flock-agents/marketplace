@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.0.4
 
 - Page scripts never click, focus or type: the event editor's Save button (`save-button.ts`) and each agenda row and popover close button in `listEvents`' detail walk are found and marked (`data-flock-target`), then pressed with Flock's own real clicks. Which element is found, the waits, error codes and JSON outputs are unchanged.

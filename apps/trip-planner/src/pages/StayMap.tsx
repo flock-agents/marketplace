@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { L, type Leaflet } from "./leaflet";
 import { safeHref } from "../flock/ui";
 import { photoSrc } from "./photo";
 import { formatMoney } from "./route-model";
@@ -75,9 +74,9 @@ export function StayMap({ stays, nights, currency, where, selected, onSelect }: 
   const placed = useMemo(() => stays.filter((s): s is MapStay & { lat: number; lng: number } => s.lat != null && s.lng != null), [sig]);
   const points = useMemo(() => spread(placed), [placed]);
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const layer = useRef<L.LayerGroup | null>(null);
-  const markers = useRef<Record<string, L.Marker>>({});
+  const map = useRef<Leaflet.Map | null>(null);
+  const layer = useRef<Leaflet.LayerGroup | null>(null);
+  const markers = useRef<Record<string, Leaflet.Marker>>({});
   const pick = useRef(onSelect); pick.current = onSelect;
   const has = placed.length > 0;
 
@@ -101,7 +100,7 @@ export function StayMap({ stays, nights, currency, where, selected, onSelect }: 
       const p = points[s.id];
       const html = `<span class="tp-smap-pin${s.chosen ? " tp-smap-pin-chosen" : ""}${s.loc_approx ? " tp-smap-pin-approx" : ""}">${esc(shortPrice(s.price_per_night, currency))}</span>`;
       const mk = L.marker(p, { icon: L.divIcon({ className: "tp-smap-wrap", html, iconSize: [64, 28], iconAnchor: [32, 14] }), title: s.name, keyboard: true, riseOnHover: true })
-        .bindPopup(popupHtml(s, nights, (n) => (n == null ? "—" : formatMoney(n, s.currency || currency))), { maxWidth: 280, minWidth: 240, closeButton: true, autoPanPadding: [20, 20] })
+        .bindPopup(popupHtml(s, nights, (n) => (n == null ? "-" : formatMoney(n, s.currency || currency))), { maxWidth: 280, minWidth: 240, closeButton: true, autoPanPadding: [20, 20] })
         .on("click", () => pick.current(s.id))
         .addTo(g);
       markers.current[s.id] = mk;

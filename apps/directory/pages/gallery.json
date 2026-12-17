@@ -1,0 +1,8 @@
+[
+  { "type": "View", "id": "all_entries", "props": {
+    "table": "entries", "name": "All entries",
+    "view": { "layout": "gallery", "cover": "image", "properties": ["name", "kind", "phone"], "sort": "name",
+      "placeholder": { "field": "kind", "default": "phone", "pictures": {
+        "Plumber": "toolbox", "Electrician": "light-bulb", "Restaurant": "thali", "Cafe": "chai-cup",
+        "Tiffin service": "tiffin-box", "Cleaning": "broom", "Appliance repair": "washing-machine", "Nursery": "plant" } } } } }
+]

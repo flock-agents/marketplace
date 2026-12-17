@@ -169,7 +169,7 @@ describe("add_booking", () => {
     const { post, stops, hono } = await boot();
     await post(flight());
     const before = (await stops())[0];
-    const patched = await hono.request(`/api/_data/stops/${before.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner" }, body: JSON.stringify({ note: "Window seat asked" }) });
+    const patched = await hono.request(`/api/_data/stops/${before.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner", "x-flock-app-level": "data" }, body: JSON.stringify({ note: "Window seat asked" }) });
     expect(patched.status).toBe(200);
     await post(flight());
     const after = await stops();
@@ -189,7 +189,7 @@ describe("add_booking", () => {
     const { post, stops, hono } = await boot();
     await post(flight());
     const id = (await stops())[0].id;
-    await hono.request(`/api/_data/stops/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner" }, body: JSON.stringify({ title: "Morning flight to Kochi" }) });
+    await hono.request(`/api/_data/stops/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner", "x-flock-app-level": "data" }, body: JSON.stringify({ title: "Morning flight to Kochi" }) });
     await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20" }] }));
     expect((await stops())[0]).toMatchObject({ id, title: "Morning flight to Kochi" });
     await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "TRV", depart_at: "2026-12-12T09:20" }] }));

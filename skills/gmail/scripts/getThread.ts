@@ -278,7 +278,7 @@ function runScript(): void {
       if (threadWasUnread) {
         const elapsedMs = Date.now() - startedAt;
         if (elapsedMs > RESTORE_BUDGET_MS) {
-          console.error(`[getThread] skipping unread restore — ${elapsedMs}ms elapsed, past the ${RESTORE_BUDGET_MS}ms restore budget`);
+          console.error(`[getThread] skipping unread restore: ${elapsedMs}ms elapsed, past the ${RESTORE_BUDGET_MS}ms restore budget`);
           markResult = "skipped-budget";
         } else {
           try {

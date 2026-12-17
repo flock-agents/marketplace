@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { budgets, goals, holdings, transactions } from "./schema";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -84,9 +85,23 @@ export const sampleGoals = (from = new Date()) => {
 export const staggered = <T extends object>(rows: T[], from = new Date()) =>
   rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 
+/** Sample bodies, by the row's name: what a holding's or a goal's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "SBI FD · 7.1%": [
+    { type: "Markdown", props: { text: "Matures in March. Interest is paid out every quarter to the savings account." } },
+    { type: "Callout", props: { tone: "info", title: "Before it matures", children: "Decide whether to renew or move it to the index fund." } },
+  ],
+  "Goa trip": [
+    { type: "Bullets", props: { items: ["Flights booked, paid from this goal", "Stay: 4 nights near Assagao", "Keep ₹10,000 for scooters and food"] } },
+  ],
+};
+const withBodies = (db: BunSQLiteDatabase<any>, table: string, rows: { id: string; name: string }[]) => {
+  for (const r of rows) if (sampleBodies[r.name]) seedBody(db, table, r.id, sampleBodies[r.name]!);
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
   await db.insert(transactions).values(staggered(sampleTransactions()));
   await db.insert(budgets).values(staggered(sampleBudgets()));
-  await db.insert(holdings).values(staggered(sampleHoldings));
-  await db.insert(goals).values(staggered(sampleGoals()));
+  withBodies(db, "holdings", db.insert(holdings).values(staggered(sampleHoldings)).returning({ id: holdings.id, name: holdings.name }).all());
+  withBodies(db, "goals", db.insert(goals).values(staggered(sampleGoals())).returning({ id: goals.id, name: goals.goal }).all());
 }

@@ -11,6 +11,7 @@ import { bookings } from "./db/schema";
 import { eq } from "drizzle-orm";
 import { DEFAULT_SETTINGS, SETTINGS, overlaps, timesFor, weekdayOf, withinHours } from "./db/constants";
 import { sampleBookings, sampleServices, planSampleBookings, addPlanSampleBookings } from "./db/seed";
+import manifest from "../flock.app.json" with { type: "json" };
 
 const MON = "2026-10-12", SAT = "2026-10-17", SUN = "2026-10-18";   // Monday 9-18, Saturday 9-14, Sunday 10-13
 
@@ -350,7 +351,8 @@ describe("sample rows are marked, flagged by the app's routes, and cleared (T2b)
     const dataDir = mkdtempSync(join(tmpdir(), "bookings-samples-"));
       const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, seed, appName: "T", settings: SETTINGS, privateTables: { bookings: "GET/POST/PATCH/DELETE /api/bookings and GET /api/slots (see ARCHITECTURE.md)" } });
     mountBookingRoutes(hono, kit.db, kit.emitChange, kit.settings, kit.flagSamples);
-    const owner = { "Content-Type": "application/json", "X-Flock-User": "maya" };
+    // The owner as Flock's proxy sends them: signed in, at the app level that may change rows (the kit fails closed without it).
+    const owner = { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "data" };
     const n = (q: string) => (kit.sqlite.query(q).get() as { n: number }).n;
     const seeded = n(`SELECT count(*) AS n FROM bookings`);
     expect(seeded).toBeGreaterThan(0);
@@ -435,6 +437,19 @@ describe("sample bookings for a plan's own sample services", () => {
     const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", settings: SETTINGS, privateTables: { bookings: "x" } });
     addPlanSampleBookings(kit);
     expect((kit.sqlite.query(`SELECT count(*) AS n FROM bookings`).get() as { n: number }).n).toBe(0);
+    kit.sqlite.close();
+  });
+});
+
+describe("what the owner may reshape (flock.app.json customize)", () => {
+  it("the kit accepts the declaration; Today, Book and the fields bookings rely on can be renamed, never hidden", async () => {
+    const hono = new Hono();
+    const dataDir = mkdtempSync(join(tmpdir(), "bookings-custom-"));
+    const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", settings: SETTINGS, customize: manifest.customize, privateTables: { bookings: "see ARCHITECTURE.md" } });
+    const view = (await (await hono.request("/api/_app/custom")).json()) as any;
+    expect(view.pages.filter((p: any) => p.locked).map((p: any) => p.id)).toEqual(["today", "book"]);
+    const fields = view.tables.find((t: any) => t.id === "services").fields;
+    expect(fields.filter((f: any) => f.locked).map((f: any) => f.id)).toEqual(["name", "minutes"]);
     kit.sqlite.close();
   });
 });

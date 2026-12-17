@@ -26,7 +26,7 @@ withNewCompose(io, fields, async ({ psId, nonce }) => {
     { action: "wait", delay: 1500 },
   ], `(() => JSON.stringify({ success: true, message: 'Draft created via browser session' }))()`);
   // CRAFO-988: an unreadable reply is reported as unconfirmed, never as a failure.
-  return parseResultJson(content) ?? { success: null, message: "Action completed, but could not confirm the result — verify in Gmail." };
+  return parseResultJson(content) ?? { success: null, message: "Action completed, but could not confirm the result: verify in Gmail." };
 })
   .then((result) => console.log(JSON.stringify(result)))
   .catch((err) => reportComposeFailure(err, "createDraft"));

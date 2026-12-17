@@ -3,7 +3,7 @@
   "slug": "linkedin",
   "icon": "icon.svg",
   "description": "Read notifications, browse feed, publish posts, send messages, check messages, monitor post comments, and reply to comments on LinkedIn",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -20,7 +20,7 @@
       "accessLevel": "read",
       "description": "Browse LinkedIn feed and messages",
       "recommended": true,
-      "rationale": "LinkedIn has no public API for individuals \u2014 a saved browser session is the only supported way to read your feed and messages."
+      "rationale": "LinkedIn has no public API for individuals, so a saved browser session is the only supported way to read your feed and messages."
     }
   ],
   "id": "linkedin",

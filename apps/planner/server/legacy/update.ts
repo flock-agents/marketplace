@@ -934,7 +934,7 @@ function chatAnswered(b: Record<string, unknown>, st: UpdateState): string[] {
   return given.length ? given.map((l) => `${l.q ? "Q" : "A"}: ${l.text}`) : recentOf(st.chat ?? []);
 }
 /** Owner copy from the model said plainly (no long dashes). */
-const plain = (t: string): string => t.replace(/\s*[—–]\s*/g, ", ");
+const plain = (t: string): string => t.replace(/\s*[\u2014–]\s*/g, ", ");
 /** A meal as its line in the message: its dishes as saved. */
 const mealLine = (d: SlotDay): ChangeText["meals"][number] => ({ label: `${weekdayLong(d.date!)} ${d.slot}`, skip: d.skip ?? null, dishes: dishesOf(d) });
 /** A meal's plate in a log line. */

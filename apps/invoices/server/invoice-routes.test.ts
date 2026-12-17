@@ -27,7 +27,7 @@ async function boot(withSeed: boolean | Date = false, importFile?: unknown, blan
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema, dbFile: ":memory:", appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS, ...(withSeed ? { seed: (db: any) => seed(db, withSeed === true ? undefined : withSeed) } : {}) });
   db = kit.db; settings = kit.settings;
   mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
-  if (!blank && kit.status.state === "ok") await hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya" }, body: JSON.stringify(Object.fromEntries(Object.entries(SAMPLE_BUSINESS).map(([k, v]) => [`business.${k}`, v]))) });
+  if (!blank && kit.status.state === "ok") await hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "customise" }, body: JSON.stringify(Object.fromEntries(Object.entries(SAMPLE_BUSINESS).map(([k, v]) => [`business.${k}`, v]))) });
   return { hono, db: kit.db, kit };
 }
 const get = async (hono: Hono, path: string) => { const r = await hono.request(path); return { status: r.status, body: (await r.json()) as any }; };
@@ -36,7 +36,7 @@ const send = async (hono: Hono, method: string, path: string, body?: unknown) =>
   return { status: r.status, body: (await r.json()) as any };
 };
 
-const undo = (hono: Hono, changeId: string) => hono.request(`/api/_data/_changes/${changeId}/undo`, { method: "POST", headers: { "X-Flock-User": "maya" } });   // undo needs an identity
+const undo = (hono: Hono, changeId: string) => hono.request(`/api/_data/_changes/${changeId}/undo`, { method: "POST", headers: { "X-Flock-User": "maya", "X-Flock-App-Level": "customise" } });   // undo needs an identity
 
 async function fixture() {
   const { hono, db } = await boot();
@@ -149,6 +149,25 @@ describe("kit writes", () => {
     expect(db.select().from(invoices).all().map((i) => i.id).sort()).toEqual(["i1", "i2", "i3", "i5"]);
     expect((await send(hono, "DELETE", "/api/_data/invoices/nope")).status).toBe(404);
   });
+  it("checks a customer's GSTIN on every write (a cell edited in place, an agent): a bad one answers 400 naming the field", async () => {
+    const { hono, db } = await fixture();
+    const bad = await send(hono, "PATCH", "/api/_data/customers/c1", { gstin: "29AAB" });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ field: "gstin", message: expect.stringContaining("15 characters") });
+    expect((await send(hono, "POST", "/api/_data/customers", { name: "New Co", gstin: "nope" })).status).toBe(400);
+    expect(db.select().from(customers).all().find((c) => c.id === "c1")!.gstin).toBe("29AABCT5521M1ZP");
+    expect((await send(hono, "PATCH", "/api/_data/customers/c1", { gstin: "" })).status).toBe(200);   // optional
+    expect((await send(hono, "PATCH", "/api/_data/customers/c1", { phone: "+91 98450 00000" })).status).toBe(200);   // no GSTIN in the write
+    expect((await send(hono, "POST", "/api/_data/customers", { name: "Kerala Co", gstin: "32AABCT5521M1ZP" })).status).toBe(201);
+  });
+  it("a draft's dates edit in place through /api/_data; an issued invoice's are refused with the reason", async () => {
+    const { hono, db } = await fixture();
+    expect((await send(hono, "PATCH", "/api/_data/invoices/i4", { due_date: "2026-11-15" })).status).toBe(200);
+    expect(db.select().from(invoices).all().find((i) => i.id === "i4")!.due_date).toBe("2026-11-15");
+    const r = await send(hono, "PATCH", "/api/_data/invoices/i2", { due_date: "2026-11-15" });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toContain("INV-2026-0002 is issued");
+  });
   it("takes a custom rate with decimals on a line (0.25% on rough diamonds)", async () => {
     const { hono } = await fixture();
     const r = await send(hono, "POST", "/api/_data/invoice_lines", { invoice_id: "i4", description: "Rough diamonds", qty: 1, unit_price: 99999, gst_rate: 0.25 });
@@ -257,7 +276,7 @@ describe("an issued invoice keeps the customer as billed", () => {
 });
 
 const setSettings = (hono: Hono, patch: Record<string, unknown>) =>
-  hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya" }, body: JSON.stringify(patch) });
+  hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "customise" }, body: JSON.stringify(patch) });
 
 describe("an issued invoice keeps the seller as it was when issued", () => {
   async function two() {
@@ -439,7 +458,7 @@ describe("an app made before the settings", () => {
 });
 
 describe("a boot whose schema drops a field", () => {
-  it("applies the change at the start, keeps the invoice and its customer, and serves an ok schema", async () => {
+  it("keeps the dropped field while it holds data, keeps the invoice and its customer, and serves an ok schema", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "invoice-drop-"));
     const env = { appId: "t", dataDir, apiUrl: null, token: null, agent: null };
     // An older app: invoices has a field the new schema drops, and no bill_to yet.
@@ -452,7 +471,7 @@ describe("a boot whose schema drops a field", () => {
     const kit = await mountKit({ hono, env }, { schema, appName: "T", serverColumns: SERVER_COLUMNS, settings: SETTINGS });
     expect(kit.status.state).toBe("ok");
     const columns = (kit.sqlite.query("PRAGMA table_info(invoices)").all() as { name: string }[]).map((c) => c.name);
-    expect(columns).not.toContain("legacy");
+    expect(columns).toContain("legacy");   // the kit never loses data: a field the code drops stays, unserved, while it holds a value
     expect(columns).toContain("bill_to");
     mountInvoiceRoutes(hono, kit.db, kit.settings, kit.ctx.events, kit.status);
     expect((await get(hono, "/api/health")).body).toMatchObject({ schema: "ok" });
@@ -552,7 +571,7 @@ describe("Clear samples after a sample invoice was issued (L10)", () => {
     const draft = list.body.rows.find((r: any) => r.status === "draft");
     expect(draft._sample).toBe(true);
     expect((await send(hono, "PATCH", `/api/_data/invoices/${draft.id}`, { status: "sent" })).status).toBe(200);
-    expect((await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "maya" } })).status).toBe(200);
+    expect((await hono.request("/api/_data/_samples/clear", { method: "POST", headers: { "X-Flock-User": "maya", "X-Flock-App-Level": "customise" } })).status).toBe(200);
     const after = await get(hono, "/api/_data/invoices?limit=100");
     expect(after.body.rows.map((r: any) => r.id)).toEqual([draft.id]);
     const lines = await get(hono, "/api/_data/invoice_lines?limit=100");
@@ -629,5 +648,29 @@ describe("a new app has no business identity of its own (the sample company is n
     const r = await send(hono, "PATCH", `/api/_data/invoices/${draft.id}`, { status: "sent" });
     expect(r.status).toBe(200);
     expect((await get(hono, `/api/invoice/${draft.id}?today=${TODAY}`)).body.seller.name).toBe(SAMPLE_BUSINESS.name);
+  });
+});
+
+describe("what the owner may reshape (flock.app.json customize)", () => {
+  it("every page and the customer fields an invoice bills are locked; an owner's own customer field leaves issuing as it was", async () => {
+    const { hono, db } = await boot();
+    const view = (await get(hono, "/api/_app/custom")).body;
+    expect(view.pages.every((p: any) => p.locked)).toBe(true);
+    const fields = view.tables.find((t: any) => t.id === "customers").fields;
+    // The read-only "Invoices" back field of the invoice's customer relation is locked too.
+    expect(fields.filter((f: any) => f.locked).map((f: any) => f.id)).toEqual(["name", "gstin", "address", "invoices_customer_id_back"]);
+    const invoiceFields = view.tables.find((t: any) => t.id === "invoices").fields;
+    expect(invoiceFields.find((f: any) => f.id === "customer_id")).toMatchObject({ type: "relation", locked: true });
+    const added = await hono.request("/api/_app/custom", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "maya", "X-Flock-App-Level": "customise" },
+      body: JSON.stringify({ changes: [{ op: "add_field", table: "customers", label: "Account manager", type: "text" }] }) });
+    expect(added.status).toBe(200);
+    const c = await send(hono, "POST", "/api/_data/customers", { name: "Local Co", gstin: "29AABCT5521M1ZP", o_account_manager: "Ravi" });
+    expect(c.status).toBe(201);
+    expect(c.body.row.o_account_manager).toBe("Ravi");
+    await db.insert(invoices).values({ id: "i9", number: "INV-2026-0099", customer_id: c.body.row.id, issue_date: "2026-09-01", due_date: "2026-09-30", status: "draft" });
+    expect((await send(hono, "PATCH", "/api/_data/invoices/i9", { status: "sent" })).status).toBe(200);
+    const d = await get(hono, "/api/invoice/i9?today=2026-09-02");
+    expect(d.body.customer.name).toBe("Local Co");
+    expect(JSON.parse(d.body.invoice.bill_to).name).toBe("Local Co");
   });
 });

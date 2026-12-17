@@ -17,3 +17,7 @@ export const THREAD_BODY_SEPARATOR = "\n\n---\n\n";
 // call, so text past this cap can never reach the extractor; storing it would
 // only cost disk. Matches routes/memory-extract.ts's MAX_ITEM_CHARS.
 export const MAX_BODY_CHARS = 20_000;
+
+// Between a mail's subject and its snippet in a journal row's `preview` ("subject · snippet", written by Flock's ingest
+// and by journal.ts emailPreview). Rows written before 2026-12-17 used a spaced em dash; both still split.
+export const PREVIEW_SEPARATOR = / · | \u2014 /;

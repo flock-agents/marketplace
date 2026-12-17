@@ -2,10 +2,10 @@
   "name": "Meal Planner",
   "slug": "meal-planner",
   "description": "Plan meals for the week and manage your shopping list",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "flock",
   "category": "lifestyle",
   "tags": ["meals", "shopping", "planning", "food"],
   "minFlockVersion": "0.7.0",
-  "customizable": true
+  "customizable": false
 }

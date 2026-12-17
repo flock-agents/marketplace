@@ -55,14 +55,14 @@ export function shareText(day: string, items: MealPlanItem[]): string {
   if (items.length === 0) return `No meal plan set for ${day}.`;
   const lines = items.map((it, i) => {
     const numbers = nutritionLine(it);
-    return `${i + 1}. ${it.slot ? `${it.slot}: ` : ""}${it.name}${numbers ? ` — ${numbers}` : ""}${it.done ? " ✓" : ""}`;
+    return `${i + 1}. ${it.slot ? `${it.slot}: ` : ""}${it.name}${numbers ? ` (${numbers})` : ""}${it.done ? " ✓" : ""}`;
   });
   const total = nutritionLine(plannedTotals(items));
   return [`Meal plan for ${day}:`, ...lines, ...(total ? [`Planned: ${total}`] : [])].join("\n");
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const SLOT_PREFIX = new RegExp(`${MEAL_SLOT.source}\\s*[:–—-]\\s*`, "i");
+const SLOT_PREFIX = new RegExp(`${MEAL_SLOT.source}\\s*[:–\u2014-]\\s*`, "i");
 /** A PUT body's items, cleaned: a name is required ("Lunch: dal, rice" is stored as slot Lunch, name "dal, rice"); the slot comes
  *  from `slot` or the name's start; numbers (the headline three and the full breakdown) are optional.
  *  Null when the body is not a list of items. */

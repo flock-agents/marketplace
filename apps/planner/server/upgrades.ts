@@ -4,7 +4,7 @@
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { house, item_events, items, orders } from "./db/schema";
 import { todayStr } from "./dates";
-import { getHouse, type Db, type Emit } from "./family";
+import { findHouse, getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
 
@@ -53,16 +53,21 @@ export function olderThan(a: string | null, b: string): boolean {
 export function runUpgrades(db: Db, emit: Emit, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): string[] {
   const out: string[] = [];
   for (const u of UPGRADES) {
-    if (!olderThan(getHouse(db).data_version ?? null, u.version)) continue;
+    const had = findHouse(db);
+    if (had && !olderThan(had.data_version ?? null, u.version)) continue;
     const changes: Change[] = [];
     const did = db.transaction((txRaw) => {
       const tx = txRaw as unknown as Db;
       const r = u.run(tx, todayStr(now), changes);
+      // A home with no household row and nothing this upgrade changed is a new one: no row is made for it here (the row is
+      // made at the newest version when first needed).
+      if (!had && !changes.length) return null;
       const h = getHouse(tx);
       tx.update(house).set({ data_version: u.version }).where(eq(house.id, h.id)).run();
       changes.push(["house", h.id, "update", "app"]);
       return r;
     });
+    if (!did) continue;
     emitAll(emit, changes);
     const line = `data ${u.version} (${u.name}): ${JSON.stringify(did)}`;
     out.push(line);

@@ -1,6 +1,6 @@
 {
   "name": "calendar-desk",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Reads your Google Calendar into your calendar in Flock, and sends a short prep note before a meeting starts. Nothing is written back to Google. Reminders and dated to-dos live on your Flock to-do list.",
   "objects": [],
   "labels": {},

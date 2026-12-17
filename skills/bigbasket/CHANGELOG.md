@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.6
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.4.5
 
 Needs Flock 0.25.0: `remove-from-cart` uses `paceMs` from Flock's shared `_pace` helper.

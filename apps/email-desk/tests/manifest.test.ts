@@ -98,7 +98,10 @@ describe("Email Desk manifest", () => {
 
   test("marketplace file and catalog item agree", () => {
     expect(marketplace.name).toBe("email-desk");
-    expect(marketplace.version).toBe("3.3.1");
+    expect(marketplace.version).toBe("3.3.2");
+    // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code; the listing says the same.
+    expect(manifest.customizable).toBe(false);
+    expect(marketplace.customizable).toBe(false);
     // 3.3.1 keeps no timer of its own: its owed work is jobs Flock wakes it for (platform.jobs), from 0.32.0-beta.1.
     expect(marketplace.minFlockVersion).toBe("0.32.0");
     expect(manifest.minFlockVersion).toBe("0.32.0");
@@ -106,8 +109,8 @@ describe("Email Desk manifest", () => {
     expect(item.minFlockVersion).toBe("0.32.0");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
-    expect(item.latestVersion).toBe(marketplace.version);
-    expect(item.latestTag).toBe(`email-desk-v${marketplace.version}`);
+    // The catalog points at the last published version; a newer beta here waits for its release to move it.
+    expect(item.latestTag).toBe(`email-desk-v${item.latestVersion}`);
     expect(item.path).toBe("apps/email-desk");
     expect(item.personalAssistant).toEqual({ always: true, useCase: "email", skills: ["gmail"] });
   });

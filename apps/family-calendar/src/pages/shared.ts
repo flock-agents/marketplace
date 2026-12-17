@@ -13,7 +13,7 @@ export type Selected = { table: string; id: string; label: string } | null;
 
 import { useCallback, useEffect, useState } from "react";
 import { REPEATS as REPEAT_LIST, MONTHLY_BY as MONTHLY_BY_LIST, COLOURS as COLOUR_LIST, STORE_EVENTS_CHANGE, STORE_MOVE_CHANGE } from "../../server/db/constants";
-import { clockLabel, kitFetch, subscribeEvents, type ToneT } from "../flock/ui";
+import { clockLabel, defineTableFields, kitFetch, subscribeEvents, type ColumnSpec, type ToneT } from "../flock/ui";
 import { lastDay, shortDate, spanLabel, spanPart, weekday } from "./dates";
 
 export const REPEATS: string[] = [...REPEAT_LIST];
@@ -154,6 +154,29 @@ export const eventFields = (names: string[]) => [
   { type: "number", name: "reminder_minutes", label: "Remind, minutes before", placeholder: "30" },
   { type: "longtext", name: "notes", label: "Notes" },
 ] as const;
+
+/** An event's fields as an opened event shows them, each edited in place. Times are typed ("16:30" or "4:30 pm"). */
+export const EVENT_COLUMNS: ColumnSpec<Event>[] = [
+  { key: "title", label: "What" },
+  { key: "date", label: "Date", kind: "date" },
+  { key: "end_date", label: "Until", kind: "date" },
+  { key: "start_time", label: "Starts" },
+  { key: "end_time", label: "Ends" },
+  { key: "repeat", label: "Repeat", kind: "select", labels: REPEAT_LABELS, options: REPEATS },
+  { key: "monthly_by", label: "Every month, by", kind: "select", labels: MONTHLY_BY_LABELS, options: MONTHLY_BY },
+  { key: "who", label: "Who" },
+  { key: "location", label: "Where" },
+  { key: "reminder_minutes", label: "Remind, minutes before", kind: "number" },
+  { key: "notes", label: "Notes", wrap: true },
+];
+/** A family member's fields as an opened member shows them. */
+export const MEMBER_COLUMNS: ColumnSpec<Member>[] = [
+  { key: "name", label: "Name" },
+  { key: "emoji", label: "Emoji" },
+  { key: "colour", label: "Colour", kind: "select", labels: COLOUR_LABELS, options: COLOURS, tones: Object.fromEntries(COLOURS.map((c) => [c, c])) as Record<string, ToneT> },
+];
+defineTableFields("events", () => EVENT_COLUMNS);
+defineTableFields("members", () => MEMBER_COLUMNS);
 
 /** The form fields for one family member. */
 export const memberFields = [

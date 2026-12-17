@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.11
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.6.10
 
 Needs Flock 0.25.0: `getThreads` uses `readPaceMs` from Flock's shared `_pace` helper.

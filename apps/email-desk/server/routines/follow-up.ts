@@ -179,7 +179,7 @@ export function _resetFollowUpPassMemoryForTesting(): void { passMemory.clear();
 /** States that are a final answer for their message until new mail lands on the thread. */
 const DECIDED = new Set<FollowUpStatus>(["offered", "drafting", "drafted", "replied"]);
 
-const plain = (s: string): string => s.replace(/[–—]/g, "-").replace(/--+/g, "-").replace(/\s+/g, " ").trim();
+const plain = (s: string): string => s.replace(/[–\u2014]/g, "-").replace(/--+/g, "-").replace(/\s+/g, " ").trim();
 
 function parsed(data: unknown): any {
   if (typeof data !== "string") return data;

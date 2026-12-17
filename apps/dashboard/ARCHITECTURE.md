@@ -78,7 +78,7 @@ An installed copy that nobody edited follows its package and the component libra
 ## This app: Dashboard
 
 For a page the owner glances at: a few key numbers, how one of them has moved, and what happened lately. Start here when the owner says
-"show me how … is going" or "keep an eye on …". It is one page, and an agent keeps it current: the page reads, the agent writes.
+"show me how … is going" or "keep an eye on …". An agent keeps it current: the pages read, the agent writes.
 
 ### Data
 
@@ -105,12 +105,27 @@ Set up a routine that posts one reading per label each time the source changes (
 
 ### Pages
 
-- `overview` (src/pages/OverviewPage.tsx): the numbers (StatStrip), a trend for one label (Chart, picked with tabs when there are several),
-  the chosen label's recent readings (each with a Delete that asks first and offers Undo), and the recent events (RowList, each with an Edit and a Delete that asks first and offers Undo). `nav` is `none`: there is only this page. The agent chat sits beside it.
+- `overview` (src/pages/OverviewPage.tsx, code, locked): the numbers (StatStrip, the newest reading of the first five labels,
+  with the change from the one before), a trend for one label (Chart, picked with tabs when there are several) and its last
+  five readings in the label's own format (a View with `kinds`: ₹ as money, % as a share, min as minutes; any other unit is
+  listed beside the value), then Recent, the last 8 events. It stays
+  code: no page block works out the newest reading per label or a trend per label yet.
+- `recent` (`pages/recent.json`, drawn by AppShell): how many events of each kind (a StatStrip bound to events; tap a number
+  for those events) and every event newest first (the `all_events` View). "+ New" starts from the "Note" row template
+  (dated today); "Alert" adds a short checklist to the event's page.
+- `readings` (`pages/readings.json`): every reading, newest first, grouped by label (the `all_readings` View). A wrong
+  reading is deleted from its own page, with Undo.
+- An event or a reading opens as its own page: every field, its notes (an event's body) and Delete. The fields are named
+  once in `src/fields.ts` (`defineTableFields`). Three pages mean top tabs. The agent chat sits beside the page; the open
+  row page is sent as its context.
+- What is open to reshape (`flock.app.json` `customize`): Overview is locked; blocks may be added anywhere on Recent and
+  Readings; readings and events take the owner's own fields, events a body and row templates; the owner may add their own
+  lists and pages.
 
 ### What to change first
 
 1. The seed rows in server/db/seed.ts: replace the tiffin kitchen's readings and events with the owner's own, or delete them once the agent posts real ones.
-2. The page title (`label("title.overview", "Dashboard")` in OverviewPage.tsx) and the starter prompts in App.tsx.
-3. The event kinds (`KINDS` in server/db/constants.ts, and `KIND_TONES` in src/pages/shared.ts), the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour) and the object (`globe`; find others with find-object.sh).
+2. The page title (`label("title.overview", "Dashboard")` in OverviewPage.tsx) and the starter prompts in App.tsx. Recent and
+   Readings change as data (`flock_customize`), not code.
+3. The event kinds (`KINDS` in server/db/constants.ts, and `KIND_TONES` in src/pages/shared.ts, read by src/fields.ts), the accent (a name, one of coral, teal, blue, green, violet, amber; never a hex colour) and the object (`globe`; find others with find-object.sh).
    Renaming a column or table drops its rows at the next start, so change it before the app has real rows.

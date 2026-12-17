@@ -95,7 +95,7 @@ function rowsExpr(maxResults: number): string {
   rows.forEach((row, i) => {
     if (i >= maxResults) return;
     // Every participant chip, exactly as listInbox scrapes them (F-SELF B, 2026-10-04). This read
-    // '.yW span', the OUTER span.bA4 with no attributes, and fell back to its text — so a sent row
+    // '.yW span', the OUTER span.bA4 with no attributes, and fell back to its text, so a sent row
     // came out "Shiva, me <Shiva, me>", the chip LIST in the address slot (the same bug spec
     // 2026-09-07 §3 fixed in listInbox). Composition happens in TypeScript (searchRowsOut).
     const chips = Array.from(row.querySelectorAll('.yW span[email], .yW .yP')).map((s) => ({
@@ -178,7 +178,7 @@ function runScript(): void {
 
     const { ready, emails } = parseSearchOutcome(result?.content);
     if (!ready) {
-      errorJson("BROWSER_ERROR", `Gmail search for "${query}" did not finish rendering — refusing to report it as no results.`);
+      errorJson("BROWSER_ERROR", `Gmail search for "${query}" did not finish rendering: refusing to report it as no results.`);
     }
     emitResult(searchRowsOut(emails as Array<Record<string, any>>));
   })().catch((err: any) => {

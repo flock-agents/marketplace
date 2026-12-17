@@ -1,7 +1,21 @@
 # Changelog
 
-## 1.1.2
-- Release of the betas below as a plain version.
+## 1.1.3
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
+- A meal line written with a long dash still reads as its meal (the dash is matched by code, not written in it).
+
+- The shared workout and meal plans and the Zepp sync alert read without long dashes: "Goblet squat: 3x12", "Besan chilla + curd (330 kcal · …)" and "Zepp sync failed. Sign in to Zepp again, …".
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+- Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
+- Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
+- Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
+- History's nutrients are a list: each nutrient with its daily average at the right, under the same Headline, Macros, Vitamins and Minerals tabs. It was a two-column table.
+- Past days stays a read-only table. With Flock's newer component library it is a table on phones too: it scrolls sideways with the day column pinned, instead of turning into cards.
+- For a customized copy: in `src/pages/NutrientsBlock.tsx` replace the `Table` with `<RowList rows={rows} title={(r) => r.label} trailing={(r) => <span className="db-per-day">…</span>} />` and add `.db-per-day` to `src/App.css`. Any `phone: "hide"` goes.
 
 ## 1.1.2-beta.2
 

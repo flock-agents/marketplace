@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.7
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.2.6
 
 - The release of 1.2.6-beta.1, unchanged. Needs Flock 0.25.0: the script uses `signInAgainAsk` from Flock's shared helpers.

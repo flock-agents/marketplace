@@ -3,7 +3,7 @@
   "slug": "bigbasket",
   "icon": "icon.svg",
   "description": "Search products, manage cart, and place grocery orders on BigBasket",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -20,7 +20,7 @@
       "service": "bigbasket",
       "description": "Log in to BigBasket via the dashboard browser session to access grocery shopping",
       "recommended": true,
-      "rationale": "BigBasket has no public API \u2014 a saved browser session is how the agent shops on your behalf."
+      "rationale": "BigBasket has no public API, so a saved browser session is how the agent shops on your behalf."
     }
   ],
   "auth": {

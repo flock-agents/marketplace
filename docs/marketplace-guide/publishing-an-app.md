@@ -66,6 +66,7 @@ apps/<slug>/
 | `assemble` | No | `true` for an app built on Flock's app kit: Flock copies the component library into `src/flock/` before `buildCommand` (see "Kit apps") |
 | `useCases` | No | `{ "for": [...], "notFor": [...] }`: what the app is right for and wrong for, read by the Flock Assistant when it picks a starting point |
 | `usage` | No | `"app"` (default) or `"template"`: whether the package is installed once or used as an app template (see "App or app template") |
+| `customizable` | No | `false` in `flock.app.json`: nobody changes an installed copy's code; Flock refuses a redeploy of changed code and its update puts the package's code back over any changed copy. Data, settings, routines, title and labels stay the owner's |
 
 ## App or app template
 

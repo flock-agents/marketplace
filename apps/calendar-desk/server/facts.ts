@@ -38,7 +38,7 @@ export async function syncFactEvents(platform: PlatformContext, now = new Date()
   try { res = await read.call(platform.memory); } catch (err: any) { res = { ok: false, reason: err?.message ?? String(err) }; }
   // Never read a failure as "no facts": that would withdraw every fact event.
   if (!res?.ok || !Array.isArray(res.data?.facts)) {
-    console.warn(`[calendar-desk] fact snapshot unavailable: ${res?.reason ?? "bad payload"} — fact events unchanged`);
+    console.warn(`[calendar-desk] fact snapshot unavailable: ${res?.reason ?? "bad payload"}: fact events unchanged`);
     return { ...out, reason: res?.reason ?? "bad payload" };
   }
   const facts = res.data.facts as EventFactWire[];
@@ -71,7 +71,7 @@ export async function withdrawFactEvents(platform: PlatformContext) {
   try { res = await read.call(platform.memory); } catch (err: any) { res = { ok: false, reason: err?.message ?? String(err) }; }
   // Never read a failure as "no facts": that would withdraw every fact event.
   if (!res?.ok || !Array.isArray(res.data?.facts)) {
-    console.warn(`[calendar-desk] fact snapshot unavailable: ${res?.reason ?? "bad payload"} — fact events unchanged`);
+    console.warn(`[calendar-desk] fact snapshot unavailable: ${res?.reason ?? "bad payload"}: fact events unchanged`);
     return { ...out, reason: res?.reason ?? "bad payload" };
   }
   const held = new Set((res.data.facts as EventFactWire[]).map((f) => factEventKey(f.id)));

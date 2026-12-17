@@ -44,7 +44,6 @@
         "required": [
           "$key",
           "day",
-          "kind",
           "title"
         ],
         "additionalProperties": false
@@ -189,8 +188,7 @@
         },
         "required": [
           "$key",
-          "category",
-          "limit_amount"
+          "category"
         ],
         "additionalProperties": false
       }

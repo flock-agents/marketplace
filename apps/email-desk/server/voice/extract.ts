@@ -66,7 +66,7 @@ Rules:
 
 Return ONLY valid JSON in exactly this shape, with no markdown fences and no extra text:
 {
-  "greeting": "the salutation only, exactly as written, e.g. Hi Sam, — or an empty string",
+  "greeting": "the salutation only, exactly as written, e.g. Hi Sam,, or an empty string",
   "signOff": "one closing, exactly as written, including how they sign their name",
   "commonPhrases": ["5-10 phrases this person reuses, quoted exactly"],
   "formality": "casual" | "neutral" | "formal",
@@ -114,10 +114,10 @@ function dashes(text: string): { emDashes: number; enDashes: number; dashEvidenc
   let emDashes = 0;
   let enDashes = 0;
   const dashEvidence: string[] = [];
-  for (const m of text.matchAll(/[—–]/g)) {
+  for (const m of text.matchAll(/[\u2014–]/g)) {
     const i = m.index ?? 0;
     if (m[0] === "–" && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) continue; // a range
-    if (m[0] === "—") emDashes++; else enDashes++;
+    if (m[0] === "\u2014") emDashes++; else enDashes++;
     if (dashEvidence.length < DASH_EVIDENCE_MAX) {
       const snippet = text.slice(Math.max(0, i - DASH_EVIDENCE_RADIUS), i + DASH_EVIDENCE_RADIUS + 1).replace(/\s+/g, " ").trim();
       dashEvidence.push(snippet);

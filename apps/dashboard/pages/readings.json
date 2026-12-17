@@ -1,0 +1,5 @@
+[
+  { "type": "View", "id": "all_readings", "props": {
+    "table": "metrics", "name": "Readings",
+    "view": { "layout": "table", "properties": ["label", "value", "unit", "created_at"], "sort": "-created_at", "groupBy": "label" } } }
+]

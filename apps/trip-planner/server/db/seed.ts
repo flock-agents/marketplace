@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { stops, activities } from "./schema";
 import { setRoute } from "../route/ops";
 
@@ -36,9 +37,26 @@ export const staggered = <T extends object>(rows: T[], from = new Date()) =>
 
 export async function seed(db: BunSQLiteDatabase<any>) {
   setRoute({ db, sqlite: (db as any).$client, emitChange: () => {} } as any, sampleRoute, "agent", "app", { log: false });
-  await db.insert(stops).values(staggered(sampleStops()));
-  await db.insert(activities).values(staggered([
+  const madeStops = await db.insert(stops).values(staggered(sampleStops())).returning();
+  const madeActivities = await db.insert(activities).values(staggered([
     { name: "Tea Museum", place: "Tea Museum, Munnar", lat: 10.0866, lng: 77.0629, source: "family", status: "approved" },
     { name: "Mattupetty Dam boat ride", place: "Mattupetty Dam", lat: 10.1066, lng: 77.1237, why: "Short, easy and good with children", source: "agent", status: "suggested" },
-  ]));
+  ])).returning();
+  // Sample pages for a stop and a thing to do, so a row's page shows what its notes can hold.
+  const park = madeStops.find((r) => r.title === "Eravikulam National Park");
+  if (park) seedBody(db, "stops", park.id, SAMPLE_PARK_BODY);
+  const museum = madeActivities.find((r) => r.name === "Tea Museum");
+  if (museum) seedBody(db, "activities", museum.id, SAMPLE_MUSEUM_BODY);
 }
+
+const SAMPLE_PARK_BODY = [
+  { type: "Heading", props: { level: 3, children: "Before you go" } },
+  { type: "Checklist", props: { items: [
+    { id: "slot", label: "Book the entry slot online", done: false },
+    { id: "jacket", label: "Carry a light jacket, it is cold up top", done: false },
+    { id: "water", label: "Water and snacks for the walk", done: true },
+  ] } },
+];
+const SAMPLE_MUSEUM_BODY = [
+  { type: "Markdown", props: { text: "Open 9 am to 5 pm, closed on Mondays. The tasting at the end is the best part." } },
+];

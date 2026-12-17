@@ -1,8 +1,8 @@
-import type { Hono } from "hono";
+import type { Context, Hono, Next } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { eq, sql } from "drizzle-orm";
 import { customers, invoices, invoice_lines, payments } from "./db/schema";
-import { STATUSES, invoiceSettings, NAME_MISSING_MESSAGE, type InvoiceSettings } from "./db/constants";
+import { STATUSES, invoiceSettings, customerGstinProblem, NAME_MISSING_MESSAGE, type InvoiceSettings } from "./db/constants";
 import { billedParty, issuingSeller, sampleIssuing, watchIssued, type CurrentSettings } from "./bill-to";
 import { computeTotals, effectiveStatus, nextNumber, round2, daysOverdue, type Status, type TotalsRow } from "./db/invoice-math";
 
@@ -113,6 +113,15 @@ export function guardInvoiceWrites(hono: Hono, db: () => BunSQLiteDatabase<any> 
       return c.json({ error: "issued", field: "status", message: to === "draft" ? `${cur.number} is issued and cannot go back to draft. Void it instead.` : `${cur.number} is void and stays void.` }, 409);
     await next();
   });
+  // A customer's GSTIN is checked on every write (the page's Add form, a cell edited in place, an agent): its first two digits decide CGST/SGST or IGST.
+  const gstinCheck = async (c: Context, next: Next) => {
+    const b = await body(c);
+    const bad = b && "gstin" in b ? customerGstinProblem(b.gstin) : null;
+    if (bad) return c.json({ error: "invalid", field: "gstin", message: bad }, 400);
+    await next();
+  };
+  hono.post("/api/_data/customers", gstinCheck);
+  hono.patch("/api/_data/customers/:id", gstinCheck);
   const lineRefused = (number: unknown) => ({ error: "issued", message: `${number ?? "That invoice"} is issued: its lines are fixed. Void it and issue a new one to change them.` });
   const invoiceNumber = (id: unknown) => typeof id === "string" ? db()?.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, id)).get()?.number : undefined;
   const lineInvoice = (id: string) => db()?.select({ invoice_id: invoice_lines.invoice_id }).from(invoice_lines).where(eq(invoice_lines.id, id)).get()?.invoice_id;

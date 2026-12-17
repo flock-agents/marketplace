@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-23T14:23:04.693Z",
-  "sourceVersion": "1.0.4",
-  "sourceTag": "google-calendar-v1.0.4",
+  "generatedAt": "2026-12-17T09:30:00.000Z",
+  "sourceVersion": "1.0.5",
+  "sourceTag": "google-calendar-v1.0.5",
   "files": {
-    "CHANGELOG.md": "57148060b62368adce18173440fba4d6ebda22d3f91a026d507b38b8e02809e1",
+    "CHANGELOG.md": "6b20e7a176580631b9dd955a651c68ee0a64a61ca6becabbf4e8c8951596685b",
     "icon.svg": "0096e1f8eda91794a3c75f608a4df8cea5f6a57f31079a35936698266ee5fcd2",
     "scripts/event-detail-parse.ts": "d7d2530ae301946131ef0ab085bc0a20ecc94885320e8233722b816805a28f1f",
     "scripts/agenda-parse.ts": "fe8af4ee8dfd91bad5d4bcd01b2d178df285ad4841f74e86e4daaf9c9ddd85b8",
@@ -16,7 +16,7 @@
     "scripts/calendar-exec.sh": "ee9c0e623eff4e13f427cdd384a7b73086642bbbd0836fccfd45e0fe8d3fd921",
     "scripts/updateEvent.ts": "425482faa4afbd86b3d07cf638a796c1cede9c142c53acb7cc64afe4fe8c2e8d",
     "scripts/save-button.ts": "7756ed0fd9bf873a7aa30828a4952e3cea91f9a4d542c8047b669e0673e63225",
-    "flock.skill.json": "8fc98c2a70ff23891068d5a582075046a1984cf156c7a2e0e3626700fce14fe4",
-    "instructions.md": "fd35b75a18c0cdf087c1ebacbe3adee7bea7e55a7cede9c2f7e57674e37549c7"
+    "flock.skill.json": "1ece1c644656969ca786fc13380f4720882890f96883b44d8bbfd3c018d37d8e",
+    "instructions.md": "e0f21a65bc05c79adb9000761cbbc37a254e15a8ccd110ec4cb1bf87a0337236"
   }
 }

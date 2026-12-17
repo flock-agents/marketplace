@@ -110,7 +110,7 @@ NOTE=""
 if [ "$FILTER" = "completed" ]; then
   COMPLETED_COUNT=$(echo "$SAVED_COUNTS" | jq -r '.completed_count // 0')
   if [ "$COMPLETED_COUNT" -gt 0 ] && [ "$(echo "$SAVED_ITEMS" | jq 'length')" -eq 0 ]; then
-    NOTE="Slack's API does not expose individual completed items — only the count is available."
+    NOTE="Slack's API does not expose individual completed items, only the count is available."
   fi
 fi
 

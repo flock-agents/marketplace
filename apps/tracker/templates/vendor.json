@@ -1,0 +1,11 @@
+[
+  { "type": "Heading", "id": "contact", "props": { "level": 3, "children": "Contact" } },
+  { "type": "Markdown", "id": "contact_text", "props": { "text": "Name, phone and when they are free to visit." } },
+  { "type": "Heading", "id": "steps_title", "props": { "level": 3, "children": "Steps" } },
+  { "type": "Checklist", "id": "steps", "props": { "style": "task", "items": [
+    { "id": "visit", "label": "Site visit done", "done": false },
+    { "id": "quote", "label": "Quote received", "done": false },
+    { "id": "compare", "label": "Compared with one other quote", "done": false },
+    { "id": "decide", "label": "Decided and told them", "done": false }
+  ] } }
+]

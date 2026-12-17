@@ -1,12 +1,25 @@
 import { useState } from "react";
-import { Button, Callout, Empty, FilterPill, Page, Row, Search, StatStrip, Table, label } from "../flock/ui";
+import { Button, Callout, Empty, FilterPill, KitError, Page, Row, Search, StatStrip, Table, kitFetch, label, useAccess, useToast, type ColumnSpec } from "../flock/ui";
 import { formatINR } from "../flock/ui";
 import { InvoicePage } from "./InvoicePage";
 import { SampleBusinessNotice } from "./SampleBusinessNotice";
-import { STATUSES, STATUS_LABEL, STATUS_LABEL_TONES, cap, localToday, longDate, one, useApi, useInvoiceList, type InvoiceRow, type Selected, type Summary } from "./shared";
+import { STATUSES, STATUS_LABEL, STATUS_LABEL_TONES, cap, localToday, one, useApi, useInvoiceList, type InvoiceRow, type Selected, type Summary } from "./shared";
 
 const exact = (n: number) => formatINR(n, { exact: true });
 const LABEL_TO_STATUS = Object.fromEntries(STATUSES.map((s) => [STATUS_LABEL[s], s]));
+type ListRow = InvoiceRow & { status_label: string };
+
+/** The columns of the invoice list. Only the dates edit in place; the number, customer, money and status are worked out by the
+ *  server (or fixed once issued) and change on the invoice itself. A function: the customer noun is read when the page draws. */
+const columns = (): ColumnSpec<ListRow>[] => [
+  { key: "number", label: "Invoice", render: (r) => <span style={{ whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: 13 }}>{r.number}</span> },
+  { key: "customer_name", label: cap(one()), width: "wide", editable: false },
+  { key: "issue_date", label: "Issued", kind: "date" },
+  { key: "due_date", label: "Due", kind: "date" },
+  { key: "total", label: "Total", align: "end", render: (r) => exact(r.total) },
+  { key: "balance", label: "Balance", align: "end", render: (r) => (r.balance > 0 ? exact(r.balance) : "-") },
+  { key: "status_label", label: "Status", kind: "select", tones: STATUS_LABEL_TONES, editable: false },
+];
 
 /** The invoice list with the money strip above it. Opening one swaps the list for the invoice. */
 export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSelect: (s: Selected) => void }) {
@@ -15,7 +28,18 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
   const [creating, setCreating] = useState(false);
   const list = useInvoiceList(status, q);
   const summary = useApi<Summary>(`invoice-summary?today=${localToday()}`, ["invoices", "invoice_lines", "payments", "customers"]);
+  const { mayEdit } = useAccess();
+  const toast = useToast();
   const open = selected?.table === "invoices" ? selected.id : null;
+  /** One date saved through /api/_data, where the app's guard refuses a change to an issued invoice: its reason is shown and the
+   *  cell keeps the stored date. Any other failure is the table's to show, with Try again. */
+  const saveCell = async (r: ListRow, key: string, value: unknown) => {
+    try { await kitFetch(`_data/invoices/${r.id}`, { method: "PATCH", body: JSON.stringify({ [key]: value }) }); }
+    catch (e) {
+      if (!(e instanceof KitError) || e.status !== 409) throw e;
+      toast.show({ message: e.message, tone: "danger" });
+    }
+  };
   if (open || creating) {
     return (
       <InvoicePage
@@ -26,7 +50,7 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
   }
   const s = summary.data;
   return (
-    <Page title={label("title.invoices", "Invoices")} subtitle={list.rows.length ? `${list.rows.length}${list.hasMore ? "+" : ""} shown` : undefined} actions={<Button variant="app" icon="plus" onClick={() => setCreating(true)}>New invoice</Button>} width="wide">
+    <Page title={label("title.invoices", "Invoices")} subtitle={list.rows.length ? `${list.rows.length}${list.hasMore ? "+" : ""} shown` : undefined} actions={mayEdit ? <Button variant="app" icon="plus" onClick={() => setCreating(true)}>New invoice</Button> : undefined} width="wide">
       <SampleBusinessNotice />
       {summary.error && !s ? <Callout tone="danger" title="Couldn't load the totals">{summary.error}</Callout> : (
         <StatStrip stats={[
@@ -39,19 +63,12 @@ export function InvoicesPage({ selected, onSelect }: { selected: Selected; onSel
         <Search value={q} onChange={setQ} placeholder="Search invoices" />
         <FilterPill label="Status" options={STATUSES.map((x) => STATUS_LABEL[x])} value={status ? STATUS_LABEL[status] : null} onChange={(v) => setStatus(v ? LABEL_TO_STATUS[v] : null)} />
       </Row>
-      <Table
-        rows={list.rows.map((r) => ({ ...r, status_label: STATUS_LABEL[r.status], due_text: longDate(r.due_date) }))} loading={list.loading} error={list.error} hasMore={list.hasMore} onLoadMore={list.loadMore}
-        onRowClick={(r: InvoiceRow) => onSelect({ table: "invoices", id: r.id, label: r.number })}
-        empty={<Empty title="No invoices" hint={q || status ? "Nothing matches. Clear the search or the filter." : "Make the first one, or ask the assistant to."} object="receipt" action={<Button onClick={() => setCreating(true)}>New invoice</Button>} />}
-        columns={[
-          { key: "number", label: "Invoice", render: (r: InvoiceRow) => <span style={{ whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: 13 }}>{r.number}</span> },
-          { key: "customer_name", label: cap(one()), width: "wide" },
-          { key: "issue_date", label: "Issued", kind: "date", phone: "hide" },
-          { key: "due_text", label: "Due" },
-          { key: "total", label: "Total", align: "end", render: (r: InvoiceRow) => exact(r.total) },
-          { key: "balance", label: "Balance", align: "end", render: (r: InvoiceRow) => (r.balance > 0 ? exact(r.balance) : "—") },
-          { key: "status_label", label: "Status", kind: "select", tones: STATUS_LABEL_TONES },
-        ]}
+      <Table<ListRow>
+        rows={list.rows.map((r) => ({ ...r, status_label: STATUS_LABEL[r.status] }))} loading={list.loading} error={list.error} hasMore={list.hasMore} onLoadMore={list.loadMore}
+        onRowClick={(r) => onSelect({ table: "invoices", id: r.id, label: r.number })}
+        {...(mayEdit ? { onCellChange: saveCell, onAdd: () => setCreating(true) } : {})}
+        empty={<Empty title="No invoices" hint={q || status ? "Nothing matches. Clear the search or the filter." : "Make the first one, or ask the assistant to."} object="receipt" action={mayEdit ? <Button onClick={() => setCreating(true)}>New invoice</Button> : undefined} />}
+        columns={columns()}
       />
     </Page>
   );

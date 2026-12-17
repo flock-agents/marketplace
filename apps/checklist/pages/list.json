@@ -1,0 +1,18 @@
+[
+  { "type": "HeroStat", "id": "left", "props": { "label": "Left to do",
+    "bind": { "table": "tasks", "filter": [{ "field": "done", "op": "eq", "value": false }], "agg": { "calc": "count" } } } },
+  { "type": "Progress", "id": "done_bar", "props": { "label": "Done",
+    "bind": { "table": "tasks", "done": [{ "field": "done", "op": "eq", "value": true }] } } },
+  { "type": "Checklist", "id": "ticks", "props": { "grouped": true,
+    "bind": { "table": "tasks", "sort": ["done", "due", "created_at"], "limit": 500, "group": "group_name", "meta": ["who", "due"], "chips": "who" } } },
+  { "type": "Toggle", "id": "by_who", "props": { "title": "Who does what" }, "children": [
+    { "type": "View", "id": "who_items", "props": {
+      "table": "tasks", "name": "Who does what",
+      "view": { "layout": "list", "properties": ["label", "group_name", "due", "done"], "groupBy": "who", "sort": "created_at" } } }
+  ] },
+  { "type": "Toggle", "id": "edit_items", "props": { "title": "Every item as a table" }, "children": [
+    { "type": "View", "id": "all_items", "props": {
+      "table": "tasks", "name": "All items",
+      "view": { "layout": "table", "properties": ["label", "group_name", "who", "due", "done"], "sort": "created_at" } } }
+  ] }
+]
