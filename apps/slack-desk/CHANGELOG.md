@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2-beta.2
+
+- The listing, the daily task's description, the reading setting's help and the status line read without long dashes ("Reads only. It never posts.", "Set up. Reading again tomorrow").
+
 ## 1.5.2-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.

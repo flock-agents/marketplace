@@ -50,8 +50,8 @@ describe("plan", () => {
   it("shares the plan as numbered lines with linked names", () => {
     expect(shareText("2026-10-22", planItems(rows, BASE))).toBe([
       "Workout plan for 2026-10-22:",
-      `1. [Elliptical](${BASE}#/exercises?ex=elliptical) — 20 min`,
-      `2. [Goblet squat](${BASE}#/exercises?ex=goblet-squat) — 3x12`,
+      `1. [Elliptical](${BASE}#/exercises?ex=elliptical): 20 min`,
+      `2. [Goblet squat](${BASE}#/exercises?ex=goblet-squat): 3x12`,
       "3. Cat-camel",
     ].join("\n"));
     expect(shareText("2026-10-22", [])).toBe("No workout plan set for 2026-10-22.");

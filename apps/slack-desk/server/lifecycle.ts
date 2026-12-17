@@ -386,7 +386,7 @@ export const slackDeskHooks: AppLifecycleHooks = {
       return {
         id: rec.accountId,
         title,
-        message: ran ? "Up to date with your channels" : "Set up — reading again tomorrow",
+        message: ran ? "Up to date with your channels" : "Set up. Reading again tomorrow",
         state: "done" as const,
       };
     });

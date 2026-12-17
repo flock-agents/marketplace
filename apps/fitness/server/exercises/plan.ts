@@ -51,7 +51,7 @@ export function shareText(day: string, items: PlanItem[]): string {
   if (items.length === 0) return `No workout plan set for ${day}.`;
   const lines = items.map((it, i) => {
     const name = it.exercise ? `[${it.name}](${it.exercise.link})` : it.name;
-    return `${i + 1}. ${name}${it.dose ? ` — ${it.dose}` : ""}`;
+    return `${i + 1}. ${name}${it.dose ? `: ${it.dose}` : ""}`;
   });
   return [`Workout plan for ${day}:`, ...lines].join("\n");
 }

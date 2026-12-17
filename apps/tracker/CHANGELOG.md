@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.10
+
+- The sample items are titled with a colon instead of a long dash ("Gupta Carpentry: wardrobe in the master bedroom"). Lists already set up keep their own titles.
+
 ## 1.2.0-beta.9
 
 - The table lists every open item by due date again, whatever its status (New, In progress, Waiting), with Done items last, as 1.1 did (`sort: ["status.group", "due"]` in `pages/list.json`).
