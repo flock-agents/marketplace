@@ -55,7 +55,7 @@ export function shareText(day: string, items: MealPlanItem[]): string {
   if (items.length === 0) return `No meal plan set for ${day}.`;
   const lines = items.map((it, i) => {
     const numbers = nutritionLine(it);
-    return `${i + 1}. ${it.slot ? `${it.slot}: ` : ""}${it.name}${numbers ? ` — ${numbers}` : ""}${it.done ? " ✓" : ""}`;
+    return `${i + 1}. ${it.slot ? `${it.slot}: ` : ""}${it.name}${numbers ? ` (${numbers})` : ""}${it.done ? " ✓" : ""}`;
   });
   const total = nutritionLine(plannedTotals(items));
   return [`Meal plan for ${day}:`, ...lines, ...(total ? [`Planned: ${total}`] : [])].join("\n");

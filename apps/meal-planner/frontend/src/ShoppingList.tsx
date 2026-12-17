@@ -213,7 +213,7 @@ export default function ShoppingList() {
       {items.length === 0 && (
         <div className="empty-state">
           <span className="emoji">🛒</span>
-          No items yet — add something above
+          No items yet. Add something above
         </div>
       )}
     </div>

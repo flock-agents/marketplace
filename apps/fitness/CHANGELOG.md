@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3-beta.2
+
+- The shared workout and meal plans and the Zepp sync alert read without long dashes: "Goblet squat: 3x12", "Besan chilla + curd (330 kcal · …)" and "Zepp sync failed. Sign in to Zepp again, …".
+
 ## 1.1.3-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
