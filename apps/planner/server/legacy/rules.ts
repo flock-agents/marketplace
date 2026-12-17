@@ -430,4 +430,4 @@ export function ruleBreaksIn(week: RuleWeek, house: RuleHouse, people: { name: s
 
 /** Every break in one message: "Mon 2026-11-23 Breakfast: Rava idli — Uma eats only … (add a dish for Uma)". */
 export const breaksText = (breaks: RuleBreak[]): string =>
-  breaks.map((b) => `${b.meal}: ${b.dish ? `${b.dish} — ` : ""}${b.rule} (${b.fix})`).join("; ");
+  breaks.map((b) => `${b.meal}: ${b.dish ? `${b.dish}: ` : ""}${b.rule} (${b.fix})`).join("; ");

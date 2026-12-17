@@ -34,23 +34,23 @@ sent only on the owner's word:
 `sendEmail` and `replyToMessage` are not available (`invalid_function`): draft,
 then `sendDraft`.
 
-## Replying to a thread — read this before you draft
+## Replying to a thread: read this before you draft
 
 **The only correct call for a reply is `createReplyDraft`.** Not `createDraft`,
 not `replyToMessage`.
 
 The exact sequence, every time:
 
-1. `getThread({ threadId })` — the whole thread with per-message recipients.
+1. `getThread({ threadId })`: the whole thread with per-message recipients.
    Use this, NOT `getEmail`: `getEmail` returns one joined blob with no `to`/`cc`
    fields, so a reply built from it cannot address anyone correctly. Each message
    also carries `unsubscribeLink: true` when its body has an unsubscribe / opt-out
-   / manage-preferences link — bulk mail, which the platform refuses to draft for.
-   `getThread`'s default read (print view) never reports an open draft — `hasDraft`
+   / manage-preferences link: bulk mail, which the platform refuses to draft for.
+   `getThread`'s default read (print view) never reports an open draft: `hasDraft`
    is only meaningful when you pass `view: "thread"`. You do not need to check it
    yourself either way: the platform's own gates already refuse a second draft
    when one is open.
-2. Read the LAST message in `messages` — that is the one you are answering. Take
+2. Read the LAST message in `messages`: that is the one you are answering. Take
    its `from`, `to`, `cc` and `date`.
 3. `createReplyDraft({ threadId, to, cc, subject, body, replyToMessageRef })`,
    exactly once for that thread.
@@ -66,7 +66,7 @@ Why it must be this function and not `createDraft`:
   what the owner typed into a draft), and replace-on-new-message. A reply
   written through `createDraft` silently bypasses all four.
 
-If `getThread` returns `incomplete: true`, stop — its recipient list may already
+If `getThread` returns `incomplete: true`, stop, its recipient list may already
 be missing people, so there is no safe reply to compose from it.
 
 ## Connection
@@ -83,7 +83,7 @@ List recent emails from the inbox. Params: `{ maxResults?: number, query?: strin
 ### getEmail
 Get a single email's body by ID. Params: `{ messageId: string }`
 Returns no recipient fields. **Do not use this to read a thread you intend to
-reply to — use `getThread`**, which returns per-message `to`/`cc`.
+reply to: use `getThread`**, which returns per-message `to`/`cc`.
 
 ### downloadAttachment
 Save a thread's attachments as local files. Params: `{ threadId: string, name?: string, index?: number }`.
@@ -91,7 +91,7 @@ See **Downloading attachments** below.
 
 ### searchEmails
 Search emails with Gmail query syntax. Params: `{ query: string, maxResults?: number }`
-A row's `from` is only a best guess at who wrote the newest message when the thread is read and has several participants (`participants` lists them all) — use `getThread` for the true author.
+A row's `from` is only a best guess at who wrote the newest message when the thread is read and has several participants (`participants` lists them all): use `getThread` for the true author.
 
 ### listLabels
 List all Gmail labels. Params: `{}`
@@ -144,10 +144,10 @@ it will not line up in Gmail, and dash lines are refused.
 ### createReplyDraft
 Draft a threaded reply to an existing thread. **Use this for every reply.**
 Params: `{ threadId: string, to: string, cc?: string, subject: string, body: string, replyToMessageRef?: string }`
-- `threadId` — from a permalink's trailing `#inbox/<id>`, or `getThread`.
-- `to` / `cc` — comma-separated. Computed from the triggering message's own
+- `threadId`: from a permalink's trailing `#inbox/<id>`, or `getThread`.
+- `to` / `cc`: comma-separated. Computed from the triggering message's own
   To/Cc (see `getThread`), never guessed.
-- `replyToMessageRef` — the triggering message's `date`, copied verbatim. This
+- `replyToMessageRef`: the triggering message's `date`, copied verbatim. This
   is how a retry of the same draft is told apart from a new message arriving on
   the thread. Omit it and a later message on the thread produces no reply.
 Returns `{ draftId, threadId, bodyAsSaved, replyMode }`.
@@ -168,7 +168,7 @@ Never for a reply: a call with a `threadId` is refused with `draft_use_reply`,
 and a subject starting "Re:" with `draft_looks_like_reply`. Use
 `createReplyDraft` for anything that answers a message.
 
-Create a NEW standalone draft — a message that starts its own thread. Not a
+Create a NEW standalone draft: a message that starts its own thread. Not a
 reply. Params: `{ to: string, subject: string, body: string, cc?: string, bcc?: string, attachments?: string | string[] }`
 Attachments accepts a file path or array of file paths on the local filesystem.
 
@@ -177,14 +177,14 @@ Read a whole thread with per-message recipients. **Use this, not `getEmail`,
 whenever you need to reply**: `getEmail` returns one joined blob with no
 recipient fields, so reply-all cannot be computed from it.
 Params: `{ threadId: string, forceRefresh?: boolean, freshAfter?: number }`
-- `forceRefresh` — bypass the connector's 20-minute thread cache (default false:
+- `forceRefresh`: bypass the connector's 20-minute thread cache (default false:
   a cached copy is served when one is fresh, and a live read then replaces it).
   `bypassCache` is an accepted alias.
-- `freshAfter` — epoch ms; serve a cached copy only if it was read at or after
+- `freshAfter`: epoch ms; serve a cached copy only if it was read at or after
   this instant (for a caller that knows a message arrived at time T).
 Returns `{ threadId, subject, messages: [{ from, to, cc, date, body, recipientsVerified }], incomplete, reason }`,
 oldest message first. The LAST message is the triggering one. `incomplete: true`
-means the scrape was partial — do not compute recipients from it. A copy served
+means the scrape was partial: do not compute recipients from it. A copy served
 from cache carries `fromCache: true` and `cachedAt` (epoch ms).
 
 ### getDraft
@@ -203,7 +203,7 @@ gone before reporting success.
 Find the draft for a thread when its id was not captured. Params: `{ threadId: string }` → `{ threadId, draftId }`. Reads the whole drafts list, page by page; fails (rather than answering "no draft") if it could not reach the end.
 
 ### listDraftThreads
-Every thread that has a draft right now, without opening any conversation. Params: `{}` → `{ threadIds, complete, pages, reason }`. `complete: false` means the list could not be read to the end — do not treat a missing thread as having no draft.
+Every thread that has a draft right now, without opening any conversation. Params: `{}` → `{ threadIds, complete, pages, reason }`. `complete: false` means the list could not be read to the end, do not treat a missing thread as having no draft.
 
 ### markRead
 Mark a message as read. Params: `{ messageId: string }`
@@ -267,7 +267,7 @@ absolute: attach it to a draft (`attachments`), or `upload` it to another site.
    "Download attachment <name>"; "Download all attachments" gives one .zip).
    Repeat for the next tile (`nth-of-type(2)`, …), or download all at once.
 4. Check every entry in `downloads` has a `path` (an `error` means it was not
-   kept — over 50 MB, or it timed out), then `close` the `persistentSessionId`.
+   kept: over 50 MB, or it timed out), then `close` the `persistentSessionId`.
 
 Files over 50 MB are not kept. Attachments that are Google Drive links are not
 files on the email: open the Drive link instead.
@@ -300,5 +300,5 @@ If the Gmail skill is not connected or credentials have expired:
 When using browser session mode:
 - Email IDs are Gmail's internal thread IDs extracted from the DOM, not RFC message IDs
 - Each action launches a headless browser navigation, so operations take a few seconds
-- Gmail's DOM selectors can change with updates — if extraction returns empty results, the skill may need selector updates
+- Gmail's DOM selectors can change with updates, if extraction returns empty results, the skill may need selector updates
 - The skill auto-detects expired sessions and marks them as outdated for the user to re-login

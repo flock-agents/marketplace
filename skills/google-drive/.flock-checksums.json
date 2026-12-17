@@ -1,22 +1,22 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-10T19:02:20.868Z",
-  "sourceVersion": "1.0.1",
-  "sourceTag": "google-drive-v1.0.1",
+  "generatedAt": "2026-12-17T09:30:00.000Z",
+  "sourceVersion": "1.0.2-beta.1",
+  "sourceTag": "google-drive-v1.0.2-beta.1",
   "files": {
-    "CHANGELOG.md": "017f5888b58c2093f724553c3e30ea37b81b1151b20959e0e4255a93e6074c1b",
+    "CHANGELOG.md": "2ecc5e3e7c3627f3afc17659804ee0c815b7b166dc4f6079e2b639f552f7b2df",
     "icon.svg": "3b2e3ffcfb624bfbf8dc3d5a284a6f05e7ebfe9c2058e8c0c6e6e28ee6208eaa",
     "scripts/drive-exec.sh": "3f02fabcea6dea08c71e80bc742e46d61c873aa406994fee811588405ebbc60e",
     "scripts/getFile.sh": "65de9dabc42bcfea2d5ca996e899aa0b87520baeea6e60516f6dbbfe8c7723ee",
     "scripts/searchFiles.sh": "62d2448a35fc088e578aad756b47e95287723f6858e5f71dcda2edef4e779b2f",
-    "scripts/_google_helpers.sh": "f113b310684b88f3a553f736d8aacc88761558caac9ba173253f65183f22ba33",
+    "scripts/_google_helpers.sh": "964d578b17a74c7f6df322ec9dcb452540285af2e67a9102e03ace34234cc231",
     "scripts/downloadFile.ts": "97f3de47b78cabf468c1f17948cc32a8d59aee50d184e9f97ef0271af33bab6e",
     "scripts/listFiles.ts": "0db9780758d08860b06daa59cfeed749bdf52204bf39de5ba3321fb239e2c0ef",
     "scripts/searchFiles.ts": "bdb7a012ecf52bc08ea943d5af1578291d53948a1dc1d60f90e508b709175c0b",
     "scripts/listFiles.sh": "e2ab09faa49cfbda86adfb3b21f8894e592abfb74e7505e311201a9949054561",
     "scripts/downloadFile.sh": "9ed7078ca6ce4e4ae3f54846240b075a68c7fdb43364329cae91c4f0bb819ef6",
     "scripts/getFile.ts": "ce7542c276defa06a2edf5f50f0f9f45bd8794ee639196e1f31a2b962b71fa98",
-    "flock.skill.json": "8f799b71d6bde8c02618f0719330974ab355c8f363ef87e8edd775672ae379ab",
-    "instructions.md": "c2201885ac60b9738f11ad7bf0c96a6eae8d683ba4a6e27f0f29043c68d9460d"
+    "flock.skill.json": "5b1f22298d4107021835b98122260f837bffcc706f574a77687436fd9bfa9207",
+    "instructions.md": "99e0e21791cad49be0cd1eb4cafa44775b5e54e365bffb7c6fc65ead5e210ff1"
   }
 }

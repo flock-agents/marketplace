@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2-beta.3
+
+- The routine brief and the app skill's guide use no long dashes: a colon, comma or full stop instead.
+
 ## 1.5.2-beta.2
 
 - The listing, the daily task's description, the reading setting's help and the status line read without long dashes ("Reads only. It never posts.", "Set up. Reading again tomorrow").

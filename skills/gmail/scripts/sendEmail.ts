@@ -24,7 +24,7 @@ function verifySentScript(nonce: string): string {
   if (!compose || compose.offsetHeight === 0 || sent) {
     return JSON.stringify({ success: true, message: 'Email sent via browser session' });
   }
-  return JSON.stringify({ success: false, message: 'Compose window still open — send may have failed' });
+  return JSON.stringify({ success: false, message: 'Compose window still open, send may have failed' });
 })()`;
 }
 
@@ -38,7 +38,7 @@ withNewCompose(io, fields, async ({ psId, nonce }) => {
     { action: "wait", delay: 3000 },
   ], verifySentScript(nonce));
   // CRAFO-988: an unreadable reply is reported as unconfirmed, never as a failure.
-  return parseResultJson(content) ?? { success: null, message: "Action completed, but could not confirm the result — verify in Gmail." };
+  return parseResultJson(content) ?? { success: null, message: "Action completed, but could not confirm the result: verify in Gmail." };
 })
   .then((result) => console.log(JSON.stringify(result)))
   .catch((err) => reportComposeFailure(err, "sendEmail"));

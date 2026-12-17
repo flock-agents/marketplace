@@ -27,7 +27,7 @@ export function findPlaceholder(body: unknown): string | null {
 
 /** The rule, stated once, for the refusal and for getVoice to hand out. */
 export const NO_DASHES_RULE =
-  "No em dashes (—), en dashes (–) or double hyphens (--) anywhere in a draft. Use a comma, a period, or parentheses instead. Plain hyphens inside words (follow-up) are fine.";
+  "No em dashes, en dashes (–) or double hyphens (--) anywhere in a draft. Use a comma, a period, or parentheses instead. Plain hyphens inside words (follow-up) are fine.";
 
 /**
  * The first dash in `body`, with a word either side so the model can find it,
@@ -41,7 +41,7 @@ export function findDash(body: unknown): string | null {
     // A Markdown table's divider row (|---|:---:|) is table markup, turned into
     // a real table by the gmail skill (_bodyHtml.ts), not a dash in the prose.
     if (line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line)) continue;
-    const m = line.match(/\S*\s*(?:[‒–—―]|--)\s*\S*/);
+    const m = line.match(/\S*\s*(?:[‒–\u2014―]|--)\s*\S*/);
     if (m) return m[0].trim();
   }
   return null;

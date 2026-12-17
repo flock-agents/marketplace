@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.6.1-beta.5
+
+- The plan notes the planner writes (removed dishes, broken rules) use no long dashes: a colon or comma instead.
+
 ## 5.6.1-beta.4
 
 - The starting-rows schema and the catalogue list "out" as an event kind again: 5.6.0 added it to the kinds but never regenerated them, so a plan that marked someone out could be refused before it was made.

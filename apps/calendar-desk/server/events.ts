@@ -18,7 +18,7 @@ export function parseTimeText(text: string | undefined, localDate: string): { st
   if (!text) return none;
   const t = text.replace(/\s+/g, " ").trim().toLowerCase();
   if (!t || /all.day/.test(t)) return none;
-  const parts = t.split(/\s*[–—-]\s*/);
+  const parts = t.split(/\s*[–\u2014-]\s*/);
   const parse = (s: string, inheritMeridiem?: "am" | "pm"): { h: number; m: number; hadMeridiem: boolean } | null => {
     const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(s.trim());
     if (!m) return null;

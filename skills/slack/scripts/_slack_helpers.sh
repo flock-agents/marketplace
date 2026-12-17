@@ -9,7 +9,7 @@
 FLOCK_API="${FLOCK_API_URL:-http://localhost:35625}"
 if [[ ! "$FLOCK_API" =~ ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]]; then
   jq -nc --arg api "$FLOCK_API" \
-    '{error:true, code:"BAD_FLOCK_API", message:("FLOCK_API_URL must be localhost — refusing to send auth token to " + $api)}' >&2
+    '{error:true, code:"BAD_FLOCK_API", message:("FLOCK_API_URL must be localhost; refusing to send auth token to " + $api)}' >&2
   exit 1
 fi
 
@@ -236,7 +236,7 @@ _extract_tokens_from_browser() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Slack redirected to sign-in during token extraction" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Slack session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Slack session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   local xoxc

@@ -100,7 +100,7 @@ export function StayMap({ stays, nights, currency, where, selected, onSelect }: 
       const p = points[s.id];
       const html = `<span class="tp-smap-pin${s.chosen ? " tp-smap-pin-chosen" : ""}${s.loc_approx ? " tp-smap-pin-approx" : ""}">${esc(shortPrice(s.price_per_night, currency))}</span>`;
       const mk = L.marker(p, { icon: L.divIcon({ className: "tp-smap-wrap", html, iconSize: [64, 28], iconAnchor: [32, 14] }), title: s.name, keyboard: true, riseOnHover: true })
-        .bindPopup(popupHtml(s, nights, (n) => (n == null ? "—" : formatMoney(n, s.currency || currency))), { maxWidth: 280, minWidth: 240, closeButton: true, autoPanPadding: [20, 20] })
+        .bindPopup(popupHtml(s, nights, (n) => (n == null ? "-" : formatMoney(n, s.currency || currency))), { maxWidth: 280, minWidth: 240, closeButton: true, autoPanPadding: [20, 20] })
         .on("click", () => pick.current(s.id))
         .addTo(g);
       markers.current[s.id] = mk;

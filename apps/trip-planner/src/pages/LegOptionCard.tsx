@@ -21,7 +21,7 @@ export function LegOptionCard({ o, icon, tint, action }: { o: OptionCard; icon: 
       </div>
       <div className="tp-legopt-times">
         <span className="tp-legopt-end">
-          <b>{l.depart.time || "—"}</b>
+          <b>{l.depart.time || "-"}</b>
           {l.depart.code ? <span>{l.depart.code}</span> : null}
         </span>
         <span className="tp-legopt-mid">
@@ -30,7 +30,7 @@ export function LegOptionCard({ o, icon, tint, action }: { o: OptionCard; icon: 
           <span>{l.via}</span>
         </span>
         <span className="tp-legopt-end tp-legopt-arr">
-          <b>{l.arrive.time || "—"}{l.arrive.plusDays ? <sup>+{l.arrive.plusDays}</sup> : null}</b>
+          <b>{l.arrive.time || "-"}{l.arrive.plusDays ? <sup>+{l.arrive.plusDays}</sup> : null}</b>
           {l.arrive.code ? <span>{l.arrive.code}</span> : null}
         </span>
       </div>

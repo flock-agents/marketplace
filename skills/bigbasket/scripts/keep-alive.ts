@@ -57,17 +57,17 @@ if (config.loginPattern.test(finalUrl.split(/[?#]/)[0])) {
       },
       body: JSON.stringify({
         agentId: FLOCK_AGENT_ID,
-        reason: "Keep-alive: BigBasket session expired — redirected to login",
+        reason: "Keep-alive: BigBasket session expired, redirected to login",
       }),
     });
   } catch { /* ignore */ }
 
-  const statusJson = writeStatus("expired", "Session redirected to login — marked as outdated");
+  const statusJson = writeStatus("expired", "Session redirected to login: marked as outdated");
   writeFileSync(STATUS_FILE, statusJson);
   console.log(statusJson);
   process.exit(1);
 }
 
-const statusJson = writeStatus("healthy", "Session active — cookies refreshed");
+const statusJson = writeStatus("healthy", "Session active: cookies refreshed");
 writeFileSync(STATUS_FILE, statusJson);
 console.log(statusJson);

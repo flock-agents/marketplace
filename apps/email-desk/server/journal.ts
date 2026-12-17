@@ -76,7 +76,7 @@ function messageTimestamp(item: Record<string, unknown>, now: Date): number {
 function emailPreview(item: Record<string, unknown>): string {
   const subject = asString(item.subject);
   const snippet = asString(item.snippet);
-  return subject ? `${subject}${snippet ? ` — ${snippet}` : ""}` : snippet;
+  return subject ? `${subject}${snippet ? ` · ${snippet}` : ""}` : snippet;
 }
 
 export function normalizeInboxRow(item: Record<string, unknown>, accountId: string, now = new Date()): JournalEntry {

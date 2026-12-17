@@ -118,8 +118,8 @@ describe("the manifest", () => {
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
       if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.1-beta\.1\n/); continue; }
-      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.1-beta.1"]); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.1-beta.1", MIN_FLOCK]);
+      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.1-beta.2"]); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.1-beta.2", MIN_FLOCK]);
     }
   });
   // 0.12.0: the trip writes Flock's event store, which takes writes only from a package that declares it.
