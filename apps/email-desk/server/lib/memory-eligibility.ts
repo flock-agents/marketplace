@@ -44,6 +44,7 @@ import { isCalendarAutoResponse } from "./calendar-auto-response";
 // "who sent this" must recognise a sent row first (controller ruling R15).
 import { isSentRow } from "./sent-row";
 import { isAutomatedSender } from "./automated-sender";
+import { PREVIEW_SEPARATOR } from "./thread-format";
 
 export interface MemoryEligibilityOptions {
   /**
@@ -103,16 +104,16 @@ function asString(v: unknown): string {
 }
 
 // The subject, as the ingest manifest leaves it: `raw.subject` from the scraped
-// item, with `preview` ("subject — snippet", per the emailPreview transform) as
+// item, with `preview` ("subject Â· snippet", per the emailPreview transform) as
 // the fallback for a source that kept no raw subject.
-// TODO(text-as-state): recovers the subject by splitting the "subject — snippet" preview built in
+// TODO(text-as-state): recovers the subject by splitting the "subject Â· snippet" preview built in
 // ingest-manifest-loader.ts. Keep the subject as its own field instead.
 function subjectOf(entry: StoredJournalEntry): string {
   const raw = (entry as { raw?: unknown }).raw;
   const fromRaw = raw && typeof raw === "object" ? asString((raw as Record<string, unknown>).subject) : "";
   if (fromRaw.trim()) return fromRaw.trim();
   const preview = asString((entry as { preview?: unknown }).preview);
-  const [head] = preview.split(" — ");
+  const [head] = preview.split(PREVIEW_SEPARATOR);
   return (head ?? "").trim();
 }
 

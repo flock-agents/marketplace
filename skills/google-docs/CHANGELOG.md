@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3-beta.1
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.0.2
 
 - Page scripts never click, focus or type: `replaceText` finds and marks the Replace all button (`data-flock-target`) and Flock's own click presses it, so Google Docs only ever sees real input. Outputs and error codes are unchanged.

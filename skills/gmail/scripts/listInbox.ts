@@ -28,7 +28,7 @@ const evalScript = `(() => {
     if (i >= maxResults) return;
     const isUnread = row.classList.contains('zE');
     // One chip per PARTICIPANT, in thread order: <div class="yW"><span class="bA4"><span class="yP|zF"
-    // email="…" name="…">me</span>, …</span></div>. The first chip is whoever started the thread —
+    // email="…" name="…">me</span>, …</span></div>. The first chip is whoever started the thread: 
     // reading it as "the sender" journaled every reply on an owner-started thread as the owner's
     // own mail (F8a). Emit every chip; the TypeScript side picks the latest (latestSender).
     // '.yW .yP' keeps a name-only chip ("Google", no email attribute) so latestSender can fall
@@ -52,7 +52,7 @@ const evalScript = `(() => {
     const starred = !!row.querySelector('.T-KT-Jp[aria-label*="Starred"]');
     // The message id is the Gmail legacy thread id (stable, 16-hex, and what the
     // #inbox/<id> permalink uses). The old '.xT a[href]' link is gone from current
-    // Gmail DOM — no anchor in the row at all — so it yielded an empty id, which
+    // Gmail DOM, no anchor in the row at all, so it yielded an empty id, which
     // collapsed every row to the same journal event and broke dedupe/storage.
     const idEl = row.querySelector('[data-legacy-thread-id]') || row.querySelector('[data-thread-id]');
     const id = idEl?.getAttribute('data-legacy-thread-id') || idEl?.getAttribute('data-thread-id') || '';
@@ -88,7 +88,7 @@ const evalScript = `(() => {
   if (senderExtractionFailed(rows.map((r) => ({ email: senderOf(r).email })))) {
     errorJson(
       "SCRAPE_INCOMPLETE",
-      `Scraped ${rows.length} inbox rows but not one sender address — the sender selector no longer matches Gmail's DOM.`,
+      `Scraped ${rows.length} inbox rows but not one sender address: the sender selector no longer matches Gmail's DOM.`,
     );
   }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1-beta.2
+
+- An empty time, traveller list or price shows "-" instead of a long dash.
+
 ## 0.13.1-beta.1
 
 - The maps use the Leaflet the component library keeps for its own Map (`src/pages/leaflet.ts`), so the app ships one

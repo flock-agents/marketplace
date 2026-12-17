@@ -80,7 +80,7 @@ function checkError(httpCode: number, body: any, context: string): void {
   const serverCodes = [String(body?.error ?? ""), String(body?.code ?? "")];
   const detail = String(body?.message ?? body?.error ?? "(unknown)");
   if (serverCodes.includes("session_not_ready")) {
-    errorJson("SESSION_NOT_READY", `LinkedIn browser session is not ready — Flock has either not finished connecting it or already marked it outdated. ${signInAgainAsk(linkedinSessionName())}`);
+    errorJson("SESSION_NOT_READY", `LinkedIn browser session is not ready: Flock has either not finished connecting it or already marked it outdated. ${signInAgainAsk(linkedinSessionName())}`);
   }
   if (serverCodes.includes("access_denied")) {
     errorJson("ACCESS_DENIED", `Flock refused this request and never contacted LinkedIn: ${detail}`);
@@ -211,7 +211,7 @@ async function expandComments(persistentId: string, settleMs: number): Promise<{
 function parseVerify(content: unknown): any {
   if (content && typeof content === "object") return content;
   try { return JSON.parse(String(content)); }
-  catch { return { success: null, message: "Action sent, but could not confirm the result — verify on LinkedIn." }; }
+  catch { return { success: null, message: "Action sent, but could not confirm the result: verify on LinkedIn." }; }
 }
 
 async function persistentClose(persistentId: string): Promise<void> {
@@ -244,7 +244,7 @@ async function cmdFeed(count: number): Promise<void> {
   let content = await crawlUrl("https://www.linkedin.com/feed/");
   const trimmed = (content || "").replace(/\s/g, "");
   if (!trimmed || /^\{"ok":/.test(trimmed)) {
-    errorJson("NO_CONTENT", `LinkedIn feed returned no extractable text — the session may be logged out or blocked. Try once more; only if a sign-in page is what comes back, mark the session outdated and: ${signInAgainAsk(linkedinSessionName())}`);
+    errorJson("NO_CONTENT", `LinkedIn feed returned no extractable text: the session may be logged out or blocked. Try once more; only if a sign-in page is what comes back, mark the session outdated and: ${signInAgainAsk(linkedinSessionName())}`);
   }
   content = content.substring(0, 20480);
   console.log(JSON.stringify({ source: "linkedin_feed", format: "raw_text", content, requestedCount: count }));
@@ -294,7 +294,7 @@ async function cmdPost(text: string): Promise<void> {
     if (!modal || modal.offsetHeight === 0) {
       return JSON.stringify({success: true, message: 'Post published via browser session'});
     }
-    return JSON.stringify({success: false, message: 'Post dialog still open — publish may have failed'});
+    return JSON.stringify({success: false, message: 'Post dialog still open, publish may have failed'});
   })()`;
 
   const postResult = await persistentInteract(persistentId, postActions, true, verifyScript);
@@ -399,7 +399,7 @@ async function cmdComments(postUrl: string): Promise<void> {
     const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
     const lc = (s) => norm(s).toLowerCase();
     const pick = (root, sels) => { for (const s of sels) { const n = root.querySelector(s); if (n && n.innerText && n.innerText.trim()) return n.innerText.trim(); } return ''; };
-    // Stable comment id (URN) — lets a later reply target THIS exact comment without re-reading.
+    // Stable comment id (URN): lets a later reply target THIS exact comment without re-reading.
     const commentIdOf = (el) => {
       const cand = el.getAttribute('data-id') || el.getAttribute('data-urn') || '';
       if (/urn:li:comment/i.test(cand)) return cand;
@@ -472,7 +472,7 @@ async function cmdComments(postUrl: string): Promise<void> {
   const content = result?.content || "";
   const trimmed = String(content).replace(/\s/g, "");
   if (!trimmed || /^\{"ok":/.test(trimmed)) {
-    errorJson("NO_CONTENT", `Could not extract comments — the page may have failed to load or the session is logged out. If this persists and a sign-in page is what comes back: ${signInAgainAsk(linkedinSessionName())}`);
+    errorJson("NO_CONTENT", `Could not extract comments: the page may have failed to load or the session is logged out. If this persists and a sign-in page is what comes back: ${signInAgainAsk(linkedinSessionName())}`);
   }
 
   let parsed: any;
@@ -545,11 +545,11 @@ async function cmdReplyComment(
   }
   if (!open.found) {
     await persistentClose(persistentId);
-    errorJson("COMMENT_NOT_FOUND", `Could not find the target comment on the post${targetCommentId ? ` (id ${targetCommentId})` : targetName ? ` by "${targetName}"` : ""}. It may have been deleted, or the commentId/name didn't match — re-read with 'comments' and retry.`);
+    errorJson("COMMENT_NOT_FOUND", `Could not find the target comment on the post${targetCommentId ? ` (id ${targetCommentId})` : targetName ? ` by "${targetName}"` : ""}. It may have been deleted, or the commentId/name didn't match: re-read with 'comments' and retry.`);
   }
   if (!open.replyOpen) {
     await persistentClose(persistentId);
-    errorJson("REPLY_BOX_ERROR", `Found the comment but could not open its INLINE reply box (${open.reason || "unknown"}). Aborted WITHOUT posting — refusing to fall back to the top-level comment box (that would post a stray comment on the whole post). Retry later; LinkedIn's DOM may have changed.`);
+    errorJson("REPLY_BOX_ERROR", `Found the comment but could not open its INLINE reply box (${open.reason || "unknown"}). Aborted WITHOUT posting: refusing to fall back to the top-level comment box (that would post a stray comment on the whole post). Retry later; LinkedIn's DOM may have changed.`);
   }
   // Only proceed if we captured the reply composer's OWN submit button in Step 1. Without it we
   // could only reach a page-wide submit — which risks the top-level Post — so we abort instead.
@@ -573,8 +573,8 @@ async function cmdReplyComment(
     // is a threaded reply and not a stray top-level comment.
     const nested = !!target && needle.length > 0 && norm(target.innerText).indexOf(needle) >= 0;
     if (nested && !stillTyped) return JSON.stringify({ success: true, nested: true, message: 'Reply posted and confirmed nested under the target comment' });
-    if (!stillTyped) return JSON.stringify({ success: null, nested: false, message: 'Reply submitted but could not confirm it nested under the target comment — verify on LinkedIn.' });
-    return JSON.stringify({ success: false, nested: false, message: 'Reply may not have posted (composer still holds the text) — verify on LinkedIn.' });
+    if (!stillTyped) return JSON.stringify({ success: null, nested: false, message: 'Reply submitted but could not confirm it nested under the target comment, verify on LinkedIn.' });
+    return JSON.stringify({ success: false, nested: false, message: 'Reply may not have posted (composer still holds the text), verify on LinkedIn.' });
   })()`;
 
   const sendRes = await persistentInteract(persistentId, sendReplyActions(replyText), true, verifyScript);

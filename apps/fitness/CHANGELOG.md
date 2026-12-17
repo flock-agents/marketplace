@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3-beta.3
+
+- A meal line written with a long dash still reads as its meal (the dash is matched by code, not written in it).
+
 ## 1.1.3-beta.2
 
 - The shared workout and meal plans and the Zepp sync alert read without long dashes: "Goblet squat: 3x12", "Besan chilla + curd (330 kcal · …)" and "Zepp sync failed. Sign in to Zepp again, …".

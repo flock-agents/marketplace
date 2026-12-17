@@ -17,7 +17,7 @@ const columns = (): ColumnSpec<ListRow>[] => [
   { key: "issue_date", label: "Issued", kind: "date" },
   { key: "due_date", label: "Due", kind: "date" },
   { key: "total", label: "Total", align: "end", render: (r) => exact(r.total) },
-  { key: "balance", label: "Balance", align: "end", render: (r) => (r.balance > 0 ? exact(r.balance) : "—") },
+  { key: "balance", label: "Balance", align: "end", render: (r) => (r.balance > 0 ? exact(r.balance) : "-") },
   { key: "status_label", label: "Status", kind: "select", tones: STATUS_LABEL_TONES, editable: false },
 ];
 

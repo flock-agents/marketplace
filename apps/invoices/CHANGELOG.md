@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0-beta.9
+
+- An empty balance shows "-" instead of a long dash.
+
 ## 1.2.0-beta.8
 
 - Deleting a row asks first again, with the words this app gave before (`confirmDelete` on each table in `flock.app.json`), and still has Undo.

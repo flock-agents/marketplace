@@ -20,7 +20,7 @@ EXTRACT_RANGE='(function(){
   var nameBox = document.querySelector("input.jfk-textinput[type=\"text\"]") ||
                 document.querySelector("#t-name-box") ||
                 document.querySelector("input[aria-label=\"Name Box\"]");
-  if (!nameBox) return JSON.stringify({ok:false, message:"Name Box not found — spreadsheet may not have loaded"});
+  if (!nameBox) return JSON.stringify({ok:false, message:"Name Box not found; the spreadsheet may not have loaded"});
   nameBox.focus();
   nameBox.value = "";
   document.execCommand("insertText", false, range);

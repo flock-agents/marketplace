@@ -62,7 +62,7 @@ export function shareText(day: string, items: MealPlanItem[]): string {
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const SLOT_PREFIX = new RegExp(`${MEAL_SLOT.source}\\s*[:–—-]\\s*`, "i");
+const SLOT_PREFIX = new RegExp(`${MEAL_SLOT.source}\\s*[:–\u2014-]\\s*`, "i");
 /** A PUT body's items, cleaned: a name is required ("Lunch: dal, rice" is stored as slot Lunch, name "dal, rice"); the slot comes
  *  from `slot` or the name's start; numbers (the headline three and the full breakdown) are optional.
  *  Null when the body is not a list of items. */

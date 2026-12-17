@@ -68,7 +68,7 @@ function's name, and its params as an object.
 
 The run_skill tool is the only way to call a function: it picks the account (pass
 `"accountHint"` in the params for a non-default one) and hands the function its
-Google sign-in. Never run the per-function scripts in `scripts/` yourself —
+Google sign-in. Never run the per-function scripts in `scripts/` yourself: 
 outside the run_skill tool they have no sign-in and always answer `NO_AUTH` ("No
 browser session available"), whatever is connected. If the run_skill tool cannot
 find the google-docs skill, tell the owner (the install is broken); do not search the

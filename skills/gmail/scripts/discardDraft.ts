@@ -125,7 +125,7 @@ function runScript(): void {
         // exist.
         await persistentClose(psId).catch(() => {});
         psId = "";
-        errorJson("DRAFT_NOT_FOUND", `Draft ${draftId} did not open — not reporting a discard that did not happen.`);
+        errorJson("DRAFT_NOT_FOUND", `Draft ${draftId} did not open, not reporting a discard that did not happen.`);
       }
 
       const result = await persistentInteract(psId, markThenClick("discard", DISCARD_SCRIPT));
@@ -181,7 +181,7 @@ function runScript(): void {
         psId = "";
         errorJson(
           "DISCARD_UNCONFIRMED",
-          `Clicked discard for draft ${draftId}, but its row is still in #drafts — not reporting a discard that cannot be confirmed.`,
+          `Clicked discard for draft ${draftId}, but its row is still in #drafts, not reporting a discard that cannot be confirmed.`,
         );
       }
 
