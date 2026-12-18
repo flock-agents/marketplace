@@ -267,7 +267,7 @@ export function WeekPage() {
     const m = mealAt(date, slot), key = `${date}|${slot}`, at = m?.slot ?? slot, dishes = m && !m.ordered_in ? m.dishes : [];
     if (panel?.key === key) {
       const dish = panel.dish === "new" ? null : dishes.find((d) => d.id === panel.dish) ?? null;
-      return <div className="pl-editor"><DishPanel key={panel.dish} dish={dish} dishes={dishes} at={{ date, slot: at }} onDone={() => { setPanel(null); refetch(); }} /></div>;
+      return <div className="pl-editor"><DishPanel key={panel.dish} dish={dish} dishes={dishes} at={{ date, slot: at }} portions={!tracked.length} onDone={() => { setPanel(null); refetch(); }} /></div>;
     }
     if (m?.ordered_in) return (
       <div className="pl-editor">

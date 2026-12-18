@@ -13,7 +13,9 @@ export const dishesSent = (dishes: DishView[]) => dishes.map((d) => ({ dish: d.n
  *  agent's set_slot_day uses (the same checks; the meal is then the family's own, never planned over). A new dish with no
  *  items listed has them read by the app. Whole-house edits only: each person's portion of a dish is set on their tab of the
  *  Week page (PersonPanel.tsx, the − n + on each dish's row). */
-export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null; dishes: DishView[]; at: { date: string; slot: string }; onDone: () => void }) {
+export function DishPanel({ dish, dishes, at, onDone, portions = true }: { dish: DishView | null; dishes: DishView[]; at: { date: string; slot: string }; onDone: () => void;
+  /** The free-text Portions field: only with nutrition tracking off (live run 11: with it on, portions live on the person tabs). */
+  portions?: boolean }) {
   const [name, setName] = useState(dish?.name ?? "");
   const [note, setNote] = useState(dish?.portion_note ?? "");
   const [lines, setLines] = useState<Line[]>(() => (dish?.ingredients ?? []).map((i, key) => ({ key, item: i.item, amount: i.amount, unit: i.unit ?? "" })));
@@ -43,7 +45,7 @@ export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null;
       <Stack gap="md">
         <Heading level={3}>{dish ? `Edit ${dish.name}` : `Add a dish to ${at.slot}`}</Heading>
         <Field type="text" name="name" label="Dish" required value={name} onChange={(v) => setName(String(v ?? ""))} />
-        <Field type="text" name="portion_note" label="Portions" placeholder="4 for me, 1 for wife" value={note} onChange={(v) => setNote(String(v ?? ""))} />
+        {portions ? <Field type="text" name="portion_note" label="Portions" placeholder="4 for me, 1 for wife" value={note} onChange={(v) => setNote(String(v ?? ""))} /> : null}
         <Stack gap="sm">
           <Heading level={3}>What it needs bought</Heading>
           {lines.map((l) => (
