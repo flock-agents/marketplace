@@ -5,6 +5,7 @@ import { boot } from "../testkit";
 import { setFamilyNumbers } from "../dishBook";
 import { library, planner_household } from "../db/schema";
 import { ADDED_KEPT_DAYS, addedUse } from "./added";
+import { catalogNamesOf } from "./catalog";
 import { HISTORY_DAYS } from "./cycle";
 import { planUse, itemFor } from "../items";
 import { fakeModel, numbersAnswer } from "./fakeModel.fixture";
@@ -48,14 +49,13 @@ describe("the add sheet's search", () => {
     const k = await start();
     const r = await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}`);
     expect(r.status).toBe(200);
-    // Phulka is theirs too (its numbers are the family's); Lemon rice is a lunch dish.
-    expect(r.body.family.map((h: any) => h.dish)).toEqual(["Phulka", "Palak paneer", "Nani's dal"]);
+    // Phulka is theirs too (its numbers are the family's), first as it is on their plan; Lemon rice is a lunch dish.
+    expect(r.body.family.map((h: any) => h.dish)).toEqual(["Phulka", "Nani's dal", "Palak paneer"]);
     // Her own count of phulka (2); of palak paneer, which she has no portion of, a woman's share of the catalog's katori.
     expect(r.body.family[0]).toEqual({ dish: "Phulka", unit: "piece", count: 2, per: per(70, 2.5), family: true, estimated: false });
-    expect(r.body.family[1]).toEqual({ dish: "Palak paneer", unit: "katori", count: 0.75, per: per(220, 11), family: true, estimated: false });
+    expect(r.body.family[2]).toEqual({ dish: "Palak paneer", unit: "katori", count: 0.75, per: per(220, 11), family: true, estimated: false });
     // Nani's dal has no numbers yet: picking it reads them.
-    expect(r.body.family[2]).toMatchObject({ dish: "Nani's dal", unit: null, per: null, family: true });
-    expect(r.body.more).toEqual([]);
+    expect(r.body.family[1]).toMatchObject({ dish: "Nani's dal", unit: null, per: null, family: true });
   });
 
   it("typed: the family's dishes with it in their name, then the catalog's; a woman's usual count is her share of the catalog's", async () => {
@@ -63,11 +63,61 @@ describe("the add sheet's search", () => {
     const r = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}&q=dal`)).body;
     expect(r.family.map((h: any) => h.dish)).toEqual(["Nani's dal"]);
     expect(r.more.length).toBeGreaterThan(1);
-    expect(r.more.every((h: any) => /dal/i.test(h.dish) && !h.family && !h.estimated)).toBe(true);
+    // By its name, or another name of it ("Amti": toor dal amti).
+    expect(r.more.every((h: any) => catalogNamesOf(h.dish).some((n) => /dal/i.test(n)) && !h.family && !h.estimated)).toBe(true);
     const rice = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}&q=steamed rice`)).body.more[0];
     expect(rice).toMatchObject({ dish: "Steamed rice", unit: "big bowl", family: false });
     expect(rice.count).toBeGreaterThan(0);
     expect((await get(k, `/api/plan/dishes?who=nobody&meal=Dinner&date=${DAY}`)).status).toBe(400);
+  });
+});
+
+// Live run 10: the family's list was always empty (every book row of theirs was planner-made), and "dal" showed the first 12
+// catalog dals alphabetically, never Toor dal or Moong dal.
+describe("the add sheet's search: the family's dishes are every dish of their book and plan (live run 10)", () => {
+  it("a dish the planner made and a dish only on their plan are the family's; with nothing typed, those of that meal", async () => {
+    const k = await start();
+    k.kit.db.insert(library).values({ key: "toor dal", slot: "Dinner", name: "Toor dal", origin: "planner_made", contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    // A planner suggestion they never kept, and a dish they did not like, are not theirs.
+    k.kit.db.insert(library).values({ key: "kale soup", slot: "Dinner", name: "Kale soup", origin: "planner_suggested", suggested: 1, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    k.kit.db.insert(library).values({ key: "karela fry", slot: "Dinner", name: "Karela fry", origin: "family_added", disliked: 1, contains: "[]", contains_read: "[]", updated_by: "app" }).run();
+    k.planner.week.plans.save([dinner(DAY, ["Phulka", "Moong dal"]), { date: DAY, meal: "Lunch", status: "cook", dishes: ["Jeera rice"], plates: [{ who: "household", dishes: ["Jeera rice"] }] }], "app");
+    const names = async (q = "") => (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}${q ? `&q=${q}` : ""}`)).body;
+    const empty = await names();
+    expect(empty.family.map((h: any) => h.dish).sort()).toEqual(["Moong dal", "Nani's dal", "Palak paneer", "Phulka", "Toor dal"]);
+    expect(empty.family.find((h: any) => h.dish === "Toor dal")).toMatchObject({ family: true, estimated: false, unit: "katori" });
+    // Typed: every meal's.
+    expect((await names("jeera")).family.map((h: any) => h.dish)).toEqual(["Jeera rice"]);
+    // Ranked: a whole word first, the shorter name first.
+    expect((await names("dal")).family.map((h: any) => h.dish)).toEqual(["Toor dal", "Moong dal", "Nani's dal"]);
+  });
+
+  it("typed: ranked by how well the name matches before the list is cut, so \"dal\" finds Toor dal and Moong dal; another name finds its dish", async () => {
+    const k = await start();
+    const more = async (q: string) => (await get(k, `/api/plan/dishes?who=viru&meal=Dinner&date=${DAY}&q=${encodeURIComponent(q)}`)).body.more.map((h: any) => h.dish);
+    const dal = await more("dal");
+    expect(dal).toHaveLength(12);
+    expect(dal).toContain("Toor dal");
+    expect(dal).toContain("Moong dal");
+    // A name that is the word itself, or starts with it, before a name it is only inside ("Chana sundal").
+    expect(dal).not.toContain("Chana sundal");
+    expect((await more("moong dal"))[0]).toBe("Moong dal");
+    // A dish by another of its names: "buttermilk" is the catalog's Chaas.
+    expect(await more("buttermilk")).toContain("Chaas");
+    expect((await more("milk"))[0]).toBe("Milk");
+  });
+
+  it("with nothing typed, a few more dishes: small dishes the catalog has, richest in protein first, none their rules keep off", async () => {
+    const k = await start();
+    const r = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}`)).body;
+    expect(r.more.length).toBe(3);
+    expect(r.more.every((h: any) => !h.family && h.unit && h.per)).toBe(true);
+    const cur = k.planner.week.households.load();
+    // Vegetarian (a hard need on the household): nothing with egg or meat is offered.
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "household" ? { ...n, needs: [{ id: "veg", text: "No egg, no meat, no fish", meals: [], hard: true, said: { quote: "we are vegetarian, no egg" }, shape: { exclude: [{ group: "egg" }, { group: "meat" }, { group: "seafood" }] } }] } : n)) as never } }, "test");
+    const veg = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}`)).body.more.map((h: any) => h.dish);
+    expect(veg.length).toBe(3);
+    expect(veg.some((d: string) => /egg|chicken|fish|mutton/i.test(d))).toBe(false);
   });
 });
 
@@ -145,6 +195,32 @@ describe("an added dish", () => {
     // One read: the add used the numbers the estimate kept.
     expect(model.purposes()).toEqual(["numbers"]);
     expect((await plate(k)).dishes.at(-1).added.estimated).toBe(true);
+  });
+
+  // Live run 10: "sattu drink", typed once for one breakfast, became a dish the planner planned (a planner-made book row), in
+  // lowercase. An added dish is for that meal only: no book row (the planner's dishes), its numbers kept apart; a typed name is
+  // written as the book writes one ("Sattu drink"), or as the list has it when it names a dish on it.
+  it("never enters the planner's dishes: no book row, its numbers kept apart and read once; a typed name gets the book's capital", async () => {
+    const model = fakeModel({ numbers: [numbersAnswer(() => ({ unit: "glass", kcal: 180, protein_g: 9, carbs_g: 28, fat_g: 3, fibre_g: 2 }), () => 1)] });
+    const k = await start({ model });
+    const rows = () => k.kit.db.select().from(library).all().map((r) => r.name).sort();
+    const before = rows();
+    const est = await post(k, "/api/plan/added/estimate", { who: "ekta", date: DAY, meal: "Dinner", dish: "sattu drink" });
+    expect(est.body.dish).toMatchObject({ dish: "Sattu drink", estimated: true, unit: "glass" });
+    const add = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "sattu drink", count: 1.25 });
+    expect(add.body.added).toMatchObject({ dish: "Sattu drink", unit: "glass", count: 1.25, estimated: true });
+    expect(rows()).toEqual(before);
+    // Read once: a second add of it (another day) reads no numbers again.
+    k.planner.week.plans.save([dinner(DAY, ["Phulka"]), dinner("2026-12-06", ["Phulka"])], "app");
+    await post(k, "/api/plan/added", { who: "ekta", date: "2026-12-06", meal: "Dinner", dish: "Sattu drink", count: 1 });
+    expect(model.purposes()).toEqual(["numbers"]);
+    expect(rows()).toEqual(before);
+    // It is not one of the family's dishes either.
+    expect((await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}&q=sattu`)).body.family).toEqual([]);
+    // Typed as a dish on the list is said as the list says it.
+    const curd = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "  sprouts SALAD ", count: 1 });
+    expect(curd.body.added).toMatchObject({ dish: "Sprouts salad" });
+    expect(curd.body.added.estimated).toBeUndefined();
   });
 });
 

@@ -39,6 +39,10 @@ export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dis
 /** What a dish the catalog knows by this name (or aka) needs the night before (kinds.json `prep`: soak, ferment, set curd,
  *  marinate); null for a dish that needs nothing or one the catalog does not know. */
 export const catalogPrep = (dish: string): PrepAhead[] => prepsOf(ITEMS.get(norm(dish))?.prep);
+/** Every name of the catalog dish known by this name (or aka): its own first, then its other names; [] for one it does not know. */
+export const catalogNamesOf = (dish: string): string[] => { const it = ITEMS.get(norm(dish)); return it ? [it.name, ...(it.aka ?? [])] : []; };
+/** A catalog kind's part of a meal (kinds.json `part`: staple, main, side, complete, sweet, snack, drink); null for no such kind. */
+export const kindPartOf = (kind: string): string | null => (KINDS.find((k) => k.name === kind) as { part?: string } | undefined)?.part ?? null;
 /** Whether the catalog knows a dish by this name (or aka). */
 export const inCatalog = (dish: string): boolean => ITEMS.has(norm(dish));
 

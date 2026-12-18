@@ -222,6 +222,12 @@
               "string",
               "null"
             ]
+          },
+          "added_numbers": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,
