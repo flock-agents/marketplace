@@ -137,7 +137,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
   const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, idle: () => planner.cycle.idle() });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderClock, clockStore };
 }

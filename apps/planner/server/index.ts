@@ -79,7 +79,7 @@ mountCartRoutes(flock.hono, kit.db, kit.emitChange, { askAgent: (name, p) => flo
 // The planner's own reads of a shop's past orders (shopReads.ts): Flock's shop_connected starts one; a restart marks a read stopped.
 const reads = mountShopReads(flock.hono, kit.db, kit.emitChange, { platform: () => shopPlatform(flock.platform), model: (req) => sdkModel(flock.platform)(req),
   now: () => new Date(), hono: () => flock.hono, holdBusy: () => flock.holdBusy() });
-mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads });
+mountReminderRoutes(flock.hono, kit.db, kit.emitChange, { week: planner.week, schedule, ordersFirst: true, reads, idle: () => planner.cycle.idle() });
 mountReminderTimeRoute(flock.hono, kit.db, kit.emitChange, { platform: () => flock.platform });
 
 flock.listen();

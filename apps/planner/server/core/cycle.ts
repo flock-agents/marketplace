@@ -1802,7 +1802,9 @@ export function cycle(d: CycleDeps) {
     running = next.catch(() => undefined);
     return next;
   };
+  /** Resolves once the turn and the plan update in flight when called are done (the reminder reads the plan after them). */
+  const idle = (): Promise<void> => Promise.all([running, updating]).then(() => undefined);
   return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage,
-    setTracking: inTurn(setTracking) };
+    setTracking: inTurn(setTracking), idle };
 }
 export type Cycle = ReturnType<typeof cycle>;

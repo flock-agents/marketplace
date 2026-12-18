@@ -235,11 +235,17 @@ export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts
 
 /** get_reminder { which, date? } → POST /api/reminders/:which: the reminder, for real. `date` is the one the routine's wake
  *  carried; only a reminder of today's run or yesterday's (a wake held past midnight) is built, any other date is refused. */
+/** The longest the reminder waits for a plan update in flight (a whole-plan re-plan ran 190 s in live run 12). */
+const IDLE_WAIT_MS = 5 * 60_000;
+
 export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
   deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void; ordersFirst?: boolean;
-    /** The planner's shop reads (shopReads.ts): refresh starts a read of every saved shop not read in `staleMs`. */ reads?: { refresh(staleMs: number): number } }) {
+    /** The planner's shop reads (shopReads.ts): refresh starts a read of every saved shop not read in `staleMs`. */ reads?: { refresh(staleMs: number): number };
+    /** Resolves once no plan update is in flight (cycle.idle): the reminder reads the plan after it (live run 12: the 7 pm
+     *  reminder ran mid re-plan and sent the meals from before the change). Waited for at most IDLE_WAIT_MS. */
+    idle?: () => Promise<unknown> }) {
   const write = writeRoutes(hono);
-  write("/api/reminders/:which", (b, by, c) => {
+  write("/api/reminders/:which", async (b, by, c) => {
     const which = c.req.param("which") ?? "";
     if (!(WHICH as readonly string[]).includes(which)) refuse(`which must be one of: ${WHICH.join(", ")}`);
     const now = (deps.now ?? (() => new Date()))();
@@ -252,6 +258,7 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder puts
     // nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
     if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
+    if (deps.idle) await Promise.race([deps.idle().catch(() => undefined), new Promise((r) => setTimeout(r, IDLE_WAIT_MS))]);
     return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
   });
 }
