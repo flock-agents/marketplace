@@ -180,6 +180,8 @@ describe("an added dish", () => {
     expect(addedNote({ date: DAY, meal: "Dinner" }, h, "ekta")).toBe(" [added by the family for this meal only, theirs, kept whatever is planned: Curd 0.5 katori]");
     expect(addedNote({ date: DAY, meal: "Lunch" }, h, "ekta")).toBe("");
     expect(addedLine(h, DAY, "Dinner")).toContain("ekta: Curd 0.5 katori");
+    // Never planned anywhere (live run 10: a drink added to one breakfast became a snack the planner planned).
+    expect(addedLine(h, DAY, "Dinner")).toContain("never plan it, here or at any other meal");
     expect(addedLine(h, DAY, "Lunch")).toBe(null);
   });
 

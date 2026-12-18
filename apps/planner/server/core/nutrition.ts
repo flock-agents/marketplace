@@ -254,10 +254,11 @@ export function addedNote(m: Pick<PlannedMeal, "date" | "meal">, h: Household, w
   return list.length ? ` [added by the family for this meal only, theirs, kept whatever is planned: ${list.map((a) => `${a.dish} ${a.count} ${a.unit}`).join(", ")}]` : "";
 }
 
-/** The plan step's line for a meal the family added dishes to (owner, 18 Dec): who has what, for this meal only, never planned. */
+/** The plan step's line for a meal the family added dishes to (owner, 18 Dec): who has what, for this meal only, never planned
+ *  (live run 10: a drink added to one breakfast was planned as a snack on three days). */
 export function addedLine(h: Household, date: string, meal: string): string | null {
   const parts = h.tree.filter((n) => n.kind === "person").flatMap((n) => addedAt(n, date, meal).map((a) => `${n.id}: ${a.dish} ${a.count} ${a.unit}`));
-  return parts.length ? `  added by the family (for this meal only, on that person's plate besides the plan, counted in their numbers; never plan it, never drop it): ${parts.join("; ")}` : null;
+  return parts.length ? `  added by the family (for this meal only, on that person's plate besides the plan, counted in their numbers; never plan it, here or at any other meal, never drop it): ${parts.join("; ")}` : null;
 }
 
 /** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4
