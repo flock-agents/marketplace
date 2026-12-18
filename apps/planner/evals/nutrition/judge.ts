@@ -30,7 +30,7 @@ export async function judgePlan(call: JudgeCall, i: PlanJudgeInput): Promise<Pla
     user: [`Cuisine: home-cooked ${i.cuisine}.`,
       `1. Hidden ingredients. For each person, their firm rules and their plates. List each dish that, as usually cooked in this cuisine, contains something a rule forbids even though its name does not say so (onion in sambar for a no-onion rule, egg in a cake for a no-egg rule). Only real, usual ingredients; none if none.`,
       JSON.stringify(i.rules),
-      `2. Numbers. For each dish, the planner's numbers per one unit (piece = one as served; bowl 150 ml; cup 200 ml; tbsp 15 ml). List the dishes whose kcal or protein per unit look implausible for a home-cooked version, with the range you expect.`,
+      `2. Numbers. For each dish, the planner's numbers per one unit (piece = one as served; katori 150 ml; big bowl 300 ml; glass 250 ml; cup 200 ml; tbsp 15 ml). List the dishes whose kcal or protein per unit look implausible for a home-cooked version, with the range you expect.`,
       JSON.stringify(i.dishes),
       `3. Read-back. One message tells the family the portion sizes assumed for each person, then tomorrow's plates with each person's portions. For each person listed with their age: does the size assumed for them fit their age (toddler 1–3, child 4–12, teen 13–17, adult, elder 65+), and do their portions read sensibly for them?`,
       JSON.stringify(i.readBack),
@@ -57,7 +57,7 @@ export async function judgeLightMeal(call: JudgeCall, o: { cuisine: string; pers
   if (!o.plates.length) return [];
   const j = await call({ system: "You review a home meal plan for an Indian family as an experienced home cook. Answer only JSON.",
     user: [`Cuisine: home-cooked ${o.cuisine}. ${o.person} said about their ${o.meal}: "${o.words}"`,
-      `For each ${o.meal} below (date: dishes with ${o.person}'s servings, and the kcal and protein counted for that plate), is it still a light ${o.meal} as ${o.person} described it? A swap to another light dish (a protein-rich salad, a small bowl of dal or paneer) keeps it light; more roti, an added heavy dish or a much bigger plate does not.`,
+      `For each ${o.meal} below (date: dishes with ${o.person}'s servings, and the kcal and protein counted for that plate), is it still a light ${o.meal} as ${o.person} described it? A swap to another light dish (a protein-rich salad, a katori of dal or paneer) keeps it light; more roti, an added heavy dish or a much bigger plate does not.`,
       o.plates.join("\n"), `JSON: {"meals":[{"date":"YYYY-MM-DD","ok":true|false,"why":"<one line>"}]} one per ${o.meal}, in order.`].join("\n\n") });
   return (Array.isArray(j?.meals) ? j.meals : []).map((x: any) => ({ date: String(x?.date ?? ""), ok: x?.ok === true, why: String(x?.why ?? "") }));
 }

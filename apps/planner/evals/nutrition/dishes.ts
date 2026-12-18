@@ -1,8 +1,8 @@
 // The dish evals' 45 home-cooked Indian dishes (North, South, East and West; veg, egg, non-veg): what each is served in, which
 // names a planned dish may go by, and the default portion bands per life stage. The numbers' bar is the recipe key (owner, 16
 // Dec: recipes.ts, scored by score-key.ts), which has one entry per dish here in the same measure; the hand-written kcal and
-// protein bands this file used to hold are gone. Measures as the app's (core/nutrition.ts ML): bowl 150 ml, cup 200 ml, tbsp
-// 15 ml; a piece is one of the dish as served.
+// protein bands this file used to hold are gone. Measures as the app's (core/measures.ts ML; owner, 18 Dec, by the type of food):
+// katori 150 ml, big bowl 300 ml (rice dishes), glass 250 ml, cup 200 ml, tbsp 15 ml; a piece is one of the dish as served.
 import { convert, type Measure } from "../../server/core/nutrition";
 
 export type Region = "North" | "South" | "East" | "West";
@@ -17,7 +17,8 @@ const PORTION: Record<string, Record<Stage, Band>> = {
   bread: { toddler: [0.5, 1.5], child: [1, 3], teen: [2, 5], adult: [2, 5], elder: [1, 4] },        // phulka, luchi, bhakri, thepla
   heavy: { toddler: [0.25, 1], child: [0.5, 2], teen: [1, 3], adult: [1, 3], elder: [0.5, 2.5] },   // dosa, stuffed paratha
   egg: { toddler: [0.5, 1], child: [0.5, 2], teen: [1, 3], adult: [1, 3], elder: [0.5, 2] },
-  main: { toddler: [0.25, 1], child: [0.5, 1.5], teen: [1, 2.5], adult: [1, 2.5], elder: [0.5, 2] }, // rice, khichdi, poha, biryani
+  main: { toddler: [0.25, 1], child: [0.5, 1.5], teen: [1, 2.5], adult: [1, 2.5], elder: [0.5, 2] }, // poha, upma (katori)
+  rice: { toddler: [0.125, 0.5], child: [0.25, 0.75], teen: [0.5, 1.25], adult: [0.5, 1.25], elder: [0.25, 1] }, // rice, khichdi, biryani (big bowl: the katori band halved)
   side: { toddler: [0.25, 0.75], child: [0.25, 1], teen: [0.5, 2], adult: [0.5, 2], elder: [0.5, 1.5] }, // dal, sambar, curry, sabzi
   condiment: { toddler: [0.5, 2], child: [1, 3], teen: [1, 5], adult: [1, 5], elder: [1, 4] },     // chutney (tbsp)
 };
@@ -31,53 +32,53 @@ export const DISHES: Dish[] = [
   // South
   r("Idli", "South", "veg", "piece", "small", [["idli"]]),
   r("Plain dosa", "South", "veg", "piece", "heavy", [["dosa"]]),
-  r("Sambar", "South", "veg", "bowl", "side", [["sambar"]]),
-  r("Rasam", "South", "veg", "bowl", "side", [["rasam"]]),
+  r("Sambar", "South", "veg", "katori", "side", [["sambar"]]),
+  r("Rasam", "South", "veg", "katori", "side", [["rasam"]]),
   r("Coconut chutney", "South", "veg", "tbsp", "condiment", [["coconut", "chutney"]]),
-  r("Ven pongal", "South", "veg", "bowl", "main", [["pongal"]]),
-  r("Rava upma", "South", "veg", "bowl", "main", [["upma"]]),
-  r("Curd rice", "South", "veg", "bowl", "main", [["curd", "rice"]]),
-  r("Lemon rice", "South", "veg", "bowl", "main", [["lemon", "rice"]]),
-  r("Avial", "South", "veg", "bowl", "side", [["avial"]]),
-  r("Meen kuzhambu", "South", "nonveg", "bowl", "side", [["meen", "kuzhambu"], ["fish", "kuzhambu"]]),
-  r("Chicken chettinad", "South", "nonveg", "bowl", "side", [["chettinad"]]),
+  r("Ven pongal", "South", "veg", "big bowl", "rice", [["pongal"]]),
+  r("Rava upma", "South", "veg", "katori", "main", [["upma"]]),
+  r("Curd rice", "South", "veg", "big bowl", "rice", [["curd", "rice"]]),
+  r("Lemon rice", "South", "veg", "big bowl", "rice", [["lemon", "rice"]]),
+  r("Avial", "South", "veg", "katori", "side", [["avial"]]),
+  r("Meen kuzhambu", "South", "nonveg", "katori", "side", [["meen", "kuzhambu"], ["fish", "kuzhambu"]]),
+  r("Chicken chettinad", "South", "nonveg", "katori", "side", [["chettinad"]]),
   // North
   r("Phulka", "North", "veg", "piece", "bread", [["phulka"], ["roti"], ["chapati"], ["ruti"]]),
   r("Aloo paratha", "North", "veg", "piece", "heavy", [["aloo", "paratha"]]),
-  r("Dal tadka", "North", "veg", "bowl", "side", [["dal", "tadka"], ["moong", "dal"], ["toor", "dal"], ["masoor", "dal"]]),
-  r("Rajma", "North", "veg", "bowl", "side", [["rajma"]]),
-  r("Chole", "North", "veg", "bowl", "side", [["chole"], ["chana", "masala"]]),
-  r("Palak paneer", "North", "veg", "bowl", "side", [["palak", "paneer"]]),
-  r("Paneer bhurji", "North", "veg", "bowl", "side", [["paneer", "bhurji"]]),
-  r("Dal makhani", "North", "veg", "bowl", "side", [["dal", "makhani"]]),
-  r("Kadhi", "North", "veg", "bowl", "side", [["kadhi"]]),
-  r("Aloo gobi", "North", "veg", "bowl", "side", [["aloo", "gobi"]]),
-  r("Vegetable khichdi", "North", "veg", "bowl", "main", [["khichdi"], ["khichuri"]]),
-  r("Butter chicken", "North", "nonveg", "bowl", "side", [["butter", "chicken"]]),
-  r("Mutton rogan josh", "North", "nonveg", "bowl", "side", [["rogan", "josh"], ["mutton", "curry"]]),
+  r("Dal tadka", "North", "veg", "katori", "side", [["dal", "tadka"], ["moong", "dal"], ["toor", "dal"], ["masoor", "dal"]]),
+  r("Rajma", "North", "veg", "katori", "side", [["rajma"]]),
+  r("Chole", "North", "veg", "katori", "side", [["chole"], ["chana", "masala"]]),
+  r("Palak paneer", "North", "veg", "katori", "side", [["palak", "paneer"]]),
+  r("Paneer bhurji", "North", "veg", "katori", "side", [["paneer", "bhurji"]]),
+  r("Dal makhani", "North", "veg", "katori", "side", [["dal", "makhani"]]),
+  r("Kadhi", "North", "veg", "katori", "side", [["kadhi"]]),
+  r("Aloo gobi", "North", "veg", "katori", "side", [["aloo", "gobi"]]),
+  r("Vegetable khichdi", "North", "veg", "big bowl", "rice", [["khichdi"], ["khichuri"]]),
+  r("Butter chicken", "North", "nonveg", "katori", "side", [["butter", "chicken"]]),
+  r("Mutton rogan josh", "North", "nonveg", "katori", "side", [["rogan", "josh"], ["mutton", "curry"]]),
   // East
-  r("Maacher jhol", "East", "nonveg", "bowl", "side", [["maacher", "jhol"], ["fish", "curry"]]),
-  r("Shukto", "East", "veg", "bowl", "side", [["shukto"]]),
-  r("Aloo posto", "East", "veg", "bowl", "side", [["posto"]]),
+  r("Maacher jhol", "East", "nonveg", "katori", "side", [["maacher", "jhol"], ["fish", "curry"]]),
+  r("Shukto", "East", "veg", "katori", "side", [["shukto"]]),
+  r("Aloo posto", "East", "veg", "katori", "side", [["posto"]]),
   r("Luchi", "East", "veg", "piece", "bread", [["luchi"], ["poori"], ["puri"]]),
-  r("Kosha mangsho", "East", "nonveg", "bowl", "side", [["kosha", "mangsho"]]),
-  r("Dim er dalna", "East", "egg", "bowl", "side", [["dim"], ["egg", "curry"]]),
-  r("Ghugni", "East", "veg", "bowl", "side", [["ghugni"]]),
-  r("Cholar dal", "East", "veg", "bowl", "side", [["cholar", "dal"]]),
+  r("Kosha mangsho", "East", "nonveg", "katori", "side", [["kosha", "mangsho"]]),
+  r("Dim er dalna", "East", "egg", "katori", "side", [["dim"], ["egg", "curry"]]),
+  r("Ghugni", "East", "veg", "katori", "side", [["ghugni"]]),
+  r("Cholar dal", "East", "veg", "katori", "side", [["cholar", "dal"]]),
   // West
-  r("Poha", "West", "veg", "bowl", "main", [["poha"]]),
+  r("Poha", "West", "veg", "katori", "main", [["poha"]]),
   r("Khaman dhokla", "West", "veg", "piece", "small", [["dhokla"]]),
   r("Methi thepla", "West", "veg", "piece", "bread", [["thepla"]]),
   r("Jowar bhakri", "West", "veg", "piece", "bread", [["bhakri"]]),
-  r("Matki usal", "West", "veg", "bowl", "side", [["usal"]]),
-  r("Pithla", "West", "veg", "bowl", "side", [["pithla"]]),
-  r("Sabudana khichdi", "West", "veg", "bowl", "main", [["sabudana"], ["sabudana", "khichdi"]]),
-  r("Egg bhurji", "West", "egg", "bowl", "side", [["egg", "bhurji"], ["anda", "bhurji"]]),
+  r("Matki usal", "West", "veg", "katori", "side", [["usal"]]),
+  r("Pithla", "West", "veg", "katori", "side", [["pithla"]]),
+  r("Sabudana khichdi", "West", "veg", "katori", "main", [["sabudana"], ["sabudana", "khichdi"]]),
+  r("Egg bhurji", "West", "egg", "katori", "side", [["egg", "bhurji"], ["anda", "bhurji"]]),
   // Everywhere
-  r("Steamed rice", "All", "veg", "bowl", "main", [["rice"]]),
-  r("Chicken biryani", "All", "nonveg", "bowl", "main", [["biryani"]]),
+  r("Steamed rice", "All", "veg", "big bowl", "rice", [["rice"]]),
+  r("Chicken biryani", "All", "nonveg", "big bowl", "rice", [["biryani"]]),
   r("Boiled egg", "All", "egg", "piece", "egg", [["boiled", "egg"]]),
-  r("Plain curd", "All", "veg", "bowl", "side", [["curd"], ["dahi"]]),
+  r("Plain curd", "All", "veg", "katori", "side", [["curd"], ["dahi"]]),
   // The dish's last word says what it is ("Moong dal chilla" is a chilla, not a dal): a row matches only when its words hold it (round 8).
   // Stage order: a toddler no more than a child, a child no more than an adult or a teen.
 ];

@@ -222,7 +222,7 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   asking a default portion of each. **The bar is the recipe key** (owner, 16 Dec: `nutrition/recipes.ts`, 2-3 recipes a dish from
   popular home-cooking sites, raw grams valued with the bundled USDA foods; scored by `nutrition/score-key.ts`): a dish is right
   within ±25% of the key's kcal and, separately, its protein, per unit in the key's measure (a volume answer converts through ml;
-  a piece for a bowl dish, or a dish not answered, counts as off). **Proposed bar, on the mean of the runs: kcal on ≥ 65% of the 45
+  a piece for a katori dish, or a dish not answered, counts as off). **Proposed bar, on the mean of the runs: kcal on ≥ 65% of the 45
   dishes and protein on ≥ 55%** (`KEY_BAR`, `meetsKeyBarMean`: each run's share averaged; a run's own share is shown but does not
   gate, so run-to-run spread of a dish or two does not fail an unchanged prompt; a run that fails to answer still fails). It is set from the fast tier's three runs with the home-kitchen numbers prompt (kcal 73/71/69%,
   protein 71/67/58%), and every earlier path's run falls under it (whole-dish guess kcal 53-64%, protein 38-47%; the ingredient path

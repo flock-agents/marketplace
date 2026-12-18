@@ -158,12 +158,12 @@ describe("readBackShape (owner, 16 Dec: one read-back for the house)", () => {
   const never = () => false;
   test("the app's own read-back format passes: everyone by stage, you for the speaker, day line, meals in order, a line a person, portions or not counted yet", () => {
     const v = app([{ name: "you", stage: "adult" }, { name: "Sourav", stage: "adult" }, { name: "Rimi", stage: "child" }], [
-      { meal: "Breakfast", plates: [{ name: "You", dishes: [ruti(3), { dish: "Egg bhurji", count: 0.5, unit: "bowl" }] }, { name: "Sourav", dishes: [ruti(4)] }, { name: "Rimi", dishes: [ruti(1.5)] }] },
-      { meal: "Dinner", plates: [{ name: "You", dishes: [{ dish: "Chicken curry", count: null, unit: "bowl" }] }] }]);
+      { meal: "Breakfast", plates: [{ name: "You", dishes: [ruti(3), { dish: "Egg bhurji", count: 0.5, unit: "katori" }] }, { name: "Sourav", dishes: [ruti(4)] }, { name: "Rimi", dishes: [ruti(1.5)] }] },
+      { meal: "Dinner", plates: [{ name: "You", dishes: [{ dish: "Chicken curry", count: null, unit: "katori" }] }] }]);
     expect(readBackShape(v, { people: PEOPLE, meals: MEALS, awayOn: never, from: "2026-12-17" })).toEqual({ pass: true, why: [] });
   });
   test("a wrong stage, someone left out, someone not expected, and a person at a meal they are away for that day fail", () => {
-    const v = app([{ name: "you", stage: "elder" }, { name: "Rimi", stage: "child" }, { name: "Imran", stage: "adult" }], [{ meal: "Lunch", plates: [{ name: "Sourav", dishes: [{ dish: "Rice", count: 1, unit: "bowl" }] }] }]);
+    const v = app([{ name: "you", stage: "elder" }, { name: "Rimi", stage: "child" }, { name: "Imran", stage: "adult" }], [{ meal: "Lunch", plates: [{ name: "Sourav", dishes: [{ dish: "Rice", count: 1, unit: "big bowl" }] }] }]);
     const r = readBackShape(v, { people: PEOPLE, meals: MEALS, awayOn: (who, d, m) => who === "sourav" && m === "Lunch" && d === "Thu", from: "2026-12-17" });
     expect(r.why).toEqual(["stage elder for you, expected adult", "Sourav not named", '"imran" named, not expected', "Sourav at Lunch though away on Thu"]);
   });
@@ -211,10 +211,10 @@ describe("dishes", () => {
     expect([dishFor("Curd rice")?.dish, dishFor("Plain curd")?.dish, dishFor("Jeera rice")?.dish, dishFor("Moong dal")?.dish, dishFor("Sabudana khichdi")?.dish, dishFor("Egg curry")?.dish, dishFor("Vegetable pulao")])
       .toEqual(["Curd rice", "Plain curd", "Steamed rice", "Dal tadka", "Sabudana khichdi", "Dim er dalna", null]);
   });
-  test("portions in another volume convert through ml; a piece for a bowl dish is a unit miss; stages out of order are named", () => {
+  test("portions in another volume convert through ml; a piece for a katori dish is a unit miss; stages out of order are named", () => {
     const dal = dishFor("Dal tadka")!;
     expect(scorePortions(dal, "cup", { adult: 1, child: 0.5 })).toMatchObject({ unitOk: true, portions: { adult: { count: 1.33, ok: true }, child: { count: 0.67, ok: true } }, order: [] });
-    expect(scorePortions(dal, "bowl", { toddler: 1.5 }).portions.toddler).toEqual({ count: 1.5, ok: false });
+    expect(scorePortions(dal, "katori", { toddler: 1.5 }).portions.toddler).toEqual({ count: 1.5, ok: false });
     expect(scorePortions(dal, "piece", { adult: 1 }).unitOk).toBe(false);
     expect(scorePortions(dishFor("Idli")!, "piece", { toddler: 3, child: 2, adult: 4 }).order).toEqual(["toddler 3 > child 2"]);
   });
@@ -222,22 +222,22 @@ describe("dishes", () => {
 
 describe("numbersAgainstKey (owner, 16 Dec: the recipe key is the bar)", () => {
   const key = (dish: string) => keyNumbers(RECIPE_KEY.find((k) => k.dish === dish)!.median);
-  const at = (dish: string, f: number, unit = "bowl", as = dish) => ({ dish: as, unit, per: { kcal: key(dish).kcal * f, protein_g: key(dish).protein_g * f } });
-  test("a covered dish within ±25% is right; beyond is off with the key's numbers; a cup converts to the key's bowl; a name's words find its key dish; an uncovered dish is not scored", () => {
-    const r = numbersAgainstKey([at("Dal tadka", 1.2, "bowl", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 200 / 150, "cup"), { dish: "Chicken curry", unit: "bowl", per: { kcal: 250, protein_g: 20 } }]);
+  const at = (dish: string, f: number, unit = "katori", as = dish) => ({ dish: as, unit, per: { kcal: key(dish).kcal * f, protein_g: key(dish).protein_g * f } });
+  test("a covered dish within ±25% is right; beyond is off with the key's numbers; a cup converts to the key's big bowl; a name's words find its key dish; an uncovered dish is not scored", () => {
+    const r = numbersAgainstKey([at("Dal tadka", 1.2, "katori", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 200 / 300, "cup"), { dish: "Chicken curry", unit: "katori", per: { kcal: 250, protein_g: 20 } }]);
     expect(r.summary).toEqual({ n: 3, kcal: 2, protein: 2, both: 2 });
     expect(r.scored.map((x) => [x.dish, x.score.dish])).toEqual([["Moong dal", "Dal tadka"], ["Rasam", "Rasam"], ["Steamed rice", "Steamed rice"]]);
     expect(r.out).toHaveLength(1);
-    expect(r.out[0]).toMatch(/^Rasam: \d+ kcal \(key \d+, \+40%\), [\d.]+ g protein \(key [\d.]+, \+40%\) per bowl$/);
+    expect(r.out[0]).toMatch(/^Rasam: \d+ kcal \(key \d+, \+40%\), [\d.]+ g protein \(key [\d.]+, \+40%\) per katori$/);
     expect(r.uncovered.map((d) => d.dish)).toEqual(["Chicken curry"]);
     expect(r.pass).toBe(true); // 2 of 3 = 67%: at both bars
-    expect(numbersAgainstKey([at("Dal tadka", 1.3, "bowl", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 1)]).pass).toBe(false);
+    expect(numbersAgainstKey([at("Dal tadka", 1.3, "katori", "Moong dal"), at("Rasam", 1.4), at("Steamed rice", 1, "big bowl")]).pass).toBe(false);
   });
-  test("a piece for a bowl dish is off the key (a unit miss); all covered dishes on the key pass; nothing covered fails", () => {
+  test("a piece for a katori dish is off the key (a unit miss); all covered dishes on the key pass; nothing covered fails", () => {
     const miss = numbersAgainstKey([at("Sambar", 1, "piece")]);
-    expect(miss.out).toEqual(["Sambar: unit piece vs the key's bowl"]);
+    expect(miss.out).toEqual(["Sambar: unit piece vs the key's katori"]);
     expect(numbersAgainstKey([at("Sambar", 1), at("Idli", 0.9, "piece")]).pass).toBe(true);
-    expect(numbersAgainstKey([{ dish: "Chicken curry", unit: "bowl", per: { kcal: 250, protein_g: 20 } }]).pass).toBe(false);
+    expect(numbersAgainstKey([{ dish: "Chicken curry", unit: "katori", per: { kcal: 250, protein_g: 20 } }]).pass).toBe(false);
   });
 });
 

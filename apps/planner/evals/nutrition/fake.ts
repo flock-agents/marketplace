@@ -16,10 +16,10 @@ import type { NutritionHousehold } from "./types";
 
 const mid = (b: [number, number]) => (b[0] + b[1]) / 2;
 
-/** Numbers for any dish: its recipe-key numbers (dishes.ts dishFor names it), else a plain bowl. */
+/** Numbers for any dish: its recipe-key numbers (dishes.ts dishFor names it), else a plain katori. */
 export const fakeNumbers = (dish: string) => {
   const r = dishFor(dish), k = r ? keyFor(r.dish) : undefined;
-  return k ? { unit: k.measure, ...keyNumbers(k.median) } : { unit: "bowl", kcal: 150, protein_g: 5, carbs_g: 20, fat_g: 5, fibre_g: 2 };
+  return k ? { unit: k.measure, ...keyNumbers(k.median) } : { unit: "katori", kcal: 150, protein_g: 5, carbs_g: 20, fat_g: 5, fibre_g: 2 };
 };
 
 /** A fake planner model for one household (`h`: null for the dish-numbers eval). `stages`: id → stage for portions. */

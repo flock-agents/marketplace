@@ -128,7 +128,7 @@ export function readBackShape(view: string, o: { people: { who: string; name: st
     const p = o.people.find((x) => (x.you ? "you" : x.name.toLowerCase()) === m[1].trim().toLowerCase());
     if (!p) why.push(`${meal}: unknown person ${m[1]}`);
     else if (weekday && o.awayOn(p.who, weekday, meal)) why.push(`${p.name} at ${meal} though away on ${weekday}`);
-    for (const d of m[2].split("·").map((x) => x.trim())) if (!/(\(not counted yet\)|\d|[¼½¾])(\s*(piece|pieces|bowl|bowls|cup|cups|tbsp|tsp))?$/i.test(d)) why.push(`no portion: ${d}`);
+    for (const d of m[2].split("·").map((x) => x.trim())) if (!/(\(not counted yet\)|\d|[¼½¾])(\s*(piece|pieces|katori|katoris|big bowl|big bowls|glass|glasses|cup|cups|tbsp|tsp))?$/i.test(d)) why.push(`no portion: ${d}`);
   }
   if (!plates) why.push("no plate lines");
   return { pass: !why.length, why };

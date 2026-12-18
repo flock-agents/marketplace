@@ -35,7 +35,7 @@ describe("recipe key", () => {
     expect(medianGrams([r({ ghee: 10, rice: 40 }), r({ "vegetable oil": 6, rice: 50 }), r({ "vegetable oil": 4, ghee: 4, rice: 30 })])).toEqual({ ghee: 8, rice: 40 });
     expect(medianGrams([r({ onion: 10 }), r({ garlic: 5 }), r({ onion: 20 })])).toEqual({ onion: 10 });
   });
-  test("key numbers come from the USDA values: a large boiled egg, a bowl of plain curd", () => {
+  test("key numbers come from the USDA values: a large boiled egg, a katori of plain curd", () => {
     const egg = keyNumbers(RECIPE_KEY.find((k) => k.dish === "Boiled egg")!.median);
     expect(Math.round(egg.kcal)).toBe(72);
     expect(egg.protein_g).toBeCloseTo(6.3, 1);
@@ -44,15 +44,15 @@ describe("recipe key", () => {
 });
 
 describe("scoring against the key", () => {
-  test("a total within ±25% passes, beyond fails; a cup answer converts to the key's bowl; a piece against a bowl is no answer", () => {
+  test("a total within ±25% passes, beyond fails; a cup answer converts to the key's big bowl; a piece against a big bowl is no answer", () => {
     const k = keyNumbers(RECIPE_KEY.find((x) => x.dish === "Steamed rice")!.median);
-    const at = (f: number, unit: "bowl" | "cup" | "piece" = "bowl") => scoreAgainstKey("Steamed rice", unit, { kcal: k.kcal * f, protein_g: k.protein_g * f })!;
+    const at = (f: number, unit: "big bowl" | "cup" | "piece" = "big bowl") => scoreAgainstKey("Steamed rice", unit, { kcal: k.kcal * f, protein_g: k.protein_g * f })!;
     expect(at(1.24).kcalOk).toBe(true);
     expect(at(0.76).proteinOk).toBe(true);
     expect(at(1.26).kcalOk).toBe(false);
-    expect(at(200 / 150, "cup").kcalPct).toBe(0);
+    expect(at(200 / 300, "cup").kcalPct).toBe(0);
     expect(at(1, "piece").got).toBeNull();
-    expect(scoreAgainstKey("Not a key dish", "bowl", { kcal: 1, protein_g: 1 })).toBeNull();
+    expect(scoreAgainstKey("Not a key dish", "katori", { kcal: 1, protein_g: 1 })).toBeNull();
   });
   test("model names fall in the right kind", () => {
     const want: Record<string, string> = { oil: "fat", "mustard oil": "fat", ghee: "fat", "clarified butter": "fat", butter: "fat", "peanut butter": "other",
@@ -70,7 +70,7 @@ describe("scoring against the key", () => {
     expect(at(45, 24)).toBe(false);  // 53% protein
     expect(at(0, 0, 0)).toBe(false);
     const k = keyNumbers(RECIPE_KEY.find((x) => x.dish === "Idli")!.median);
-    const sum = keySummary([scoreAgainstKey("Idli", "piece", { kcal: k.kcal, protein_g: k.protein_g }), scoreAgainstKey("Rasam", null, null), scoreAgainstKey("Not a key dish", "bowl", { kcal: 1, protein_g: 1 })]);
+    const sum = keySummary([scoreAgainstKey("Idli", "piece", { kcal: k.kcal, protein_g: k.protein_g }), scoreAgainstKey("Rasam", null, null), scoreAgainstKey("Not a key dish", "katori", { kcal: 1, protein_g: 1 })]);
     expect(sum).toEqual({ n: 2, kcal: 1, protein: 1, both: 1 });
   });
   test("the bar is on the mean of the runs: one run a dish under the protein bar still passes when the mean meets it", () => {
@@ -91,7 +91,7 @@ describe("scoring against the key", () => {
     expect(meanKeyLine([])).toBe("no run scored");
   });
   test("kind bias: model grams over key grams, only where the key carries the kind", () => {
-    const s = scoreAgainstKey("Dal tadka", "bowl", { kcal: 100, protein_g: 5 }, [{ name: "pigeon peas", grams: 44 }, { name: "oil", grams: 2 }])!;
+    const s = scoreAgainstKey("Dal tadka", "katori", { kcal: 100, protein_g: 5 }, [{ name: "pigeon peas", grams: 44 }, { name: "oil", grams: 2 }])!;
     const b = kindBias([s]);
     expect(b.pulse.median).toBeCloseTo(44 / s.kinds.key.pulse, 2);
     expect(b.veg.median).toBe(0);
