@@ -446,6 +446,8 @@ export function applyChanges(h: Household, c0: Changes, today: string): Househol
   const tree = applyNutrition(applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today), c.nutrition, today);
   const routine = applyRoutine(h.routine, c.routine, today);
   return {
+    // Whatever else the household carries (how it was loaded, for the store's save: householdStore.ts) goes with it.
+    ...h,
     tree,
     // A slot's `for` is saved as node ids (a name the read wrote, "Chirag", is his node); entries that are no one are dropped, and
     // a slot left with none is everyone's (final review I4).

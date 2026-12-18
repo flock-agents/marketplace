@@ -6,6 +6,7 @@ import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type TreeNode } from "./types";
 import type { AddedDish, Portion } from "./nutrition";
+import { dishKey } from "./shapes";
 import type { PendingChoice, PendingRules } from "./keep";
 import type { GroceryState } from "./grocery";
 import { emptyOwed, type Owed } from "./owed";
@@ -102,41 +103,59 @@ export const emptySetup = (): SetupState => ({ answered: [], skipped: [], questi
 
 const parse = <T>(s: string, fallback: T): T => { try { return JSON.parse(s) as T; } catch { return fallback; } };
 
-/** Each loaded node carries how it was loaded (canonical JSON, under a symbol: spreads keep it, JSON leaves it out), so a save can
- *  tell what its caller changed from what others saved since (review I3). */
-const LOADED = Symbol("node as loaded");
+/** How a household was loaded, kept on the loaded household under a symbol (spreads keep it, JSON leaves it out): each person
+ *  by id as canonical JSON, and when the row was last saved then. A save tells what its caller changed from what others saved
+ *  since by it (review I3; re-review N1: by id, so a person a turn rebuilt through edits.ts node() still merges). */
+const LOADED = Symbol("household as loaded");
+type Loaded = { at: string; nodes: Map<string, string> };
 /** JSON with every object's keys in order: the same value, the same text. */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
-/** A person's portions merged: the rows saved now, less the ones the caller took off since its load, with the ones it added. */
-function mergeRows(base: readonly Portion[], ours: readonly Portion[], now: readonly Portion[]): Portion[] {
+/** The dish (and extra on it) a portion row is for: rows of one key are one person's amount of it. */
+const rowKey = (r: Portion): string => `${dishKey(r.dish ?? r.kind ?? "")}|${r.extra ? dishKey(r.extra) : ""}`;
+/** A person's portions merged: the rows saved now, less the ones the caller took off since its load, with the ones it added. A
+ *  dish both changed keeps one side's rows, the most recent change's (re-review N2): the row's when it was saved since the
+ *  caller's load (a Week-page step made while a chat turn waited for the model), else the caller's. */
+function mergeRows(base: readonly Portion[], ours: readonly Portion[], now: readonly Portion[], rowNewer: boolean): Portion[] {
   const b = new Set(base.map(canon)), o = new Set(ours.map(canon)), n = new Set(now.map(canon));
-  return [...now.filter((r) => !(b.has(canon(r)) && !o.has(canon(r)))), ...ours.filter((r) => !b.has(canon(r)) && !n.has(canon(r)))];
+  const theirs = new Set([...base.filter((r) => !n.has(canon(r))), ...now.filter((r) => !b.has(canon(r)))].map(rowKey));
+  const mine = new Set([...base.filter((r) => !o.has(canon(r))), ...ours.filter((r) => !b.has(canon(r)))].map(rowKey));
+  const both = new Set([...mine].filter((k) => theirs.has(k)));
+  const keep = (r: Portion, side: "now" | "ours") => !both.has(rowKey(r)) || (side === "now") === rowNewer;
+  return [...now.filter((r) => keep(r, "now") && (both.has(rowKey(r)) || !(b.has(canon(r)) && !o.has(canon(r))))),
+    ...ours.filter((r) => keep(r, "ours") && (both.has(rowKey(r)) ? !rowNewer : !b.has(canon(r)) && !n.has(canon(r))))];
 }
 /** The caller's tree over the row's (save): see HouseholdStore.save. */
-function treeToSave(ours: readonly TreeNode[], row: readonly TreeNode[]): TreeNode[] {
+function treeToSave(ours: readonly TreeNode[], row: readonly TreeNode[], loaded: Loaded | undefined, rowAt: string): TreeNode[] {
   const now = new Map(row.map((n) => [n.id, n]));
-  return ours.map((n) => {
+  // The row saved at or after the caller's load: its changes are the newer.
+  const rowNewer = !!loaded && rowAt >= loaded.at;
+  const out = ours.map((n) => {
     const r = now.get(n.id);
     if (!r) return n;
-    const loaded = (n as { [LOADED]?: string })[LOADED];
+    const was = loaded?.nodes.get(n.id);
     const { added: _given, ...mine } = n;
     const added = r.added ? { added: r.added } : {};
     // Not changed by the caller: as saved now.
-    if (loaded !== undefined && canon(n) === loaded) return r;
-    // Nothing saved since the caller's load, or a node the caller made itself: the caller's, with the row's added dishes.
-    if (loaded === undefined || canon(r) === loaded) return { ...mine, ...added };
-    const base = (JSON.parse(loaded) as TreeNode).portions ?? [];
-    const portions = mergeRows(base, n.portions ?? [], r.portions ?? []);
+    if (was !== undefined && canon(n) === was) return r;
+    // Nothing saved since the caller's load, or a person the caller did not load: the caller's, with the row's added dishes.
+    if (was === undefined || canon(r) === was) return { ...mine, ...added };
+    const portions = mergeRows((JSON.parse(was) as TreeNode).portions ?? [], n.portions ?? [], r.portions ?? [], rowNewer);
     return { ...mine, ...(portions.length || n.portions ? { portions } : {}), ...added };
   });
+  // A person saved since the caller's load (a joiner added while a turn ran) stays (re-review N3); one the caller loaded and
+  // took off stays off.
+  const mineIds = new Set(ours.map((n) => n.id));
+  return loaded ? [...out, ...row.filter((r) => !mineIds.has(r.id) && !loaded.nodes.has(r.id))] : out;
 }
 
 export type HouseholdStore = { load(): Stored;
-  /** Save the household. Never undoes what the Week page wrote after `s` was loaded (review I3: a chat turn waits seconds for
-   *  the model between its load and its save): a person's added dishes are the row's own (setAdded writes them); a person the
-   *  caller did not change is kept as saved now; a person it changed keeps the portions changed since, with the caller's own
-   *  changes over them. */
+  /** Save the household. Never undoes what was saved after `s` was loaded (review I3: a chat turn waits seconds for the model
+   *  between its load and its save, while the Week page steps portions): a person's added dishes are the row's own (setAdded
+   *  writes them); a person the caller did not change is kept as saved now; a person it changed keeps the portions changed
+   *  since with its own changes, and a dish both changed keeps one side's rows, the most recent change's (the one saved since
+   *  the load); a person added since is kept. A household not from load() (no record of its load) is saved as given, but for
+   *  the added dishes. */
   save(s: Stored, by: string): void;
   /** Change one person's added dishes (core/added.ts), the rest of the row as it is now; every person's added dishes dated before
    *  `since` go (review M5: none is kept past the plan's history). Returns the person's list after, null when no such person. */
@@ -155,10 +174,10 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       const r = row();
       if (!r) return { household: emptyHousehold(), setup: emptySetup() };
       const empty = emptyHousehold();
+      const tree = parse(r.tree, empty.tree).map((n) => ({ ...n, about: n.about ?? [], needs: n.needs ?? [] }));
       return {
-        household: { tree: parse(r.tree, empty.tree).map((n) => { const x = { ...n, about: n.about ?? [], needs: n.needs ?? [] }; return { ...x, [LOADED]: canon(x) }; }),
-          routine: parse(r.routine, empty.routine), weights: { ...empty.weights, ...parse(r.weights, empty.weights) },
-          bars: { ...empty.bars, ...parse(r.bars, empty.bars) } },
+        household: { tree, routine: parse(r.routine, empty.routine), weights: { ...empty.weights, ...parse(r.weights, empty.weights) },
+          bars: { ...empty.bars, ...parse(r.bars, empty.bars) }, [LOADED]: { at: r.updated_at ?? r.created_at ?? "", nodes: new Map(tree.map((n) => [n.id, canon(n)])) } as Loaded },
         setup: { ...emptySetup(), ...parse(r.setup, {}) },
       };
     },
@@ -168,7 +187,7 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       const kept = had ? parse<{ owed?: Owed; joiners?: Record<string, JoinerState> }>(had.setup, {}) : {};
       const owed = kept.owed, joiners = kept.joiners;
       const { owed: _given, joiners: _joiners, ...setup } = s.setup;
-      const tree = had ? treeToSave(s.household.tree, parse<TreeNode[]>(had.tree, [])) : s.household.tree;
+      const tree = had ? treeToSave(s.household.tree, parse<TreeNode[]>(had.tree, []), (s.household as { [LOADED]?: Loaded })[LOADED], had.updated_at ?? had.created_at ?? "") : s.household.tree;
       const values = { version: MODEL_VERSION, tree: JSON.stringify(tree), routine: JSON.stringify(s.household.routine),
         weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify({ ...setup, ...(owed ? { owed } : {}), ...(joiners ? { joiners } : {}) }) };
       const out = had

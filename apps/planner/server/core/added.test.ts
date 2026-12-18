@@ -9,6 +9,7 @@ import { HISTORY_DAYS } from "./cycle";
 import { planUse, itemFor } from "../items";
 import { fakeModel, numbersAnswer } from "./fakeModel.fixture";
 import { addedLine, addedNote, type AddedDish } from "./nutrition";
+import { applyChanges } from "./edits";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -186,6 +187,62 @@ describe("a save from a household loaded before the page changed it (review I3)"
     const again = k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!;
     expect(again.added).toEqual([added, more]);
     expect(again.portions).toEqual(ekta.portions);
+  });
+});
+
+// Re-review N1, N2, N3 (the reviewer's repro, rv/race.test.ts): the save knows how the household was loaded by person id, so a
+// person a turn rebuilt (edits.ts node()) still merges; a dish both changed keeps one row, the most recent change; a person
+// added while the turn ran stays.
+describe("a save from an old load, the reviewer's cases (re-review N1, N2, N3)", () => {
+  const P = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  const rice = (count: number) => [{ dish: "Rice", count, unit: "katori", by: "family" }];
+  async function home() {
+    const k = await boot({ now: NOW });
+    const hs = k.planner.week.households;
+    const s0 = hs.load();
+    hs.save({ ...s0, household: { ...s0.household, tree: [P("household", { kind: "household", nutrition: { on: true } }), P("ekta", { portions: rice(1) })] as never } }, "app");
+    const page = (count: number) => { const p = hs.load(); hs.save({ ...p, household: { ...p.household, tree: p.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: rice(count) } : n)) } as never }, "page"); };
+    const ekta = () => hs.load().household.tree.find((n) => n.id === "ekta")!;
+    return { hs, page, ekta };
+  }
+  it("A: a turn that changed her by a spread keeps the page's step", async () => {
+    const { hs, page, ekta } = await home();
+    const turn = hs.load();
+    page(2);
+    hs.save({ ...turn, household: { ...turn.household, tree: turn.household.tree.map((n) => (n.id === "ekta" ? { ...n, about: ["likes curd"] } : n)) } }, "turn");
+    expect([ekta().portions, ekta().about]).toEqual([rice(2), ["likes curd"]]);
+  });
+  it("B (N1): a turn that rebuilt her through a node upsert keeps the page's step", async () => {
+    const { hs, page, ekta } = await home();
+    const turn = hs.load();
+    page(3);
+    const h = applyChanges(turn.household, { tree: { upsert: [{ id: "ekta", about: ["eats early"] }] } } as never, "2026-12-02");
+    hs.save({ ...turn, household: h }, "turn");
+    expect([ekta().portions, ekta().about]).toEqual([rice(3), ["eats early"]]);
+  });
+  it("C (N2): both changed the same dish: one row, the most recent change (the page's, made after the turn's load)", async () => {
+    const { hs, page, ekta } = await home();
+    const turn = hs.load();
+    page(4);
+    hs.save({ ...turn, household: { ...turn.household, tree: turn.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: rice(1.5) } : n)) } as never }, "turn");
+    expect(ekta().portions).toEqual(rice(4));
+    // The other way round: the turn's change is the newer one when the page changed the dish before the turn loaded.
+    page(5);
+    const later = hs.load();
+    hs.save({ ...later, household: { ...later.household, tree: later.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: rice(1.5) } : n)) } as never }, "turn");
+    expect(ekta().portions).toEqual(rice(1.5));
+  });
+  it("D (N3): a person added while the turn ran is kept; one the turn took off stays off", async () => {
+    const { hs, ekta } = await home();
+    const turn = hs.load();
+    const p = hs.load();
+    hs.save({ ...p, household: { ...p.household, tree: [...p.household.tree, P("anay") as never] } }, "page");
+    hs.save({ ...turn, household: { ...turn.household, tree: turn.household.tree.map((n) => (n.id === "ekta" ? { ...n, about: ["x"] } : n)) } }, "turn");
+    expect(hs.load().household.tree.map((n) => n.id)).toEqual(["household", "ekta", "anay"]);
+    expect(ekta().about).toEqual(["x"]);
+    const t2 = hs.load();
+    hs.save({ ...t2, household: { ...t2.household, tree: t2.household.tree.filter((n) => n.id !== "anay") } }, "turn");
+    expect(hs.load().household.tree.map((n) => n.id)).toEqual(["household", "ekta"]);
   });
 });
 
