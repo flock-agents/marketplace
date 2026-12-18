@@ -51,6 +51,15 @@ export class MockSocket implements WASocketLike {
     return { key: { id: `S${this.sent.length}`, remoteJid: jid, fromMe: true }, message: { conversation: content.text }, messageTimestamp: Math.floor(Date.now() / 1000) };
   }
   async logout(): Promise<void> { this.loggedOut = true; }
+  /** The numbers on WhatsApp (digits only), and each number asked about. */
+  onWhatsAppNumbers = new Set<string>(["919632104368"]);
+  whatsAppAsks: string[] = [];
+  onWhatsAppFails = false;
+  async onWhatsApp(...phones: string[]) {
+    this.whatsAppAsks.push(...phones);
+    if (this.onWhatsAppFails) throw new Error("timed out");
+    return phones.map((p) => ({ jid: `${p.replace("+", "")}@s.whatsapp.net`, exists: this.onWhatsAppNumbers.has(p.replace("+", "")) }));
+  }
   /** How many times the groups were asked for, and whether the ask fails. */
   groupFetches = 0;
   groupsMode: "ok" | "fail" | "hang" = "ok";

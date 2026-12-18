@@ -294,11 +294,6 @@ export class Store {
     return Object.values(this.data.chats).filter((c) => sameName(c.name, name));
   }
 
-  /** A chat WhatsApp gave (not only a contact's name). */
-  hasChat(jid: string): boolean {
-    return !!this.data.chats[jid];
-  }
-
   /** A person known by name only (a contact with no chat stored yet): their chat, empty, never stored. */
   private contactChat(jid: string): StoredChat | null {
     const name = this.data.names[jid];
