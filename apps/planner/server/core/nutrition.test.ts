@@ -468,3 +468,16 @@ describe("a dish one person likes is made for everyone (owner, R6-3)", () => {
     }
   });
 });
+
+// Live run 12 (fix round 9, item 5): protein closed by stacking dairy (milk twice a day, curd twice a day, a light dinner with two
+// dals and curd). Generic guidance only, no code rule, no example meals.
+describe("the target habit rule varies the sources and keeps a light meal light", () => {
+  test("its words", async () => {
+    const { TARGET_HABIT_RULE } = await import("./plan");
+    const flat = TARGET_HABIT_RULE.replace(/\s+/g, " ");
+    expect(flat).toContain("Vary where the nutrient comes from across the day");
+    expect(flat).toContain("never the same side, drink or snack twice in one day for that person");
+    expect(flat).toContain("at a meal the family wants light, swap a dish for a denser one rather than add a dish or a side");
+    expect(flat).not.toContain("at each meal where the day is still short");
+  });
+});
