@@ -2,7 +2,7 @@
 // thin door onto the cycle (cycle.ts) or the setup status (setup.ts); the answers keep the shapes the Butler's skill reads.
 import type { Hono } from "hono";
 import { PLAN_DAYS_MAX } from "../db/constants";
-import { addDays, householdClock, todayStr, weekdayOf } from "../dates";
+import { addDays, dayName, householdClock, todayStr, weekdayOf } from "../dates";
 import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, type Db } from "../family";
 import { GROCERY_ASKED, GROCERY_IN_ANSWER, joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
@@ -27,17 +27,25 @@ export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else. */
 /** Beside every answer's `view` (live run 11: the t6 view was never sent, and t2's "924 kcal" went out as "924 g kcal"). */
-/** The short days as lines for the view (live run 12, fix round 9: the reasons never reached the family). */
-export function shortLines(short: readonly Short[]): string {
-  return ["Still short:", ...short.map((x) => `• ${x.person}, ${x.day}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`)].join("\n");
-}
-/** The view with the short days added, before its closing link line; the lines alone when there is no view. */
-export function withShortLines(view: string | null, short: readonly Short[]): string | null {
-  if (!short.length) return view;
-  const lines = shortLines(short);
-  if (!view) return lines;
-  const parts = view.split("\n\n"), last = parts[parts.length - 1]!;
-  return /^\[[^\]]+\]\([^)]+\)$/.test(last.trim()) ? [...parts.slice(0, -1), lines, last].join("\n\n") : `${view}\n\n${lines}`;
+/** A short day as one line of the view (live run 12, fix round 9: the reasons never reached the family). */
+export const shortLine = (x: Short): string => `Still short for ${x.person}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`;
+/** Each short day's line at the end of its own day in the view (review R9-1, R9-4): sending fewer whole days keeps the lines in
+ *  step, and the view stays the one message. Those entries are marked `in_view` (the Butler never says them again); a day the
+ *  view does not show, or no view at all, adds nothing: the Butler says it in its reply. */
+export function withShortLines(view: string | null, short: readonly Short[]): { view: string | null; short: (Short & { in_view?: true })[] } {
+  if (!view || !short.length) return { view, short: [...short] };
+  const parts = view.split("\n\n");
+  const header = (date: string) => `*${dayName(weekdayOf(date))}*`;
+  const heads = parts.map((p) => p.split("\n")[0]!.trim());
+  // A weekday shown twice (two Mondays) is not guessed: that entry stays for the Butler's reply.
+  const at = (date: string) => (heads.filter((h) => h === header(date)).length === 1 ? heads.indexOf(header(date)) : -1);
+  const out = short.map((x) => {
+    const i = at(x.date);
+    if (i < 0) return { ...x };
+    parts[i] = `${parts[i]}\n${shortLine(x)}`;
+    return { ...x, in_view: true as const };
+  });
+  return { view: parts.join("\n\n"), short: out };
 }
 
 export const VIEW_HOW = "Send view as its own message after your reply, to send_to only: copy it exactly as given, never retype, shorten or reformat it.";
@@ -199,7 +207,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
   /** `short`: the short days go into the view (fix round 9); never on set_tracking's portion read-back (turning tracking on only
    *  informs, owner 16 Dec). */
-  const factsBody = (f: Facts, household: unknown, short = true) => { const view = short ? withShortLines(f.view, f.still_short) : f.view; return ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view,
+  const factsBody = (f: Facts, household: unknown, short = true) => { const shown = short ? withShortLines(f.view, f.still_short) : { view: f.view, short: f.still_short }, view = shown.view; return ({ saved: f.saved, changed: f.changed, still_short: shown.short, ask: f.ask, view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
     ...(view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) }); };
 

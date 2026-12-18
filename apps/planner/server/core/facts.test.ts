@@ -1,10 +1,12 @@
 // Round 4 (owner, 15 Dec): the planner no longer writes the chat reply. A chat turn's answer is facts the Butler words in its own
 // voice, and one code-made view it sends unchanged (facts.ts).
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
-import { shortLines, VIEW_HOW, withShortLines } from "./routes";
+import { shortLine, VIEW_HOW, withShortLines } from "./routes";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const person = (id: string, name: string, extra: object = {}): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra } as never);
@@ -269,17 +271,30 @@ describe("a target that pulls against what the family said", () => {
 });
 
 // Live run 12 (fix round 9, item 3): still_short's reasons never reached the family (the Butler said "flagged below", nothing
-// was). The short-day lines go into the view the Butler sends as given.
-describe("the short days are in the view", () => {
-  const short = { person: "Ekta", what: "protein", day: "Mon 21 Dec", date: "2026-12-21", have: "60 g", aim: "at least 80 g",
+// was). Review round 9-10, R9-1 and R9-4: the short days went out twice (a block in the view, and the Butler's reply), and a
+// block of its own became a second message; a trimmed view could keep lines for days it dropped. Each short line now sits inside
+// its own day of the view (sending fewer whole days keeps them in step), marked in_view so the Butler never repeats it; with no
+// view, or a day not in it, there is no block: the Butler says those in its reply.
+describe("the short days are in the view's own days", () => {
+  const short = { person: "Ekta", what: "protein", day: "Monday", date: "2026-12-21", have: "60 g", aim: "at least 80 g",
     why: "Protein by meal: Breakfast 25 g, Lunch 12 g; 20 g to go. Lunch was set by the family, so I left it as it is." };
-  it("each short day is a line: who, day, have of aim, and why", () => {
-    expect(shortLines([short])).toBe("Still short:\n• Ekta, Mon 21 Dec: protein 60 g of at least 80 g. Protein by meal: Breakfast 25 g, Lunch 12 g; 20 g to go. Lunch was set by the family, so I left it as it is.");
+  const tue = { ...short, person: "you", day: "Tuesday", date: "2026-12-22", have: "70 g", why: undefined };
+  it("each short day is one line: who, have of aim, and why", () => {
+    expect(shortLine(short)).toBe("Still short for Ekta: protein 60 g of at least 80 g. Protein by meal: Breakfast 25 g, Lunch 12 g; 20 g to go. Lunch was set by the family, so I left it as it is.");
+    expect(shortLine(tue)).toBe("Still short for you: protein 70 g of at least 80 g.");
   });
-  it("added to the view before its closing link; a view of their own when there is no view; nothing when none is short", () => {
-    const view = "*Monday*\n• Lunch: Rice\n\n[Week page](/x)";
-    expect(withShortLines(view, [short])).toBe(`*Monday*\n• Lunch: Rice\n\n${shortLines([short])}\n\n[Week page](/x)`);
-    expect(withShortLines(null, [short])).toBe(shortLines([short]));
-    expect(withShortLines(view, [])).toBe(view);
+  it("the line goes at the end of its own day; a day not in the view, or no view, adds nothing and is not marked", () => {
+    const view = "*Monday*\n• Lunch: Rice\n\n*Wednesday*\n• Lunch: Dal\n\n[Week page](/x)";
+    const out = withShortLines(view, [short, tue]);
+    expect(out.view).toBe(`*Monday*\n• Lunch: Rice\n${shortLine(short)}\n\n*Wednesday*\n• Lunch: Dal\n\n[Week page](/x)`);
+    expect(out.short).toEqual([{ ...short, in_view: true }, tue]);
+    expect(withShortLines(null, [short])).toEqual({ view: null, short: [short] });
+    expect(withShortLines(view, [])).toEqual({ view, short: [] });
+  });
+  it("the skill: an in_view day is never said again, the view is sent inside its one message, trimmed by whole days with their lines", () => {
+    const skill = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8");
+    expect(skill).toContain("`in_view`");
+    expect(skill).toContain("never say it again");
+    expect(skill).toContain("its Still short lines go with it");
   });
 });
