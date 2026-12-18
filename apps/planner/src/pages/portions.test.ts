@@ -29,6 +29,10 @@ describe("a dish row's stepper", () => {
       .toEqual(["piece", "katoris", "big bowl", "glasses", "tbsp"]);
   });
 
+  it("a measure that is gone (a row kept in a bowl) has no word, never \"undefined\" (review M2)", () => {
+    expect([measureWord(2, "bowl" as never), measureWord(1, "bowl" as never), measureWord(2, undefined as never)]).toEqual(["", "", ""]);
+  });
+
   it("a katori, big bowl, glass or cup shows its quarters, a spoon its wholes; a piece its halves (live run 7: ¾ katori read as ½)", () => {
     expect([0.25, 0.75, 1.25, 1.75, 2].map((c) => countText(c, "katori"))).toEqual(["¼", "¾", "1¼", "1¾", "2"]);
     expect([countText(1.75, "tbsp"), countText(1.5, "tsp")]).toEqual(["2", "1"]);

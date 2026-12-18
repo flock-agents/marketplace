@@ -216,6 +216,12 @@
               "string",
               "null"
             ]
+          },
+          "measures_at": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,

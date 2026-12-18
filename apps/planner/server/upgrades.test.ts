@@ -71,7 +71,8 @@ describe("the 5.6 upgrade", () => {
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing (the steps after the model's wait for it).
     expect(k.rows("house")[0].data_version).toBe(BEFORE_MODEL);
-    expect(logged).toHaveLength(SYNC_BEFORE_MODEL);
+    // The sync steps before the model's, and 5.7.7 ahead of them (it needs no model).
+    expect(logged).toHaveLength(SYNC_BEFORE_MODEL + 1);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -81,7 +82,7 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(SYNC_BEFORE_MODEL);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(SYNC_BEFORE_MODEL + 1);
     expect(k.rows("house")[0].data_version).toBe(BEFORE_MODEL);
   });
 
@@ -440,7 +441,8 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
     const { dishNumbers } = await import("./dishBook");
     const k = await boot({ now: () => NOW });
     runUpgrades(k.kit.db, () => {}, NOW, () => {});
-    k.kit.db.update(house).set({ data_version: "5.7.6" }).run();
+    // A home from before 5.7.7 (a fresh test home ran it ahead of the model steps).
+    k.kit.db.update(house).set({ data_version: "5.7.6", measures_at: null }).run();
     const per = (kcal: number) => ({ kcal, protein_g: 4, carbs_g: 30, fat_g: 2, fibre_g: 1 });
     const row = (name: string, nutrition: object) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Lunch", name, origin: "family_added", contains: "[]",
       nutrition: JSON.stringify(nutrition), updated_by: "app" }).run();
@@ -468,13 +470,87 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
       // 1 bowl of rice is ½ big bowl; 1½ bowls ¾; 1¼ bowls is ⅝, a tie, down to ½.
       { dish: "Steamed rice", count: 0.5, unit: "big bowl", by: "family" }, { dish: "Steamed rice", meal: "Dinner", count: 0.75, unit: "big bowl", by: "family" },
       { dish: "Jeera rice", count: 0.5, unit: "big bowl", by: "model", stage: "woman" }, { dish: "Nani's dal", count: 0.75, unit: "katori", by: "family" },
-      // A count with no unit for a dish that moved from a cup to a glass keeps its cups; chai's cup is still a cup.
-      { dish: "Chaas", count: 1, unit: "cup", by: "model" }, { dish: "Masala chai", count: 1, by: "family" }, { dish: "Phulka", count: 2, unit: "piece", by: "family" },
+      // A count with no unit for a dish that moved from a cup to a glass: 1 cup is 0.8 glass, on the step ¾ (review M4: shown as
+      // counted); chai's cup is still a cup.
+      { dish: "Chaas", count: 0.75, unit: "glass", by: "model" }, { dish: "Masala chai", count: 1, by: "family" }, { dish: "Phulka", count: 2, unit: "piece", by: "family" },
       { dish: "Mystery stew", count: 2, unit: "katori", by: "family" }]);
     // Twice: nothing is in a bowl any more.
     k.kit.db.update(house).set({ data_version: "5.7.6" }).run();
     const again: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => again.push(l));
     expect(again).toEqual(['data 5.7.7 (measures by the type of food): {"numbers":0,"rows":0,"homes":0}']);
+  });
+
+  // Review C1, I1, M1: a row with no unit is read in the unit its food's numbers are in. An extra's is the extra's own (2 tsp of
+  // ghee on the dal), never the dish's; a dish's is the one its book row held (a family's numbers per cup or per piece), and the
+  // catalog's old one only when the book has none (Chocos was a cup). Each keeps the amount it meant, on its measure's step.
+  it("a row with no unit keeps the amount it meant: an extra in its own measure, a dish in its book's measure, Chocos from its cup", async () => {
+    const { library, house } = await import("./db/schema");
+    const { dishNumbers } = await import("./dishBook");
+    const { servingsOf } = await import("./core/nutrition");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    // A home from before 5.7.7 (a fresh test home ran it ahead of the model steps).
+    k.kit.db.update(house).set({ data_version: "5.7.6", measures_at: null }).run();
+    const per = { kcal: 100, protein_g: 4, carbs_g: 30, fat_g: 2, fibre_g: 1 };
+    const row = (name: string, nutrition: object) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Breakfast", name, origin: "family_added", contains: "[]",
+      nutrition: JSON.stringify(nutrition), updated_by: "app" }).run();
+    row("Kanda poha", { unit: "cup", per, from: "family" });
+    row("Paneer tikka", { unit: "piece", per, from: "family" });
+    row("Ghee", { unit: "tsp", per: { ...per, kcal: 45 }, from: "family" });
+    const rows = [
+      { dish: "Dal tadka", extra: "Ghee", count: 2, by: "family" }, { dish: "Steamed rice", extra: "Ghee", count: 1, by: "family" },
+      { dish: "Dal tadka", extra: "Curd", count: 1, by: "family" }, { dish: "Kanda poha", count: 1, by: "family" },
+      { dish: "Paneer tikka", count: 4, by: "family" }, { dish: "Chocos", count: 1, by: "family" }];
+    const stored = k.planner.week.households.load();
+    const tree = [person("household", { kind: "household", nutrition: { on: true } }), person("ekta", { portions: rows })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const ekta = k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!;
+    expect(ekta.portions).toEqual([
+      // Ghee is in tsp: 2 tsp and 1 tsp stay, on the dal and on the rice alike.
+      rows[0], rows[1],
+      // Curd was in a bowl, now a katori: the same amount, said in it.
+      { ...rows[2], unit: "katori" },
+      // The family's poha per cup and tikka per piece: their book is unchanged, so the rows are too.
+      rows[3], rows[4],
+      // Chocos was a cup and is a katori now: 1 cup is 1⅓ katori, on the step 1¼.
+      { ...rows[5], count: 1.25, unit: "katori" }]);
+    const serves = (dish: string) => servingsOf(dish, dishNumbers(k.kit.db, dish), "Breakfast", ekta as never, []);
+    expect([serves("Kanda poha"), serves("Paneer tikka"), serves("Chocos")]).toEqual([1, 4, 1.25]);
+  });
+
+  // Review M2: the step needs no model, so it never waits for one. A home whose model step keeps failing still has its bowls moved
+  // at once (the version stays where it was, the step is marked done on the house); when the model steps are done and the version
+  // reaches 5.7.7, nothing is moved again, so a row the new measures wrote meanwhile keeps its meaning.
+  it("runs ahead of a model step not done yet, and not again when the version reaches it", async () => {
+    const { library, house } = await import("./db/schema");
+    const { dishNumbers } = await import("./dishBook");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.7.4", measures_at: null }).run();
+    k.kit.db.insert(library).values({ key: "nani's dal", slot: "Lunch", name: "Nani's dal", origin: "family_added", contains: "[]",
+      nutrition: JSON.stringify({ unit: "bowl", per: { kcal: 150, protein_g: 6, carbs_g: 20, fat_g: 4, fibre_g: 3 }, from: "family" }), updated_by: "app" }).run();
+    const stored = k.planner.week.households.load();
+    const full = { age: 40, sex: "woman" };
+    const tree = [person("household", { kind: "household", nutrition: { on: true } }), person("ekta", { ...full, portions: [{ dish: "Steamed rice", count: 1, by: "family" }] })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.7 (measures by the type of food), ahead of 5.7.5: {"numbers":1,"rows":1,"homes":1}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.4");
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toMatchObject({ unit: "katori" });
+    expect(k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!.portions).toEqual([{ dish: "Steamed rice", count: 0.5, unit: "big bowl", by: "family" }]);
+    // Meanwhile the new measures write a row with no unit: one big bowl of jeera rice.
+    const cur = k.planner.week.households.load();
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: [...(n.portions ?? []), { dish: "Jeera rice", count: 1, by: "family" as const }] } : n)) } }, "app");
+    // A boot again: not run twice ahead.
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+    const after: string[] = [];
+    await runModelUpgrades(k.kit.db, () => {}, askWith(fakeModel({ people: [] })), NOW, (l) => after.push(l));
+    expect(k.rows("house")[0].data_version).toBe(LAST);
+    expect(after.at(-1)).toBe('data 5.7.7 (measures by the type of food): {"numbers":0,"rows":0,"homes":0}');
+    expect(k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!.portions).toEqual([
+      { dish: "Steamed rice", count: 0.5, unit: "big bowl", by: "family" }, { dish: "Jeera rice", count: 1, by: "family" }]);
   });
 });

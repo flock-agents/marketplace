@@ -6,18 +6,20 @@ import { house, item_events, items, library, orders, planner_household } from ".
 import { PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { catalogNumbers, kindNamed } from "./core/catalog";
-import { ML, type Measure } from "./core/nutrition";
+import { asMeasure, convert, ML, type Measure } from "./core/nutrition";
 import { roundPortion } from "./core/stages";
 import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
+import { dishNumbers } from "./dishBook";
 import { dropOldLines, emitAll, type Change } from "./cart";
 import type { Ask } from "./core/ask";
 import { toReadWho, whoIsWho } from "./core/whoIsWho";
 import { restaged } from "./core/stages";
 import type { TreeNode } from "./core/types";
 
-type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
+/** `ahead`: needs nothing a model step does, so it runs even while one before it is not done (runUpgrades), marking itself done. */
+type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number>; ahead?: true };
 
 /** The simple cart (5.6, docs/2026-12-14-simple-cart-spec.md section 4). */
 function simpleCart(tx: Db, today: string, changes: Change[]): Record<string, number> {
@@ -157,42 +159,62 @@ function agesFromNotes(tx: Db, _today: string, changes: Change[]): Record<string
 
 /** The measures by the type of food (5.7.7, owner 18 Dec): the old 150 ml "bowl" is gone. Each dish kept in a bowl takes the
  *  catalog's measure for it when that is a katori or a big bowl, else a katori; a catalog drink kept in a cup takes its glass. A
- *  dish book row's numbers (and grams) per unit scale by millilitres. Each person's portion row in a bowl (or with no unit, for a
- *  dish whose numbers were in a bowl) is said in the dish's new measure: a katori 1:1, a big bowl at half the count on the ¼ grid, a
- *  tie down (stages.ts roundPortion); a row with no unit for a dish moved from a cup to a glass keeps its cups, as "cup" (the same
- *  amount). Rows are never dropped, the family's included. Safe to run twice: nothing is in a bowl after it. */
+ *  dish book row's numbers (and grams) per unit scale by millilitres. Each person's portion row keeps the amount it meant (review
+ *  C1, I1, M1): a row with no unit was read in the unit its food's numbers were in (an extra's own, never the dish's; the book's
+ *  row as dishNumbers picked it, else the catalog's old unit). One in a bowl is said in the food's new measure, a katori 1:1, a big
+ *  bowl at half the count on the ¼ grid, a tie down (stages.ts roundPortion); one in its food's own measure when the food is now
+ *  in another (a cup of chaas, now a glass; Chocos, a cup, now a katori) the same way, on the new measure's step (review M4: the
+ *  count shown is the count counted). A row in a measure of its own keeps it. Rows are never dropped, the
+ *  family's included. It needs no model, so it may run ahead of a model step not done yet (runUpgrades); house.measures_at marks
+ *  it done, so it never runs twice (a row the new measures wrote with no unit is never read as a bowl). */
 function measuresByFood(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  const h0 = getHouse(tx);
+  if (h0.measures_at) return { numbers: 0, rows: 0, homes: 0 };
   const VESSELS: readonly Measure[] = ["katori", "big bowl"];
   /** The measure the catalog gives a dish once its old unit is gone. */
   const fromBowl = (dish: string): Measure => { const c = catalogNumbers(dish)?.unit; return c && VESSELS.includes(c) ? c : "katori"; };
   const toGlass = (dish: string): boolean => catalogNumbers(dish)?.unit === "glass";
+  /** The catalog's unit for a dish before 5.7.7 (scripts/measures-5.7.7.ts): every katori and big bowl was a bowl but Chocos, a
+   *  cup; every glass was a cup. */
+  const catalogBefore = (dish: string): string | null => {
+    const c = catalogNumbers(dish)?.unit;
+    return !c ? null : c === "glass" ? "cup" : VESSELS.includes(c) ? (wordKey(dish) === wordKey("Chocos") ? "cup" : "bowl") : c;
+  };
   const OLD: Record<string, number> = { bowl: 150, cup: 200 };
-  /** Each dish's unit before and after, by its book key, for the rows with no unit. */
-  const moved = new Map<string, { from: string; to: Measure }>();
+  type Kept = { unit: string; from?: string; ingredients?: unknown };
+  /** Each book row's numbers as they were before this step, by key (dishBook.ts numbersOfRow). */
+  const was = new Map<string, Kept[]>();
+  /** Each dish's unit after, by its book key, for the rows moved. */
+  const moved = new Map<string, Measure>();
   let numbers = 0;
   for (const r of tx.select().from(library).all()) {
-    let v: { unit?: string; per?: Record<string, number>; ingredients?: { grams?: number }[] } | null;
+    let v: { unit?: string; per?: Record<string, number>; from?: string; ingredients?: { grams?: number }[] } | null;
     try { v = JSON.parse(r.nutrition ?? "null"); } catch { continue; }
-    if (!v || typeof v !== "object" || !v.per) continue;
+    if (!v || typeof v !== "object" || !v.per || !v.unit) continue;
+    const key = wordKey(r.name);
+    was.set(key, [...(was.get(key) ?? []), { unit: v.unit, from: v.from, ingredients: v.ingredients }]);
     const to: Measure | null = v.unit === "bowl" ? fromBowl(r.name) : v.unit === "cup" && toGlass(r.name) ? "glass" : null;
     if (!to) continue;
-    const f = ML[to]! / OLD[v.unit!]!;
+    const f = ML[to]! / OLD[v.unit]!;
     const out = { ...v, unit: to, per: Object.fromEntries(Object.entries(v.per).map(([k, x]) => [k, typeof x === "number" ? x * f : x])),
       ...(Array.isArray(v.ingredients) ? { ingredients: v.ingredients.map((g) => (typeof g?.grams === "number" ? { ...g, grams: g.grams * f } : g)) } : {}) };
     tx.update(library).set({ nutrition: JSON.stringify(out) }).where(eq(library.id, r.id)).run();
     changes.push(["library", r.id, "update", "app"]);
-    moved.set(wordKey(r.name), { from: v.unit!, to });
+    moved.set(key, to);
     numbers++;
   }
-  /** A dish's unit before this step, for a row with no unit: its book's, else the catalog's as it was. */
-  const before = (dish: string): string | null => {
-    const m = moved.get(wordKey(dish));
-    if (m) return m.from;
-    const c = catalogNumbers(dish)?.unit;
-    return !c ? null : c === "glass" ? "cup" : VESSELS.includes(c) && dish.trim().toLowerCase() !== "chocos" ? "bowl" : c;
+  /** The unit a food's numbers were in before this step, as dishBook.ts dishNumbers read them: the family's book row, else the
+   *  first; the catalog's (as it was) when there is none or it is an old whole-dish guess; null when none knew the food. */
+  const unitBefore = (food: string): string | null => {
+    const all = was.get(wordKey(food)) ?? [];
+    const kept = all.find((n) => n.from === "family") ?? all[0] ?? null;
+    const stale = !!kept && kept.from === "model" && !kept.ingredients;
+    return (!kept || stale ? catalogBefore(food) : null) ?? kept?.unit ?? null;
   };
+  /** The unit a food's numbers are in now. */
+  const unitNow = (food: string): string | null => dishNumbers(tx, food)?.unit ?? null;
   let rows = 0, homes = 0;
-  type Row = { dish?: unknown; count?: unknown; unit?: unknown };
+  type Row = { dish?: unknown; extra?: unknown; count?: unknown; unit?: unknown };
   for (const h of tx.select().from(planner_household).all()) {
     let tree: { portions?: Row[] }[];
     try { tree = JSON.parse(h.tree); } catch { continue; }
@@ -202,13 +224,21 @@ function measuresByFood(tx: Db, _today: string, changes: Change[]): Record<strin
       if (!Array.isArray(n?.portions)) return n;
       return { ...n, portions: n.portions.map((r) => {
         if (!r || typeof r.count !== "number") return r;
-        const dish = typeof r.dish === "string" ? r.dish : "";
-        const was = typeof r.unit === "string" ? r.unit : dish ? before(dish) : null;
-        if (was === "cup" && r.unit === undefined && dish && (moved.get(wordKey(dish))?.to === "glass" || toGlass(dish))) { here++; return { ...r, unit: "cup" }; }
-        if (was !== "bowl") return r;
-        const to = moved.get(wordKey(dish))?.to ?? (dish ? fromBowl(dish) : "katori");
+        // The food the count is of: the extra on a dish ("2 tsp of ghee on the dal"), else the dish.
+        const food = typeof r.extra === "string" && r.extra.trim() ? r.extra : typeof r.dish === "string" ? r.dish : "";
+        const before = typeof r.unit === "string" ? r.unit : food ? unitBefore(food) : null;
+        if (before === "bowl") {
+          const to = moved.get(wordKey(food)) ?? (food ? fromBowl(food) : "katori");
+          here++;
+          return { ...r, unit: to, count: to === "katori" ? r.count : roundPortion(r.count * (OLD.bowl! / ML[to]!), to) };
+        }
+        // In its food's own measure, and the food is in another one now (a cup of chaas, now a glass; Chocos, a cup, now a
+        // katori): said in the new one on its step, as a bowl is (review M4: the count shown is the count counted).
+        const now = food && before && before === unitBefore(food) ? asMeasure(unitNow(food)) : null, from = asMeasure(before);
+        const n = now && from && now !== from ? convert(r.count, from, now) : null;
+        if (n === null || !now) return r;
         here++;
-        return { ...r, unit: to, count: to === "katori" ? r.count : roundPortion(r.count * (OLD.bowl! / ML[to]!), to) };
+        return { ...r, unit: now, count: roundPortion(n, now) };
       }) };
     });
     if (!here) continue;
@@ -216,6 +246,8 @@ function measuresByFood(tx: Db, _today: string, changes: Change[]): Record<strin
     changes.push(["planner_household", h.id, "update", "app"]);
     rows += here; homes++;
   }
+  tx.update(house).set({ measures_at: new Date().toISOString() }).where(eq(house.id, h0.id)).run();
+  changes.push(["house", h0.id, "update", "app"]);
   return { numbers, rows, homes };
 }
 
@@ -226,7 +258,7 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain },
   { version: "5.7.3", name: "ages from the notes", run: agesFromNotes },
   { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade },
-  { version: "5.7.7", name: "measures by the type of food", run: measuresByFood }];
+  { version: "5.7.7", name: "measures by the type of food", run: measuresByFood, ahead: true }];
 
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The
@@ -328,13 +360,32 @@ export function olderThan(a: string | null, b: string): boolean {
   return false;
 }
 
+/** The steps marked `ahead` after a model step not done yet, run now with the version left where it is (each marks itself done). */
+function aheadOf(db: Db, emit: Emit, now: Date, log: (line: string) => void, waiting: string): string[] {
+  const out: string[] = [];
+  for (const u of UPGRADES) {
+    if (!u.ahead || !olderThan(getHouse(db).data_version ?? null, u.version)) continue;
+    const changes: Change[] = [];
+    const did = db.transaction((txRaw) => u.run(txRaw as unknown as Db, todayStr(now), changes));
+    // Nothing done (already run ahead): nothing to say.
+    if (!changes.length) continue;
+    emitAll(emit, changes);
+    const line = `data ${u.version} (${u.name}), ahead of ${waiting}: ${JSON.stringify(did)}`;
+    out.push(line);
+    log(line);
+  }
+  return out;
+}
+
 /** Run every upgrade this home has not had, in order, each in its own commit with its version set. Returns the lines logged. */
 export function runUpgrades(db: Db, emit: Emit, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): string[] {
   const out: string[] = [];
   for (const u of UPGRADES) {
     if (!olderThan(getHouse(db).data_version ?? null, u.version)) continue;
-    // A model step before this one not done yet: wait for it (runModelUpgrades).
-    if (MODEL_UPGRADES.some((m) => olderThan(m.version, u.version) && olderThan(getHouse(db).data_version ?? null, m.version))) break;
+    // A model step before this one not done yet: wait for it (runModelUpgrades). A step that needs no model's work (`ahead`) runs
+    // now all the same, its version left where it is (it marks itself done and is not run again when the version reaches it).
+    const waiting = MODEL_UPGRADES.find((m) => olderThan(m.version, u.version) && olderThan(getHouse(db).data_version ?? null, m.version));
+    if (waiting) { out.push(...aheadOf(db, emit, now, log, waiting.version)); break; }
     const changes: Change[] = [];
     const did = db.transaction((txRaw) => {
       const tx = txRaw as unknown as Db;

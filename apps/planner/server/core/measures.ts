@@ -15,8 +15,10 @@ export const measureChoices = (unit: Measure): readonly Measure[] => MEASURE_GRO
 /** A portion's step (owner, 18 Dec): half a piece, a quarter of a katori, big bowl, glass or cup, one tbsp or tsp. */
 export const stepOf = (unit: Measure | null | undefined): number => (!unit || unit === "piece" ? 0.5 : unit === "tbsp" || unit === "tsp" ? 1 : 0.25);
 const PLURAL: Record<Measure, string> = { piece: "pieces", katori: "katoris", "big bowl": "big bowls", glass: "glasses", cup: "cups", tbsp: "tbsp", tsp: "tsp" };
-/** The measure's word for a count: one or less "katori", more "katoris"; tbsp and tsp never change. */
-export const measureWord = (count: number | null | undefined, unit: Measure): string => (typeof count === "number" && count > 1 ? PLURAL[unit] : unit);
+/** The measure's word for a count: one or less "katori", more "katoris"; tbsp and tsp never change. A measure that is gone (a row
+ *  still kept in a bowl) has none (review M2: never "undefined"). */
+export const measureWord = (count: number | null | undefined, unit: Measure): string =>
+  !Object.prototype.hasOwnProperty.call(PLURAL, unit) ? "" : typeof count === "number" && count > 1 ? PLURAL[unit] : unit;
 /** A stored measure word as a measure, else null (a row kept in a measure that is gone reads as none). */
 export const asMeasure = (v: unknown): Measure | null => ((MEASURES as readonly unknown[]).includes(v) ? (v as Measure) : null);
 

@@ -40,6 +40,7 @@ export const house = sqliteTable("house", {
   prep_habits: text("prep_habits"),                            // JSON PrepHabit[] (core/prep.ts): per prep item (batter, sprouts, curd...), made at home or bought, where it was heard and when; newest wins
   roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
   data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
+  measures_at: text("measures_at"),                            // when upgrades.ts measuresByFood (5.7.7) moved the bowls: it may run ahead of a model step not done yet, and never twice
 });
 
 /** One slot on one date: who it is for and the dishes made. A setup seed example (the family's past week) has no date and is
