@@ -204,6 +204,11 @@ describe("the catalog holds one portion, the man's (owner, 16 Dec: portions by l
     expect(man("Chapati")).toEqual([4, "piece"]);
     expect(man("Idli")).toEqual([4, "piece"]);
     expect(man("Moong dal")).toEqual([1, "katori"]);
+    // I2 (owner, option B): a man's portion of every big-bowl dish (rice, biryani, pulao, khichdi, noodles, pasta) is 1 big bowl.
+    expect(man("Steamed rice")).toEqual([1, "big bowl"]);
+    const bowls = catalogDishNumbers({ all: true }).filter((x) => x.numbers.unit === "big bowl");
+    expect(bowls.length).toBeGreaterThan(50);
+    expect(bowls.filter((x) => x.numbers.man !== 1).map((x) => x.dish)).toEqual([]);
     expect(catalogDishNumbers().every((x) => typeof x.numbers.man === "number" && x.numbers.man > 0 && !("portions" in x.numbers))).toBe(true);
   });
   it("each person's portion of a catalog dish is their stage's share of it, with no call, and keeps their stage word", async () => {
@@ -354,5 +359,9 @@ describe("a dish no catalog knows: the man's portion and the stage shares (evals
     for (const size of ["katori (150 ml)", "big bowl (300 ml)", "glass (250 ml)", "cup (200 ml)", "tbsp (15 ml)", "tsp (5 ml)"]) expect(flat).toContain(size);
     expect(NUMBERS_SCHEMA.properties.dishes.items.required).toContain("man");
     expect(flat).toMatch(/man: a grown man's usual count/);
+    // I2 (owner, option B): a man's rice, rice dish, noodles or pasta is 1 big bowl (300 ml); a child's about half of one.
+    expect(flat).toContain("about 1 big bowl (300 ml) of rice or a rice dish, noodles or pasta");
+    expect(flat).not.toMatch(/half a big bowl|never a whole one/);
+    expect(flat).toContain("a child's rice is about half of one");
   });
 });

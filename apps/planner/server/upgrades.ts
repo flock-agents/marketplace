@@ -7,7 +7,7 @@ import { PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { catalogNumbers, kindNamed } from "./core/catalog";
 import { asMeasure, convert, ML, type Measure } from "./core/nutrition";
-import { roundPortion } from "./core/stages";
+import { nodeStage, roundPortion, stagePortion, type LifeStage } from "./core/stages";
 import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
@@ -252,6 +252,45 @@ function measuresByFood(tx: Db, _today: string, changes: Change[]): Record<strin
   return { numbers, rows, homes };
 }
 
+/** A man's big bowl (I2, owner 18 Dec, option B): a man's portion of every catalog dish kept in a big bowl (rice, biryani, pulao,
+ *  khichdi, noodles, pasta) is 1 big bowl (300 ml), not half of one; the stage shares are as they were. Each model row for such a
+ *  dish (no date, no extra) is sized again from the catalog's man by the row's stage (none kept: the person's stage now), in the
+ *  measure the row is in; a person whose appetite the family described has the row cleared, sized again by the next numbers read
+ *  from the new usual (as restaged does). The family's rows, a revise's one-meal rows, extras and a dish the catalog does not know
+ *  are kept. Runs once, by its version (never ahead: a cleared row must not be cleared again). */
+function manBigBowl(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let rows = 0, cleared = 0, homes = 0;
+  type Row = { dish?: unknown; extra?: unknown; date?: unknown; count?: unknown; unit?: unknown; by?: unknown; stage?: unknown };
+  for (const h of tx.select().from(planner_household).all()) {
+    let tree: (TreeNode & { portions?: Row[] })[];
+    try { tree = JSON.parse(h.tree); } catch { continue; }
+    if (!Array.isArray(tree)) continue;
+    let here = 0;
+    const out = tree.map((n) => {
+      if (n?.kind !== "person" || !Array.isArray(n.portions)) return n;
+      const portions = n.portions.flatMap((r): Row[] => {
+        if (!r || r.by !== "model" || r.date || r.extra || typeof r.dish !== "string" || typeof r.count !== "number") return [r];
+        const c = catalogNumbers(r.dish);
+        if (!c || c.unit !== "big bowl" || !(c.man > 0)) return [r];
+        const stage = (typeof r.stage === "string" ? (r.stage as LifeStage) : null) ?? nodeStage(n);
+        if (!stage || stage === "infant") return [r];
+        if (n.appetite) { here++; cleared++; return []; }
+        const unit = asMeasure(r.unit) ?? asMeasure(dishNumbers(tx, r.dish)?.unit) ?? c.unit;
+        const count = stagePortion(c.man, c.unit, stage, unit);
+        if (count === null || (count === r.count && r.stage === stage)) return [r];
+        here++; rows++;
+        return [{ ...r, count, stage }];
+      });
+      return portions.length === n.portions.length && portions.every((r, i) => r === n.portions![i]) ? n : { ...n, portions };
+    });
+    if (!here) continue;
+    tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+    changes.push(["planner_household", h.id, "update", "app"]);
+    homes++;
+  }
+  return { rows, cleared, homes };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
@@ -259,7 +298,8 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain },
   { version: "5.7.3", name: "ages from the notes", run: agesFromNotes },
   { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade },
-  { version: "5.7.7", name: "measures by the type of food", run: measuresByFood, ahead: true }];
+  { version: "5.7.7", name: "measures by the type of food", run: measuresByFood, ahead: true },
+  { version: "5.7.9", name: "a man's big bowl", run: manBigBowl }];
 
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The

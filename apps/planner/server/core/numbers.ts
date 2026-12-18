@@ -67,14 +67,14 @@ peas), never as the fresh vegetable of the same name; fresh or frozen peas stay 
 flour. Name the specific pulse the dish implies (toor dal, moong dal, masoor dal, urad dal, chana dal, whole or
 split), never a generic "lentils". Every dish has at least one ingredient.
 man: a grown man's usual count of the dish at one home meal, in the unit you answer, by the measure's size: about 1 katori (150 ml)
-of a curry, dal, vegetable or porridge; about half a big bowl (150 ml) of rice or a rice dish, noodles or pasta, a one-dish rice
-meal too (a big bowl holds two katoris: never a whole one by default); 1 glass of a drink; 1 cup of tea or coffee; 1-2 tbsp of a
+of a curry, dal, vegetable or porridge; about 1 big bowl (300 ml) of rice or a rice dish, noodles or pasta, a one-dish rice
+meal too (a big bowl holds two katoris); 1 glass of a drink; 1 cup of tea or coffee; 1-2 tbsp of a
 condiment; of pieces, as many as he eats at that meal. A snack, a side or a drink beside the meal is a small portion.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage,
-sized to the stage given and to the measure's size (a big bowl is 300 ml: a child's rice is about a quarter of one), from the
+sized to the stage given and to the measure's size (a big bowl is 300 ml: a child's rice is about half of one), from the
 man's portion you give: a toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a
 man a full portion, a woman or a teen girl about three quarters, a teen or an adult (sex not known) about seven eighths, an elder
 about two thirds; a person with no stage given: judge it from their relation and notes.
