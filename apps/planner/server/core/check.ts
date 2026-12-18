@@ -119,6 +119,13 @@ export function hardNeedBreakList(meals: readonly PlannedMeal[], h: Household, l
   return out;
 }
 
+/** Whether the family's rules keep a dish off this person's plate at this meal: checkPlan on that one plate, as the revise's list
+ *  reads them (a food kept off, theirs or the meal's). `has`: what a dish contains. */
+export const keptOffPlate = (h: Household, who: string, date: string, meal: string, has?: (dish: string) => string[] | null) => (dish: string): boolean => {
+  const m: PlannedMeal = { date, meal, status: "cook", dishes: [dish], plates: [{ who, dishes: [dish] }], cook: null, note: null };
+  return checkPlan([m], h, { locked: new Set(), ...(has ? { has } : {}) }).some((p) => p.exclude && (p.who === null || p.who === who));
+};
+
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY = "(mon|tue|wed|thu|fri|sat|sun)[a-z]*";
 /** Does a need's `days` (the family's words) hold on this weekday ("Tue" or "Tuesday"): true for no days or every day, true or

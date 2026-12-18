@@ -123,7 +123,7 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     // off), then the revise's suggested change.
     const by = g.byMeal && Object.keys(g.byMeal).length ? `${cap(NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient)} by meal: ${Object.entries(g.byMeal).map(([m, v]) => `${m} ${amount(v, kcal)}`).join(", ")}; ${low ? `${amount(g.target.min! - g.have, kcal)} to go` : `${amount(g.have - (g.target.max ?? g.have), kcal)} over`}.` : "";
     const theirs = g.meals.filter((k) => held.has(k)).map((k) => k.slice(g.date.length + 1));
-    const left = theirs.length ? `${cap(andList(theirs))} ${theirs.length === 1 ? "was" : "were"} set by you, so I left ${theirs.length === 1 ? "it" : "them"} as ${theirs.length === 1 ? "it is" : "they are"}.` : "";
+    const left = theirs.length ? `${cap(andList(theirs))} ${theirs.length === 1 ? "was" : "were"} set by the family, so I left ${theirs.length === 1 ? "it" : "them"} as ${theirs.length === 1 ? "it is" : "they are"}.` : "";
     const because = [by, own.map((w) => cap(/[.!?]$/.test(w) ? w : `${w}.`)).join(" "), left].filter(Boolean).join(" ");
     out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,

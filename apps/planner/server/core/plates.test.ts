@@ -205,7 +205,7 @@ describe("the dishes dense in a target's nutrient", () => {
 // Live run 11, bug 1: the Week page's Edit rewrote the meal's dishes and left every person's plate as it was: a dish taken off
 // stayed on the plates and was counted, one added was on none. A menu edit now keeps each plate in step with it.
 describe("a menu edit on the Week page keeps each person's plate in step (live run 11)", () => {
-  it("a dish taken off leaves every plate; a dish added goes on every plate of the meal; a person's own dish stays theirs", async () => {
+  it("a dish taken off leaves every plate; a dish added goes on the plates that held the shared dishes; a person's own dish stays theirs", async () => {
     const k = await boot({ now: NOW });
     const DAY = "2026-12-03";
     k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi", "Missi roti"],
@@ -215,10 +215,43 @@ describe("a menu edit on the Week page keeps each person's plate in step (live r
     expect(r.status).toBe(200);
     const m = k.planner.week.plans.list(DAY, DAY)[0]!;
     expect(m.dishes).toEqual(["Steamed rice", "Toor dal", "Rajma", "Missi roti"]);
+    // Evani's plate left the shared rice and sabzi out: the added Rajma is not pushed onto it (re-review 6, R6-1).
     expect(m.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Rajma"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal", "Rajma"] },
-      { who: "evani", dishes: ["Missi roti", "Toor dal", "Rajma"] }]);
+      { who: "evani", dishes: ["Missi roti", "Toor dal"] }]);
     // Ordered in, then cooked again with a whole new menu: every plate is that menu.
     await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Khichdi" }] });
     expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates.map((p) => p.dishes)).toEqual([["Khichdi"], ["Khichdi"], ["Khichdi"]]);
+  });
+
+  // Re-review 6, R6-1 (rv/menuedit.test.ts).
+  it("a plate the edit empties takes the new menu's shared dishes (never left as a fast)", async () => {
+    const k = await boot({ now: NOW });
+    const DAY = "2026-12-03";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Oats"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Oats"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Toor dal" }] });
+    expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }]);
+  });
+
+  it("a renamed dish goes only onto the plates that held the old one", async () => {
+    const k = await boot({ now: NOW });
+    const DAY = "2026-12-04";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Oats"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Oats"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Dal tadka" }, { dish: "Oats" }] });
+    expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Dal tadka"] }, { who: "evani", dishes: ["Oats"] }]);
+  });
+
+  it("a dish a person's hard rule keeps off their plate never goes onto it, by the plan's own check", async () => {
+    const k = await boot({ now: NOW });
+    const cur = k.planner.week.households.load();
+    const person = (id: string, needs: object[] = []) => ({ id, kind: "person", name: id, parent: "household", about: [], needs, presence: { usuallyHome: true }, said: [] });
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: [...cur.household.tree, person("yogesh"),
+      person("evani", [{ id: "no-paneer", text: "No paneer", meals: [], hard: true, said: { quote: "Evani can't have paneer" } }])] as never } }, "test");
+    const DAY = "2026-12-05";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Paneer butter masala" }] });
+    expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Paneer butter masala"] }, { who: "evani", dishes: ["Steamed rice"] }]);
   });
 });

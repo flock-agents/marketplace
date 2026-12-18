@@ -40,11 +40,48 @@ export type PlanStore = {
    *  not stored is passed by). */
   saveAsked(asks: { date: string; meal: string; want: string }[], by: string): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
-  saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
+  /** `keptOff(who)(dish)`: the family's rules keep the dish off that person's plate (check.ts keptOffPlate); none: nothing is. */
+  saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string,
+    keptOff?: (who: string) => (dish: string) => boolean): void;
   /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
    *  family's own edits stay. Returns how many were removed. */
   removeMeals(meals: readonly string[], from: string, by: string): number;
 };
+
+/** Each person's plate after the family's menu edit (live run 11 bug 1; re-review 6 R6-1), `before` and `now` the menus:
+ *  - a dish taken off the menu leaves every plate;
+ *  - a dish added goes onto the plates that held a dish taken off (a swap) or held every shared dish (the menu's dishes on two
+ *    plates or more; the only plate's, when there is one); when no plate is either, onto every plate with dishes;
+ *  - a plate the edit empties (it had dishes) takes the new menu's shared dishes (those on two of the other plates or more, the
+ *    other plate's when there is one), else the whole menu: never left empty, which reads as a fast;
+ *  - a plate with no dishes (someone fasting through it) stays so; a person's own dish still on the menu stays theirs;
+ *  - never a dish the family's rules keep off that person's plate (`keptOff`, the plan's own check). */
+export function editPlates(old: readonly Plate[], before: readonly string[], now: readonly string[], keptOff: (who: string) => (dish: string) => boolean): Plate[] {
+  const key = (x: string) => x.trim().toLowerCase();
+  const holds = (p: Plate, d: string) => p.dishes.some((x) => key(x) === key(d));
+  const sharedOf = (plates: readonly Plate[], menu: readonly string[]) => menu.filter((d) => plates.filter((p) => holds(p, d)).length >= Math.min(2, plates.length));
+  const gone = new Set(before.map(key).filter((x) => !now.some((y) => key(y) === x)));
+  const added = now.filter((x) => !before.some((y) => key(y) === key(x)));
+  const full = old.filter((p) => p.dishes.length);
+  const shared = full.length ? sharedOf(full, before) : [];
+  const swap = (p: Plate) => p.dishes.some((x) => gone.has(key(x)));
+  const takes = (p: Plate) => swap(p) || (shared.length > 0 && shared.every((d) => holds(p, d)));
+  const anyTakes = full.some(takes);
+  const kept = old.map((p): Plate => {
+    if (!p.dishes.length) return p;
+    const left = p.dishes.filter((x) => !gone.has(key(x)));
+    const off = keptOff(p.who);
+    const plus = takes(p) || !anyTakes ? added.filter((d) => !left.some((y) => key(y) === key(d)) && !off(d)) : [];
+    return { ...p, dishes: [...left, ...plus] };
+  });
+  return kept.map((p, i) => {
+    if (p.dishes.length || !old[i]!.dishes.length) return p;
+    const others = kept.filter((q, j) => j !== i && q.dishes.length);
+    const off = keptOff(p.who);
+    const common = others.length ? sharedOf(others, now).filter((d) => !off(d)) : [];
+    return { ...p, dishes: common.length ? common : now.filter((d) => !off(d)) };
+  });
+}
 
 export function planStore(db: Db, emit: Emit): PlanStore {
   const read = (rows: (typeof slot_days.$inferSelect)[]): StoredMeal[] => {
@@ -126,23 +163,15 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         db.update(slot_days).set({ asked: JSON.stringify(list), updated_at: new Date().toISOString(), updated_by: by }).where(where).run();
       }
     },
-    saveEdit(e, by) {
+    saveEdit(e, by, keptOff) {
       db.transaction(() => {
-        // Each person's plate follows the menu (live run 11 bug 1): a dish taken off leaves every plate, a dish added goes on every
-        // plate that has dishes (one with none is someone fasting through it); a person's own dish still on the menu stays theirs.
+        // Each person's plate follows the menu (live run 11 bug 1; re-review 6 R6-1): editPlates.
         const had = db.select().from(slot_days).where(and(eq(slot_days.date, e.date), eq(slot_days.slot, e.meal))).get();
         let plates: string | undefined;
         if (had && e.dishes) {
           const before = db.select({ dish: slot_dishes.dish }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, had.id)).all().map((x) => x.dish);
-          const now = e.dishes.map((x) => x.dish), key = (x: string) => x.trim().toLowerCase();
-          const gone = new Set(before.map(key).filter((x) => !now.some((y) => key(y) === x)));
-          const added = now.filter((x) => !before.some((y) => key(y) === key(x)));
           const old = json<Plate[]>(had.plates, []);
-          if (old.length) plates = JSON.stringify(old.map((p) => {
-            if (!p.dishes.length) return p;
-            const kept = p.dishes.filter((x) => !gone.has(key(x)));
-            return { ...p, dishes: [...kept, ...added.filter((x) => !kept.some((y) => key(y) === key(x)))] };
-          }));
+          if (old.length) plates = JSON.stringify(editPlates(old, before, e.dishes.map((x) => x.dish), keptOff ?? (() => () => false)));
         }
         // Their own edit is the meal now: what they asked for it in chat before no longer holds.
         const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}), ...(plates !== undefined ? { plates } : {}) }, by);

@@ -11,7 +11,7 @@ import { house, library } from "../db/schema";
 import { getHouse, refuse, writeRoutes, type Db } from "../family";
 import type { Ask } from "./ask";
 import { catalogDishNumbers, catalogNamesOf, catalogNumbers, ingredientsOf, inCatalog, kindPartOf, norm } from "./catalog";
-import { checkPlan } from "./check";
+import { keptOffPlate } from "./check";
 import { MIN_RICH_GRAMS } from "./suggest";
 import { householdStore, type HouseholdStore, type Stored } from "./householdStore";
 import { memoryStore } from "./ingredients";
@@ -190,11 +190,8 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
     return { dish, unit: n?.unit ?? null, count: usualCount(dish, n, meal, date, person), per: n?.per ?? null, family, estimated: !family && !inCatalog(dish) };
   };
 
-  /** Whether the family's rules keep a dish off this person's plate at this meal (check.ts checkPlan, as the revise's list reads them). */
-  const keptOff = (h: Household, who: string, date: string, meal: string) => (dish: string): boolean => {
-    const m: PlannedMeal = { date, meal, status: "cook", dishes: [dish], plates: [{ who, dishes: [dish] }], cook: null, note: null };
-    return checkPlan([m], h, { locked: new Set(), has: (x) => (x === dish ? ingredientsOf(x) : null) }).some((p) => p.exclude && (p.who === null || p.who === who));
-  };
+  /** Whether the family's rules keep a dish off this person's plate at this meal (check.ts keptOffPlate). */
+  const keptOff = (h: Household, who: string, date: string, meal: string) => keptOffPlate(h, who, date, meal, ingredientsOf);
 
   // dishes ?who&meal&date&q: the add sheet's search (owner, 18 Dec). With nothing typed, the family's dishes of that meal (most often
   // on their plan there first), then a few small dishes the catalog has (a side, a drink, a snack; one of a kind), richest in what the
