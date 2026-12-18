@@ -16,7 +16,7 @@ import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
-import { baselineNote, DESCRIBED_MEAL, familyWordsAt, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
@@ -96,7 +96,7 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   const ownWords = (who: string) => { const w = familyWordsAt(needsFor(h.tree, who, present, m.date, m.meal), m.meal); return w.length ? ` The family's own words about ${nameOf(h.tree, who)}'s ${m.meal}: ${w.map((q) => `"${q}"`).join("; ")}.` : ""; };
   for (const p of plates) {
     const shown = plateNumbersNote(m, h, p.who, numbersOf);
-    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, p.who, numbersOf)}${shown}`;
+    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, p.who, numbersOf)}${addedNote(m, h, p.who)}${shown}`;
     const aims = numbersOf ? targetsText(h, p.who) : "";
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
       instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""}${ownWords(p.who)} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${aims ? ` Their nutrition targets (code checks the day): ${aims}.` : ""}${shown || aims ? ` ${NUMBERS_INFO_ONLY}` : ""}${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });

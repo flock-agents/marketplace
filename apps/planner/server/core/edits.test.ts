@@ -59,6 +59,15 @@ describe("applyChanges", () => {
     expect(later.tree.find((n) => n.id === "father-in-law")).toMatchObject({ sex: "man", adult: true, elder: true });
   });
 
+  // Owner, 18 Dec (plates v2): a dish the family added to one meal is theirs; a read's change of the person never drops it.
+  it("a person's added dishes stay across a node upsert", () => {
+    const item = { id: "a1", dish: "Curd", date: "2026-12-04", meal: "Dinner", count: 1, unit: "katori", per: { kcal: 96, protein_g: 5, carbs_g: 7, fat_g: 5, fibre_g: 0 }, by: "Ekta", at: "2026-12-02T10:00:00.000Z" };
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "wife", kind: "person", name: "Ekta" }] } }, TODAY);
+    const withAdded = { ...one, tree: one.tree.map((n) => (n.id === "wife" ? { ...n, added: [item as never] } : n)) };
+    const two = applyChanges(withAdded, { tree: { upsert: [{ id: "wife", about: ["works from home"] } as never] } }, TODAY);
+    expect(two.tree.find((n) => n.id === "wife")!.added).toEqual([item as never]);
+  });
+
   it("removes nodes and needs by id, never the household", () => {
     const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ name: "Tera", kind: "person" }] }, needs: { upsert: [{ node: "household", text: "less oil" }] } }, TODAY);
     const two = applyChanges(one, { tree: { remove: ["tera", "household"] }, needs: { remove: ["less-oil"] } }, TODAY);

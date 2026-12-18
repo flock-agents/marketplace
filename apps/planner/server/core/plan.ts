@@ -13,7 +13,7 @@ import { allNeeds, holdsFor, mealKey, type Household, type Need, type Plate, typ
 import { namedParents, speakerRelation } from "./keep";
 import { sayFill, shapeBody } from "./shapes";
 import { codeChecked } from "./check";
-import { targetsText, tracked, trackingOf } from "./nutrition";
+import { addedLine, targetsText, tracked, trackingOf } from "./nutrition";
 
 /** A meal to plan: its date and name, the meal as it is now (feedback, revise), what the family wants there (feedback), and why
  *  the last round failed (revise). */
@@ -211,7 +211,7 @@ function targetLine(h: Household, t: Target, focused: boolean): string {
     focused && t.portions?.length ? `  portions now (each in its dish's unit):\n${t.portions.map((l) => `    ${l}`).join("\n")}` : null,
     t.want ? `  family wants: ${t.want} (for this meal, what they asked beats their standing needs, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate; the needs hold at every other meal)` : null, t.remove?.length ? `  taken off every plate of this meal: ${t.remove.join(", ")}` : null,
     t.options?.length ? `  an option for this meal, due: ${t.options.join(", ")} (on the family's options for this meal and not had lately: plan it here, as a dish of the family's meal, unless it does not suit who is eating)` : null,
-    ...goesWith(h, t), ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
+    addedLine(h, t.date, t.meal), ...goesWith(h, t), ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
 }
 
 /** What goes with a due option's dish (a need with when that holds for it, at this meal), carried with it into the plan, with the

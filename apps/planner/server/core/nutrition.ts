@@ -46,6 +46,27 @@ export type DishNumbers = { unit: Measure; per: Numbers; from: "model" | "family
   catalogOnly?: true };
 /** A model's whole-dish guess from before ingredients (no grams kept): read again the next time the numbers step meets the dish. */
 export const staleNumbers = (n: DishNumbers | null): boolean => !!n && n.from === "model" && !n.ingredients;
+/** A dish the family added to one person's meal (owner, 18 Dec, plates v2): for that person, that date and that meal only. Its
+ *  numbers and raw grams are kept per one of its `unit` (the dish's numbers in that measure, by millilitres), so a later change to
+ *  the dish book never changes what was added. `estimated`: a dish typed in that is neither the family's nor in the catalog (its
+ *  numbers are the model's estimate). `by`: who added it, by name. Its ingredients go on the shopping list like a planned dish's
+ *  (items.ts planUse). */
+export type AddedDish = { id: string; dish: string; date: string; meal: string; count: number; unit: Measure; per: Numbers;
+  ingredients?: IngredientGrams[]; estimated?: true; by: string; at: string };
+
+/** A dish's numbers (and raw grams) per one `unit`, from its own measure by millilitres; null when the two do not convert (a piece
+ *  and a katori). */
+export function inUnit(n: Pick<DishNumbers, "unit" | "per" | "ingredients">, unit: Measure): { per: Numbers; ingredients?: IngredientGrams[] } | null {
+  const f = convert(1, unit, n.unit);
+  if (f === null) return null;
+  return { per: Object.fromEntries(Object.entries(n.per).map(([k, v]) => [k, v * f])) as Numbers,
+    ...(n.ingredients ? { ingredients: n.ingredients.map((g) => ({ ...g, grams: g.grams * f })) } : {}) };
+}
+
+/** What the family added to this person's meal (that date and meal only). */
+export const addedAt = (person: Pick<TreeNode, "added">, date: string, meal: string): AddedDish[] =>
+  (person.added ?? []).filter((a) => a.date === date && a.meal.trim().toLowerCase() === meal.trim().toLowerCase());
+
 /** Nutrition tracking for the whole family (owner, 16 Dec: "make it a family level switch"), kept on the household node only. */
 export type Tracking = { on: boolean };
 /** What a person has of a dish (or of an extra on it), per person per dish (round 6, owner 16 Dec: no food kinds). `meal`: null
@@ -247,6 +268,20 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
  *  node's (age, sex, adult, elder). null: unknown. */
 const stageFor = (n: TreeNode): LifeStage | null => (n.portions ?? []).find((r) => r.by === "model" && r.stage)?.stage as LifeStage | undefined ?? nodeStage(n);
 
+/** What the family added to a person's meal, for their plate as the plan and score steps read it: " [added by the family for this
+ *  meal only, theirs, kept whatever is planned: Sprouts salad 1 katori]". "" when nothing was added. */
+export function addedNote(m: Pick<PlannedMeal, "date" | "meal">, h: Household, who: string): string {
+  const person = h.tree.find((n) => n.id === who);
+  const list = person ? addedAt(person, m.date, m.meal) : [];
+  return list.length ? ` [added by the family for this meal only, theirs, kept whatever is planned: ${list.map((a) => `${a.dish} ${a.count} ${a.unit}`).join(", ")}]` : "";
+}
+
+/** The plan step's line for a meal the family added dishes to (owner, 18 Dec): who has what, for this meal only, never planned. */
+export function addedLine(h: Household, date: string, meal: string): string | null {
+  const parts = h.tree.filter((n) => n.kind === "person").flatMap((n) => addedAt(n, date, meal).map((a) => `${n.id}: ${a.dish} ${a.count} ${a.unit}`));
+  return parts.length ? `  added by the family (for this meal only, on that person's plate besides the plan, counted in their numbers; never plan it, never drop it): ${parts.join("; ")}` : null;
+}
+
 /** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4
  *  piece, usually 2)". Those the meal changes now (PlannedMeal.portions), and those an earlier revise set for this date and meal
  *  that still count for a dish on their plate (review I2: the numbers shown count them, so the scorer sees them). "Usually" is
@@ -311,6 +346,8 @@ export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish
         if (!n || count === null) { if (!unknown.includes(r.extra!)) unknown.push(r.extra!); continue; }
         addInto(numbers, n.per, count);
       }
+      // What the family added to this meal for them counts too (owner, 18 Dec).
+      for (const a of addedAt(person, m.date, m.meal)) addInto(numbers, a.per, a.count);
       out.push({ who: plate.who, date: m.date, meal: m.meal, numbers, unknown });
     }
   }

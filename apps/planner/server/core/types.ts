@@ -5,7 +5,7 @@
 /** The family's words behind a fact: what was said, by whom, on which day. */
 export type Said = { quote: string; by?: string | null; on?: string | null };
 
-import type { NutritionTarget, Portion, Tracking } from "./nutrition";
+import type { AddedDish, NutritionTarget, Portion, Tracking } from "./nutrition";
 
 /** A stay (visitors) or a time away, with explicit inclusive dates as the model resolved them; meals: [] for every meal. */
 export type DatedPresence = { from: string; to: string; meals?: string[]; words?: string | null };
@@ -60,6 +60,9 @@ export type TreeNode = {
    *  tracked). A person's own: what they usually have of each dish, and the targets they stated. */
   nutrition?: Tracking;
   portions?: Portion[];
+  /** Dishes the family added to this person's meal themselves, each for that one meal only (owner, 18 Dec): never part of the
+   *  plan, so no re-plan drops them; counted in their numbers (nutrition.ts AddedDish). */
+  added?: AddedDish[];
   targets?: NutritionTarget[];
   /** A person's age in years, as the read gave it when it was said (live run 6: code knows their life stage from it; the about
    *  line keeps their words). */

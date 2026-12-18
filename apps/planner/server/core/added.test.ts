@@ -1,0 +1,163 @@
+// A dish the family adds to one person's meal (owner, 18 Dec, plates v2 decision 7): for that meal only, counted in their numbers,
+// kept across re-plans, and its ingredients on the shopping list like a planned dish's (owner's reversal, 18 Dec).
+import { describe, expect, it } from "bun:test";
+import { boot } from "../testkit";
+import { setFamilyNumbers } from "../dishBook";
+import { library } from "../db/schema";
+import { planUse, itemFor } from "../items";
+import { fakeModel, numbersAnswer } from "./fakeModel.fixture";
+import { addedLine, addedNote, type AddedDish } from "./nutrition";
+import type { PlannedMeal } from "./types";
+
+const NOW = () => new Date("2026-12-02T10:00:00");
+const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
+const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id[0]!.toUpperCase() + id.slice(1), parent: "household", about: [], presence: { usuallyHome: true }, said: [], needs: [], ...extra });
+const AIM = { id: "t1", nutrient: "protein_g", min: 60, said: { quote: "at least 60 g protein" } };
+const HOUSE = (tracked = true) => ({ tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [], ...(tracked ? { nutrition: { on: true } } : {}) },
+  person("ekta", { portions: [{ dish: "Phulka", count: 2, by: "family" }], targets: [AIM], sex: "woman", adult: true }), person("viru")],
+  routine: { meals: [{ name: "Dinner", usual: "roti" }, { name: "Lunch", usual: "rice" }], where: [], cooks: [], words: [] }, weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } });
+const dinner = (date: string, dishes: string[], status: PlannedMeal["status"] = "cook"): PlannedMeal => ({ date, meal: "Dinner", status, dishes, plates: status === "cook" ? [{ who: "household", dishes }] : [] });
+const DAY = "2026-12-04";
+
+async function start(opts: { tracked?: boolean; model?: ReturnType<typeof fakeModel> } = {}) {
+  const k = await boot({ now: NOW, ...(opts.model ? { model: opts.model } : {}) });
+  const stored = k.planner.week.households.load();
+  k.planner.week.households.save({ ...stored, household: HOUSE(opts.tracked ?? true) as never }, "test");
+  setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
+  // The family's own dishes: Palak paneer and Nani's dal at dinner, Lemon rice at lunch.
+  for (const [name, slot] of [["Palak paneer", "Dinner"], ["Nani's dal", "Dinner"], ["Lemon rice", "Lunch"]] as const)
+    k.kit.db.insert(library).values({ key: name.toLowerCase(), slot, name, origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "test" }).run();
+  setFamilyNumbers(k.kit.db, { dish: "Palak paneer", meal: "Dinner", numbers: per(220, 11), unit: "katori" }, "test");
+  k.planner.week.plans.save([dinner(DAY, ["Phulka"]), dinner("2026-12-05", [], "eat_out")], "app");
+  return k;
+}
+type K = Awaited<ReturnType<typeof start>>;
+const post = async (k: K, path: string, body: object) => {
+  const r = await k.hono.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { status: r.status, body: (await r.json()) as any };
+};
+const get = async (k: K, path: string) => { const r = await k.hono.request(path); return { status: r.status, body: (await r.json()) as any }; };
+const plate = async (k: K, who = "ekta", date = DAY) => (await get(k, `/api/plan/nutrition?from=${date}&to=${date}`)).body.plates.find((p: any) => p.who === who);
+const addedOf = (k: K, who = "ekta"): AddedDish[] => k.planner.week.households.load().household.tree.find((n) => n.id === who)!.added ?? [];
+
+describe("the add sheet's search", () => {
+  it("with nothing typed: the family's dishes of that meal, each with its measure, the person's usual count and numbers", async () => {
+    const k = await start();
+    const r = await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}`);
+    expect(r.status).toBe(200);
+    // Phulka is theirs too (its numbers are the family's); Lemon rice is a lunch dish.
+    expect(r.body.family.map((h: any) => h.dish)).toEqual(["Phulka", "Palak paneer", "Nani's dal"]);
+    // Her own count of phulka (2); of palak paneer, which she has no portion of, a woman's share of the catalog's katori.
+    expect(r.body.family[0]).toEqual({ dish: "Phulka", unit: "piece", count: 2, per: per(70, 2.5), family: true, estimated: false });
+    expect(r.body.family[1]).toEqual({ dish: "Palak paneer", unit: "katori", count: 0.75, per: per(220, 11), family: true, estimated: false });
+    // Nani's dal has no numbers yet: picking it reads them.
+    expect(r.body.family[2]).toMatchObject({ dish: "Nani's dal", unit: null, per: null, family: true });
+    expect(r.body.more).toEqual([]);
+  });
+
+  it("typed: the family's dishes with it in their name, then the catalog's; a woman's usual count is her share of the catalog's", async () => {
+    const k = await start();
+    const r = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}&q=dal`)).body;
+    expect(r.family.map((h: any) => h.dish)).toEqual(["Nani's dal"]);
+    expect(r.more.length).toBeGreaterThan(1);
+    expect(r.more.every((h: any) => /dal/i.test(h.dish) && !h.family && !h.estimated)).toBe(true);
+    const rice = (await get(k, `/api/plan/dishes?who=ekta&meal=Dinner&date=${DAY}&q=steamed rice`)).body.more[0];
+    expect(rice).toMatchObject({ dish: "Steamed rice", unit: "big bowl", family: false });
+    expect(rice.count).toBeGreaterThan(0);
+    expect((await get(k, `/api/plan/dishes?who=nobody&meal=Dinner&date=${DAY}`)).status).toBe(400);
+  });
+});
+
+describe("an added dish", () => {
+  it("is on that person's plate at that meal only, counted in their numbers, in the measure chosen (numbers by millilitres)", async () => {
+    const k = await start();
+    const before = await plate(k);
+    const r = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Sprouts salad", count: 1, by_name: "Ekta" });
+    expect(r.status).toBe(200);
+    expect(r.body.added).toMatchObject({ dish: "Sprouts salad", date: DAY, meal: "Dinner", count: 1, unit: "katori", by: "Ekta" });
+    expect(r.body.added.estimated).toBeUndefined();
+    const after = await plate(k);
+    expect(after.numbers.protein_g).toBeCloseTo(before.numbers.protein_g + 7.5, 5);
+    expect(after.dishes.at(-1)).toEqual({ dish: "Sprouts salad", count: 1, unit: "katori", numbers: r.body.added.per, added: { id: r.body.added.id, by: "Ekta", estimated: false } });
+    // Viru's plate and Ekta's other days are untouched.
+    expect((await plate(k, "viru")).dishes.map((x: any) => x.dish)).toEqual(["Phulka"]);
+    // Curd served in a glass (250 ml) instead of its katori (150 ml): the same count, numbers for the bigger measure.
+    const g = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1, unit: "glass" });
+    expect(g.body.added.unit).toBe("glass");
+    expect(g.body.added.per.kcal).toBeCloseTo(95.7 * 250 / 150, 5);
+    expect(g.body.added.ingredients.find((x: any) => x.name === "milk").grams).toBeCloseTo(154.5 * 250 / 150, 5);
+    // A piece will not turn into a glass.
+    expect((await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Phulka", count: 1, unit: "glass" })).status).toBe(400);
+  });
+
+  it("steps, comes off at none, and every change can be undone exactly", async () => {
+    const k = await start();
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Palak paneer", count: 1 });
+    const step = await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 1.25 });
+    expect(step.body.was).toEqual(added);
+    expect(addedOf(k)[0]!.count).toBe(1.25);
+    expect((await post(k, "/api/plan/added/restore", { who: "ekta", id: added.id, item: step.body.was })).status).toBe(200);
+    expect(addedOf(k)).toEqual([added]);
+    const off = await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 0 });
+    expect(off.body.removed).toBe(added.id);
+    expect(addedOf(k)).toEqual([]);
+    await post(k, "/api/plan/added/restore", { who: "ekta", id: added.id, item: off.body.was });
+    expect(addedOf(k)).toEqual([added]);
+    // The add itself undone (the toast's Undo): taken off.
+    await post(k, "/api/plan/added/restore", { who: "ekta", id: added.id, item: null });
+    expect(addedOf(k)).toEqual([]);
+    expect((await post(k, "/api/plan/added/set", { who: "ekta", id: "nope", count: 1 })).status).toBe(400);
+  });
+
+  it("is refused for a meal they have no plate at, and with tracking off", async () => {
+    const k = await start();
+    const out = await post(k, "/api/plan/added", { who: "ekta", date: "2026-12-05", meal: "Dinner", dish: "Curd", count: 1 });
+    expect(out.status).toBe(400);
+    expect(out.body.reason).toContain("no plate");
+    const off = await start({ tracked: false });
+    expect((await post(off, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 })).status).toBe(400);
+  });
+
+  it("is kept when the meal is planned again, and the plan and score steps are told it is the family's", async () => {
+    const k = await start();
+    await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 0.5 });
+    k.planner.week.plans.save([dinner(DAY, ["Phulka", "Dal tadka"])], "app");
+    expect((await plate(k)).dishes.map((x: any) => x.dish)).toEqual(["Phulka", "Dal tadka", "Curd"]);
+    const h = k.planner.week.households.load().household;
+    expect(addedNote({ date: DAY, meal: "Dinner" }, h, "ekta")).toBe(" [added by the family for this meal only, theirs, kept whatever is planned: Curd 0.5 katori]");
+    expect(addedNote({ date: DAY, meal: "Lunch" }, h, "ekta")).toBe("");
+    expect(addedLine(h, DAY, "Dinner")).toContain("ekta: Curd 0.5 katori");
+    expect(addedLine(h, DAY, "Lunch")).toBe(null);
+  });
+
+  it("typed and on no list: its numbers are read once, marked estimated, and kept in the dish book", async () => {
+    const model = fakeModel({ numbers: [numbersAnswer(() => ({ unit: "glass", kcal: 180, protein_g: 6, carbs_g: 28, fat_g: 5, fibre_g: 2 }), () => 1)] });
+    const k = await start({ model });
+    const est = await post(k, "/api/plan/added/estimate", { who: "ekta", date: DAY, meal: "Dinner", dish: "Nani's ragi drink" });
+    expect(est.status).toBe(200);
+    expect(est.body.dish).toMatchObject({ dish: "Nani's ragi drink", unit: "glass", count: 1, family: false, estimated: true });
+    expect(est.body.dish.per.kcal).toBeGreaterThan(0);
+    const add = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Nani's ragi drink", count: 1 });
+    expect(add.body.added).toMatchObject({ estimated: true, unit: "glass" });
+    // One read: the add used the numbers the estimate kept.
+    expect(model.purposes()).toEqual(["numbers"]);
+    expect((await plate(k)).dishes.at(-1).added.estimated).toBe(true);
+  });
+});
+
+describe("an added dish's ingredients on the shopping list (owner, 18 Dec)", () => {
+  it("a follows-plan item the added dish uses is needed for that meal, scaled to the amount; taken off, it is not", async () => {
+    const k = await start();
+    await k.op("set_item", { item: "milk", follows_plan: true });
+    const it = () => itemFor(k.kit.db, "milk")!;
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 2 });
+    const use = planUse(k.kit.db, it(), "2026-12-01");
+    expect(use).toHaveLength(1);
+    expect(use[0]).toMatchObject({ date: DAY, slot: "Dinner" });
+    expect(use[0]!.amount).toBeCloseTo(154.5 * 2, 5);
+    // Undo (or a step to none) takes it back off the list.
+    await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 0 });
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+  });
+});

@@ -17,6 +17,7 @@ import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
 import { prepHabits, prepOpenOf, setPrepHabit } from "./prepBook";
 import { mountCoreRoutes } from "./routes";
+import { mountAddedRoutes } from "./added";
 import { householdFacts, interviewOpen, openSetupQuestions, setupStatus } from "./setup";
 import { runModelUpgrades } from "../upgrades";
 
@@ -90,5 +91,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     setPrepHabit: (h, by) => setPrepHabit(d.db, h, by, d.emit),
   });
   mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, numbers, household: d.household, now: d.now, ...(d.attached ? { attached: d.attached } : {}) });
+  // The family's own dishes on one person's meal (owner, 18 Dec): search, add, step, Undo.
+  mountAddedRoutes(hono, { db: d.db, households, plans, numbers, ask, household: d.household, now: d.now });
   return { week: { plans, households, numbers }, cycle: run, upgrade };
 }
