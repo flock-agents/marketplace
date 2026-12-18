@@ -378,8 +378,10 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
     const meals = plan.filter((m) => m.date === d.date && m.meal in d.meals).map(mealKey);
     for (const t of person?.targets ?? []) {
       const have = d.numbers[t.nutrient];
-      const low = t.min !== null && t.min !== undefined && have < t.min;
-      const high = t.max !== null && t.max !== undefined && have > t.max;
+      // Judged on the value as shown (rounded), as the page's verdict (live run 12: 79.8 g was "Aim met · 80 of 80 g" there).
+      const shown = Math.round(have);
+      const low = t.min !== null && t.min !== undefined && shown < t.min;
+      const high = t.max !== null && t.max !== undefined && shown > t.max;
       if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals, byMeal: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, n[t.nutrient]])) });
     }
   }

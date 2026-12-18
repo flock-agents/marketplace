@@ -160,6 +160,16 @@ describe("target gaps", () => {
   const day = [meal("2026-12-15", "Breakfast", { dad: ["A"] }), meal("2026-12-15", "Lunch", { dad: ["B"] }), meal("2026-12-15", "Dinner", { dad: ["C"] })];
   const hh = (t: NutritionTarget) => house({ name: "Dad", targets: [t], portions: ["A", "B", "C"].map((dish) => ({ dish, count: 1, by: "model" as const })) });
 
+  // Live run 12 (fix round 9, item 6): 79.8 g read "Aim met · 80 of 80 g" on the page and "0 g to go" in still_short. One rule:
+  // the day's value is compared as shown, rounded.
+  test("a day judged on its value as shown: 38.8 g meets 39 g, misses 40 g", () => {
+    const of = (d: string) => (d.toLowerCase() === "a" ? side(6.8, 50) : gof(d));
+    expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ min: 39 })), of)), hh(target({ min: 39 })), day)).toEqual([]);
+    expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ min: 40 })), of)), hh(target({ min: 40 })), day)).toHaveLength(1);
+    expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ max: 38 })), of)), hh(target({ max: 38 })), day)).toHaveLength(1);
+    expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ max: 39 })), of)), hh(target({ max: 39 })), day)).toEqual([]);
+  });
+
   test("targetGaps min", () => {
     const h = hh(target({ min: 60 }));
     const gaps = targetGaps(dayNumbers(plateNumbers(day, h, gof)), h, day);
