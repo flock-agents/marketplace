@@ -5,12 +5,12 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { MODEL_UPGRADES, modelUpgradeDue, olderThan, runModelUpgrades, runUpgrades, UPGRADES } from "./upgrades";
 import { askWith } from "./core/ask";
-import { fakeModel } from "./core/fakeModel.fixture";
+import { fakeModel, numbersAnswer } from "./core/fakeModel.fixture";
 import { portionPeople } from "./core/numbers";
 import { WHO_SCHEMA, WHO_SYSTEM } from "./core/whoIsWho";
 
-/** The last version of all; BEFORE_MODEL: the last sync step a home with no model call yet reaches (the model steps wait). */
-const LAST = UPGRADES[UPGRADES.length - 1].version;
+/** The last version of all (sync and model steps); BEFORE_MODEL: the last sync step a home with no model call yet reaches (the model steps wait). */
+const LAST = [...UPGRADES, ...MODEL_UPGRADES].map((u) => u.version).reduce((a, b) => (olderThan(a, b) ? b : a));
 const BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).at(-1)!.version;
 const SYNC_BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).length;
 
@@ -244,7 +244,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
   const run = (k: Awaited<ReturnType<typeof boot>>, ask: ReturnType<typeof askWith>, logged: string[] = []) => runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
-    expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6"]);
+    expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6", "5.7.8"]);
     // 5.7.7 (measures) comes after them and runs once they are done.
     expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7"]);
   });
@@ -549,8 +549,82 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
     const after: string[] = [];
     await runModelUpgrades(k.kit.db, () => {}, askWith(fakeModel({ people: [] })), NOW, (l) => after.push(l));
     expect(k.rows("house")[0].data_version).toBe(LAST);
-    expect(after.at(-1)).toBe('data 5.7.7 (measures by the type of food): {"numbers":0,"rows":0,"homes":0}');
+    expect(after).toContain('data 5.7.7 (measures by the type of food): {"numbers":0,"rows":0,"homes":0}');
     expect(k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!.portions).toEqual([
       { dish: "Steamed rice", count: 0.5, unit: "big bowl", by: "family" }, { dish: "Jeera rice", count: 1, by: "family" }]);
+  });
+});
+
+// Live run 10: 5.7.7 left Milk in a cup (the catalog had no Milk, the old home's book kept a model's cup). Milk is the catalog's
+// now (a glass), and a dish neither the catalog nor the family gave numbers for, still in a cup or a bowl, is read again by the
+// numbers read every such dish takes: the measure the model gives it now is the one its rows move to, by millilitres.
+describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
+  const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  const per = (kcal: number) => ({ kcal, protein_g: 4, carbs_g: 20, fat_g: 3, fibre_g: 0 });
+  async function home(answers: Record<string, unknown[]>) {
+    const { library, house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    // A home past 5.7.7 (live run 10's).
+    k.kit.db.update(house).set({ data_version: "5.7.7" }).run();
+    const row = (name: string, nutrition: object) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Breakfast", name, origin: "planner_made", contains: "[]",
+      nutrition: JSON.stringify(nutrition), updated_by: "app" }).run();
+    row("Milk", { unit: "cup", per: per(146), from: "model", ingredients: [{ name: "milk", grams: 200 }] });
+    row("Badam shake", { unit: "cup", per: per(200), from: "model", ingredients: [{ name: "milk", grams: 180 }] });
+    row("Nimbu soda", { unit: "cup", per: per(40), from: "model", ingredients: [{ name: "lemon juice", grams: 20 }] });
+    row("Kashayam", { unit: "cup", per: per(20), from: "family" });
+    row("Masala chai", { unit: "cup", per: per(90), from: "model", ingredients: [{ name: "milk", grams: 100 }] });
+    const stored = k.planner.week.households.load();
+    const tree = [person("household", { kind: "household", nutrition: { on: true } }), person("ekta", { portions: [
+      { dish: "Milk", count: 1, unit: "cup", by: "model", stage: "woman" }, { dish: "Milk", meal: "Dinner", count: 1.5, by: "family" },
+      { dish: "Badam shake", count: 1, by: "family" }, { dish: "Nimbu soda", count: 1, by: "family" }, { dish: "Kashayam", count: 0.5, by: "family" },
+      { dish: "Masala chai", count: 1, by: "family" }] })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    const model = fakeModel(answers);
+    return { k, model, ask: askWith(model) };
+  }
+  const shake = numbersAnswer((dish) => (dish === "Badam shake" ? { unit: "glass", kcal: 250, protein_g: 9, carbs_g: 25, fat_g: 12, fibre_g: 1 }
+    : { unit: "cup", kcal: 40, protein_g: 0, carbs_g: 10, fat_g: 0, fibre_g: 0 }));
+  const portions = (k: Awaited<ReturnType<typeof boot>>) => k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!.portions;
+
+  it("Milk moves to the catalog's glass with no call; a dish only a model knew is read again in one call and follows the measure it gives", async () => {
+    const { dishNumbers } = await import("./dishBook");
+    const { k, model, ask } = await home({ numbers: [shake] });
+    const logged: string[] = [];
+    await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.8 (measures the numbers read gives): {"numbers":2,"rows":3,"homes":1}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.8");
+    // One call, for the two dishes no catalog and no family gave numbers for (the catalog's Milk and chai need none).
+    expect(model.purposes()).toEqual(["numbers"]);
+    expect(model.calls[0].user).toContain("Badam shake");
+    expect(model.calls[0].user).toContain("Nimbu soda");
+    expect(model.calls[0].user).not.toContain("Kashayam");
+    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "glass", per: { kcal: 188.3, protein_g: 8.5 } });
+    expect(dishNumbers(k.kit.db, "Badam shake")).toMatchObject({ unit: "glass" });
+    // The family's own numbers, and a dish whose measure is the same, are kept as they were.
+    expect(dishNumbers(k.kit.db, "Kashayam")).toMatchObject({ unit: "cup", per: per(20), from: "family" });
+    expect(dishNumbers(k.kit.db, "Nimbu soda")).toMatchObject({ unit: "cup", per: per(40) });
+    expect(dishNumbers(k.kit.db, "Masala chai")).toMatchObject({ unit: "cup", per: per(90) });
+    expect(portions(k)).toEqual([
+      // 1 cup is 0.8 glass, on the step ¾; 1½ cups 1.2, on the step 1¼.
+      { dish: "Milk", count: 0.75, unit: "glass", by: "model", stage: "woman" }, { dish: "Milk", meal: "Dinner", count: 1.25, unit: "glass", by: "family" },
+      { dish: "Badam shake", count: 0.75, unit: "glass", by: "family" }, { dish: "Nimbu soda", count: 1, by: "family" }, { dish: "Kashayam", count: 0.5, by: "family" },
+      { dish: "Masala chai", count: 1, by: "family" }]);
+    // Done: never run again.
+    expect(modelUpgradeDue(k.kit.db)).toBeNull();
+  });
+
+  it("a failed read moves nothing and leaves the version where it was; the next run tries again", async () => {
+    const { dishNumbers } = await import("./dishBook");
+    const { k, ask } = await home({});
+    const logged: string[] = [];
+    await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(["data 5.7.8 (measures the numbers read gives): not done, tried again next time"]);
+    expect(k.rows("house")[0].data_version).toBe("5.7.7");
+    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "cup" });
+    expect(portions(k)![0]).toEqual({ dish: "Milk", count: 1, unit: "cup", by: "model", stage: "woman" });
+    await runModelUpgrades(k.kit.db, () => {}, askWith(fakeModel({ numbers: [shake] })), NOW, () => {});
+    expect(k.rows("house")[0].data_version).toBe("5.7.8");
+    expect(portions(k)![0]).toEqual({ dish: "Milk", count: 0.75, unit: "glass", by: "model", stage: "woman" });
   });
 });

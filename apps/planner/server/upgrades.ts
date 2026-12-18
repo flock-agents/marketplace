@@ -11,10 +11,11 @@ import { roundPortion } from "./core/stages";
 import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
 import { recomputeItem } from "./items";
-import { dishNumbers } from "./dishBook";
+import { dishNumbers, ingredientStore, keepReadNumbers } from "./dishBook";
 import { dropOldLines, emitAll, type Change } from "./cart";
 import type { Ask } from "./core/ask";
 import { toReadWho, whoIsWho } from "./core/whoIsWho";
+import { readNumbers } from "./core/numbers";
 import { restaged } from "./core/stages";
 import type { TreeNode } from "./core/types";
 
@@ -308,11 +309,68 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
   return { people };
 }
 
+/** Measures the numbers read gives (live run 10: 5.7.7 left Milk in a cup, as the old home's book kept a model's cup and the catalog
+ *  had no Milk). Each dish whose numbers a model gave in a cup or the old bowl, the family never their own, is read again by the
+ *  numbers read every such dish takes (core/numbers.ts readNumbers): a catalog dish from the catalog with no call (Milk, a glass now),
+ *  the rest in one call, the measure the model gives it now. A dish whose measure changed keeps the new numbers, and every portion
+ *  row of it in the old measure (its own unit, or none: the book's) is said in the new one, the same amount on the new one's step
+ *  (as 5.7.7 does). A failed call moves nothing (tried again next time); a dish the read dropped stays as it is. Code converts by millilitres; it never reads words. */
+async function measuresByModel(ask: Ask, db: Db, changes: Change[]): Promise<Record<string, number> | null> {
+  const OLD_ML: Record<string, number> = { bowl: 150, cup: ML.cup! };
+  const old = new Map<string, { name: string; meal: string; unit: string }>();
+  for (const r of db.select().from(library).all()) {
+    const key = wordKey(r.name);
+    if (old.has(key)) continue;
+    const n = dishNumbers(db, r.name);
+    if (n?.from === "model" && OLD_ML[n.unit as string]) old.set(key, { name: r.name, meal: r.slot, unit: n.unit });
+  }
+  if (!old.size) return { numbers: 0, rows: 0, homes: 0 };
+  const r = await readNumbers(ask, [...old.values()].map((x) => x.name), undefined, [], { store: ingredientStore(db), catalog: catalogNumbers });
+  // The call failed (none of the dishes it was asked for came back, a catalog dish's numbers need none): nothing moves.
+  const asked = [...old.values()].filter((x) => !catalogNumbers(x.name));
+  if (!r.ok || (asked.length && !asked.some((x) => r.json.some((y) => wordKey(y.dish) === wordKey(x.name))))) return null;
+  // The dishes whose measure changed to one millilitres convert to, with the factor from the old one.
+  const moved = new Map<string, { to: Measure; f: number; from: string }>();
+  const keep: Parameters<typeof keepReadNumbers>[1][number][] = [];
+  for (const x of r.json) {
+    const was = old.get(wordKey(x.dish)), to = asMeasure(x.unit);
+    if (!was || !to || to === was.unit || !ML[to]) continue;
+    moved.set(wordKey(x.dish), { to, f: OLD_ML[was.unit]! / ML[to]!, from: was.unit });
+    keep.push({ dish: was.name, meal: was.meal, unit: to, per: x.per, ingredients: x.ingredients });
+  }
+  if (!moved.size) return { numbers: 0, rows: 0, homes: 0 };
+  return db.transaction((txRaw) => {
+    const tx = txRaw as unknown as Db;
+    keepReadNumbers(tx, keep, "app", (...c) => changes.push(c));
+    let rows = 0, homes = 0;
+    type Row = { dish?: unknown; extra?: unknown; count?: unknown; unit?: unknown };
+    for (const h of tx.select().from(planner_household).all()) {
+      let tree: { portions?: Row[] }[];
+      try { tree = JSON.parse(h.tree); } catch { continue; }
+      if (!Array.isArray(tree)) continue;
+      let here = 0;
+      const out = tree.map((n) => (!Array.isArray(n?.portions) ? n : { ...n, portions: n.portions.map((p) => {
+        const food = typeof p?.extra === "string" && p.extra.trim() ? p.extra : typeof p?.dish === "string" ? p.dish : "";
+        const m = food ? moved.get(wordKey(food)) : undefined;
+        if (!m || typeof p.count !== "number" || (p.unit !== undefined && p.unit !== m.from)) return p;
+        here++;
+        return { ...p, unit: m.to, count: roundPortion(p.count * m.f, m.to) };
+      }) }));
+      if (!here) continue;
+      tx.update(planner_household).set({ tree: JSON.stringify(out) }).where(eq(planner_household.id, h.id)).run();
+      changes.push(["planner_household", h.id, "update", "app"]);
+      rows += here; homes++;
+    }
+    return { numbers: moved.size, rows, homes };
+  });
+}
+
 /** The upgrades that need the model, oldest first, in version order with UPGRADES. */
 export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name: "who is who from the notes", run: whoFromNotes },
   // Live run 7: 5.7.5 left the owner's sex empty (the call did not know how people relate). Run again with the relations: it fills
   // only what is still missing.
-  { version: "5.7.6", name: "who is who from the notes, again", run: whoFromNotes }];
+  { version: "5.7.6", name: "who is who from the notes, again", run: whoFromNotes },
+  { version: "5.7.8", name: "measures the numbers read gives", run: measuresByModel }];
 
 /** The model upgrade this home is due: the first not done, once every sync step before it is done (a home that has not had
  *  its sync steps, such as a test's, is never due). */
