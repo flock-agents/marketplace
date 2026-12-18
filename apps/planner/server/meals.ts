@@ -58,7 +58,9 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
 }
 
 /** Reads the week: the plan store and the tree (for names). */
-export type WeekDeps = { plans: PlanStore; households: HouseholdStore; /** The dish book's numbers: with them, a tracked house's days carry its people's nutrition. */ numbers?: NumbersBook };
+export type WeekDeps = { plans: PlanStore; households: HouseholdStore; /** The dish book's numbers: with them, a tracked house's days carry its people's nutrition. */ numbers?: NumbersBook;
+  /** Sizes an edited meal's dishes for its tracked plates, queued behind the turn in flight (cycle.ts sizeMeal); never awaited. */
+  sizeMeal?: (date: string, meal: string) => void };
 
 export function weekView(db: Db, d: WeekDeps, weekStart: string): WeekView {
   const meals = d.plans.list(weekStart, addDays(weekStart, 6));
@@ -108,6 +110,8 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
     // does not hold here, the family's edit is the meal-wide decision (re-review 7 R7-1).
     const h = d.households.load().household;
     d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf, { own: true }));
+    // Its dishes sized for every tracked plate they land on (fix round 10): queued, the edit answers at once.
+    if (dishes) d.sizeMeal?.(date, meal);
     return { body: { ok: true } };
   });
 }

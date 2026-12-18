@@ -1812,9 +1812,28 @@ export function cycle(d: CycleDeps) {
     running = next.catch(() => undefined);
     return next;
   };
+  /** A meal the family edited on the Week page (fix round 10, live run 12: a dish added there stayed "not counted yet"): each
+   *  tracked person's plate there is sized in the plan's own numbers read (readPlanNumbers): a catalog dish by their stage's
+   *  share with no call, any other dish read once and kept in the dish book. In turn, so it never races a message's save. */
+  async function sizeMeal(date: string, meal: string): Promise<void> {
+    const m = d.plans.list(date, date).find((x) => x.meal.toLowerCase() === meal.toLowerCase());
+    const h = d.households.load().household;
+    if (!m || m.status !== "cook" || !tracked(h).length) return;
+    const sized = await readPlanNumbers(h, [asPlanned(m)]);
+    if (sized === h) return;
+    const cur = d.households.load();
+    // The rows the read added, onto the household as saved now (a person's own row of the dish is never doubled).
+    const tree = cur.household.tree.map((n) => {
+      const had = h.tree.find((x) => x.id === n.id)?.portions ?? [];
+      const rows = (sized.tree.find((x) => x.id === n.id)?.portions ?? []).slice(had.length)
+        .filter((r) => !(n.portions ?? []).some((x) => x.dish && dishKey(x.dish) === dishKey(r.dish) && !x.extra && !x.date));
+      return rows.length ? { ...n, portions: [...(n.portions ?? []), ...rows] } : n;
+    });
+    d.households.save({ ...cur, household: { ...cur.household, tree } }, "app");
+  }
   /** Resolves once the turn and the plan update in flight when called are done (the reminder reads the plan after them). */
   const idle = (): Promise<void> => Promise.all([running, updating]).then(() => undefined);
   return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage,
-    setTracking: inTurn(setTracking), idle };
+    setTracking: inTurn(setTracking), sizeMeal: inTurn(sizeMeal), idle };
 }
 export type Cycle = ReturnType<typeof cycle>;

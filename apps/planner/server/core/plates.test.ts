@@ -3,7 +3,7 @@
 // one person (missi roti for a child from the adults' roti dough) is cheap for the cook. Scores are logged and kept per meal.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, said } from "./fakeModel.fixture";
+import { allPass, fakeModel, numbersAnswer, said } from "./fakeModel.fixture";
 import { SCORE_SCHEMA } from "./score";
 import { planPrompt, TARGET_HABIT_RULE } from "./plan";
 import type { PlannedMeal } from "./types";
@@ -267,5 +267,37 @@ describe("a menu edit on the Week page keeps each person's plate in step (live r
       plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }] }], "app");
     await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Toor dal" }, { dish: "Paneer butter masala" }] });
     expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates.map((p) => p.dishes)).toEqual([["Steamed rice", "Toor dal", "Paneer butter masala"], ["Steamed rice", "Toor dal", "Paneer butter masala"]]);
+  });
+});
+
+// Fix round 10 (live run 12, R9 item 4): a dish added with the Week page's desktop Edit was never sized for a tracked person
+// with no portion row of it ("not counted yet"). After a menu edit, each catalog dish on a tracked plate takes that person's
+// stage share of the catalog's portion (no model call), and a dish the catalog does not know is read in the plan's numbers read.
+describe("a menu edit sizes its dishes for tracked plates", () => {
+  it("a catalog dish by stage with no call; a dish the catalog does not know by the numbers read", async () => {
+    const numbers = numbersAnswer(() => ({ unit: "katori", kcal: 120, protein_g: 4, carbs_g: 15, fat_g: 4, fibre_g: 2 }), () => 1.5, () => "man");
+    const model = fakeModel({ numbers: [numbers] });
+    const k = await boot({ model, now: NOW });
+    const cur = k.planner.week.households.load();
+    const tree = [...cur.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)),
+      { id: "dad", kind: "person", name: "Dad", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, age: 40, sex: "man" }];
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree } as never }, "test");
+    const DAY = "2026-12-03";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice"], plates: [{ who: "dad", dishes: ["Steamed rice"] }] }], "app");
+    const r = await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Toor dal" }, { dish: "Nani's kadhi" }] });
+    expect(r.status).toBe(200);
+    await k.planner.cycle.idle();
+    const dad = k.planner.week.households.load().household.tree.find((n) => n.id === "dad")!;
+    const row = (dish: string) => (dad.portions ?? []).find((x) => x.dish === dish);
+    // Toor dal: the catalog's katori portion at a man's stage, by code.
+    expect(row("Toor dal")).toMatchObject({ by: "model", stage: "man", unit: "katori" });
+    expect(row("Toor dal")!.count).toBeGreaterThan(0);
+    // Nani's kadhi: the one numbers call, which asked only for it.
+    expect(row("Nani's kadhi")).toMatchObject({ by: "model", count: 1.5 });
+    const asked = model.calls.filter((c) => c.purpose === "numbers");
+    expect(asked.length).toBe(1);
+    expect(asked[0]!.user).toContain("Nani's kadhi");
+    expect(asked[0]!.user).not.toContain("Toor dal");
+    expect(k.planner.week.numbers!.of("Nani's kadhi")).toBeTruthy();
   });
 });

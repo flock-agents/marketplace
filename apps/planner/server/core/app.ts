@@ -93,5 +93,5 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, numbers, household: d.household, now: d.now, ...(d.attached ? { attached: d.attached } : {}) });
   // The family's own dishes on one person's meal (owner, 18 Dec): search, add, step, Undo.
   mountAddedRoutes(hono, { db: d.db, households, plans, numbers, ask, household: d.household, now: d.now });
-  return { week: { plans, households, numbers }, cycle: run, upgrade };
+  return { week: { plans, households, numbers, sizeMeal: (date, meal) => { run.sizeMeal(date, meal).catch((e) => log(`edited meal not sized: ${e instanceof Error ? e.message : String(e)}`)); } }, cycle: run, upgrade };
 }
