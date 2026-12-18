@@ -71,11 +71,12 @@ function written(db: Db): string {
 }
 
 /** How well a name matches what was typed (both as norm reads them): 0 the name itself, 1 one or more of its whole words, 2 the
- *  start of a word, 3 inside one; null not at all. */
+ *  start of a word; null not at all (inside a word is no match). */
 function matchRank(name: string, q: string): number | null {
   const n = norm(name);
-  if (!q || !n.includes(q)) return null;
-  return n === q ? 0 : ` ${n} `.includes(` ${q} `) ? 1 : ` ${n}`.includes(` ${q}`) ? 2 : 3;
+  // A real match only (live run 11: "chai" found Lemon rasam by "elumichai"): the name, a whole word of it, or a word's start.
+  if (!q || !` ${n}`.includes(` ${q}`)) return null;
+  return n === q ? 0 : ` ${n} `.includes(` ${q} `) ? 1 : 2;
 }
 /** The names that match, best first (rank, then the shorter name, then by letter), before any cut (live run 10: "dal" cut at
  *  the first 12 by letter never reached Toor dal). `names`: every name a dish is known by (its own first). */

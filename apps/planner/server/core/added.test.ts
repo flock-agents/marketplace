@@ -106,6 +106,11 @@ describe("the add sheet's search: the family's dishes are every dish of their bo
     // A dish by another of its names: "buttermilk" is the catalog's Chaas.
     expect(await more("buttermilk")).toContain("Chaas");
     expect((await more("milk"))[0]).toBe("Milk");
+    // Live run 11: "chai" listed Lemon rice, Lemon rasam, Lemon sevai and Lime pickle (by other names with "chai" inside a word,
+    // elumichai). A match is a name or a word of it that starts with what was typed.
+    const chai = await more("chai");
+    expect(chai[0]).toBe("Masala chai");
+    expect(chai.join(" ")).not.toMatch(/lemon|lime/i);
   });
 
   it("with nothing typed, a few more dishes: small dishes the catalog has, richest in protein first, none their rules keep off", async () => {
