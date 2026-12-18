@@ -324,3 +324,35 @@ describe("familyNumbers (final review I3)", () => {
     expect(familyNumbers(kept, { unit: "piece", per: all })).toEqual({ unit: "piece", per: all });
   });
 });
+
+// Evals 18 Dec, concern 2: the model path gave a child and a man "1 big bowl" of curd rice each (300 ml), twice the catalog's
+// man's 0.5. A dish the catalog does not know now comes with the man's portion, and a person with a stage (and no appetite words)
+// gets their stage's share of it, as a catalog dish does.
+describe("a dish no catalog knows: the man's portion and the stage shares (evals concern 2)", () => {
+  const person = (id: string, stage: "man" | "woman" | "child" | "toddler" | "elder", extra: object = {}) =>
+    ({ id, name: id, relation: id, stage, age: null, about: [], needs: [], said: [], dishes: [{ dish: "Curd rice" }], ...extra });
+  const answer = (man?: number) => ({ dishes: [{ dish: "Curd rice", unit: "big bowl", weight_g: 300, ingredients: [{ name: "Flour", grams: 90 }],
+    ...(man !== undefined ? { man } : {}), portions: ["man", "woman", "child", "toddler", "elder", "big"].map((id) => ({ id, count: 1, stage: "adult" })) }] });
+  const people = [person("man", "man"), person("woman", "woman"), person("child", "child"), person("toddler", "toddler"), person("elder", "elder"),
+    person("big", "man", { appetite: "eats a lot" })];
+  it("each staged person's count is their stage's share of the man's portion, in the measure; appetite words stay the model's", async () => {
+    const ask: Ask = async () => ({ ok: true, json: answer(0.5) as any });
+    const r = await readNumbers(ask, ["Curd rice"], undefined, people, src());
+    const counts = Object.fromEntries((r.ok ? r.json[0].counts ?? [] : []).map((c) => [c.who, c.count]));
+    for (const st of ["man", "woman", "child", "toddler", "elder"] as const) expect(counts[st]).toBe(stagePortion(0.5, "big bowl", st)!);
+    expect(counts.man).toBe(0.5);
+    expect(counts.child).toBeLessThan(counts.man!);
+    expect(counts.big).toBe(1);
+  });
+  it("with no man's portion in the answer, the model's counts are kept", async () => {
+    const ask: Ask = async () => ({ ok: true, json: answer() as any });
+    const r = await readNumbers(ask, ["Curd rice"], undefined, people, src());
+    expect((r.ok ? r.json[0].counts ?? [] : []).every((c) => c.count === 1)).toBe(true);
+  });
+  it("the call asks for the man's portion and states each measure's size", () => {
+    const flat = NUMBERS_SYSTEM.replace(/\s+/g, " ");
+    for (const size of ["katori (150 ml)", "big bowl (300 ml)", "glass (250 ml)", "cup (200 ml)", "tbsp (15 ml)", "tsp (5 ml)"]) expect(flat).toContain(size);
+    expect(NUMBERS_SCHEMA.properties.dishes.items.required).toContain("man");
+    expect(flat).toMatch(/man: a grown man's usual count/);
+  });
+});

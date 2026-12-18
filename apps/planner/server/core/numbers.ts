@@ -66,11 +66,16 @@ for a flatbread's corn flour, corn starch only for a thickener). A pulse cooked 
 peas), never as the fresh vegetable of the same name; fresh or frozen peas stay green peas. Soya chunks or nuggets are defatted soy
 flour. Name the specific pulse the dish implies (toor dal, moong dal, masoor dal, urad dal, chana dal, whole or
 split), never a generic "lentils". Every dish has at least one ingredient.
+man: a grown man's usual count of the dish at one home meal, in the unit you answer, by the measure's size: about 1 katori (150 ml)
+of a curry, dal, vegetable or porridge; about half a big bowl (150 ml) of rice or a rice dish, noodles or pasta, a one-dish rice
+meal too (a big bowl holds two katoris: never a whole one by default); 1 glass of a drink; 1 cup of tea or coffee; 1-2 tbsp of a
+condiment; of pieces, as many as he eats at that meal. A snack, a side or a drink beside the meal is a small portion.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage,
-sized to the stage given: a toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a
+sized to the stage given and to the measure's size (a big bowl is 300 ml: a child's rice is about a quarter of one), from the
+man's portion you give: a toddler (up to 3) has about a third of a man's portion, a child (4 to 12) about half, a teen boy and a
 man a full portion, a woman or a teen girl about three quarters, a teen or an adult (sex not known) about seven eighths, an elder
 about two thirds; a person with no stage given: judge it from their relation and notes.
 A dish given with usual (that person's life stage's usual count of it) for a person whose family said something about their
@@ -92,9 +97,10 @@ const STAGE_KEPT: Record<PortionStage, (typeof JUDGED_STAGES)[number]> = { toddl
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
   dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
   ingredients: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" } }, required: ["name", "grams"] } },
+  man: { type: "number", exclusiveMinimum: 0 },
   portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 },
     stage: { type: "string", enum: Object.keys(STAGE_KEPT) } }, required: ["id", "count", "stage"] } } },
-  required: ["dish", "unit", "weight_g", "ingredients"] } } }, required: ["dishes"] };
+  required: ["dish", "unit", "weight_g", "ingredients", "man"] } } }, required: ["dishes"] };
 /** The schema when people are asked: every row must carry portions (live run 6: optional, the model left them off every row of
  *  a call that asked several people, reproduced at 25 dishes and at 8; with one person it gave them). */
 const NUMBERS_SCHEMA_PEOPLE = { ...NUMBERS_SCHEMA, properties: { dishes: { ...NUMBERS_SCHEMA.properties.dishes, items: {
@@ -156,13 +162,22 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
       return name && grams ? [{ name, grams }] : [];
     });
     if (!known && !ingredients.length) continue;
-    const counts = (Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
+    // A dish no catalog knows (evals 18 Dec, concern 2): a person with a stage, and no words about their appetite, gets their stage's
+    // share of the man's portion the read gives, in their dish's measure, as a catalog dish's (stages.ts stagePortion); else the
+    // model's count for them.
+    const unit = known ?? (x.unit as Measure), man = known ? null : num(x.man);
+    const byStage = (p: (typeof who)[number]): number | null => {
+      if (!man || !p.stage || p.stage === "infant" || p.appetite) return null;
+      return stagePortion(man, unit, p.stage, p.dishes.find((z) => norm(z.dish) === norm(dish))?.unit ?? unit);
+    };
+    const staged = who.flatMap((p) => { const count = p.dishes.some((z) => norm(z.dish) === norm(dish)) ? byStage(p) : null; return count ? [{ who: p.id, count, stage: p.stage as Stage }] : []; });
+    const counts = [...staged, ...(Array.isArray(x.portions) ? x.portions : []).flatMap((c: { id?: unknown; count?: unknown; stage?: unknown }) => {
       const id = String(c?.id ?? ""), count = num(c?.count), p = who.find((y) => y.id === id && y.dishes.some((z) => norm(z.dish) === norm(dish)));
-      if (!count || !p) return [];
+      if (!count || !p || staged.some((y) => y.who === id)) return [];
       const stage: Stage | undefined = p.stage && p.stage !== "infant" ? p.stage : STAGE_KEPT[c?.stage as PortionStage];
       return [{ who: id, count, ...(stage ? { stage } : {}) }];
-    });
-    out.set(dish, { dish, unit: known ?? (x.unit as Measure), ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
+    })];
+    out.set(dish, { dish, unit, ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
   }
   return { ok: true, json: [...out.values()] };
 }
