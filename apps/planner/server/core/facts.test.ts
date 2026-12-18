@@ -285,11 +285,28 @@ describe("the short days are in the view's own days", () => {
   });
   it("the line goes at the end of its own day; a day not in the view, or no view, adds nothing and is not marked", () => {
     const view = "*Monday*\n• Lunch: Rice\n\n*Wednesday*\n• Lunch: Dal\n\n[Week page](/x)";
-    const out = withShortLines(view, [short, tue]);
+    const out = withShortLines(view, [short, tue], ["2026-12-21", "2026-12-23"]);
     expect(out.view).toBe(`*Monday*\n• Lunch: Rice\n${shortLine(short)}\n\n*Wednesday*\n• Lunch: Dal\n\n[Week page](/x)`);
     expect(out.short).toEqual([{ ...short, in_view: true }, tue]);
     expect(withShortLines(null, [short])).toEqual({ view: null, short: [short] });
     expect(withShortLines(view, [])).toEqual({ view, short: [] });
+  });
+  // Re-review 11, R11-1 (the reviewer's repro): matched by the weekday header alone, Ekta's Monday 28 shortfall was written under
+  // Monday 21 and marked in_view, so the right day was said nowhere. Matched by date: only the day with that exact date.
+  it("a short day of another week with the same weekday is never placed under the shown one", () => {
+    const view = "*Monday*\n• Lunch: Rice\n\n*Tuesday*\n• Lunch: Dal\n\n[Week page](/x)";
+    const next = { ...short, why: undefined, have: "67 g", day: "Monday", date: "2026-12-28" };
+    const out = withShortLines(view, [next], ["2026-12-21", "2026-12-22"]);
+    expect(out.view).toBe(view);
+    expect(out.short).toEqual([next]);
+    // The shown Monday's own shortfall still goes under it.
+    expect(withShortLines(view, [short, next], ["2026-12-21", "2026-12-22"]).short.map((x) => !!(x as { in_view?: true }).in_view)).toEqual([true, false]);
+  });
+  it("with no shown dates, or dates that do not match the view's days, nothing is placed", () => {
+    const view = "*Monday*\n• Lunch: Rice\n\n[Week page](/x)";
+    expect(withShortLines(view, [short])).toEqual({ view, short: [short] });
+    expect(withShortLines(view, [short], ["2026-12-21", "2026-12-22"])).toEqual({ view, short: [short] });
+    expect(withShortLines(view, [short], ["2026-12-22"])).toEqual({ view, short: [short] });
   });
   it("the skill: an in_view day is never said again, the view is sent inside its one message, trimmed by whole days with their lines", () => {
     const skill = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8");

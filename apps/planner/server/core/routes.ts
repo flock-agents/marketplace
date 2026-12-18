@@ -30,18 +30,20 @@ export const NOT_READ_SAY = "Say in a few words that you'll come back to this sh
 /** A short day as one line of the view (live run 12, fix round 9: the reasons never reached the family). */
 export const shortLine = (x: Short): string => `Still short for ${x.person}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`;
 /** Each short day's line at the end of its own day in the view (review R9-1, R9-4): sending fewer whole days keeps the lines in
- *  step, and the view stays the one message. Those entries are marked `in_view` (the Butler never says them again); a day the
- *  view does not show, or no view at all, adds nothing: the Butler says it in its reply. */
-export function withShortLines(view: string | null, short: readonly Short[]): { view: string | null; short: (Short & { in_view?: true })[] } {
-  if (!view || !short.length) return { view, short: [...short] };
+ *  step, and the view stays the one message. Days are matched by date (re-review 11 R11-1: by weekday alone, next Monday's
+ *  shortfall went under this Monday): `dates` are the view's shown days, in order, one per day header; when they do not line up
+ *  with the view's headers, nothing is placed. Placed entries are marked `in_view` (the Butler never says them again); any other
+ *  (a day the view does not show, no view, no dates) adds nothing: the Butler says it in its reply. */
+export function withShortLines(view: string | null, short: readonly Short[], dates: readonly string[] = []): { view: string | null; short: (Short & { in_view?: true })[] } {
+  if (!view || !short.length || !dates.length) return { view, short: [...short] };
   const parts = view.split("\n\n");
-  const header = (date: string) => `*${dayName(weekdayOf(date))}*`;
-  const heads = parts.map((p) => p.split("\n")[0]!.trim());
-  // A weekday shown twice (two Mondays) is not guessed: that entry stays for the Butler's reply.
-  const at = (date: string) => (heads.filter((h) => h === header(date)).length === 1 ? heads.indexOf(header(date)) : -1);
+  const days = parts.map((p, i) => [p.split("\n")[0]!.trim(), i] as const).filter(([h]) => /^\*[A-Z][a-z]+day\*$/.test(h));
+  const lined = days.length === dates.length && days.every(([h], n) => h === `*${dayName(weekdayOf(dates[n]!))}*`);
+  if (!lined) return { view, short: [...short] };
+  const at = new Map(dates.map((d, n) => [d, days[n]![1]]));
   const out = short.map((x) => {
-    const i = at(x.date);
-    if (i < 0) return { ...x };
+    const i = at.get(x.date);
+    if (i === undefined) return { ...x };
     parts[i] = `${parts[i]}\n${shortLine(x)}`;
     return { ...x, in_view: true as const };
   });
@@ -207,7 +209,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
   /** `short`: the short days go into the view (fix round 9); never on set_tracking's portion read-back (turning tracking on only
    *  informs, owner 16 Dec). */
-  const factsBody = (f: Facts, household: unknown, short = true) => { const shown = short ? withShortLines(f.view, f.still_short) : { view: f.view, short: f.still_short }, view = shown.view; return ({ saved: f.saved, changed: f.changed, still_short: shown.short, ask: f.ask, view,
+  const factsBody = (f: Facts, household: unknown, short = true) => { const shown = short ? withShortLines(f.view, f.still_short, f.viewDates) : { view: f.view, short: f.still_short }, view = shown.view; return ({ saved: f.saved, changed: f.changed, still_short: shown.short, ask: f.ask, view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
     ...(view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) }); };
 

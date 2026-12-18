@@ -31,6 +31,8 @@ export type AskFact = { id: string; text: string; options?: string[]; exact?: tr
  *  the template text the Butler sends unchanged (the plan's days, a person's portions, a numbered list of saved rules), null when
  *  there is nothing to show; `notes`: anything else that is so ("nothing was kept: no dish of yours fits 'our dal'"). */
 export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Short[]; ask: AskFact[]; view: string | null; notes: string[];
+  /** The dates of the days `view` shows, in order, one per day header (re-review 11 R11-1: short days are placed by date). */
+  viewDates?: string[];
   /** Days planned this turn (the rest of the setup week, days they asked for): their first and last date. */
   planned?: { from: string; to: string };
   /** Who said each rule the plan follows, for "why is this in the plan?" (context.ts sourcesText). */

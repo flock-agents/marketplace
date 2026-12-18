@@ -839,7 +839,7 @@ export function cycle(d: CycleDeps) {
     // The view: each changed day in full, the whole plan when most of it changed. Nothing changed: no view.
     const shown = days.size ? wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days) : [];
     const whole = shown.length > 0 && wholePlanShown(shown, all);
-    if (shown.length) facts.view = planView(stored, shown, today, whole).text;
+    if (shown.length) { const pv = planView(stored, shown, today, whole); facts.view = pv.text; facts.viewDates = [...pv.days].sort(); }
     // Targets still missed: the shown days', and those of the people the owed change is about (review I2).
     // A change that holds no plate (a like, a mix: anyone's plate may change; re-review 8 R8-1): also everyone whose plate changed.
     const owedWho = new Set(want.who), held = new Set(want.hold);
@@ -1648,6 +1648,7 @@ export function cycle(d: CycleDeps) {
     const saved = keepLines.length ? keepLines : householdChanged && !alreadyNoted ? savedSaid : [];
     const facts: Facts = { saved, changed: withPortionChanges(changedMeals(startPlan, planAhead(next, today), names, undefined, next.household), lastRun.portions, planAhead(next, today), names), still_short: gap.short, ask: asks,
       view: [planShown ? linkLast(planShown.text) : null, readBackView, rulesView].filter(Boolean).join("\n\n") || null, notes,
+      ...(planShown ? { viewDates: [...planShown.days].sort() } : {}),
       ...(planned ? { planned } : {}), ...(sources ? { sources } : {}) };
     const out: MessageResult = { ok: true, facts, question, ...(r.cannot?.length ? { cannot: r.cannot } : {}), feedback, ...(choice && choice !== pending ? { options: choice.options } : {}), applied, trace };
     const planUpdate = owing ? planUpdateOf(d.households.owed()) : undefined;
@@ -1731,7 +1732,7 @@ export function cycle(d: CycleDeps) {
       return { ok: false, code: r.code, facts: { ...noFacts(), notes: r.code === "nothing_to_fill" ? [] : [PLAN_NOT_READY] }, trace: r.trace };
     }
     const stored = d.households.load();
-    const facts: Facts = { ...noFacts(), view: r.shown.text, planned: { from: r.from, to: r.to } };
+    const facts: Facts = { ...noFacts(), view: r.shown.text, viewDates: [...r.shown.days].sort(), planned: { from: r.from, to: r.to } };
     // The setup's first plan is the plan and its ask only (owner, 10 Dec). Any other plan says a target it still misses, with the
     // one offer of dishes found for it (owner, 15 Dec).
     if (firstNow) facts.ask.push({ id: FIRST_PLAN_ID, text: FIRST_PLAN_CLOSE });

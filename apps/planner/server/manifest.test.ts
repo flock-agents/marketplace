@@ -441,7 +441,7 @@ describe("the agent's interface", () => {
     expect(g).toContain("**Its answer is facts; the reply is yours.**");
     expect(g).toContain("Send `view` as its own message, exactly as given, character for character (a line with only `---` between your words and it): copy it, never retype or reformat it");
     expect(g).toContain("you may send fewer WHOLE days");
-    expect(g).toContain("never change, add or drop a dish or a number inside a day you send. Dish names and numbers only from this answer, never from earlier in the chat");
+    expect(g).toContain("never change, add or drop a dish, a number or a line inside a day you send. Never send Still short lines as a message of their own. Dish names and numbers only from this answer, never from earlier in the chat");
     expect(g).toContain("if it has no number for what was asked, say so rather than estimate");
     expect(g).toContain("Nothing changed and nothing short: say so in your own words.");
     expect(g).toContain("never stay silent on a question.");
