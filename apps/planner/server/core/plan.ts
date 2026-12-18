@@ -128,9 +128,10 @@ portion there); never trade a dense dish there for a less dense one. Close a gap
 one big change at one meal, starting at the meal furthest under its share (by each meal's numbers, where given), in this order:
 first replace a dish low in the nutrient with a denser one this family already eats (more of it per 100 kcal, as the numbers given
 show), for everyone at that meal or on that person's plate only; then put a drink or a small side dense in it that they already have
-(curd, buttermilk, milk) beside a meal they already eat, on that person's plate, where the day is still short (a drink, a side or a
-snack is a small portion, never a meal's). Vary where the nutrient comes from across the day: a different source at each meal,
-never the same side, drink or snack twice in one day for that person; at a meal the family wants light, swap a dish for a denser one
+beside a meal they already eat, on that person's plate, where the day is still short (a drink, a side or a snack is a small portion,
+never a meal's). Vary where the nutrient comes from across the day: vary what is added for the nutrient (the sides, drinks and
+snacks put on for it), never the family's usual dishes, which stay as they eat them; never the same side, drink or snack twice in
+one day for that person; at a meal the family wants light, swap a dish for a denser one
 rather than add a dish or a side; then, where portions may change, raise their portion of a dense dish (a
 raised portion stays a small step above their usual). A dish new to them counts against the week's new dishes, so these steps use
 their own dishes first. A new main dish only for them never goes to a light meal. When a dish on their plate changes for another

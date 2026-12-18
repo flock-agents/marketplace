@@ -480,4 +480,13 @@ describe("the target habit rule varies the sources and keeps a light meal light"
     expect(flat).toContain("at a meal the family wants light, swap a dish for a denser one rather than add a dish or a side");
     expect(flat).not.toContain("at each meal where the day is still short");
   });
+  // Review R9-2: "a different source at each meal" read as "no dal at both lunch and dinner", so a revise could swap out a family
+  // staple; and the example list was the three items stacked in live runs 11 and 12. Only what is added is varied; no examples.
+  test("it varies only what is added, never the family's usual dishes, and names no foods", async () => {
+    const { TARGET_HABIT_RULE } = await import("./plan");
+    const flat = TARGET_HABIT_RULE.replace(/\s+/g, " ");
+    expect(flat).not.toContain("a different source at each meal");
+    expect(flat).not.toMatch(/\((curd|milk|buttermilk)/i);
+    expect(flat).toContain("vary what is added for the nutrient (the sides, drinks and snacks put on for it), never the family's usual dishes");
+  });
 });

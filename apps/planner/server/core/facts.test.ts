@@ -239,7 +239,7 @@ describe("a target that pulls against what the family said", () => {
       expect(text).toContain("starting at the meal furthest under its share");
       expect(text).toContain("first replace a dish low in the nutrient with a denser one this family already eats");
       expect(text).toContain("for everyone at that meal or on that person's plate only");
-      expect(text).toContain("then put a drink or a small side dense in it that they already have (curd, buttermilk, milk) beside a meal they already eat");
+      expect(text).toContain("then put a drink or a small side dense in it that they already have beside a meal they already eat");
       // Protein tune eval: rounds that cut the shortfall by a quarter were dropped for a side or a dense dish new to the family
       // over the week's allowance: the steps use their own dishes first.
       expect(text).toContain("A dish new to them counts against the week's new dishes, so these steps use their own dishes first.");
