@@ -627,4 +627,35 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
     expect(k.rows("house")[0].data_version).toBe("5.7.8");
     expect(portions(k)![0]).toEqual({ dish: "Milk", count: 0.75, unit: "glass", by: "model", stage: "woman" });
   });
+
+  // Review round 4, R4-6: never a model call on every boot and plan turn without end.
+  it("a call that answered is done, even when it left every dish out (never asked again)", async () => {
+    const { dishNumbers } = await import("./dishBook");
+    const { k, model, ask } = await home({ numbers: [{ dishes: [] }] });
+    await runModelUpgrades(k.kit.db, () => {}, ask, NOW, () => {});
+    expect(k.rows("house")[0].data_version).toBe("5.7.8");
+    expect(dishNumbers(k.kit.db, "Badam shake")).toMatchObject({ unit: "cup" });
+    expect(dishNumbers(k.kit.db, "Nimbu soda")).toMatchObject({ unit: "cup", per: per(40) });
+    // The catalog's Milk still moves.
+    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "glass" });
+    const calls = model.calls.length;
+    await runModelUpgrades(k.kit.db, () => {}, ask, NOW, () => {});
+    expect(model.calls.length).toBe(calls);
+  });
+  it("a call that keeps failing is given up after 3 tries: the catalog's dishes still move, the version is set, no more calls", async () => {
+    const { dishNumbers } = await import("./dishBook");
+    const { k, model, ask } = await home({});
+    const logged: string[] = [];
+    const calls: number[] = [];
+    for (let i = 0; i < 5; i++) { await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l)); calls.push(model.calls.length); }
+    // Each run's read (its own retry included) on the first three; none after.
+    expect(calls[0]).toBeGreaterThan(0);
+    expect(calls[2]).toBe(calls[0] * 3);
+    expect(calls[4]).toBe(calls[2]);
+    expect(new Set(model.purposes())).toEqual(new Set(["numbers"]));
+    expect(logged.filter((l) => l.includes("not done"))).toHaveLength(2);
+    expect(k.rows("house")[0].data_version).toBe("5.7.8");
+    expect(dishNumbers(k.kit.db, "Milk")).toMatchObject({ unit: "glass" });
+    expect(dishNumbers(k.kit.db, "Badam shake")).toMatchObject({ unit: "cup" });
+  });
 });

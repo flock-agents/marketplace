@@ -264,7 +264,9 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The
  *  sync steps never pass a model step that is not done. */
-type ModelUpgrade = { version: string; name: string; run: (ask: Ask, db: Db, changes: Change[]) => Promise<Record<string, number> | null> };
+/** `tries`: after this many failed runs the step is run once more as its last (`last`), which does what it can with no answer
+ *  (review R4-6: never a model call on every boot and plan turn without end). None: tried again until it is done. */
+type ModelUpgrade = { version: string; name: string; run: (ask: Ask, db: Db, changes: Change[], o: { last: boolean }) => Promise<Record<string, number> | null>; tries?: number };
 
 /** Who is who from the notes (owner, 16 Dec: portions by life stage and sex): in a home set up before the read kept a person's age
  *  and sex, one small model call over each person's saved notes and relation (core/whoIsWho.ts) fills them where missing, with
@@ -314,8 +316,10 @@ async function whoFromNotes(ask: Ask, db: Db, changes: Change[]): Promise<Record
  *  numbers read every such dish takes (core/numbers.ts readNumbers): a catalog dish from the catalog with no call (Milk, a glass now),
  *  the rest in one call, the measure the model gives it now. A dish whose measure changed keeps the new numbers, and every portion
  *  row of it in the old measure (its own unit, or none: the book's) is said in the new one, the same amount on the new one's step
- *  (as 5.7.7 does). A failed call moves nothing (tried again next time); a dish the read dropped stays as it is. Code converts by millilitres; it never reads words. */
-async function measuresByModel(ask: Ask, db: Db, changes: Change[]): Promise<Record<string, number> | null> {
+ *  (as 5.7.7 does). A failed call moves nothing (tried again next time); a call that answered is done, a dish it left out staying as
+ *  it is (review R4-6). Its last try (`last`) with the call failing still moves the catalog's dishes. Code converts by millilitres;
+ *  it never reads words. */
+async function measuresByModel(ask: Ask, db: Db, changes: Change[], o: { last: boolean } = { last: false }): Promise<Record<string, number> | null> {
   const OLD_ML: Record<string, number> = { bowl: 150, cup: ML.cup! };
   const old = new Map<string, { name: string; meal: string; unit: string }>();
   for (const r of db.select().from(library).all()) {
@@ -325,14 +329,17 @@ async function measuresByModel(ask: Ask, db: Db, changes: Change[]): Promise<Rec
     if (n?.from === "model" && OLD_ML[n.unit as string]) old.set(key, { name: r.name, meal: r.slot, unit: n.unit });
   }
   if (!old.size) return { numbers: 0, rows: 0, homes: 0 };
-  const r = await readNumbers(ask, [...old.values()].map((x) => x.name), undefined, [], { store: ingredientStore(db), catalog: catalogNumbers });
-  // The call failed (none of the dishes it was asked for came back, a catalog dish's numbers need none): nothing moves.
-  const asked = [...old.values()].filter((x) => !catalogNumbers(x.name));
-  if (!r.ok || (asked.length && !asked.some((x) => r.json.some((y) => wordKey(y.dish) === wordKey(x.name))))) return null;
+  // The catalog's dishes with no call; the rest in one call, which failing moves nothing (but on the last try).
+  const store = ingredientStore(db), names = [...old.values()].map((x) => x.name);
+  const asked = names.filter((n) => !catalogNumbers(n)), known = names.filter((n) => catalogNumbers(n));
+  const read = asked.length ? await readNumbers(ask, asked, undefined, [], { store }) : { ok: true as const, json: [] };
+  if (!read.ok && !o.last) return null;
+  const cat = known.length ? await readNumbers(ask, known, undefined, [], { store, catalog: catalogNumbers }) : { ok: true as const, json: [] };
+  const rows = [...(read.ok ? read.json : []), ...(cat.ok ? cat.json : [])];
   // The dishes whose measure changed to one millilitres convert to, with the factor from the old one.
   const moved = new Map<string, { to: Measure; f: number; from: string }>();
   const keep: Parameters<typeof keepReadNumbers>[1][number][] = [];
-  for (const x of r.json) {
+  for (const x of rows) {
     const was = old.get(wordKey(x.dish)), to = asMeasure(x.unit);
     if (!was || !to || !x.per || to === was.unit || !ML[to]) continue;
     moved.set(wordKey(x.dish), { to, f: OLD_ML[was.unit]! / ML[to]!, from: was.unit });
@@ -370,7 +377,7 @@ export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name
   // Live run 7: 5.7.5 left the owner's sex empty (the call did not know how people relate). Run again with the relations: it fills
   // only what is still missing.
   { version: "5.7.6", name: "who is who from the notes, again", run: whoFromNotes },
-  { version: "5.7.8", name: "measures the numbers read gives", run: measuresByModel }];
+  { version: "5.7.8", name: "measures the numbers read gives", run: measuresByModel, tries: 3 }];
 
 /** The model upgrade this home is due: the first not done, once every sync step before it is done (a home that has not had
  *  its sync steps, such as a test's, is never due). */
@@ -391,9 +398,15 @@ export async function runModelUpgrades(db: Db, emit: Emit, ask: Ask, now: Date =
   for (let m = modelUpgradeDue(db); m; m = modelUpgradeDue(db)) {
     const changes: Change[] = [];
     let did: Record<string, number> | null;
+    // Its failed runs so far (house.model_tries): the last one it is allowed is run as its last.
+    const tries = triesOf(db), failed = tries[m.version] ?? 0, last = m.tries !== undefined && failed >= m.tries - 1;
     if (ran.has(m.run)) did = {};
-    else try { did = await m.run(ask, db, changes); } catch (e) { did = null; log(`data ${m.version} (${m.name}): ${e instanceof Error ? e.message : String(e)}`); }
+    else try { did = await m.run(ask, db, changes, { last }); } catch (e) { did = null; log(`data ${m.version} (${m.name}): ${e instanceof Error ? e.message : String(e)}`); }
     if (did) ran.add(m.run);
+    if (!did && m.tries !== undefined) {
+      if (last) did = { given_up: 1 };
+      else { const h = getHouse(db); db.update(house).set({ model_tries: JSON.stringify({ ...tries, [m.version]: failed + 1 }) }).where(eq(house.id, h.id)).run(); changes.push(["house", h.id, "update", "app"]); }
+    }
     if (!did) { const line = `data ${m.version} (${m.name}): not done, tried again next time`; out.push(line); log(line); emitAll(emit, changes); return out; }
     const version = m.version;
     db.transaction((txRaw) => {
@@ -408,6 +421,11 @@ export async function runModelUpgrades(db: Db, emit: Emit, ask: Ask, now: Date =
     out.push(...runUpgrades(db, emit, now, log));
   }
   return out;
+}
+
+/** Each model upgrade's failed runs, by version (house.model_tries). */
+function triesOf(db: Db): Record<string, number> {
+  try { const t = JSON.parse(getHouse(db).model_tries ?? "{}"); return t && typeof t === "object" ? t : {}; } catch { return {}; }
 }
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */

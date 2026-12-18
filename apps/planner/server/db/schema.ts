@@ -41,6 +41,7 @@ export const house = sqliteTable("house", {
   roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
   data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
   measures_at: text("measures_at"),                            // when upgrades.ts measuresByFood (5.7.7) moved the bowls: it may run ahead of a model step not done yet, and never twice
+  model_tries: text("model_tries"),                            // JSON { [version]: failed runs } (upgrades.ts runModelUpgrades): a model step with `tries` gives up after that many
   added_numbers: text("added_numbers"),                        // JSON { [dish key]: DishNumbers } (core/added.ts): numbers read for a dish typed in the add sheet, kept apart from the dish book (live run 10: never the planner's dish)
 });
 

@@ -223,6 +223,12 @@
               "null"
             ]
           },
+          "model_tries": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "added_numbers": {
             "type": [
               "string",
