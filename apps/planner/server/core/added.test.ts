@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { setFamilyNumbers } from "../dishBook";
-import { library, planner_household } from "../db/schema";
+import { house, library, planner_household } from "../db/schema";
 import { ADDED_KEPT_DAYS, addedUse } from "./added";
 import { catalogNamesOf } from "./catalog";
 import { HISTORY_DAYS } from "./cycle";
@@ -415,5 +415,53 @@ describe("added dishes over time (review M5)", () => {
     await k.op("set_item", { item: "milk", follows_plan: true });
     const all = addedUse(k.kit.db, "2026-12-01");
     expect(planUse(k.kit.db, itemFor(k.kit.db, "milk")!, "2026-12-01", all)).toEqual(planUse(k.kit.db, itemFor(k.kit.db, "milk")!, "2026-12-01"));
+  });
+});
+
+describe("the add sheet's search, review round 4", () => {
+  const search = async (k: K, q = "", who = "ekta") => (await get(k, `/api/plan/dishes?who=${who}&meal=Dinner&date=${DAY}${q ? `&q=${encodeURIComponent(q)}` : ""}`)).body;
+  const setTargets = (k: K, targets: object[]) => {
+    const cur = k.planner.week.households.load();
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "ekta" ? { ...n, targets } : n)) as never } }, "test");
+  };
+  it("R4-3: a limit only (\"at most 40 g fat\") is never a nutrient to seek: the more dishes are protein's, never the fattiest", async () => {
+    const k = await start();
+    setTargets(k, []);
+    const protein = (await search(k)).more.map((h: any) => h.dish);
+    setTargets(k, [{ id: "f", nutrient: "fat_g", min: null, max: 40, said: { quote: "at most 40 g fat" } }]);
+    const limited = (await search(k)).more.map((h: any) => h.dish);
+    expect(limited).toEqual(protein);
+    expect(limited.join(" ")).not.toMatch(/pickle|chammanthi|sol kadhi/i);
+  });
+  it("R4-4: the family's own dish is found by another name the catalog gives it (\"buttermilk\" → their Chaas)", async () => {
+    const k = await start();
+    k.kit.db.insert(library).values({ key: "chaas", slot: "Lunch", name: "Chaas", origin: "family_added", contains: "[]", contains_read: "[]", updated_by: "test" }).run();
+    const r = await search(k, "buttermilk");
+    expect(r.family.map((h: any) => h.dish)).toEqual(["Chaas"]);
+    expect(r.more.map((h: any) => h.dish)).not.toContain("Chaas");
+  });
+  it("R4-7: the family's dishes are read once while nothing changes (not on every keystroke), from a window of the plan", async () => {
+    const k = await start();
+    const plans = k.planner.week.plans as { list: (from: string, to: string) => unknown[] };
+    const list = plans.list.bind(plans), seen: [string, string][] = [];
+    plans.list = (from, to) => { seen.push([from, to]); return list(from, to); };
+    // (The first search may cache a dish's values once, a write: read again after it, then not while the typing goes on.)
+    for (const q of ["d", "da", "dal", "dals", "dal t", "dal ta"]) await search(k, q);
+    expect(seen.length).toBeLessThanOrEqual(2);
+    for (const [from] of seen) expect(from >= "2026-10-01").toBe(true);
+    // A change is seen at once.
+    k.planner.week.plans.save([dinner(DAY, ["Phulka", "Moong dal"])], "app");
+    expect((await search(k, "moong")).family.map((h: any) => h.dish)).toEqual(["Moong dal"]);
+  });
+  it("R4-7: numbers read for typed dishes keep only those an added dish uses and the last few read", async () => {
+    const model = fakeModel({ numbers: [numbersAnswer(() => ({ unit: "glass", kcal: 120, protein_g: 4, carbs_g: 20, fat_g: 2, fibre_g: 1 }))] });
+    const k = await start({ model });
+    await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Sattu drink", count: 1 });
+    for (let i = 0; i < 15; i++) await post(k, "/api/plan/added/estimate", { who: "ekta", date: DAY, meal: "Dinner", dish: `Odd drink ${i}` });
+    const kept = () => Object.keys(JSON.parse(k.kit.db.select().from(house).get()!.added_numbers ?? "{}"));
+    expect(kept()).toContain("sattu drink");
+    expect(kept()).toContain("odd drink 14");
+    expect(kept()).not.toContain("odd drink 0");
+    expect(kept().length).toBeLessThanOrEqual(11);
   });
 });

@@ -6,7 +6,7 @@
 // numbers read every non-catalog dish takes (numbers.ts readNumbers), kept in the dish book like a planned dish's. Code looks up,
 // converts by millilitres and stores; it never reads words.
 import type { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { house, library } from "../db/schema";
 import { getHouse, refuse, writeRoutes, type Db } from "../family";
 import type { Ask } from "./ask";
@@ -32,12 +32,16 @@ export type DishHit = { dish: string; unit: Measure | null; count: number; per: 
 /** How many dishes each list of the search gives at most; with nothing typed, how many more dishes the catalog offers. */
 export const SEARCH_MAX = 12;
 export const MORE_EMPTY = 3;
+/** How many typed dishes' numbers are kept besides those an added dish uses. */
+export const TYPED_KEPT = 10;
 
 /** The family's dishes (live run 10): every dish of their dish book, planner-made or not, and every dish on their plan, past or
  *  ahead; never a planner suggestion they have not kept or a dish they did not like. Each with how often it is on their plan at
  *  each meal (lowercase meal name) and the meals its book rows are at. A dish added to one meal is in neither (never the planner's). */
 type FamilyDish = { name: string; book: Set<string>; planned: Map<string, number> };
-function familyDishes(db: Db, plans: PlanStore): Map<string, FamilyDish> {
+/** How far back the plan is read for the family's dishes (review R4-7): eight weeks, and everything ahead. */
+export const FAMILY_PLAN_DAYS = 56;
+function familyDishes(db: Db, plans: PlanStore, from: string): Map<string, FamilyDish> {
   const rows = db.select({ name: library.name, slot: library.slot, suggested: library.suggested, disliked: library.disliked }).from(library).all();
   const off = new Set(rows.filter((r) => r.suggested === 1 || r.disliked).map((r) => norm(r.name)));
   const out = new Map<string, FamilyDish>();
@@ -48,7 +52,7 @@ function familyDishes(db: Db, plans: PlanStore): Map<string, FamilyDish> {
     return out.get(k)!;
   };
   for (const r of rows) at(r.name)?.book.add(r.slot.trim().toLowerCase());
-  for (const m of plans.list("0000-01-01", "9999-12-31")) {
+  for (const m of plans.list(from, "9999-12-31")) {
     if (m.status !== "cook") continue;
     const meal = m.meal.trim().toLowerCase();
     for (const dish of new Set([...m.dishes, ...m.plates.flatMap((p) => p.dishes)])) {
@@ -57,6 +61,13 @@ function familyDishes(db: Db, plans: PlanStore): Map<string, FamilyDish> {
     }
   }
   return out;
+}
+
+/** What the database has written since a read (review R4-7): this connection's changes and any other connection's commit. Two
+ *  reads with the same answer saw the same rows. */
+function written(db: Db): string {
+  const r = db.all<{ t: number; v: number }>(sql`select total_changes() as t, (select data_version from pragma_data_version) as v`)[0];
+  return `${r?.t ?? ""}|${r?.v ?? ""}`;
 }
 
 /** How well a name matches what was typed (both as norm reads them): 0 the name itself, 1 one or more of its whole words, 2 the
@@ -154,9 +165,21 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
   /** Numbers read for a dish typed in (live run 10): kept on the house by its key, apart from the dish book, so a dish added to one
    *  meal never becomes one the planner plans; read once. */
   const typedNumbers = (): Record<string, DishNumbers> => { try { return JSON.parse(getHouse(d.db).added_numbers ?? "{}") ?? {}; } catch { return {}; } };
+  /** Kept: those an added dish of anyone's uses, and the last TYPED_KEPT read (review R4-7: never grows without end). */
   const keepTyped = (dish: string, n: DishNumbers) => {
-    const h = getHouse(d.db);
-    d.db.update(house).set({ added_numbers: JSON.stringify({ ...typedNumbers(), [norm(dish)]: n }) }).where(eq(house.id, h.id)).run();
+    const h = getHouse(d.db), key = norm(dish);
+    const used = new Set(d.households.load().household.tree.flatMap((p) => (Array.isArray(p.added) ? p.added : []).map((a) => norm(a?.dish ?? ""))));
+    const rest = Object.entries(typedNumbers()).filter(([k]) => k !== key);
+    const recent = new Set(rest.map(([k]) => k).filter((k) => !used.has(k)).slice(-(TYPED_KEPT - 1)));
+    const kept = Object.fromEntries([...rest.filter(([k]) => used.has(k) || recent.has(k)), [key, n]]);
+    d.db.update(house).set({ added_numbers: JSON.stringify(kept) }).where(eq(house.id, h.id)).run();
+  };
+  /** The family's dishes, read again only once something was written (review R4-7: not on every keystroke of the search). */
+  let family: { key: string; dishes: Map<string, FamilyDish> } | null = null;
+  const familyNow = (): Map<string, FamilyDish> => {
+    const today = todayStr(d.now()), key = `${today}|${written(d.db)}`;
+    if (family?.key !== key) family = { key, dishes: familyDishes(d.db, d.plans, addDays(today, -FAMILY_PLAN_DAYS)) };
+    return family.dishes;
   };
   const numbersOf = (dish: string): DishNumbers | null => d.numbers?.of(dish) ?? typedNumbers()[norm(dish)] ?? null;
   /** The first date an added dish is kept from (review M5). */
@@ -182,16 +205,18 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
     const h = d.households.load().household;
     const person = tracked(h).find((p) => p.id === who);
     if (!person) return c.json({ ok: false, reason: "no person of the family by that id with tracking on" }, 400);
-    const all = familyDishes(d.db, d.plans);
+    const all = familyNow();
     const m = meal.toLowerCase();
-    const mine = q ? ranked([...all.values()], (f) => [f.name], q)
+    // Typed: a family dish by its own name or another the catalog gives it (review R4-4: "buttermilk" finds their Chaas).
+    const mine = q ? ranked([...all.values()], (f) => [f.name, ...catalogNamesOf(f.name)], q)
       : [...all.values()].filter((f) => f.book.has(m) || f.planned.has(m)).sort((a, b) => (b.planned.get(m) ?? 0) - (a.planned.get(m) ?? 0) || a.name.localeCompare(b.name));
     const family = mine.slice(0, SEARCH_MAX).map((f) => hit(f.name, person, meal, date, true));
     const theirs = (dish: string) => catalogNamesOf(dish).some((n) => all.has(norm(n)));
     let more: DishHit[];
     if (q) more = ranked(catalogDishNumbers({ all: true }).filter((x) => !theirs(x.dish)), (x) => catalogNamesOf(x.dish), q).slice(0, SEARCH_MAX).map((x) => hit(x.dish, person, meal, date, false));
     else {
-      const k: Nutrient = person.targets?.find((t) => t.min !== undefined && t.nutrient !== "kcal")?.nutrient ?? "protein_g";
+      // A stated "at least" only (review R4-3: an "at most" is a limit, never a nutrient to seek), else protein.
+      const k: Nutrient = person.targets?.find((t) => t.min != null && t.min > 0 && t.nutrient !== "kcal")?.nutrient ?? "protein_g";
       const off = keptOff(h, who, date, meal);
       const dense = (n: Numbers) => per100kcal(n, k) ?? n[k];
       const small = catalogDishNumbers().filter((x) => SMALL_PARTS.has(kindPartOf(x.kind) ?? "") && x.numbers.per[k] > 0 && !theirs(x.dish))
@@ -233,7 +258,7 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
   // dish: "Numbers are an estimate"). Answers the dish as the search lists one.
   write("/api/plan/added/estimate", async (b) => {
     const who = str(b.who) || refuse("who is required: the person's id");
-    const family = familyDishes(d.db, d.plans);
+    const family = familyNow();
     const dish = dishName(str(b.dish) || refuse("dish is required"), family);
     const meal = str(b.meal) || refuse("meal is required"), date = str(b.date);
     if (!isDate(date)) refuse("date must be YYYY-MM-DD");
@@ -249,7 +274,7 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
   // per that unit. `by_name`: who added it, as the page names them (else the person). Refused for a meal they have no plate at.
   write("/api/plan/added", async (b, by) => {
     const who = str(b.who) || refuse("who is required: the person's id");
-    const family = familyDishes(d.db, d.plans);
+    const family = familyNow();
     const dish = dishName(str(b.dish) || refuse("dish is required"), family);
     const meal = str(b.meal) || refuse("meal is required"), date = str(b.date);
     if (!isDate(date)) refuse("date must be YYYY-MM-DD");
