@@ -53,6 +53,11 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     expect(ask).toBeTruthy();
     const up = await k.op("update_plan", { meals: told.plan_update?.meals ?? [] });
     expect(up.ask.filter((a: { id: string }) => a.id === "nutrition_ask")).toEqual([ask]);
+    // Sent once (review R4-5): a later update_plan before the family's reply (the fallback, another Butler call) does not repeat it.
+    const again = await k.op("update_plan", {});
+    expect((again.ask ?? []).filter((a: { id: string }) => a.id === "nutrition_ask")).toEqual([]);
+    // Still open for the family's reply.
+    expect(k.planner.week.households.load().setup.nutritionAsk?.text).toBe(ask.text);
   });
 
   it("a number in the reply is a firm target, the wish it answers gone; never asked again", async () => {

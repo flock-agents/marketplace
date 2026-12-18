@@ -748,11 +748,14 @@ export function cycle(d: CycleDeps) {
     return run;
   }
   /** The nutrition question tell opened this turn, on update_plan's answer too (live 10 t3): tell says to reply once, after
-   *  update_plan, so the Butler replies from this answer and an ask only on tell's was dropped. Open until the family's next reply. */
+   *  update_plan, so the Butler replies from this answer and an ask only on tell's was dropped. Once (review R4-5): the first
+   *  update_plan answer that carries it marks it sent, and no later one repeats it; it stays open until the family's next reply. */
   function withOpenAsk(r: UpdatePlanResult): UpdatePlanResult {
-    const open = d.households.load().setup.nutritionAsk;
-    if (!open || r.facts.ask.some((a) => a.id === NUTRITION_ASK_ID)) return r;
-    return { ...r, facts: { ...r.facts, ask: [...r.facts.ask, { id: NUTRITION_ASK_ID, text: open.text }] } };
+    const cur = d.households.load(), open = cur.setup.nutritionAsk;
+    if (!open || open.sent) return r;
+    const carries = r.facts.ask.some((a) => a.id === NUTRITION_ASK_ID);
+    d.households.save({ ...cur, setup: { ...cur.setup, nutritionAsk: { ...open, sent: true } } }, "app");
+    return carries ? r : { ...r, facts: { ...r.facts, ask: [...r.facts.ask, { id: NUTRITION_ASK_ID, text: open.text }] } };
   }
   async function updateOwed(only?: readonly { date: string; meal: string }[]): Promise<UpdatePlanResult> {
     const nothing: UpdatePlanResult = { ok: true, facts: noFacts(), nothing_owed: true };

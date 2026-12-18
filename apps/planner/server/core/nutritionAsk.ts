@@ -20,7 +20,9 @@ export const NUTRITION_ASK_ID = "nutrition_ask";
 export type NutritionAsk = { text: string; at: string; number: { who: string; need: string; nutrients: Nutrient[] }[]; snack: string[];
   /** The keys of the parts asked here a second time ("number:<need id>", "snack:<person id>"): closed by the next reply, whatever it
    *  says (unanswered). */
-  again?: string[] };
+  again?: string[];
+  /** An update_plan answer has carried it (cycle.ts withOpenAsk): never on another until the family's reply (review R4-5). */
+  sent?: boolean };
 
 const WORD: Record<Nutrient, string> = { kcal: "calories", protein_g: "protein", carbs_g: "carbs", fat_g: "fat", fibre_g: "fibre" };
 const MINOR = new Set(["infant", "toddler", "child", "teen", "teen girl", "teen boy"]);
