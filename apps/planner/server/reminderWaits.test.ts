@@ -25,3 +25,38 @@ describe("the reminder waits for a plan update in flight", () => {
     expect(body).not.toContain("Old dal");
   });
 });
+
+// Review R9-3: a reminder can now wait for minutes, so a routine whose tool call timed out may call it again while the first still
+// waits. The same reminder (which, date) asked again while it is built, or just after, is built once: the second call gets the
+// first one's answer, and nothing is filled, scheduled or emitted twice. Asked again once it is done, it is built afresh.
+describe("the reminder is built once when asked again", () => {
+  const run = async (calls: number) => {
+    const NOW = new Date("2026-12-02T19:00:00");
+    const k = await boot({ now: () => NOW });
+    k.planner.week.plans.save([{ date: "2026-12-03", meal: "Lunch", status: "cook", dishes: ["Toor dal"], plates: [] }], "app");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let emits = 0, schedules = 0, reads = 0;
+    const plans = k.planner.week.plans;
+    const week = { ...k.planner.week, plans: { ...plans, list: (...a: Parameters<typeof plans.list>) => { reads++; return plans.list(...a); } } };
+    const emit = ((...a: Parameters<typeof k.kit.emitChange>) => { emits++; return k.kit.emitChange(...a); }) as typeof k.kit.emitChange;
+    const hono = new Hono();
+    mountReminderRoutes(hono, k.kit.db, emit, { week, now: () => NOW, idle: () => gate, schedule: () => { schedules++; } });
+    const ask = () => hono.request("/api/reminders/evening", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: "2026-12-02" }) });
+    const first = ask();
+    const again = Array.from({ length: calls - 1 }, () => ask());
+    setTimeout(release, 20);
+    const bodies = await Promise.all([first, ...again].map(async (r) => JSON.stringify(await (await r).json())));
+    return { bodies, emits, schedules, reads };
+  };
+  it("a call while it waits gets the first answer; the work is done once", async () => {
+    const once = await run(1), thrice = await run(2);
+    expect(new Set(thrice.bodies).size).toBe(1);
+    expect(thrice.bodies[0]).toBe(once.bodies[0]);
+    expect(thrice.emits).toBe(once.emits);
+    expect(thrice.schedules).toBe(once.schedules);
+    // The plan is read by one build only.
+    expect(once.reads).toBeGreaterThan(0);
+    expect(thrice.reads).toBe(once.reads);
+  });
+});

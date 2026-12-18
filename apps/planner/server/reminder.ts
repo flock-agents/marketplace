@@ -245,6 +245,10 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
      *  reminder ran mid re-plan and sent the meals from before the change). Waited for at most IDLE_WAIT_MS. */
     idle?: () => Promise<unknown> }) {
   const write = writeRoutes(hono);
+  /** Each reminder (which and its day) being built (review R9-3): a routine whose call timed out while the reminder waited may
+   *  call again; while the first is built it gets that build's answer, never a second fill, schedule or emit. Once it is done, a
+   *  call builds afresh (a reminder asked again later says what is new). */
+  const builds = new Map<string, Promise<ReturnType<typeof buildReminder>>>();
   write("/api/reminders/:which", async (b, by, c) => {
     const which = c.req.param("which") ?? "";
     if (!(WHICH as readonly string[]).includes(which)) refuse(`which must be one of: ${WHICH.join(", ")}`);
@@ -257,9 +261,21 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     }
     // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder puts
     // nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
-    if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
-    if (deps.idle) await Promise.race([deps.idle().catch(() => undefined), new Promise((r) => setTimeout(r, IDLE_WAIT_MS))]);
-    return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
+    // By the day it runs, the date given or not (a retry may leave it out).
+    const key = `${which}|${date ? runDay(which as Which, date) : todayStr(now)}`;
+    const had = builds.get(key);
+    if (had) return { body: await had };
+    const body = (async () => {
+      if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
+      if (deps.idle) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([deps.idle().catch(() => undefined), new Promise((r) => { timer = setTimeout(r, IDLE_WAIT_MS); })]);
+        clearTimeout(timer);
+      }
+      return buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date });
+    })();
+    builds.set(key, body);
+    try { return { body: await body }; } finally { builds.delete(key); }
   });
 }
 
