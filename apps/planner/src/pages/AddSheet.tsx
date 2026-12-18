@@ -12,6 +12,7 @@ import type { AddedDish, Numbers } from "../../server/core/nutrition";
 import type { DishHit, DishSearch } from "../../server/core/added";
 import { addEffect, addLabel, amountText, kcalText, measureLine, perIn, times, whole, type PersonDay } from "./personDay";
 import { countText, dishColour, measureWord, PORTION_MAX } from "./portions";
+import { PlannerObject } from "./PlannerObject";
 import { send, useLive, why } from "./shared";
 
 /** Where the sheet adds to: the person, the day, the meal, and the meals of theirs that day it may switch to. */
@@ -48,7 +49,7 @@ function SearchView({ target, slot, q, onQ, onSlot, onPick }: {
         <>
           <div className="pl-sheet-section">Your family’s dishes</div>
           {family.length ? row(family) : <span className="pl-quiet">{typed ? `None match “${typed}”.` : "None kept for this meal yet."}</span>}
-          {typed && more.length ? <><div className="pl-sheet-section">More dishes</div>{row(more)}</> : null}
+          {more.length ? <><div className="pl-sheet-section">More dishes</div>{row(more)}</> : null}
           {typed && !exact ? (
             <button type="button" className="pl-typed-row" onClick={() => onPick({ dish: typed, unit: null, count: 1, per: null, family: false, estimated: true }, true)}>
               <Icon name="plus" size={16} />
@@ -62,11 +63,13 @@ function SearchView({ target, slot, q, onQ, onSlot, onPick }: {
   );
 }
 
-function DetailView({ target, slot, hit, typed, onBack, onAdded }: {
-  target: AddTarget; slot: string; hit: DishHit; typed: boolean; onBack: () => void; onAdded: (a: AddedDish) => void;
+function DetailView({ target, slot, hit: given, typed, onBack, onClose, onAdded }: {
+  target: AddTarget; slot: string; hit: DishHit; typed: boolean; onBack: () => void; onClose: () => void; onAdded: (a: AddedDish) => void;
 }) {
   const person = target.day.person;
-  const [base, setBase] = useState<{ unit: Measure; per: Numbers; count: number } | null>(hit.unit && hit.per ? { unit: hit.unit, per: hit.per, count: hit.count } : null);
+  // The dish as the server answers it once its numbers are read (a typed name written as the list writes one, whether it is an estimate).
+  const [hit, setHit] = useState<DishHit>(given);
+  const [base, setBase] = useState<{ unit: Measure; per: Numbers; count: number } | null>(given.unit && given.per ? { unit: given.unit, per: given.per, count: given.count } : null);
   const [error, setError] = useState<string | null>(null);
   const [unit, setUnit] = useState<Measure | null>(hit.unit);
   const [count, setCount] = useState(hit.count);
@@ -80,24 +83,30 @@ function DetailView({ target, slot, hit, typed, onBack, onAdded }: {
     send<{ dish: DishHit }>("plan/added/estimate", { who: person.who, dish: hit.dish, meal: slot, date: target.date }).then((r) => {
       if (!live) return;
       if (!r.dish.unit || !r.dish.per) { setError("no numbers came back"); return; }
-      setBase({ unit: r.dish.unit, per: r.dish.per, count: r.dish.count }); setUnit(r.dish.unit); setCount(r.dish.count);
+      setHit(r.dish); setBase({ unit: r.dish.unit, per: r.dish.per, count: r.dish.count }); setUnit(r.dish.unit); setCount(r.dish.count);
     }, (e) => { if (live) setError(why(e)); });
     return () => { live = false; };
   }, [base, tries, hit.dish, person.who, slot, target.date]);
 
-  const estimated = typed || hit.estimated;
+  const estimated = hit.estimated;
+  // Mockup AddDetail: the back chevron beside the dish's name, what it is under it, × on the right; no separate head.
   const head = (
-    <div className="pl-sheet-detail-head">
-      <span className="pl-sheet-title-row"><b className="pl-sheet-dish">{hit.dish}</b>{estimated ? <span className="pl-pill pl-pill-estimate">Estimated</span> : null}</span>
-      <span className="pl-quiet">{hit.family ? "Your family’s dish" : estimated ? `Typed by ${person.name} · not on the list` : "From the dish list"}</span>
+    <div className="pl-sheet-head pl-sheet-head-detail">
+      <button type="button" className="pl-sheet-back" aria-label="Back to the search" onClick={onBack}><Icon name="chevron-left" size={18} /></button>
+      <div className="pl-sheet-detail-head">
+        <span className="pl-sheet-title-row"><b className="pl-sheet-dish">{hit.dish}</b>{estimated ? <span className="pl-pill pl-pill-estimate">Estimated</span> : null}</span>
+        <span className="pl-quiet">{hit.family ? "Your family’s dish" : estimated ? (typed ? "Typed · not on the list" : "Not on the list") : "From the dish list"}</span>
+      </div>
+      <button type="button" className="pl-x" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>
     </div>
   );
   if (!base || !unit) return (
     <>
-      <button type="button" className="pl-sheet-back" onClick={onBack}><Icon name="arrow-left" size={16} />Back</button>
       {head}
+      <div className="pl-sheet-body">
       {error ? <><span className="pl-fail">{`Couldn't read its numbers: ${error}`}</span><Button variant="soft" size="sm" onClick={() => setTries((n) => n + 1)}>Try again</Button></>
         : <><span className="pl-quiet">Reading its numbers…</span><Skeleton variant="card" lines={3} /></>}
+      </div>
     </>
   );
   const per = perIn(base.per, base.unit, unit) ?? base.per;
@@ -115,8 +124,8 @@ function DetailView({ target, slot, hit, typed, onBack, onAdded }: {
   };
   return (
     <>
-      <button type="button" className="pl-sheet-back" onClick={onBack}><Icon name="arrow-left" size={16} />Back</button>
       {head}
+      <div className="pl-sheet-body">
       <div className="pl-sheet-section">How much</div>
       <div className="pl-sheet-amount">
         <span className="pl-row-step pl-row-step-big" role="group" aria-label={`How much ${hit.dish.toLowerCase()}`}>
@@ -138,18 +147,20 @@ function DetailView({ target, slot, hit, typed, onBack, onAdded }: {
           <span className="pl-quiet">{measureLine(base.unit, unit, count)}</span>
         </>
       ) : null}
-      <div className="pl-numbers pl-numbers-sheet">
-        <span className="pl-numbers-label">Calories</span>
-        <div className="pl-kcal"><b>{kcalText(adds.kcal)}</b> kcal</div>
-        <div className="pl-tiles">
-          {TILES.map(([k, label, colour]) => (
-            <div className="pl-tile" key={k}><span className="pl-tile-value">{`${whole(adds[k])} g`}</span><span className="pl-tile-label"><i style={{ background: colour }} />{label}</span></div>
-          ))}
-        </div>
+      {/* Mockup AddDetail: the calories' label and number on one row, the four tiles under it. */}
+      <div className="pl-sheet-kcal">
+        <span className="pl-numbers-label pl-kcal-label"><PlannerObject name="flame" size={16} />Calories</span>
+        <span className="pl-kcal"><b>{kcalText(adds.kcal)}</b> kcal</span>
+      </div>
+      <div className="pl-tiles pl-tiles-sheet">
+        {TILES.map(([k, label, colour]) => (
+          <div className="pl-tile" key={k}><span className="pl-tile-value">{`${whole(adds[k])} g`}</span><span className="pl-tile-label"><i style={{ background: colour }} />{label}</span></div>
+        ))}
       </div>
       {estimated ? <span className="pl-quiet">{`Numbers are an estimate. ${person.name} can change the amount later.`}</span> : null}
       <Callout tone={effect.reaches ? "success" : "neutral"} icon={effect.reaches ? "circle-check" : "info"} title={effect.title}>{effect.sub}</Callout>
       {error ? <span className="pl-fail">{`Couldn't add it: ${error}`}</span> : null}
+      </div>
       <div className="pl-sheet-go"><Button variant="app" icon="plus" loading={saving} onClick={() => void add()}>{addLabel(person.name, slot)}</Button></div>
     </>
   );
@@ -164,17 +175,20 @@ export function AddSheet({ target, phone, onClose, onAdded }: { target: AddTarge
   useEffect(() => { setSlot(target?.slot ?? ""); setQ(""); setPicked(null); }, [target]);
   useModal(!!target, ref, onClose);
   if (!target) return null;
+  // The first render after it opens comes before the effect sets the meal (live run 10: the first search went with none, a 400).
+  const meal = slot || target.slot;
   return (
     <div className={phone ? "pl-sheet-scrim pl-sheet-phone" : "pl-sheet-scrim"} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} className="pl-sheet" role="dialog" aria-modal="true" aria-label={`Add to ${target.day.person.name}’s ${slot.toLowerCase()}`}>
-        <div className="pl-sheet-head">
-          <b>{`Add to ${target.day.person.name}’s plate`}</b>
-          <button type="button" className="pl-x" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>
-        </div>
-        <div className="pl-sheet-body">
-          {picked ? <DetailView key={`${picked.hit.dish}|${slot}`} target={target} slot={slot} hit={picked.hit} typed={picked.typed} onBack={() => setPicked(null)} onAdded={onAdded} />
-            : <SearchView target={target} slot={slot} q={q} onQ={setQ} onSlot={setSlot} onPick={(hit, typed) => setPicked({ hit, typed })} />}
-        </div>
+      <div ref={ref} className="pl-sheet" role="dialog" aria-modal="true" aria-label={`Add to ${target.day.person.name}’s ${meal.toLowerCase()}`}>
+        {picked ? <DetailView key={`${picked.hit.dish}|${meal}`} target={target} slot={meal} hit={picked.hit} typed={picked.typed} onBack={() => setPicked(null)} onClose={onClose} onAdded={onAdded} /> : <>
+          <div className="pl-sheet-head">
+            <b>{`Add to ${target.day.person.name}’s plate`}</b>
+            <button type="button" className="pl-x" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>
+          </div>
+          <div className="pl-sheet-body">
+            <SearchView target={target} slot={meal} q={q} onQ={setQ} onSlot={setSlot} onPick={(hit, typed) => setPicked({ hit, typed })} />
+          </div>
+        </>}
       </div>
     </div>
   );

@@ -103,14 +103,14 @@ export function aimBars(person: NutritionPerson, total: Numbers, judged: boolean
 }
 
 /** The header's pill: the numbers they stated ("Aim: 80 g protein"), else "No aim set". */
-export function aimPill(targets: readonly NutritionTarget[]): string {
+export function aimPill(targets: readonly NutritionTarget[]): string | null {
   const parts = targets.flatMap((t) => {
     const u = unitOf(t.nutrient), w = t.nutrient === "kcal" ? "" : ` ${NUTRIENT_WORD[t.nutrient].toLowerCase()}`;
     const n = (v: number) => `${said(t.nutrient, v)}${u}${w}`;
     return t.min != null && t.min > 0 && t.max != null && t.max > 0 ? [`${said(t.nutrient, t.min)}–${n(t.max)}`]
       : t.min != null && t.min > 0 ? [n(t.min)] : t.max != null && t.max > 0 ? [`at most ${n(t.max)}`] : [];
   });
-  return parts.length ? `Aim: ${[...new Set(parts)].join(" · ")}` : "No aim set";
+  return parts.length ? `Aim: ${[...new Set(parts)].join(" · ")}` : null;
 }
 
 /** A person's day from the plates: each of the day's slots with their plate (numbers, dishes), else why not (the meal not cooked
@@ -176,8 +176,9 @@ export const amountText = (count: number, unit: Measure | null): string =>
 export const rowMeta = (n: Numbers): string => `${kcalText(n.kcal)} kcal · ${whole(n.protein_g)} g protein`;
 /** The add button at the bottom of a meal card: "Add to Ekta’s dinner". */
 export const addLabel = (name: string, slot: string): string => `Add to ${name}’s ${slot.trim().toLowerCase()}`;
-/** Under an added dish: "Added by Ekta · this dinner". */
-export const addedByText = (by: string, slot: string): string => `Added by ${by} · this ${slot.trim().toLowerCase()}`;
+/** Under an added dish: "Added · this dinner", "Typed · this dinner" for one typed in (its numbers an estimate). Never who added it
+ *  (live run 10: the page does not know who is looking, so "Added by Ekta" was wrong when Viru added it). */
+export const addedText = (typed: boolean, slot: string): string => `${typed ? "Typed" : "Added"} · this ${slot.trim().toLowerCase()}`;
 /** The quiet line under a dish just changed (owner, 18 Dec: a change holds every time they have it): "Ekta’s rice is now ¾ big bowl everywhere". */
 export const everywhereText = (name: string, dish: string, count: number, unit: Measure | null): string =>
   `${name}’s ${dish.trim().toLowerCase()} is now ${amountText(count, unit)} everywhere`;

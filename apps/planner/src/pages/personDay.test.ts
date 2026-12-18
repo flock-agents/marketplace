@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { addedByText, addedToast, addEffect, addLabel, aimBars, aimPill, amountText, assumedText, changedToast, dayToOpen, everywhereText, kcalSub, kcalText,
+import { addedText, addedToast, addEffect, addLabel, aimBars, aimPill, amountText, assumedText, changedToast, dayToOpen, everywhereText, kcalSub, kcalText,
   measureLine, notCounted, perIn, personDay, personSlotsOn, pronounOf, rowMeta, slotsEaten, times, whole } from "./personDay";
 import type { NutritionTarget } from "../../server/core/nutrition";
 
@@ -30,7 +30,8 @@ describe("the bars for the numbers they stated", () => {
   it("the header's pill, and the pronoun from the life stage", () => {
     expect(aimPill([protMin(80)])).toBe("Aim: 80 g protein");
     expect(aimPill(AIMS)).toBe("Aim: at most 2,000 kcal · 60 g protein");
-    expect(aimPill([])).toBe("No aim set");
+    // No stated number: no pill (mockup: a pill only for an aim).
+    expect(aimPill([])).toBe(null);
     expect([pronounOf("woman"), pronounOf("teen girl"), pronounOf("man"), pronounOf("teen boy"), pronounOf("child"), pronounOf(null)]).toEqual(["her", "her", "his", "his", "their", "their"]);
   });
 });
@@ -129,7 +130,9 @@ describe("the words on the page", () => {
     expect(everywhereText("Ekta", "Rice", 0.75, "big bowl")).toBe("Ekta’s rice is now ¾ big bowl everywhere");
     expect(changedToast("Ekta", "Rice", 0.75, "big bowl")).toBe("Rice: ¾ big bowl for Ekta from now on");
     expect(addLabel("Ekta", "Dinner")).toBe("Add to Ekta’s dinner");
-    expect(addedByText("Ekta", "Dinner")).toBe("Added by Ekta · this dinner");
+    // Live run 10: the page does not know who is looking, so it never names who added it: added from the list, or typed in.
+    expect(addedText(false, "Dinner")).toBe("Added · this dinner");
+    expect(addedText(true, "Evening snack")).toBe("Typed · this evening snack");
     expect(addedToast("Sprouts salad", "Ekta", "Dinner")).toBe("Sprouts salad added to Ekta’s dinner");
     expect(addedToast("Sprouts salad", "Ekta", "Dinner", true)).toBe("Sprouts salad taken off Ekta’s dinner");
     expect([kcalText(1824), whole(12345.4)]).toEqual(["1,820", "12,345"]);

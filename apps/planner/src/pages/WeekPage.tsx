@@ -161,7 +161,7 @@ export function WeekPage() {
       if (said.current?.key === key && said.current !== tap) return;
       tap.timer = setTimeout(() => {
         if (said.current === tap) said.current = null;
-        toast.show({ message: changedToast(p.person.name, d.dish, to, d.unit),
+        toast.show({ message: changedToast(p.person.name, d.dish, to, d.unit), tone: "success",
           ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => { setHit(null); void restorePortion(p.person.who, d.dish, from, tap.was); } } } : {}) });
       }, 700);
     }, () => { if (said.current === tap) said.current = null; });
@@ -176,7 +176,7 @@ export function WeekPage() {
     saving.current = run.catch(() => undefined);
     run.then((r) => {
       if (to > 0) return;
-      toast.show({ message: addedToast(d.dish, p.person.name, slot, true), action: { label: "Undo", onClick: () => {
+      toast.show({ message: addedToast(d.dish, p.person.name, slot, true), tone: "success", action: { label: "Undo", onClick: () => {
         setChanged((c) => ({ ...c, [key]: r.was.count }));
         const back = saving.current.then(() => send("plan/added/restore", { who: p.person.who, id, item: r.was }));
         saving.current = back.catch(() => undefined);
@@ -197,7 +197,7 @@ export function WeekPage() {
     void nutrition.refetch();
     if (!p) return;
     setHit({ who: p.who, row: `${a.meal.trim().toLowerCase()}|#${a.id}` });
-    toast.show({ message: addedToast(a.dish, p.name, a.meal), action: { label: "Undo", onClick: () => {
+    toast.show({ message: addedToast(a.dish, p.name, a.meal), tone: "success", action: { label: "Undo", onClick: () => {
       setHit(null);
       const back = saving.current.then(() => send("plan/added/restore", { who: p.who, id: a.id, item: null }));
       saving.current = back.catch(() => undefined);
@@ -239,7 +239,7 @@ export function WeekPage() {
 
   /** A meal's words: its dishes (and under them only what differs from everyone eating them), or why it is not cooked at home
    *  (the bell for eating out), or nothing planned. */
-  const mealWhat = (m: MealView | undefined) => {
+  const mealWhat = (m: MealView | undefined, plain = false) => {
     if (m?.ordered_in) {
       const words = AWAY_WORDS[m.skip ?? "ordered_in"] ?? "Not at home";
       return <span className="pl-away">{m.skip === "eaten_out" ? <PlannerObject name="hotel-bell" size={18} /> : null}{phone && m.skip === "eaten_out" ? `${words} · no numbers` : words}</span>;
@@ -247,7 +247,8 @@ export function WeekPage() {
     if (!m || !m.dishes.length) return <span className="pl-quiet">Nothing planned</span>;
     // Under the dishes: what differs from everyone eating them, and (nutrition on) whose plate has a dish of their own.
     const own = ownLine(plates, m.date, m.slot, (who) => people.find((p) => p.who === who)?.name ?? who);
-    const under = [mealLines(m, everyone).secondary, own].filter(Boolean).join(" · ") || undefined;
+    // Plain (the wide list beside the person tabs, mockup): the dishes only; whose plate has what is on their tab.
+    const under = plain ? undefined : [mealLines(m, everyone).secondary, own].filter(Boolean).join(" · ") || undefined;
     return (
       <span className="pl-meal-what">
         <span className="pl-dishes">{[...new Set(m.dishes.map((d) => d.name))].join(", ")}</span>
@@ -352,8 +353,8 @@ export function WeekPage() {
                       <span className="pl-day-line">
                         <i aria-hidden="true" />
                         <span className="pl-slot-name">{slotLabel(slot, family.data?.slots ?? [])}</span>
-                        {mealWhat(mealAt(date, slot))}
-                        {sel ? editButton(key) : <span />}
+                        {mealWhat(mealAt(date, slot), !!shown)}
+                        {sel && !shown ? editButton(key) : <span />}
                       </span>
                       {sel && editing === key ? <span className="pl-day-edit" onClick={(e) => e.stopPropagation()}>{editor(date, slot)}</span> : null}
                     </span>
@@ -386,7 +387,7 @@ export function WeekPage() {
         </div>
       ) : nutritionNote}
       <div className={tracked.length ? "pl-tab-panel pl-tab-panel-phone" : "pl-menu-plain"} role={tracked.length ? "tabpanel" : undefined}>
-        {phoneShown ? personView(phoneShown, <span className="pl-day-title">{longDay(day)}</span>) : <>
+        {phoneShown ? personView(phoneShown, <span className="pl-tab-title">{`${phoneShown.person.name} · ${longDay(day)}`}</span>) : <>
           <div className="pl-day-title-row"><div className="pl-day-title">{longDay(day)}</div>{weekSwitch("ghost")}</div>
           {slotsOn(day).map((slot) => {
             const key = `${day}|${slot}`;

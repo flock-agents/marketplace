@@ -10,7 +10,7 @@ import { renderBirdSvg } from "../../vendor/bird/render";
 import type { Measure } from "../../server/core/measures";
 import type { PlateDish } from "../../server/core/plateDishes";
 import { PlannerObject } from "./PlannerObject";
-import { addedByText, addLabel, assumedText, aimPill, everywhereText, kcalSub, kcalText, notCounted, rowMeta, whole, type MealCell, type PersonDay } from "./personDay";
+import { addedText, addLabel, assumedText, aimPill, everywhereText, kcalSub, kcalText, notCounted, rowMeta, whole, type MealCell, type PersonDay } from "./personDay";
 import { countText, dishColour, dollops, measureWord, ownText, PORTION_MAX, portionMin } from "./portions";
 
 // ── The person's bird ──
@@ -69,10 +69,12 @@ export function NumbersCard({ day }: { day: PersonDay }) {
   return (
     <div className="pl-numbers">
       <div className="pl-numbers-top">
-        <span className="pl-numbers-label"><PlannerObject name="flame" size={18} />Calories</span>
-        <span className="pl-quiet">{kcalSub(day)}</span>
+        <span className="pl-numbers-kcal">
+          <span className="pl-numbers-label pl-kcal-label"><PlannerObject name="flame" size={16} />Calories</span>
+          <span className="pl-kcal"><b>{kcalText(day.total.kcal)}</b> kcal</span>
+        </span>
+        <span className="pl-quiet pl-kcal-sub">{kcalSub(day)}</span>
       </div>
-      <div className="pl-kcal"><b>{kcalText(day.total.kcal)}</b> kcal</div>
       <div className="pl-tiles">
         {TILES.map(([k, label, colour]) => (
           <div className="pl-tile" key={k}>
@@ -114,7 +116,7 @@ function RowStepper({ who, dish, busy, onStep, toNone }: { who: string; dish: Pl
 }
 
 /** One dish on the person's plate: its colour dot, name, that person's portion's numbers, and − n + on the row. An added dish is
- *  tinted with who added it; the dish just changed is tinted with "Ekta's rice is now ¾ big bowl everywhere". An infant's: the
+ *  tinted with "Added · this dinner"; the dish just changed is tinted with "Ekta's rice is now ¾ big bowl everywhere". An infant's: the
  *  name only. */
 function DishRow({ name, dish, slot, infant, hit, busy, onStep }: {
   name: string; dish: PlateDish; slot: string; infant: boolean; hit: boolean; busy: boolean; onStep: (dir: 1 | -1) => void;
@@ -130,8 +132,8 @@ function DishRow({ name, dish, slot, infant, hit, busy, onStep }: {
         </span>
         {infant ? null : <RowStepper who={name} dish={dish} busy={busy} onStep={onStep} toNone={!!dish.added} />}
       </div>
-      {dish.added ? <span className="pl-added-by">{addedByText(dish.added.by, slot)}</span> : null}
-      {hit && dish.count !== null && !dish.added ? <span className="pl-quiet">{everywhereText(name, dish.dish, dish.count, dish.unit)}</span> : null}
+      {dish.added ? <span className="pl-row-note">{addedText(!!dish.added.estimated, slot)}</span> : null}
+      {hit && dish.count !== null && !dish.added ? <span className="pl-row-note">{everywhereText(name, dish.dish, dish.count, dish.unit)}</span> : null}
     </div>
   );
 }
@@ -168,7 +170,7 @@ function MealCard({ name, meal, infant, phone, changed, busy, onStep, onAdd }: {
         </div>
       ) : null}
       {home && !infant ? (
-        <button type="button" className="pl-add-dish" onClick={onAdd}><Icon name="plus" size={15} />{addLabel(name, meal.slot)}</button>
+        <div className="pl-add-row"><button type="button" className="pl-add-dish" onClick={onAdd}><Icon name="plus" size={14} />{addLabel(name, meal.slot)}</button></div>
       ) : null}
     </section>
   );
@@ -182,9 +184,11 @@ export function PersonView({ day, title, phone, changed, busy, onStep, onAdd }: 
 }) {
   // An infant is not counted (owner, 16 Dec): their plates show what is on them, no numbers and no portions.
   const infant = notCounted(day.person);
+  // A pill only for numbers they stated (mockup: "Aim: 80 g protein"; none otherwise).
+  const aim = infant ? null : aimPill(day.person.targets);
   return (
     <div className="pl-person-view">
-      <div className="pl-tab-head">{title}{infant ? null : <span className="pl-pill">{aimPill(day.person.targets)}</span>}</div>
+      <div className="pl-tab-head">{title}{aim ? <span className="pl-pill">{aim}</span> : null}</div>
       {infant ? null : day.empty || day.notReady ? <span className="pl-quiet">{day.empty ? "Nothing planned for them this day." : "Numbers not ready yet."}</span> : <NumbersCard day={day} />}
       {day.empty ? null : <span className="pl-quiet">{assumedText(day.person.stage)}</span>}
       <div className="pl-meals">
