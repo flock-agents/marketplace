@@ -7,7 +7,7 @@ import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, 
 import { GROCERY_ASKED, GROCERY_IN_ANSWER, joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import type { Cycle, MessageResult } from "./cycle";
-import type { AskFact, Facts } from "./facts";
+import type { AskFact, Facts, Short } from "./facts";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
 import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
@@ -27,6 +27,19 @@ export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else. */
 /** Beside every answer's `view` (live run 11: the t6 view was never sent, and t2's "924 kcal" went out as "924 g kcal"). */
+/** The short days as lines for the view (live run 12, fix round 9: the reasons never reached the family). */
+export function shortLines(short: readonly Short[]): string {
+  return ["Still short:", ...short.map((x) => `• ${x.person}, ${x.day}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`)].join("\n");
+}
+/** The view with the short days added, before its closing link line; the lines alone when there is no view. */
+export function withShortLines(view: string | null, short: readonly Short[]): string | null {
+  if (!short.length) return view;
+  const lines = shortLines(short);
+  if (!view) return lines;
+  const parts = view.split("\n\n"), last = parts[parts.length - 1]!;
+  return /^\[[^\]]+\]\([^)]+\)$/.test(last.trim()) ? [...parts.slice(0, -1), lines, last].join("\n\n") : `${view}\n\n${lines}`;
+}
+
 export const VIEW_HOW = "Send view as its own message after your reply, to send_to only: copy it exactly as given, never retype, shorten or reformat it.";
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, before you reply: its answer says what changed. Reply once, after it.";
 /** The grocery question's id in an answer's `ask` (grocery.ts GROCERY_ASK): asked as worded, since its words are matched when the
@@ -184,9 +197,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}), ...focus } };
   };
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
-  const factsBody = (f: Facts, household: unknown) => ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view: f.view,
+  const factsBody = (f: Facts, household: unknown) => { const view = withShortLines(f.view, f.still_short); return ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
-    ...(f.view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) });
+    ...(view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) }); };
 
   // status: where the setup is and what to ask next.
   /** Flock's household for the person tabs' stage words, asked at most every 30 s (review M8): the page refetches the nutrition

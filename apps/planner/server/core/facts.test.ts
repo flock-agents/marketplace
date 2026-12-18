@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
-import { VIEW_HOW } from "./routes";
+import { shortLines, VIEW_HOW, withShortLines } from "./routes";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const person = (id: string, name: string, extra: object = {}): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra } as never);
@@ -265,5 +265,21 @@ describe("a target that pulls against what the family said", () => {
     // Still short after the run, with few meals a day: the light snack offer, once (owner, 17 Dec).
     expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Appa on the days it fits?");
     expect(k.planner.week.households.load().setup.nutritionAsked).toEqual(["snack:appa"]);
+  });
+});
+
+// Live run 12 (fix round 9, item 3): still_short's reasons never reached the family (the Butler said "flagged below", nothing
+// was). The short-day lines go into the view the Butler sends as given.
+describe("the short days are in the view", () => {
+  const short = { person: "Ekta", what: "protein", day: "Mon 21 Dec", date: "2026-12-21", have: "60 g", aim: "at least 80 g",
+    why: "Protein by meal: Breakfast 25 g, Lunch 12 g; 20 g to go. Lunch was set by the family, so I left it as it is." };
+  it("each short day is a line: who, day, have of aim, and why", () => {
+    expect(shortLines([short])).toBe("Still short:\n• Ekta, Mon 21 Dec: protein 60 g of at least 80 g. Protein by meal: Breakfast 25 g, Lunch 12 g; 20 g to go. Lunch was set by the family, so I left it as it is.");
+  });
+  it("added to the view before its closing link; a view of their own when there is no view; nothing when none is short", () => {
+    const view = "*Monday*\n• Lunch: Rice\n\n[Week page](/x)";
+    expect(withShortLines(view, [short])).toBe(`*Monday*\n• Lunch: Rice\n\n${shortLines([short])}\n\n[Week page](/x)`);
+    expect(withShortLines(null, [short])).toBe(shortLines([short]));
+    expect(withShortLines(view, [])).toBe(view);
   });
 });
