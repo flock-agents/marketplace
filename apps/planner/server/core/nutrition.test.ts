@@ -6,8 +6,8 @@ const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibr
 const book: Record<string, DishNumbers> = {
   phulka: { unit: "piece", per: n(70, 2.5, 15, 0.4, 2), from: "model" },
   roti: { unit: "piece", per: n(80, 3, 16, 1, 2), from: "model" },
-  "toor dal": { unit: "bowl", per: n(150, 9, 22, 3, 4), from: "model" },
-  poha: { unit: "bowl", per: n(250, 5, 45, 6, 3), from: "model" },
+  "toor dal": { unit: "katori", per: n(150, 9, 22, 3, 4), from: "model" },
+  poha: { unit: "katori", per: n(250, 5, 45, 6, 3), from: "model" },
   idli: { unit: "piece", per: n(40, 2, 8, 0.2, 1), from: "model" },
   tea: { unit: "cup", per: n(30, 1, 4, 1, 0), from: "model" },
   sugar: { unit: "tsp", per: n(20, 0, 5, 0, 0), from: "model" },
@@ -65,7 +65,7 @@ describe("nutrition math", () => {
   });
   test("servings: a weight or volume in a dish name is never a count (owner, 15 Dec)", () => {
     const h = house({ portions: [{ dish: "100 g roasted soybeans", count: 1, by: "model" }] });
-    const soy: DishNumbers = { unit: "bowl", per: n(450, 38, 30, 20, 10), from: "model" };
+    const soy: DishNumbers = { unit: "katori", per: n(450, 38, 30, 20, 10), from: "model" };
     // never a count: the person's portion of the dish decides, and with none it is not counted yet (round 6)
     expect(servingsOf("100 g roasted soybeans", soy, "Lunch", dad(h), [])).toBe(1);
     expect(servingsOf("200g paneer bhurji", soy, "Lunch", dad(h), [])).toBeNull();
@@ -153,7 +153,7 @@ describe("nutrition math", () => {
 });
 
 describe("target gaps", () => {
-  const side = (protein_g: number, carbs_g: number): DishNumbers => ({ unit: "bowl", per: n(100, protein_g, carbs_g, 1, 1), from: "model" });
+  const side = (protein_g: number, carbs_g: number): DishNumbers => ({ unit: "katori", per: n(100, protein_g, carbs_g, 1, 1), from: "model" });
   const gbook: Record<string, DishNumbers> = { a: side(7, 50), b: side(19, 70), c: side(13, 65) };
   const gof = (d: string) => gbook[d.toLowerCase()] ?? null;
   const target = (t: Partial<NutritionTarget>): NutritionTarget => ({ id: "t1", nutrient: "protein_g", said: { quote: "70 g protein" }, ...t });
@@ -223,7 +223,7 @@ describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)"
     const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" }, nutrients: ["protein_g"] } as Need;
     const after = { ...before, tree: before.tree.map((x) => (x.id === "dad" ? { ...x, needs: [wish] } : x)) };
     const saved = needBaselines(before, after, plan, numbersOf);
-    // Wed: 3 phulka 7.5 + 1 bowl toor dal 9 = 16.5; Thu: 1 bowl poha 5 -> mean 10.75, kept whole
+    // Wed: 3 phulka 7.5 + 1 katori toor dal 9 = 16.5; Thu: 1 katori poha 5 -> mean 10.75, kept whole
     expect(dad(saved).needs[0].baseline).toEqual({ protein_g: 11 });
     // Saved again later (the read upserts it): the baseline stays as it was.
     const again = needBaselines(saved, after, [meal("2026-12-18", "Lunch", { dad: ["Toor dal"] })], numbersOf);
@@ -272,15 +272,15 @@ describe("portions per dish (round 6, owner 16 Dec)", () => {
   });
   test("the read-back template (owner, 16 Dec: one for the house): people grouped by stage word, one line a person under each meal, short amounts, a dish not counted yet", async () => {
     const { readBack } = await import("../messages");
-    const kabir = { name: "Kabir", dishes: [{ dish: "Aloo paratha", count: 1, unit: "piece" }, { dish: "Curd", count: 0.5, unit: "bowl" }] };
-    const you = { name: "You", dishes: [{ dish: "Aloo paratha", count: 2, unit: "piece" }, { dish: "Curd", count: 1, unit: "bowl" }] };
+    const kabir = { name: "Kabir", dishes: [{ dish: "Aloo paratha", count: 1, unit: "piece" }, { dish: "Curd", count: 0.5, unit: "katori" }] };
+    const you = { name: "You", dishes: [{ dish: "Aloo paratha", count: 2, unit: "piece" }, { dish: "Curd", count: 1, unit: "katori" }] };
     const meals = [{ meal: "Breakfast", plates: [you, kabir] },
-      { meal: "Dinner", plates: [{ name: "You", dishes: [{ dish: "Rice", count: 1.5, unit: "cup" }, { dish: "Ghee", count: 1, unit: "tsp" }, { dish: "Dal", count: null, unit: "bowl" }] }] }];
+      { meal: "Dinner", plates: [{ name: "You", dishes: [{ dish: "Rice", count: 1.5, unit: "cup" }, { dish: "Ghee", count: 1, unit: "tsp" }, { dish: "Dal", count: null, unit: "katori" }] }] }];
     const people = [{ name: "you", stage: "adult" }, { name: "Kabir", stage: "child" }, { name: "Asha", stage: "adult" }, { name: "Nani", stage: "elder" }];
     expect(readBack(people, "Tomorrow", meals)).toBe("I have assumed adult portion sizes for you and Asha, child for Kabir, and elder for Nani, correct me if I am wrong.\nTomorrow:\n"
-      + "Breakfast:\nYou: Aloo paratha 2 · Curd 1 bowl\nKabir: Aloo paratha 1 · Curd ½ bowl\nDinner:\nYou: Rice 1½ cups · Ghee 1 tsp · Dal (not counted yet)");
+      + "Breakfast:\nYou: Aloo paratha 2 · Curd 1 katori\nKabir: Aloo paratha 1 · Curd ½ katori\nDinner:\nYou: Rice 1½ cups · Ghee 1 tsp · Dal (not counted yet)");
     expect(readBack(people.slice(0, 2), "Friday", meals.slice(0, 1))).toBe("I have assumed adult portion sizes for you, and child for Kabir, correct me if I am wrong.\nFriday:\n"
-      + "Breakfast:\nYou: Aloo paratha 2 · Curd 1 bowl\nKabir: Aloo paratha 1 · Curd ½ bowl");
+      + "Breakfast:\nYou: Aloo paratha 2 · Curd 1 katori\nKabir: Aloo paratha 1 · Curd ½ katori");
     // No stage word (none from Flock, none judged): listed first, without one.
     expect(readBack([{ name: "Ravi", stage: "adult" }, { name: "Meera", stage: null }], null, [])).toBe("I have assumed portion sizes for Meera, and adult for Ravi, correct me if I am wrong.");
     expect(readBack([{ name: "Ravi", stage: null }], null, [])).toBe("I have assumed portion sizes for Ravi, correct me if I am wrong.");
@@ -319,7 +319,7 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(dad(h).portions!.filter((r) => r.date)).toEqual([
       { dish: "Boiled eggs", meal: "Breakfast", date: "2026-12-15", count: 3, unit: "piece", by: "model", stage: "woman" },
       // Their usual one is the family's (no stage): the stage their other rows were sized for.
-      { dish: "Toor dal", meal: "Breakfast", date: "2026-12-15", count: 1, unit: "bowl", by: "model", stage: "woman" }]);
+      { dish: "Toor dal", meal: "Breakfast", date: "2026-12-15", count: 1, unit: "katori", by: "model", stage: "woman" }]);
     // No numbers known: the unit of their usual row for the dish.
     const plain = withMealPortions(house({ portions: [{ dish: "Mystery", count: 2, unit: "piece", by: "model", stage: "man" }] }),
       [{ ...meal("2026-12-15", "Lunch", { dad: ["Mystery"] }), portions: [{ who: "dad", dish: "Mystery", count: 3 }] }], { numbersOf });
@@ -348,7 +348,7 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
       : n.id === "appa" ? { ...n, portions: [{ dish: "Boiled eggs", count: 1.5, by: "model", stage: "elder" }] } : n) };
     const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Toor dal"], mom: ["Boiled eggs"], appa: ["Boiled eggs"] });
     expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, woman): Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal; bigger eaters here have: mom 3), "
-      + "Toor dal 0.75 bowl (≈ 113 kcal, 6.8 g protein; 6 g protein per 100 kcal)"]);
+      + "Toor dal 0.75 katori (≈ 113 kcal, 6.8 g protein; 6 g protein per 100 kcal)"]);
     // A count the family set for the bigger eater is theirs at this meal.
     const fam: Household = { ...h, tree: h.tree.map((n) => n.id === "mom" ? { ...n, portions: [{ dish: "Boiled eggs", count: 3, by: "model", stage: "man" }, { dish: "Boiled eggs", count: 4, by: "family" }] } : n) };
     expect(portionLines(m, fam, numbersOf)[0]).toContain("bigger eaters here have: mom 4)");
@@ -407,7 +407,7 @@ describe("an old kind row (live run 5: it crashed every plan)", () => {
     expect(servingsOf("Phulka", nums("phulka"), "Lunch", dad(h), [])).toBeNull();
     expect(servingsOf("Toor dal", nums("toor dal"), "Dinner", dad(h), [])).toBe(1);
     expect(portionLines(dinner, h, numbersOf)).toEqual(["- dad (dad): Phulka 3 piece (set by the family; ≈ 210 kcal, 7.5 g protein; 3.6 g protein per 100 kcal), "
-      + "Toor dal 1 bowl (≈ 150 kcal, 9 g protein; 6 g protein per 100 kcal)"]);
+      + "Toor dal 1 katori (≈ 150 kcal, 9 g protein; 6 g protein per 100 kcal)"]);
     // A dish row for that dish still comes first.
     const both = house({ portions: [{ ...OLD, kind: "Roti" }, { dish: "Phulka", meal: "Dinner", count: 2, by: "family" }] });
     expect(servingsOf("Phulka", nums("phulka"), "Dinner", dad(both), [])).toBe(2);

@@ -114,16 +114,16 @@ describe("plan input lists family counts", () => {
       { dish: "paratha", count: 2, unit: "piece", by: "family", said: { quote: "x" } }, { dish: "Phulka", count: 3, meal: "Dinner", by: "family" },
       { dish: "tea", extra: "sugar", count: 2, unit: "tsp", by: "family" }, { dish: "Jeera rice", count: 1, unit: "cup", by: "family" },
       { kind: "bread", count: 4, by: "family" },
-      { dish: "dal", count: 5, unit: "bowl", by: "model" }];
+      { dish: "dal", count: 5, unit: "katori", by: "model" }];
     const user = planPrompt(input(tree({ portions: rows }))).user;
     expect(user).toContain("- paratha — Yogesh: 2\n- Phulka (dinner) — Yogesh: 3\n- sugar in tea — Yogesh: 2 tsp\n- Jeera rice — Yogesh: 1 cup\n");
-    expect(user).not.toContain("5 bowl dal");
+    expect(user).not.toContain("5 katori dal");
     expect(user).not.toContain('"portions"');
   });
   it("lists counts with tracking off too, and with none (or only model rows) the input is as before", () => {
     const base = planPrompt(input(HOME)).user;
     expect(planPrompt(input(tree({ portions: [{ dish: "roti", count: 2, by: "family" }] }))).user).toContain("- roti — Yogesh: 2\n");
-    expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "bowl", by: "model" }] }))).user).toBe(base);
+    expect(planPrompt(input(tree({ portions: [{ dish: "dal", count: 5, unit: "katori", by: "model" }] }))).user).toBe(base);
   });
 });
 
@@ -168,7 +168,7 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
   it("only the revise is told how, sees the portions now and may answer portions, for the people with a target (review M1)", () => {
     const revise = input("revise"), plan = input("plan");
     const flat = revise.system.replace(/\s+/g, " ");
-    // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 bowls of rajma: a raise stays near her usual.
+    // Live run 6 fixes eval: a woman's breakfast went to 4 besan chilla and her lunch to 2 katoris of rajma: a raise stays near her usual.
     // Targets2 open item 1: never past a bigger eater's count, which "portions now" shows beside each dish.
     expect(flat).toContain('A changed portion stays near that person\'s usual count of the dish under "portions now" (already sized for who they are): a small step up or down from it, never more than a bigger eater at that meal has of it (shown there); a gap bigger than that is met by a different dish or a small side rich in what is short, or stays short. A portion set by the family stays as it is.');
     expect(flat).toContain("a raised portion stays a small step above their usual");

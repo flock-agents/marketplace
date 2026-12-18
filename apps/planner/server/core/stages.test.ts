@@ -16,15 +16,15 @@ describe("rounding", () => {
     expect(roundPortion(1.33, "piece")).toBe(1.5);
     expect(roundPortion(2.625, "piece")).toBe(2.5);
   });
-  it("a bowl, cup, tbsp or tsp to the nearest ¼", () => {
-    expect(roundPortion(2 / 3, "bowl")).toBe(0.75);
-    expect(roundPortion(1 / 3, "bowl")).toBe(0.25);
+  it("a katori or cup to the nearest ¼, a tbsp to the nearest 1", () => {
+    expect(roundPortion(2 / 3, "katori")).toBe(0.75);
+    expect(roundPortion(1 / 3, "katori")).toBe(0.25);
     expect(roundPortion(1.5, "cup")).toBe(1.5);
     expect(roundPortion(1.1, "tbsp")).toBe(1);
   });
   it("never 0 for someone who eats the dish: the smallest step", () => {
     expect(roundPortion(0.1, "piece")).toBe(0.5);
-    expect(roundPortion(0.05, "bowl")).toBe(0.25);
+    expect(roundPortion(0.05, "katori")).toBe(0.25);
   });
 });
 
@@ -33,16 +33,16 @@ describe("a stage's portion from the dish's man portion", () => {
     const at = (s: Parameters<typeof stagePortion>[2]) => stagePortion(3, "piece", s);
     expect([at("man"), at("woman"), at("teen boy"), at("teen girl"), at("teen"), at("elder"), at("child"), at("toddler")]).toEqual([3, 2, 3, 2, 2.5, 2, 1.5, 1]);
   });
-  it("a bowl of dal (man 1): woman ¾, elder ¾, child ½, toddler ¼", () => {
-    expect((["woman", "elder", "child", "toddler"] as const).map((s) => stagePortion(1, "bowl", s))).toEqual([0.75, 0.75, 0.5, 0.25]);
+  it("a katori of dal (man 1): woman ¾, elder ¾, child ½, toddler ¼", () => {
+    expect((["woman", "elder", "child", "toddler"] as const).map((s) => stagePortion(1, "katori", s))).toEqual([0.75, 0.75, 0.5, 0.25]);
   });
   it("roti (man 4): woman 3, child 2, toddler 1½", () => {
     expect((["woman", "child", "toddler"] as const).map((s) => stagePortion(4, "piece", s))).toEqual([3, 2, 1.5]);
   });
   it("in the person's own unit, rounded in that unit; a piece and a volume do not convert", () => {
-    // An elder's ⅔ of a 150 ml bowl is 100 ml: ½ cup (never the bowl's ¾ rounded first, then converted).
-    expect(stagePortion(1, "bowl", "elder", "cup")).toBe(0.5);
-    expect(stagePortion(1, "bowl", "child", "piece")).toBeNull();
+    // An elder's ⅔ of a 150 ml katori is 100 ml: ½ cup (never the katori's ¾ rounded first, then converted).
+    expect(stagePortion(1, "katori", "elder", "cup")).toBe(0.5);
+    expect(stagePortion(1, "katori", "child", "piece")).toBeNull();
   });
   it("an infant has no portion: not planned", () => {
     expect(stagePortion(3, "piece", "infant")).toBeNull();
@@ -90,15 +90,15 @@ describe("restaged", () => {
   const { restaged } = require("./stages") as typeof import("./stages");
   const { catalogNumbers } = require("./catalog") as typeof import("./catalog");
   const person = (extra: object) => ({ id: "self", kind: "person", name: "Viru", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra }) as never;
-  const rows = [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" }, { dish: "Mushroom soup", count: 1, unit: "bowl", by: "model", stage: "adult" },
-    { dish: "Rajma", meal: "Lunch", date: "2026-12-18", count: 1.5, unit: "bowl", by: "model", stage: "adult" }, { dish: "Roti", meal: "Dinner", count: 1, by: "family" },
-    { dish: "Toor dal", count: 1, unit: "bowl", by: "model", stage: "man" }];
+  const rows = [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" }, { dish: "Mushroom soup", count: 1, unit: "katori", by: "model", stage: "adult" },
+    { dish: "Rajma", meal: "Lunch", date: "2026-12-18", count: 1.5, unit: "katori", by: "model", stage: "adult" }, { dish: "Roti", meal: "Dinner", count: 1, by: "family" },
+    { dish: "Toor dal", count: 1, unit: "katori", by: "model", stage: "man" }];
   it("sizes a catalog dish again at the new stage, clears the rest of the other stage's model rows, keeps family rows", () => {
     const before = [person({ adult: true, portions: rows })], after = [person({ adult: true, sex: "man", portions: rows })];
     const out = restaged(before, after) as any[];
     const idli = catalogNumbers("Idli")!;
     expect(out[0].portions).toEqual([{ dish: "Idli", count: idli.man, unit: "piece", by: "model", stage: "man" }, { dish: "Roti", meal: "Dinner", count: 1, by: "family" },
-      { dish: "Toor dal", count: 1, unit: "bowl", by: "model", stage: "man" }]);
+      { dish: "Toor dal", count: 1, unit: "katori", by: "model", stage: "man" }]);
   });
   it("no stage change (or no stage known now): the same tree", () => {
     const same = [person({ adult: true, sex: "man", portions: rows })];

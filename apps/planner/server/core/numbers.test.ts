@@ -77,7 +77,7 @@ describe("readNumbers", () => {
 });
 
 const dad = { id: "dad", name: "Dad", relation: "father", stage: "man" as const, age: null, about: [], needs: [], said: [],
-  dishes: [{ dish: "Aloo paratha" }, { dish: "Curd", unit: "bowl" as const }] };
+  dishes: [{ dish: "Aloo paratha" }, { dish: "Curd", unit: "katori" as const }] };
 
 describe("default portions come with the numbers (round 6 fix I1: no call of their own)", () => {
   it("a person with a stage is told it as code computed it (a woman, never just an adult) and their counts keep it (live run 7)", async () => {
@@ -94,13 +94,13 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     for (const said of ["teen girl", "teen boy", "woman", "man", "seven eighths"]) expect(NUMBERS_SYSTEM).toContain(said);
     // Live run 8 bug 2: her light snack of nuts came back as a 150 g bowl (780-1,006 kcal). A snack, a side or a drink is small.
     const flat = NUMBERS_SYSTEM.replace(/\s+/g, " ");
-    expect(flat).toContain("Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter bowl at most).");
+    expect(flat).toContain("Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter katori at most).");
     expect(flat).toContain("A snack, a side or a drink beside the day's meals is a small portion, never a meal's.");
   });
   it("a person with no stage keeps the stage the read sized them for: a teen as an adult, a toddler as a child; an unknown one is left out (round 7 fix I1)", async () => {
     const ask: Ask = async () => ({ ok: true, json: { dishes: [{ ...row("Aloo paratha"), portions: [{ id: "gran", count: 2, stage: "elder" }] },
-      { ...row("Dal", "bowl"), portions: [{ id: "gran", count: 1, stage: "infant" }] }, { ...row("Rice", "cup"), portions: [{ id: "gran", count: 1, stage: "teen" }] },
-      { ...row("Curd", "bowl"), portions: [{ id: "gran", count: 0.5, stage: "toddler" }] }, { ...row("Poha", "bowl"), portions: [{ id: "gran", count: 1, stage: "woman" }] }] } as any });
+      { ...row("Dal", "katori"), portions: [{ id: "gran", count: 1, stage: "infant" }] }, { ...row("Rice", "cup"), portions: [{ id: "gran", count: 1, stage: "teen" }] },
+      { ...row("Curd", "katori"), portions: [{ id: "gran", count: 0.5, stage: "toddler" }] }, { ...row("Poha", "katori"), portions: [{ id: "gran", count: 1, stage: "woman" }] }] } as any });
     const gran = { ...dad, id: "gran", name: "Gran", relation: "grandmother", stage: null, dishes: ["Aloo paratha", "Dal", "Rice", "Curd", "Poha"].map((dish) => ({ dish })) };
     const r = await readNumbers(ask, ["Aloo paratha", "Dal", "Rice", "Curd", "Poha"], undefined, [gran], src());
     expect(r.ok && r.json.map((x) => x.counts)).toEqual([[{ who: "gran", count: 2, stage: "elder" }], [{ who: "gran", count: 1 }], [{ who: "gran", count: 1, stage: "adult" }],
@@ -112,7 +112,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     const asked: string[] = [];
     const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [
       { ...row("Aloo paratha"), portions: [{ id: "dad", count: 2 }, { id: "ghost", count: 1 }] },
-      { ...row("Curd", "bowl"), portions: [{ id: "dad", count: 0 }] }, { ...row("Dal", "bowl"), portions: [{ id: "dad", count: 1 }] }] } as any }; };
+      { ...row("Curd", "katori"), portions: [{ id: "dad", count: 0 }] }, { ...row("Dal", "katori"), portions: [{ id: "dad", count: 1 }] }] } as any }; };
     const r = await readNumbers(ask, ["Aloo paratha", "Curd", "Dal"], undefined, [dad], src());
     // Curd's count was 0 (no count): asked once more, alone (live run 6).
     expect(asked).toHaveLength(2);
@@ -132,7 +132,7 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     const h = { ...H, routine: { meals: [], where: [], cooks: [], words: [] }, tree: [H.tree[0], { ...node("dad", "Dad"), portions: [{ dish: "Dal", count: 1, by: "family" }] }, { ...node("mom", "Mom"), portions: mine }] } as any;
     const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Aloo paratha", "Curd", "Dal"], plates: [{ who: "household", dishes: ["Aloo paratha", "Curd", "Dal"] }] }] as any;
     const kept: any[] = [];
-    const book = { of: (d: string) => (d === "Aloo paratha" ? null : { unit: "bowl", per: per5, from: "model", ingredients: [{ name: "flour", grams: 100 }] }) as any, keep: (rows: any[]) => kept.push(...rows), ingredients: src() };
+    const book = { of: (d: string) => (d === "Aloo paratha" ? null : { unit: "katori", per: per5, from: "model", ingredients: [{ name: "flour", grams: 100 }] }) as any, keep: (rows: any[]) => kept.push(...rows), ingredients: src() };
     const asked: string[] = [];
     const ok: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [
       { ...row("Aloo paratha"), portions: [{ id: "dad", count: 2 }] }, { ...row("Curd", "cup"), portions: [{ id: "dad", count: 0.5 }] }] } as any }; };
@@ -140,11 +140,11 @@ describe("default portions come with the numbers (round 6 fix I1: no call of the
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('Dishes (JSON):\n["Aloo paratha","Curd"]');
     // Only Dad (Mom has every portion of her own); Dal has his own count; Curd is asked in the unit it is kept in.
-    expect(asked[0]).toContain('"dishes":[{"dish":"Aloo paratha"},{"dish":"Curd","unit":"bowl"}]');
+    expect(asked[0]).toContain('"dishes":[{"dish":"Aloo paratha"},{"dish":"Curd","unit":"katori"}]');
     expect(asked[0]).not.toContain("Mom");
     expect(kept.map((x) => x.dish)).toEqual(["Aloo paratha"]);
     expect(got.learned).toEqual(["aloo paratha"]);
-    expect(got.added.get("dad")).toEqual([{ dish: "Aloo paratha", count: 2, unit: "piece", by: "model" }, { dish: "Curd", count: 0.5, unit: "bowl", by: "model" }]);
+    expect(got.added.get("dad")).toEqual([{ dish: "Aloo paratha", count: 2, unit: "piece", by: "model" }, { dish: "Curd", count: 0.5, unit: "katori", by: "model" }]);
     // A failed call keeps nothing.
     const failed = await readUnknownNumbers(async () => ({ ok: false, code: "down", message: "down" }) as any, h, plan, book, book.of);
     expect(failed.added.size).toBe(0);
@@ -180,14 +180,14 @@ describe("a dish the catalog knows (owner, 16 Dec: catalog-numbers.json, read wi
   });
   it("a dish the family said how they make, or one the catalog does not know, is read by the call as before", async () => {
     const asked: string[] = [];
-    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [row("Rajma", "bowl"), row("Grandma's stew", "bowl")] } as any }; };
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [row("Rajma", "katori"), row("Grandma's stew", "katori")] } as any }; };
     const r = await readNumbers(ask, ["Rajma", "Grandma's stew"], { Rajma: "ours has paneer in it" }, undefined, withCatalog());
     expect(asked[0]).toContain('Dishes (JSON):\n["Rajma","Grandma\'s stew"]');
     expect(r.ok && r.json.map((x) => [x.dish, x.per])).toEqual([["Rajma", per5], ["Grandma's stew", per5]]);
   });
   it("with no catalog given (a caller that does not pass one), every dish is read", async () => {
     let calls = 0;
-    const ask: Ask = async () => { calls++; return { ok: true, json: { dishes: [row("Rajma", "bowl")] } as any }; };
+    const ask: Ask = async () => { calls++; return { ok: true, json: { dishes: [row("Rajma", "katori")] } as any }; };
     const r = await readNumbers(ask, ["Rajma"], undefined, undefined, src());
     expect(calls).toBe(1);
     expect(r.ok && r.json[0].per).toEqual(per5);
@@ -203,7 +203,7 @@ describe("the catalog holds one portion, the man's (owner, 16 Dec: portions by l
     expect(man("Phulka")).toEqual([4, "piece"]);
     expect(man("Chapati")).toEqual([4, "piece"]);
     expect(man("Idli")).toEqual([4, "piece"]);
-    expect(man("Moong dal")).toEqual([1, "bowl"]);
+    expect(man("Moong dal")).toEqual([1, "katori"]);
     expect(catalogDishNumbers().every((x) => typeof x.numbers.man === "number" && x.numbers.man > 0 && !("portions" in x.numbers))).toBe(true);
   });
   it("each person's portion of a catalog dish is their stage's share of it, with no call, and keeps their stage word", async () => {
@@ -230,7 +230,7 @@ describe("the catalog holds one portion, the man's (owner, 16 Dec: portions by l
   });
   it("an infant is never asked about and gets no portion: not counted", async () => {
     const asked: string[] = [];
-    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [{ ...row("Grandma's stew", "bowl"), portions: [] }] } as any }; };
+    const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: { dishes: [{ ...row("Grandma's stew", "katori"), portions: [] }] } as any }; };
     const baby = { ...dad, id: "baby", name: "Mia", relation: "daughter", stage: "infant" as const, age: 0, dishes: [{ dish: "Besan chilla" }, { dish: "Grandma's stew" }] };
     const r = await readNumbers(ask, ["Besan chilla", "Grandma's stew"], undefined, [baby], withCatalog());
     if (!r.ok) throw new Error("read failed");
@@ -271,7 +271,7 @@ describe("live run 6: turning tracking on gave nobody a portion", () => {
   const nobody = (id: string, name: string, dishes: { dish: string; unit?: any }[]) => ({ ...dad, id, name, relation: id, stage: null, dishes });
   it("with people asked, every row must carry portions; with none, the schema is as before", async () => {
     const schemas: any[] = [];
-    const ask: Ask = async (_p, prompt) => { schemas.push(prompt.schema); return { ok: true, json: { dishes: [{ ...row("Stew", "bowl"), portions: [{ id: "dad", count: 1, stage: "adult" }] }] } as any }; };
+    const ask: Ask = async (_p, prompt) => { schemas.push(prompt.schema); return { ok: true, json: { dishes: [{ ...row("Stew", "katori"), portions: [{ id: "dad", count: 1, stage: "adult" }] }] } as any }; };
     await readNumbers(ask, ["Stew"], undefined, [nobody("dad", "Dad", [{ dish: "Stew" }])], src());
     await readNumbers(ask, ["Stew"], undefined, undefined, src());
     expect(schemas[0].properties.dishes.items.required).toContain("portions");
@@ -287,7 +287,7 @@ describe("live run 6: turning tracking on gave nobody a portion", () => {
   it("counts missing from the answer are asked once more, for those dishes and people only; still missing is logged, and so is each answer", async () => {
     const asked: string[] = [], logged: string[] = [];
     const answers = [
-      { dishes: [{ ...row("Stew", "bowl"), portions: [{ id: "wife", count: 1, stage: "adult" }] }, { dish: "Idli", unit: "piece", weight_g: 40, ingredients: [{ name: "Flour", grams: 20 }], portions: [] }] },
+      { dishes: [{ ...row("Stew", "katori"), portions: [{ id: "wife", count: 1, stage: "adult" }] }, { dish: "Idli", unit: "piece", weight_g: 40, ingredients: [{ name: "Flour", grams: 20 }], portions: [] }] },
       { dishes: [{ dish: "Idli", unit: "piece", weight_g: 40, ingredients: [], portions: [{ id: "self", count: 3, stage: "adult" }] }] }];
     const ask: Ask = async (_p, prompt) => { asked.push(prompt.user); return { ok: true, json: answers[asked.length - 1] ?? { dishes: [] } } as any; };
     const people = [nobody("self", "Viru", [{ dish: "Idli", unit: idli.unit }, { dish: "Stew" }]), nobody("wife", "Ekta", [{ dish: "Idli", unit: idli.unit }, { dish: "Stew" }])];
@@ -309,10 +309,10 @@ describe("live run 6: turning tracking on gave nobody a portion", () => {
 
 describe("familyNumbers (final review I3)", () => {
   const all = { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 };
-  const kept = { unit: "bowl" as const, per: all, from: "model" as const };
+  const kept = { unit: "katori" as const, per: all, from: "model" as const };
   it("converts their unit to the kept one and keeps the nutrients they did not give", () => {
-    expect(familyNumbers(kept, { unit: "cup", per: { kcal: 200 } })).toEqual({ unit: "bowl", per: { ...all, kcal: 150 } });
-    expect(familyNumbers(kept, { per: { protein_g: 14 } })).toEqual({ unit: "bowl", per: { ...all, protein_g: 14 } });
+    expect(familyNumbers(kept, { unit: "cup", per: { kcal: 200 } })).toEqual({ unit: "katori", per: { ...all, kcal: 150 } });
+    expect(familyNumbers(kept, { per: { protein_g: 14 } })).toEqual({ unit: "katori", per: { ...all, protein_g: 14 } });
   });
   it("nothing kept: all five and a unit", () => {
     expect(familyNumbers(null, { unit: "cup", per: { kcal: 200 } })).toBeNull();

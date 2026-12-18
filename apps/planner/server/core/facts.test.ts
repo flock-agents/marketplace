@@ -100,9 +100,9 @@ describe("facts in code's words", () => {
   });
 
   it("a portion is said by its dish in the family's words; a stored row with no dish (an old food kind) is left out (round 6)", () => {
-    const after = house([TREE[0], TREE[1], person("ravi", "Ravi", { portions: [{ dish: "Aloo paratha", count: 3, unit: "piece", by: "family", meal: "Dinner" }, { dish: "Toor dal", count: 1, unit: "bowl", by: "family" },
+    const after = house([TREE[0], TREE[1], person("ravi", "Ravi", { portions: [{ dish: "Aloo paratha", count: 3, unit: "piece", by: "family", meal: "Dinner" }, { dish: "Toor dal", count: 1, unit: "katori", by: "family" },
       { kind: "bread", count: 2, by: "family" } as never] })]);
-    expect(nutritionSaved(house(TREE), after, null, TREE)).toEqual(["Portion for Ravi: 3 aloo parathas at dinner, a bowl of toor dal."]);
+    expect(nutritionSaved(house(TREE), after, null, TREE)).toEqual(["Portion for Ravi: 3 aloo parathas at dinner, a katori of toor dal."]);
   });
 });
 
@@ -209,7 +209,7 @@ describe("a target that pulls against what the family said", () => {
       expect(text).toContain("a smaller share");
       expect(text).toContain("Light means fewer calories and less on the plate, not less of the nutrient");
       expect(text).toContain("never trade a dense dish there for a less dense one");
-      // Live run 8 bugs 7 and 2: 3 chapatis and 1-1¼ bowls of soya curry on her light dinner; a "light snack" of a bowl of nuts.
+      // Live run 8 bugs 7 and 2: 3 chapatis and 1-1¼ katoris of soya curry on her light dinner; a "light snack" of a bowl of nuts.
       expect(text).toContain("keeps its size (no extra staple, no raised portion there)");
       expect(text).toContain("(a drink, a side or a snack is a small portion, never a meal's)");
       expect(text).toContain("Never make a meal they said is light heavy to close a gap");

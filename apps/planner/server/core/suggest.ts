@@ -66,8 +66,9 @@ export const SUGGEST_SYSTEM = `You suggest real home dishes for a family's meal 
 cannot meet. Read the web search results (when there are any; else use your own knowledge) beside what the family eats, and answer 3 to
 5 real, well-known dishes that fit this family's food (their cuisine and diet, as their rules and words show; never a food their rules
 keep off) and move the day toward
-the target at the meal given. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure: piece for countable items, bowl 150 ml, cup 200 ml, tbsp,
-tsp), its numbers for ONE unit as plain estimates (${NUTRIENTS.join(", ")}: kcal, grams for the rest), and contains: its main
+the target at the meal given. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure by the type of food: piece for countable items, katori 150 ml for dal,
+sabzi, curd or soup, big bowl 300 ml for rice, biryani, noodles or pasta, glass 250 ml for milk, buttermilk, lassi or juice, cup
+200 ml for chai or coffee, tbsp, tsp), its numbers for ONE unit as plain estimates (${NUTRIENTS.join(", ")}: kcal, grams for the rest), and contains: its main
 ingredients, a word or two each.`;
 
 /** The answer's shape: `meal` is one of the meals given, by name (round 7 S12: no matching back by kind). */
@@ -147,7 +148,7 @@ export const MIN_RICH_GRAMS = 3;
  *  rule's shape, or its plain "no X" by the dish's name or the catalog's ingredients; the person's needs and the household's).
  *  Order (protein tune T4): the family's own dishes (`theirs`: their dish book, history and plan) first, then those of the regions
  *  they cook (code counts the catalog regions of their own dishes: the main ones), then the rest; each by density. `meal` and
- *  the gap's date place the check. Each line as foundLine reads, with no meal: "- Chicken curry (per bowl: 210 kcal, …)". */
+ *  the gap's date place the check. Each line as foundLine reads, with no meal: "- Chicken curry (per katori: 210 kcal, …)". */
 export function richDishes(h: Household, gap: Gap, meal: string, o: { theirs?: readonly string[] } = {}): string[] {
   const k = gap.target.nutrient;
   // The person's portion of each (their own row, else the catalog's for their stage), beside its numbers per unit and the nutrient

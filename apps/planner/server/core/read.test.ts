@@ -213,7 +213,7 @@ describe("nutrition in the read", () => {
       { node: "dad", nutrient: "fibre_g", said: { quote: "more fibre" } }] },
     portions: { upsert: [
       { node: "dad", dish: "paratha", count: 2, unit: "piece", said: { quote: "Dad has 2 parathas" } },
-      { node: "dad", dish: "rice", count: 0 }, { node: "dad", dish: "rice", count: 1, unit: "glass" }, { node: "dad", count: 1 },
+      { node: "dad", dish: "rice", count: 0 }, { node: "dad", dish: "rice", count: 1, unit: "mug" }, { node: "dad", count: 1 },
       { node: "dad", kind: "rice", count: 1, unit: "cup", meal: "Dinner" }] },
     dishes: [{ dish: "dal", per: { protein_g: 14 }, quote: "our dal has paneer" }, { dish: "x", per: {}, quote: "q" }] } };
   it("parses every target with a number the same way, with no level, and drops one with an unknown nutrient or no number (owner, 15 Dec)", async () => {
@@ -291,17 +291,17 @@ describe("nutrition in the read", () => {
     expect(readPrompt({ ...withDad(), dishes: ["Moong dal", "Lemon rice"] }).user).toContain("Their kept dishes:\nMoong dal; Lemon rice");
   });
   it("a dish's numbers carry the unit they are for; an unknown unit is left out (final review I3)", async () => {
-    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "glass", per: { kcal: 90 }, quote: "q" }] } }), withDad());
+    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "dal", unit: "cup", per: { kcal: 200 }, quote: "about 200 kcal a cup" }, { dish: "tea", unit: "mug", per: { kcal: 90 }, quote: "q" }] } }), withDad());
     if (!r.ok) throw new Error("read failed");
     expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "dal", unit: "cup", per: { kcal: 200 }, stated: false, quote: "about 200 kcal a cup" }, { dish: "tea", per: { kcal: 90 }, stated: false, quote: "q" }]);
   });
   it("a dish's numbers keep the read's stated and the names its words fit, as the read gave them (round 7 S1, S3)", async () => {
-    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "bowl", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }] },
+    const r = await readStep(fake({ nutrition: { dishes: [{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "katori", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }] },
       dish_contents: [{ dish: "Egg curry", fits: [], has: ["peas"], not: [], quote: "it has peas" }] }), withDad());
     if (!r.ok) throw new Error("read failed");
-    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "bowl", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }]);
+    expect(r.json.changes.nutrition!.dishes).toEqual([{ dish: "our curry", fits: ["Egg curry", "Chana curry"], unit: "katori", per: { kcal: 200 }, stated: true, quote: "two hundred calories a bowl" }]);
     expect(r.json.contents).toEqual([{ dish: "Egg curry", meal: null, has: ["pea"], not: [], quote: "it has peas", by: null }]);
-    expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","bowl","cup","tbsp","tsp"]},"per"');
+    expect(JSON.stringify(READ_SCHEMA)).toContain('"unit":{"type":"string","enum":["piece","katori","big bowl","glass","cup","tbsp","tsp"]},"per"');
   });
   it("a read with no nutrition has none, and the prompt stays generic", async () => {
     const r = await readStep(fake({ nutrition: { track: null } }), withDad());

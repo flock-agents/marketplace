@@ -168,7 +168,7 @@ describe("a stage changed by a message", () => {
   it("sizes the person's model rows of another stage again; family rows stay", async () => {
     const { catalogNumbers } = await import("./catalog");
     const viru = { ...person("self", "Viru"), adult: true, portions: [{ dish: "Idli", count: 3.5, unit: "piece", by: "model", stage: "adult" },
-      { dish: "Mushroom soup", count: 1, unit: "bowl", by: "model", stage: "adult" }, { dish: "Phulka", count: 2, by: "family" }] } as unknown as TreeNode;
+      { dish: "Mushroom soup", count: 1, unit: "katori", by: "model", stage: "adult" }, { dish: "Phulka", count: 2, by: "family" }] } as unknown as TreeNode;
     const h = await tell(house([viru]), { tree: { upsert: [{ id: "self", kind: "person", sex: "man" }] } }, { who: "Viru", relation: "", text: "I'm Ekta's husband" });
     const me = h.tree.find((n) => n.id === "self")!;
     expect(me.sex).toBe("man");

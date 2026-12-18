@@ -1,7 +1,7 @@
 // Portion stages by age and sex (owner, 16 Dec): each catalog dish holds one portion, the man's, in its unit; everyone else's is
 // a share of it by their life stage, computed here with no model call. Code only computes: who is a man, a woman or a child is
 // the family's words, written by the model as age and sex on the person (read.ts, upgrade 5.7.5).
-import { convert, type Measure, type Portion } from "./nutrition";
+import { convert, stepOf, type Measure, type Portion } from "./nutrition";
 import { catalogNumbers } from "./catalog";
 import type { TreeNode } from "./types";
 
@@ -16,9 +16,7 @@ export type PortionStage = Exclude<LifeStage, "infant">;
  *  girl/boy midpoint, ⅞. */
 export const STAGE_SHARE: Readonly<Record<PortionStage, number>> = { man: 1, woman: 0.75, "teen girl": 0.75, "teen boy": 1, teen: 0.875, adult: 0.875, elder: 2 / 3, child: 0.5, toddler: 1 / 3 };
 
-/** The step a portion is rounded to: ½ a piece, ¼ of a volume measure. */
-const stepOf = (unit: Measure): number => (unit === "piece" ? 0.5 : 0.25);
-/** A portion rounded to its unit's step, a tie down (the low end of a range), never under one step: someone who eats the dish
+/** A portion rounded to its unit's step (nutrition.ts stepOf), a tie down (the low end of a range), never under one step: someone who eats the dish
  *  has some of it. */
 export function roundPortion(count: number, unit: Measure): number {
   const step = stepOf(unit);

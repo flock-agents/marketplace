@@ -216,7 +216,7 @@ describe("options on the dish list", () => {
 
 describe("dish numbers on the dish book", () => {
   const per = (protein_g: number) => ({ kcal: 150, protein_g, carbs_g: 20, fat_g: 4, fibre_g: 3 });
-  const read = (dish: string, protein_g: number, unit: "bowl" | "piece" = "bowl") => ({ dish, meal: "Lunch", unit, per: per(protein_g) });
+  const read = (dish: string, protein_g: number, unit: "katori" | "piece" = "katori") => ({ dish, meal: "Lunch", unit, per: per(protein_g) });
 
   it("keepReadNumbers stores and dishNumbers reads back; a row kept with an old kind reads the same (round 6)", async () => {
     const k = await start();
@@ -226,7 +226,7 @@ describe("dish numbers on the dish book", () => {
     expect(dishNumbers(k.kit.db, "Nani's paratha")).toEqual({ unit: "piece", per: per(5), from: "model" });
     expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
     keepReadNumbers(k.kit.db, [read("Nani's dal", 9)], "test", k.kit.emitChange);
-    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "bowl", per: per(9), from: "model" });
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "katori", per: per(9), from: "model" });
   });
 
   it("a catalog dish with no row in the book reads the catalog's numbers, by its name or, a bare kind name, its kind's dish (live run 5)", async () => {
@@ -246,7 +246,7 @@ describe("dish numbers on the dish book", () => {
     expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(true);
     const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }, { name: "Ghee", grams: 3, source: "usda:171314" }];
     keepReadNumbers(k.kit.db, [{ ...read("Nani's dal", 7), ingredients }], "test");
-    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "bowl", per: per(7), from: "model", ingredients });
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toEqual({ unit: "katori", per: per(7), from: "model", ingredients });
     expect(staleNumbers(dishNumbers(k.kit.db, "Nani's dal"))).toBe(false);
   });
 
@@ -258,9 +258,9 @@ describe("dish numbers on the dish book", () => {
     expect(staleNumbers(dishNumbers(k.kit.db, "Toor dal"))).toBe(false);
     const ingredients = [{ name: "Pigeon peas", grams: 30, source: "usda:172436" }];
     keepReadNumbers(k.kit.db, [{ ...read("Rajma", 7), ingredients }], "test");
-    expect(dishNumbers(k.kit.db, "Rajma")).toEqual({ unit: "bowl", per: per(7), from: "model", ingredients });
-    setFamilyNumbers(k.kit.db, { dish: "Dal tadka", meal: "Lunch", numbers: per(11), unit: "bowl" }, "test");
-    expect(dishNumbers(k.kit.db, "Dal tadka")).toEqual({ unit: "bowl", per: per(11), from: "family" });
+    expect(dishNumbers(k.kit.db, "Rajma")).toEqual({ unit: "katori", per: per(7), from: "model", ingredients });
+    setFamilyNumbers(k.kit.db, { dish: "Dal tadka", meal: "Lunch", numbers: per(11), unit: "katori" }, "test");
+    expect(dishNumbers(k.kit.db, "Dal tadka")).toEqual({ unit: "katori", per: per(11), from: "family" });
   });
 
   it("the ingredient table keeps each ingredient once by its normalised name, with its source and when (server only)", async () => {
@@ -292,15 +292,15 @@ describe("dish numbers on the dish book", () => {
     keepReadNumbers(k.kit.db, [read("Toor dal", 7)], "test");
     setFamilyNumbers(k.kit.db, { dish: "Toor dal", numbers: per(14) }, "test");
     keepReadNumbers(k.kit.db, [read("Toor dal", 9)], "test");
-    expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ unit: "bowl", per: per(14), from: "family" });
+    expect(dishNumbers(k.kit.db, "Toor dal")).toMatchObject({ unit: "katori", per: per(14), from: "family" });
   });
 
   it("setFamilyNumbers needs a unit when the dish has no numbers, and does nothing without them", async () => {
     const k = await start();
     expect(setFamilyNumbers(k.kit.db, { dish: "Nani's dal", meal: "Lunch", numbers: per(14) }, "test")).toBeNull();
     expect(dishNumbers(k.kit.db, "Nani's dal")).toBeNull();
-    setFamilyNumbers(k.kit.db, { dish: "Nani's dal", meal: "Lunch", numbers: per(14), unit: "bowl" }, "test");
-    expect(dishNumbers(k.kit.db, "Nani's dal")).toMatchObject({ unit: "bowl", from: "family" });
+    setFamilyNumbers(k.kit.db, { dish: "Nani's dal", meal: "Lunch", numbers: per(14), unit: "katori" }, "test");
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toMatchObject({ unit: "katori", from: "family" });
   });
 
   it("setFamilyNumbers on a dish with no row: none without a meal; with one, a library row is added and its writes are emitted", async () => {

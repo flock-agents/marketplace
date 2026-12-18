@@ -17,43 +17,46 @@ export const NUMBERS_SYSTEM = `You read what home-cooked dishes are made of, for
 For each dish name given, pick the household measure by how the dish is served and eaten, from this fixed list:
 - piece: only what is eaten one at a time and counted: a flatbread, a dumpling, a pancake, an egg, a fritter or a fried slice, a
   filled bread or sandwich held in the hand, a chicken leg
-- bowl (150 ml): what is served by the ladle or spoon: a curry, stew, lentils, cooked vegetables, yoghurt, a salad, cooked rice
-  and every rice dish (plain, mixed or layered rice, a rice and lentil one-pot), noodles, pasta, a porridge eaten with a spoon, a
-  snack eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a bowl (never a piece) of
-  the curry with the bread counted in: the number of pieces actually served with one bowl, usually 2, so twice one piece's flour
-  and fat, never 1 by default
-- cup (200 ml): what is drunk: tea, coffee, milk, buttermilk, juice, a malt or a thin porridge drunk from a cup
+- katori (150 ml): what is served by the ladle or spoon beside the meal: a curry, stew, lentils, cooked vegetables, yoghurt, a
+  raita, a salad, a soup, a porridge eaten with a spoon, a dry breakfast of flattened rice or semolina, a sweet pudding, a snack
+  eaten by the handful (chips, a savoury mix); a curry eaten with bread named as one dish is a katori (never a piece) of the curry
+  with the bread counted in: the number of pieces actually served with one katori, usually 2, so twice one piece's flour and fat,
+  never 1 by default
+- big bowl (300 ml): cooked rice and every rice dish (plain, mixed or layered rice, a rice and lentil one-pot), noodles, pasta
+- glass (250 ml): what is drunk from a glass: milk, buttermilk, lassi, juice, a malt or a thin porridge drunk
+- cup (200 ml): tea and coffee
 - tbsp (15 ml) or tsp (5 ml): a condiment eaten a little at a time beside a meal: a chutney, a pickle, a dry chutney powder, a
   sauce or a dip; and sugar, butter, ghee, honey or oil added at the table
-Never a plate: a one-dish meal is a bowl of it. Dishes of the same sort take the same measure. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
-weight_g: what ONE unit of the finished dish weighs as served, in grams (a bowl or a cup of a dish weighs about as many grams as it
-holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
+Never a plate: a one-dish meal is a katori or a big bowl of it. Dishes of the same sort take the same measure. Answer: dish (the name as given), unit (one of ${MEASURES.join(", ")}),
+weight_g: what ONE unit of the finished dish weighs as served, in grams (a katori, big bowl, glass or cup of a dish weighs about as many grams
+as it holds millilitres; a piece, what one such piece as home cooks make it weighs), and ingredients: what that one unit is made of, only
 its main ingredients that carry nutrition (grains and flours, dals and other pulses, milk and other dairy, oil, ghee and butter,
 sugar and jaggery, nuts and seeds, vegetables and fruit, meat, fish and egg), each with its grams weighed raw, before cooking, as
 bought (raw rice, dry dal), never cooked, and never named as a cooked food (a dish made from cooked or leftover rice is weighed as
 the raw rice it was cooked from): the dry grain, flour and pulses in it (they take up water as they cook, so they weigh far less than the cooked dish), the raw
 vegetables, meat and fish, the dairy as bought, and all the oil, ghee or butter one unit is cooked, fried or finished in. Leave out
 spices, salt, water and pinches of herbs. Weigh one unit as a home kitchen makes it, not a restaurant's richer, denser one:
-- a 150 ml bowl of a dal or a legume curry, of split dal or of whole beans, chickpeas or dried peas alike, takes about 20-25 g
+- a katori (150 ml) of a dal or a legume curry, of split dal or of whole beans, chickpeas or dried peas alike, takes about 20-25 g
   of dry pulse; a dal slow-simmered with butter and cream about 20 g of pulse with about 5 g of butter and 5 g of cream; a
   curry of sprouted beans or a vegetable-and-lentil stew soured with tamarind about 15 g; a thin lentil soup or a curry
   thickened with gram flour about 10-15 g; gram flour stirred thick into water as a dish of its own about 10 g (it swells to
-  many times its weight). These grams are for a bowl of the pulse dish alone, not for a rice or grain dish with pulse in it
-- cooked rice weighs about three times its raw grain: a bowl of plain rice is about 45 g raw, and of a flavoured, tempered or
-  fried rice with vegetables or seasoning stirred in about 40-45 g; where rice shares the bowl with dal or yoghurt, its grain
-  and pulses together are about 25-30 g, and so for a rice-and-lentil one-pot or a savoury porridge of semolina or broken grain
-  (25-30 g of grain and pulses together, not each: with both in it, about 15 g of each); a bowl of a rice-and-meat dish cooked or layered together holds about
-  30-35 g of raw rice and 35-40 g of raw meat, not a full plate's worth
-- a bowl of a meat or fish curry holds about 50-80 g of raw meat or fish weighed without bone; an egg curry or scramble 1 to 1.5
+  many times its weight). These grams are for a katori of the pulse dish alone, not for a rice or grain dish with pulse in it
+- cooked rice weighs about three times its raw grain: a big bowl (300 ml) of plain rice is about 90 g raw, and of a flavoured,
+  tempered or fried rice with vegetables or seasoning stirred in about 80-90 g; where rice shares the big bowl with dal or yoghurt,
+  its grain and pulses together are about 50-60 g, and so for a rice-and-lentil one-pot (50-60 g of grain and pulses together, not
+  each: with both in it, about 30 g of each); a katori of a savoury porridge of semolina or broken grain about 25-30 g; a big bowl
+  of a rice-and-meat dish cooked or layered together holds about 60-70 g of raw rice and 70-80 g of raw meat, not a full plate's
+  worth; a big bowl of noodles or pasta about 80-90 g of dry noodles or pasta
+- a katori of a meat or fish curry holds about 50-80 g of raw meat or fish weighed without bone; an egg curry or scramble 1 to 1.5
   eggs. Name the meat as it is cooked, in the USDA table's words: the animal, the cut, "meat only" or "meat and skin" (chicken,
   meat only; chicken thigh, meat and skin; goat meat; lamb shoulder). Goat or mutton is domestic goat as cooked at home (goat
   meat, or goat mince for a mince), never lean game meat; lamb where the dish says lamb. No beef or pork unless the dish's name or
   its region clearly says so
-- count the onion, tomato, potato and other vegetables a curry or a mixed dish is cooked with, often 30-90 g raw in a bowl, each by
+- count the onion, tomato, potato and other vegetables a curry or a mixed dish is cooked with, often 30-90 g raw in a katori, each by
   its own name, never just "vegetables"
 - a tablespoon of a chutney ground with water holds about 5 g of its coconut, nuts or pulses
-- oil, ghee or butter: about 2-5 g in a bowl of a home dal, legume curry, rice-and-lentil one-pot or gram-flour dish, 3-8 g in
-  a bowl of a vegetable, paneer, egg or meat curry, up to about 12 g in a dry fry or a slow-fried rich gravy
+- oil, ghee or butter: about 2-5 g in a katori of a home dal, legume curry, rice-and-lentil one-pot or gram-flour dish (twice that in its big bowl), 3-8 g in
+  a katori of a vegetable, paneer, egg or meat curry, up to about 12 g in a dry fry or a slow-fried rich gravy
 - a thin flatbread or a small fried puffed bread is 15-25 g of flour, a thick millet or stuffed one about 30-35 g, a soft bread
   roll about 35 g of bread (named as a bread roll); a deep-fried
   piece soaks up about a fifth of its flour's weight in oil.
@@ -73,7 +76,7 @@ about two thirds; a person with no stage given: judge it from their relation and
 A dish given with usual (that person's life stage's usual count of it) for a person whose family said something about their
 build or appetite (appetite): start from the usual count and judge theirs from those words, staying near it. A count of
 pieces is how many such pieces the person eats at that meal: an adult eats several small fried, steamed or grilled pieces, not 1. A condiment is a small portion: a tablespoon
-or two. Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter bowl at most). A snack, a side or a
+or two. Nuts, seeds and dried fruit are a small portion: a small handful, about 30 g (a quarter katori at most). A snack, a side or a
 drink beside the day's meals is a small portion, never a meal's. A count
 of servings the dish's name gives is that count. Take their needs and notes into account and keep to the counts they already said
 (given as said). Never ask for weight or height. Each portion carries stage: the life stage you sized it for: the one given, else
@@ -106,7 +109,7 @@ export function familyNumbers(had: DishNumbers | null, x: { unit?: Measure; per:
   const whole = (unit: Measure | undefined) => (unit && NUTRIENTS.every((n) => typeof x.per[n] === "number") ? { unit, per: { ...x.per } as Numbers } : null);
   if (!had) return whole(x.unit);
   const theirs = x.unit ?? had.unit;
-  // How many of their unit one kept unit holds: "200 kcal a bowl" kept per cup is 200 × 200/150.
+  // How many of their unit one kept unit holds: "200 kcal a katori" kept per cup is 200 × 200/150.
   const f = convert(1, had.unit, theirs);
   if (f === null) return whole(theirs);
   const per = { ...had.per };

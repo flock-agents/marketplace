@@ -22,7 +22,8 @@ known), their notes (about), their food needs and the words said of them, with w
   when nothing was said.
 - counts: each count of a dish the family stated for this person in their food needs or the words said of them, also a hedged one
   ("about two", "maybe one", "just one"): { dish (their word for it), meal (one of the family's meals given, when the words name
-  it; else null), count, unit (piece, bowl, cup, tbsp or tsp), quote (their words) }. [] when none. Never a count you work out,
+  it; else null), count, unit (piece; katori 150 ml for dal, sabzi, curd; big bowl 300 ml for rice, biryani, noodles,
+  pasta; glass 250 ml for milk, buttermilk, lassi, juice; cup 200 ml for chai, coffee; tbsp or tsp), quote (their words) }. [] when none. Never a count you work out,
   nor one said of someone else.
 Answer every person given, by their id.`;
 

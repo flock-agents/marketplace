@@ -1198,7 +1198,7 @@ export function cycle(d: CycleDeps) {
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
       if (!reestimated.has(dishKey(saved.name))) await estimateAgain(saved.name, own.quote || c.quote);
     }
-    // A dish's numbers as the read estimated them from what the family said ("about 200 kcal a bowl"): a dish with no numbers
+    // A dish's numbers as the read estimated them from what the family said ("about 200 kcal a katori"): a dish with no numbers
     // yet has them read first (one dish), then theirs go over them, converted to its unit (numbers.ts familyNumbers), and the
     // whole is kept as the family's. Not read and not all five given: not kept. Words that give no number (the read's stated) are
     // no numbers of theirs: the dish is estimated again with those words instead (owner, 15 Dec).

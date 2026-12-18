@@ -15,7 +15,7 @@ import type { Numbers } from "./nutrition";
 export const RECIPE_METHOD = [
   "Raw grams of the main nutrition-bearing ingredients per one measure; spices, salt, water and herbs left out. Quantities as the card gives them: grams when given, else cups (240-250 ml) and spoons by common weights (1 tbsp oil ~14 g, ghee ~13 g; a medium onion ~110 g, tomato ~100 g, potato ~150 g).",
   "Meat and fish as edible raw weight: bone-in chicken 75%, bone-in mutton 80%, fish steaks 90%, whole cleaned small fish 65%.",
-  "Pieces: the card's count. A volume measure (bowl 150 ml, tbsp 15 ml): the finished dish's weight read as millilitres, from the card's total, else the raw ingredients summed, the water kept, less what simmering or frying takes off.",
+  "Pieces: the card's count. A volume measure (katori 150 ml, big bowl 300 ml, glass 250 ml, cup 200 ml, tbsp 15 ml): the finished dish's weight read as millilitres, from the card's total, else the raw ingredients summed, the water kept, less what simmering or frying takes off.",
   "1. Greens keep their weight: boiled or braised leafy greens keep ~90% of their raw weight, and water on the card or in the method stays unless the card drains it or cooks it dry.",
   "2. Cooked to dry: idiyappam or fresh sevai is ~35% rice flour, cooked rice ~1/3 raw rice, cooked dal ~1/4 to 1/3 dry dal.",
   "3. Read the method for water: \"no water\" only after the method is read. Water to grind or \"as needed\" with no amount counts as 1/4 cup (60 ml); a sprinkle in a dry dish cooks off and counts 0.",

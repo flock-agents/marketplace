@@ -4,6 +4,7 @@
 import { appName, SKIP_WORDS } from "./db/constants";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
+import { asMeasure, measureWord } from "./core/nutrition";
 
 export { dishText } from "./dishText";
 export { clockText } from "./dates";
@@ -200,7 +201,7 @@ export type ReadBackDish = { dish: string; count: number | null; unit: string };
 /** The family's portions read-back when tracking turns on (owner, 16 Dec: one message for the house), the answer's `view`, sent
  *  unchanged: "I have assumed adult portion sizes for you and Asha, and child for Kabir, correct me if I am wrong." (people by
  *  their stage word in order, anyone with none first and without one; "you" for the sender), then one day's meals, each with one
- *  line a person ("Kabir: Aloo paratha 1 · Curd ½ bowl"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
+ *  line a person ("Kabir: Aloo paratha 1 · Curd ½ katori"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with
  *  no portion yet says so. */
 export function readBack(people: readonly { name: string; stage: string | null }[], day: string | null,
   meals: readonly { meal: string; plates: { name: string; dishes: ReadBackDish[] }[] }[]): string {
@@ -216,22 +217,23 @@ export function readBack(people: readonly { name: string; stage: string | null }
     ...meals.flatMap((m) => [`${m.meal}:`, ...m.plates.map((p) => `${p.name}: ${p.dishes.map((d) => `${d.dish} ${d.count === null ? "(not counted yet)" : shortAmount(d.count, d.unit)}`).join(" · ")}`)])].join("\n");
 }
 const FRACTION_SIGN: Record<number, string> = { 0.25: "¼", 0.5: "½", 0.75: "¾" };
-/** A count in the read-back's short style: "2", "½ bowl", "1½ cups", "2 tbsp"; to the nearest quarter, a piece by its number only. */
+/** A count in the read-back's short style: "2", "½ katori", "1½ big bowls", "2 tbsp"; to the nearest quarter, a piece by its number only. */
 const shortAmount = (count0: number, unit: string): string => {
   const count = Math.max(0.25, Math.round(count0 * 4) / 4);
   const n = Math.floor(count), f = count - n;
   const num = `${n || ""}${FRACTION_SIGN[f] ?? ""}` || "0";
-  return unit === "piece" ? num : `${num} ${count > 1 && !UNIT_SHORT.has(unit) ? `${unit}s` : unit}`;
+  return unit === "piece" ? num : `${num} ${unitWord(count, unit)}`;
 };
 
 const plural = (word: string, n: number): string => (n === 1 || /s$/.test(word) ? word : `${word}s`);
-const UNIT_SHORT = new Set(["tbsp", "tsp"]);
+/** A measure's word for a count ("katoris", "big bowls", "glasses"; tbsp and tsp never change); a word that is no measure as it is. */
+const unitWord = (count: number, unit: string): string => { const m = asMeasure(unit); return m ? measureWord(count, m) : unit; };
 
 const article = (w: string) => (/^[aeiou]/i.test(w) ? "an" : "a");
 const FRACTION: Record<number, string> = { 0.25: "a quarter", 0.5: "half", 0.75: "three-quarters" };
 /** A count of something in one style a family reads (owner, 15 Dec): fractions in words, whole numbers as digits ("one and a
- *  quarter"): "2 rotis", "a roti", "half a roti", "a bowl of dal", "half a bowl of dal", "a quarter of a bowl of dal",
- *  "three-quarters of a cup of rice", "2 bowls of dal", "1 and a half cups of rice"; under an eighth, "a little dal"; a tbsp or tsp
+ *  quarter"): "2 rotis", "a roti", "half a roti", "a katori of dal", "half a katori of dal", "a quarter of a katori of dal",
+ *  "three-quarters of a big bowl of rice", "2 katoris of dal", "1 and a half glasses of milk"; under an eighth, "a little dal"; a tbsp or tsp
  *  keeps its short form. Counts are said to the nearest quarter. */
 export function amountText(count0: number, unit: string | undefined, name: string): string {
   if (count0 < 0.125) return `a little ${name}`;
@@ -243,7 +245,7 @@ export function amountText(count0: number, unit: string | undefined, name: strin
     if (!n) return f === 0.5 ? `half ${article(name)} ${name}` : `${FRACTION[f]} of ${article(name)} ${name}`;
     return `${n} and ${half} ${plural(name, 2)}`;
   }
-  const u = (k: number) => (UNIT_SHORT.has(unit) ? unit : plural(unit, k));
+  const u = (k: number) => unitWord(k, unit);
   if (!f) return n === 1 ? `${article(unit)} ${unit} of ${name}` : `${n} ${u(n)} of ${name}`;
   if (!n) return f === 0.5 ? `half ${article(unit)} ${unit} of ${name}` : `${FRACTION[f]} of ${article(unit)} ${unit} of ${name}`;
   return `${n} and ${half} ${u(2)} of ${name}`;

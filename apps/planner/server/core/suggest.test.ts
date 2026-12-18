@@ -138,7 +138,7 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
     const kinds = dishes.map((d) => kindOf(d)!);
     for (const k of new Set(kinds)) expect(kinds.filter((x) => x === k).length).toBeLessThanOrEqual(2);
     expect(dishes.join(" ")).not.toMatch(/chicken|mutton|keema|fish|prawn|egg|pork/i);
-    expect(lines[0]).toMatch(/^- .+ \(per (piece|bowl|cup|tbsp|tsp): \d+(\.\d)? kcal, \d+(\.\d)? g protein, .+ g fibre; \d+(\.\d)? g protein per 100 kcal\)$/);
+    expect(lines[0]).toMatch(/^- .+ \(per (piece|katori|big bowl|glass|cup|tbsp|tsp): \d+(\.\d)? kcal, \d+(\.\d)? g protein, .+ g fibre; \d+(\.\d)? g protein per 100 kcal\)$/);
   });
   it("with no rule against them, the densest dishes may be any kind", () => {
     const free = { ...h, tree: h.tree.map((n) => ({ ...n, needs: [] })) } as Household;
@@ -182,6 +182,6 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
   it("a person whose stage is known: each dish also at their portion (the catalog's for their stage)", () => {
     const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);
     const line = richDishes(woman, gap("p1", "2026-12-17", 30), "Lunch")[0];
-    expect(line).toMatch(/; Asha's portion \d+(\.\d+)? (piece|bowl|cup|tbsp|tsp): ≈ \d+ kcal, \d+(\.\d)? g protein; /);
+    expect(line).toMatch(/; Asha's portion \d+(\.\d+)? (piece|katori|big bowl|glass|cup|tbsp|tsp): ≈ \d+ kcal, \d+(\.\d)? g protein; /);
   });
 });

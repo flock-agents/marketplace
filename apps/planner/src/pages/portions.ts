@@ -1,16 +1,16 @@
 // A person's portions on their plates in the Week page's person tabs (owner, 16 Dec: "portions can be edited and those portions
-// should become the default for next meals as well"; mockup "Week page — person tabs"): each dish a chip ("1 bowl paneer
+// should become the default for next meals as well"; mockup "Week page — person tabs"): each dish a chip ("1 katori paneer
 // bhurji", "2 toast"), tapped open into a − n + stepper that saves on each tap as their portion of the dish at every meal from
 // now (POST /api/plan/portions). The plate drawings' dollops are here too. No React here, so the steps and the words are tested.
-import type { Measure, Numbers } from "../../server/core/nutrition";
+import { measureWord, stepOf, type Measure, type Numbers } from "../../server/core/nutrition";
 import type { OwnDish } from "../../server/core/plateDishes";
 import type { PlateView } from "./rings";
 
 export const PORTION_MAX = 50;
 
-/** A dish's step on the stepper (live run 7: portions are sized in quarters of a bowl, the stepper moved in halves): half a piece
- *  for a dish counted in pieces (or with no measure known), a quarter of a bowl, cup or spoon. */
-export const stepOf = (unit: Measure | null): number => (unit === null || unit === "piece" ? 0.5 : 0.25);
+/** A dish's step on the stepper (core/nutrition.ts stepOf, as portions are sized): half a piece (or a dish with no measure known),
+ *  a quarter of a katori, big bowl, glass or cup, one tbsp or tsp. */
+export { stepOf, measureWord };
 /** The least a stepper goes down to: one step (the route keeps no 0). */
 export const portionMin = (unit: Measure | null): number => stepOf(unit);
 
@@ -22,8 +22,8 @@ export function stepPortion(count: number | null, dir: 1 | -1, unit: Measure | n
   return Math.min(PORTION_MAX, Math.max(portionMin(unit), next));
 }
 
-/** A count is shown on its dish's step (live run 7: a ¾ bowl showed as ½): a bowl, cup or spoon in quarters, as portions are sized
- *  (server/core/stages.ts); a piece, or a dish with no measure known, in halves. */
+/** A count is shown on its dish's step (live run 7: a ¾ katori showed as ½): a katori, big bowl, glass or cup in quarters, a spoon
+ *  in wholes, as portions are sized (server/core/stages.ts); a piece, or a dish with no measure known, in halves. */
 const FRACTION: Record<number, string> = { 0: "", 1: "¼", 2: "½", 3: "¾" };
 /** "1¾", "¾", "2½", "2": a count as it is said, on its measure's step (the nearest one, a tie down, as portions round). */
 export function countText(count: number, unit: Measure | null): string {
@@ -32,18 +32,14 @@ export function countText(count: number, unit: Measure | null): string {
   return whole === 0 ? part || "0" : `${whole}${part}`;
 }
 
-const PLURAL: Record<Measure, string> = { piece: "pieces", bowl: "bowls", cup: "cups", tbsp: "tbsp", tsp: "tsp" };
-/** The measure's word for a count: "bowl" for one or less, "bowls" for more; tbsp and tsp never change. */
-export const measureWord = (count: number | null, unit: Measure): string => (count !== null && count > 1 ? PLURAL[unit] : unit);
-
-/** A chip's words: the count (empty when none yet) and the rest, "bowl paneer bhurji"; a dish counted in pieces has no measure
+/** A chip's words: the count (empty when none yet) and the rest, "katori paneer bhurji"; a dish counted in pieces has no measure
  *  word ("2 toast"). */
 export function chipWords(dish: string, count: number | null, unit: Measure | null): { q: string; label: string } {
   const name = dish.trim().toLowerCase();
   return { q: count === null ? "" : countText(count, unit), label: unit && unit !== "piece" ? `${measureWord(count, unit)} ${name}` : name };
 }
 
-/** The toast after a change: "Ekta's phulka: 3 at every meal from now"; "Ekta's dal: 1½ bowls at every meal from now". */
+/** The toast after a change: "Ekta's phulka: 3 at every meal from now"; "Ekta's dal: 1½ katoris at every meal from now". */
 export function savedText(name: string, dish: string, count: number, unit: Measure | null): string {
   return `${name}’s ${dish.trim().toLowerCase()}: ${countText(count, unit)}${unit && unit !== "piece" ? ` ${measureWord(count, unit)}` : ""} at every meal from now`;
 }

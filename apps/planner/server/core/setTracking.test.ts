@@ -12,7 +12,7 @@ import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
 const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
-const MODEL_ROWS = [{ dish: "Phulka", count: 2, unit: "piece", by: "model" }, { dish: "Dal", count: 1, unit: "bowl", by: "model" }];
+const MODEL_ROWS = [{ dish: "Phulka", count: 2, unit: "piece", by: "model" }, { dish: "Dal", count: 1, unit: "katori", by: "model" }];
 const rows = (stage: string) => MODEL_ROWS.map((r) => ({ ...r, stage }));
 const KABIR_AIM = { id: "son:protein_g", nutrient: "protein_g", min: 40, said: { quote: "x", by: "Ravi" } };
 const HOUSE_NODE = { id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] };
@@ -31,13 +31,13 @@ const per = { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 };
 /** Numbers read from ingredients (owner, 16 Dec): kept with their grams, so never read again as an older whole-dish guess. */
 const GRAMS = [{ name: "wheat flour", grams: 40 }];
 const NO_CALLS = ["read", "plan", "revise", "score", "search", "suggest"];
-const PLATES = (meera = "Phulka 2 · Dal 1 bowl") => `Ravi: Phulka 2 · Dal 1 bowl\nKabir: Phulka 2 · Dal 1 bowl\nMeera: ${meera}`;
+const PLATES = (meera = "Phulka 2 · Dal 1 katori") => `Ravi: Phulka 2 · Dal 1 katori\nKabir: Phulka 2 · Dal 1 katori\nMeera: ${meera}`;
 
 async function home(model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }] }), house: object = HOUSE_ALL, plan = PLAN, numbers = true) {
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
   k.planner.week.households.save({ ...stored, household: house as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
-  if (numbers) keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "bowl", per, ingredients: GRAMS }], "test");
+  if (numbers) keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "katori", per, ingredients: GRAMS }], "test");
   k.planner.week.plans.save(plan, "app");
   return { k, model };
 }
@@ -50,7 +50,7 @@ describe("set_tracking: one switch for the family", () => {
     const k = await boot({ model: fakeModel({}), now: NOW, household: async () => ({ "household.people": [{ name: "Kabir", age: 15 }] }) });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE_ALL as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
-    keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "bowl", per, ingredients: GRAMS }], "test");
+    keepReadNumbers(k.kit.db, [{ dish: "Phulka", meal: "Lunch", unit: "piece", per, ingredients: GRAMS }, { dish: "Dal", meal: "Lunch", unit: "katori", per, ingredients: GRAMS }], "test");
     k.planner.week.plans.save(PLAN, "app");
     expect((await k.op("set_tracking", { on: true })).view).toStartWith("I have assumed adult portion sizes for Ravi and Meera, and teen for Kabir,");
   });
@@ -108,13 +108,13 @@ describe("set_tracking: one switch for the family", () => {
 
   // The model sets default portions per dish by life stage, in the one numbers call (fix I1) for the dishes with none.
   it("someone with no portions yet: one numbers call for the dishes and their portions, theirs only; \"you\" for the sender; nothing asked again later", async () => {
-    const numbersFor = numbersAnswer((dish) => ({ unit: dish === "Dal" ? "bowl" : "piece", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }),
+    const numbersFor = numbersAnswer((dish) => ({ unit: dish === "Dal" ? "katori" : "piece", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }),
       (dish) => (dish === "Phulka" ? 3 : 0.5));
     const model = fakeModel({ numbers: [numbersFor], read: [{ touches: [], answered: [], saved: [] }] });
     const { k } = await home(model, HOUSE, PLAN, false);
     const r = await k.op("set_tracking", { on: true, who: "Meera" });
     expect(r.saved).toEqual(["Tracking on for the family."]);
-    const plates = "Ravi: Phulka 2 · Dal 1 bowl\nKabir: Phulka 2 · Dal 1 bowl\nYou: Phulka 3 · Dal ½ bowl";
+    const plates = "Ravi: Phulka 2 · Dal 1 katori\nKabir: Phulka 2 · Dal 1 katori\nYou: Phulka 3 · Dal ½ katori";
     expect(r.view).toBe(`I have assumed adult portion sizes for Ravi and you, and child for Kabir, correct me if I am wrong.\nTomorrow:\nLunch:\n${plates}\nDinner:\n${plates}`);
     expect(model.purposes()).toEqual(["numbers"]);
     // Ravi and Kabir have their portions: only Meera is asked about, each dish once.
@@ -122,9 +122,9 @@ describe("set_tracking: one switch for the family", () => {
     expect(asked.dishes).toEqual(["Phulka", "Dal"]);
     // Phulka is a catalog dish (catalog-numbers.json), and Dal its kind's bare name (Moong dal's numbers): Meera, with no stage,
     // is asked her portion of each in its unit.
-    expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka", unit: "piece" }, { dish: "Dal", unit: "bowl" }]]]);
+    expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka", unit: "piece" }, { dish: "Dal", unit: "katori" }]]]);
     // Each row keeps the stage the numbers read sized it for: the read-back names it (round 7 fix I1).
-    expect(nodeOf(k, "wife").portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "model", stage: "adult" }, { dish: "Dal", count: 0.5, unit: "bowl", by: "model", stage: "adult" }]);
+    expect(nodeOf(k, "wife").portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "model", stage: "adult" }, { dish: "Dal", count: 0.5, unit: "katori", by: "model", stage: "adult" }]);
     expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
     // A later, unrelated message: no second portions call, no read-back and no gaps ride along.
     const later = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Ravi" }] });
@@ -158,7 +158,7 @@ describe("set_tracking: one switch for the family", () => {
   });
 
   it("the stage word comes from the rows behind the portions shown, never from a row on another day", async () => {
-    const son = [{ dish: "Phulka", count: 1, unit: "piece", by: "model", stage: "child" }, { dish: "Dal", count: 0.5, unit: "bowl", by: "model", stage: "child" },
+    const son = [{ dish: "Phulka", count: 1, unit: "piece", by: "model", stage: "child" }, { dish: "Dal", count: 0.5, unit: "katori", by: "model", stage: "child" },
       { dish: "Banana", count: 1, unit: "piece", by: "model", stage: "elder" }];
     const house = { ...HOUSE_ALL, tree: HOUSE_ALL.tree.map((n) => (n.id === "son" ? { ...n, portions: [son[2], son[0], son[1]] } : n)) };
     const { k } = await home(fakeModel({}), house);
@@ -172,7 +172,7 @@ describe("set_tracking: one switch for the family", () => {
     const { k, model } = await home(fakeModel({}), house, plan);
     const r = await k.op("set_tracking", { on: true });
     expect(r.view).toBe("I have assumed adult portion sizes for Ravi and Meera, and child for Kabir, correct me if I am wrong.\nFriday:\n"
-      + "Lunch:\nRavi: Phulka 2 · Dal 1 bowl\nMeera: Phulka 2 · Dal 1 bowl\nDinner:\nRavi: Dal 1 bowl\nKabir: Dal 1 bowl\nMeera: Dal 1 bowl");
+      + "Lunch:\nRavi: Phulka 2 · Dal 1 katori\nMeera: Phulka 2 · Dal 1 katori\nDinner:\nRavi: Dal 1 katori\nKabir: Dal 1 katori\nMeera: Dal 1 katori");
     expect(model.purposes().filter((p) => NO_CALLS.includes(p))).toEqual([]);
   });
 

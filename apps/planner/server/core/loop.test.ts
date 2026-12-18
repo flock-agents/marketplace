@@ -436,7 +436,7 @@ describe("nutrition targets in the plan loop", () => {
       const k = d.toLowerCase();
       const r = kept.get(k);
       if (r) return { unit: r.unit, per: r.per, from: "model", ingredients: r.ingredients ?? [] };
-      return known.includes(k) ? { unit: "bowl", per: per(PROTEIN[k]), from: "model", ingredients: [] } : null;
+      return known.includes(k) ? { unit: "katori", per: per(PROTEIN[k]), from: "model", ingredients: [] } : null;
     };
     return { of, keep: (rows: NumbersRead[]) => rows.forEach((r) => kept.set(r.dish.toLowerCase(), r)) } satisfies NumbersBook;
   };
@@ -454,7 +454,7 @@ describe("nutrition targets in the plan loop", () => {
       if (purpose === "numbers") {
         // The numbers and, with them, one portion of each dish for each person asked (round 6 fix I1).
         const asked = numbersAsked({ user: prompt.user } as never);
-        return { ok: true, json: { dishes: asked.dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, ...asIngredients({ unit: "bowl", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
+        return { ok: true, json: { dishes: asked.dishes.filter((d) => d.toLowerCase() !== "mystery stew").map((dish) => ({ dish, ...asIngredients({ unit: "katori", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
           portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
       }
       const want = ids(prompt.user);
@@ -484,7 +484,7 @@ describe("nutrition targets in the plan loop", () => {
     // A numbers call only right after a plan or revise answer, so never more than one a round.
     r.events.forEach((e, k) => { if (e === "numbers") expect(["plan", "revise"]).toContain(r.events[k - 1]); });
     // Dad's portions arrived with them, for the kept plan's dishes only.
-    expect(out.portions?.get("dad")?.map((x) => [x.dish, x.count, x.unit]).sort()).toEqual(out.plan.flatMap((m) => m.dishes).map((d) => [d, 1, "bowl"]).sort());
+    expect(out.portions?.get("dad")?.map((x) => [x.dish, x.count, x.unit]).sort()).toEqual(out.plan.flatMap((m) => m.dishes).map((d) => [d, 1, "katori"]).sort());
   });
 
   it("untracked household: no numbers call, same calls as before", async () => {
@@ -525,7 +525,7 @@ describe("nutrition targets in the plan loop", () => {
     const out = await planLoop(ask, scorer, { household: fam(true), today: "2026-12-14", range: [], targets: days, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, numbers: bookOf(["plain rice", "paneer curry"]) });
     if (!out.ok) throw new Error("loop failed");
     // The revise is told Dad's portion now (the numbers read's default) and how a portion may change.
-    expect(r.reviseUser[0]).toContain("  portions now (each in its dish's unit):\n    - dad (Dad): Plain rice 1 bowl");
+    expect(r.reviseUser[0]).toContain("  portions now (each in its dish's unit):\n    - dad (Dad): Plain rice 1 katori");
     // Two bowls of dal rice close the 60 g gap: no protein finding left, the round kept, the meal carrying the one valid change.
     const day = out.plan.find((m) => m.date === "2026-12-15")!;
     expect(day.dishes).toEqual(["Dal rice"]);
@@ -533,7 +533,7 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.changed.find((m) => m.date === "2026-12-15")!.portions).toEqual([{ who: "dad", dish: "Dal rice", count: 2 }]);
     expect(r.seen.at(-1)!.some((f) => f.includes("protein"))).toBe(false);
     // The scorer reads the household with the change, at that meal only.
-    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, unit: "bowl", by: "model" }]);
+    expect(inputs.at(-1)!.household.tree.find((n) => n.id === "dad")!.portions!.filter((x) => x.date)).toEqual([{ dish: "Dal rice", meal: "Lunch", date: "2026-12-15", count: 2, unit: "katori", by: "model" }]);
   });
 
   it("a revise round that closes part of a gap with an equal score is kept", async () => {
@@ -776,10 +776,10 @@ describe("changeScope for nutrition changes", () => {
   });
   it("tracking turned on, or a count, with no target re-checks nothing (final review I1)", () => {
     none(changeScope(emptyHousehold(), base, plan));
-    none(changeScope(base, applyChanges(base, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "bowl" }] } } } as never, "2026-12-10"), plan));
+    none(changeScope(base, applyChanges(base, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "katori" }] } } } as never, "2026-12-10"), plan));
   });
   it("a person with a target: a new count re-checks their meals; a count of someone with no target (inform only) checks nothing", () => {
-    const count = (node: string) => ({ nutrition: { portions: { upsert: [{ node, dish: "dal", count: 2, unit: "bowl" }] } } }) as never;
+    const count = (node: string) => ({ nutrition: { portions: { upsert: [{ node, dish: "dal", count: 2, unit: "katori" }] } } }) as never;
     expect(changeScope(firm, applyChanges(firm, count("dad"), "2026-12-10"), plan).meals.size).toBe(2);
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));
   });

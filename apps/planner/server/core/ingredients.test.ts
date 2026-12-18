@@ -192,7 +192,7 @@ describe("ingredientValues: the table, then USDA and INDB, the web, the model", 
     expect(got.get("kokum")?.source).toBe("web:https://example.org/kokum");
   });
   it("a dish whose ingredient the pick left out still gets its numbers", async () => {
-    const r = rig({ numbers: { dishes: [{ dish: "Chicken curry", unit: "bowl", ingredients: [{ name: "Chicken without skin", grams: 100 }, { name: "Ghee", grams: 10 }] }] },
+    const r = rig({ numbers: { dishes: [{ dish: "Chicken curry", unit: "katori", ingredients: [{ name: "Chicken without skin", grams: 100 }, { name: "Ghee", grams: 10 }] }] },
       ingredients: (user: string) => ({ ingredients: askedIngredients(user).filter((x) => !x.candidates.length || x.name !== "Chicken without skin")
         .map((x) => (x.candidates.length ? { name: x.name, pick: "none", ...per(900, 0, 0, 100, 0) } : { name: x.name, pick: "none", ...per(120, 21, 0, 3, 0) })) }) });
     const got = await readNumbers(r.ask, ["Chicken curry"], undefined, undefined, { store: memoryStore() });
@@ -209,7 +209,7 @@ describe("ingredientValues: the table, then USDA and INDB, the web, the model", 
 });
 
 describe("readNumbers from ingredients", () => {
-  const dish = (name: string, ings: { name: string; grams: number }[], unit = "bowl") => ({ dish: name, unit, ingredients: ings });
+  const dish = (name: string, ings: { name: string; grams: number }[], unit = "katori") => ({ dish: name, unit, ingredients: ings });
   it("each dish's numbers are summed from its ingredients, kept with their grams and sources; one ingredient batch for the read", async () => {
     const r = rig({ numbers: { dishes: [dish("Upma", [{ name: "Semolina", grams: 40 }, { name: "Ghee", grams: 5 }]), dish("Plain dal", [{ name: "Pigeon peas", grams: 30 }])] },
       ingredients: (user: string) => ({ ingredients: askedIngredients(user).map((x) => ({ name: x.name, pick: "none", ...per(100, 10, 10, 10, 1) })) }) });
@@ -218,8 +218,8 @@ describe("readNumbers from ingredients", () => {
     expect(r.purposes()).toEqual(["numbers", "ingredients"]);
     expect(askedIngredients(r.calls[1].user).map((x) => x.name)).toEqual(["Pigeon peas"]);
     expect(got.ok && got.json).toEqual([
-      { dish: "Upma", unit: "bowl", per: per(189, 5.1, 29.1, 5.4, 1.6), ingredients: [{ name: "Semolina", grams: 40, source: "usda:1" }, { name: "Ghee", grams: 5, source: "usda:1" }] },
-      { dish: "Plain dal", unit: "bowl", per: per(30, 3, 3, 3, 0.3), ingredients: [{ name: "Pigeon peas", grams: 30, source: "model" }] },
+      { dish: "Upma", unit: "katori", per: per(189, 5.1, 29.1, 5.4, 1.6), ingredients: [{ name: "Semolina", grams: 40, source: "usda:1" }, { name: "Ghee", grams: 5, source: "usda:1" }] },
+      { dish: "Plain dal", unit: "katori", per: per(30, 3, 3, 3, 0.3), ingredients: [{ name: "Pigeon peas", grams: 30, source: "model" }] },
     ]);
   });
   it("an ingredient left unknown (a failed pick call): that dish has no numbers, its portions are still read", async () => {
@@ -263,14 +263,14 @@ describe("an older whole-dish guess is read again from ingredients (owner, 16 De
     routine: { meals: [], where: [], cooks: [], words: [] } } as any;
   const plan = [{ date: "2026-12-17", meal: "Lunch", status: "cook", dishes: ["Dal", "Rice"], plates: [{ who: "dad", dishes: ["Dal", "Rice"] }] }] as any;
   it("a model's numbers with no ingredients are read again and kept with them; ones with ingredients, or the family's, are not", async () => {
-    const book: Record<string, any> = { dal: { unit: "bowl", per: per(150, 7, 20, 4, 3), from: "model" }, rice: { unit: "cup", per: per(200, 4, 44, 0.5, 0.6), from: "model", ingredients: [{ name: "white rice", grams: 60 }] } };
+    const book: Record<string, any> = { dal: { unit: "katori", per: per(150, 7, 20, 4, 3), from: "model" }, rice: { unit: "cup", per: per(200, 4, 44, 0.5, 0.6), from: "model", ingredients: [{ name: "white rice", grams: 60 }] } };
     const kept: any[] = [];
     const numbers = { of: (d: string) => book[d.toLowerCase()] ?? null, keep: (rows: any[]) => kept.push(...rows), ingredients: { store: memoryStore([known("pigeon peas", per(343, 21.7, 62.8, 1.5, 15))]) } };
-    const r = rig({ numbers: { dishes: [{ dish: "Dal", unit: "bowl", ingredients: [{ name: "Pigeon peas", grams: 30 }] }] } });
+    const r = rig({ numbers: { dishes: [{ dish: "Dal", unit: "katori", ingredients: [{ name: "Pigeon peas", grams: 30 }] }] } });
     const got = await readUnknownNumbers(r.ask, h, plan, numbers, numbers.of);
     expect(r.purposes()).toEqual(["numbers"]);
     expect(r.calls[0].user).toContain('Dishes (JSON):\n["Dal"]');
-    expect(kept).toEqual([{ dish: "Dal", unit: "bowl", meal: "Lunch", per: per(102.9, 6.5, 18.8, 0.5, 4.5), ingredients: [{ name: "Pigeon peas", grams: 30, source: "usda:1" }] }]);
+    expect(kept).toEqual([{ dish: "Dal", unit: "katori", meal: "Lunch", per: per(102.9, 6.5, 18.8, 0.5, 4.5), ingredients: [{ name: "Pigeon peas", grams: 30, source: "usda:1" }] }]);
     expect(got.learned).toEqual(["dal"]);
     // The family's numbers are theirs: never read again.
     book.dal = { ...book.dal, from: "family" };

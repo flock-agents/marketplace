@@ -195,7 +195,7 @@ describe("nutrition lines in the plan message", () => {
   const per = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
   const book: Record<string, DishNumbers> = {
     phulka: { unit: "piece", per: per(70, 2.5, 15, 0.4, 2), from: "model" },
-    dal: { unit: "bowl", per: per(150, 9, 22, 3, 4), from: "model" },
+    dal: { unit: "katori", per: per(150, 9, 22, 3, 4), from: "model" },
   };
   const numbersOf = (d: string) => book[d.toLowerCase()] ?? null;
   // Tracking is the family's switch (owner, 16 Dec): `nutrition` goes on the household node. Yogesh has no portions: nothing known, no line.

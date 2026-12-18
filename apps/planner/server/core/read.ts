@@ -420,13 +420,14 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   <person> X to build up their strength"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;
   targets.remove lists the ids they drop.
   portions: any count anyone says of what a person has of a dish, tracked or not, also with "only" or "just" ("<person> has just
-  2 tofu wraps at dinner" is a portion on that dish for that person at that meal, never a need or a shape), in pieces or a household measure (piece, bowl,
-  cup, tbsp, tsp): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
+  2 tofu wraps at dinner" is a portion on that dish for that person at that meal, never a need or a shape), in pieces or a household measure by the type of food (piece; katori 150 ml for dal, sabzi, curd, soup; big bowl 300 ml
+  for rice, biryani, khichdi, noodles, pasta; glass 250 ml for milk, buttermilk, lassi, juice; cup 200 ml for chai, coffee; tbsp; tsp;
+  a "bowl" or "plate" in their words is the measure that food takes): { node, dish, count, unit, meal (only when named), extra (with a dish: what is added to it, "2 tsp sugar in
   <person>'s tea" is dish tea, extra sugar), quote }. The dish is the planned dish their words are about when one fits (its name as
   planned: "<person> eats 3 parathas" with a paratha on the plan), else their own word for it; one row a dish, never one row for
   every dish of a sort. Said again, it replaces the old count; portions.remove lists { node, dish, meal } they take back.
-  dishes: what a dish's numbers are, or what changes them ("about 200 kcal a bowl", "it is richer now"): { dish and fits (as
-  Dish names below), unit (the measure the numbers are for: piece, bowl, cup, tbsp, tsp), per: its numbers for one unit, your
+  dishes: what a dish's numbers are, or what changes them ("about 200 kcal a katori", "it is richer now"): { dish and fits (as
+  Dish names below), unit (the measure the numbers are for: piece, katori, big bowl, glass, cup, tbsp, tsp), per: its numbers for one unit, your
   own estimate where they give none, only for the nutrients you can estimate, stated: true only when their words give a number
   for the dish, else false, quote }. What a dish has in it is dish_contents (above), never only this.
   Dish names: a dish of dish_contents or nutrition.dishes is written exactly as one of the planned dishes or their kept dishes

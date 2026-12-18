@@ -279,11 +279,11 @@ describe("the nutrition offer and the read-back", () => {
   const OFFER = "Want me to track protein, carbs and calories for the family?";
   // Owner, 16 Dec: one read-back for the house: everyone by life stage ("you" for the sender), then tomorrow's plates, a line a
   // person, each dish with their portion (Yash's are half an adult's here).
-  const LUNCH_ADULT = "Steamed rice 1 bowl · Drumstick sambar 1 bowl · Beans poriyal 1 bowl · Curd ½ bowl";
+  const LUNCH_ADULT = "Steamed rice 1 big bowl · Drumstick sambar 1 katori · Beans poriyal 1 katori · Curd ½ katori";
   const READ_BACK = "I have assumed adult portion sizes for you and Lata, elder for Appa, and child for Yash, correct me if I am wrong.\nTomorrow:\n"
     + "Breakfast:\nYou: Idli 2 · Coconut chutney 2 tbsp\nLata: Idli 2 · Coconut chutney 2 tbsp\nAppa: Ragi dosa 2 · Coconut chutney 2 tbsp\nYash: Idli 1 · Coconut chutney 1 tbsp\n"
-    + `Lunch:\nYou: ${LUNCH_ADULT}\nLata: ${LUNCH_ADULT}\nAppa: ${LUNCH_ADULT}\nYash: Steamed rice ½ bowl · Drumstick sambar ½ bowl · Beans poriyal ½ bowl · Curd ¼ bowl\n`
-    + "Dinner:\nYou: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nLata: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nAppa: Phulka 3 · Dal 1 bowl · Bhindi sabzi 1 bowl\nYash: Phulka 1½ · Dal ½ bowl · Bhindi sabzi ½ bowl";
+    + `Lunch:\nYou: ${LUNCH_ADULT}\nLata: ${LUNCH_ADULT}\nAppa: ${LUNCH_ADULT}\nYash: Steamed rice ½ big bowl · Drumstick sambar ½ katori · Beans poriyal ½ katori · Curd ¼ katori\n`
+    + "Dinner:\nYou: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nLata: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nAppa: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nYash: Phulka 1½ · Dal ½ katori · Bhindi sabzi ½ katori";
   // The read-back asks for the correction itself: no separate question.
   const noPortionsAsk = (r: { ask?: { id: string }[] }) => expect((r.ask ?? []).some((a) => a.id === "portions")).toBe(false);
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
@@ -293,7 +293,7 @@ describe("the nutrition offer and the read-back", () => {
   const COUNT: Record<string, number> = { Phulka: 3, "Ragi dosa": 2, Idli: 2, "Coconut chutney": 2, Curd: 0.5 };
   const PIECES = ["Phulka", "Ragi dosa", "Idli"];
   // The numbers and, with them (round 6 fix I1), each asked person's portion.
-  const numbersFor = numbersAnswer((dish) => ({ unit: PIECES.includes(dish) ? "piece" : "bowl", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }), (dish, who) => (COUNT[dish] ?? 1) * (who === "yash" ? 0.5 : 1),
+  const numbersFor = numbersAnswer((dish) => ({ unit: PIECES.includes(dish) ? "piece" : "katori", kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }), (dish, who) => (COUNT[dish] ?? 1) * (who === "yash" ? 0.5 : 1),
     (who) => (who === "appa" ? "elder" : who === "yash" ? "child" : "adult"));
   const withPlan = async (model: ReturnType<typeof fakeModel>) => {
     const k = await setup(model);
@@ -359,10 +359,10 @@ describe("the nutrition offer and the read-back", () => {
     const k = await withPlan(model);
     const stored = k.planner.week.households.load();
     const tree = (stored.household.tree as { id: string }[]).map((n) => (n.id === "appa" ? { ...n, portions: [
-      { dish: "Phulka", count: 2, unit: "piece", by: "family" }, { dish: "Dal", count: 1.5, unit: "bowl", by: "family" }] } : n));
+      { dish: "Phulka", count: 2, unit: "piece", by: "family" }, { dish: "Dal", count: 1.5, unit: "katori", by: "family" }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.view).toContain("\nAppa: Phulka 2 · Dal 1½ bowls · Bhindi sabzi 1 bowl");
+    expect(r.view).toContain("\nAppa: Phulka 2 · Dal 1½ katoris · Bhindi sabzi 1 katori");
     const asked = numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.find((p) => p.id === "appa")!.dishes.map((d) => d.dish);
     expect(asked).not.toContain("Phulka");
     expect(asked).not.toContain("Dal");
@@ -479,10 +479,10 @@ describe("the nutrition offer and the read-back", () => {
     it("a dish with numbers: theirs converted to its unit, no read", async () => {
       const model = fakeModel({ read: [said("Dal fry", "cup", { kcal: 200 })], numbers: [numbersFor] });
       const k = await withPlan(model);
-      keepReadNumbers(k.kit.db, [{ dish: "Dal fry", meal: "Dinner", unit: "bowl", per: { kcal: 120, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 }, ingredients: [{ name: "pigeon peas", grams: 20, source: "usda:1" }] }], "test");
+      keepReadNumbers(k.kit.db, [{ dish: "Dal fry", meal: "Dinner", unit: "katori", per: { kcal: 120, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 }, ingredients: [{ name: "pigeon peas", grams: 20, source: "usda:1" }] }], "test");
       await tellAndUpdate(k, { lines: [{ id: "n", text: "our dal fry is about 200 kcal a cup", who: "Manish" }] });
       expect(model.purposes()).not.toContain("numbers");
-      expect(dishNumbers(k.kit.db, "Dal fry")).toEqual({ unit: "bowl", per: { kcal: 150, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 }, from: "family" });
+      expect(dishNumbers(k.kit.db, "Dal fry")).toEqual({ unit: "katori", per: { kcal: 150, protein_g: 6, carbs_g: 15, fat_g: 3, fibre_g: 2 }, from: "family" });
     });
   });
 
@@ -494,7 +494,7 @@ describe("the nutrition offer and the read-back", () => {
   describe("a target still missed after the last round", () => {
     const aim = { touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }] } } };
     const found = { dishes: [{ dish: "Moong chilla", meal: "Breakfast", unit: "piece", kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2, contains: ["moong dal"] },
-      { dish: "Sprouts usal", meal: "Breakfast", unit: "bowl", kcal: 160, protein_g: 10, carbs_g: 20, fat_g: 4, fibre_g: 6, contains: ["moong sprouts"] }] };
+      { dish: "Sprouts usal", meal: "Breakfast", unit: "katori", kcal: 160, protein_g: 10, carbs_g: 20, fat_g: 4, fibre_g: 6, contains: ["moong sprouts"] }] };
     const rowsOf = (k: { kit: { db: unknown } }) => (k.kit.db as any).select().from(library).all() as { name: string; suggested: number; origin: string }[];
     const run = async () => {
       // The fake read answers the offer only when the offer is among the prompt's open questions, as the real read would: a
@@ -621,8 +621,8 @@ describe("the nutrition offer and the read-back", () => {
   describe("a dish correction reaches that dish's numbers (owner, 15 Dec)", () => {
     const fact = (dish: string, has: string[], quote: string, fits: string[] = []) => ({ touches: [], answered: [], saved: [] as string[],
       dish_contents: [{ dish, fits, has, not: [], quote, by: "Manish" }] });
-    const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", ...asIngredients({ unit: "bowl", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }) }] });
-    const sambarKept = (k: Awaited<ReturnType<typeof tracked>>) => keepReadNumbers(k.kit.db, [{ dish: "Drumstick sambar", meal: "Lunch", unit: "bowl", per: { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }, ingredients: [{ name: "pigeon peas", grams: 20, source: "usda:1" }] }], "test");
+    const richer = (req: { user: string }) => ({ dishes: [{ dish: "Drumstick sambar", ...asIngredients({ unit: "katori", kcal: 210, protein_g: req.user.includes("paneer") ? 12 : 7, carbs_g: 18, fat_g: 9, fibre_g: 4 }) }] });
+    const sambarKept = (k: Awaited<ReturnType<typeof tracked>>) => keepReadNumbers(k.kit.db, [{ dish: "Drumstick sambar", meal: "Lunch", unit: "katori", per: { kcal: 150, protein_g: 7, carbs_g: 20, fat_g: 4, fibre_g: 3 }, ingredients: [{ name: "pigeon peas", grams: 20, source: "usda:1" }] }], "test");
 
     it("\"our sambar has paneer\", read as the plan's Drumstick sambar: its contents and its numbers, estimated again with their words", async () => {
       const model = fakeModel({ read: [fact("Drumstick sambar", ["paneer"], "our sambar has paneer in it")], numbers: [richer] });
@@ -631,7 +631,7 @@ describe("the nutrition offer and the read-back", () => {
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our sambar has paneer in it", who: "Manish" }] });
       expect(dishContents(k.kit.db, "Drumstick sambar")).toMatchObject({ from: "family" });
       expect(dishContents(k.kit.db, "Drumstick sambar")!.contains).toContain("paneer");
-      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toEqual({ unit: "bowl", per: { kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }, from: "family",
+      expect(dishNumbers(k.kit.db, "Drumstick sambar")).toEqual({ unit: "katori", per: { kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }, from: "family",
         ingredients: [{ name: fixtureFood({ kcal: 210, protein_g: 12, carbs_g: 18, fat_g: 9, fibre_g: 4 }), grams: 100, source: "model" }] });
       const asked = model.calls.filter((c) => c.purpose === "numbers");
       expect(asked).toHaveLength(1);

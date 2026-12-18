@@ -8,7 +8,7 @@ import type { PlannedMeal } from "./types";
 const NOW = () => new Date("2026-12-02T10:00:00");
 const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
 const WISH = { id: "should-have-more-protein", text: "should have more protein", meals: [], days: null, from: null, to: null, hard: false, scope: "range", said: { quote: "Ekta needs more protein", by: "Viru" } };
-const MODEL_ROW = { kind: "rice", count: 1, unit: "bowl", by: "model" };
+const MODEL_ROW = { kind: "rice", count: 1, unit: "katori", by: "model" };
 const SAID = { quote: "x", by: "Viru", on: "2026-12-01" };
 const HOUSE = { tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [], nutrition: { on: true } },
   person("self", "Viru", { targets: [{ id: "self:protein_g", nutrient: "protein_g", min: 70, said: SAID }], portions: [{ kind: "bread", meal: "Dinner", count: 3, unit: "piece", by: "family", said: SAID }, MODEL_ROW] }),

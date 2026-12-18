@@ -66,13 +66,13 @@ describe("nutrition route", () => {
     const tree = house.tree.map((n) => (n.id === "amma" ? { ...n, portions: [{ dish: "Phulka", count: 1, by: "model", stage: "child" }, { dish: "Phulka", meal: "Dinner", date: "2026-12-04", count: 2, by: "model" }, { dish: "Nani's khichdi", count: 1.5, by: "model", stage: "child" }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...house, tree } as never }, "test");
     setFamilyNumbers(k.kit.db, { dish: "Phulka", meal: "Dinner", numbers: per(70, 2.5), unit: "piece" }, "test");
-    setFamilyNumbers(k.kit.db, { dish: "Dal", meal: "Dinner", numbers: per(150, 9), unit: "bowl" }, "test");
+    setFamilyNumbers(k.kit.db, { dish: "Dal", meal: "Dinner", numbers: per(150, 9), unit: "katori" }, "test");
     k.planner.week.plans.save([{ date: "2026-12-04", meal: "Dinner", status: "cook", dishes: ["Phulka", "Dal"],
       plates: [{ who: "household", dishes: ["Phulka", "Dal"] }, { who: "amma", dishes: ["Phulka", "Nani's khichdi"] }] }], "app");
     const r = (await get(k, "?from=2026-12-04&to=2026-12-04")).body;
     const appa = r.plates.find((p: any) => p.who === "appa"), amma = r.plates.find((p: any) => p.who === "amma");
     // Appa: 2 phulka counted, dal has no portion of his yet (not counted, as `unknown` says).
-    expect(appa.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Dal", count: null, unit: "bowl", numbers: null }]);
+    expect(appa.dishes).toEqual([{ dish: "Phulka", count: 2, unit: "piece", numbers: { kcal: 140, protein_g: 5, carbs_g: 20, fat_g: 4, fibre_g: 2 } }, { dish: "Dal", count: null, unit: "katori", numbers: null }]);
     expect(appa.unknown).toEqual(["Dal"]);
     expect(appa.own).toEqual([]);
     // Amma: khichdi in place of the dal; its numbers are not read, so its measure is unknown.
@@ -111,7 +111,7 @@ describe("nutrition route", () => {
       const stored = k.planner.week.households.load();
       const others = [{ dish: "Phulka", meal: "Dinner", count: 3, by: "model" }, { dish: "Dal", count: 1, by: "family" }, { dish: "Phulka", extra: "Ghee", count: 1, unit: "tsp", by: "family" }];
       k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: stored.household.tree.map((n) => (n.id === "appa" ? { ...n, portions: [...n.portions!, ...others] } : n)) } as never }, "test");
-      const r = await post(k, { who: "appa", dish: "Phulka", count: 2.5, unit: "bowl" });
+      const r = await post(k, { who: "appa", dish: "Phulka", count: 2.5, unit: "katori" });
       expect(r.status).toBe(200);
       // The dish's own unit wins over the one sent (its numbers are per piece).
       expect(r.body).toEqual({ ok: true, who: "appa", portion: { dish: "Phulka", count: 2.5, unit: "piece", by: "family" },
@@ -171,7 +171,7 @@ describe("nutrition route", () => {
 
     it("keeps the sent measure for a dish whose numbers are not read yet", async () => {
       const k = await start(true);
-      expect((await post(k, { who: "appa", dish: "Mystery", count: 1.5, unit: "bowl" })).body.portion).toEqual({ dish: "Mystery", count: 1.5, unit: "bowl", by: "family" });
+      expect((await post(k, { who: "appa", dish: "Mystery", count: 1.5, unit: "katori" })).body.portion).toEqual({ dish: "Mystery", count: 1.5, unit: "katori", by: "family" });
     });
   });
 });

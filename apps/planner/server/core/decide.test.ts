@@ -214,7 +214,7 @@ describe("what the family asked for at a meal", () => {
 describe("tracked plates carry their numbers", () => {
   const book: Record<string, { unit: string; per: object; from: string }> = {
     phulka: { unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
-    "bhindi sabzi": { unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
+    "bhindi sabzi": { unit: "katori", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
   };
   const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
   const ashaPortions = ["Phulka", "Bhindi sabzi", "Mystery curry"].map((dish) => ({ dish, count: 1, by: "model" }));
@@ -292,7 +292,7 @@ describe("tracked plates carry their numbers", () => {
 describe("the scorer reads the family's own words about a person's meal", () => {
   const book: Record<string, { unit: string; per: object; from: string }> = {
     phulka: { unit: "piece", per: { kcal: 100, protein_g: 3, carbs_g: 18, fat_g: 1, fibre_g: 2 }, from: "model" },
-    "bhindi sabzi": { unit: "bowl", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
+    "bhindi sabzi": { unit: "katori", per: { kcal: 80, protein_g: 2, carbs_g: 8, fat_g: 4, fibre_g: 3 }, from: "model" },
   };
   const numbersOf = (d: string) => (book[d.toLowerCase()] ?? null) as never;
   const words = { id: "w1", text: "Light dinner, maybe one roti", meals: ["Dinner"], hard: false, scope: "range", said: { quote: "she has a light dinner, maybe one roti", by: "Asha", on: "2026-12-01" } };
