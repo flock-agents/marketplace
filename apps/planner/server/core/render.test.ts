@@ -1,7 +1,7 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { daysText, linkLast, MAX_CHAT_DAYS, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
+import { addedShown, daysText, linkLast, MAX_CHAT_DAYS, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
 import type { DishNumbers } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
@@ -220,6 +220,24 @@ describe("nutrition lines in the plan message", () => {
     expect(daysText(some, h.tree, undefined, lines(h, some))).toContain("Appa's day (partial): 140 kcal · 5 g protein · 30 g carbs · 4 g fibre");
     const none = [dinner(["Mystery stew"])];
     expect(daysText(none, h.tree, undefined, lines(h, none))).toBe("*Thursday*\n• Dinner: Mystery stew");
+  });
+
+  // Live run 10: the view left out the dishes the family added to a meal while the day's line counted them. Each is listed with its
+  // meal, for whom, marked added, exactly where the numbers count it (a tracked person at a cooked meal they have a plate at).
+  it("a dish the family added to a meal is on that meal's line, for whom, marked added, as the day's numbers count it", () => {
+    const curd = (date: string, meal: string) => ({ id: `a-${date}-${meal}`, dish: "Curd", date, meal, count: 1, unit: "katori" as const, per: per(90, 5, 7, 4, 0), by: "Appa", at: "2026-12-02T10:00:00Z" });
+    const h = house({ ...tracked, added: [curd("2026-12-03", "Dinner"), curd("2026-12-03", "Lunch"), curd("2026-12-04", "Dinner")] });
+    const plan = [dinner(["Phulka", "Dal"])];
+    const text = messageText({ title: "t", meals: plan, tree: h.tree, nutrition: lines(h, plan), added: addedShown(h) });
+    // Only Thursday's dinner (no lunch is planned; Friday is not shown); the day's line counts it (290 + 90 kcal).
+    expect(text).toContain("• Dinner: Phulka, Dal, Curd for Appa (added)\nAppa's day: 380 kcal");
+    expect(text.match(/Curd/g)).toHaveLength(1);
+    // Eaten out: no plate, not listed, not counted.
+    const out: PlannedMeal[] = [{ ...plan[0]!, status: "eat_out", dishes: [], plates: [] }];
+    expect(daysText(out, h.tree, undefined, undefined, addedShown(h))).toBe("*Thursday*\n• Dinner: eating out");
+    // Tracking off: added dishes are not counted, nor listed.
+    const off = house({ ...tracked, nutrition: undefined, added: [curd("2026-12-03", "Dinner")] });
+    expect(daysText(plan, off.tree, undefined, undefined, addedShown(off))).toBe("*Thursday*\n• Dinner: Phulka, Dal");
   });
 
   it("daysText unchanged when tracking is off", () => {
