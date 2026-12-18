@@ -742,9 +742,16 @@ export function cycle(d: CycleDeps) {
    *  asks), then the planned meals the saved rules are about (the generic path's re-check, on the changed needs). Not in turn
    *  with tell: a rule saved while it runs is a newer entry and stays owed. Failing, everything stays owed. */
   function updatePlan(only?: readonly { date: string; meal: string }[]): Promise<UpdatePlanResult> {
-    const run = updating.then(() => updateOwed(only));
+    const run = updating.then(() => updateOwed(only)).then(withOpenAsk);
     updating = run.catch(() => undefined);
     return run;
+  }
+  /** The nutrition question tell opened this turn, on update_plan's answer too (live 10 t3): tell says to reply once, after
+   *  update_plan, so the Butler replies from this answer and an ask only on tell's was dropped. Open until the family's next reply. */
+  function withOpenAsk(r: UpdatePlanResult): UpdatePlanResult {
+    const open = d.households.load().setup.nutritionAsk;
+    if (!open || r.facts.ask.some((a) => a.id === NUTRITION_ASK_ID)) return r;
+    return { ...r, facts: { ...r.facts, ask: [...r.facts.ask, { id: NUTRITION_ASK_ID, text: open.text }] } };
   }
   async function updateOwed(only?: readonly { date: string; meal: string }[]): Promise<UpdatePlanResult> {
     const nothing: UpdatePlanResult = { ok: true, facts: noFacts(), nothing_owed: true };

@@ -46,6 +46,15 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     expect(model.calls[1].user).toContain("Does Ekta have a daily number in mind for protein?");
   });
 
+  it("update_plan's answer carries the ask tell opened: the Butler replies after it, so the ask is never dropped (live 10 t3)", async () => {
+    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } })]);
+    const told = await say(k, "Ekta needs more protein");
+    const ask = told.ask.find((a: { id: string }) => a.id === "nutrition_ask");
+    expect(ask).toBeTruthy();
+    const up = await k.op("update_plan", { meals: told.plan_update?.meals ?? [] });
+    expect(up.ask.filter((a: { id: string }) => a.id === "nutrition_ask")).toEqual([ask]);
+  });
+
   it("a number in the reply is a firm target, the wish it answers gone; never asked again", async () => {
     const target = { node: "wife", nutrient: "protein_g", min: 70, max: null, quote: "about 70 g a day" };
     const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ nutrition: { targets: { upsert: [target] } } })]);
