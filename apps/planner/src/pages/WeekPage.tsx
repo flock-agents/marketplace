@@ -354,7 +354,8 @@ export function WeekPage() {
                         <i aria-hidden="true" />
                         <span className="pl-slot-name">{slotLabel(slot, family.data?.slots ?? [])}</span>
                         {mealWhat(mealAt(date, slot), !!shown)}
-                        {sel && !shown ? editButton(key) : <span />}
+                        {/* Review round 4 (R4-2): the selected day's pencil stays with tracking on; it is the desktop's only way to edit a meal. */}
+                        {sel ? editButton(key) : <span />}
                       </span>
                       {sel && editing === key ? <span className="pl-day-edit" onClick={(e) => e.stopPropagation()}>{editor(date, slot)}</span> : null}
                     </span>
