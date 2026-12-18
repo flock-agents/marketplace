@@ -21,6 +21,9 @@ export type ReadTruth = {
   /** A wish with no number: a soft need (hard false) on that node about the nutrient, with no target made for it. `words`: what
    *  the family asked, for the judge ("more fibre"). */
   soft: { who: string; nutrient: Nutrient; words: string; line: number }[];
+  /** A soft wish about how much someone eats (lighter, more of a nutrient): its saved need carries that nutrient in `nutrients`,
+   *  the tag that holds the other plates when that person's meals are re-checked (R6-3; fix round 10). Words alone never count. */
+  tagged?: { who: string; nutrient: Nutrient; line: number }[];
   /** "No X" said: a hard need on that node (or "household") that keeps X off, by shape (exclude) or at least by its text. */
   hard: { who: string; food: string[]; line: number }[];
   /** A portion the family stated: a family row for that dish (words, compared as dish keys), that count, the meal when said. */

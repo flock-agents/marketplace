@@ -56,6 +56,12 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
     add(`soft ${s.who} ${s.nutrient}`, got.length === 1 && !target, `${got.map((x) => `"${x.text}"${x.nutrients ? ` [${x.nutrients.join(",")}]` : ""}`).join(" | ") || "no soft need"}${target ? "; and a target was made" : ""}${got.length > 1 ? "; more than one" : ""}`);
   }
 
+  // An amount wish's soft need is tagged with its nutrient (the read's `nutrients`), not only worded about it (fix round 10).
+  for (const s of t.tagged ?? []) {
+    const got = newNeeds(seed, tree, s.who).filter((x) => !x.hard);
+    add(`tagged ${s.who} ${s.nutrient}`, got.some((x) => (x.nutrients ?? []).includes(s.nutrient)), got.map((x) => `"${x.text}" [${(x.nutrients ?? []).join(",")}]`).join(" | ") || "no soft need", "all");
+  }
+
   // "No X": a hard need on the right node that keeps X off. Saved (text or shape) gates; the exclude shape is reported apart.
   for (const r of t.hard) {
     const got = newNeeds(seed, tree, r.who).filter((x) => x.hard && r.food.some((f) => { const m = mentions(x, f); return m.shape || m.text; }));

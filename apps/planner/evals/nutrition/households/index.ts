@@ -6,10 +6,11 @@ import { nonvegOneKid } from "./nonveg-one-kid";
 import { nonvegTwoKids } from "./nonveg-two-kids";
 import { lightDinnerProtein } from "./light-dinner-protein";
 import { softFollowUp } from "./soft-follow-up";
+import { eatLighter } from "./eat-lighter";
 
 export const HOUSEHOLDS: NutritionHousehold[] = [vegOneKid, vegTwoKids, nonvegOneKid, nonvegTwoKids];
-/** The read eval's households: the four, and the soft-wish follow-up case (owner, 17 Dec), read only. */
-export const READ_HOUSEHOLDS: NutritionHousehold[] = [...HOUSEHOLDS, softFollowUp];
+/** The read eval's households: the four, the soft-wish follow-up case (owner, 17 Dec) and live run 12's amount wish, read only. */
+export const READ_HOUSEHOLDS: NutritionHousehold[] = [...HOUSEHOLDS, softFollowUp, eatLighter];
 /** The plan eval's households: the four, and the live run 6 case (a firm target against a meal kept light), plan only. */
 export const PLAN_HOUSEHOLDS: NutritionHousehold[] = [...HOUSEHOLDS, lightDinnerProtein];
-export const household = (id: string): NutritionHousehold | undefined => [...PLAN_HOUSEHOLDS, softFollowUp].find((h) => h.id === id);
+export const household = (id: string): NutritionHousehold | undefined => [...PLAN_HOUSEHOLDS, softFollowUp, eatLighter].find((h) => h.id === id);
