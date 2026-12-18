@@ -655,6 +655,18 @@ describe("sending", () => {
     expect(limits(w).sends).toEqual([]);
   });
 
+  it("a number check that fails is never reported as no WhatsApp; nothing is sent", async () => {
+    const w = track(linkedWorld());
+    await w.wa.sendMessage({ chat: "Mom", text: "warm up" });
+    w.sockets.at(-1)!.onWhatsAppFails = true;
+    const err = await w.wa.sendMessage({ chat: "+91 96321 04368", text: "hi" }).catch((e) => e);
+    expect(err.code).toBe("SEND_FAILED");
+    expect(err.message).toMatch(/nothing was sent/);
+    (w.sockets.at(-1) as any).onWhatsApp = undefined;
+    expect(await codeOf(w.wa.sendMessage({ chat: "+91 96321 04368", text: "hi" }))).toBe("SEND_FAILED");
+    expect(w.sockets.flatMap((s) => s.sent).length).toBe(1);
+  });
+
   it("a local number with no country code known asks for one", async () => {
     const w = track(world((sock, n) => { sock.open(); if (n === 0) sock.emit("messaging-history.set", history()); }, { linked: true, me: "someone@lid" }));
     expect(await codeOf(w.wa.sendMessage({ chat: "96321 04368", text: "hi" }))).toBe("NEED_COUNTRY_CODE");

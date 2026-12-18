@@ -54,8 +54,10 @@ export class MockSocket implements WASocketLike {
   /** The numbers on WhatsApp (digits only), and each number asked about. */
   onWhatsAppNumbers = new Set<string>(["919632104368"]);
   whatsAppAsks: string[] = [];
+  onWhatsAppFails = false;
   async onWhatsApp(...phones: string[]) {
     this.whatsAppAsks.push(...phones);
+    if (this.onWhatsAppFails) throw new Error("timed out");
     return phones.map((p) => ({ jid: `${p.replace("+", "")}@s.whatsapp.net`, exists: this.onWhatsAppNumbers.has(p.replace("+", "")) }));
   }
   /** How many times the groups were asked for, and whether the ask fails. */

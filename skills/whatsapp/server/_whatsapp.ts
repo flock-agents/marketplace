@@ -664,7 +664,13 @@ export class WhatsAppService {
     const number = phoneOf(chat);
     if (!number || this.store.findChats(chat).length) return this.chatNamed(conn, chat, true);
     const digits = withCountryCode(number, ownDigitsOf(conn.auth));
-    const found = await conn.sock.onWhatsApp?.(digits).catch(() => undefined);
+    let found: Array<{ jid: string; exists: unknown }> | undefined;
+    try {
+      if (!conn.sock.onWhatsApp) throw new Error("no number check on this connection");
+      found = await conn.sock.onWhatsApp(digits);
+    } catch (e) {
+      fail("SEND_FAILED", `WhatsApp could not check +${digits} just now (${(e as Error).message}); nothing was sent. Try again in a moment.`);
+    }
     const jid = found?.find((r) => r.exists)?.jid;
     if (!jid) fail("NOT_ON_WHATSAPP", `+${digits} has no WhatsApp, so nothing is sent. This is final: tell the person in one line and ask if they have another number for them.`);
     return this.store.chatById(jid) ?? { jid, name: `+${digits}`, kind: "person", lastAt: 0, unread: 0, messages: [] };
