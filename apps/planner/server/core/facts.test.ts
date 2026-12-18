@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
+import { VIEW_HOW } from "./routes";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const person = (id: string, name: string, extra: object = {}): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra } as never);
@@ -128,6 +129,12 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     expect(done.view).toContain("*Saturday*\n• Dinner: Moong dal khichdi");
     expect(done.view).not.toMatch(/Updated the plan|already fits/);
     expect(done.send_to).toBeDefined();
+    // Live run 11 (t6 view never sent; t2 "924 kcal" retyped as "924 g kcal"): an answer with a view says, beside it, to send it
+    // as its own message, copied. The tell before it, with no view, says nothing of one.
+    expect(done.view_how).toBe(VIEW_HOW);
+    expect(VIEW_HOW).toMatch(/own message/);
+    expect(VIEW_HOW).toMatch(/copy it/);
+    expect(told.view_how).toBeUndefined();
     expect(model.purposes()).not.toContain("reply");
   });
 });

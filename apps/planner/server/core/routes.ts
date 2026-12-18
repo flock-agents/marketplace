@@ -26,6 +26,8 @@ import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else. */
+/** Beside every answer's `view` (live run 11: the t6 view was never sent, and t2's "924 kcal" went out as "924 g kcal"). */
+export const VIEW_HOW = "Send view as its own message after your reply, to send_to only: copy it exactly as given, never retype, shorten or reformat it.";
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, before you reply: its answer says what changed. Reply once, after it.";
 /** The grocery question's id in an answer's `ask` (grocery.ts GROCERY_ASK): asked as worded, since its words are matched when the
  *  Butler's line comes back (carriesGroceryAsk). */
@@ -184,7 +186,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
   const factsBody = (f: Facts, household: unknown) => ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view: f.view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
-    ...(f.view ? { send_to: sendTo(household, d.households.load().household) } : {}) });
+    ...(f.view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) });
 
   // status: where the setup is and what to ask next.
   /** Flock's household for the person tabs' stage words, asked at most every 30 s (review M8): the page refetches the nutrition
