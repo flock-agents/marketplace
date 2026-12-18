@@ -111,11 +111,14 @@ type Loaded = { at: string; nodes: Map<string, string> };
 /** JSON with every object's keys in order: the same value, the same text. */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
-/** The dish (and extra on it) a portion row is for: rows of one key are one person's amount of it. */
-const rowKey = (r: Portion): string => `${dishKey(r.dish ?? r.kind ?? "")}|${r.extra ? dishKey(r.extra) : ""}`;
+/** A portion row's identity as nutrition.ts servingsOf reads it (re-review R1): the dish (and extra on it), the meal, the date and
+ *  who stated it. Two rows of one key are one amount said twice; rows of other keys never conflict, so a family row is never
+ *  dropped for a model row (a dated revise row, a stage-sized one) of the same dish. */
+const rowKey = (r: Portion): string =>
+  [dishKey(r.dish ?? r.kind ?? ""), r.extra ? dishKey(r.extra) : "", (r.meal ?? "").trim().toLowerCase(), r.date ?? "", r.by].join("|");
 /** A person's portions merged: the rows saved now, less the ones the caller took off since its load, with the ones it added. A
- *  dish both changed keeps one side's rows, the most recent change's (re-review N2): the row's when it was saved since the
- *  caller's load (a Week-page step made while a chat turn waited for the model), else the caller's. */
+ *  row identity (rowKey) both changed keeps one side's rows, the most recent change's (re-review N2): the row's when it was
+ *  saved since the caller's load (a Week-page step made while a chat turn waited for the model), else the caller's. */
 function mergeRows(base: readonly Portion[], ours: readonly Portion[], now: readonly Portion[], rowNewer: boolean): Portion[] {
   const b = new Set(base.map(canon)), o = new Set(ours.map(canon)), n = new Set(now.map(canon));
   const theirs = new Set([...base.filter((r) => !n.has(canon(r))), ...now.filter((r) => !b.has(canon(r)))].map(rowKey));
@@ -150,12 +153,15 @@ function treeToSave(ours: readonly TreeNode[], row: readonly TreeNode[], loaded:
 }
 
 export type HouseholdStore = { load(): Stored;
-  /** Save the household. Never undoes what was saved after `s` was loaded (review I3: a chat turn waits seconds for the model
-   *  between its load and its save, while the Week page steps portions): a person's added dishes are the row's own (setAdded
-   *  writes them); a person the caller did not change is kept as saved now; a person it changed keeps the portions changed
-   *  since with its own changes, and a dish both changed keeps one side's rows, the most recent change's (the one saved since
-   *  the load); a person added since is kept. A household not from load() (no record of its load) is saved as given, but for
-   *  the added dishes. */
+  /** Save the household. What was saved after `s` was loaded is kept only for a person's portions and added dishes, and for
+   *  whole people (review I3: a chat turn waits seconds for the model between its load and its save, while the Week page steps
+   *  portions and adds dishes). A person's added dishes are the row's own (setAdded writes them). A person the caller did not
+   *  change is kept as saved now. A person it changed is saved as the caller has them, but for the portions: those changed
+   *  since are kept with the caller's own, and a row identity (dish, extra, meal, date, who said it) both changed keeps the
+   *  most recent change's rows (the one saved since the load). Every other field of a person both changed (notes, needs, time
+   *  away, targets, age...) is the caller's: a later save of those is undone, as before. A person added since the load is kept;
+   *  one removed since is written back if the caller has them. A household not from load() (no record of its load) is saved as
+   *  given, but for the added dishes. */
   save(s: Stored, by: string): void;
   /** Change one person's added dishes (core/added.ts), the rest of the row as it is now; every person's added dishes dated before
    *  `since` go (review M5: none is kept past the plan's history). Returns the person's list after, null when no such person. */

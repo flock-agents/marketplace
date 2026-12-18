@@ -232,6 +232,23 @@ describe("a save from an old load, the reviewer's cases (re-review N1, N2, N3)",
     hs.save({ ...later, household: { ...later.household, tree: later.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: rice(1.5) } : n)) } as never }, "turn");
     expect(ekta().portions).toEqual(rice(1.5));
   });
+  it("R1: a dated model row a plan run saved meanwhile never drops the family's stated row of the same dish (re-review 2)", async () => {
+    const k = await boot({ now: NOW });
+    const hs = k.planner.week.households;
+    const s0 = hs.load();
+    const sized = { dish: "Rice", count: 1, unit: "katori", by: "model", stage: "woman" };
+    hs.save({ ...s0, household: { ...s0.household, tree: [P("household", { kind: "household", nutrition: { on: true } }), P("ekta", { portions: [sized] })] as never } }, "app");
+    const turn = hs.load();
+    // A plan run not serialized with the turn saves a dated revise row for rice.
+    const revise = { dish: "Rice", meal: "Dinner", date: "2026-12-15", count: 1.25, by: "model" };
+    const cur = hs.load();
+    hs.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: [...(n.portions ?? []), revise] } : n)) } as never }, "app");
+    // The turn saves the portion Ekta stated.
+    const stated = { dish: "Rice", count: 2, unit: "katori", by: "family", said: { quote: "I have 2 katori rice" } };
+    hs.save({ ...turn, household: { ...turn.household, tree: turn.household.tree.map((n) => (n.id === "ekta" ? { ...n, portions: [...(n.portions ?? []), stated] } : n)) } as never }, "turn");
+    expect(hs.load().household.tree.find((n) => n.id === "ekta")!.portions).toEqual([sized, revise, stated]);
+  });
+
   it("D (N3): a person added while the turn ran is kept; one the turn took off stays off", async () => {
     const { hs, ekta } = await home();
     const turn = hs.load();
