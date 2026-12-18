@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.7.0-beta.2
+
+Plates and nutrition (v2): each person's day as plates you can change, and measures by the type of food.
+
+- A person's tab shows the day's calories as one number, protein, carbs, fat and fibre as tiles, and a bar only for a number the family stated: amber when short ("6 g short of her 80 g"), green when met. The rings are gone, and so is the Everyone tab: on a phone, Menu and one tab per person; on a desktop, the week on the left and the person tabs on the right.
+- Each meal is a card with its plate drawn, and a row per dish with that person's portion, its calories and protein, and − and + on the row. A change holds every time they have that dish ("Ekta's rice is now ¾ big bowl everywhere"), with Undo. A meal eaten out says "Eating out · not counted"; an infant gets plates but no numbers.
+- "+ Add to Ekta's dinner": search the family's dishes, then more dishes, or type any dish; pick the amount and the measure and see the numbers before adding. An added dish is for that meal only, shows who added it, can be changed or removed (with Undo), counts in their numbers, stays when the plan changes, and puts its ingredients on the shopping list (taken off again when it is removed). A typed dish's numbers are marked estimated.
+- Measures follow the food: a katori (150 ml) for dals, curries and sabzis, a big bowl (300 ml) for rice dishes, a glass (250 ml) for buttermilk and drinks, a cup (200 ml), a piece, a tablespoon or a teaspoon; − and + step half a piece, a quarter of a katori, glass or big bowl, and one spoon. A home's saved numbers and portions move to the new measures once, on update (5.7.7), with the same amounts.
+
 ## 5.7.0-beta.1
 
 Nutrition for the families who want it.
