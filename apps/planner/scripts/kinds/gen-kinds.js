@@ -812,6 +812,12 @@ K("SD","Buttermilk","chaas; chhachh; mor; majjige; taak; lassi","north south wes
  "Salted lassi | | d",
  "Sol kadhi | | c | maharashtra goa",
 ]);
+// Live run 10 (owner, 18 Dec): the everyday drinks a home has, so a glass of milk or a cup of chai is the catalog's, never a guess.
+K("SD","Milk and tea","","north south west east","breakfast snack",true,"drink","veg",[
+ "Milk | doodh; glass of milk; hot milk | d",
+ "Masala chai | chai; tea; adrak chai; cutting chai | d s",
+ "Filter coffee | coffee; kaapi | d s | south",
+]);
 
 // ---------------- SNACKS & TIFFIN ----------------
 K("T","Fruit","phal; cut fruit","north south west east continental","breakfast tiffin snack",false,"snack","veg",[

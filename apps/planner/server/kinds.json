@@ -24407,6 +24407,144 @@
       "bare": null
     },
     {
+      "name": "Milk and tea",
+      "aka": [],
+      "cuisines": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ],
+      "meals": [
+        "breakfast",
+        "snack"
+      ],
+      "staple": true,
+      "part": "drink",
+      "diet": "veg",
+      "subs": [
+        {
+          "name": "Milk and tea",
+          "aka": [],
+          "cuisines": [
+            "north",
+            "south",
+            "west",
+            "east"
+          ],
+          "meals": [
+            "breakfast",
+            "snack"
+          ],
+          "bare": null
+        }
+      ],
+      "items": [
+        {
+          "name": "Milk",
+          "aka": [
+            "doodh",
+            "glass of milk",
+            "hot milk"
+          ],
+          "contains": [
+            "dairy"
+          ],
+          "contains_main": [
+            "dairy"
+          ],
+          "ingredients": [
+            {
+              "name": "milk",
+              "main": true
+            }
+          ],
+          "protein": [
+            "milk"
+          ],
+          "suggest": false,
+          "sub": "Milk and tea"
+        },
+        {
+          "name": "Masala chai",
+          "aka": [
+            "chai",
+            "tea",
+            "adrak chai",
+            "cutting chai"
+          ],
+          "contains": [
+            "dairy",
+            "sugar",
+            "root_veg"
+          ],
+          "contains_main": [
+            "dairy"
+          ],
+          "ingredients": [
+            {
+              "name": "milk",
+              "main": true
+            },
+            {
+              "name": "tea",
+              "main": true
+            },
+            {
+              "name": "sugar",
+              "main": false
+            },
+            {
+              "name": "ginger",
+              "main": false
+            }
+          ],
+          "protein": [
+            "milk"
+          ],
+          "suggest": false,
+          "sub": "Milk and tea"
+        },
+        {
+          "name": "Filter coffee",
+          "aka": [
+            "coffee",
+            "kaapi"
+          ],
+          "cuisines": [
+            "south"
+          ],
+          "contains": [
+            "dairy",
+            "sugar"
+          ],
+          "contains_main": [
+            "dairy"
+          ],
+          "ingredients": [
+            {
+              "name": "milk",
+              "main": true
+            },
+            {
+              "name": "coffee",
+              "main": true
+            },
+            {
+              "name": "sugar",
+              "main": false
+            }
+          ],
+          "protein": [
+            "milk"
+          ],
+          "suggest": false,
+          "sub": "Milk and tea"
+        }
+      ],
+      "bare": null
+    },
+    {
       "name": "Fruit",
       "aka": [
         "phal",
@@ -28297,6 +28435,7 @@
     "coconut milk": [
       "coconut"
     ],
+    "coffee": [],
     "collard greens": [],
     "condensed milk": [
       "dairy",
@@ -28558,6 +28697,7 @@
     "tapioca": [
       "root_veg"
     ],
+    "tea": [],
     "tinda": [],
     "tomato": [],
     "toor dal": [],
