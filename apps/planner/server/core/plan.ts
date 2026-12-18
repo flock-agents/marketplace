@@ -37,7 +37,7 @@ const MEAL_RULES = `How a meal is planned:
 - Someone's own dish is one more dish of that meal, on their plate only, while the others eat the family's dishes: a person's usual
   dish ("she mostly has oats in the morning"), a diabetic elder's millet roti, a light dinner after a fast. It never replaces the
   family's meal, also when the family asks where it went.
-- A change made for one person (their nutrition target or wish) goes on their plate only (a dish of their own, a swap or a side on
+- A change made for one person (their nutrition target or amount wish) goes on their plate only (a dish of their own, a swap or a side on
   their plate), unless the dish suits everyone else at that meal as they are, by their own needs and what the family said about that
   meal for them; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it

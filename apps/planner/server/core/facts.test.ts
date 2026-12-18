@@ -39,7 +39,7 @@ describe("facts in code's words", () => {
   it("the plan and revise prompts keep a change made for one person on that person's plate, unless the dish suits the others as they are", async () => {
     const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
     const flat = (x: string) => x.replace(/\s+/g, " ");
-    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(flat(s)).toContain("A change made for one person (their nutrition target or wish) goes on their plate only");
+    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(flat(s)).toContain("A change made for one person (their nutrition target or amount wish) goes on their plate only");
     // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).
     const { readFileSync } = await import("fs");
     const skill = readFileSync(new URL("../../skills/planner/instructions.md", import.meta.url), "utf8");

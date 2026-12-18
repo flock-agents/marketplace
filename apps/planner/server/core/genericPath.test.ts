@@ -200,4 +200,23 @@ describe("update_plan with a target still missed", () => {
     expect(r.still_short.length).toBeGreaterThan(0);
     expect(r.still_short[0]).toMatchObject({ person: "Dad", what: "protein", aim: "at least 200 g" });
   });
+
+  // Re-review 8, R8-1: a like holds no plate, so anyone's plate may change: the gap of everyone whose plate changed is said,
+  // not only the gaps of the people the change was about.
+  it("a like about one person that changes the shared meal: another tracked person's gap is said too", async () => {
+    const numbers = numbersAnswer(() => ({ unit: "katori", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }));
+    const read = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text: "Likes pasta", hard: false, said: { quote: "dad likes pasta" } }] } };
+    const pasta = WEEK.map((m, i) => (i === 0 ? meal(m.date, m.meal, ["Pasta"]) : m));
+    const model = fakeModel({ read: [read], score: [failing(WEEK, [`${WEEK[0]!.date} ${WEEK[0]!.meal}`]), allPass(pasta, ["veg"])], revise: [{ meals: [pasta[0]], new_to_family: [] }], numbers: [numbers] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const stored = k.planner.week.households.load();
+    const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, ...extra });
+    const tree = [...stored.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)), person("dad", "Dad"),
+      person("mom", "Mom", { targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Mom needs 200 g protein" } }] })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    const told = await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] });
+    expect(told.plan_update).toBeTruthy();
+    const r = await k.op("update_plan", { meals: told.plan_update.meals });
+    expect(r.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
+  });
 });

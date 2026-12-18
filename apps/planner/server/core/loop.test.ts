@@ -803,7 +803,8 @@ describe("nutrition targets in the plan loop", () => {
 
   // R6-3 (owner, 18 Dec): "if a dish is liked by one person it is made for everyone, unless there is a strong dislike for one
   // person": a like about one person is not held to their plate; the others' target gaps still stay out of its revise.
-  it("a re-check about one person's like lets the shared meal change for everyone; others' target gaps still send nothing", async () => {
+  // Re-review 8, R8-1: with no plate held, everyone's plate may change, so every tracked person's target gap is in the revise.
+  it("a re-check about one person's like lets the shared meal change for everyone, and revises for everyone's target gaps", async () => {
     const h = fam(true);
     h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true },
       needs: [{ id: "pasta", text: "likes pasta", meals: [], hard: false, said: { quote: "Mom likes pasta" } }] } as never);
@@ -829,7 +830,7 @@ describe("nutrition targets in the plan loop", () => {
     const out = await planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
       changedNeeds: new Set(["pasta"]), numbers: bookOf(["plain rice", "pasta"]), recheck: { meals: new Set(["2026-12-15 Lunch"]), who: new Set(["mom"]), hold: new Set() } });
     if (!out.ok) throw new Error("loop failed");
-    expect(reviseUser.join("\n")).not.toContain("protein of their 60 g");
+    expect(reviseUser.join("\n")).toContain("protein of their 60 g");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.plates.map((p) => p.dishes)).toEqual([["Pasta"], ["Pasta"]]);
   });
 

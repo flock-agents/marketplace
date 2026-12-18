@@ -832,8 +832,10 @@ export function cycle(d: CycleDeps) {
     const whole = shown.length > 0 && wholePlanShown(shown, all);
     if (shown.length) facts.view = planView(stored, shown, today, whole).text;
     // Targets still missed: the shown days', and those of the people the owed change is about (review I2).
-    const owedWho = new Set(want.who);
-    const topic = new Set(owedWho.has("*") ? tracked(stored.household).map((p) => p.id) : [...owedWho]);
+    // A change that holds no plate (a like, a mix: anyone's plate may change; re-review 8 R8-1): also everyone whose plate changed.
+    const owedWho = new Set(want.who), held = new Set(want.hold);
+    const moved = [...owedWho].some((w) => !held.has(w)) ? changed.flatMap((m) => m.plates.map((p) => p.who)) : [];
+    const topic = new Set(owedWho.has("*") ? tracked(stored.household).map((p) => p.id) : [...owedWho, ...moved]);
     // The household as the run left it (the default portions it filled count).
     const now = d.households.load().household;
     const gap = gapFacts(now, gapsToSay(now, all, new Set(shownDates(whole ? weekFrom(shown, today) : shown)), topic), lastRun.found, all, lastSpeaker(stored));
