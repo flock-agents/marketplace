@@ -128,8 +128,24 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     },
     saveEdit(e, by) {
       db.transaction(() => {
+        // Each person's plate follows the menu (live run 11 bug 1): a dish taken off leaves every plate, a dish added goes on every
+        // plate that has dishes (one with none is someone fasting through it); a person's own dish still on the menu stays theirs.
+        const had = db.select().from(slot_days).where(and(eq(slot_days.date, e.date), eq(slot_days.slot, e.meal))).get();
+        let plates: string | undefined;
+        if (had && e.dishes) {
+          const before = db.select({ dish: slot_dishes.dish }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, had.id)).all().map((x) => x.dish);
+          const now = e.dishes.map((x) => x.dish), key = (x: string) => x.trim().toLowerCase();
+          const gone = new Set(before.map(key).filter((x) => !now.some((y) => key(y) === x)));
+          const added = now.filter((x) => !before.some((y) => key(y) === key(x)));
+          const old = json<Plate[]>(had.plates, []);
+          if (old.length) plates = JSON.stringify(old.map((p) => {
+            if (!p.dishes.length) return p;
+            const kept = p.dishes.filter((x) => !gone.has(key(x)));
+            return { ...p, dishes: [...kept, ...added.filter((x) => !kept.some((y) => key(y) === key(x)))] };
+          }));
+        }
         // Their own edit is the meal now: what they asked for it in chat before no longer holds.
-        const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}) }, by);
+        const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}), ...(plates !== undefined ? { plates } : {}) }, by);
         if (e.dishes) writeDishes(dayId, e.dishes, by);
         else if (e.skip) writeDishes(dayId, [], by);
       });

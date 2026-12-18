@@ -201,3 +201,24 @@ describe("the dishes dense in a target's nutrient", () => {
     }
   });
 });
+
+// Live run 11, bug 1: the Week page's Edit rewrote the meal's dishes and left every person's plate as it was: a dish taken off
+// stayed on the plates and was counted, one added was on none. A menu edit now keeps each plate in step with it.
+describe("a menu edit on the Week page keeps each person's plate in step (live run 11)", () => {
+  it("a dish taken off leaves every plate; a dish added goes on every plate of the meal; a person's own dish stays theirs", async () => {
+    const k = await boot({ now: NOW });
+    const DAY = "2026-12-03";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi", "Missi roti"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] },
+        { who: "evani", dishes: ["Missi roti", "Toor dal"] }] }], "app");
+    const r = await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Toor dal" }, { dish: "Rajma" }, { dish: "Missi roti" }] });
+    expect(r.status).toBe(200);
+    const m = k.planner.week.plans.list(DAY, DAY)[0]!;
+    expect(m.dishes).toEqual(["Steamed rice", "Toor dal", "Rajma", "Missi roti"]);
+    expect(m.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Rajma"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal", "Rajma"] },
+      { who: "evani", dishes: ["Missi roti", "Toor dal", "Rajma"] }]);
+    // Ordered in, then cooked again with a whole new menu: every plate is that menu.
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Khichdi" }] });
+    expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates.map((p) => p.dishes)).toEqual([["Khichdi"], ["Khichdi"], ["Khichdi"]]);
+  });
+});
