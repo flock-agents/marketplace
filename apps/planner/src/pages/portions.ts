@@ -1,10 +1,12 @@
 // A person's portions on their plates in the Week page's person tabs (owner, 16 Dec: "portions can be edited and those portions
-// should become the default for next meals as well"; mockup "Week page — person tabs"): each dish a chip ("1 katori paneer
-// bhurji", "2 toast"), tapped open into a − n + stepper that saves on each tap as their portion of the dish at every meal from
-// now (POST /api/plan/portions). The plate drawings' dollops are here too. No React here, so the steps and the words are tested.
-import { measureWord, stepOf, type Measure, type Numbers } from "../../server/core/nutrition";
+// should become the default for next meals as well"; plates v2, 18 Dec: − n + on each dish's row): each tap saves as their
+// portion of the dish every time they have it (POST /api/plan/portions); a dish added to one meal steps on its own (POST
+// /api/plan/added/set). The plate drawings' dollops are here too. No React here, so the steps and the words are tested.
+import { measureWord, stepOf, type Measure } from "../../server/core/measures";
+import type { Numbers } from "../../server/core/nutrition";
 import type { OwnDish } from "../../server/core/plateDishes";
-import type { PlateView } from "./rings";
+import type { PlateDish } from "../../server/core/plateDishes";
+import type { PlateView } from "./personDay";
 
 export const PORTION_MAX = 50;
 
@@ -32,18 +34,6 @@ export function countText(count: number, unit: Measure | null): string {
   return whole === 0 ? part || "0" : `${whole}${part}`;
 }
 
-/** A chip's words: the count (empty when none yet) and the rest, "katori paneer bhurji"; a dish counted in pieces has no measure
- *  word ("2 toast"). */
-export function chipWords(dish: string, count: number | null, unit: Measure | null): { q: string; label: string } {
-  const name = dish.trim().toLowerCase();
-  return { q: count === null ? "" : countText(count, unit), label: unit && unit !== "piece" ? `${measureWord(count, unit)} ${name}` : name };
-}
-
-/** The toast after a change: "Ekta's phulka: 3 at every meal from now"; "Ekta's dal: 1½ katoris at every meal from now". */
-export function savedText(name: string, dish: string, count: number, unit: Measure | null): string {
-  return `${name}’s ${dish.trim().toLowerCase()}: ${countText(count, unit)}${unit && unit !== "piece" ? ` ${measureWord(count, unit)}` : ""} at every meal from now`;
-}
-
 /** The line for a person's own dishes at a meal: "Own dish: vegetable pulao instead of the soup" (no pronouns). */
 export function ownText(own: readonly OwnDish[]): string | null {
   if (!own.length) return null;
@@ -52,32 +42,36 @@ export function ownText(own: readonly OwnDish[]): string | null {
 
 /** A changed portion's key: the person and the dish. */
 export const portionKey = (who: string, dish: string): string => `${who}|${dish.trim().toLowerCase()}`;
+/** A dish row's change key: an added dish by its own id (it steps alone), any other by the person and the dish. */
+export const changeKey = (who: string, d: Pick<PlateDish, "dish" | "added">): string => (d.added ? `${who}|#${d.added.id}` : portionKey(who, d.dish));
 
-/** The plates with portions just changed on the page (`changed`: portionKey → count) already in them, so the chips and the
- *  rings move with the tap, before the read comes back: a counted dish's numbers scale with its count; a dish not counted yet
- *  only shows its count (its numbers come with the read). The plate's numbers move by the same difference. */
+/** The plates with portions just changed on the page (`changed`: changeKey → count) already in them, so the rows and the numbers
+ *  move with the tap, before the read comes back: a counted dish's numbers scale with its count; a dish not counted yet only shows
+ *  its count (its numbers come with the read); an added dish stepped to none is gone. The plate's numbers move by the same
+ *  difference. */
 export function withChanges(plates: readonly PlateView[], changed: Readonly<Record<string, number>>): PlateView[] {
   if (!Object.keys(changed).length) return [...plates];
   return plates.map((p) => {
-    if (!p.dishes?.some((d) => portionKey(p.who, d.dish) in changed)) return p;
+    if (!p.dishes?.some((d) => changeKey(p.who, d) in changed)) return p;
     const numbers = { ...p.numbers };
-    const dishes = p.dishes.map((d) => {
-      const to = changed[portionKey(p.who, d.dish)];
-      if (to === undefined || to === d.count) return d;
-      if (!d.numbers || !d.count) return { ...d, count: to };
+    const dishes = p.dishes.flatMap((d) => {
+      const to = changed[changeKey(p.who, d)];
+      if (to === undefined || to === d.count) return [d];
+      if (!d.numbers || !d.count) return to === 0 && d.added ? [] : [{ ...d, count: to }];
       const scaled = Object.fromEntries(Object.entries(d.numbers).map(([k, v]) => [k, (v / d.count!) * to])) as Numbers;
       for (const k of Object.keys(numbers) as (keyof Numbers)[]) numbers[k] += scaled[k] - d.numbers[k];
-      return { ...d, count: to, numbers: scaled };
+      return to === 0 && d.added ? [] : [{ ...d, count: to, numbers: scaled }];
     });
     return { ...p, numbers, dishes };
   });
 }
-/** The changes the read has caught up with (the plates now carry that count) are dropped; the rest are kept. */
+/** The changes the read has caught up with (the plates now carry that count, or an added dish taken off is gone) are dropped;
+ *  the rest are kept. */
 export function changesLeft(plates: readonly PlateView[], changed: Readonly<Record<string, number>>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(changed)) {
-    const read = plates.flatMap((p) => (p.dishes ?? []).filter((d) => portionKey(p.who, d.dish) === k));
-    if (!read.length || read.some((d) => d.count !== v)) out[k] = v;
+    const read = plates.flatMap((p) => (p.dishes ?? []).filter((d) => changeKey(p.who, d) === k));
+    if (k.includes("|#") ? (v === 0 ? read.length > 0 : !read.length || read.some((d) => d.count !== v)) : !read.length || read.some((d) => d.count !== v)) out[k] = v;
   }
   return out;
 }

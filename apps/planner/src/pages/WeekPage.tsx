@@ -4,9 +4,11 @@ import { addDays, dayLabel, mondayOf, todayStr, weekDates, weekdayLong, weekdayO
 import { DishPanel, dishesSent } from "./DishPanel";
 import { PlayLink } from "./Thumb";
 import { agentName, dishNote, linkWeek, mealLines, plannedText, slotLabel, slotsOnDay, textList, weekTitle, weekToOpen } from "./format";
-import { dayToOpen, personDay, personSlotsOn, type NutritionAnswer, type PersonDay } from "./rings";
-import { BirdStack, PersonTab, PersonView, unitSent } from "./NutritionRings";
-import { changesLeft, ownLine, portionKey, savedText, stepPortion, withChanges } from "./portions";
+import { addedToast, changedToast, dayToOpen, personDay, personSlotsOn, type NutritionAnswer, type PersonDay } from "./personDay";
+import { BirdStack, PersonTab, PersonView, unitSent } from "./PersonPanel";
+import { AddSheet, type AddTarget } from "./AddSheet";
+import { changeKey, changesLeft, ownLine, portionKey, stepOf, stepPortion, withChanges } from "./portions";
+import type { AddedDish } from "../../server/core/nutrition";
 import { PlannerObject } from "./PlannerObject";
 import type { PlateDish } from "../../server/core/plateDishes";
 import { send, useLive, why, type DishView, type Family, type MealView, type RecipeRow, type WeekView } from "./shared";
@@ -36,11 +38,12 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-/** The week (owner, 16 Dec; mockups "Meal Planner — Week page, rings" and "Week page — person tabs"). Wide: every day down the
- *  left with its meals; with the family's nutrition on, the right is one panel with a tab per person of the house, the picked day
- *  for them (rings split by meal, their plates and portions: NutritionRings.tsx, rings.ts, portions.ts). Phone: the seven days as
- *  a strip, then tabs "Menu" (the day's whole-house meals) and one per person. A meal's Edit opens it in place: its dishes with ×
- *  to take one off, + to add one, Done. Nutrition off: the meals alone. */
+/** The week (owner, 16 Dec; plates v2, 18 Dec: mockup "Meal Planner — plates and nutrition (v2)"). Wide: every day down the left
+ *  with its meals; with the family's nutrition on, the right is one panel with a tab per person of the house (no "Everyone" tab),
+ *  the picked day for them: the numbers card, then a card per meal with each dish's portion and − n + on its row, and "+ Add to
+ *  Ekta's dinner" (PersonPanel.tsx, AddSheet.tsx, personDay.ts, portions.ts). Phone: the seven days as a strip, then tabs "Menu"
+ *  (the day's whole-house meals) and one per person. A meal's Edit opens it in place: its dishes with × to take one off, + to add
+ *  one, Done. Nutrition off: the meals alone. */
 export function WeekPage() {
   const thisWeek = mondayOf(todayStr());
   // The planned week: the one the link names ("#/week?week=…", the Sunday message), else next week. The page opens on it when
@@ -65,7 +68,8 @@ export function WeekPage() {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<string | null>(null);                               // wide: the person whose tab is open
   const [phoneTab, setPhoneTab] = useState<string>("menu");                         // phone: "menu" or a person
-  const [chip, setChip] = useState<string | null>(null);                            // the portion chip open: "slot|dish"
+  const [hit, setHit] = useState<{ who: string; row: string } | null>(null);        // the row just changed: "slot|dish" or "slot|#id"
+  const [adding, setAdding] = useState<AddTarget | null>(null);                     // the add sheet open
   const [changed, setChanged] = useState<Record<string, number>>({});              // portions saved, ahead of the read
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const said = useRef<{ key: string; from: number | null; was: Promise<unknown[] | null>; timer?: ReturnType<typeof setTimeout> } | null>(null);
@@ -84,7 +88,7 @@ export function WeekPage() {
   const today = todayStr();
   const dates = weekDates(weekStart);
   const day = picked && dates.includes(picked) ? picked : dayToOpen(weekStart, dates, today);
-  const pick = (date: string) => { if (date === day) return; setPicked(date); setEditing(null); setPanel(null); setChip(null); setDraws((n) => n + 1); };
+  const pick = (date: string) => { if (date === day) return; setPicked(date); setEditing(null); setPanel(null); setHit(null); setDraws((n) => n + 1); };
   const days = week.data?.days ?? [];
   const allMeals = days.flatMap((d) => d.meals);
   // The house's slots in planning order (Breakfast, Lunch and Dinner until any is saved); any other slot a meal was planned in after them.
@@ -135,10 +139,15 @@ export function WeekPage() {
       toast.show({ message: `Couldn't undo the portion: ${why(e)}`, tone: "danger" });
     });
   };
-  const step = (p: PersonDay, d: PlateDish, dir: 1 | -1) => {
+  /** One step of a dish on a person's plate. A planned dish: their portion every time they have it, saved at once, the row tinted
+   *  with "Ekta's rice is now ¾ big bowl everywhere", the toast once the taps stop with Undo (restorePortion). An added dish: that
+   *  meal only (stepAdded). */
+  const step = (p: PersonDay, slot: string, d: PlateDish, dir: 1 | -1) => {
+    if (d.added) return stepAdded(p, slot, d, dir);
     const to = stepPortion(d.count, dir, d.unit);
     if (to === null || to === d.count) return;
-    const key = portionKey(p.person.who, d.dish);
+    const key = changeKey(p.person.who, d);
+    setHit({ who: p.person.who, row: `${slot.trim().toLowerCase()}|${d.dish.trim().toLowerCase()}` });
     // Kept at the tap, not once saved (review M5): a tap before the last save comes back still goes back to the first count, and
     // only the last tap's toast shows. Another dish's toast is left to show.
     const first = said.current?.key === key ? said.current : null;
@@ -152,10 +161,48 @@ export function WeekPage() {
       if (said.current?.key === key && said.current !== tap) return;
       tap.timer = setTimeout(() => {
         if (said.current === tap) said.current = null;
-        toast.show({ message: savedText(p.person.name, d.dish, to, d.unit),
-          ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => void restorePortion(p.person.who, d.dish, from, tap.was) } } : {}) });
+        toast.show({ message: changedToast(p.person.name, d.dish, to, d.unit),
+          ...(from !== null && from !== to ? { action: { label: "Undo", onClick: () => { setHit(null); void restorePortion(p.person.who, d.dish, from, tap.was); } } } : {}) });
       }, 700);
     }, () => { if (said.current === tap) said.current = null; });
+  };
+  /** An added dish steps on its own, for that meal only; stepped to none it comes off, with Undo (owner, 18 Dec). */
+  const stepAdded = (p: PersonDay, slot: string, d: PlateDish, dir: 1 | -1) => {
+    const id = d.added!.id, key = changeKey(p.person.who, d), s = stepOf(d.unit);
+    const to = Math.max(0, Math.round(((d.count ?? 0) + dir * s) / s) * s);
+    if (to === d.count) return;
+    setChanged((c) => ({ ...c, [key]: to }));
+    const run = saving.current.then(() => send<{ was: AddedDish }>("plan/added/set", { who: p.person.who, id, count: to }));
+    saving.current = run.catch(() => undefined);
+    run.then((r) => {
+      if (to > 0) return;
+      toast.show({ message: addedToast(d.dish, p.person.name, slot, true), action: { label: "Undo", onClick: () => {
+        setChanged((c) => ({ ...c, [key]: r.was.count }));
+        const back = saving.current.then(() => send("plan/added/restore", { who: p.person.who, id, item: r.was }));
+        saving.current = back.catch(() => undefined);
+        back.catch((e) => toast.show({ message: `Couldn't undo: ${why(e)}`, tone: "danger" }));
+      } } });
+    }, (e) => {
+      setChanged((c) => { const { [key]: _gone, ...rest } = c; return rest; });
+      toast.show({ message: `Couldn't change it: ${why(e)}`, tone: "danger" });
+    });
+  };
+  /** The add sheet for a person's meal: their meals that day cooked at home are the ones it may switch to. */
+  const openAdd = (p: PersonDay, slot: string) =>
+    setAdding({ day: p, date: day, slot, slots: p.meals.filter((m) => m.numbers !== null || m.dishes.length > 0).map((m) => m.slot) });
+  /** Added (the sheet closes): "Sprouts salad added to Ekta's dinner", with Undo taking it off again. */
+  const added = (a: AddedDish) => {
+    const p = adding?.day.person;
+    setAdding(null);
+    void nutrition.refetch();
+    if (!p) return;
+    setHit({ who: p.who, row: `${a.meal.trim().toLowerCase()}|#${a.id}` });
+    toast.show({ message: addedToast(a.dish, p.name, a.meal), action: { label: "Undo", onClick: () => {
+      setHit(null);
+      const back = saving.current.then(() => send("plan/added/restore", { who: p.who, id: a.id, item: null }));
+      saving.current = back.catch(() => undefined);
+      back.then(() => void nutrition.refetch(), (e) => toast.show({ message: `Couldn't undo: ${why(e)}`, tone: "danger" }));
+    } } });
   };
 
   const refetch = () => { void week.refetch(); void nutrition.refetch(); };
@@ -268,14 +315,14 @@ export function WeekPage() {
       <Row><Button size="sm" variant="ghost" onClick={() => void nutrition.refetch()}>Try again</Button></Row></div>
   ) : !nutrition.data ? <div className="pl-nutrition-note"><Skeleton variant="card" lines={4} /></div> : null;
   const personView = (d: PersonDay, title: ReactNode) => (
-    <PersonView key={`${day}-${d.person.who}-${draws}`} day={d} title={title} phone={phone} open={chip} busy={false}
-      onOpen={setChip} onStep={(dish, dir) => step(d, dish, dir)} />
+    <PersonView key={`${day}-${d.person.who}-${draws}`} day={d} title={title} phone={phone} busy={false}
+      changed={hit?.who === d.person.who ? hit.row : null} onStep={(slot, dish, dir) => step(d, slot, dish, dir)} onAdd={(slot) => openAdd(d, slot)} />
   );
   // Wide: one panel, a tab per person; the panel joins the open tab.
   const tabsPanel = shown ? (
     <section className="pl-tabs-col" aria-label="Nutrition">
       <div className="pl-tabs" role="tablist" aria-label="Whose plates">
-        {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone={false} selected={d === shown} onPick={() => { setTab(d.person.who); setChip(null); }} />)}
+        {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone={false} selected={d === shown} onPick={() => { setTab(d.person.who); setHit(null); }} />)}
       </div>
       <div className="pl-tab-panel" role="tabpanel">
         {personView(shown, <span className="pl-tab-title">{`${shown.person.name} · ${longDay(day)}`}</span>)}
@@ -332,10 +379,10 @@ export function WeekPage() {
       </div>
       {tracked.length ? (
         <div className="pl-tabs pl-tabs-phone" role="tablist" aria-label="Menu or whose plates" style={{ gridTemplateColumns: `repeat(${personDays.length + 1}, minmax(0, 1fr))` }}>
-          <button type="button" role="tab" aria-selected={!phoneShown} className={phoneShown ? "pl-tab" : "pl-tab pl-tab-sel"} onClick={() => { setPhoneTab("menu"); setChip(null); }}>
+          <button type="button" role="tab" aria-selected={!phoneShown} className={phoneShown ? "pl-tab" : "pl-tab pl-tab-sel"} onClick={() => { setPhoneTab("menu"); setHit(null); }}>
             <span className="pl-tab-bird"><PlannerObject name="thali" size={28} /></span><span>Menu</span>
           </button>
-          {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone selected={d === phoneShown} onPick={() => { setPhoneTab(d.person.who); setChip(null); }} />)}
+          {personDays.map((d) => <PersonTab key={d.person.who} day={d} phone selected={d === phoneShown} onPick={() => { setPhoneTab(d.person.who); setHit(null); }} />)}
         </div>
       ) : nutritionNote}
       <div className={tracked.length ? "pl-tab-panel pl-tab-panel-phone" : "pl-menu-plain"} role={tracked.length ? "tabpanel" : undefined}>
@@ -376,6 +423,7 @@ export function WeekPage() {
           : !week.data ? <Skeleton variant="card" lines={6} />
           : phone ? narrow : wide}
       </div>
+      <AddSheet target={adding} phone={phone} onClose={() => setAdding(null)} onAdded={added} />
       <Confirm
         open={!!asking} title={asking ? `Order in for ${asking.slot} on ${dayLabel(asking.date)}?` : ""}
         body={asking ? `Its ${asking.dishes === 1 ? "dish is" : `${asking.dishes} dishes are`} taken off the plan, and nothing is bought for it.` : undefined}

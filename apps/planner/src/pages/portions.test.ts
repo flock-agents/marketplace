@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { changesLeft, chipWords, countText, ownLine, dishColour, dollops, measureWord, ownText, portionKey, portionMin, savedText, stepOf, stepPortion, withChanges } from "./portions";
+import { changeKey, changesLeft, countText, ownLine, dishColour, dollops, measureWord, ownText, portionKey, portionMin, stepOf, stepPortion, withChanges } from "./portions";
 
 const n = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 0, fat_g: 0, fibre_g: 0 });
 
-describe("portion chips", () => {
+describe("a dish row's stepper", () => {
   it("steps a piece by halves, a katori, big bowl, glass or cup by quarters, a spoon by wholes; from none up to 1; never below one step or past 50 (live run 7)", () => {
     expect([stepOf("piece"), stepOf(null), stepOf("katori"), stepOf("big bowl"), stepOf("glass"), stepOf("tbsp"), stepOf("tsp")]).toEqual([0.5, 0.5, 0.25, 0.25, 0.25, 1, 1]);
     expect([portionMin("piece"), portionMin(null), portionMin("katori"), portionMin("cup")]).toEqual([0.5, 0.5, 0.25, 0.25]);
@@ -23,32 +23,21 @@ describe("portion chips", () => {
     expect(stepPortion(2.2, 1, "piece")).toBe(2.5);
   });
 
-  it("says a chip as the mockup does: count, measure (none for pieces), dish", () => {
-    expect(chipWords("Paneer bhurji", 1, "katori")).toEqual({ q: "1", label: "katori paneer bhurji" });
-    expect(chipWords("Toast", 2, "piece")).toEqual({ q: "2", label: "toast" });
-    expect(chipWords("Dal", 1.5, "katori")).toEqual({ q: "1½", label: "katoris dal" });
-    expect(chipWords("Chutney", 1, "tbsp")).toEqual({ q: "1", label: "tbsp chutney" });
-    expect(chipWords("Mystery", null, null)).toEqual({ q: "", label: "mystery" });
+  it("says a count on its measure's step, and the measure's word for it", () => {
     expect([countText(0.5, "piece"), countText(2.5, "piece"), countText(3, "piece")]).toEqual(["½", "2½", "3"]);
-    expect(measureWord(null, "piece")).toBe("piece");
+    expect([measureWord(null, "piece"), measureWord(1.5, "katori"), measureWord(1, "big bowl"), measureWord(2, "glass"), measureWord(2, "tbsp")])
+      .toEqual(["piece", "katoris", "big bowl", "glasses", "tbsp"]);
   });
 
   it("a katori, big bowl, glass or cup shows its quarters, a spoon its wholes; a piece its halves (live run 7: ¾ katori read as ½)", () => {
     expect([0.25, 0.75, 1.25, 1.75, 2].map((c) => countText(c, "katori"))).toEqual(["¼", "¾", "1¼", "1¾", "2"]);
     expect([countText(1.75, "tbsp"), countText(1.5, "tsp")]).toEqual(["2", "1"]);
-    expect(chipWords("Rice", 1.5, "big bowl")).toEqual({ q: "1½", label: "big bowls rice" });
-    expect(chipWords("Milk", 2, "glass")).toEqual({ q: "2", label: "glasses milk" });
-    expect(chipWords("Toor dal", 0.75, "katori")).toEqual({ q: "¾", label: "katori toor dal" });
-    expect(chipWords("Toor dal", 1.75, "katori")).toEqual({ q: "1¾", label: "katoris toor dal" });
-    expect(savedText("Ekta", "Gajar matar", 1, "katori")).toBe("Ekta’s gajar matar: 1 katori at every meal from now");
-    expect(savedText("Ekta", "Gajar matar", 0.75, "katori")).toBe("Ekta’s gajar matar: ¾ katori at every meal from now");
+    expect([countText(1.5, "big bowl"), countText(0.75, "glass"), countText(1.75, "cup")]).toEqual(["1½", "¾", "1¾"]);
     // A piece in halves, a count off the step to the nearest one.
     expect([countText(2.5, "piece"), countText(2.25, null), countText(1.8, "piece")]).toEqual(["2½", "2", "2"]);
   });
 
-  it("the toast and the own-dish line", () => {
-    expect(savedText("Ekta", "Phulka", 3, "piece")).toBe("Ekta’s phulka: 3 at every meal from now");
-    expect(savedText("Anay", "Dal", 1.5, "katori")).toBe("Anay’s dal: 1½ katoris at every meal from now");
+  it("the own-dish line", () => {
     expect(ownText([{ dish: "Vegetable pulao", instead: "Soup" }])).toBe("Own dish: vegetable pulao instead of the soup");
     expect(ownText([{ dish: "Khichdi", instead: null }])).toBe("Own dish: khichdi");
     expect(ownText([])).toBeNull();
@@ -73,6 +62,22 @@ describe("portions changed ahead of the read", () => {
   it("drops a change once the read carries it, and keeps one it does not yet", () => {
     const changed = { [portionKey("ekta", "Phulka")]: 3, [portionKey("ekta", "Bhindi")]: 1 };
     expect(changesLeft([plate], changed)).toEqual({ [portionKey("ekta", "Phulka")]: 3 });
+  });
+
+  // Plates v2 (owner, 18 Dec): a dish added to this meal steps on its own, by its id, and goes at none.
+  it("an added dish steps alone (a planned dish of the same name is untouched) and is gone at none until the read drops it too", () => {
+    const sprouts = { dish: "Bhindi", count: 1, unit: "katori" as const, numbers: n(120, 8), added: { id: "a1", by: "Ekta", estimated: false } };
+    const withAdded = { ...plate, numbers: n(490, 22), dishes: [...plate.dishes, sprouts] };
+    const key = changeKey("ekta", sprouts);
+    expect(key).toBe("ekta|#a1");
+    const [stepped] = withChanges([withAdded], { [key]: 1.5 });
+    expect(stepped!.dishes!.map((d) => [d.dish, d.count])).toEqual([["Phulka", 2], ["Bhindi", 1], ["Dal", null], ["Bhindi", 1.5]]);
+    expect(stepped!.numbers.kcal).toBe(550);
+    const [off] = withChanges([withAdded], { [key]: 0 });
+    expect(off!.dishes!.map((d) => d.dish)).toEqual(["Phulka", "Bhindi", "Dal"]);
+    expect(off!.numbers).toEqual(n(370, 14));
+    expect(changesLeft([withAdded], { [key]: 0 })).toEqual({ [key]: 0 });
+    expect(changesLeft([plate], { [key]: 0 })).toEqual({});
   });
 });
 

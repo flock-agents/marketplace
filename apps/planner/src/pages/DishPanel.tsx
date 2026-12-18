@@ -12,7 +12,7 @@ export const dishesSent = (dishes: DishView[]) => dishes.map((d) => ({ dish: d.n
  *  for the meal at `at`; `dishes` are the meal's dishes now. Saved as the meal's whole list of dishes through the route the
  *  agent's set_slot_day uses (the same checks; the meal is then the family's own, never planned over). A new dish with no
  *  items listed has them read by the app. Whole-house edits only: each person's portion of a dish is set on their tab of the
- *  Week page (NutritionRings.tsx PortionChip). */
+ *  Week page (PersonPanel.tsx, the − n + on each dish's row). */
 export function DishPanel({ dish, dishes, at, onDone }: { dish: DishView | null; dishes: DishView[]; at: { date: string; slot: string }; onDone: () => void }) {
   const [name, setName] = useState(dish?.name ?? "");
   const [note, setNote] = useState(dish?.portion_note ?? "");

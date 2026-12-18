@@ -1,7 +1,8 @@
 // Portion stages by age and sex (owner, 16 Dec): each catalog dish holds one portion, the man's, in its unit; everyone else's is
 // a share of it by their life stage, computed here with no model call. Code only computes: who is a man, a woman or a child is
 // the family's words, written by the model as age and sex on the person (read.ts, upgrade 5.7.5).
-import { convert, stepOf, type Measure, type Portion } from "./nutrition";
+import { convert, stepOf, type Measure } from "./measures";
+import type { Portion } from "./nutrition";
 import { catalogNumbers } from "./catalog";
 import type { TreeNode } from "./types";
 
