@@ -516,7 +516,10 @@ export function cycle(d: CycleDeps) {
       d.log(`suggest: offered ${andList(offer.dishes)}`);
     }
     const names = namedTree(h.tree, ownerName(h.tree, cur.setup.chat));
-    return { short: shortOf(gaps, names, speaker, lastRun.why), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
+    // The meals the family set on the Week page on those days: never planned over, said when a day is short (live run 11).
+    const dates = gaps.map((g) => g.date).sort();
+    const held = new Set(d.plans.list(dates[0]!, dates.at(-1)!).filter((m) => m.edited).map(mealKey));
+    return { short: shortOf(gaps, names, speaker, lastRun.why, held), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
   };
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, no link. */
   const firstPlanAgain = (stored: Stored): { text: string; days: ReadonlySet<string> } | null => {

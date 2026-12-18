@@ -91,6 +91,16 @@ describe("facts in code's words", () => {
       "Protein by meal: Breakfast 13 g, Lunch 14 g, Dinner 15 g, Snack 1 g; 37 g to go. A small bowl of curd beside lunch would close most of it.",
       "Calories by meal: Lunch 900 kcal, Dinner 1030 kcal; 130 kcal over."]);
   });
+  // Live run 11 bug 7: a meal the family set on the Week page is never planned over, and that left Ekta short on Monday with nothing
+  // said. A short day with such a meal says so.
+  it("shortOf: a short day with a meal the family set says it was left as they set it", () => {
+    const target = { id: "p", nutrient: "protein_g", min: 80 } as never;
+    const gaps = [{ who: "asha", date: "2026-12-21", target, have: 67, meals: ["2026-12-21 Breakfast", "2026-12-21 Lunch"], byMeal: { Breakfast: 32, Lunch: 8 } },
+      { who: "asha", date: "2026-12-22", target, have: 70, meals: ["2026-12-22 Lunch"], byMeal: { Lunch: 70 } }];
+    const out = shortOf(gaps, TREE, null, [], new Set(["2026-12-21 Lunch"]));
+    expect(out[0]!.why).toBe("Protein by meal: Breakfast 32 g, Lunch 8 g; 13 g to go. Lunch was set by you, so I left it as it is.");
+    expect(out[1]!.why).toBe("Protein by meal: Lunch 70 g; 10 g to go.");
+  });
 
   it("nutritionSaved: the family's tracking on or off, a target set or removed, a portion the family gave, from the tree before and after", () => {
     const before = house(TREE);
