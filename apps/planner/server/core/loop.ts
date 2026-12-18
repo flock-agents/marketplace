@@ -339,9 +339,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     for (const [who, rows] of got.added) for (const row of rows) heldPortions.push({ who, row });
     i = { ...i, household: withPortions(i.household, got.added) };
   };
-  /** A re-check about some people (a wish of Viru's, never "*"): only their target gaps send a meal to revise, and only their
+  /** A re-check about some people (a wish of Viru's; never "*", nor one naming nobody, re-review 6 R6-2): only their target gaps send a meal to revise, and only their
    *  plates change (live run 11 bug 2: "Viru wants to eat a bit lighter" stacked dairy on Ekta for her protein target). */
-  const scoped: ReadonlySet<string> | null = i.recheck && !i.recheck.who.has("*") ? i.recheck.who : null;
+  const scoped: ReadonlySet<string> | null = i.recheck && i.recheck.who.size && !i.recheck.who.has("*") ? i.recheck.who : null;
   const ofChange = (who: string) => !scoped || scoped.has(who);
   /** Target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
   const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).filter((f) => ours.has(f.key) && ofChange(f.who)); };

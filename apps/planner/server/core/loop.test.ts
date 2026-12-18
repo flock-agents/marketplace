@@ -800,6 +800,32 @@ describe("nutrition targets in the plan loop", () => {
     expect(at("2026-12-15").plates.find((p) => p.who === "mom")!.dishes).toEqual(["Clear soup"]);
     expect(at("2026-12-16").plates.map((p) => p.dishes)).toEqual([["Plain rice"], ["Plain rice"]]);
   });
+
+  // Re-review 6, R6-2: a change naming nobody (a cook's visit: meals, no who) is not scoped to nobody; its meals still revise
+  // toward a tracked person's target, and their plates may change.
+  it("a re-check that names nobody still revises for the targets, as before", async () => {
+    const h = fam(true);
+    const revised: string[] = [], reviseUser: string[] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
+      if (purpose === "numbers") {
+        const asked = numbersAsked({ user: prompt.user } as never);
+        return { ok: true, json: { dishes: asked.dishes.map((dish) => ({ dish, ...asIngredients({ unit: "katori", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
+          portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
+      }
+      const want = ids(prompt.user);
+      if (purpose === "revise") { revised.push(...want); reviseUser.push(prompt.user); }
+      return { ok: true, json: { meals: want.map((id) => ({ id, status: "cook", dishes: ["Paneer curry"], plates: [{ who: "dad", dishes: ["Paneer curry"] }] })) } as any };
+    };
+    const scorer: Scorer = async () => ({ ok: true, json: { meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+    const range = [{ date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: [{ who: "dad", dishes: ["Plain rice"] }] }] as unknown as PlannedMeal[];
+    const out = await planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: new Set(), numbers: bookOf(["plain rice", "paneer curry"]), recheck: { meals: new Set(["2026-12-15 Lunch"]), who: new Set() } });
+    if (!out.ok) throw new Error("loop failed");
+    expect(revised).toContain("2026-12-15|Lunch");
+    expect(reviseUser.join("\n")).toContain("protein of their 60 g");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.plates.find((p) => p.who === "dad")!.dishes).toEqual(["Paneer curry"]);
+  });
 });
 
 describe("changeScope for nutrition changes", () => {
