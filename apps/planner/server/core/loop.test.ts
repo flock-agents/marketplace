@@ -759,6 +759,47 @@ describe("nutrition targets in the plan loop", () => {
       for (const m of out.plan) for (const d of [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]) expect(r.returned.has(d)).toBe(true);
     }
   });
+
+  // Live run 11 bug 2: "Viru wants to eat a bit lighter" re-checked every meal, and the revise rounds stacked dairy on Ekta for her
+  // protein target. A change about one person changes that person's plates only: another's target gap never sends a meal to revise
+  // on this pass, and their plate is kept as it was.
+  it("a re-check about one person never changes another's plate, nor revises for another's target gap", async () => {
+    const h = fam(true);
+    h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true },
+      needs: [{ id: "lighter", text: "wants to eat a bit lighter", meals: [], hard: false, scope: "range", said: { quote: "Mom wants to eat lighter" } }] } as never);
+    const both = (dish: string, mom = dish) => [{ who: "dad", dishes: [dish] }, { who: "mom", dishes: [mom] }];
+    const revised: string[] = [], reviseUser: string[] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
+      if (purpose === "numbers") {
+        const asked = numbersAsked({ user: prompt.user } as never);
+        return { ok: true, json: { dishes: asked.dishes.map((dish) => ({ dish, ...asIngredients({ unit: "katori", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
+          portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
+      }
+      const want = ids(prompt.user);
+      if (purpose === "revise") { revised.push(...want); reviseUser.push(prompt.user); }
+      // The revise gives everyone paneer curry (protein for Dad) and Mom a light soup.
+      return { ok: true, json: { meals: want.map((id) => ({ id, status: "cook", dishes: ["Paneer curry", "Clear soup"], plates: both("Paneer curry", "Clear soup") })) } as any };
+    };
+    // The scorer fails Mom's plate on her wish at the 15th only.
+    const scorer: Scorer = async (input) => {
+      const light = input.plan.some((m) => m.date === "2026-12-15" && m.plates.some((p) => p.who === "mom" && p.dishes.includes("Clear soup")));
+      return { ok: true, json: { meals: [{ date: "2026-12-15", meal: "Lunch", plates: [{ who: "mom", score: light ? 9 : 3, ok: light, why: light ? "fine" : "heavy for her wish" }, { who: "dad", score: 8, ok: true, why: "fine" }] }],
+        sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores };
+    };
+    const range = [{ date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: both("Plain rice") },
+      { date: "2026-12-16", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: both("Plain rice") }] as unknown as PlannedMeal[];
+    const out = await planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: new Set(["lighter"]), numbers: bookOf(["plain rice", "paneer curry"]), recheck: { meals: new Set(["2026-12-15 Lunch", "2026-12-16 Lunch"]), who: new Set(["mom"]) } });
+    if (!out.ok) throw new Error("loop failed");
+    // Only the meal failing on Mom's wish is revised; Dad's protein gap (5 g of 60 every day) sends nothing.
+    expect([...new Set(revised)]).toEqual(["2026-12-15|Lunch"]);
+    expect(reviseUser.join("\n")).not.toContain("protein of their 60 g");
+    const at = (date: string) => out.plan.find((m) => m.date === date)!;
+    expect(at("2026-12-15").plates.find((p) => p.who === "dad")!.dishes).toEqual(["Plain rice"]);
+    expect(at("2026-12-15").plates.find((p) => p.who === "mom")!.dishes).toEqual(["Clear soup"]);
+    expect(at("2026-12-16").plates.map((p) => p.dishes)).toEqual([["Plain rice"], ["Plain rice"]]);
+  });
 });
 
 describe("changeScope for nutrition changes", () => {

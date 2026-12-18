@@ -443,11 +443,11 @@ export function gapText(g: Gap, h: Household, days: DayNumbers[] = []): string {
 /** Code's findings on tracked people's targets: each gap names each meal of its day (`key` its mealKey, `text` "<key>: <gap>"),
  *  for the revise round of a meal this message may change. Every target is firm (owner, 15 Dec): a gap is handled like a
  *  hard-rule finding. Nobody tracked: none. */
-export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { key: string; text: string }[] {
+export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { key: string; text: string; who: string }[] {
   if (!tracked(h).length) return [];
   const days = dayNumbers(plateNumbers(plan, h, numbersOf));
   return targetGaps(days, h, plan)
-    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}` })));
+    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}`, who: g.who })));
 }
 /** How a target gap reads to the revise round. */
 export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink, a small portion step).";

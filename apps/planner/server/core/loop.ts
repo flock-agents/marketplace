@@ -339,8 +339,12 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     for (const [who, rows] of got.added) for (const row of rows) heldPortions.push({ who, row });
     i = { ...i, household: withPortions(i.household, got.added) };
   };
+  /** A re-check about some people (a wish of Viru's, never "*"): only their target gaps send a meal to revise, and only their
+   *  plates change (live run 11 bug 2: "Viru wants to eat a bit lighter" stacked dairy on Ekta for her protein target). */
+  const scoped: ReadonlySet<string> | null = i.recheck && !i.recheck.who.has("*") ? i.recheck.who : null;
+  const ofChange = (who: string) => !scoped || scoped.has(who);
   /** Target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
-  const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).filter((f) => ours.has(f.key)); };
+  const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).filter((f) => ours.has(f.key) && ofChange(f.who)); };
   const hardBroken = (current: PlannedMeal[]) => hardNeedBreaks(askedOnly(current), i.household, logOnce, has);
   // Code's check of shapes and slot lists (spec 5.3) over the whole range the loop holds; a "no X" without a shape stays
   // hardBroken's. A plate the family asked for in this message is never flagged (their one-off ask wins there).
@@ -397,7 +401,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (purpose === "revise" && numbersBook) {
       const h = hh(current);
       const short = targetGaps(dayNumbers(plateNumbers(current, h, numbersOf)), h, current)
-        .filter((g) => g.target.min != null && g.have < g.target.min && targets.some((t) => t.date === g.date));
+        .filter((g) => ofChange(g.who) && g.target.min != null && g.have < g.target.min && targets.some((t) => t.date === g.date));
       const g = gapToSearch(short);
       const meal = g && targets.find((t) => t.date === g.date)!.meal;
       const lines = g && meal ? richDishes(h, g, meal, { theirs: ownDishes() }) : [];
@@ -508,7 +512,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const h = hh(current);
     const days = dayNumbers(plateNumbers(current, h, numbersOf));
     const partial = new Set(days.filter((d) => d.partial).map((d) => `${d.who}|${d.date}`));
-    return [...targetGaps(days, h, current).filter((g) => g.meals.some((k) => ours.has(k))), ...before.filter((g) => partial.has(`${g.who}|${g.date}`))];
+    return [...targetGaps(days, h, current).filter((g) => ofChange(g.who) && g.meals.some((k) => ours.has(k))), ...before.filter((g) => ofChange(g.who) && partial.has(`${g.who}|${g.date}`))];
   };
   const firmFailed = (current: PlannedMeal[], before?: readonly Gap[]): string[] => firmOf(current, before).map((g) => `firm|${g.who}|${g.date}|${g.target.nutrient}`);
   /** How far gaps are from their bounds, summed in each target's units. */
@@ -613,7 +617,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A target gap is its person's: at a meal the plate guard holds, their plate may change too.
     const gapWho = new Map<string, Set<string>>();
     const bestH = hh(best);
-    if (numbersBook) for (const g of targetGaps(dayNumbers(plateNumbers(best, bestH, numbersOf)), bestH, best))
+    if (numbersBook) for (const g of targetGaps(dayNumbers(plateNumbers(best, bestH, numbersOf)), bestH, best)) if (ofChange(g.who))
       for (const k of g.meals) gapWho.set(k, new Set([...(gapWho.get(k) ?? []), g.who]));
     for (const p of problems(best)) if (fails.has(p.key) && fails.get(p.key)!.includes(p.text)) {
       if (p.who === null) wholeMeal.add(p.key); else brokenBy.set(p.key, new Set([...(brokenBy.get(p.key) ?? []), p.who]));
@@ -621,14 +625,15 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A family that eats one meal together (routine.oneMeal) has no plate guard: the whole meal is planned again, for everyone.
     const oneMeal = !!i.household.routine.oneMeal;
     const revised = next.json.meals.map((m) => {
-      const who = brokenBy.get(mealKey(m)), now = best.find((x) => mealKey(x) === mealKey(m));
+      // A re-check about some people guards every other plate, a break found or not.
+      const who = brokenBy.get(mealKey(m)) ?? (scoped ? new Set<string>() : undefined), now = best.find((x) => mealKey(x) === mealKey(m));
       if (!who || !now || wholeMeal.has(mealKey(m))) return m;
       if (oneMeal) { log(`loop: ${mealKey(m)} revised as a whole meal: this family eats one meal together`); return m; }
       // The guard never keeps a plate with a hard failure (fix round 4): the people a scoring's hard failure at this meal names
       // may change too, and a hard failure tied to no one there drops the guard for the meal.
       const scorerHard = [bestScores, ...(dropped ? [dropped] : [])].map((s) => hardFailedBy(s, mealKey(m)));
       if (scorerHard.some((x) => x === null)) { log(`loop: ${mealKey(m)} has a hard failure tied to no one; the whole meal may change`); return m; }
-      const named = new Set([...who, ...(gapWho.get(mealKey(m)) ?? []), ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
+      const named = new Set([...who, ...(scoped ?? []), ...(gapWho.get(mealKey(m)) ?? []), ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
       const kept = perPerson(keepPlatesBut(now, m, named, i.household.tree, removes[mealKey(m)] ?? []), i.household);
       // The meal as it was reads first: a dish kept for the others is not listed after one changed for someone.
       const out = { ...kept, dishes: [...now.dishes.filter((d) => kept.dishes.includes(d)), ...kept.dishes.filter((d) => !now.dishes.includes(d))] };
