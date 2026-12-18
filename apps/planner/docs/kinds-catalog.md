@@ -1232,7 +1232,7 @@ aka chaas, chhachh, mor, majjige, taak, lassi; north, south, west, east; drink; 
 - Sol kadhi [coconut, onion/garlic, root veg; maharashtra/goa]: coconut milk, kokum; *without:* garlic
 
 ### Milk and tea
-north, south, west, east; drink (every day its plate has it); breakfast, snack; all: dairy
+north, south, west, east; drink (every day its plate has it); recognised only: never in the plan's ideas; breakfast, snack; all: dairy
 
 **Recognised only:**
 - Milk (doodh, glass of milk, hot milk): milk

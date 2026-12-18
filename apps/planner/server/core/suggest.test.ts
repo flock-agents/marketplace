@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { dishOffer, gapToSearch, MAX_RICH, richDishes, searchFor, suggestDishes, suggestSchema } from "./suggest";
-import { catalogDishNumbers, cuisinesOf, kindOf } from "./catalog";
+import { catalogDishNumbers, catalogNumbers, cuisinesOf, IDEAS_TEXT, kindOf } from "./catalog";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal } from "./types";
 import { sdkSearch } from "../model";
@@ -183,5 +183,26 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
     const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);
     const line = richDishes(woman, gap("p1", "2026-12-17", 30), "Lunch")[0];
     expect(line).toMatch(/; Asha's portion \d+(\.\d+)? (piece|katori|big bowl|glass|cup|tbsp|tsp): ≈ \d+ kcal, \d+(\.\d)? g protein; /);
+  });
+});
+
+// Review round 4, R4-1: the everyday drinks are in the catalog so a family's glass of milk or cup of chai gets real numbers, but
+// the planner never plans them: never in the plan step's dish ideas, never on a dense-dish list.
+describe("a recognised-only kind (Milk and tea)", () => {
+  const DRINKS = ["Milk", "Masala chai", "Filter coffee"];
+  it("is never in the plan step's dish ideas", () => {
+    expect(IDEAS_TEXT).not.toMatch(/Milk and tea|Masala chai|Filter coffee|(^|[:;] )Milk(;|$)/m);
+    expect(IDEAS_TEXT).toMatch(/^Buttermilk: /m);
+  });
+  it("is never on a dense-dish list, yet keeps its numbers for a dish the family names", () => {
+    expect(catalogDishNumbers().map((x) => x.dish)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(Milk|Masala chai|Filter coffee)$/)]));
+    for (const d of DRINKS) expect(catalogNumbers(d)?.unit).toBeTruthy();
+    expect(catalogDishNumbers({ all: true }).map((x) => x.dish)).toEqual(expect.arrayContaining(DRINKS));
+    const free = { ...h, tree: h.tree.map((n) => ({ ...n, needs: [] })) } as Household;
+    for (const nutrient of ["protein_g", "kcal", "fat_g", "carbs_g"] as const) {
+      const g = { ...gap("p2", "2026-12-17", 30), target: { id: "t", nutrient, min: 60, said: { quote: "" } } } as Gap;
+      const lines = richDishes(free, g, "Breakfast").join(" ");
+      for (const d of DRINKS) expect(lines).not.toContain(`- ${d} (`);
+    }
   });
 });

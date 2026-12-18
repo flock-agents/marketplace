@@ -9,7 +9,7 @@ import { prepsOf, type PrepAhead } from "./types";
 import type { Measure, Numbers } from "./nutrition";
 
 type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string; prep?: string | string[]; sub?: string };
-type JsonKind = { name: string; aka?: string[]; staple?: boolean; bare?: string; cuisines?: string[]; subs?: { name: string; cuisines?: string[] }[]; items: JsonItem[] };
+type JsonKind = { name: string; aka?: string[]; staple?: boolean; ideas?: boolean; bare?: string; cuisines?: string[]; subs?: { name: string; cuisines?: string[] }[]; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
 /** A name as dishes are compared: lowercase letters and digits, single spaces. */
@@ -63,9 +63,11 @@ export const catalogNumbers = (dish: string): CatalogNumbers | null => {
   const it = ITEMS.get(norm(dish)) ?? (k ? BARE.get(k) : undefined);
   return (it && NUMBERS[it.name]) ?? null;
 };
-/** Every catalog dish with numbers, with its kind (for the revise's list of dishes rich in a nutrient). */
-export const catalogDishNumbers = (): { dish: string; kind: string; numbers: CatalogNumbers }[] =>
-  KINDS.flatMap((k) => k.items.filter((it) => NUMBERS[it.name]).map((it) => ({ dish: it.name, kind: k.name, numbers: NUMBERS[it.name] })));
+/** Every catalog dish with numbers, with its kind (for the revise's list of dishes rich in a nutrient). A recognised-only kind
+ *  (`ideas: false`: Milk and tea) is left out unless `all`: its dishes are never offered, only read when the family names one. */
+export const catalogDishNumbers = (o: { all?: boolean } = {}): { dish: string; kind: string; numbers: CatalogNumbers }[] =>
+  KINDS.filter((k) => o.all || k.ideas !== false)
+    .flatMap((k) => k.items.filter((it) => NUMBERS[it.name]).map((it) => ({ dish: it.name, kind: k.name, numbers: NUMBERS[it.name] })));
 /** What a planned dish needs the night before: the catalog's word when it knows the dish (its "nothing" included), else what
  *  the plan step marked (`tagged`, plan.ts prep_ahead), else nothing. */
 export const prepFor = (dish: string, tagged?: Readonly<Record<string, readonly PrepAhead[]>> | null): PrepAhead[] => {
@@ -82,8 +84,8 @@ export const prepWhat = (dish: string): string | null => {
   return mains.length === 1 ? mains[0] : `${mains.slice(0, -1).join(", ")} and ${mains[mains.length - 1]}`;
 };
 
-/** Dish ideas by kind, one line a kind (rare ones left out), for the planner's prompt. */
-export const IDEAS_TEXT = KINDS.map((k) => `${k.name}: ${k.items.filter((i) => i.tier !== "rare").map((i) => i.name).join("; ")}`).join("\n");
+/** Dish ideas by kind, one line a kind (rare ones and recognised-only kinds left out), for the planner's prompt. */
+export const IDEAS_TEXT = KINDS.filter((k) => k.ideas !== false).map((k) => `${k.name}: ${k.items.filter((i) => i.tier !== "rare").map((i) => i.name).join("; ")}`).join("\n");
 
 // A kind's alias that is also a food the catalog's dishes are made with ("paneer" on a kind of curry) names that food, never the
 // whole kind: "don't give him paneer" keeps paneer off his plate, not every curry. A kind's own name still names the kind.

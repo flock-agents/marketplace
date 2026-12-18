@@ -1036,6 +1036,9 @@ const PREP = Object.fromEntries([
   ["marinate", "Tandoori chicken|Chicken tikka|Butter chicken|Chicken curry|Chicken korma|Kadai chicken|Chettinad chicken|Nadan chicken curry|Andhra chicken curry|Kolhapuri chicken|Chicken xacuti|Kosha murgi|Chicken fry|Chicken 65|Pepper chicken|Chicken sukka|Chicken ghee roast|Kerala chicken roast|Chicken biryani|Mutton curry|Mutton korma|Rogan josh|Laal maas|Kosha mangsho|Mutton sukka|Kerala mutton roast|Mutton biryani"],
 ].flatMap(([prep, names]) => names.split("|").map((n) => [n, prep])).reduce((m, [n, prep]) => m.set(n, [...(m.get(n) ?? []), prep]), new Map()));
 const NO_SUGGEST_KINDS = new Set(["Roti", "Bhakri", "Rice", "Curd", "Mudde", "Puri"]);
+// Review round 4 (R4-1): kinds kept only so a family's own words get the catalog's numbers (a glass of milk, a cup of chai).
+// `ideas: false`: never in the plan step's dish ideas and never on a list of dishes rich in a nutrient; the planner never plans them.
+const RECOGNISED_ONLY_KINDS = new Set(["Milk and tea"]);
 // Owner round 5: recognised only = the same dish in another shape, or needing other equipment or its own plate.
 // Flavour-base variants (tempering, sauce, masala, filling, topping) are suggestable.
 const NO_SUGGEST = new Set(`
@@ -1377,7 +1380,7 @@ for (const k of kinds) {
   for (const m of [...meals, ...subs.flatMap((sb) => sb.meals), ...items.flatMap((it) => it.meals || [])]) if (!MEALS.includes(m)) errors.push(`${k.name}: meal ${m}`);
   for (const sb of subs) if (!items.some((it) => it.sub === sb.name)) errors.push(`${k.name}: sub ${sb.name} has no items`);
   for (const it of items) if (!subs.some((sb) => sb.name === it.sub)) errors.push(`${it.name}: sub ${it.sub} not in ${k.name}`);
-  out.kinds.push({ name: k.name, aka: semi(k.aka), cuisines: kc, meals, staple: k.staple, part: k.part, diet: k.diet, subs, items });
+  out.kinds.push({ name: k.name, aka: semi(k.aka), cuisines: kc, meals, staple: k.staple, part: k.part, ...(RECOGNISED_ONLY_KINDS.has(k.name) ? { ideas: false } : {}), diet: k.diet, subs, items });
 }
 // Every ingredient the items name, with the tags it brings: the planner reads which ingredient breaks a rule from these.
 for (const n of PROTEIN_OF.keys()) if (!out.kinds.some((k) => k.items.some((it) => it.ingredients.some((x) => x.name === n)))) console.log(`protein: ${n} is in no item yet`);
@@ -1506,6 +1509,7 @@ for (const [g, title, note] of GROUPS) {
       k.aka.length ? `aka ${k.aka.join(", ")}` : null,
       k.cuisines.map((c) => c.replace("_", "-")).join(", "),
       k.part + (k.staple ? " (every day its plate has it)" : ""),
+      k.ideas === false ? "recognised only: never in the plan's ideas" : null,
       k.meals.join(", "),
       k.diet === "veg" ? null : k.diet === "mixed" ? "veg and non-veg" : k.diet,
       shared.length ? `all: ${shared.map(tw).join(", ")}` : null,

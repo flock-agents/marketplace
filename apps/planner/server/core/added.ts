@@ -78,7 +78,7 @@ function ranked<T>(xs: readonly T[], names: (x: T) => string[], q: string): T[] 
  *  catalog names it when it is one of theirs, else with a capital first letter. */
 function dishName(typed: string, family: ReadonlyMap<string, FamilyDish>): string {
   const t = typed.trim().replace(/\s+/g, " ");
-  const known = family.get(norm(t))?.name ?? catalogDishNumbers().find((x) => norm(x.dish) === norm(t))?.dish;
+  const known = family.get(norm(t))?.name ?? catalogDishNumbers({ all: true }).find((x) => norm(x.dish) === norm(t))?.dish;
   return known ?? t.charAt(0).toUpperCase() + t.slice(1);
 }
 
@@ -189,7 +189,7 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
     const family = mine.slice(0, SEARCH_MAX).map((f) => hit(f.name, person, meal, date, true));
     const theirs = (dish: string) => catalogNamesOf(dish).some((n) => all.has(norm(n)));
     let more: DishHit[];
-    if (q) more = ranked(catalogDishNumbers().filter((x) => !theirs(x.dish)), (x) => catalogNamesOf(x.dish), q).slice(0, SEARCH_MAX).map((x) => hit(x.dish, person, meal, date, false));
+    if (q) more = ranked(catalogDishNumbers({ all: true }).filter((x) => !theirs(x.dish)), (x) => catalogNamesOf(x.dish), q).slice(0, SEARCH_MAX).map((x) => hit(x.dish, person, meal, date, false));
     else {
       const k: Nutrient = person.targets?.find((t) => t.min !== undefined && t.nutrient !== "kcal")?.nutrient ?? "protein_g";
       const off = keptOff(h, who, date, meal);
