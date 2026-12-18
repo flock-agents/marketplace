@@ -334,7 +334,7 @@ async function measuresByModel(ask: Ask, db: Db, changes: Change[]): Promise<Rec
   const keep: Parameters<typeof keepReadNumbers>[1][number][] = [];
   for (const x of r.json) {
     const was = old.get(wordKey(x.dish)), to = asMeasure(x.unit);
-    if (!was || !to || to === was.unit || !ML[to]) continue;
+    if (!was || !to || !x.per || to === was.unit || !ML[to]) continue;
     moved.set(wordKey(x.dish), { to, f: OLD_ML[was.unit]! / ML[to]!, from: was.unit });
     keep.push({ dish: was.name, meal: was.meal, unit: to, per: x.per, ingredients: x.ingredients });
   }
