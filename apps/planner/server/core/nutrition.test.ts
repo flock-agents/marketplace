@@ -445,3 +445,16 @@ describe("a count said for a bare kind word (live run 8 bug 1: Ekta's \"maybe on
     expect(portionLines(meal("2026-12-17", "Dinner", { dad: ["Chapati"] }), h, () => nums("roti"))[0]).toContain("Chapati 1 piece (set by the family;");
   });
 });
+
+// R6-3 (owner, 18 Dec, verbatim): "Generally, if a dish is liked by one person it is made for everyone, unless there is a strong
+// dislike for one person. In that case, there is a separate dish made for that one person."
+describe("a dish one person likes is made for everyone (owner, R6-3)", () => {
+  test("the plan and revise prompts say so, in generic words", async () => {
+    const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
+    for (const sys of [PLAN_SYSTEM, REVISE_SYSTEM]) {
+      const flat = sys.replace(/\s+/g, " ");
+      expect(flat).toContain("A dish one person likes or asks for is made for everyone at that meal");
+      expect(flat).toContain("only someone who strongly dislikes it, or whose needs it breaks, gets a separate dish of their own");
+    }
+  });
+});

@@ -40,6 +40,8 @@ const MEAL_RULES = `How a meal is planned:
 - A change made for one person (their nutrition target or wish) goes on their plate only (a dish of their own, a swap or a side on
   their plate), unless the dish suits everyone else at that meal as they are, by their own needs and what the family said about that
   meal for them; the others' plates stay as they were.
+- A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
+  breaks, gets a separate dish of their own on their plate instead.
 - Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.
 - When people at a meal need different things, prefer one shared base with small variations per person over separate dishes: a
   variation from the same dough, batter or pan costs the cook little (plain phulka for adults on low oil and high protein, and a

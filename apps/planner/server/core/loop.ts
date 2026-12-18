@@ -61,7 +61,10 @@ export type LoopInput = {
   /** The household changed in this message and no meal was asked (cycle.ts, the generic path; owner, 10 Dec): every meal of the
    *  range that is not locked is checked against the household as it is now, and may change where it now fails (a plate, a need,
    *  a cooking session, code's check); variety alone never re-plans a meal here. */
-  recheck?: { meals: ReadonlySet<string>; who: ReadonlySet<string> };
+  recheck?: { meals: ReadonlySet<string>; who: ReadonlySet<string>;
+    /** The people whose change is only about their own amount or nutrition goal (changeScope): when every person the re-check
+     *  is about is one, the other plates are held (R6-3). */
+    hold?: ReadonlySet<string> };
   /** Dishes' numbers (the dish book): tracked people's days are checked against their targets, and a dish on a tracked plate
    *  with no numbers is read once, batched, before each scoring. Left out, or nobody tracked: nothing is checked or read. */
   numbers?: NumbersBook;
@@ -343,6 +346,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  plates change (live run 11 bug 2: "Viru wants to eat a bit lighter" stacked dairy on Ekta for her protein target). */
   const scoped: ReadonlySet<string> | null = i.recheck && i.recheck.who.size && !i.recheck.who.has("*") ? i.recheck.who : null;
   const ofChange = (who: string) => !scoped || scoped.has(who);
+  /** The plate guard (R6-3, owner 18 Dec: "if a dish is liked by one person it is made for everyone, unless there is a strong
+   *  dislike for one person"): only a re-check about people's own amount or nutrition goal ("eat lighter", a count, a target)
+   *  keeps every other plate; a like or a dish wish goes to the model, which may change the shared meal. */
+  const guarded: ReadonlySet<string> | null = scoped && [...scoped].every((w) => i.recheck?.hold?.has(w)) ? scoped : null;
   /** Target gaps on the meals this message may change (askedOnly), each "<mealKey>: <gap>" like a hard break. */
   const firmGaps = (current: PlannedMeal[]) => { const ours = new Set(askedOnly(current).map(mealKey)); return nutrition(current).filter((f) => ours.has(f.key) && ofChange(f.who)); };
   const hardBroken = (current: PlannedMeal[]) => hardNeedBreaks(askedOnly(current), i.household, logOnce, has);
@@ -625,15 +632,15 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A family that eats one meal together (routine.oneMeal) has no plate guard: the whole meal is planned again, for everyone.
     const oneMeal = !!i.household.routine.oneMeal;
     const revised = next.json.meals.map((m) => {
-      // A re-check about some people guards every other plate, a break found or not.
-      const who = brokenBy.get(mealKey(m)) ?? (scoped ? new Set<string>() : undefined), now = best.find((x) => mealKey(x) === mealKey(m));
+      // A re-check about people's own amount guards every other plate, a break found or not.
+      const who = brokenBy.get(mealKey(m)) ?? (guarded ? new Set<string>() : undefined), now = best.find((x) => mealKey(x) === mealKey(m));
       if (!who || !now || wholeMeal.has(mealKey(m))) return m;
       if (oneMeal) { log(`loop: ${mealKey(m)} revised as a whole meal: this family eats one meal together`); return m; }
       // The guard never keeps a plate with a hard failure (fix round 4): the people a scoring's hard failure at this meal names
       // may change too, and a hard failure tied to no one there drops the guard for the meal.
       const scorerHard = [bestScores, ...(dropped ? [dropped] : [])].map((s) => hardFailedBy(s, mealKey(m)));
       if (scorerHard.some((x) => x === null)) { log(`loop: ${mealKey(m)} has a hard failure tied to no one; the whole meal may change`); return m; }
-      const named = new Set([...who, ...(scoped ?? []), ...(gapWho.get(mealKey(m)) ?? []), ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
+      const named = new Set([...who, ...(guarded ?? []), ...(gapWho.get(mealKey(m)) ?? []), ...scorerHard.flatMap((x) => [...x!]), ...(wants[mealKey(m)] ? namedIn(wants[mealKey(m)], i.household.tree) : [])]);
       const kept = perPerson(keepPlatesBut(now, m, named, i.household.tree, removes[mealKey(m)] ?? []), i.household);
       // The meal as it was reads first: a dish kept for the others is not listed after one changed for someone.
       const out = { ...kept, dishes: [...now.dishes.filter((d) => kept.dishes.includes(d)), ...kept.dishes.filter((d) => !now.dishes.includes(d))] };
@@ -710,8 +717,11 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). Its text is compared as
  *  saved: code does not judge meaning; the read sends a need said again back as saved (read.ts). */
 const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
-export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string> } {
+/** `hold`: the people whose change is only about their own amount or nutrition goal (a soft wish the read tagged with nutrients,
+ *  to lose weight or about hunger; a count or a target): a re-check about them keeps the other plates (R6-3). */
+export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string>; hold: Set<string> } {
   const meals = new Set<string>(), who = new Set<string>();
+  const amount = new Set<string>(), other = new Set<string>();
   // Compared by content, whatever the order of an item's fields (a saved item and the same item normalized again).
   const j = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
   const lc = (s: unknown) => String(s ?? "").toLowerCase();
@@ -727,7 +737,7 @@ export function changeScope(before: Household, after: Household, plan: readonly 
   const changed = <T>(a: readonly T[], b: readonly T[]): T[] => { const A = new Set(a.map(j)), B = new Set(b.map(j)); return [...a.filter((x) => !B.has(j(x))), ...b.filter((x) => !A.has(j(x)))]; };
   // A slot is everyone's who eats it: every plate at its meals is judged on it ("*").
   for (const s of changed(before.routine.meals, after.routine.meals)) { take({ meals: [s.name] }); who.add("*"); }
-  for (const w of changed(before.routine.where, after.routine.where)) { take({ meals: [w.meal], weekdays: w.weekdays }); who.add(w.who); }
+  for (const w of changed(before.routine.where, after.routine.where)) { take({ meals: [w.meal], weekdays: w.weekdays }); who.add(w.who); other.add(w.who); }
   for (const c of changed(before.routine.cooks ?? [], after.routine.cooks ?? [])) take({ meals: c.meals ?? [] });
   const nodes = new Set([...before.tree, ...after.tree].map((n) => n.id));
   for (const id of nodes) {
@@ -740,6 +750,9 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     const needs = changed((a?.needs ?? []).map(needContent), (b?.needs ?? []).map(needContent));
     for (const n of needs) take(n);
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
+    const ofAmount = (n: (typeof needs)[number]) => !n.hard && (!!n.nutrients?.length || !!n.loseWeight || !!n.hungry);
+    for (const n of needs) (ofAmount(n) ? amount : other).add(id);
+    if (dated.length || p(a).usuallyHome !== p(b).usuallyHome) other.add(id);
     // Only the family's own counts are a change (round 6 fix C1): a model default filled quietly never owes meals.
     const theirs = (n?: TreeNode) => (n?.portions ?? []).filter((r) => r.by === "family");
     // With tracking on, a person's counts or targets change what their plates add up to: their upcoming meals are checked, only
@@ -755,12 +768,17 @@ export function changeScope(before: Household, after: Household, plan: readonly 
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));
       who.add(id);
+      amount.add(id);
     }
   }
   // Plates are a person's: a change on a group or the household is about everyone in it ("the kids carry lunch boxes").
   for (let grew = true; grew;) {
     grew = false;
-    for (const n of after.tree) if (n.parent && who.has(n.parent) && !who.has(n.id)) { who.add(n.id); grew = true; }
+    for (const n of after.tree) if (n.parent && who.has(n.parent) && !who.has(n.id)) {
+      who.add(n.id); grew = true;
+      if (amount.has(n.parent)) amount.add(n.id);
+      if (other.has(n.parent)) other.add(n.id);
+    }
   }
-  return { meals, who };
+  return { meals, who, hold: new Set([...amount].filter((x) => who.has(x) && !other.has(x))) };
 }

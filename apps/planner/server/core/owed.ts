@@ -7,8 +7,9 @@
 export type OwedTarget = { date: string; meal: string; want?: string; remove?: string[]; said?: string };
 
 /** What one tell left owed. `meals`/`who`: the planned meals (by meal key) and people a rule is about (loop.ts changeScope);
- *  `needs`: the need ids it changed (the re-plan's changedNeeds). */
-export type OwedEntry = { seq: number; targets: OwedTarget[]; meals: string[]; who: string[]; needs: string[] };
+ *  `needs`: the need ids it changed (the re-plan's changedNeeds); `hold`: those of `who` whose change is only about their own
+ *  amount or nutrition goal (changeScope, R6-3: the other plates are kept). An entry from before has none: nobody held. */
+export type OwedEntry = { seq: number; targets: OwedTarget[]; meals: string[]; who: string[]; needs: string[]; hold?: string[] };
 
 /** The re-plan owed, kept on the household row (householdStore owed/setOwed). Each tell adds an entry under the next `seq`;
  *  update_plan clears only the entries it planned (by seq), so a rule saved while it ran, or one it was not given, stays owed. */
@@ -18,12 +19,15 @@ export const emptyOwed = (): Owed => ({ seq: 0, entries: [] });
 
 export const isOwed = (o: Owed): boolean => o.entries.length > 0;
 
-/** The entries joined: targets once per meal (the latest ask wins), meals, people and needs once each. */
-export function joinOwed(entries: readonly OwedEntry[]): { targets: OwedTarget[]; meals: string[]; who: string[]; needs: string[] } {
+/** The entries joined: targets once per meal (the latest ask wins), meals, people and needs once each; `hold`, the people held
+ *  in an entry and about nothing else in any other. */
+export function joinOwed(entries: readonly OwedEntry[]): { targets: OwedTarget[]; meals: string[]; who: string[]; needs: string[]; hold: string[] } {
   const targets = new Map<string, OwedTarget>();
   for (const e of entries) for (const t of e.targets) targets.set(`${t.date}|${t.meal.toLowerCase()}`, t);
   const all = (k: "meals" | "who" | "needs") => [...new Set(entries.flatMap((e) => e[k]))];
-  return { targets: [...targets.values()], meals: all("meals"), who: all("who"), needs: all("needs") };
+  const notHeld = new Set(entries.flatMap((e) => e.who.filter((w) => !(e.hold ?? []).includes(w))));
+  return { targets: [...targets.values()], meals: all("meals"), who: all("who"), needs: all("needs"),
+    hold: [...new Set(entries.flatMap((e) => e.hold ?? []))].filter((w) => !notHeld.has(w)) };
 }
 
 /** A tell's entry added (nothing added when it owes nothing). */

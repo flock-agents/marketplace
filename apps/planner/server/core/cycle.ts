@@ -616,14 +616,14 @@ export function cycle(d: CycleDeps) {
     pick?: (changed: PlannedMeal[], all: PlannedMeal[]) => PlannedMeal[];
     /** The generic path (a household change, no meal asked): every meal ahead but `locked` is checked again and changes where it
      *  now fails (loop.ts recheck). */
-    recheck?: { locked: ReadonlySet<string>; meals: ReadonlySet<string>; who: ReadonlySet<string> };
+    recheck?: { locked: ReadonlySet<string>; meals: ReadonlySet<string>; who: ReadonlySet<string>; hold?: ReadonlySet<string> };
     /** Meals of the range no round may change (a slot-only run: every other slot's), beside the ones already locked. */
     hold?: ReadonlySet<string> }) {
     const today = d.today();
     const targets = withOptions(o.targets, o.range);
     const locked = o.recheck ? o.recheck.locked : lockedOf(o.range, today);
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets,
-      locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
+      locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, ...(o.recheck ? { recheck: { meals: o.recheck.meals, who: o.recheck.who, ...(o.recheck.hold ? { hold: o.recheck.hold } : {}) } } : {}), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
       ...(o.quiet || !d.keepFound ? {} : { suggest: suggestFor(o.stored.household), weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
     o.trace.push(...loop.trace);
@@ -813,7 +813,7 @@ export function cycle(d: CycleDeps) {
       if (!targets.length && scopeMeals.size) {
         const range = list();
         const done = await planRun({ stored, range, start: today, targets: [], trace,
-          shown: () => planAhead(stored, today), changedNeeds, recheck: { locked: lockedSoon(range, today, d.time?.(), stored.household.routine.meals), meals: scopeMeals, who: new Set(want.who) } });
+          shown: () => planAhead(stored, today), changedNeeds, recheck: { locked: lockedSoon(range, today, d.time?.(), stored.household.routine.meals), meals: scopeMeals, who: new Set(want.who), hold: new Set(want.hold) } });
         if (!done.ok) return failed(done.code);
         changed.push(...done.changed.filter((m) => !changed.some((x) => mealKey(x) === mealKey(m))));
       }
@@ -1297,13 +1297,13 @@ export function cycle(d: CycleDeps) {
       const familyLines = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.text);
       const inRange = r.touches.filter((t) => t.keep !== "option" && ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t)));
       owedTouches = groundedRemovals(familyLines, oneMealTouches(familyLines, inRange));
-      const scope = householdChanged ? changeScope(known, household, ahead.map(asPlanned)) : { meals: new Set<string>(), who: new Set<string>() };
+      const scope = householdChanged ? changeScope(known, household, ahead.map(asPlanned)) : { meals: new Set<string>(), who: new Set<string>(), hold: new Set<string>() };
       // Only a one-time change says "for this <day> only" (a meal that follows a lasting rule is said by that rule's own line).
       const saidOf = (t: Touch) => (asked1 && mealKey(asked1.touch) === mealKey(t)) || ((t.keep ?? "this_time") !== "this_time" && t.keep !== "unclear")
         ? undefined : keepLine({ keep: "this_time", weekday: weekdayLong(t.date), meal: t.meal, saved: true });
       const targets: OwedTarget[] = owedTouches.map((t) => { const said = saidOf(t); return { date: t.date, meal: t.meal, ...(t.want ? { want: t.want } : {}), ...(t.remove?.length ? { remove: t.remove } : {}), ...(said ? { said } : {}) }; });
       if (targets.length || scope.meals.size) {
-        d.households.setOwed(addOwed(d.households.owed(), { targets, meals: [...scope.meals], who: [...scope.who], needs: scope.meals.size ? [...changedNeeds] : [] }), "app");
+        d.households.setOwed(addOwed(d.households.owed(), { targets, meals: [...scope.meals], who: [...scope.who], hold: [...scope.hold], needs: scope.meals.size ? [...changedNeeds] : [] }), "app");
         d.log(`owed: ${targets.map(mealKey).join(", ") || "no meal asked"}; ${scope.meals.size} meal${scope.meals.size === 1 ? "" : "s"} a rule is about`);
       }
       // What they asked stays on the meal (owner 8 Dec): the re-plan of it keeps it, until they ask something else there.
