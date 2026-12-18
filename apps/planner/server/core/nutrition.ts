@@ -246,19 +246,23 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
  *  node's (age, sex, adult, elder). null: unknown. */
 const stageFor = (n: TreeNode): LifeStage | null => (n.portions ?? []).find((r) => r.by === "model" && r.stage)?.stage as LifeStage | undefined ?? nodeStage(n);
 
-/** What the family added to a person's meal, for their plate as the plan and score steps read it: " [added by the family for this
- *  meal only, theirs, kept whatever is planned: Sprouts salad 1 katori]". "" when nothing was added. */
+/** What an added dish brings to a plate, never its name (live run 11 bug 3: a name the plan step sees is a dish it may plan): "180
+ *  kcal, 8 g protein". */
+const addedAmount = (a: AddedDish): string => `${Math.round(a.per.kcal * a.count)} kcal, ${Math.round(a.per.protein_g * a.count)} g protein`;
+
+/** What the family added to a person's meal, for their plate as the plan and score steps read it: " [an extra item the family added
+ *  to this plate for this meal only, kept whatever is planned: 180 kcal, 8 g protein]". "" when nothing was added. */
 export function addedNote(m: Pick<PlannedMeal, "date" | "meal">, h: Household, who: string): string {
   const person = h.tree.find((n) => n.id === who);
   const list = person ? addedAt(person, m.date, m.meal) : [];
-  return list.length ? ` [added by the family for this meal only, theirs, kept whatever is planned: ${list.map((a) => `${a.dish} ${a.count} ${a.unit}`).join(", ")}]` : "";
+  return list.length ? ` [${list.map((a) => `an extra item the family added to this plate for this meal only, kept whatever is planned: ${addedAmount(a)}`).join("; ")}]` : "";
 }
 
-/** The plan step's line for a meal the family added dishes to (owner, 18 Dec): who has what, for this meal only, never planned
- *  (live run 10: a drink added to one breakfast was planned as a snack on three days). */
+/** The plan step's line for a meal the family added dishes to (owner, 18 Dec): whose plate has how much more, for this meal only,
+ *  never the dish's name (live runs 10 and 11: a drink added to one breakfast was planned as a snack on other days). */
 export function addedLine(h: Household, date: string, meal: string): string | null {
-  const parts = h.tree.filter((n) => n.kind === "person").flatMap((n) => addedAt(n, date, meal).map((a) => `${n.id}: ${a.dish} ${a.count} ${a.unit}`));
-  return parts.length ? `  added by the family (for this meal only, on that person's plate besides the plan, counted in their numbers; never plan it, here or at any other meal, never drop it): ${parts.join("; ")}` : null;
+  const parts = h.tree.filter((n) => n.kind === "person").flatMap((n) => addedAt(n, date, meal).map((a) => `an extra item ${n.name} added at this meal: ${addedAmount(a)}`));
+  return parts.length ? `  ${parts.join("; ")} (on their plate besides the plan, counted in their numbers)` : null;
 }
 
 /** A person's portions changed at a meal, for their plate as a scorer reads it: " (portion changed at this meal: Boiled eggs 4

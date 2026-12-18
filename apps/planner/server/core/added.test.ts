@@ -10,6 +10,7 @@ import { HISTORY_DAYS } from "./cycle";
 import { planUse, itemFor } from "../items";
 import { fakeModel, numbersAnswer } from "./fakeModel.fixture";
 import { addedLine, addedNote, type AddedDish } from "./nutrition";
+import { householdText, planningText } from "./context";
 import { applyChanges } from "./edits";
 import type { PlannedMeal } from "./types";
 
@@ -177,12 +178,16 @@ describe("an added dish", () => {
     k.planner.week.plans.save([dinner(DAY, ["Phulka", "Dal tadka"])], "app");
     expect((await plate(k)).dishes.map((x: any) => x.dish)).toEqual(["Phulka", "Dal tadka", "Curd"]);
     const h = k.planner.week.households.load().household;
-    expect(addedNote({ date: DAY, meal: "Dinner" }, h, "ekta")).toBe(" [added by the family for this meal only, theirs, kept whatever is planned: Curd 0.5 katori]");
+    // Live run 11 bug 3: a name the plan step sees is a dish it may plan. Only what it adds to their numbers, never its name.
+    const curd = addedOf(k)[0]!, kcal = Math.round(curd.per.kcal * curd.count), protein = Math.round(curd.per.protein_g * curd.count);
+    expect(addedNote({ date: DAY, meal: "Dinner" }, h, "ekta")).toBe(` [an extra item the family added to this plate for this meal only, kept whatever is planned: ${kcal} kcal, ${protein} g protein]`);
     expect(addedNote({ date: DAY, meal: "Lunch" }, h, "ekta")).toBe("");
-    expect(addedLine(h, DAY, "Dinner")).toContain("ekta: Curd 0.5 katori");
-    // Never planned anywhere (live run 10: a drink added to one breakfast became a snack the planner planned).
-    expect(addedLine(h, DAY, "Dinner")).toContain("never plan it, here or at any other meal");
+    expect(addedLine(h, DAY, "Dinner")).toContain(`an extra item Ekta added at this meal: ${kcal} kcal, ${protein} g protein`);
+    expect(addedLine(h, DAY, "Dinner")).not.toMatch(/curd/i);
     expect(addedLine(h, DAY, "Lunch")).toBe(null);
+    // Nor in the household JSON the plan, score and read steps are given.
+    expect(planningText(h)).not.toMatch(/curd/i);
+    expect(householdText(h)).not.toMatch(/curd/i);
   });
 
   it("typed and on no list: its numbers are read once, marked estimated, and kept in the dish book", async () => {

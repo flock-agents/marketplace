@@ -8,14 +8,16 @@ export { codeChecked };
 export const CHECKED_BY_CODE = " (checked by code)";
 
 /** The household model as the read keeps it: the tree with every node's needs and the family's quotes, and the routine. */
-export const householdText = (h: Household): string => JSON.stringify({ tree: h.tree, routine: h.routine });
+/** Never the dishes the family added to one meal (live run 11 bug 3: a name the model sees is a dish it may plan): the plate lines
+ *  say what they add, without their names (nutrition.ts addedNote, addedLine). */
+export const householdText = (h: Household): string => JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "added" ? undefined : v));
 
 /** The household as planning and scoring read it: the same model without the family's quotes (the read's, for keeping facts),
  *  without the one-meal preference (the plan's system prompt carries it as a rule), without portions and nutrition tracking and
  *  targets (said in plain words where they apply: plan.ts countsSection and targetsSection, the plate lines), and without the
  *  needs when the prompt lists them on their own. */
 export const planningText = (h: Household, o: { needs: boolean } = { needs: true }): string =>
-  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "oneMeal" || k === "portions" || k === "targets" || k === "nutrition" || (k === "needs" && !o.needs) ? undefined : v));
+  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || k === "added" || k === "oneMeal" || k === "portions" || k === "targets" || k === "nutrition" || (k === "needs" && !o.needs) ? undefined : v));
 
 /** A need as the planner and scorer read it: its id, whose, its words and scope. */
 export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>
