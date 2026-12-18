@@ -6,20 +6,21 @@
 // numbers read every non-catalog dish takes (numbers.ts readNumbers), kept in the dish book like a planned dish's. Code looks up,
 // converts by millilitres and stores; it never reads words.
 import type { Hono } from "hono";
-import { library, planner_household, slot_days } from "../db/schema";
+import { library } from "../db/schema";
 import { PLANNER_MADE } from "../dishText";
 import { refuse, writeRoutes, type Db } from "../family";
 import type { Ask } from "./ask";
 import { catalogDishNumbers, catalogNumbers, inCatalog, norm } from "./catalog";
-import type { HouseholdStore, Stored } from "./householdStore";
+import { householdStore, type HouseholdStore, type Stored } from "./householdStore";
 import { memoryStore } from "./ingredients";
 import { asMeasure, inUnit, servingsOf, stepOf, tracked, type AddedDish, type DishNumbers, type Measure, type Numbers, type NumbersBook } from "./nutrition";
 import { portionPeople, readNumbers } from "./numbers";
-import type { PlanStore } from "./planStore";
+import { planStore, type PlanStore } from "./planStore";
 import { platesFor, presentAt } from "./presence";
 import { householdFacts } from "./setup";
 import { nodeStage, roundPortion, stagePortion } from "./stages";
-import type { Household, TreeNode } from "./types";
+import type { Household, PlannedMeal, TreeNode } from "./types";
+import { addDays, todayStr } from "../dates";
 
 /** One dish the add sheet lists: its measure, the person's usual count of it (their own portion, else their stage's share of the
  *  catalog's, else one), and its numbers per one measure (null: not read yet; picking it reads them). `family`: one of the
@@ -45,27 +46,45 @@ function usualCount(dish: string, n: DishNumbers | null, meal: string, date: str
   return share && share > 0 ? share : Math.max(1, stepOf(n?.unit ?? null));
 }
 
-/** Does the person have a plate at this cooked meal? (No plate: eaten out, away, or nothing planned.) */
-function hasPlate(plans: PlanStore, h: Household, who: string, date: string, meal: string): boolean {
-  const m = plans.list(date, date).find((x) => x.meal.trim().toLowerCase() === meal.trim().toLowerCase());
+/** How long an added dish is kept: the plan's history (cycle.ts HISTORY_DAYS), so one past it is never read again (review M5). */
+export const ADDED_KEPT_DAYS = 14;
+
+/** Does the person have a plate at this cooked meal, as their card shows it? (No plate: eaten out, away, or nothing planned.) */
+function plateAt(plan: readonly PlannedMeal[], h: Household, who: string, date: string, meal: string): boolean {
+  const m = plan.find((x) => x.date === date && x.meal.trim().toLowerCase() === meal.trim().toLowerCase());
   if (!m || m.status !== "cook") return false;
   return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).some((p) => p.who === who);
 }
+const hasPlate = (plans: PlanStore, h: Household, who: string, date: string, meal: string): boolean => plateAt(plans.list(date, date), h, who, date, meal);
 
-/** What the family's added dishes use, by date and meal, in raw grams (owner, 18 Dec: an added dish's ingredients go on the shopping
- *  list like a planned dish's, scaled to the amount added): every household's added dishes at a meal not eaten out or skipped. */
-export function addedUse(db: Db): { date: string; slot: string; item: string; amount: number; unit: "g" }[] {
-  const off = new Set(db.select({ date: slot_days.date, slot: slot_days.slot, skip: slot_days.skip }).from(slot_days).all()
-    .filter((r) => r.skip).map((r) => `${r.date}|${r.slot.trim().toLowerCase()}`));
+const finite = (v: unknown, min = 0): v is number => typeof v === "number" && Number.isFinite(v) && v >= min;
+const NUMBER_KEYS = ["kcal", "protein_g", "carbs_g", "fat_g", "fibre_g"] as const;
+/** An added dish's own fields as an add makes them (review I5): a count above 0 to 50, a measure, five numbers per it, raw grams
+ *  by name, a date and a meal. */
+function wellFormed(a: unknown): a is AddedDish {
+  if (!a || typeof a !== "object") return false;
+  const x = a as Partial<AddedDish>;
+  return typeof x.id === "string" && !!x.id && typeof x.dish === "string" && !!x.dish.trim() && typeof x.date === "string" && isDate(x.date)
+    && typeof x.meal === "string" && !!x.meal.trim() && finite(x.count) && x.count > 0 && x.count <= 50 && !!asMeasure(x.unit)
+    && !!x.per && typeof x.per === "object" && NUMBER_KEYS.every((k) => finite((x.per as Record<string, unknown>)[k]))
+    && (x.ingredients === undefined || (Array.isArray(x.ingredients) && x.ingredients.every((g) => !!g && typeof g === "object" && typeof g.name === "string" && !!g.name.trim() && finite(g.grams))))
+    && (x.estimated === undefined || x.estimated === true) && typeof x.by === "string" && typeof x.at === "string";
+}
+
+/** What the family's added dishes use from `from` on, by date and meal, in raw grams (owner, 18 Dec: an added dish's ingredients
+ *  go on the shopping list like a planned dish's, scaled to the amount added). Only a dish the person's card shows buys anything
+ *  (review I4): its meal cooked at home, the person at it, tracking on. Anything not an added dish as an add makes one is skipped,
+ *  never thrown on (review I5). Read once a run and given to items.ts planUse for every item (review M5). */
+export function addedUse(db: Db, from?: string): { date: string; slot: string; item: string; amount: number; unit: "g" }[] {
+  const h = householdStore(db, () => {}).load().household;
+  const mine = tracked(h).flatMap((p) => (Array.isArray(p.added) ? p.added : []).filter((a) => wellFormed(a) && (!from || a.date >= from)).map((a) => ({ who: p.id, a })));
+  if (!mine.length) return [];
+  const dates = mine.map((x) => x.a.date).sort();
+  const plan = planStore(db, () => {}).list(dates[0]!, dates.at(-1)!);
   const out: { date: string; slot: string; item: string; amount: number; unit: "g" }[] = [];
-  for (const h of db.select({ tree: planner_household.tree }).from(planner_household).all()) {
-    let tree: TreeNode[];
-    try { tree = JSON.parse(h.tree); } catch { continue; }
-    if (!Array.isArray(tree)) continue;
-    for (const n of tree) for (const a of n?.added ?? []) {
-      if (off.has(`${a.date}|${a.meal.trim().toLowerCase()}`)) continue;
-      for (const g of a.ingredients ?? []) if (g.grams > 0) out.push({ date: a.date, slot: a.meal, item: g.name, amount: g.grams * a.count, unit: "g" });
-    }
+  for (const { who, a } of mine) {
+    if (!plateAt(plan, h, who, a.date, a.meal)) continue;
+    for (const g of a.ingredients ?? []) if (g.grams > 0) out.push({ date: a.date, slot: a.meal, item: g.name, amount: g.grams * a.count, unit: "g" });
   }
   return out;
 }
@@ -81,6 +100,8 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
   const personOf = (stored: Stored, who: string): TreeNode =>
     tracked(stored.household).find((p) => p.id === who) ?? refuse("a dish can be added only while nutrition tracking is on, for a person of the family");
   const numbersOf = (dish: string): DishNumbers | null => d.numbers?.of(dish) ?? null;
+  /** The first date an added dish is kept from (review M5). */
+  const kept = (): string => addDays(todayStr(d.now()), -ADDED_KEPT_DAYS);
   const hit = (dish: string, person: TreeNode, meal: string, date: string, family: boolean): DishHit => {
     const n = numbersOf(dish);
     return { dish, unit: n?.unit ?? null, count: usualCount(dish, n, meal, date, person), per: n?.per ?? null, family, estimated: !family && !inCatalog(dish) };
@@ -153,10 +174,8 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
     const item: AddedDish = { id: crypto.randomUUID(), dish, date, meal, count: count as number, unit, per: scaled.per,
       ...(scaled.ingredients?.length ? { ingredients: scaled.ingredients } : {}), ...(estimatedDish(d.db, dish) ? { estimated: true as const } : {}),
       by: str(b.by_name) || person.name, at: d.now().toISOString() };
-    // Saved from the store as it is now: the model read above may have taken a while.
-    const now = d.households.load();
-    const tree = now.household.tree.map((n) => (n.id === who ? { ...n, added: [...(n.added ?? []), item] } : n));
-    d.households.save({ ...now, household: { ...now.household, tree } }, by);
+    // Onto their list as it is now (the model read above may have taken a while); the old ones go (review M5).
+    d.households.setAdded(who, (list) => [...list, item], by, kept());
     return { body: { ok: true, who, added: item } };
   });
 
@@ -169,10 +188,8 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
     const stored = d.households.load();
     const person = personOf(stored, who);
     const was = (person.added ?? []).find((a) => a.id === id) ?? refuse("no added dish by that id for this person");
-    const added = count === 0 ? (person.added ?? []).filter((a) => a.id !== id) : (person.added ?? []).map((a) => (a.id === id ? { ...a, count: count as number } : a));
-    const tree = stored.household.tree.map((n) => (n.id === who ? { ...n, added } : n));
-    d.households.save({ ...stored, household: { ...stored.household, tree } }, by);
-    return { body: { ok: true, who, ...(count === 0 ? { removed: id } : { added: added.find((a) => a.id === id) }), was } };
+    const added = d.households.setAdded(who, (list) => (count === 0 ? list.filter((a) => a?.id !== id) : list.map((a) => (a?.id === id ? { ...a, count: count as number } : a))), by, kept()) ?? [];
+    return { body: { ok: true, who, ...(count === 0 ? { removed: id } : { added: added.find((a) => a?.id === id) }), was } };
   });
 
   // added/restore { who, id, item }: an Undo. `item` is `was` as an answer gave it (back exactly as it was), or null (an add undone:
@@ -180,17 +197,15 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
   write("/api/plan/added/restore", (b, by) => {
     const who = str(b.who) || refuse("who is required: the person's id");
     const id = str(b.id) || refuse("id is required: the added dish's id");
-    const item = b.item as AddedDish | null | undefined;
-    if (item !== null && (!item || typeof item !== "object" || item.id !== id || typeof item.count !== "number" || !(item.count > 0) || !asMeasure(item.unit)
-      || typeof item.dish !== "string" || !isDate(String(item.date)) || typeof item.meal !== "string" || !item.per || typeof item.per !== "object"))
-      refuse("item must be the added dish `was` gave, or null");
+    const given = b.item;
+    // Checked as an add is (review I5): an added dish's own fields, for this id, at a meal the person has a plate at.
+    if (given !== null && !(wellFormed(given) && given.id === id)) refuse("item must be the added dish `was` gave, or null");
+    const item = given as AddedDish | null;
     const stored = d.households.load();
     const person = personOf(stored, who);
+    if (item && !hasPlate(d.plans, stored.household, who, item.date, item.meal)) refuse(`${person.name} has no plate at ${item.meal} on ${item.date}`);
     // A step undone keeps its place on the card; an add undone takes it off; a removal undone puts it back at the end.
-    const had = (person.added ?? []).some((a) => a.id === id);
-    const added = !item ? (person.added ?? []).filter((a) => a.id !== id) : had ? (person.added ?? []).map((a) => (a.id === id ? item : a)) : [...(person.added ?? []), item];
-    const tree = stored.household.tree.map((n) => (n.id === who ? { ...n, added } : n));
-    d.households.save({ ...stored, household: { ...stored.household, tree } }, by);
+    d.households.setAdded(who, (list) => (!item ? list.filter((a) => a?.id !== id) : list.some((a) => a?.id === id) ? list.map((a) => (a?.id === id ? item : a)) : [...list, item]), by, kept());
     return { body: { ok: true, who, restored: item ?? null } };
   });
 }

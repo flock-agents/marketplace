@@ -629,6 +629,8 @@ export function cycle(d: CycleDeps) {
     loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
     d.plans.saveScores(loop.scores.meals);
+    // Dishes the family added to a meal past the plan's history are never read again: they go (review M5).
+    d.households.pruneAdded(addDays(today, -HISTORY_DAYS), "app");
     // Default portions the run read for the kept plan's dishes (round 6), onto the household as saved now; then each portion a
     // revise changed at a meal, as that person's model row for the dish at that date and meal (owner, 16 Dec). A meal re-planned
     // drops the rows an earlier revise set for it, and rows for past days go (review I2).

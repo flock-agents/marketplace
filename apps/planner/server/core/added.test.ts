@@ -3,7 +3,9 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { setFamilyNumbers } from "../dishBook";
-import { library } from "../db/schema";
+import { library, planner_household } from "../db/schema";
+import { ADDED_KEPT_DAYS, addedUse } from "./added";
+import { HISTORY_DAYS } from "./cycle";
 import { planUse, itemFor } from "../items";
 import { fakeModel, numbersAnswer } from "./fakeModel.fixture";
 import { addedLine, addedNote, type AddedDish } from "./nutrition";
@@ -159,5 +161,107 @@ describe("an added dish's ingredients on the shopping list (owner, 18 Dec)", () 
     // Undo (or a step to none) takes it back off the list.
     await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 0 });
     expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+  });
+});
+
+// Review I3: a chat turn loads the household, waits seconds for the model, then saves. What the Week page changed meanwhile (a
+// dish added, a portion stepped) is never undone by that save: added dishes are only ever written by their own routes, and a
+// person's portions are merged (what the turn changed, over what is saved now).
+describe("a save from a household loaded before the page changed it (review I3)", () => {
+  it("keeps the dishes added and the portions stepped meanwhile, with what the turn itself changed", async () => {
+    const k = await start();
+    const stale = k.planner.week.households.load();
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 });
+    expect((await post(k, "/api/plan/portions", { who: "ekta", dish: "Phulka", count: 3 })).status).toBe(200);
+    // The turn changed Ekta (a note and a portion of her own) and not Viru.
+    const turn = stale.household.tree.map((n) => (n.id === "ekta" ? { ...n, about: [...n.about, "likes curd"], portions: [...(n.portions ?? []), { dish: "Dal tadka", count: 1, by: "family" as const }] } : n));
+    k.planner.week.households.save({ ...stale, household: { ...stale.household, tree: turn } }, "app");
+    const ekta = k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!;
+    expect(ekta.added).toEqual([added]);
+    expect(ekta.about).toContain("likes curd");
+    expect(ekta.portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "family" }, { dish: "Dal tadka", count: 1, by: "family" }]);
+    // A save of the setup alone, from the same old load, changes no one.
+    const { body: { added: more } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Plain curd", count: 1 });
+    k.planner.week.households.save({ ...stale, setup: { ...stale.setup, questions: [] } }, "app");
+    const again = k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!;
+    expect(again.added).toEqual([added, more]);
+    expect(again.portions).toEqual(ekta.portions);
+  });
+});
+
+// Review I4: an added dish buys groceries only while it is shown: its meal cooked at home, the person at it, tracking on.
+describe("an added dish no longer shown buys nothing (review I4)", () => {
+  it("person away, meal taken off the plan, or tracking off: its ingredients are not needed", async () => {
+    const k = await start();
+    await k.op("set_item", { item: "milk", follows_plan: true });
+    const it = () => itemFor(k.kit.db, "milk")!;
+    await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 });
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toHaveLength(1);
+    const setEkta = (f: (n: any) => any) => {
+      const cur = k.planner.week.households.load();
+      k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "ekta" ? f(n) : n)) } }, "test");
+    };
+    // Away that day.
+    setEkta((n) => ({ ...n, presence: { usuallyHome: true, away: [{ from: DAY, to: DAY }] } }));
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+    setEkta((n) => ({ ...n, presence: { usuallyHome: true } }));
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toHaveLength(1);
+    // Tracking off for the family.
+    const cur = k.planner.week.households.load();
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: cur.household.tree.map((n) => (n.id === "household" ? { ...n, nutrition: { on: false } } : n)) } }, "test");
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+    const off = k.planner.week.households.load();
+    k.planner.week.households.save({ ...off, household: { ...off.household, tree: off.household.tree.map((n) => (n.id === "household" ? { ...n, nutrition: { on: true } } : n)) } }, "test");
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toHaveLength(1);
+    // The meal taken off the plan.
+    k.planner.week.plans.removeMeals(["Dinner"], DAY, "test");
+    expect(planUse(k.kit.db, it(), "2026-12-01")).toEqual([]);
+  });
+});
+
+// Review I5: an Undo's item is checked like an add, and one bad item kept by any means never breaks the shopping.
+describe("added/restore takes only an item an add could make (review I5)", () => {
+  it("refuses a bad count, numbers, ingredients, measure, or a meal with no plate; puts back a good one", async () => {
+    const k = await start();
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 });
+    await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 0 });
+    const bad = [{ count: 1e6 }, { count: 0 }, { per: { ...added.per, kcal: "abc" } }, { per: { ...added.per, kcal: -5 } }, { ingredients: [null] },
+      { ingredients: [{ name: "milk", grams: "x" }] }, { unit: "bowl" }, { date: "2026-12-05" }, { meal: "Brunch" }, { by: 7 }];
+    for (const b of bad) {
+      const r = await post(k, "/api/plan/added/restore", { who: "ekta", id: added.id, item: { ...added, ...b } });
+      expect([JSON.stringify(b), r.status]).toEqual([JSON.stringify(b), 400]);
+    }
+    expect(addedOf(k)).toEqual([]);
+    expect((await post(k, "/api/plan/added/restore", { who: "ekta", id: added.id, item: added })).status).toBe(200);
+    expect(addedOf(k)).toEqual([added]);
+  });
+
+  it("a malformed item already kept is skipped by the shopping, never thrown on", async () => {
+    const k = await start();
+    await k.op("set_item", { item: "milk", follows_plan: true });
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 });
+    const row = k.kit.db.select().from(planner_household).get()!;
+    const tree = JSON.parse(row.tree).map((n: any) => (n.id === "ekta" ? { ...n, added: [{ ...added, id: "x1", ingredients: [null, { name: "milk", grams: "x" }] }, { ...added, id: "x2", count: "two" }, null, added] } : n));
+    k.kit.db.update(planner_household).set({ tree: JSON.stringify(tree) }).run();
+    const use = planUse(k.kit.db, itemFor(k.kit.db, "milk")!, "2026-12-01");
+    expect(use).toHaveLength(1);
+    expect(use[0]!.amount).toBeCloseTo(154.5, 5);
+  });
+});
+
+// Review M5: added dishes are not kept forever, and the shopping reads them once a run.
+describe("added dishes over time (review M5)", () => {
+  it("one older than the plan's history (14 days) goes at the next change; the shopping can be given them once for many items", async () => {
+    const k = await start();
+    const { body: { added } } = await post(k, "/api/plan/added", { who: "ekta", date: DAY, meal: "Dinner", dish: "Curd", count: 1 });
+    const row = k.kit.db.select().from(planner_household).get()!;
+    const old = { ...added, id: "old", date: "2026-11-01" }, recent = { ...added, id: "recent", date: "2026-11-25" };
+    k.kit.db.update(planner_household).set({ tree: JSON.stringify(JSON.parse(row.tree).map((n: any) => (n.id === "ekta" ? { ...n, added: [old, recent, added] } : n))) }).run();
+    await post(k, "/api/plan/added/set", { who: "ekta", id: added.id, count: 2 });
+    expect(addedOf(k).map((a) => a.id)).toEqual(["recent", added.id]);
+    expect(ADDED_KEPT_DAYS).toBe(HISTORY_DAYS);
+    await k.op("set_item", { item: "milk", follows_plan: true });
+    const all = addedUse(k.kit.db, "2026-12-01");
+    expect(planUse(k.kit.db, itemFor(k.kit.db, "milk")!, "2026-12-01", all)).toEqual(planUse(k.kit.db, itemFor(k.kit.db, "milk")!, "2026-12-01"));
   });
 });

@@ -16,6 +16,7 @@ import { addDays, mondayOf, todayStr } from "./dates";
 import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
 import { itemFor, planUse, recomputeItem, stateOf } from "./items";
+import { addedUse } from "./core/added";
 import { dueOn } from "./estimate";
 import { cartOf, cartsView, dropExpired, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, touchCart, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
@@ -116,9 +117,11 @@ function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts:
   // What the meals ahead need: a follows-plan item the plan uses up before a meal, and a prep item bought ready (dosa batter).
   const until = addDays(today, PREP_CART_DAYS);
   const needs: { it: typeof items.$inferSelect; date: string; slot: string }[] = [];
+  // The family's added dishes, read once for every item (review M5).
+  const familyAdded = addedUse(tx, tomorrow);
   for (const it of tx.select().from(items).where(eq(items.follows_plan, 1)).all()) {
     // The first meal ahead that what was bought does not last to.
-    const use = planUse(tx, it, tomorrow).filter((u) => u.date <= until && !(it.run_out && it.run_out > u.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const use = planUse(tx, it, tomorrow, familyAdded).filter((u) => u.date <= until && !(it.run_out && it.run_out > u.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
     if (use) needs.push({ it, date: use.date, slot: use.slot });
   }
   const habits = prepHabits(tx);

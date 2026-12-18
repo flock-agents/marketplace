@@ -48,13 +48,14 @@ export function itemFor(db: Db, given: string, opts: { create?: boolean } = {}):
 
 /** What the plan uses of a follows-plan item from `from` on, by date and meal, in the item's unit: every dated slot-day cooked
  *  at home (planned or confirmed; one eaten out or ordered in has no dishes to buy for), and the dishes the family added to a
- *  person's meal (core/added.ts addedUse). */
-export function planUse(db: Db, it: ItemRow, from: string): { date: string; slot: string; amount: number }[] {
+ *  person's meal that their card shows (core/added.ts addedUse; given by a caller going over many items). */
+export function planUse(db: Db, it: ItemRow, from: string, added: ReturnType<typeof addedUse> = addedUse(db, from)): { date: string; slot: string; amount: number }[] {
   const rows = db.select({ date: slot_days.date, slot: slot_days.slot, item: ingredients.item, amount: ingredients.amount, unit: ingredients.unit })
     .from(ingredients).innerJoin(slot_dishes, eq(ingredients.slot_dish_id, slot_dishes.id)).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
     .where(and(isNotNull(slot_days.date), isNull(slot_days.skip))).all();
   // What the family added to one person's meal uses its ingredients too, scaled to the amount added (owner, 18 Dec).
-  return [...rows, ...addedUse(db)].flatMap((r) => {
+  // `added`: read once by a caller going over many items (review M5).
+  return [...rows, ...added].flatMap((r) => {
     if (normItem(r.item) !== it.item || r.date == null || r.date < from || r.amount == null) return [];
     const b = toBase(r.amount, r.unit);
     // An item with no unit yet (never bought) takes the plan's own: the meal needs it, whatever its measure.

@@ -4,7 +4,8 @@ import type { NutritionAsk } from "./nutritionAsk";
 import { asc, eq } from "drizzle-orm";
 import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
-import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household } from "./types";
+import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type TreeNode } from "./types";
+import type { AddedDish, Portion } from "./nutrition";
 import type { PendingChoice, PendingRules } from "./keep";
 import type { GroceryState } from "./grocery";
 import { emptyOwed, type Owed } from "./owed";
@@ -101,7 +102,47 @@ export const emptySetup = (): SetupState => ({ answered: [], skipped: [], questi
 
 const parse = <T>(s: string, fallback: T): T => { try { return JSON.parse(s) as T; } catch { return fallback; } };
 
-export type HouseholdStore = { load(): Stored; save(s: Stored, by: string): void;
+/** Each loaded node carries how it was loaded (canonical JSON, under a symbol: spreads keep it, JSON leaves it out), so a save can
+ *  tell what its caller changed from what others saved since (review I3). */
+const LOADED = Symbol("node as loaded");
+/** JSON with every object's keys in order: the same value, the same text. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
+/** A person's portions merged: the rows saved now, less the ones the caller took off since its load, with the ones it added. */
+function mergeRows(base: readonly Portion[], ours: readonly Portion[], now: readonly Portion[]): Portion[] {
+  const b = new Set(base.map(canon)), o = new Set(ours.map(canon)), n = new Set(now.map(canon));
+  return [...now.filter((r) => !(b.has(canon(r)) && !o.has(canon(r)))), ...ours.filter((r) => !b.has(canon(r)) && !n.has(canon(r)))];
+}
+/** The caller's tree over the row's (save): see HouseholdStore.save. */
+function treeToSave(ours: readonly TreeNode[], row: readonly TreeNode[]): TreeNode[] {
+  const now = new Map(row.map((n) => [n.id, n]));
+  return ours.map((n) => {
+    const r = now.get(n.id);
+    if (!r) return n;
+    const loaded = (n as { [LOADED]?: string })[LOADED];
+    const { added: _given, ...mine } = n;
+    const added = r.added ? { added: r.added } : {};
+    // Not changed by the caller: as saved now.
+    if (loaded !== undefined && canon(n) === loaded) return r;
+    // Nothing saved since the caller's load, or a node the caller made itself: the caller's, with the row's added dishes.
+    if (loaded === undefined || canon(r) === loaded) return { ...mine, ...added };
+    const base = (JSON.parse(loaded) as TreeNode).portions ?? [];
+    const portions = mergeRows(base, n.portions ?? [], r.portions ?? []);
+    return { ...mine, ...(portions.length || n.portions ? { portions } : {}), ...added };
+  });
+}
+
+export type HouseholdStore = { load(): Stored;
+  /** Save the household. Never undoes what the Week page wrote after `s` was loaded (review I3: a chat turn waits seconds for
+   *  the model between its load and its save): a person's added dishes are the row's own (setAdded writes them); a person the
+   *  caller did not change is kept as saved now; a person it changed keeps the portions changed since, with the caller's own
+   *  changes over them. */
+  save(s: Stored, by: string): void;
+  /** Change one person's added dishes (core/added.ts), the rest of the row as it is now; every person's added dishes dated before
+   *  `since` go (review M5: none is kept past the plan's history). Returns the person's list after, null when no such person. */
+  setAdded(who: string, f: (list: AddedDish[]) => AddedDish[], by: string, since?: string): AddedDish[] | null;
+  /** Every person's added dishes dated before `since` go. */
+  pruneAdded(since: string, by: string): void;
   /** The re-plan owed (owed.ts), empty when none. */ owed(): Owed;
   /** Keep the re-plan owed; the rest of the row stays as it is. */ setOwed(o: Owed, by: string): void;
   /** Every joiner's own setup, by person id. */ joiners(): Record<string, JoinerState>;
@@ -115,7 +156,8 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       if (!r) return { household: emptyHousehold(), setup: emptySetup() };
       const empty = emptyHousehold();
       return {
-        household: { tree: parse(r.tree, empty.tree).map((n) => ({ ...n, about: n.about ?? [], needs: n.needs ?? [] })), routine: parse(r.routine, empty.routine), weights: { ...empty.weights, ...parse(r.weights, empty.weights) },
+        household: { tree: parse(r.tree, empty.tree).map((n) => { const x = { ...n, about: n.about ?? [], needs: n.needs ?? [] }; return { ...x, [LOADED]: canon(x) }; }),
+          routine: parse(r.routine, empty.routine), weights: { ...empty.weights, ...parse(r.weights, empty.weights) },
           bars: { ...empty.bars, ...parse(r.bars, empty.bars) } },
         setup: { ...emptySetup(), ...parse(r.setup, {}) },
       };
@@ -126,12 +168,41 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       const kept = had ? parse<{ owed?: Owed; joiners?: Record<string, JoinerState> }>(had.setup, {}) : {};
       const owed = kept.owed, joiners = kept.joiners;
       const { owed: _given, joiners: _joiners, ...setup } = s.setup;
-      const values = { version: MODEL_VERSION, tree: JSON.stringify(s.household.tree), routine: JSON.stringify(s.household.routine),
+      const tree = had ? treeToSave(s.household.tree, parse<TreeNode[]>(had.tree, [])) : s.household.tree;
+      const values = { version: MODEL_VERSION, tree: JSON.stringify(tree), routine: JSON.stringify(s.household.routine),
         weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify({ ...setup, ...(owed ? { owed } : {}), ...(joiners ? { joiners } : {}) }) };
       const out = had
         ? db.update(planner_household).set({ ...values, updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get()
         : db.insert(planner_household).values({ ...values, updated_by: by }).returning().get();
       emit("planner_household", out.id, had ? "update" : "insert", by);
+    },
+    setAdded(who, f, by, since) {
+      const had = row();
+      if (!had) return null;
+      const tree = parse<TreeNode[]>(had.tree, []);
+      if (!tree.some((n) => n?.id === who)) return null;
+      // Dated before `since`, or not an added dish at all: gone.
+      const keep = (list: AddedDish[]) => (since ? list.filter((a) => !!a && typeof a === "object" && typeof a.date === "string" && a.date >= since) : list);
+      const out = tree.map((n) => (n?.id === who ? { ...n, added: keep(f(keep(Array.isArray(n.added) ? n.added : []))) }
+        : Array.isArray(n?.added) && keep(n.added).length !== n.added.length ? { ...n, added: keep(n.added) } : n));
+      const saved = db.update(planner_household).set({ tree: JSON.stringify(out), updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get();
+      emit("planner_household", saved.id, "update", by);
+      return out.find((n) => n.id === who)!.added ?? [];
+    },
+    pruneAdded(since, by) {
+      const had = row();
+      if (!had) return;
+      const tree = parse<TreeNode[]>(had.tree, []);
+      let gone = 0;
+      const out = tree.map((n) => {
+        if (!Array.isArray(n?.added)) return n;
+        const kept = n.added.filter((a) => !!a && typeof a === "object" && typeof a.date === "string" && a.date >= since);
+        gone += n.added.length - kept.length;
+        return kept.length === n.added.length ? n : { ...n, added: kept };
+      });
+      if (!gone) return;
+      const saved = db.update(planner_household).set({ tree: JSON.stringify(out), updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get();
+      emit("planner_household", saved.id, "update", by);
     },
     owed() {
       const r = row();
