@@ -120,10 +120,14 @@ export function hardNeedBreakList(meals: readonly PlannedMeal[], h: Household, l
 }
 
 /** Whether the family's rules keep a dish off this person's plate at this meal: checkPlan on that one plate, as the revise's list
- *  reads them (a food kept off, theirs or the meal's). `has`: what a dish contains. */
-export const keptOffPlate = (h: Household, who: string, date: string, meal: string, has?: (dish: string) => string[] | null) => (dish: string): boolean => {
+ *  reads them (a food kept off, theirs or the meal's). `has`: what a dish contains. `own`: only the person's own rules (on them or
+ *  a group of theirs), never a household's or the meal's: the Week page's menu edit is the family's meal-wide decision itself
+ *  (re-review 7 R7-1). */
+export const keptOffPlate = (h: Household, who: string, date: string, meal: string, has?: (dish: string) => string[] | null, o: { own?: boolean } = {}) => (dish: string): boolean => {
   const m: PlannedMeal = { date, meal, status: "cook", dishes: [dish], plates: [{ who, dishes: [dish] }], cook: null, note: null };
-  return checkPlan([m], h, { locked: new Set(), ...(has ? { has } : {}) }).some((p) => p.exclude && (p.who === null || p.who === who));
+  const holder = (need: string) => h.tree.find((n) => n.needs?.some((x) => x.id === need));
+  return checkPlan([m], h, { locked: new Set(), ...(has ? { has } : {}) }).some((p) => p.exclude
+    && (o.own ? p.who === who && (holder(p.need)?.kind ?? "household") !== "household" : p.who === null || p.who === who));
 };
 
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

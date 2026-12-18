@@ -104,9 +104,10 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
       ...(Array.isArray(x.ingredients) ? { ingredients: x.ingredients.filter(isObject).map((i) => ({ item: String(i.item ?? "").trim(), amount: typeof i.amount === "number" ? i.amount : null,
         unit: typeof i.unit === "string" ? i.unit : null })).filter((i) => i.item) } : {}) })) : refuse("dishes must be a list of { dish, note?, ingredients? }");
     if (skip === undefined && dishes === undefined) refuse("send dishes or skip");
-    // A dish goes onto no plate the family's rules keep it off (re-review 6 R6-1: the plan's own check).
+    // A dish goes onto no plate the person's own rules keep it off (re-review 6 R6-1: the plan's own check); a household's rule
+    // does not hold here, the family's edit is the meal-wide decision (re-review 7 R7-1).
     const h = d.households.load().household;
-    d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf));
+    d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf, { own: true }));
     return { body: { ok: true } };
   });
 }

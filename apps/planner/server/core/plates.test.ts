@@ -254,4 +254,18 @@ describe("a menu edit on the Week page keeps each person's plate in step (live r
     await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Paneer butter masala" }] });
     expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates).toEqual([{ who: "yogesh", dishes: ["Steamed rice", "Paneer butter masala"] }, { who: "evani", dishes: ["Steamed rice"] }]);
   });
+
+  // Re-review 7, R7-1 (rv/menuedit2.test.ts): the family's edit is the meal-wide decision; only a person's own rule keeps a dish off.
+  it("a dish the family adds against a household rule lands on the plates and counts", async () => {
+    const k = await boot({ now: NOW });
+    const cur = k.planner.week.households.load();
+    const person = (id: string) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
+    const tree = cur.household.tree.map((n) => (n.id === "household" ? { ...n, needs: [...(n.needs ?? []), { id: "no-paneer", text: "No paneer", meals: [], hard: true, said: { quote: "we don't eat paneer" } }] } : n));
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: [...tree, person("yogesh"), person("evani")] as never } }, "test");
+    const DAY = "2026-12-05";
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: [{ dish: "Steamed rice" }, { dish: "Toor dal" }, { dish: "Paneer butter masala" }] });
+    expect(k.planner.week.plans.list(DAY, DAY)[0]!.plates.map((p) => p.dishes)).toEqual([["Steamed rice", "Toor dal", "Paneer butter masala"], ["Steamed rice", "Toor dal", "Paneer butter masala"]]);
+  });
 });
