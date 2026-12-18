@@ -89,6 +89,8 @@ export type LoopInput = {
  *  meal not locked. It goes to the log only, never to the family's message (owner, 10 Dec); the plan is the model's best round. */
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; newToFamily: string[]; trace: string[]; unfixed: string[];
   /** Default portions read this run for the kept plan's dishes, by person id, for the caller to keep. */ portions?: Map<string, Portion[]>;
+  /** The needs this message changed that the last scoring still finds not met, with the node each is about (fix round 10). */
+  unmet?: { id: string; who: string; text: string }[];
 
   /** Dishes found for a gap this run (suggest), used or not. */ found: FoundDish[] }
   | { ok: false; code: string; message: string; trace: string[] };
@@ -551,6 +553,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     }
     return out;
   };
+  /** The people a need is about: its node and everyone under it. */
+  const needPeople = (id: string): Set<string> => {
+    const node = allNeeds(i.household).find((n) => n.id === id)?.node;
+    const out = new Set<string>(node ? [node] : []);
+    for (let grew = true; grew;) { grew = false; for (const n of i.household.tree) if (n.parent && out.has(n.parent) && !out.has(n.id)) { out.add(n.id); grew = true; } }
+    return out;
+  };
   const tried = new Set<string>();
   const mayChange = (k: string) => !i.locked.has(k) && !tried.has(k) && (!i.recheck || i.recheck.meals.has(k)) && best.some((m) => mealKey(m) === k && m.status === "cook");
   const revisable = (s: Scores, current: PlannedMeal[] = best): [string, string[]][] => {
@@ -561,6 +570,17 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       needs: s.needs.filter((r) => !!i.changedNeeds?.has(r.id)) })].filter(([k]) => mayChange(k))
       : [...failing(s)].filter(([k]) => mayChange(k)
         && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k) && (i.changedNeeds === null || i.changedNeeds.has(r.id)))));
+    // A changed need the scorer finds not met but ties to no meal (live run 12: "eat a bit lighter" is judged on the plan as a
+    // whole) sends the re-check meals of the people it is about, where they eat, to revise with its reason.
+    if (i.recheck) for (const r of s.needs.filter((x) => !x.met && !x.meals.length && !!i.changedNeeds?.has(x.id))) {
+      const people = needPeople(r.id);
+      for (const m of current) {
+        const k = mealKey(m);
+        if (!mayChange(k) || !m.plates.some((p) => people.has(p.who) && (i.recheck!.who.has("*") || i.recheck!.who.has(p.who)))) continue;
+        const at = out.find(([x]) => x === k);
+        if (at) { if (!at[1].includes(r.why)) at[1].push(r.why); } else out.push([k, [r.why]]);
+      }
+    }
     // A dish the family took off, or one a hard need keeps off that plate, still on a plate fails its meal, whatever the scorer said.
     // A target gap sends its day's meals that may change to revise.
     for (const f of [...stillOn(current), ...hardBroken(current), ...firmGaps(current).map((g) => g.text), ...tooNew(current).map((g) => g.text)]) {
@@ -708,7 +728,14 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   flush(heldContents, bookBase?.keep, "contents");
   const portions = new Map<string, Portion[]>();
   for (const x of heldPortions.filter((y) => onPlan.has(norm(y.row.dish)))) portions.set(x.who, [...(portions.get(x.who) ?? []), x.row]);
-  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, found, portions };
+  // A need this message changed that the last scoring still finds not met (fix round 10): said by the caller, so the answer
+  // never claims it.
+  const unmet = bestScores.needs.filter((r) => !r.met && !!i.changedNeeds?.has(r.id)).flatMap((r) => {
+    const n = allNeeds(i.household).find((x) => x.id === r.id);
+    return n ? [{ id: r.id, who: n.node, text: n.text }] : [];
+  });
+  for (const u of unmet) log(`loop: changed need still not met after the last round: ${u.who} "${u.text}"`);
+  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, found, portions, unmet };
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

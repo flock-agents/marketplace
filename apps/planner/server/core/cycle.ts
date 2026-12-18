@@ -301,6 +301,11 @@ export function changedNeedIds(before: Household, after: Household, read: Change
   return ids;
 }
 
+/** A need this message changed that the plan still does not meet after the last round (loop.ts unmet; fix round 10, live run
+ *  12: "eat a bit lighter" left unmet was claimed done): one plain fact each, so the answer never claims it. */
+export const unmetNotes = (unmet: readonly { who: string; text: string }[] | undefined, tree: readonly TreeNode[]): string[] =>
+  [...new Set((unmet ?? []).map((u) => `${tree.find((n) => n.id === u.who)?.name ?? u.who}'s "${u.text}" is not met by the plan yet: no change the planner tried met it.`))];
+
 /** The meals shown with the answer to a question about the plan: the planned meals it is about (the read's plan_meals, by date
  *  and meal name), or the whole plan when it names none of them (owner, 7 Dec: "what's for dinner tonight?" got the whole week). */
 export function askedMeals(shown: PlannedMeal[], asked: readonly { date: string; meal: string }[]): PlannedMeal[] {
@@ -795,6 +800,7 @@ export function cycle(d: CycleDeps) {
     const before = ahead.map(asPlanned);
     const trace: string[] = [];
     const changed: PlannedMeal[] = [];
+    const unmet: { who: string; text: string }[] = [];
     const facts = noFacts();
     // What tell saved for these meals ("Saved for this Friday only."), said in this answer (owed.ts OwedTarget.said).
     facts.saved.push(...new Set(want.targets.filter((t) => asked.has(mealKey(t))).map((t) => t.said).filter((x): x is string => !!x)));
@@ -804,6 +810,7 @@ export function cycle(d: CycleDeps) {
         const done = await planRun({ stored, range: ahead, start: today, targets, trace, shown: () => planAhead(stored, today), changedNeeds });
         if (!done.ok) return failed(done.code);
         changed.push(...done.changed);
+        unmet.push(...(done.unmet ?? []));
         // A removal they asked for that is still on a plate is said from the rows (never claimed off).
         const removed = targets.flatMap((t) => (t.remove ?? []).filter((dish) => removedFrom(before.find((m) => mealKey(m) === mealKey(t)), dish).length).map((dish) => ({ meal: mealKey(t), dish })));
         facts.notes.push(...stillOnLines(planAhead(stored, today), removed));
@@ -816,6 +823,7 @@ export function cycle(d: CycleDeps) {
           shown: () => planAhead(stored, today), changedNeeds, recheck: { locked: lockedSoon(range, today, d.time?.(), stored.household.routine.meals), meals: scopeMeals, who: new Set(want.who), hold: new Set(want.hold) } });
         if (!done.ok) return failed(done.code);
         changed.push(...done.changed.filter((m) => !changed.some((x) => mealKey(x) === mealKey(m))));
+        unmet.push(...(done.unmet ?? []));
       }
     } catch (e) {
       return failed(e instanceof Error ? e.message : String(e));
@@ -826,6 +834,7 @@ export function cycle(d: CycleDeps) {
     const days = new Set([...changed.map((m) => m.date), ...changedDates(before, all)]);
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: nothing had to change");
     const { tree } = view(stored);
+    facts.notes.push(...unmetNotes(unmet, tree));
     facts.changed = withPortionChanges(changedMeals(before, all, tree, undefined, d.households.load().household), lastRun.portions, all, tree);
     // The view: each changed day in full, the whole plan when most of it changed. Nothing changed: no view.
     const shown = days.size ? wholeDays(all, changeShown(all, changed, { planQuestion: null, planMeals: [] }), days) : [];
@@ -1418,6 +1427,7 @@ export function cycle(d: CycleDeps) {
         const stillOn = stillOnLines(planAhead(next, today), removed);
         if (stillOn.length) d.log(`${andList(removed.map((x) => x.dish))} asked off, still on the rows: said as a fact`);
         notes.push(...stillOn);
+        notes.push(...unmetNotes(done.unmet, view(next).tree));
         changedAny = updated;
         recheckRan = recheck;
         if (recheck) d.log(updated ? `household change: ${done.changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : !done.trace.includes("revise") ? "household change: nothing had to change" : "household change: a meal fails, no better one kept");

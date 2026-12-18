@@ -801,6 +801,60 @@ describe("nutrition targets in the plan loop", () => {
     expect(at("2026-12-16").plates.map((p) => p.dishes)).toEqual([["Plain rice"], ["Plain rice"]]);
   });
 
+  // Live run 12 (fix round 10 item 1): the scorer marked "eat a bit lighter" NOT MET and named no meal, so nothing was revised and
+  // update_plan said nothing had to change. A changed need of the people a re-check is about, failing with no meal named, sends
+  // their re-check meals to revise; left unmet after the last round, the result says so (`unmet`).
+  const lighterRig = (metWhen: (plan: PlannedMeal[]) => boolean) => {
+    const h = fam(true);
+    h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true },
+      needs: [{ id: "lighter", text: "wants to eat a bit lighter", meals: [], hard: false, scope: "range", nutrients: ["kcal"], said: { quote: "Mom wants to eat lighter" } }] } as never);
+    const both = (dish: string, mom = dish) => [{ who: "dad", dishes: [dish] }, { who: "mom", dishes: [mom] }];
+    const revised: string[] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
+      if (purpose === "numbers") {
+        const asked = numbersAsked({ user: prompt.user } as never);
+        return { ok: true, json: { dishes: asked.dishes.map((dish) => ({ dish, ...asIngredients({ unit: "katori", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
+          portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
+      }
+      const want = ids(prompt.user);
+      if (purpose === "revise") revised.push(...want);
+      return { ok: true, json: { meals: want.map((id) => ({ id, status: "cook", dishes: ["Paneer curry", "Clear soup"], plates: both("Paneer curry", "Clear soup") })) } as any };
+    };
+    // Every plate passes; the wish is judged on the plan as a whole, with no meal named.
+    const scorer: Scorer = async (input) => {
+      const met = metWhen(input.plan);
+      return { ok: true, json: { meals: input.plan.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 8, ok: true, why: "fine" })) })),
+        sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [{ id: "lighter", met, why: met ? "lighter now" : "the meals are as heavy as before", meals: [] }] } as unknown as Scores };
+    };
+    const range = [{ date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: both("Plain rice") },
+      { date: "2026-12-16", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: both("Plain rice") }] as unknown as PlannedMeal[];
+    const go = () => planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: new Set(["lighter"]), numbers: bookOf(["plain rice", "paneer curry"]), recheck: { meals: new Set(["2026-12-15 Lunch", "2026-12-16 Lunch"]), who: new Set(["mom"]), hold: new Set(["mom"]) } });
+    return { go, revised };
+  };
+  const momSoup = (plan: PlannedMeal[]) => plan.every((m) => m.plates.some((p) => p.who === "mom" && p.dishes.includes("Clear soup")));
+
+  it("a re-check's changed need failing with no meal named revises that person's re-check meals, their plate only", async () => {
+    const r = lighterRig(momSoup);
+    const out = await r.go();
+    if (!out.ok) throw new Error("loop failed");
+    expect([...new Set(r.revised)].sort()).toEqual(["2026-12-15|Lunch", "2026-12-16|Lunch"]);
+    for (const m of out.plan) {
+      expect(m.plates.find((p) => p.who === "mom")!.dishes).toEqual(["Clear soup"]);
+      expect(m.plates.find((p) => p.who === "dad")!.dishes).toEqual(["Plain rice"]);
+    }
+    expect(out.unmet).toEqual([]);
+  });
+
+  it("a re-check's changed need still not met after the last round is in the result's unmet, with its person", async () => {
+    const r = lighterRig(() => false);
+    const out = await r.go();
+    if (!out.ok) throw new Error("loop failed");
+    expect(r.revised.length).toBeGreaterThan(0);
+    expect(out.unmet).toEqual([{ id: "lighter", who: "mom", text: "wants to eat a bit lighter" }]);
+  });
+
   // R6-3 (owner, 18 Dec): "if a dish is liked by one person it is made for everyone, unless there is a strong dislike for one
   // person": a like about one person is not held to their plate; the others' target gaps still stay out of its revise.
   // Re-review 8, R8-1: with no plate held, everyone's plate may change, so every tracked person's target gap is in the revise.

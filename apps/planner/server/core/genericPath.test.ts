@@ -220,3 +220,29 @@ describe("update_plan with a target still missed", () => {
     expect(r.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
   });
 });
+
+// Fix round 10 (live run 12): "Viru wants to eat a bit lighter" was judged NOT MET on the plan as a whole, with no meal named:
+// nothing was revised, update_plan said nothing had to change, and the Butler claimed lighter plates. Now that person's re-check
+// meals are revised; still unmet after the last round, the answer says so as a fact.
+describe("update_plan with a soft wish the scorer ties to no meal", () => {
+  it("revises the person's meals; still not met, the facts say so", async () => {
+    const both = (date: string, m: string, dishes: string[]): PlannedMeal => ({ date, meal: m, status: "cook", dishes,
+      plates: [{ who: "dad", dishes }, { who: "mom", dishes }] });
+    const week = [both("2026-12-02", "Lunch", ["Rice", "Toor dal"]), both("2026-12-03", "Lunch", ["Rice", "Moong dal"])];
+    const read = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text: "Eat a bit lighter", hard: false, nutrients: ["kcal"], said: { quote: "dad wants to eat a bit lighter" } }] } };
+    let kit: Awaited<ReturnType<typeof home>> | null = null;
+    const lighterId = () => kit!.planner.week.households.load().household.tree.flatMap((n) => n.needs ?? []).find((x) => x.text === "Eat a bit lighter")!.id;
+    const score = () => ({ ...allPass(week, ["veg"]), needs: [{ id: "veg", met: true, why: "kept", meals: [] }, { id: lighterId(), met: false, why: "the meals are as heavy as before", meals: [] }] });
+    const revised = week.map((m) => ({ ...m, plates: m.plates.map((p) => (p.who === "dad" ? { ...p, dishes: ["Clear soup"] } : p)) }));
+    const model = fakeModel({ read: [read], score: [score], revise: [{ meals: revised, new_to_family: [] }] });
+    kit = await home(model, { firstPlan: PAST_WEEK, settled: true, plan: week });
+    const stored = kit.planner.week.households.load();
+    const person = (id: string, name: string) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true } });
+    kit.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [...stored.household.tree, person("dad", "Dad"), person("mom", "Mom")] } as never }, "test");
+    const told = await kit.op("tell", { lines: [{ text: "dad wants to eat a bit lighter", who: "Yogesh" }] });
+    expect(told.plan_update).toBeTruthy();
+    const r = await kit.op("update_plan", { meals: told.plan_update.meals });
+    expect(model.purposes()).toContain("revise");
+    expect(said(r)).toContain(`Dad's "Eat a bit lighter" is not met by the plan yet`);
+  });
+});
