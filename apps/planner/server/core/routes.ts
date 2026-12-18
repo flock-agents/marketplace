@@ -197,7 +197,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}), ...focus } };
   };
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
-  const factsBody = (f: Facts, household: unknown) => { const view = withShortLines(f.view, f.still_short); return ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view,
+  /** `short`: the short days go into the view (fix round 9); never on set_tracking's portion read-back (turning tracking on only
+   *  informs, owner 16 Dec). */
+  const factsBody = (f: Facts, household: unknown, short = true) => { const view = short ? withShortLines(f.view, f.still_short) : f.view; return ({ saved: f.saved, changed: f.changed, still_short: f.still_short, ask: f.ask, view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
     ...(view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) }); };
 
@@ -367,7 +369,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (sender !== undefined && sender !== null && typeof sender !== "string") refuse("who must be the sender's name");
     const r = await d.cycle.setTracking(on as boolean, by, typeof sender === "string" ? sender : null);
     const household = r.facts.view ? await d.household().catch(() => null) : null;
-    return { body: { ok: r.ok, ...factsBody(r.facts, household) } };
+    return { body: { ok: r.ok, ...factsBody(r.facts, household, false) } };
   });
 
   write("/api/plan", async (b) => {
