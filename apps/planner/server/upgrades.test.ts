@@ -9,7 +9,10 @@ import { fakeModel } from "./core/fakeModel.fixture";
 import { portionPeople } from "./core/numbers";
 import { WHO_SCHEMA, WHO_SYSTEM } from "./core/whoIsWho";
 
+/** The last version of all; BEFORE_MODEL: the last sync step a home with no model call yet reaches (the model steps wait). */
 const LAST = UPGRADES[UPGRADES.length - 1].version;
+const BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).at(-1)!.version;
+const SYNC_BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).length;
 
 const NOW = new Date(2026, 11, 14, 10);
 const TODAY = "2026-12-14", TOMORROW = "2026-12-15";
@@ -66,9 +69,9 @@ describe("the 5.6 upgrade", () => {
     expect(k.rows("items").find((i) => i.item === "curd")).toMatchObject({ last_bought: "2026-12-01", lasts_days: 2, confident: 0 });
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
-    // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe(LAST);
-    expect(logged).toHaveLength(UPGRADES.length);
+    // Done once: the version is kept, and a second run does nothing (the steps after the model's wait for it).
+    expect(k.rows("house")[0].data_version).toBe(BEFORE_MODEL);
+    expect(logged).toHaveLength(SYNC_BEFORE_MODEL);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -78,8 +81,8 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(UPGRADES.length);
-    expect(k.rows("house")[0].data_version).toBe(LAST);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(SYNC_BEFORE_MODEL);
+    expect(k.rows("house")[0].data_version).toBe(BEFORE_MODEL);
   });
 
   it("versions compare by their numbers", () => {
@@ -241,7 +244,8 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
     expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6"]);
-    expect(UPGRADES.every((u) => olderThan(u.version, "5.7.5"))).toBe(true);
+    // 5.7.7 (measures) comes after them and runs once they are done.
+    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7"]);
   });
 
   it("on Viru-like notes (a wife, a son aged four): one call; age and sex filled where missing; a kept age stays; stages follow", async () => {
@@ -261,7 +265,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect([of("mother").age, of("mother").sex]).toEqual([70, "woman"]);
     expect(tree.some((n) => n.id === "ghost")).toBe(false);
     expect(Object.fromEntries(portionPeople(k.planner.week.households.load().household, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", wife: "woman", son: "child", mother: "elder" });
-    expect(k.rows("house")[0].data_version).toBe("5.7.6");
+    expect(k.rows("house")[0].data_version).toBe(LAST);
     expect(logged).toContain('data 5.7.5 (who is who from the notes): {"people":4}');
     // 5.7.6 runs the same step again: done with no second call in the same run.
     expect(logged).toContain('data 5.7.6 (who is who from the notes, again): {}');
@@ -280,7 +284,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     const model = fakeModel({ people: [ANSWER] });
     await run(k, askWith(model));
     expect(model.calls).toHaveLength(1);
-    expect(k.rows("house")[0].data_version).toBe("5.7.6");
+    expect(k.rows("house")[0].data_version).toBe(LAST);
   });
 
   it("nobody missing anything and nothing said of anyone (no count to read): done with no call", async () => {
@@ -288,7 +292,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     const { k, model, ask } = await home([ANSWER], full);
     await run(k, ask);
     expect(model.calls).toHaveLength(0);
-    expect(k.rows("house")[0].data_version).toBe("5.7.6");
+    expect(k.rows("house")[0].data_version).toBe(LAST);
   });
 
   it("due only on a home whose sync steps are done: a fresh test home (no version) is never asked", async () => {
@@ -329,7 +333,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     const logged: string[] = [];
     await run(k, ask, logged);
     expect(model.purposes()).toEqual(["people"]);
-    expect(k.rows("house")[0].data_version).toBe("5.7.6");
+    expect(k.rows("house")[0].data_version).toBe(LAST);
     expect(logged).toContain('data 5.7.6 (who is who from the notes, again): {"people":3}');
     const h = k.planner.week.households.load().household;
     expect(Object.fromEntries(portionPeople(h, null).map((p) => [p.id, p.stage]))).toEqual({ self: "man", wife: "woman", son: "child", "father-in-law": "elder", meera: "teen girl" });
@@ -424,5 +428,53 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     expect(model.purposes()).toEqual(["people"]);
     expect(r.view).toBe("I have assumed man portion sizes for Viru, woman for Ekta, child for Anay, and elder for Kamla, correct me if I am wrong.\nTomorrow:\nLunch:\n"
       + "Viru: Besan chilla 3\nEkta: Besan chilla 2\nAnay: Besan chilla 1½\nKamla: Besan chilla 2");
+  });
+});
+
+// 5.7.7 (owner, 18 Dec): the 150 ml bowl is gone; each dish takes the measure of its type. Rice from the catalog is a big bowl
+// (300 ml), dal a katori (150 ml), chaas a glass (250 ml); a dish the catalog does not know stays at 150 ml, as a katori.
+describe("the 5.7.7 upgrade (measures by the type of food)", () => {
+  const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+  it("the book's numbers and every portion row move to the new measure by millilitres; the family's counts kept as the same amount", async () => {
+    const { library, house } = await import("./db/schema");
+    const { dishNumbers } = await import("./dishBook");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.7.6" }).run();
+    const per = (kcal: number) => ({ kcal, protein_g: 4, carbs_g: 30, fat_g: 2, fibre_g: 1 });
+    const row = (name: string, nutrition: object) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Lunch", name, origin: "family_added", contains: "[]",
+      nutrition: JSON.stringify(nutrition), updated_by: "app" }).run();
+    row("Steamed rice", { unit: "bowl", per: per(200), from: "family", ingredients: [{ name: "rice", grams: 45 }] });
+    row("Nani's dal", { unit: "bowl", per: per(150), from: "model", ingredients: [{ name: "toor dal", grams: 25 }] });
+    row("Chaas", { unit: "cup", per: per(60), from: "model", ingredients: [{ name: "curd", grams: 80 }] });
+    row("Masala chai", { unit: "cup", per: per(90), from: "model", ingredients: [{ name: "milk", grams: 100 }] });
+    const stored = k.planner.week.households.load();
+    const tree = [person("household", { kind: "household", nutrition: { on: true } }), person("ekta", { portions: [
+      { dish: "Steamed rice", count: 1, unit: "bowl", by: "family" }, { dish: "Steamed rice", meal: "Dinner", count: 1.5, by: "family" },
+      { dish: "Jeera rice", count: 1.25, unit: "bowl", by: "model", stage: "woman" }, { dish: "Nani's dal", count: 0.75, by: "family" },
+      { dish: "Chaas", count: 1, by: "model" }, { dish: "Masala chai", count: 1, by: "family" }, { dish: "Phulka", count: 2, unit: "piece", by: "family" },
+      { dish: "Mystery stew", count: 2, unit: "bowl", by: "family" }] })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.7 (measures by the type of food): {"numbers":3,"rows":6,"homes":1}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.7");
+    // Rice per big bowl: twice the bowl's numbers and grams; dal per katori as it was; chaas per glass (250/200); chai stays a cup.
+    expect(dishNumbers(k.kit.db, "Steamed rice")).toEqual({ unit: "big bowl", per: { kcal: 400, protein_g: 8, carbs_g: 60, fat_g: 4, fibre_g: 2 }, from: "family", ingredients: [{ name: "rice", grams: 90 }] });
+    expect(dishNumbers(k.kit.db, "Nani's dal")).toMatchObject({ unit: "katori", per: per(150) });
+    expect(dishNumbers(k.kit.db, "Chaas")).toMatchObject({ unit: "glass", per: { kcal: 75 } });
+    expect(dishNumbers(k.kit.db, "Masala chai")).toMatchObject({ unit: "cup", per: per(90) });
+    expect(k.planner.week.households.load().household.tree.find((n) => n.id === "ekta")!.portions).toEqual([
+      // 1 bowl of rice is ½ big bowl; 1½ bowls ¾; 1¼ bowls is ⅝, a tie, down to ½.
+      { dish: "Steamed rice", count: 0.5, unit: "big bowl", by: "family" }, { dish: "Steamed rice", meal: "Dinner", count: 0.75, unit: "big bowl", by: "family" },
+      { dish: "Jeera rice", count: 0.5, unit: "big bowl", by: "model", stage: "woman" }, { dish: "Nani's dal", count: 0.75, unit: "katori", by: "family" },
+      // A count with no unit for a dish that moved from a cup to a glass keeps its cups; chai's cup is still a cup.
+      { dish: "Chaas", count: 1, unit: "cup", by: "model" }, { dish: "Masala chai", count: 1, by: "family" }, { dish: "Phulka", count: 2, unit: "piece", by: "family" },
+      { dish: "Mystery stew", count: 2, unit: "katori", by: "family" }]);
+    // Twice: nothing is in a bowl any more.
+    k.kit.db.update(house).set({ data_version: "5.7.6" }).run();
+    const again: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => again.push(l));
+    expect(again).toEqual(['data 5.7.7 (measures by the type of food): {"numbers":0,"rows":0,"homes":0}']);
   });
 });
