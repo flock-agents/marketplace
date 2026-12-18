@@ -30,6 +30,7 @@ export interface WASocketLike {
   end(error?: Error): void;
   groupFetchAllParticipating?(): Promise<Record<string, { id?: string; subject?: string }>>;
   resyncAppState?(collections: string[], isInitialSync: boolean): Promise<void>;
+  onWhatsApp?(...phones: string[]): Promise<Array<{ jid: string; exists: unknown }> | undefined>;
 }
 
 /** A connection's saved link: Baileys' credentials and keys in the data folder's auth/. */

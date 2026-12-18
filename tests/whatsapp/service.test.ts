@@ -615,7 +615,7 @@ describe("sending", () => {
     expect(w.sockets.every((s) => s.ended)).toBe(true);
   });
 
-  it("refuses lists, mass mentions and a missing text before connecting, and a chat not in the list before sending", async () => {
+  it("refuses lists, mass mentions and a missing text before connecting, and a name with no chat before sending", async () => {
     const w = track(linkedWorld());
     expect(await codeOf(w.wa.sendMessage({ chat: ["Mom", "Ravi"], text: "hi" }))).toBe("ONE_RECIPIENT");
     expect(await codeOf(w.wa.sendMessage({ chat: "Mom", to: "919800000000", text: "hi" }))).toBe("ONE_RECIPIENT");
@@ -624,9 +624,49 @@ describe("sending", () => {
     expect(await codeOf(w.wa.sendMessage({ chat: "Mom", text: "  " }))).toBe("MISSING_PARAM");
     expect(await codeOf(w.wa.sendMessage({ chat: "x".repeat(3), text: "a".repeat(4001) }))).toBe("TOO_LONG");
     expect(w.sockets.length).toBe(0);
-    expect(await codeOf(w.wa.sendMessage({ chat: "+919800000000", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+    expect(await codeOf(w.wa.sendMessage({ chat: "Mom", recipients: ["+919632104368"], text: "hi" }))).toBe("ONE_RECIPIENT");
+    expect(await codeOf(w.wa.sendMessage({ chat: "Mom", numbers: "919632104368", text: "hi" }))).toBe("ONE_RECIPIENT");
+    expect(await codeOf(w.wa.sendMessage({ chat: "status@broadcast", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+    expect(await codeOf(w.wa.sendMessage({ chat: "999@g.us", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+    expect(await codeOf(w.wa.sendMessage({ chat: "+919800000000", text: "hi" }))).toBe("NOT_ON_WHATSAPP");
     expect(w.sockets.flatMap((s) => s.sent)).toEqual([]);
     expect(limits(w).sends).toEqual([]);
+  });
+
+  it("sends to a new number that is on WhatsApp, however it is written", async () => {
+    const w = track(linkedWorld());
+    for (const chat of ["+91 96321 04368", "+91-96321-04368", "0091 9632104368", "919632104368", "096321 04368", "96321 04368"]) {
+      const out: any = await w.wa.sendMessage({ chat, text: `Hello ${chat}` });
+      expect(out).toMatchObject({ chat: "+919632104368", id: "919632104368@s.whatsapp.net", kind: "person", sent: true });
+    }
+    expect(w.sockets.flatMap((s) => s.sent.map((m) => m.jid))).toEqual(Array(6).fill("919632104368@s.whatsapp.net"));
+    const asks = w.sockets.flatMap((s) => s.whatsAppAsks);
+    expect(asks[0]).toBe("919632104368");
+    expect(new Set(asks)).toEqual(new Set(["919632104368"]));
+  });
+
+  it("a number with no WhatsApp is a plain, final refusal; nothing is sent", async () => {
+    const w = track(linkedWorld());
+    const err = await w.wa.sendMessage({ chat: "+91 98000 00000", text: "hi" }).catch((e) => e);
+    expect(err.code).toBe("NOT_ON_WHATSAPP");
+    expect(err.message).toMatch(/\+919800000000 has no WhatsApp/);
+    expect(err.message).toMatch(/final/);
+    expect(w.sockets.flatMap((s) => s.sent)).toEqual([]);
+    expect(limits(w).sends).toEqual([]);
+  });
+
+  it("a local number with no country code known asks for one", async () => {
+    const w = track(world((sock, n) => { sock.open(); if (n === 0) sock.emit("messaging-history.set", history()); }, { linked: true, me: "someone@lid" }));
+    expect(await codeOf(w.wa.sendMessage({ chat: "96321 04368", text: "hi" }))).toBe("NEED_COUNTRY_CODE");
+  });
+
+  it("a name that matches no chat says so and how to reach someone new, never that it was renamed only", async () => {
+    const w = track(linkedWorld());
+    const err = await w.wa.sendMessage({ chat: "Greenwood School", text: "hi" }).catch((e) => e);
+    expect(err.code).toBe("CHAT_NOT_FOUND");
+    expect(err.message).toMatch(/There is no chat named "Greenwood School"/);
+    expect(err.message).toMatch(/give their phone number with the country code/);
+    expect(w.sockets.flatMap((s) => s.whatsAppAsks)).toEqual([]);
   });
 
   it("waits between sends: the gap plus a random 1 to 3 second pause, never a refusal", async () => {
@@ -898,14 +938,14 @@ describe("chats by id, and a chat that is gone", () => {
     expect(err.message).not.toMatch(/try again|retry later|in a (minute|moment)|wait a/i);
   });
 
-  it("a contact saved in the phone with no chat stored yet is read by its saved name or number, and never sent to", async () => {
+  it("a contact saved in the phone with no chat stored yet is read and sent to by its saved name or number", async () => {
     const w = track(linkedWorld((sock) => { sock.contacts = [{ id: "919861907330@s.whatsapp.net", name: "Koala Jr. Kg." }]; }));
     await w.wa.listChats({});
     const byName: any = await w.wa.readChat({ chat: "Koala Jr. Kg." });
     expect(byName).toMatchObject({ chat: "Koala Jr. Kg.", id: "919861907330@s.whatsapp.net", messages: [] });
     const byNumber: any = await w.wa.readChat({ chat: "+91 98619 07330" });
     expect(byNumber.chat).toBe("Koala Jr. Kg.");
-    expect(await codeOf(w.wa.sendMessage({ chat: "Koala Jr. Kg.", text: "hi" }))).toBe("CHAT_NOT_FOUND");
+    expect(await w.wa.sendMessage({ chat: "Koala Jr. Kg.", text: "hi" })).toMatchObject({ chat: "Koala Jr. Kg.", id: "919861907330@s.whatsapp.net", sent: true });
   });
 });
 
