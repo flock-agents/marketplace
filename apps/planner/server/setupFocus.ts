@@ -135,7 +135,7 @@ export const OPS_ROUTE = "Each planner_X tool is the Meal Planner's operation X.
 const planCall = (input: string) => `planner_plan ${input} (or POST /api/apps/planner/ops/plan with ${input} as the body)`;
 
 /** The first plan is an action, and never said to be made before it is. */
-export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN_RULE}. Never say the plan is made or setup is done until it answers with the plan. If it fails, tell them the plan is coming shortly.`;
+export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN_RULE}. Never say the plan is made or setup is done until it answers with the plan. If it fails, say plainly the plan did not get made and ask them to send their request again in a few minutes; never say it is coming, on its way or being put together.`;
 
 /** Nothing to do until they reply: never read as done. */
 export const WAIT = "Waiting for their reply: setup is not finished. Never tell them it is done or that the plan is made. When they reply, pass their words to planner_tell { lines } and do what its focus says.";

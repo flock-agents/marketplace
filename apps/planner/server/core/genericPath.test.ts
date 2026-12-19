@@ -10,6 +10,7 @@ import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
 import { lockedSoon } from "./cycle";
 import { GROCERY_ASK } from "./grocery";
+import { PLAN_LAST } from "./plan";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const plate = (dishes: string[]) => [{ who: "household", dishes }];
@@ -61,7 +62,7 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     // The plan call: the change in their words, every meal ahead it may change, and only the changed ones back.
     const plan = model.calls[1].user;
     expect(plan).toContain(`What the family asked now: "${LINE}"`);
-    expect(plan).toContain("return only the meals you change");
+    expect(plan.trimEnd().endsWith(PLAN_LAST)).toBe(true);
     for (const m of WEEK) expect(plan).toContain(`- ${m.date}|${m.meal}`);
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
@@ -217,7 +218,7 @@ describe("update_plan with a target still missed", () => {
     expect(r.facts.still_short).toBeUndefined();
   });
 
-  it("the target reaches the plan call as the family's firm numbers, and the scorer as a finding on her plates with the day totals before", async () => {
+  it("the target reaches the plan call as the family's firm numbers, never the scorer as a plate finding", async () => {
     const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
     const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
@@ -226,8 +227,8 @@ describe("update_plan with a target still missed", () => {
     const plan = model.calls.find((c) => c.purpose === "plan")!;
     expect(plan.user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions):");
     const score = model.calls.find((c) => c.purpose === "score")!;
-    expect(score.user).toContain("code found:");
-    expect(score.user).toContain("code found: Mom, Wed 2 Dec: 29 g protein of their 200 g a day (Breakfast 12, Lunch 13, Dinner 5); 23 before this change.");
+    // The scorer judges a target on its own item from the day totals (decide.ts, 5.7.0-beta.8), never as a finding on a plate.
+    expect(score.user).not.toContain("of their 200 g a day");
   });
 
   it("said once: a later change that leaves the same numbers does not repeat it; a question naming her says it again", async () => {
@@ -285,5 +286,33 @@ describe("update_plan with a soft wish the scorer ties to no meal", () => {
     expect(told.plan_update).toBeTruthy();
     const r = await kit.op("update_plan", told.plan_update);
     expect(said(r)).toContain(`Dad's "Eat a bit lighter" is not met by the plan yet`);
+  });
+});
+
+// 5.7.0-beta.8 (the rounds eval: a like was saved and nothing re-planned): a newly saved like always goes to the planner, with the
+// family's words when the read gave none; when no meal fits it, it waits for the next plan and the answer says so.
+describe("a new like re-plans", () => {
+  const likeRead = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "household", text: "likes a new dish", hard: false, said: { quote: "we like a new dish" } }] }, replan: false, change: null };
+
+  it("the read said not to re-plan: re-planned anyway, with the family's own words as the change", async () => {
+    const dish = meal("2026-12-04", "Dinner", ["New dish"]);
+    const model = fakeModel({ read: [likeRead], plan: [{ meals: [dish] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? dish : m)), ["veg"])] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const r = await tellAndUpdate(k, { lines: [{ text: "we like a new dish", who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "plan", "score"]);
+    expect(model.calls[1]!.user).toContain('What the family asked now: "we like a new dish"');
+    expect(dinner(k, "2026-12-04")).toEqual(["New dish"]);
+    expect(r.facts.next_plan).toBeUndefined();
+  });
+
+  it("no meal changed for it: the facts say it is saved for the next plan, and facts_say tells the Butler to say so", async () => {
+    const model = fakeModel({ read: [likeRead], plan: [{ meals: [] }], score: [allPass(WEEK, ["veg"])] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const told = await k.op("tell", { lines: [{ text: "we like a new dish", who: "Yogesh" }] });
+    expect(told.plan_update).toBeTruthy();
+    const r = await k.op("update_plan", told.plan_update);
+    expect(r.facts.next_plan).toEqual(["Household: likes a new dish"]);
+    expect(r.facts.notes ?? []).not.toContain(expect.stringContaining("already fits"));
+    expect(r.facts_say).toContain("`next_plan` is a like no meal this week fits: say plainly it is saved for the next plan");
   });
 });

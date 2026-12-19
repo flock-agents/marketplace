@@ -64,9 +64,9 @@ export const UPDATE_PLAN_NEXT_AS_WRITTEN = "Call planner_update_plan now with pl
 export const UPDATE_PLAN_NEXT_THEN_AS_WRITTEN = "Call planner_update_plan now with plan_update as it is ({ change, meals }), then send its message word for word; then send this answer's own `message` too, word for word, as its own message after it. Say nothing of your own before them.";
 /** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and the
  *  changes that would lift it. */
-export type FactsExtra = { numbers?: boolean; short?: boolean; choices?: boolean };
+export type FactsExtra = { numbers?: boolean; short?: boolean; choices?: boolean; nextPlan?: boolean };
 export const factsExtra = (f: PlanFacts): FactsExtra => ({ ...(f.nutrition?.length ? { numbers: true } : {}), ...(f.still_short?.length ? { short: true } : {}),
-  ...(f.still_short?.some((x) => x.in_the_way?.length) ? { choices: true } : {}) });
+  ...(f.still_short?.some((x) => x.in_the_way?.length) ? { choices: true } : {}), ...(f.next_plan?.length ? { nextPlan: true } : {}) });
 /** After the first plan (owner 19 Dec: "After the first plan is made, everything is dynamic"): how the Butler answers `facts`.
  *  `withAsk`: the answer's `message` is the Meal Planner's own question (the grocery question), posted as written. `extra`: the
  *  nutrition facts it carries (owner 20 Dec: plain numbers; the plates and numbers stay on the Week page). */
@@ -79,6 +79,7 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   (extra.numbers ? " `nutrition` is each tracked person's day totals for the meals in `meals`: give a number only as given there, never one of your own." : "") +
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
   (extra.choices ? " Its `in_the_way` are the family's own rules as the changes that would lift it: say these once as choices; nothing changes until they pick one." : "") +
+  (extra.nextPlan ? " `next_plan` is a like no meal this week fits: say plainly it is saved for the next plan, never that it is in this plan." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */
 export const SEND_ASK = "Send message to the family exactly as written, as its own message, only to the people in send_to.";
@@ -131,7 +132,7 @@ export function planFactsOf(f: Facts): PlanFacts {
   const out: PlanFacts = { ...(f.changed.length ? { changed: f.changed.map(changedFact) } : {}), ...(f.meals?.length ? { meals: f.meals } : {}),
     ...(f.rules?.length ? { rules: f.rules } : {}), ...(notes.length ? { notes } : {}), ...(f.failed ? { failed: f.failed } : {}),
     ...(f.sources ? { sources: f.sources } : {}), ...(f.week_link ? { week_link: f.week_link } : {}), ...(f.nutrition?.length ? { nutrition: f.nutrition } : {}),
-    ...(ss.length ? { still_short: ss } : {}) };
+    ...(ss.length ? { still_short: ss } : {}), ...(f.next_plan?.length ? { next_plan: f.next_plan } : {}) };
   return out;
 }
 /** After the first plan, the planner's own questions are asked first by the Butler, in its words (`confirm`): the which-dish

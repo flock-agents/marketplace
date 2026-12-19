@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.7.0-beta.8
+
+A new plan scorer, rebuilt from the rounds eval and the judge's verdicts (owner, 20 Dec: "teach the scorer on what is good").
+
+- One question behind every check: would this family object? One model call answers every item, each with pass or fail, the reason and what to change in the same answer. Items are keyed by ids code gives them, so a reason is never lost to a name the model writes; an item left out is asked once more, then counted as a pass with a warning in the log. Minor issues are overlooked.
+- The items: one per meal (a hard rule broken; a plate against what that person said, a part the family always has at that meal by their own recent days, dishes their cuisine would not serve together, a portion far from their usual; empty and leftovers meals too), the change asked (not made, far bigger than their words, or other people's food changed when it did not need to), variety, and one per person with a target (their day went down because of this change, by code's margin: 4 g of protein a mean day or 10 g on one day, other nutrients by the same share of their target; or a target they were told is out of reach chased with oversized or odd plates; being short when told is fine).
+- Gone: the cooking-session item, the per-person plate items, the 0 to 4 bars, the separate reasons call and the per-meal "unasked change" item. A 0 to 4 quality per meal only breaks ties. Every round is scored on the whole plan.
+- Revise gets each failing item's reason and what to change.
+- Code's findings: "what changed" compares with the plan before the request and shows portions; variety counts only the plan's days, skips the family's staples and reads the history only for a dish right after they had it; a leftovers meal makes that day not fully counted instead of a silent 0; a plate note with no portion row (such as "smaller portion") is dropped, and the finding says the amount did not change. A change about how much someone eats may now carry a portion row in the plan call too.
+- A newly saved like re-plans, with the family's own words as the change. When no meal changes for it, the answer says it is saved for the next plan (`next_plan`, with a `facts_say` line).
+- The plan and revise prompts end on one rule: change only the meals this needs and leave every other meal as it is.
+- Facts: the days of changed meals carry each tracked person's day totals; still-short targets name the person (never "you"); a dish not counted yet is said in a short note.
+- The setup skill no longer says the plan is coming shortly when it failed: it says plainly the plan did not get made.
+
 ## 5.7.0-beta.7
 
 Stage's answers, as the owner chose (20 Dec), with nutrition facts added.

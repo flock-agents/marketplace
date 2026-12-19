@@ -1,19 +1,23 @@
-// Step 3, Score: one call judges the plan on the four criteria: each person's plate at each meal against their own needs, each
-// cooking session's effort against the cook's time, variety across the range, and every need on the tree. Code lists who eats each
-// meal (presence.ts), each one's plate and needs, and its own findings on each meal as text (loop.ts: never a verdict); the
-// judgement is the model's. Code only counts what fails and weighs the scores to compare rounds (loop.ts keep rule).
+// The LLM scorer of 5.6 (one call on the four criteria of that cycle), kept as the scorer the core's tests fake (PLANNER_SCORER=llm):
+// its answer is read into the plan scorer's items (decide.ts, 5.7.0-beta.8): one item per meal (a meal fails when any of its plates
+// fails, its plates' reasons together), variety, and each need; its cooking sessions are not read (owner, 20 Dec: the cook question
+// was dropped from the interview). This file also holds what every scorer shares: the scores' shape, the input, and how the loop
+// reads a scoring (failing items, the quality total for ties, the meals to change with their reasons).
 import type { Ask, Asked } from "./ask";
 import { dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
-import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DayNumbers, type DishNumbers, type Nutrient } from "./nutrition";
 import { lineage, needsFor, platesFor, presentAt } from "./presence";
-import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
+import { allNeeds, mealKey, type Household, type PlannedMeal } from "./types";
 
-export type PlateScore = { who: string; score: number; ok: boolean; why: string };
-export type MealScore = { date: string; meal: string; plates: PlateScore[] };
-export type Finding = { score: number; ok: boolean; why: string; meals: string[] };
-export type NeedScore = { id: string; met: boolean; why: string; meals: string[] };
-export type Scores = { meals: MealScore[]; sessions: Finding[]; variety: Finding; needs: NeedScore[] };
+/** What an item judges: one meal (all its plates), the change asked (the ask), variety across the plan's days, one person's target,
+ *  or one saved need (the 5.6 LLM scorer's checklist only). */
+export type ItemKind = "meal" | "ask" | "variety" | "target" | "need";
+/** One item's verdict, keyed by the id code gave it (a meal's key, "ask", "variety", a target's person and nutrient, a need's id):
+ *  `ok` false when it fails, `why` and what to `change` from the same answer, `meals` the meals to change when it fails (a meal item
+ *  its own), `quality` 0 to 4 for a meal (ties only), `who` the person a target item is about. */
+export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string };
+export type Scores = { items: Verdict[] };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
 four things and return JSON. Judge only from the household and the plan given (the family's own words first); never assume more.
@@ -79,17 +83,25 @@ export const SCORE_SCHEMA = {
 
 /** One of code's findings on a meal (loop.ts): `who` the person whose plate it is about, null for the meal as a whole. */
 export type Note = { key: string; who: string | null; text: string };
-/** `changeable`: the meals a failure may name for change (sessions, variety); `findings`: code's automatic observations across the
- *  days (repeats); `notes`: code's findings on each meal, read into that meal's questions; `before`: each changed meal as it was
- *  before this change, by key; `change`: what the family asked, in their words. */
+/** `toScore`: the meals judged, every round the same (the whole plan a run may change); `changeable`: the meals a failure may name
+ *  for change; `findings`: code's variety findings across the plan's days; `notes`: code's findings on each meal (a hard rule, a
+ *  dish taken off still there, new dishes past the allowance); `changes`: each changed meal's "what changed" line against the plan
+ *  before the request, portions included, by key; `change`: what the family asked, in their words. */
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[];
-  notes?: readonly Note[]; before?: Readonly<Record<string, string>>; change?: string;
+  notes?: readonly Note[]; changes?: Readonly<Record<string, string>>; change?: string;
   /** What the family asked for at a meal, by its key ("2026-12-05 Breakfast"): their word for that meal outranks the usual. */
   wants?: Record<string, string>;
   /** The dishes the family asked to take off a meal, by its key: never on any plate of it. */
   removed?: Record<string, readonly string[]>;
   /** Tracked people's dish numbers (nutrition.ts): plates show their numbers and targets. Absent: no numbers anywhere. */
-  numbersOf?: (dish: string) => DishNumbers | null };
+  numbersOf?: (dish: string) => DishNumbers | null;
+  /** Tracked people's days before this change (the plan before the request; for a new plan, the run's first plan): each target is
+   *  judged on whether this change lowered the day. */
+  baseDays?: readonly DayNumbers[];
+  /** When the family was told a person's target is not reachable with their meals, else null. */
+  told?: (who: string, nutrient: Nutrient) => string | null;
+  /** The family's own saved dishes (the dish book's). */
+  dishes?: readonly string[] };
 
 /** The family's own ask for a meal, and what they took off it, as a scorer reads it: for that meal only, what they asked beats the
  *  standing needs ("egg curry on weekends", each person's boiled eggs); the needs stay for every other meal. */
@@ -134,7 +146,7 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "The plan (each meal's dishes; the plates to score are below):", dishesText(i.plan), "",
     "Recent meals (history):", dishesText(i.history), "",
     ...(i.change ? [`What the family asked now: "${i.change}"`, ""] : []),
-    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m, i.numbersOf, i.notes, i.before?.[mealKey(m)]) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
+    "Plates to score:", i.toScore.length ? i.toScore.filter((m) => m.status === "cook").map((m) => platesText(i.household, m, i.numbersOf, i.notes, i.changes?.[mealKey(m)]) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
     ...wishNumbers(i),
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
@@ -146,61 +158,69 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(10, v)) : 0);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const keys = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
-const finding = (f: Partial<Finding> | undefined): Finding => ({ score: num(f?.score), ok: f?.ok === true, why: str(f?.why), meals: keys(f?.meals) });
 
-/** A way of scoring a range: the LLM's (scoreStep) or the decision model's (decide.ts). One run uses the one it was set to. */
+/** A way of scoring a range: the plan scorer (decide.ts) or the 5.6 LLM scorer (scoreStep). One run uses the one it was set to. */
 export type Scorer = (i: ScoreInput) => Promise<Asked<Scores>>;
 
-/** The LLM scorer: one call for the four criteria. */
+/** The 5.6 LLM scorer: one call, its answer read into items. */
 export const llmScorer = (ask: Ask): Scorer => (i) => scoreStep(ask, i);
 
+type LlmPlate = { who?: unknown; score?: unknown; ok?: unknown; why?: unknown };
+type LlmAnswer = { meals?: { date?: unknown; meal?: unknown; plates?: LlmPlate[] }[]; variety?: { score?: unknown; ok?: unknown; why?: unknown; meals?: unknown };
+  needs?: { id?: unknown; met?: unknown; why?: unknown; meals?: unknown }[] };
+/** The 5.6 scorer's answer as items: a meal fails when any plate fails (its quality the plates' mean, 0 to 4); variety; each need.
+ *  Its sessions are not read. */
+export function llmItems(j: LlmAnswer): Scores {
+  const items: Verdict[] = [];
+  for (const m of Array.isArray(j.meals) ? j.meals : []) {
+    const key = `${str(m?.date)} ${str(m?.meal)}`;
+    const plates = (Array.isArray(m?.plates) ? m.plates : []).map((p) => ({ who: str(p?.who), score: num(p?.score), ok: p?.ok === true, why: str(p?.why) }));
+    const bad = plates.filter((p) => !p.ok);
+    items.push({ id: key, kind: "meal", ok: !bad.length, why: bad.map((p) => `${p.who}: ${p.why}`).join(" "), change: "", meals: [key],
+      quality: plates.length ? (plates.reduce((a, p) => a + p.score, 0) / plates.length) * 0.4 : null });
+  }
+  const v = j.variety;
+  items.push({ id: "variety", kind: "variety", ok: v?.ok === true, why: str(v?.why), change: "", meals: v?.ok === true ? [] : keys(v?.meals), quality: null });
+  for (const x of Array.isArray(j.needs) ? j.needs : []) items.push({ id: str(x?.id), kind: "need", ok: x?.met === true, why: str(x?.why), change: "", meals: x?.met === true ? [] : keys(x?.meals), quality: null });
+  return { items };
+}
+
 export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>> {
-  const r = await ask<Partial<Scores>>("score", scorePrompt(i));
+  const r = await ask<LlmAnswer>("score", scorePrompt(i));
   if (!r.ok) return r;
-  const j = r.json;
-  return { ok: true, json: {
-    meals: (Array.isArray(j.meals) ? j.meals : []).map((m) => ({ date: str(m?.date), meal: str(m?.meal),
-      plates: (Array.isArray(m?.plates) ? m.plates : []).map((p) => ({ who: str(p?.who), score: num(p?.score), ok: p?.ok === true, why: str(p?.why) })) })),
-    sessions: (Array.isArray(j.sessions) ? j.sessions : []).map(finding),
-    variety: finding(j.variety),
-    needs: (Array.isArray(j.needs) ? j.needs : []).map((x) => ({ id: str(x?.id), met: x?.met === true, why: str(x?.why), meals: keys(x?.meals) })),
-  } };
+  return { ok: true, json: llmItems(r.json) };
 }
 
-const mean = (xs: number[], empty = 1) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : empty);
+/** How many items a scoring fails: a failing meal counts once, then the ask, variety, each target (and a 5.6 need). The keep rule's
+ *  first measure (owner, 20 Dec). */
+export const failingCount = (s: Scores): number => s.items.filter((x) => !x.ok).length;
 
-/** The model's scores weighed by the household's weights, 0 to 1: how rounds are compared. */
-export function total(s: Scores, w: Weights): number {
-  const plates = mean(s.meals.flatMap((m) => m.plates.map((p) => p.score / 10)));
-  const effort = mean(s.sessions.map((x) => x.score / 10));
-  const variety = s.variety.score / 10;
-  const needs = mean(s.needs.map((r) => (r.met ? 1 : 0)));
-  const sum = w.plates + w.effort + w.variety + w.needs || 1;
-  return (w.plates * plates + w.effort * effort + w.variety * variety + w.needs * needs) / sum;
+/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): only to break a tie between rounds with as many failing items.
+ *  No meal with a quality: 1. */
+export function total(s: Scores): number {
+  const q = s.items.filter((x) => x.kind === "meal" && x.quality !== null).map((x) => x.quality! / 4);
+  return q.length ? q.reduce((a, b) => a + b, 0) / q.length : 1;
 }
 
-/** Every meal the model says fails, with its reasons, by meal key. */
+/** A failing item's reason for the planner: why, then what to change (the same answer's). */
+export const reasonOf = (x: Pick<Verdict, "why" | "change">): string => [x.why, x.change ? `What to change: ${x.change}` : ""].filter(Boolean).join(" ");
+
+/** Every meal a failing item names, with its reasons, by meal key: what revise gets. */
 export function failing(s: Scores): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const add = (key: string, why: string) => { if (why) out.set(key, [...(out.get(key) ?? []), why]); };
-  for (const m of s.meals) for (const p of m.plates.filter((x) => !x.ok)) add(mealKey(m), `${p.who}: ${p.why}`);
-  for (const f of [...s.sessions, s.variety].filter((x) => !x.ok)) for (const k of f.meals) add(k, f.why);
-  for (const r of s.needs.filter((x) => !x.met)) for (const k of r.meals) add(k, r.why);
+  for (const x of s.items.filter((y) => !y.ok)) {
+    const why = reasonOf(x);
+    if (why) for (const k of x.meals) out.set(k, [...(out.get(k) ?? []), x.kind === "target" ? `a target: ${why}` : x.kind === "ask" ? `the change asked: ${why}` : x.kind === "variety" ? `variety: ${why}` : why]);
+  }
   return out;
 }
 
-/** Does anything fail at all (a failure the model tied to no meal included). */
-export const anyFails = (s: Scores): boolean =>
-  s.meals.some((m) => m.plates.some((p) => !p.ok)) || s.sessions.some((x) => !x.ok) || !s.variety.ok || s.needs.some((r) => !r.met);
+/** Does anything fail at all (a failure tied to no meal included). */
+export const anyFails = (s: Scores): boolean => s.items.some((x) => !x.ok);
 
 /** The scores in a few lines, for the planner's log (internal, never shown to the family). */
 export function scoresLog(s: Scores, tree: Household["tree"]): string {
   // A reason kept whole up to 400 characters (live run 8: cut at 90, it could be read only in the db).
   const short = (w: string) => (w.length > 400 ? `${w.slice(0, 397)}...` : w);
-  return [
-    ...s.meals.map((m) => `${mealKey(m)}: ${m.plates.map((p) => `${nameOf(tree, p.who)} ${p.score}${p.ok ? "" : ` FAIL (${short(p.why)})`}`).join("; ")}`),
-    ...s.sessions.map((x) => `effort ${x.meals.join("+")}: ${x.score}${x.ok ? "" : ` FAIL (${short(x.why)})`}`),
-    `variety: ${s.variety.score}${s.variety.ok ? "" : ` FAIL (${short(s.variety.why)}) at ${s.variety.meals.join(", ")}`}`,
-    ...s.needs.map((x) => `need ${x.id}: ${x.met ? (x.why ? `met (${short(x.why)})` : "met") : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
-  ].join("\n");
+  return s.items.map((x) => `${x.kind} ${x.id}${x.who ? ` (${nameOf(tree, x.who)})` : ""}${x.quality !== null ? ` ${Math.round(x.quality * 10) / 10}` : ""}: ${x.ok ? "pass" : `FAIL (${short(reasonOf(x))})${x.meals.length ? ` at ${x.meals.join(", ")}` : ""}`}`).join("\n");
 }

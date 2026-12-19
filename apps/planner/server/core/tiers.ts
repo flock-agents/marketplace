@@ -1,15 +1,16 @@
 // Which model tier each call purpose uses: the one table, purpose to tier. A purpose not in the table is asked on balanced and
-// logged, never failed. Scoring is the LLM's on its tier, or Flock's decision model with one small text call (reasons) for what
-// failed: SCORER, or PLANNER_SCORER on the host (an eval's), picks it. The eval build (owner, 1 Dec) scores on the decision model
-// and plans and revises on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low thinking matched best's plans at a fraction of its
-// cost); read and verify are on fast (they held up without thinking, and balanced's long thinking was the slowest part), reasons
-// fast. The planner writes no reply words (round 4: the Butler writes the reply from its facts), so there is no reply purpose. What a new dish contains (contents.ts, once a dish, batched a plan run) is on fast.
+// logged, never failed. Scoring is the plan scorer's (decide.ts, 5.7.0-beta.8: one text call on the score tier, every item's pass
+// or fail with its reason and what to change in the same answer), or the 5.6 LLM scorer the core's tests fake: SCORER, or
+// PLANNER_SCORER on the host (an eval's), picks it. Plan and revise are on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low
+// thinking matched best's plans at a fraction of its cost); read and verify are on fast (they held up without thinking, and
+// balanced's long thinking was the slowest part). The planner writes no reply words (round 4: the Butler writes the reply from its
+// facts), so there is no reply purpose. What a new dish contains (contents.ts, once a dish, batched a plan run) is on fast.
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "in_the_way" | "people";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "in_the_way" | "people";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", contents: "fast", numbers: "fast",
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", contents: "fast", numbers: "fast",
   // An unknown ingredient (ingredients.ts): which USDA food it is, and its values read from web results; both small, on fast.
   ingredients: "fast", ingredient_web: "fast",
   // What stands in the way of a target still short (inTheWay.ts): at most one call an answer, the family's rules as plate changes.
@@ -26,7 +27,7 @@ export function tierOf(purpose: string, log: (line: string) => void = (l) => con
   return DEFAULT_TIER;
 }
 
-/** Who scores a range: "llm" (score.ts, on the score tier) or "decide" (decide.ts: the decision model, reasons on the reasons tier). */
+/** Who scores a range: "decide" (decide.ts, the plan scorer) or "llm" (score.ts, the 5.6 scorer the tests fake); both on the score tier. */
 export type ScorerKind = "llm" | "decide";
 export const SCORER: ScorerKind = "decide";
 export const SCORER_ENV = "PLANNER_SCORER";

@@ -7,9 +7,9 @@ import { setting, type Db, type Emit } from "../family";
 import { SETTINGS } from "../db/constants";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
-import { NO_DECIDE, type Decide, type ModelCall, type WebSearch } from "../model";
+import type { Decide, ModelCall, WebSearch } from "../model";
 import { askWith } from "./ask";
-import { decisionScorer } from "./decide";
+import { planScorer } from "./decide";
 import { llmScorer } from "./score";
 import { scorerOf, type ScorerKind } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
@@ -31,7 +31,8 @@ const NEW_DISHES_DEFAULT = Number(SETTINGS.find((x) => x.key === "new_dishes_per
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
-  /** Flock's decision model (`platform.model.decide`), for the decision scorer. */ decide?: Decide;
+  /** Flock's decision model (`platform.model.decide`): no longer scores (5.7.0-beta.8: the plan scorer is one text call); kept so a
+   *  caller that hands it in still builds. */ decide?: Decide;
   /** Flock's web search (model.ts sdkSearch), for an ingredient's values (ingredients.ts); unavailable without it. */ search?: WebSearch;
   /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
   log?: (line: string) => void;
@@ -46,7 +47,7 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const plans = planStore(d.db, d.emit);
   const log = d.log ?? ((l: string) => console.log(`[planner] ${l}`));
   const ask = askWith(d.model);
-  const score = (d.scorer ?? scorerOf()) === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask, log) : llmScorer(ask);
+  const score = (d.scorer ?? scorerOf()) === "decide" ? planScorer(ask, log) : llmScorer(ask);
   const numbers = numbersBook(d.db, d.emit, "app", d.search, log);
   let upgrading: Promise<void> | null = null;
   const upgrade = (): Promise<void> => (upgrading ??= runModelUpgrades(d.db, d.emit, ask, d.now(), log).then(() => undefined, (e) => log(`a model data upgrade did not run: ${e instanceof Error ? e.message : String(e)}`))

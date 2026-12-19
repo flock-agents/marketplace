@@ -319,13 +319,22 @@ const zero = (): Numbers => ({ kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fibr
 const addInto = (to: Numbers, per: Numbers, times: number): void => { for (const k of NUTRIENTS) to[k] += per[k] * times; };
 
 export type PlateNumbers = { who: string; date: string; meal: string; numbers: Numbers; unknown: string[] };
+/** What a leftovers meal is in a plate's `unknown`: food eaten that has no numbers. */
+export const LEFTOVERS = "leftovers";
 
 /** Each tracked person's numbers for each cooked meal at home: their plate's dishes by servings, plus the extras on those dishes.
  *  A dish (or extra) with no numbers, or with no portion for them yet, is listed in `unknown`, never counted as 0 or 1. */
-export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): PlateNumbers[] {
+export function plateNumbers(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null, o: { leftovers?: boolean } = {}): PlateNumbers[] {
   const people = new Map(tracked(h).map((p) => [p.id, p]));
   const out: PlateNumbers[] = [];
   for (const m of plan) {
+    // A leftovers meal is food eaten that code cannot count (5.7.0-beta.8, the rounds eval: it was a silent 0): each tracked person
+    // at it has it unknown, so their day is partial, never a full day short of it. `leftovers`: the plan cycle's and the facts' day
+    // totals; the Week page shows the meal as leftovers, not as a plate.
+    if (m.status === "leftovers" && o.leftovers) {
+      for (const e of presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals)) if (people.has(e.who)) out.push({ who: e.who, date: m.date, meal: m.meal, numbers: zero(), unknown: [LEFTOVERS] });
+      continue;
+    }
     if (m.status !== "cook") continue;
     const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
     for (const plate of platesFor(m, present, h.tree)) {

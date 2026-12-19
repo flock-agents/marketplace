@@ -1,4 +1,4 @@
-// What every nutrition eval boots with: prod's models per tier and prod's decision scorer (lib/prod.ts), the household's facts
+// What every nutrition eval boots with: prod's models per tier and prod's scorer (lib/prod.ts; 5.7.0-beta.8 the plan scorer, one call on the score tier), the household's facts
 // with ages, the stubbed web search, a temp home removed after; or, with --fake, the fake models (no paid call).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -45,7 +45,7 @@ export const judgeFor = (fake: boolean): JudgeCall => (fake ? fakeJudge : liveJu
 /** The models line every report starts with. */
 export const modelsLine = (fake: boolean) => fake
   ? "FAKE models (no paid call: plumbing only, scores mean nothing)"
-  : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); scorer decide ${PROD_DECIDE}; judge ${JUDGE_MODEL}`;
+  : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); scorer: the plan scorer on the score tier; judge ${JUDGE_MODEL}`;
 export const runLine = (fake: boolean) => `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${modelsLine(fake)}; web search STUBBED (${searches.asked.length} searches answered with no results)`;
 export const spendLine = () => `spend $${(spend.cost + decideRows.reduce((a, r) => a + r.cost, 0)).toFixed(3)}: ${spend.calls} model/judge calls + ${decideRows.length} decisions`;
 

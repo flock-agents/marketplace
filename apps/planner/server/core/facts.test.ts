@@ -72,13 +72,13 @@ describe("facts in code's words", () => {
     expect(factsSay(false, { numbers: true })).toContain("give a number only as given there, never one of your own");
   });
 
-  it("shortOf: one entry a person, nutrient and day; \"you\" for the sender; amounts with their unit, the aim as at least / at most", () => {
+  it("shortOf: one entry a person, nutrient and day; the sender by name too (5.7.0-beta.8); amounts with their unit, the aim as at least / at most", () => {
     const target = { id: "p", nutrient: "protein_g", min: 75 } as never;
     const gaps = [{ who: "asha", date: "2026-12-17", target, have: 58.4, meals: [] }, { who: "asha", date: "2026-12-17", target, have: 58.4, meals: ["x"] },
       { who: "ravi", date: "2026-12-16", target: { id: "k", nutrient: "kcal", max: 1800 } as never, have: 1934, meals: [] }];
     expect(shortOf(gaps, TREE, "asha")).toEqual([
       { person: "Ravi", what: "calories", day: "Wednesday", date: "2026-12-16", have: "1930 kcal", aim: "at most 1800 kcal" },
-      { person: "you", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
+      { person: "Asha", what: "protein", day: "Thursday", date: "2026-12-17", have: "58 g", aim: "at least 75 g" }]);
   });
 
   // Owner, 17 Dec (item 5): a short day's reason is that day's own: the same words given for two days are said once, on the first.

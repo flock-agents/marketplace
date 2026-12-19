@@ -87,7 +87,7 @@ describe("plates per person", () => {
     expect(saved.find((m) => m.meal === "Lunch")!.plates.map((p) => p.who)).toEqual(ADULTS);
   });
 
-  it("scores are only per plate (no meal or dish score), logged, and kept on the meal, never in a message", async () => {
+  it("the scorer's verdict is kept on the meal, logged, never in a message", async () => {
     const schema = SCORE_SCHEMA as { properties: { meals: { items: { properties: Record<string, unknown> } } } };
     expect(Object.keys(schema.properties.meals.items.properties)).toEqual(["date", "meal", "plates"]);
     const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
@@ -99,8 +99,8 @@ describe("plates per person", () => {
     k.planner.week.households.save({ ...s, household: HOME as never }, "test");
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
     const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
-    expect(kept[0].plates.map((p: { who: string }) => p.who)).toEqual(ADULTS);
-    expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["yogesh", 9], ["kritika", 9], ["evani", 9]]);
+    // One verdict a meal (5.7.0-beta.8: the scorer's item is the meal), with its quality.
+    expect(kept.map((x: { ok: boolean; quality: number }) => [x.ok, x.quality])).toEqual([[true, 3.6], [true, 3.6]]);
     expect(said(r)).not.toMatch(/\b9\b|score/i);
     void lines;
   });

@@ -1,6 +1,6 @@
 // Fake models for the nutrition evals' --fake runs: everything loads, runs end to end and is scored, with no paid call. The
 // planner's calls are answered by purpose (an empty read, each key dish's recipe-key numbers, the family's history rotated
-// as the plan and revise answer); the decision scorer passes everything; the judge answers in shape. A fake run checks the
+// as the plan and revise answer); the plan scorer passes everything; the judge answers in shape. A fake run checks the
 // plumbing, never the planner: its scores say nothing about quality.
 import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../../server/model";
 import { ingredientsAnswer, numbersAnswer } from "../../server/core/fakeModel.fixture";
@@ -44,13 +44,16 @@ export function fakePlannerModel(h: NutritionHousehold | null, stages: Record<st
     if (p === "ingredients") return { ok: true, json: ingredientsAnswer(req), model: "fake" };
     if (p === "ingredient_web") return { ok: true, json: { foods: [] }, model: "fake" };
     if (p === "plan" || p === "revise") return { ok: true, json: week(), model: "fake" };
+    // The plan scorer (core/decide.ts): every item id it asks for passes.
+    if (p === "score") return { ok: true, json: { items: (/(?:Answer each of these ids exactly once|gave no verdict for these ids): ([^.\n]+)/.exec(req.user)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean)
+      .map((id) => ({ id, fail: false, why: "fake", change: "", quality: 3 })) }, model: "fake" };
     return { ok: false, code: "unavailable", message: `no fake answer for ${p}` };
   }) as ModelCall & { purposes: string[] };
   call.purposes = purposes;
   return call;
 }
 
-/** The decision scorer, passing everything. */
+/** The decision model, passing everything (no longer scores: kept for a caller that hands one in). */
 export const fakeDecide: Decide = async (req) => ({ ok: true, model: "fake-decider",
   answers: Object.fromEntries(Object.entries(req.questions).map(([k, q]) => [k, (q.type === "noul" ? { type: "noul", noul: 0.9 } : q.type === "choice"
     ? { type: "choice", choice: Object.keys(q.criteria)[0], probabilities: {}, confidence: 0.8 } : { type: "score", score: 3.5, probabilities: {}, confidence: 0.8 }) as DecisionAnswer])) });

@@ -64,8 +64,9 @@ is. On their reply, pass it to `planner_tell`: a yes brings the next question in
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
 an action, not a question. Send its `message` word for word, only to the people in `send_to`, with nothing of your own
-before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
-plan is coming shortly.
+before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, say plainly
+the plan did not get made and ask them to send their request again in a few minutes; never say it is coming, on its way or
+being put together.
 
 ### Feedback, then the rest of the week
 

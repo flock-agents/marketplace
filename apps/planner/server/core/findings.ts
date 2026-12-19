@@ -1,45 +1,94 @@
 // Findings: neutral facts code can see in a plan, handed to the scorer and the planner as automatic observations (never rules,
-// never verdicts; the model judges whether they matter). Variety: each dish, and each main ingredient the catalog knows, that comes
-// more than once across the plan and the recent meals, with its meals, and when it comes twice in a day or on back-to-back days.
+// never verdicts; the model judges whether they matter). Variety (5.7.0-beta.8, the rounds eval: the old findings took in the
+// history and the staples, so variety failed in every scoring): only the plan's own days are counted; a staple (a dish the family
+// has at that meal on most of their recent days) is never counted at that meal; each dish that comes more often in a week of the
+// plan than in any recent week of theirs is one line, with both counts; the history is otherwise only read to see a dish that
+// comes right after they just had it.
 import { addDays } from "../dates";
-import { mainIngredientsOf, norm } from "./catalog";
+import { norm } from "./catalog";
 import { mealKey, type PlannedMeal } from "./types";
 
 /** How the prompts introduce findings. */
 export const FINDINGS_NOTE = "Findings (automatic observations from code, not rules; they may be wrong or may not matter):";
 
-type Seen = { label: string; keys: string[]; dates: string[]; dishes: Set<string> };
+const slotOf = (meal: string) => meal.trim().toLowerCase();
+const cooked = (ms: readonly PlannedMeal[]) => ms.filter((m) => m.status === "cook");
 
-const when = (dates: string[]): string => {
-  const days = [...new Set(dates)].sort();
-  const sameDay = days.length < dates.length;
-  const backToBack = days.some((d, n) => n > 0 && addDays(days[n - 1], 1) === d);
-  return [sameDay ? "twice in one day" : "", backToBack ? "on back-to-back days" : ""].filter(Boolean).join(", ");
-};
-
-/** Each dish or main ingredient that comes more than once, one line each. An ingredient is listed only when it comes in more than
- *  one dish (a repeated dish is already its own line). */
-export function varietyFindings(meals: readonly PlannedMeal[]): string[] {
-  const dishes = new Map<string, Seen>(), ingredients = new Map<string, Seen>();
-  const note = (map: Map<string, Seen>, id: string, label: string, m: PlannedMeal, dish: string) => {
-    const s = map.get(id) ?? { label, keys: [], dates: [], dishes: new Set<string>() };
-    if (!s.keys.includes(mealKey(m))) { s.keys.push(mealKey(m)); s.dates.push(m.date); }
-    s.dishes.add(dish);
-    map.set(id, s);
-  };
-  const sorted = [...meals].filter((m) => m.status === "cook").sort((a, b) => a.date.localeCompare(b.date));
-  for (const m of sorted) for (const dish of m.dishes) {
-    note(dishes, norm(dish), dish, m, dish);
-    for (const i of mainIngredientsOf(dish)) note(ingredients, norm(i), i, m, dish);
+/** The family's staples, by meal (lower case): each dish they had at that meal on more than half of their recent days that had it
+ *  cooked (at least two such days). Read from the history only. */
+export function staplesOf(history: readonly PlannedMeal[]): Map<string, Set<string>> {
+  const days = new Map<string, Set<string>>(), seen = new Map<string, Map<string, Set<string>>>();
+  for (const m of cooked(history)) {
+    const slot = slotOf(m.meal);
+    days.set(slot, new Set([...(days.get(slot) ?? []), m.date]));
+    const by = seen.get(slot) ?? new Map<string, Set<string>>();
+    for (const d of new Set(m.dishes.map(norm))) by.set(d, new Set([...(by.get(d) ?? []), m.date]));
+    seen.set(slot, by);
   }
-  const line = (kind: string, s: Seen, extra = "") => {
-    const w = when(s.dates);
-    return `${kind} ${s.label}${extra} comes ${s.keys.length} times: ${s.keys.join(", ")}${w ? ` (${w})` : ""}.`;
+  const out = new Map<string, Set<string>>();
+  for (const [slot, by] of seen) {
+    const n = days.get(slot)?.size ?? 0;
+    out.set(slot, new Set([...by].filter(([, d]) => n >= 2 && d.size * 2 > n).map(([k]) => k)));
+  }
+  return out;
+}
+
+/** The staples as one line a meal, in the dishes' own names, for the prompts: "<Meal>: <dish>, <dish>". */
+export function staplesText(history: readonly PlannedMeal[]): string[] {
+  const staples = staplesOf(history);
+  const names = new Map<string, string>();
+  for (const m of cooked(history)) for (const d of m.dishes) if (!names.has(norm(d))) names.set(norm(d), d.trim());
+  const meals = [...new Set(cooked(history).map((m) => m.meal))];
+  return meals.flatMap((meal) => { const s = [...(staples.get(slotOf(meal)) ?? [])].map((k) => names.get(k) ?? k); return s.length ? [`${meal}: ${s.join(", ")}`] : []; });
+}
+
+/** Which 7-day week a date is in, counted from `from` (0 the week starting there; -1 the week before it). */
+const weekOf = (date: string, from: string): number => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / (7 * 86_400_000));
+
+/** The variety findings of a plan: for each dish not a staple at its meal, the most times it comes in a week of the plan against
+ *  the most times the family had it in a week of their recent days (weeks counted back from the plan's first day), one line when
+ *  the plan's is higher and at least 2; and a dish on the plan's first day that they had the day before at the same meal. */
+export function varietyFindings(plan: readonly PlannedMeal[], history: readonly PlannedMeal[] = []): string[] {
+  const meals = cooked(plan).sort((a, b) => a.date.localeCompare(b.date));
+  if (!meals.length) return [];
+  const first = meals[0].date;
+  const staples = staplesOf(history);
+  const staple = (dish: string, meal: string) => !!staples.get(slotOf(meal))?.has(norm(dish));
+  const past = cooked(history).filter((m) => m.date < first);
+  type Seen = { label: string; keys: string[]; weeks: Map<number, number> };
+  const count = (ms: readonly PlannedMeal[]) => {
+    const out = new Map<string, Seen>();
+    for (const m of ms) for (const dish of new Set(m.dishes)) {
+      if (staple(dish, m.meal)) continue;
+      const k = norm(dish);
+      if (!k) continue;
+      const s = out.get(k) ?? { label: dish.trim(), keys: [], weeks: new Map<number, number>() };
+      s.keys.push(mealKey(m));
+      const w = weekOf(m.date, first);
+      s.weeks.set(w, (s.weeks.get(w) ?? 0) + 1);
+      out.set(k, s);
+    }
+    return out;
   };
-  return [
-    ...[...dishes.values()].filter((s) => s.keys.length > 1).map((s) => line("Dish", s)),
-    ...[...ingredients.values()].filter((s) => s.keys.length > 1 && s.dishes.size > 1).map((s) => line("Main ingredient", s, ` (in ${[...s.dishes].join(", ")})`)),
-  ];
+  const most = (s: Seen | undefined) => (s ? Math.max(...s.weeks.values()) : 0);
+  const now = count(meals), before = count(past);
+  const lines: string[] = [];
+  for (const [k, s] of now) {
+    const n = most(s), had = most(before.get(k));
+    if (n < 2 || n <= had) continue;
+    const dates = s.keys.map((x) => x.slice(0, 10));
+    const days = [...new Set(dates)].sort();
+    const when = [days.length < dates.length ? "twice in one day" : "", days.some((d, i) => i > 0 && addDays(days[i - 1], 1) === d) ? "on back-to-back days" : ""].filter(Boolean).join(", ");
+    lines.push(`Dish ${s.label} comes ${n} times in a week of the plan (${s.keys.join(", ")}${when ? `; ${when}` : ""}); ${past.length ? (had ? `in their recent days at most ${had} time${had === 1 ? "" : "s"} in a week` : "not in their recent days") : "no recent days known"}.`);
+  }
+  const dayBefore = addDays(first, -1);
+  for (const m of meals.filter((x) => x.date === first)) {
+    const had = past.find((x) => x.date === dayBefore && slotOf(x.meal) === slotOf(m.meal));
+    if (!had) continue;
+    for (const d of m.dishes.filter((x) => !staple(x, m.meal) && had.dishes.some((y) => norm(y) === norm(x))))
+      lines.push(`Dish ${d.trim()} on ${mealKey(m)} comes right after they had it on ${mealKey(had)}.`);
+  }
+  return lines;
 }
 
 /** Findings as a prompt section; nothing when there are none. */

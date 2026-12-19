@@ -139,17 +139,18 @@ describe("B: standing needs are never notes", () => {
 });
 
 describe("D: repeats are found by code and judged by the model", () => {
-  it("the first plan's repeats come as neutral findings: bhindi, aloo gobi and moong dal twice; back-to-back days and a shared main ingredient", () => {
+  it("the first plan's repeats come as neutral findings: bhindi, aloo gobi and moong dal twice, against their recent weeks; back-to-back days", () => {
     const first = [
       meal("2026-12-02", "Lunch", ["Chapati", "Bhindi sabzi"]), meal("2026-12-02", "Dinner", ["Chapati", "Aloo gobi", "Moong dal"]),
       meal("2026-12-03", "Lunch", ["Chapati", "Aloo methi"]), meal("2026-12-04", "Lunch", ["Chapati", "Aloo gobi"]), meal("2026-12-04", "Dinner", ["Chapati", "Bhindi sabzi", "Moong dal"]),
     ];
     const f = varietyFindings(first);
-    expect(f).toContain("Dish Bhindi sabzi comes 2 times: 2026-12-02 Lunch, 2026-12-04 Dinner.");
-    expect(f).toContain("Dish Moong dal comes 2 times: 2026-12-02 Dinner, 2026-12-04 Dinner.");
-    expect(f).toContain("Dish Aloo gobi comes 2 times: 2026-12-02 Dinner, 2026-12-04 Lunch.");
-    expect(f.find((x) => x.startsWith("Main ingredient potato"))).toBe("Main ingredient potato (in Aloo gobi, Aloo methi) comes 3 times: 2026-12-02 Dinner, 2026-12-03 Lunch, 2026-12-04 Lunch (on back-to-back days).");
-    expect(f.find((x) => x.startsWith("Dish Chapati"))).toContain("(twice in one day, on back-to-back days)");
+    expect(f).toContain("Dish Bhindi sabzi comes 2 times in a week of the plan (2026-12-02 Lunch, 2026-12-04 Dinner); no recent days known.");
+    expect(f).toContain("Dish Moong dal comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-04 Dinner); no recent days known.");
+    expect(f).toContain("Dish Aloo gobi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-04 Lunch); no recent days known.");
+    // 5.7.0-beta.8: no main-ingredient findings; a dish's repeat says twice in one day and back-to-back days.
+    expect(f.some((x) => x.startsWith("Main ingredient"))).toBe(false);
+    expect(f.find((x) => x.startsWith("Dish Chapati"))).toContain("; twice in one day, on back-to-back days)");
     // Findings are facts only: no verdict words.
     expect(f.join(" ")).not.toMatch(/too|should|must|fail|avoid/i);
   });
@@ -162,7 +163,7 @@ describe("D: repeats are found by code and judged by the model", () => {
     await tellAndUpdate(k, { lines: [{ text: "aloo methi is twice", who: "Yogesh" }] });
     const [plan, score] = [model.calls[1].user, model.calls[2].user];
     expect(plan).toContain(FINDINGS_NOTE);
-    expect(plan).toContain("Dish Aloo methi comes 2 times: 2026-12-02 Dinner, 2026-12-08 Lunch.");
+    expect(plan).toContain("Dish Aloo methi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-08 Lunch)");
     expect(score).toContain(FINDINGS_NOTE);
     expect(score).toContain("Dish Coconut chutney comes 2 times");
     expect(score).not.toContain("Dish Aloo methi");

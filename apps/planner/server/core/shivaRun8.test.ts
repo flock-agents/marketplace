@@ -57,14 +57,14 @@ describe("1: the revise call is small and focused", () => {
     expect(revise.user).toContain("2026-12-02 Breakfast: Idli (shiva, ankita, agastya only), Coconut chutney, Ragi dosa (appa only)");
     expect(revise.user).toContain("- Lunch: rice sambar some sabji and curd; Saturday bisi bele bath; cooked by Lakshmi (Mon to Sat, time not said)");
     for (const bloat of ['"tree"', '"said"', "Dish ideas", "Rava upma: too often"]) expect(revise.user).not.toContain(bloat);
-    expect(revise.user.split("Fixed meals")[1]).not.toContain("| plates");
+    expect(revise.user.split("The rest of the plan")[1]).not.toContain("| plates");
     expect(revise.user.length * 3).toBeLessThan(plan.user.length);
   });
 
   it("plan and score drop the family's quotes and every other meal's plates; the scorer's household has no second copy of the needs", () => {
     expect(plan.user).not.toContain('"said"');
     expect(plan.user).toContain('"thursday-fast"');
-    expect(plan.user).toContain("Other meals in this range (fixed, dishes only, do not return them):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only)");
+    expect(plan.user).toContain("Other meals in this range (dishes only):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only)");
     const score = scorePrompt({ household: HOUSE, plan: WEEK, history: [], toScore: WEEK.slice(0, 1), changeable: [], findings: [] }).user;
     expect(score).not.toContain('"said"');
     expect(score).not.toContain('"needs"');

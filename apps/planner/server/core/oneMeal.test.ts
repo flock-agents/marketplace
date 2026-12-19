@@ -16,6 +16,8 @@ import { READ_SCHEMA, READ_SYSTEM } from "./read";
 import { scorePrompt, wantText } from "./score";
 import { planPrompt } from "./plan";
 import type { PlannedMeal } from "./types";
+/** One meal's verdict (score.ts Verdict): failing, it names its own meal for revise. */
+const verdict = (key: string, ok: boolean, why: string, quality: number) => ({ id: key, kind: "meal" as const, ok, why, change: "", meals: ok ? [] : [key], quality });
 
 const NOW = () => new Date("2026-12-08T12:00:00+05:30"); // Tuesday noon; Saturday is 2026-12-12
 const SAT = "2026-12-12";
@@ -245,8 +247,7 @@ describe("round ranking: hard needs first, then removed dishes left, then the sc
       const plate = i.plan.find((m) => m.date === SAT)!.plates.find((p) => p.who === "appa")!;
       const bad = plate.dishes.includes("Egg bhurji");
       n++;
-      return { ok: true, json: { meals: [{ date: SAT, meal: "Lunch", plates: [{ who: "appa", score: bad ? 2 : 10, ok: !bad, why: "" }, { who: "me", score: 10, ok: true, why: "" }] }],
-        sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: !bad, why: bad ? "egg on Appa's plate" : "kept", meals: bad ? [`${SAT} Lunch`] : [] }] } as Scores };
+      return { ok: true, json: { items: [verdict(`${SAT} Lunch`, !bad, bad ? "egg on Appa's plate" : "", bad ? 1 : 4)] } as Scores };
     };
     return planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [now], targets: [{ date: SAT, meal: "Lunch", want: "no egg curry", remove: ["Egg curry"] }],
       locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
@@ -300,8 +301,7 @@ describe("a hard no-X need is found in code (fix round 4)", () => {
     const scorer: Scorer = async (i) => {
       const notes = (i.notes ?? []).filter((n) => n.who === "appa");
       seen.push(notes.map((n) => n.text));
-      return { ok: true, json: { meals: [{ date: SAT, meal: "Lunch", plates: [{ who: "appa", score: notes.length ? 2 : 8, ok: !notes.length, why: notes.map((n) => n.text).join(" ") }, { who: "me", score: 10, ok: true, why: "" }] }],
-        sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: true, why: "kept", meals: [] }] } as Scores };
+      return { ok: true, json: { items: [verdict(`${SAT} Lunch`, !notes.length, notes.map((n) => n.text).join(" "), notes.length ? 1 : 3)] } as Scores };
     };
     const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"])], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
       locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null });
@@ -325,8 +325,7 @@ describe("a hard no-X need is found in code (fix round 4)", () => {
       return { ok: true, json: { meals: ids2(prompt).map((id) => ({ id, status: "cook", dishes: [], plates })) } } as any;
     };
     const found = (i: Parameters<Scorer>[0], m: PlannedMeal) => (i.notes ?? []).filter((n) => n.who === "appa" && n.key === `${m.date} ${m.meal}`).map((n) => n.text).join(" ");
-    const scorer: Scorer = async (i) => ({ ok: true, json: { meals: i.toScore.map((m) => ({ date: m.date, meal: m.meal, plates: [{ who: "appa", score: found(i, m) ? 2 : 10, ok: !found(i, m), why: found(i, m) }, { who: "me", score: 10, ok: true, why: "" }] })),
-      sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [{ id: "no-eggs", met: true, why: "kept", meals: [] }] } as Scores });
+    const scorer: Scorer = async (i) => ({ ok: true, json: { items: i.toScore.map((m) => verdict(`${m.date} ${m.meal}`, !found(i, m), found(i, m), found(i, m) ? 1 : 4)) } as Scores });
     const logs: string[] = [];
     const r = await planLoop(ask as any, scorer, { household, today: "2026-12-08", range: [lunch(["Rice"], ["Rice"]), sunday], targets: [{ date: SAT, meal: "Lunch", want: "make egg curry for everyone" }],
       locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null }, (l) => logs.push(l));

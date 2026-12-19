@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
 import { bareKey, failingItems, MAX_REVISE_ROUNDS, maxRounds, onStep, planLoop } from "./loop";
-import { PLAN_SYSTEM } from "./plan";
+import { PLAN_LAST, PLAN_SYSTEM } from "./plan";
 import type { Scorer, ScoreInput, Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
 import type { DishNumbers, NumbersBook } from "./nutrition";
@@ -26,8 +26,8 @@ describe("the slim plan cycle", () => {
   const range = [meal("2026-12-15", "Rajma chawal"), meal("2026-12-16", "Dal rice"), meal("2026-12-17", "Aloo paratha")];
   const ids = (user: string) => [...user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]!);
   /** A scoring: the plates given fail (by meal key), with a total moved by `score`. */
-  const scores = (fail: string[], score = 8): Scores => ({ meals: [], sessions: [], variety: { score, ok: true, why: "", meals: [] },
-    needs: fail.map((k, n) => ({ id: `n${n}`, met: false, why: `fails at ${k}`, meals: [k] })) } as unknown as Scores);
+  const scores = (fail: string[], score = 8): Scores => ({ items: [{ id: "quality", kind: "meal", ok: true, why: "", change: "", meals: [], quality: score / 2.5 },
+    ...fail.map((k, n) => ({ id: k, kind: "meal" as const, ok: false, why: `fails at ${k}`, change: "", meals: [k], quality: null }))] } as Scores);
   const base = { household: h, today: "2026-12-14", range, targets: [] as { date: string; meal: string }[], locked: new Set<string>(), history: [], dishNotes: [], newDishesPerWeek: 2, changedNeeds: null };
 
   it("with a change, every unlocked meal is listed as one the plan may change; it returns only the one it changes, and a locked meal it returns is dropped", async () => {
@@ -41,7 +41,7 @@ describe("the slim plan cycle", () => {
     const r = await planLoop(ask, pass, { ...base, change: "we like paneer bhurji", locked: new Set(["2026-12-15 Lunch"]) }, (l) => logs.push(l));
     if (!r.ok) throw new Error("loop failed");
     expect(prompts[0]).toContain('What the family asked now: "we like paneer bhurji"');
-    expect(prompts[0]).toContain("return only the meals you change");
+    expect(prompts[0]!.trimEnd().endsWith(PLAN_LAST)).toBe(true);
     // Listed: the two unlocked meals, with what they are now; never the locked one.
     expect(ids(prompts[0]!)).toEqual(["2026-12-16|Lunch", "2026-12-17|Lunch"]);
     expect(r.changed.map((m) => [m.date, m.dishes[0]])).toEqual([["2026-12-16", "Paneer bhurji"]]);
@@ -60,7 +60,7 @@ describe("the slim plan cycle", () => {
     expect(r.plan.find((m) => m.date === "2026-12-16")!.dishes).toEqual(["Pulao"]);
   });
 
-  it("code's findings reach the scorer on the meal they name, with each changed meal as it was before", async () => {
+  it("code's findings reach the scorer on the meal they name, with what each changed meal changed against the plan before", async () => {
     const seen: ScoreInput[] = [];
     const hh = { ...h, tree: [...h.tree, { id: "kid", kind: "person", name: "Kid", parent: "household", about: [], said: [], presence: { usuallyHome: true },
       needs: [{ id: "no-egg", text: "No eggs for Kid", hard: true, meals: [], said: { quote: "no eggs" } }] }] } as unknown as Household;
@@ -70,8 +70,10 @@ describe("the slim plan cycle", () => {
     if (!r.ok) throw new Error("loop failed");
     const notes = seen[0]!.notes ?? [];
     expect(notes.some((n) => n.key === "2026-12-16 Lunch" && n.who === "kid" && /Egg curry/.test(n.text))).toBe(true);
-    expect(Object.keys(seen[0]!.before ?? {})).toEqual(["2026-12-16 Lunch"]);
-    expect(seen[0]!.before!["2026-12-16 Lunch"]).toContain("Dal rice");
+    // What changed, against the plan before the request.
+    expect(seen[0]!.changes).toEqual({ "2026-12-16 Lunch": "Kid: added Egg curry; dropped Dal rice" });
+    // The whole plan the run may change is scored.
+    expect(seen[0]!.toScore.map((m) => m.date)).toEqual(["2026-12-15", "2026-12-16", "2026-12-17"]);
     expect(seen[0]!.change).toBe("more protein");
     // Code fails nothing itself: no failing scorer item, no revise; the finding is only logged as left.
     expect(r.trace).toEqual(["plan", "score"]);
@@ -129,8 +131,9 @@ describe("the slim plan cycle", () => {
       const down = await go([[["2026-12-16 Lunch"], 6], [["2026-12-16 Lunch"], 5]]);
       expect(down.logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
     });
-    it("failingItems counts plates, sessions, variety and needs", () => {
-      const s = { meals: [{ date: "d", meal: "m", plates: [{ who: "a", ok: false }, { who: "b", ok: true }] }], sessions: [{ ok: false }], variety: { ok: false }, needs: [{ met: false }, { met: true }] } as unknown as Scores;
+    it("failingItems counts each failing item once: a meal, the ask, variety, a target", () => {
+      const v = (kind: string, ok: boolean) => ({ id: kind, kind, ok, why: "", change: "", meals: [], quality: null });
+      const s = { items: [v("meal", false), v("meal", true), v("ask", false), v("variety", false), v("target", false), v("target", true)] } as unknown as Scores;
       expect(failingItems(s)).toBe(4);
     });
   });
@@ -193,17 +196,17 @@ describe("the slim plan cycle", () => {
     const per = (p: number) => ({ kcal: 300, protein_g: p, carbs_g: 40, fat_g: 5, fibre_g: 3 });
     const book: NumbersBook = { of: (d) => ({ "plain rice": { unit: "katori", per: per(5), from: "model", ingredients: [] }, "dal rice": { unit: "katori", per: per(20), from: "model", ingredients: [] } } as Record<string, DishNumbers>)[d.toLowerCase()] ?? null, keep: () => {} };
     const dadMeal = (date: string, dish: string): PlannedMeal => ({ date, meal: "Lunch", status: "cook", dishes: [dish], plates: [{ who: "dad", dishes: [dish] }] });
-    it("a day off target is a finding on that person's plate, with the total before this change and when the family was told", async () => {
+    it("a target goes to the scorer as the days before this change and when the family was told, never as a note", async () => {
       const seen: ScoreInput[] = [];
       const ask: Ask = async () => ({ ok: true, json: { meals: [{ id: "2026-12-15|Lunch", status: "cook", dishes: ["Plain rice"], plates: [{ who: "dad", dishes: ["Plain rice"] }] }] } as any });
       const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: scores([]) }; }, { ...base, household: fam, range: [dadMeal("2026-12-15", "Dal rice")], change: "lighter lunches",
         numbers: book, told: (who, k) => (who === "dad" && k === "protein_g" ? "2026-12-12" : null) });
       if (!r.ok) throw new Error("loop failed");
-      const note = (seen[0]!.notes ?? []).find((n) => n.who === "dad")!;
-      expect(note.key).toBe("2026-12-15 Lunch");
-      expect(note.text).toContain("5 g protein of their 60 g a day");
-      expect(note.text).toContain("20 before this change");
-      expect(note.text).toContain("The family was told on Sat 12 Dec that this target is not reachable with their meals: it fails here only if this change lowered the day.");
+      // The scorer judges targets on its own items (decide.ts): code's notes to it carry none; it gets the days before this change
+      // and when the family was told.
+      expect((seen[0]!.notes ?? []).some((n) => n.who === "dad")).toBe(false);
+      expect(seen[0]!.baseDays!.find((d) => d.who === "dad" && d.date === "2026-12-15")!.numbers.protein_g).toBe(20);
+      expect(seen[0]!.told!("dad", "protein_g")).toBe("2026-12-12");
     });
   });
 
@@ -251,7 +254,7 @@ describe("a family dish is never replaced by its own name without the amount", (
       return { ok: true, json: { meals: ids.map((id) => ({ id, status: "cook", dishes: ["Tomato soup", "Mushroom soup", "Phulka"],
         plates: [{ who: "household", dishes: ["Tomato soup", "Mushroom soup", "Phulka"] }], prep_ahead: [] })) } as any };
     };
-    const pass: Scorer = async () => ({ ok: true, json: { meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+    const pass: Scorer = async () => ({ ok: true, json: { items: [] } as Scores });
     const r = await planLoop(ask, pass, { household, today: "2026-12-04", range: [cooked], targets: [{ date: "2026-12-05", meal: "Lunch" }], locked: new Set(),
       history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, familyDishes: ["One bowl tomato soup", "One bowl mushroom soup", "Rajma chawal"] });
     if (!r.ok) throw new Error("loop failed");
@@ -283,7 +286,7 @@ describe("an ask kept on the meal", () => {
       const ids = [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
       return { ok: true, json: { meals: ids.map((id) => ({ id, status: "cook", dishes: ["Lauki soup"], plates: [{ who: "household", dishes: ["Lauki soup"] }] })) } as any };
     };
-    const scorer: Scorer = async (i) => { wants.push({ ...i.wants }); return { ok: true, json: { meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores }; };
+    const scorer: Scorer = async (i) => { wants.push({ ...i.wants }); return { ok: true, json: { items: [] } as Scores }; };
     const r = await planLoop(ask, scorer, { household, today: "2026-12-09", range: [thu, fri], targets, locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1, changedNeeds: null, asked });
     return { prompts, wants, r };
   };

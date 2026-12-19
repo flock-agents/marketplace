@@ -53,6 +53,8 @@ export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Shor
    *  Week page link with them; the saved rules as numbered; why nothing could be done; each tracked person's day totals for
    *  `meals`; what this message kept (never before the first plan, never while update_plan is owed: its answer carries it). */
   meals?: MealFact[]; week_link?: string; rules?: string[]; failed?: string; nutrition?: DayTotal[]; kept?: Kept;
+  /** A like newly saved that no meal of the plan ahead took: it is saved for the next plan ("<name>: <the like>"). */
+  next_plan?: string[];
   /** What the read understood, in its own words, when code worded nothing it kept: for the Butler only, never read back. */
   said?: string[] };
 
@@ -88,7 +90,7 @@ export type ChangedFact = MealFact & { portions?: string[]; people?: string[] };
  *  page, when the whole plan or the rest of the week is the subject; `nutrition`, each tracked person's day totals for `meals`;
  *  `still_short`, a target still missed, only when new or asked about. */
 export type PlanFacts = { changed?: ChangedFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string;
-  nutrition?: DayTotal[]; still_short?: ShortFact[] };
+  nutrition?: DayTotal[]; still_short?: ShortFact[]; next_plan?: string[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 /** A changed meal as a fact: its dishes after the change (a meal with none now: "nothing planned"). */
 export const changedFact = (c: ChangedMeal): ChangedFact => ({ date: c.date, day: c.day, meal: c.meal, dishes: c.to.length ? c.to.join(", ") : "nothing planned",
@@ -162,9 +164,9 @@ const NUTRIENT_WORD: Record<string, string> = { kcal: "calories", protein_g: "pr
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const amount = (n: number, kcal: boolean) => (kcal ? `${Math.round(n / 10) * 10} kcal` : `${Math.round(n)} g`);
 
-/** The gaps as still_short facts, one a person, nutrient and day, in date order: "you" for `speaker` (a node id), else the person's
- *  name as the chat names them (`tree`: render.ts namedTree, so the owner is never "self"). */
-export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker: string | null,
+/** The gaps as still_short facts, one a person, nutrient and day, in date order: each person by name as the chat names them (`tree`:
+ *  render.ts namedTree, so the owner is never "self"), the sender too (5.7.0-beta.8; `_speaker` is no longer read). */
+export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], _speaker: string | null,
   /** The revise's reasons a person was left short, by person id and date (PlannedMeal.heldShort). */
   why: readonly { who: string; date: string; why: string }[] = [],
   /** The meals the family set themselves (Week page edits, by meal key): never planned over, so a short day says so (live run 11). */
@@ -190,7 +192,8 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     const theirs = g.meals.filter((k) => held.has(k)).map((k) => k.slice(g.date.length + 1));
     const left = theirs.length ? `${cap(andList(theirs))} ${theirs.length === 1 ? "was" : "were"} set by the family, so I left ${theirs.length === 1 ? "it" : "them"} as ${theirs.length === 1 ? "it is" : "they are"}.` : "";
     const because = [by, own.map((w) => cap(/[.!?]$/.test(w) ? w : `${w}.`)).join(" "), left].filter(Boolean).join(" ");
-    out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
+    // Named, never "you" (5.7.0-beta.8: `nutrition` names people, so both say the same person the same way).
+    out.push({ person: tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,
       ...(because ? { why: because } : {}), ...(checked.has(g.who) ? { of: checked.get(g.who)! } : {}) });
   }

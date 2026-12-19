@@ -89,7 +89,7 @@ describe("M2: the first plan", () => {
     expect(revise).toContain("  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: manish: Dal is a category");
     // Small and focused: each need that holds there once, the other meals by their dishes only; no household dump, no ideas.
     expect(revise).toContain("Needs (by id):\n- no-eggs (Household): vegetarian, no eggs at home [hard]");
-    expect(revise).toContain("Fixed meals (dishes only, for variety; do not return them):\n2026-12-02 Breakfast: Idli (manish, lata, yash only), Coconut chutney, Ragi dosa (appa only)");
+    expect(revise).toContain("The rest of the plan (dishes only, for variety):\n2026-12-02 Breakfast: Idli (manish, lata, yash only), Coconut chutney, Ragi dosa (appa only)");
     for (const bloat of ['"tree"', "Dish ideas", "| plates: manish: Idli"]) expect(revise).not.toContain(bloat);
     expect(model.calls[2].system).toContain("Return only those meals");
     expect(revise).toContain("- 2026-12-02|Lunch");
@@ -150,7 +150,7 @@ describe("M2: the first plan", () => {
     expect(model.purposes()).toEqual(["plan", "score"]);
   });
 
-  it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked only changed plates", async () => {
+  it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked the whole plan each round (5.7.0-beta.8)", async () => {
     const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals])], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
@@ -161,7 +161,7 @@ describe("M2: the first plan", () => {
     expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: manish (Manish, packed), lata (Lata, packed), appa (Appa), yash (Yash, packed)");
     const second = model.calls[3].user;
     const toScore = second.slice(second.indexOf("Plates to score:"), second.indexOf("\n\n", second.indexOf("Plates to score:")));
-    expect(toScore.split("\n").filter((l) => !l.startsWith("  ")).join("\n")).toBe("Plates to score:\n2026-12-02 Lunch:\n2026-12-02 Dinner:");
+    expect(toScore.split("\n").filter((l) => !l.startsWith("  ")).join("\n")).toBe(["Plates to score:", ...["02", "03", "04"].flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => `2026-12-${d} ${m}:`))].join("\n"));
     // One plate per person, each with the needs that hold for them there: Appa's dinner need is not on his lunch plate.
     expect(toScore).toContain("  - appa (Appa): Steamed rice, Drumstick sambar, Beans poriyal, Curd | needs: vegetarian, no eggs at home; diabetic\n");
     expect(toScore).toContain("  - yash (Yash, packed): Curd rice | needs: vegetarian, no eggs at home; one simple dish in his school box, nothing with nuts");
@@ -535,12 +535,12 @@ describe("the nutrition offer and the read-back", () => {
       expect(JSON.stringify(r.facts ?? {})).not.toContain("Appa is");
     });
 
-    it("the gap in a plan message says \"you\" to the person who spoke last (owner, 15 Dec)", async () => {
+    it("the gap in a plan message names the person who spoke last, never \"you\" (5.7.0-beta.8: as the day totals do)", async () => {
       const model = fakeModel({ ...answers(), read: [{ touches: [], answered: [], saved: [] }], revise: [{ meals: rest }] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
       await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(short(r)[0]).toMatchObject({ person: "you", what: "protein" });
+      expect(short(r)[0]).toMatchObject({ person: "Appa", what: "protein" });
     });
 
     it("a plan message long after anyone spoke names the person, never \"you\" (review M2)", async () => {

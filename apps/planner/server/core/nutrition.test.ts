@@ -237,25 +237,16 @@ describe("a soft nutrient wish keeps the numbers from before it (owner, 15 Dec)"
   });
 });
 
-test("the scorer's question on a soft nutrient wish carries the numbers before and now", async () => {
-  const { decisionItems } = await import("./decide");
+test("the scorer's ask item carries a soft nutrient wish's numbers before and now (range or plate scope)", async () => {
+  const { scoreItems } = await import("./decide");
   const { WISH_MET } = await import("./nutrition");
-  const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope: "range", said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
-  const h = house({ needs: [wish] });
-  const plan = [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })];
-  const items = decisionItems({ household: h, plan, history: [], toScore: [], changeable: [], findings: [], numbersOf } as never);
-  const q = items.find((x) => x.ref === "more-protein")!;
-  expect((q.question as { instructions: string }).instructions).toContain(`before this wish: about 11 g protein; on the plan now: about 17 g protein. ${WISH_MET}`);
-});
-
-test("a plate-scope wish with a baseline carries it to the meal's need question (review I4)", async () => {
-  const { decisionItems } = await import("./decide");
-  const wish = { id: "more-protein", text: "wants more protein", meals: [], hard: false, said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
-  const h = house({ needs: [wish] });
-  const m = meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] });
-  const items = decisionItems({ household: h, plan: [m], history: [], toScore: [m], changeable: [], findings: [], numbersOf } as never);
-  const q = items.find((x) => x.ref === "more-protein" && x.meals.length)!;
-  expect((q.question as { instructions: string }).instructions).toContain("before this wish: about 11 g protein; on the plan now: about 17 g protein.");
+  for (const scope of ["range", "plate"]) {
+    const wish = { id: "more-protein", text: "should have more protein", meals: [], hard: false, scope, said: { quote: "more protein" }, baseline: { protein_g: 11 } } as Need;
+    const h = house({ needs: [wish] });
+    const plan = [meal("2026-12-18", "Lunch", { dad: ["Phulka", "Toor dal"] })];
+    const { items } = scoreItems({ household: h, plan, history: [], toScore: plan, changeable: [], findings: [], numbersOf, change: "more protein for dad" } as never);
+    expect(items.find((x) => x.id === "ASK")!.text).toContain(`before this wish: about 11 g protein; on the plan now: about 17 g protein.${scope === "range" ? ` ${WISH_MET}` : ""}`);
+  }
 });
 
 

@@ -12,7 +12,7 @@ export const ANSWER_TOKENS = 32_768;
 
 /** The Flock budget (flock.app.json model.tasks) each purpose counts against: reading what the family said is the setup's and
  *  the update's; planning and scoring are the plan's. */
-const TASK_OF: Record<Purpose, ModelTask> = { read: "setup", verify: "setup", plan: "plan", revise: "plan", score: "plan", reasons: "plan", contents: "plan", numbers: "plan", ingredients: "plan", ingredient_web: "plan", in_the_way: "plan", people: "setup" };
+const TASK_OF: Record<Purpose, ModelTask> = { read: "setup", verify: "setup", plan: "plan", revise: "plan", score: "plan", contents: "plan", numbers: "plan", ingredients: "plan", ingredient_web: "plan", in_the_way: "plan", people: "setup" };
 
 /** The ask the cycle uses, over the app's model call. */
 export function askWith(model: ModelCall): Ask {
