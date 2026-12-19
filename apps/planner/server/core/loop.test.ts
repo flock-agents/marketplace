@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { changeScope, planLoop } from "./loop";
+import { changeScope, heldNow, planLoop } from "./loop";
 import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
 import { withoutCodeChecked, type Scorer, type Scores } from "./score";
@@ -997,6 +997,35 @@ describe("changeScope for nutrition changes", () => {
     // A like and a nutrition wish of the same person: not held.
     const both = applyChanges(applyChanges(base, need("dad", "Eat a bit lighter", { nutrients: ["kcal"] }), "2026-12-10"), need("dad", "Likes pasta"), "2026-12-10");
     expect([...changeScope(base, both, plan).hold]).toEqual([]);
+  });
+  // Owner, 19 Dec ("share the paneer bhurji and cook once"; live run 13: "Ekta needs more protein", no number, put the dense dish on
+  // her plate alone): a wish about a nutrient, numbered or not, holds no plate; only a wish about the person's own amount does.
+  it("hold: a soft nutrient wish (more protein, less sugar) holds nothing; an amount wish (lighter, lose weight, hunger) still holds", () => {
+    const need = (node: string, text: string, extra: object = {}) => ({ needs: { upsert: [{ node, text, hard: false, scope: "plate", said: { quote: text }, ...extra }] } }) as never;
+    const held = (text: string, extra: object) => changeScope(base, applyChanges(base, need("dad", text, extra), "2026-12-10"), plan);
+    for (const [text, extra] of [["Needs more protein", { nutrients: ["protein_g"] }], ["Less sugar", { nutrients: ["carbs_g"] }],
+      ["More fibre and fewer calories", { nutrients: ["fibre_g", "kcal"] }]] as const) {
+      const s = held(text, extra);
+      expect([...s.who]).toEqual(["dad"]);
+      expect([...s.hold]).toEqual([]);
+    }
+    for (const [text, extra] of [["Eat a bit lighter", { nutrients: ["kcal"] }], ["Wants to lose weight", { nutrients: ["kcal"], lose_weight: true }],
+      ["Hungry by dinner", { hungry: true }]] as const) expect([...held(text, extra).hold]).toEqual(["dad"]);
+  });
+  // Entries owed before this change were saved with the person held for a nutrient wish: on read, the hold is dropped for a person
+  // any of whose changed needs in the entry is not about their own amount (the household as it is now); a count's hold stays.
+  it("an owed entry saved earlier with a nutrient wish held stops holding on read; an amount wish's or a count's hold stays", () => {
+    const need = (node: string, text: string, extra: object = {}) => ({ needs: { upsert: [{ node, text, hard: false, scope: "plate", said: { quote: text }, ...extra }] } }) as never;
+    const h = applyChanges(applyChanges(base, need("dad", "Needs more protein", { nutrients: ["protein_g"] }), "2026-12-10"),
+      need("son", "Eat a bit lighter", { nutrients: ["kcal"] }), "2026-12-10");
+    const idOf = (who: string) => h.tree.find((n) => n.id === who)!.needs[0].id;
+    const entry = { seq: 1, targets: [], meals: ["2026-12-10 Lunch"], who: ["dad"], needs: [idOf("dad")], hold: ["dad"] };
+    expect(heldNow(entry, h).hold).toEqual([]);
+    expect(heldNow({ ...entry, who: ["son"], needs: [idOf("son")], hold: ["son"] }, h).hold).toEqual(["son"]);
+    // A count (no need id) keeps its hold; an entry with no hold is left as it is.
+    expect(heldNow({ ...entry, needs: [] }, h).hold).toEqual(["dad"]);
+    const plain = { seq: 2, targets: [], meals: [], who: ["dad"], needs: [idOf("dad")] };
+    expect(heldNow(plain, h)).toEqual(plain);
   });
 });
 

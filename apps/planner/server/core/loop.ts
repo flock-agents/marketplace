@@ -32,7 +32,7 @@ import { perPerson, planStep, type Target } from "./plan";
 import { repeatedMeals, varietyFindings } from "./findings";
 import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
-import { allNeeds, mealKey, type Household, type PlannedMeal, type TreeNode } from "./types";
+import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 import { dayNumbers, nutritionFindings, plateNumbers, portionLines, portionsMissing, staleNumbers, targetGaps, tracked, trackingOf, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import { memoryStore } from "./ingredients";
@@ -746,9 +746,25 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). Its text is compared as
  *  saved: code does not judge meaning; the read sends a need said again back as saved (read.ts). */
 const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
-/** `hold`: the people whose change is only about their own amount (a soft wish the read tagged with nutrients, to lose weight or
- *  about hunger; a count): a re-check about them keeps the other plates (R6-3). A target holds nothing (owner, 19 Dec: "share the
- *  paneer bhurji and cook once": a dish brought in for one person's target is everyone's at that meal, unless it breaks their rule). */
+/** A soft wish about the person's own amount: to lose weight, about hunger, or tagged with calories only ("eat a bit lighter",
+ *  "smaller portions"). Only such a wish (or a count) holds the other plates; a wish about any other nutrient ("more protein",
+ *  "less sugar"), numbered or not, holds none (owner, 19 Dec: "share the paneer bhurji and cook once"; live run 13: a no-number
+ *  "Ekta needs more protein" put the dense dish on her plate alone). Read from the read's tags, never the words. */
+export const amountWish = (n: Pick<Need, "hard" | "nutrients" | "loseWeight" | "hungry">): boolean =>
+  !n.hard && (!!n.loseWeight || !!n.hungry || (!!n.nutrients?.length && n.nutrients.every((k) => k === "kcal")));
+/** An owed entry as update_plan reads it (owner, 19 Dec): a person it holds stays held only while every need of theirs (or of a
+ *  group they are in) it changed is an amount wish, in the household as it is now; entries saved before held for a nutrient wish
+ *  too, and stop holding here. A count is no need, so its hold stays; a need gone from the household changes nothing. */
+export function heldNow<E extends { needs: string[]; hold?: string[] }>(e: E, h: Pick<Household, "tree">): E {
+  if (!e.hold?.length) return e;
+  const needs = allNeeds(h).filter((x) => e.needs.includes(x.id));
+  const parent = new Map(h.tree.map((n) => [n.id, n.parent ?? null]));
+  const about = (who: string, node: string) => { for (let x: string | null = who, n = 0; x && n < 50; x = parent.get(x) ?? null, n++) if (x === node) return true; return false; };
+  return { ...e, hold: e.hold.filter((w) => needs.every((x) => !about(w, x.node) || amountWish(x))) };
+}
+/** `hold`: the people whose change is only about their own amount (amountWish; a count): a re-check about them keeps the other
+ *  plates (R6-3). A target or a nutrient wish holds nothing (owner, 19 Dec: "share the paneer bhurji and cook once": a dish brought
+ *  in for one person's nutrition is everyone's at that meal, unless it breaks their rule). */
 export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string>; hold: Set<string> } {
   const meals = new Set<string>(), who = new Set<string>();
   const amount = new Set<string>(), other = new Set<string>();
@@ -780,8 +796,7 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     const needs = changed((a?.needs ?? []).map(needContent), (b?.needs ?? []).map(needContent));
     for (const n of needs) take(n);
     if (dated.length || needs.length || p(a).usuallyHome !== p(b).usuallyHome) who.add(id);
-    const ofAmount = (n: (typeof needs)[number]) => !n.hard && (!!n.nutrients?.length || !!n.loseWeight || !!n.hungry);
-    for (const n of needs) (ofAmount(n) ? amount : other).add(id);
+    for (const n of needs) (amountWish(n) ? amount : other).add(id);
     if (dated.length || p(a).usuallyHome !== p(b).usuallyHome) other.add(id);
     // Only the family's own counts are a change (round 6 fix C1): a model default filled quietly never owes meals.
     const theirs = (n?: TreeNode) => (n?.portions ?? []).filter((r) => r.by === "family");

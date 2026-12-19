@@ -16,7 +16,7 @@ import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, RULES_REMOVE_ASK, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
-import { changeScope, dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
+import { changeScope, dishKey, heldNow, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
@@ -781,7 +781,9 @@ export function cycle(d: CycleDeps) {
     if (!entries.length) return nothing;
     const seqs = new Set(entries.map((e) => e.seq));
     lastRun = { found: [], portions: [] };
-    const joined = joinOwed(entries);
+    // An entry saved before 19 Dec may hold a person for a nutrient wish: read with today's rule (heldNow), it holds no plate.
+    const household = d.households.load().household;
+    const joined = joinOwed(entries.map((e) => heldNow(e, household)));
     const want = given ? { ...joined, targets: joined.targets.filter((t) => given.has(mealKey(t))), meals: joined.meals.filter((k) => given.has(k)) } : joined;
     const today = d.today();
     const list = () => d.plans.list(today, addDays(today, AHEAD_DAYS - 1));

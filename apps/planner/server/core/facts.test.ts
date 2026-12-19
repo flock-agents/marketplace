@@ -47,6 +47,8 @@ describe("facts in code's words", () => {
       expect(flat(s)).toContain("A meal is cooked once: the people at it share the same dishes, and a plate differs from the others only where that person's own needs or what the family said about that meal for them ask for it");
       expect(flat(s)).toContain("Plan the fewest dishes for the meal that meet everyone's needs and targets");
       expect(flat(s)).toContain("A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks that person's needs or what the family said about that meal for them");
+      // A wish about a nutrient with no number is the same (owner, 19 Dec; round 13): only a wish about their amount stays theirs.
+      expect(flat(s)).toContain("The same holds for a dish brought in for a wish about a nutrient (more or less of it), with or without a number.");
       expect(flat(s)).toContain("A wish about one person's amount (eating lighter, less or more) changes only that person's portions or their own dish");
       expect(flat(s)).not.toContain("goes on their plate only");
     }

@@ -41,7 +41,8 @@ const MEAL_RULES = `How a meal is planned:
   needs or what the family said about that meal for them ask for it (their usual dish, the staple they eat instead, a rule). Plan
   the fewest dishes for the meal that meet everyone's needs and targets: two people who eat the same kind of dish there share one.
 - A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks
-  that person's needs or what the family said about that meal for them, which keeps what it had. A wish about one person's amount
+  that person's needs or what the family said about that meal for them, which keeps what it had. The same holds for a dish
+  brought in for a wish about a nutrient (more or less of it), with or without a number. A wish about one person's amount
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.

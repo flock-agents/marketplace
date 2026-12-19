@@ -8,8 +8,8 @@ export type OwedTarget = { date: string; meal: string; want?: string; remove?: s
 
 /** What one tell left owed. `meals`/`who`: the planned meals (by meal key) and people a rule is about (loop.ts changeScope);
  *  `needs`: the need ids it changed (the re-plan's changedNeeds); `hold`: those of `who` whose change is only about their own
- *  amount (changeScope, R6-3: the other plates are kept; a target holds nothing, owner 19 Dec). An entry from before has none:
- *  nobody held. */
+ *  amount (changeScope, R6-3: the other plates are kept; a target or a nutrient wish holds nothing, owner 19 Dec). An entry from
+ *  before has none: nobody held. One saved before 19 Dec holding a nutrient wish is read without that hold (loop.ts heldNow). */
 export type OwedEntry = { seq: number; targets: OwedTarget[]; meals: string[]; who: string[]; needs: string[]; hold?: string[] };
 
 /** The re-plan owed, kept on the household row (householdStore owed/setOwed). Each tell adds an entry under the next `seq`;
