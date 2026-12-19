@@ -1,15 +1,16 @@
 // The data upgrades that run after the kit has opened the tables (preKit.ts runs the steps before it). Each runs once, behind
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
-// to the family.
+// to the family (the two daily messages' upgrade only marks the line the next morning message says once).
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, library, orders, planner_household, slot_days } from "./db/schema";
+import { house, item_events, items, library, orders, planner_household, shop_reads, slot_days } from "./db/schema";
 import { PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { catalogNumbers, kindNamed } from "./core/catalog";
 import { asMeasure, convert, ML, stepOf, type Measure } from "./core/nutrition";
 import { nodeStage, roundPortion, stagePortion, type LifeStage } from "./core/stages";
 import { dishKey as wordKey } from "./core/shapes";
-import { getHouse, type Db, type Emit } from "./family";
+import { findHouse, getHouse, houseView, type Db, type Emit } from "./family";
+import { householdStore } from "./core/householdStore";
 import { recomputeItem } from "./items";
 import { dishNumbers, ingredientStore, keepReadNumbers } from "./dishBook";
 import { dropOldLines, emitAll, type Change } from "./cart";
@@ -18,6 +19,7 @@ import { toReadWho, whoIsWho } from "./core/whoIsWho";
 import { readNumbers } from "./core/numbers";
 import { restaged } from "./core/stages";
 import type { TreeNode } from "./core/types";
+import { inPrepWindow, MORNING_TIME, PREP_TIME } from "./reminderAsks";
 
 /** `ahead`: needs nothing a model step does, so it runs even while one before it is not done (runUpgrades), marking itself done. */
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number>; ahead?: true };
@@ -169,8 +171,9 @@ function agesFromNotes(tx: Db, _today: string, changes: Change[]): Record<string
  *  family's included. It needs no model, so it may run ahead of a model step not done yet (runUpgrades); house.measures_at marks
  *  it done, so it never runs twice (a row the new measures wrote with no unit is never read as a bowl). */
 function measuresByFood(tx: Db, _today: string, changes: Change[]): Record<string, number> {
-  const h0 = getHouse(tx);
-  if (h0.measures_at) return { numbers: 0, rows: 0, homes: 0 };
+  // A new home (no household row, merged from stage 5.6.2): nothing to measure, and no row is made for it here.
+  const h0 = findHouse(tx);
+  if (!h0 || h0.measures_at) return { numbers: 0, rows: 0, homes: 0 };
   const VESSELS: readonly Measure[] = ["katori", "big bowl"];
   /** The measure the catalog gives a dish once its old unit is gone. */
   const fromBowl = (dish: string): Measure => { const c = catalogNumbers(dish)?.unit; return c && VESSELS.includes(c) ? c : "katori"; };
@@ -344,8 +347,64 @@ function oneSnackSlot(tx: Db, _today: string, changes: Change[]): Record<string,
   return { slots, rows, homes };
 }
 
+/** Refill reminders are off until the family says yes (5.6.1, refill.ts): a home that had connected a shop before keeps them on,
+ *  as if it had said yes, and is never asked, so nobody loses a reminder silently. */
+function refillKept(tx: Db): Record<string, number> {
+  // A new home (no household row yet) has nothing to keep, and no row is made for it here.
+  const h = findHouse(tx);
+  if (!h) return { kept: 0 };
+  const connected = houseView(h).connected_apps.length > 0 || !!tx.select({ id: shop_reads.id }).from(shop_reads).limit(1).get();
+  const store = householdStore(tx, () => {});
+  const cur = store.load();
+  if (!connected || cur.setup.grocery?.refill !== undefined) return { kept: 0 };
+  store.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery, refill: true, refillAskedAt: cur.setup.grocery?.refillAskedAt ?? new Date().toISOString() } } }, "app");
+  return { kept: 1 };
+}
+
+/** The two daily messages (5.6.1-beta.7, owner 18 Dec): the 19:00 reminder becomes the morning message (tomorrow's meals and
+ *  cart) and the 15:00 one stops; the evening has only the prep. Flock does the routines' part on the update: the 15:00 row goes
+ *  (no longer declared), the evening-reminder row (the morning message's id now) moves from 19:00 to 9:00 unless the family had
+ *  set its own time, which it keeps, and a new evening-prep row is made at 19:00 (app-routine-reconcile.ts). Here the house's
+ *  times follow the same rule, read from the time the old reminder last ran at (evening_time): the morning message keeps a
+ *  time of their own, else 9:00; the prep is at 19:00, unless their own time is inside 17:00 to 22:00, when it goes at that
+ *  same time too (one message), asked of Flock on the prep routine's first run (prep_time_wanted, routines/reminders.ts
+ *  movePrep). A home that had the old messages says the change once on its first morning message (moved_note), only when that
+ *  message is really in the morning (before noon); a new home never does. */
+function twoDailyMessages(tx: Db): Record<string, number> {
+  // A new home has no old times to carry: its messages go at the usual times with no row made here.
+  const h = findHouse(tx);
+  if (!h) return { own: 0, together: 0, note: 0 };
+  const old = h.evening_time ?? null;
+  const own = !!old && old !== PREP_TIME;
+  const morning = own ? old! : MORNING_TIME;
+  const together = own && inPrepWindow(old!);
+  const had = old != null || h.afternoon_time != null;
+  const note = had && morning < "12:00";
+  tx.update(house).set({ morning_time: morning, prep_time: together ? old : PREP_TIME, prep_time_wanted: together ? old : null,
+    moved_note: note ? "due" : null }).where(eq(house.id, h.id)).run();
+  return { own: own ? 1 : 0, together: together ? 1 : 0, note: note ? 1 : 0 };
+}
+
+/** refillKept for a home that skipped 5.6.1 (it was on a 5.7 beta): never on a home already asked the refill question. */
+function refillKeptOnce(tx: Db): Record<string, number> {
+  const h = findHouse(tx);
+  if (!h) return { kept: 0 };
+  if (householdStore(tx, () => {}).load().setup.grocery?.refillAskedAt) return { kept: 0 };
+  return refillKept(tx);
+}
+
+/** twoDailyMessages for a home that skipped 5.6.1.1 (it was on a 5.7 beta): a home that had it has a morning time already. */
+function twoDailyMessagesOnce(tx: Db): Record<string, number> {
+  const h = findHouse(tx);
+  if (!h || h.morning_time != null) return { own: 0, together: 0, note: 0 };
+  return twoDailyMessages(tx);
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
+  { version: "5.6.1", name: "refill reminders kept for connected homes", run: refillKept },
+  // 5.6.1-beta.7; olderThan compares by numbers, so "5.6.1.1" comes after "5.6.1" and before any 5.6.2.
+  { version: "5.6.1.1", name: "the two daily messages", run: twoDailyMessages },
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
   { version: "5.7.1", name: "nutrition tracking for the family", run: familyTracking },
   { version: "5.7.2", name: "nutrition tracking for the family, again, and old kind portions", run: familyTrackingAgain },
@@ -353,7 +412,12 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade },
   { version: "5.7.7", name: "measures by the type of food", run: measuresByFood, ahead: true },
   { version: "5.7.9", name: "a man's big bowl", run: manBigBowl },
-  { version: "5.7.10", name: "one snack slot and portions on their step", run: oneSnackSlot }];
+  { version: "5.7.10", name: "one snack slot and portions on their step", run: oneSnackSlot },
+  // Merged from stage (5.6.2): its 5.6.1 and 5.6.1.1 steps stay above at their shipped numbers, so a released 5.6.x home runs
+  // them in order. A home on a 5.7 beta is past those numbers already, so each runs once more here, guarded so a home that had
+  // it changes nothing.
+  { version: "5.7.11", name: "refill reminders kept for connected homes, for homes on a 5.7 beta", run: refillKeptOnce },
+  { version: "5.7.12", name: "the two daily messages, for homes on a 5.7 beta", run: twoDailyMessagesOnce }];
 
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The
@@ -476,7 +540,10 @@ export const MODEL_UPGRADES: readonly ModelUpgrade[] = [{ version: "5.7.5", name
 /** The model upgrade this home is due: the first not done, once every sync step before it is done (a home that has not had
  *  its sync steps, such as a test's, is never due). */
 export function modelUpgradeDue(db: Db): ModelUpgrade | null {
-  const v = getHouse(db).data_version ?? null;
+  // A new home (no household row) has nothing to upgrade, and no row is made for it here.
+  const h = findHouse(db);
+  if (!h) return null;
+  const v = h.data_version ?? null;
   const m = MODEL_UPGRADES.find((u) => olderThan(v, u.version));
   if (!m) return null;
   const before = UPGRADES.filter((u) => olderThan(u.version, m.version));
@@ -551,20 +618,26 @@ function aheadOf(db: Db, emit: Emit, now: Date, log: (line: string) => void, wai
 export function runUpgrades(db: Db, emit: Emit, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): string[] {
   const out: string[] = [];
   for (const u of UPGRADES) {
-    if (!olderThan(getHouse(db).data_version ?? null, u.version)) continue;
+    const had = findHouse(db);
+    if (had && !olderThan(had.data_version ?? null, u.version)) continue;
     // A model step before this one not done yet: wait for it (runModelUpgrades). A step that needs no model's work (`ahead`) runs
     // now all the same, its version left where it is (it marks itself done and is not run again when the version reaches it).
-    const waiting = MODEL_UPGRADES.find((m) => olderThan(m.version, u.version) && olderThan(getHouse(db).data_version ?? null, m.version));
+    // A new home (no household row) has nothing a model step reads: nothing waits, and no row is made for it here.
+    const waiting = had ? MODEL_UPGRADES.find((m) => olderThan(m.version, u.version) && olderThan(had.data_version ?? null, m.version)) : undefined;
     if (waiting) { out.push(...aheadOf(db, emit, now, log, waiting.version)); break; }
     const changes: Change[] = [];
     const did = db.transaction((txRaw) => {
       const tx = txRaw as unknown as Db;
       const r = u.run(tx, todayStr(now), changes);
+      // A home with no household row and nothing this upgrade changed is a new one: no row is made for it here (the row is
+      // made at the newest version when first needed).
+      if (!had && !changes.length) return null;
       const h = getHouse(tx);
       tx.update(house).set({ data_version: u.version }).where(eq(house.id, h.id)).run();
       changes.push(["house", h.id, "update", "app"]);
       return r;
     });
+    if (!did) continue;
     emitAll(emit, changes);
     const line = `data ${u.version} (${u.name}): ${JSON.stringify(did)}`;
     out.push(line);

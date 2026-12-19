@@ -306,12 +306,12 @@ export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise
 }
 
 /** What people say they have, one line a dish, only for the counts the family said (never a model's default), tracked or not:
- *  "- Paratha — Appa: 2", "- Roti (dinner) — Appa: 3", "- sugar in Tea — Appa: 2 tsp": the count after the name, never before it, so
+ *  "- Paratha, Appa: 2", "- Roti (dinner), Appa: 3", "- sugar in Tea, Appa: 2 tsp": the count after the name, never before it, so
  *  it is never read as part of a dish name (round 8). Nothing at all when nobody said any. */
 export function countsSection(h: Household): string[] {
   const lines = h.tree.flatMap((n) => (n.portions ?? []).filter((r) => r.by === "family" && r.dish).map((r) => {
     const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
-    return `- ${r.extra ? `${r.extra} in ${r.dish}` : r.dish}${r.meal ? ` (${r.meal.toLowerCase()})` : ""} — ${n.name}: ${r.count}${unit}`;
+    return `- ${r.extra ? `${r.extra} in ${r.dish}` : r.dish}${r.meal ? ` (${r.meal.toLowerCase()})` : ""}, ${n.name}: ${r.count}${unit}`;
   }));
   return lines.length ? ["What they say they have (their own portions; dish names stay as they are, never with a count):", ...lines, ""] : [];
 }

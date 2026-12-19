@@ -13,7 +13,7 @@ export type { FiledReading, SyncReport };
 
 export interface RawReplies { daily?: ToolReply; workouts?: ToolReply; body?: ToolReply; pai?: ToolReply; heart?: ToolReply }
 
-export const failureAlert = () => "Zepp sync failed — sign in to Zepp again, or log today's numbers by hand";
+export const failureAlert = () => "Zepp sync failed. Sign in to Zepp again, or log today's numbers by hand";
 
 /** What a pass fetches: the last LOOKBACK_DAYS days (each day's totals and the night that ended that morning),
  *  workouts in the same window, recent scale readings, PAI (only Zepp's events data has it, through the raw lookup) and today's heart rate. A pass calls each `tool` with its `args`

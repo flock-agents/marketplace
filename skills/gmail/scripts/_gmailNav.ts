@@ -178,7 +178,7 @@ export function searchViewReadyExpr(query: string, opts: { visibleOnly?: boolean
   ${opts.visibleOnly ? VISIBLE_SEARCH_EVIDENCE : DOCUMENT_SEARCH_EVIDENCE}
   // Gmail's empty-search copy has changed, TWICE. Under "Showing most recent" it says "No exact
   // matches" (with "To get your top matches, switch to most relevant"); under "Showing most
-  // relevant" it says just "No matches" / "Try a different search" — read live 2026-09-21 on a
+  // relevant" it says just "No matches" / "Try a different search": read live 2026-09-21 on a
   // checkEngagedDomains probe ("Showing most relevant Conversations No matches Try a different
   // search"), which is why three landings in a row failed the batch on the FIRST never-written-to
   // domain after the full 20s. Neither older phrasing appeared. Match every copy we have seen.

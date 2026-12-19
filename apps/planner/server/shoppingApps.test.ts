@@ -69,9 +69,17 @@ describe("set_shopping_apps keeps what was saved", () => {
     expect(await apps(k)).toEqual({ main: "swiggy-instamart", fallback: "zepto", connected: [] });
   });
 
-  it("the first call needs main", async () => {
+  // The main app is never asked (owner, 17 Dec): it is the first app they named, and the one ordered from most once their
+  // orders are read (refill.ts afterRead).
+  it("the first call without main: the first app named is the main one; a call naming no app at all is refused", async () => {
     const k = await boot();
-    const r = await k.op("set_shopping_apps", { connected: ["zepto"] }).catch((e: unknown) => e);
+    await k.op("set_shopping_apps", { connected: ["zepto", "zomato-blinkit"] });
+    expect(await apps(k)).toEqual({ main: "zepto", fallback: null, connected: ["zepto", "zomato-blinkit"] });
+    const k2 = await boot();
+    await k2.op("set_shopping_apps", { fallback: "zomato-blinkit", connected: [] });
+    expect(await apps(k2)).toEqual({ main: "zomato-blinkit", fallback: null, connected: [] });
+    const k3 = await boot();
+    const r = await k3.op("set_shopping_apps", { connected: [] }).catch((e: unknown) => e);
     expect(JSON.stringify(r)).toContain("main is required");
   });
 });

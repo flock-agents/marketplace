@@ -89,7 +89,7 @@ All responses are JSON. Errors follow:
 
 ## Limitations
 
-- Linear API uses GraphQL — rate limited to 1500 requests/hour
+- Linear API uses GraphQL: rate limited to 1500 requests/hour
 - Results limited to 50 items per query
 - Attachments and comments not yet supported
 - Rate limited to 1 request per second locally

@@ -61,12 +61,6 @@ export function useBookings(from: string, to: string) {
   return { rows, loading, error, truncated, refetch };
 }
 
-export const SERVICE_FIELDS = [
-  { type: "text", name: "name", label: "Service", required: true },
-  { type: "number", name: "minutes", label: "Minutes", required: true },
-  { type: "money", name: "price", label: "Price" },
-] as const;
-
 /** The app's opening hours and slot length (settings at /api/_app), kept fresh when they change. Today's defaults until they load. */
 export function useBookingSettings(): BookingSettings {
   const [s, setS] = useState<BookingSettings>(DEFAULT_SETTINGS);

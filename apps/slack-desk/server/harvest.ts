@@ -778,7 +778,7 @@ async function extractPass(
   if (owed !== null) {
     const owedMs = owed * 1000;
     if (owedMs < since) {
-      console.log(`[slack-desk] widening the window to cover ${new Date(owedMs).toISOString()} — deferred work is owed`);
+      console.log(`[slack-desk] widening the window to cover ${new Date(owedMs).toISOString()}: deferred work is owed`);
       since = owedMs;
     }
   }
@@ -875,7 +875,7 @@ async function extractPass(
       // than skipping. The batches are independent and the ledger only records successes, so the
       // honest response is to lose that batch and carry on.
       failedBatches++;
-      console.warn(`[slack-desk] batch of ${batch.length} failed (${res.reason}) — skipping it, continuing`);
+      console.warn(`[slack-desk] batch of ${batch.length} failed (${res.reason}): skipping it, continuing`);
       continue;
     }
     // THE LEDGER IS WRITTEN ONLY FOR WHAT WE CAN PROVE LANDED. The route reports counts with no
@@ -884,7 +884,7 @@ async function extractPass(
     const r = res.data as { failedItems?: number } | undefined;
     if (r && typeof r.failedItems === "number" && r.failedItems > 0) {
       failedBatches++;
-      console.warn(`[slack-desk] ${r.failedItems} item(s) failed in a batch of ${batch.length} — not recording them`);
+      console.warn(`[slack-desk] ${r.failedItems} item(s) failed in a batch of ${batch.length}, not recording them`);
       continue;
     }
     for (const c of batch) writeLedger(accountId, c.block.id, c.lastTs, c.hash);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.5
+
+- The instructions, messages and errors the agent reads use no long dashes: a colon, comma, full stop or parentheses instead.
+
 ## 1.4.4
 
 - Every script reads Blinkit's address from one place (`scripts/_blinkit.ts`). An isolated test Flock can point it at a stand-in shop with `FLOCK_CONNECTOR_BASE_URL` (a bare http(s) address; anything else is ignored); without it, nothing changes: the real site, and the same sign-in (`blinkit.com/login`, `blinkit.com/auth`), payment (`/checkout`) and placed-order (`/order/`) page checks.

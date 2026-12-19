@@ -29,9 +29,11 @@ export const ROUTES: Record<string, Route> = {
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
   merge_items: (p) => ({ method: "POST", path: "/api/items/merge", body: p }),
   set_subscription: (p) => ({ method: "POST", path: "/api/items/subscription", body: p }),
+  // Refill reminders on or off: their answer to the planner's "remind you when things might be running out?" (refill.ts).
+  set_refill_reminders: (p) => ({ method: "POST", path: "/api/refill-reminders", body: p }),
   get_reminder: (p) => typeof p.which === "string"
     ? { method: "POST", path: `/api/reminders/${encodeURIComponent(p.which)}`, body: p.date === undefined ? {} : { date: p.date } }
-    : { error: "which is required: afternoon or evening", code: "APP_REFUSED", status: 400 },
+    : { error: "which is required: morning or prep", code: "APP_REFUSED", status: 400 },
   set_reminder_time: (p) => ({ method: "POST", path: "/api/reminder-time", body: p }),
   get_cart: (p) => ({ method: "GET", path: p.app == null ? "/api/carts" : `/api/carts?app=${encodeURIComponent(String(p.app))}` }),
   set_cart_line: (p) => ({ method: "POST", path: "/api/carts/line", body: p }),
@@ -76,7 +78,8 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   merge_items: { fields: ["items", "into"], need: ["items"] },
   set_subscription: { fields: ["item", "source", "active"], need: ["item", "active"] },
   get_reminder: { fields: ["which", "date"], need: ["which"] },
-  set_reminder_time: { fields: ["time"], need: ["time"] },
+  set_reminder_time: { fields: ["time", "which"], need: ["time"] },
+  set_refill_reminders: { fields: ["on"], need: ["on"] },
   get_cart: { fields: ["app"] },
   set_cart_line: { fields: ["item", "qty", "app", "source", "for_note", "for_date", "product_id", "name_on_app", "pack", "price", "image"], need: ["item", "qty"] },
   sync_cart: { fields: ["order_id", "lines", "total", "delivery_gap", "outside_lines"], need: ["order_id", "lines"] },

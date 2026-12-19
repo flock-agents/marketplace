@@ -3,7 +3,7 @@
   "name": "Google Drive",
   "slug": "google-drive",
   "description": "List, search, read, and download files in Google Drive",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minFlockVersion": "0.18.1",
   "author": "flock",
   "category": "integration",
@@ -20,7 +20,7 @@
       "service": "google",
       "description": "Browse, read, and download files",
       "recommended": true,
-      "rationale": "A saved Google browser session is the reliable path — no per-scope OAuth app review, and one session covers all Google skills."
+      "rationale": "A saved Google browser session is the reliable path: no per-scope OAuth app review, and one session covers all Google skills."
     },
     {
       "type": "account",

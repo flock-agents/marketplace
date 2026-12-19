@@ -13,6 +13,8 @@ import { WHO_SCHEMA, WHO_SYSTEM } from "./core/whoIsWho";
 const LAST = [...UPGRADES, ...MODEL_UPGRADES].map((u) => u.version).reduce((a, b) => (olderThan(a, b) ? b : a));
 const BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).at(-1)!.version;
 const SYNC_BEFORE_MODEL = UPGRADES.filter((u) => olderThan(u.version, MODEL_UPGRADES[0].version)).length;
+import { getHouse } from "./family";
+import { DATA_VERSION } from "./db/constants";
 
 const NOW = new Date(2026, 11, 14, 10);
 const TODAY = "2026-12-14", TOMORROW = "2026-12-15";
@@ -80,13 +82,21 @@ describe("the 5.6 upgrade", () => {
     expect(k.rows("order_lines").map((l) => l.id)).toContain("l-new");
   });
 
-  it("runs on a home with nothing in it", async () => {
+  it("leaves a new home empty: no household row is made, and the row made later starts at the newest version", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(SYNC_BEFORE_MODEL + 1);
-    expect(k.rows("house")[0].data_version).toBe(BEFORE_MODEL);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+    expect(k.rows("house")).toEqual([]);
+    expect(getHouse(k.kit.db).data_version).toBe(DATA_VERSION);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+  });
+
+  it("names the newest upgrade as the data version a new household row starts at", () => {
+    expect(UPGRADES[UPGRADES.length - 1].version).toBe(DATA_VERSION);
   });
 
   it("versions compare by their numbers", () => {
+    expect(olderThan("5.6", "5.6.1")).toBe(true);
+    expect([olderThan("5.6.1", "5.6.1.1"), olderThan("5.6.1.1", "5.6.2")]).toEqual([true, true]);
     expect([olderThan(null, "5.6"), olderThan("4.6", "5.6"), olderThan("5.6", "5.6"), olderThan("5.10", "5.6"), olderThan("5.5.9", "5.6")]).toEqual([true, true, false, false, true]);
   });
 });
@@ -96,7 +106,7 @@ describe("the 5.7 upgrade (review I1)", () => {
     const { library, house } = await import("./db/schema");
     const { libraryNames } = await import("./dishBook");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     k.kit.db.update(house).set({ data_version: "5.6" }).run();
     const plate = (dishes: string[]) => ({ date: "2026-12-10", meal: "Lunch", status: "cook" as const, dishes, plates: [{ who: "household", dishes }] });
     k.planner.week.plans.save([plate(["Soy paneer dosa", "Rajma", "Tofu bhurji"])], "app", new Set(["Soy paneer dosa", "Tofu bhurji"]));
@@ -105,7 +115,8 @@ describe("the 5.7 upgrade (review I1)", () => {
     row("Soy paneer dosa"); row("Rajma", { frequency: "2/week", said: "rajma twice a week" }); row("Tofu bhurji", { rating: "good" });
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged[0]).toBe('data 5.7 (dishes the planner made up): {"rows":1}');
+    // Stage's 5.6.1 and 5.6.1.1 steps run first on a home from before them (merged 5.7.0-beta.5).
+    expect(logged.find((l) => l.startsWith("data 5.7 ("))).toBe('data 5.7 (dishes the planner made up): {"rows":1}');
     expect(libraryNames(k.kit.db).sort()).toEqual(["Rajma", "Tofu bhurji"]);
   });
 });
@@ -118,7 +129,7 @@ describe("the 5.7.4 upgrade (live run 6: 5.7 missed the planner's own rows)", ()
     const { library, house } = await import("./db/schema");
     const { libraryNames } = await import("./dishBook");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     k.kit.db.update(house).set({ data_version: "5.7.3" }).run();
     const dishes = ["One bowl tomato soup", "One bowl mixed vegetable soup", "One bowl mushroom soup"];
     k.planner.week.plans.save([{ date: "2026-12-10", meal: "Dinner", status: "cook" as const, dishes, plates: [{ who: "household", dishes }] }], "app", new Set(["One bowl mushroom soup"]));
@@ -145,7 +156,7 @@ describe("the 5.7.1 upgrade (owner, 16 Dec: nutrition tracking is one family swi
   async function home(tree: object[]) {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     k.kit.db.update(house).set({ data_version: "5.7" }).run();
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
@@ -182,10 +193,11 @@ describe("the 5.7.2 upgrade (live run 5: 5.7.1 was reused)", () => {
   it("a home already at 5.7.1 from the old step gets the family switch and its kind row named; a second run changes nothing", async () => {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [person("viru", { nutrition: { on: true }, portions: [OLD, MODEL, DISH] }), person("ekta", { nutrition: { on: false } })] as never } }, "app");
-    k.kit.db.update(house).set({ data_version: "5.7.1" }).run();
+    // Measured already (5.7.7 ran ahead on the old home): this test is about 5.7.2's own rows.
+    k.kit.db.update(house).set({ data_version: "5.7.1", measures_at: NOW.toISOString() }).run();
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
     expect(logged[0]).toEqual('data 5.7.2 (nutrition tracking for the family, again, and old kind portions): {"tracking":1,"on":1,"kindRows":1}');
@@ -206,7 +218,7 @@ describe("the 5.7.3 upgrade (live run 6: a person's age was only in their notes)
   it("an age said as \"N years old\" in a person's own notes becomes their age; an age kept, or none said, stays as it is", async () => {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [person("household", { kind: "household" }),
       person("son", { about: ["4 years old"] }), person("daughter", { about: ["goes to school", "11 yrs old"] }), person("gran", { about: ["72 years old"], age: 70 }),
@@ -234,7 +246,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
   async function home(answers: unknown[], tree: object[] = VIRU) {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never } }, "app");
     k.kit.db.update(house).set({ data_version: "5.7.4" }).run();
@@ -245,8 +257,9 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
     expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6", "5.7.8"]);
-    // 5.7.7 (measures), 5.7.9 (a man's big bowl) and 5.7.10 (one snack slot) come after them and run once they are done.
-    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9", "5.7.10"]);
+    // 5.7.7 (measures), 5.7.9 (a man's big bowl), 5.7.10 (one snack slot) and stage's two steps again (5.7.11, 5.7.12) come after
+    // them and run once they are done.
+    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9", "5.7.10", "5.7.11", "5.7.12"]);
   });
 
   it("on Viru-like notes (a wife, a son aged four): one call; age and sex filled where missing; a kept age stays; stages follow", async () => {
@@ -418,7 +431,7 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     // Ekta's appetite words would send her portions to the numbers read: left out here, so no other call is made.
     const model = fakeModel({ people: [{ people: ANSWER.people.map((p) => ({ ...p, appetite: null })) }] });
     const k = await boot({ model, now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     const stored = k.planner.week.households.load();
     const off = VIRU.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: false } } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: off as never, routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] } as never },
@@ -440,7 +453,7 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
     const { library, house } = await import("./db/schema");
     const { dishNumbers } = await import("./dishBook");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     // A home from before 5.7.7 (a fresh test home ran it ahead of the model steps).
     k.kit.db.update(house).set({ data_version: "5.7.6", measures_at: null }).run();
     const per = (kcal: number) => ({ kcal, protein_g: 4, carbs_g: 30, fat_g: 2, fibre_g: 1 });
@@ -489,7 +502,7 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
     const { dishNumbers } = await import("./dishBook");
     const { servingsOf } = await import("./core/nutrition");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     // A home from before 5.7.7 (a fresh test home ran it ahead of the model steps).
     k.kit.db.update(house).set({ data_version: "5.7.6", measures_at: null }).run();
     const per = { kcal: 100, protein_g: 4, carbs_g: 30, fat_g: 2, fibre_g: 1 };
@@ -527,7 +540,7 @@ describe("the 5.7.7 upgrade (measures by the type of food)", () => {
     const { library, house } = await import("./db/schema");
     const { dishNumbers } = await import("./dishBook");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     k.kit.db.update(house).set({ data_version: "5.7.4", measures_at: null }).run();
     k.kit.db.insert(library).values({ key: "nani's dal", slot: "Lunch", name: "Nani's dal", origin: "family_added", contains: "[]",
       nutrition: JSON.stringify({ unit: "bowl", per: { kcal: 150, protein_g: 6, carbs_g: 20, fat_g: 4, fibre_g: 3 }, from: "family" }), updated_by: "app" }).run();
@@ -564,7 +577,7 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
   async function home(answers: Record<string, unknown[]>) {
     const { library, house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     // A home past 5.7.7 (live run 10's).
     k.kit.db.update(house).set({ data_version: "5.7.7" }).run();
     const row = (name: string, nutrition: object) => k.kit.db.insert(library).values({ key: name.toLowerCase(), slot: "Breakfast", name, origin: "planner_made", contains: "[]",
@@ -594,7 +607,7 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
     await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
     // 5.7.9 runs right after it (no catalog big-bowl rows here).
     expect(logged).toEqual(['data 5.7.8 (measures the numbers read gives): {"numbers":2,"rows":3,"homes":1}', 'data 5.7.9 (a man\'s big bowl): {"rows":0,"cleared":0,"homes":0}',
-      'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}']);
+      'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
     expect(k.rows("house")[0].data_version).toBe(LAST);
     // One call, for the two dishes no catalog and no family gave numbers for (the catalog's Milk and chai need none).
     expect(model.purposes()).toEqual(["numbers"]);
@@ -671,7 +684,7 @@ describe("the 5.7.9 upgrade (a man's big bowl)", () => {
   async function home() {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     // A home past 5.7.8 (live run 11's).
     k.kit.db.update(house).set({ data_version: "5.7.8" }).run();
     const stored = k.planner.week.households.load();
@@ -699,8 +712,8 @@ describe("the 5.7.9 upgrade (a man's big bowl)", () => {
     const k = await home();
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}', 'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}']);
-    expect(k.rows("house")[0].data_version).toBe("5.7.10");
+    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}', 'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.12");
     expect(of(k, "viru")).toEqual([
       { dish: "Steamed rice", count: 1, by: "model", stage: "man" },
       // A row from before stages were kept: sized for the stage the person has now.
@@ -733,7 +746,7 @@ describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () =>
   it("drops the never-planned twin slot (its time kept on the other), and puts a revise's off-step one-meal rows on the step", async () => {
     const { house } = await import("./db/schema");
     const k = await boot({ now: () => NOW });
-    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    getHouse(k.kit.db); // a home row at the newest version (runUpgrades makes none for a new home, stage 5.6.2)
     k.kit.db.update(house).set({ data_version: "5.7.9" }).run();
     const stored = k.planner.week.households.load();
     const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
@@ -749,7 +762,7 @@ describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () =>
       { date: "2026-12-22", meal: "Snack for Anay", status: "cook", dishes: ["Banana"], plates: [{ who: "anay", dishes: ["Banana"] }] }] as never, "app");
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.10 (one snack slot and portions on their step): {"slots":1,"rows":2,"homes":1}']);
+    expect(logged).toEqual(['data 5.7.10 (one snack slot and portions on their step): {"slots":1,"rows":2,"homes":1}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
     const after = k.planner.week.households.load().household;
     expect(after.routine.meals.map((m) => [m.name, m.time ?? null])).toEqual([["Breakfast", null], ["Lunch", null], ["Evening snack for Ekta", "17:00"], ["Snack", null], ["Snack for Anay", null], ["Dinner", null]]);
     // 0.9 of a big bowl against his usual 1: one step under (¾); 0.6: the nearest (½); 3.5 phulka is on its step.
@@ -758,7 +771,61 @@ describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () =>
   });
 
   it("is the last step", () => {
-    expect(UPGRADES.at(-1)!.version).toBe("5.7.10");
-    expect(LAST).toBe("5.7.10");
+    expect(UPGRADES.at(-1)!.version).toBe("5.7.12");
+    expect(LAST).toBe("5.7.12");
+  });
+});
+
+// Refill reminders are off until the family says yes (5.6.1, refill.ts): a home that connected a shop before keeps them on, as
+// if it had said yes (never asked); a home with none connected starts off, and is asked after its first read.
+describe("the 5.6.1 upgrade", () => {
+  it("a home with a shop connected keeps refill reminders on and is never asked; one with none stays off", async () => {
+    const k = await boot({ now: () => NOW });
+    await k.op("set_shopping_apps", { main: "zepto", connected: ["zepto"] });
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.6'`);
+    expect(k.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})[0]).toContain('"kept":1');
+    const g = k.planner.week.households.load().setup.grocery;
+    expect(g?.refill).toBe(true);
+    expect(g?.refillAskedAt).toBeTruthy();
+    const none = await boot({ now: () => NOW });
+    getHouse(none.kit.db);
+    none.kit.sqlite.run(`UPDATE house SET data_version = '5.6'`);
+    expect(runUpgrades(none.kit.db, () => {}, NOW, () => {})[0]).toContain('"kept":0');
+    expect(none.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
+  });
+});
+
+// Merged from stage (5.6.2): a home on a 5.7 beta is past 5.6.1 and 5.6.1.1, so 5.7.11 and 5.7.12 run those steps once more,
+// guarded so a home that had them changes nothing.
+describe("the 5.7.11 and 5.7.12 upgrades", () => {
+  it("a 5.7 beta home gets the two daily messages from its old evening time; a home that had them keeps its morning time", async () => {
+    const k = await boot({ now: () => NOW });
+    getHouse(k.kit.db);
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.7.10', evening_time = '20:00', morning_time = NULL`);
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    const h = k.rows("house")[0];
+    expect([h.data_version, h.morning_time, h.prep_time]).toEqual([DATA_VERSION, "20:00", "20:00"]);
+    const had = await boot({ now: () => NOW });
+    getHouse(had.kit.db);
+    had.kit.sqlite.run(`UPDATE house SET data_version = '5.7.10', evening_time = '20:00', morning_time = '08:00', prep_time = '19:00', moved_note = NULL`);
+    runUpgrades(had.kit.db, () => {}, NOW, () => {});
+    const g = had.rows("house")[0];
+    expect([g.morning_time, g.prep_time, g.moved_note]).toEqual(["08:00", "19:00", null]);
+  });
+
+  it("refill reminders are kept on for a connected 5.7 beta home, never for one already asked", async () => {
+    const k = await boot({ now: () => NOW });
+    await k.op("set_shopping_apps", { main: "zepto", connected: ["zepto"] });
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.7.10'`);
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    expect(k.planner.week.households.load().setup.grocery?.refill).toBe(true);
+    const asked = await boot({ now: () => NOW });
+    await asked.op("set_shopping_apps", { main: "zepto", connected: ["zepto"] });
+    const cur = asked.planner.week.households.load();
+    asked.planner.week.households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery, refillAskedAt: NOW.toISOString() } } }, "app");
+    asked.kit.sqlite.run(`UPDATE house SET data_version = '5.7.10'`);
+    runUpgrades(asked.kit.db, () => {}, NOW, () => {});
+    expect(asked.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
   });
 });

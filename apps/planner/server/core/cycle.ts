@@ -21,14 +21,14 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
 import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
-import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, firstPlanUnanswered, isOwnQuestionId, ownQuestionId, PREP_HABIT_ID, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
+import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS, type HouseholdFacts } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { addedShown, inDayOrder, linkLast, messageText, namedTree, nutritionLines, ownerName, rangeTitle } from "./render";
 import { changedMeals, noFacts, nutritionSaved, shortOf, withPortionChanges, type AskFact, type Facts, type PortionChanged, type Short } from "./facts";
 import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
-import { PREP_LINE_START, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
+import { assumedKinds, nightsAhead, PREP_CLARIFY_START, PREP_LINE_START, prepClarifyLine, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { dishOffer, gapToSearch, suggestDishes, type FoundDish } from "./suggest";
 import { childWeightLoss, NUTRITION_ASK_ID, nutritionAskOf, targetReplacesWish, unanswered, withSnackSlot } from "./nutritionAsk";
 import type { WebSearch } from "../model";
@@ -107,11 +107,15 @@ export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answere
   Object.entries(MEAL_QUESTIONS).filter(([id]) => setup.skipped.includes(id) && !setup.answered.includes(id)).map(([, meal]) => meal);
 
 /** The handed-out questions a family line among `fresh` closes, and those still open. A family line said after the hand-out is
- *  needed (the line that named the grocery apps came before the connect offer and never answers it). A setup question asked
+ *  needed (the line that named the grocery apps came before the connect offer and never answers it), and it must answer: when
+ *  the read says the lines are about something else entirely (`answers` false, answersAsk below: owner, 19 Dec, live "can you
+ *  plan my son's birthday party?" closed "anything special?" and the first plan went on top of it), nothing closes and every
+ *  question stays open and owed. A bare "no" or "nothing special" is an answer. A setup question asked
  *  before the first plan (its ask kept in handedAsk) is closed only when its ask was really sent (owner, 7 Dec: recall asks were
  *  handed out, the Butler planned instead, and the next reply closed them): an assistant line since the hand-out, in the chat
  *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it. */
-export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[]): { closed: string[]; open: string[] } {
+export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[], answers = true): { closed: string[]; open: string[] } {
+  if (!answers) return { closed: [], open: [...(setup.handedOut ?? [])] };
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
   const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note);
   const closed: string[] = [], open: string[] = [];
@@ -124,6 +128,40 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
     (replied && sent ? closed : open).push(id);
   }
   return { closed, open };
+}
+
+/** The asks a family reply among `fresh` counts (setup.ts MAX_ASKS): each question put to them (`since` set) with a family line
+ *  said at or after that counts one ask, and is waiting for its next ask (`since` cleared); a line said before it (Flock's ids
+ *  carry the time) never counts. Whether the reply answered it is the read's, after this: `capped` lists the questions asked
+ *  MAX_ASKS times, closed by capAsks unless the read answered them. Run on every reply, a failed read too. */
+export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[]): { asks: Record<string, { n: number; since?: string }>; capped: string[] } {
+  const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
+  const asks: Record<string, { n: number; since?: string }> = {};
+  const capped: string[] = [];
+  for (const [id, a] of Object.entries(setup.asks ?? {})) {
+    const at = a.since ? Date.parse(a.since) : NaN;
+    if (Number.isNaN(at) || !family.some((t) => t >= at)) { asks[id] = a; continue; }
+    asks[id] = { n: a.n + 1 };
+    if (a.n + 1 >= MAX_ASKS) capped.push(id);
+  }
+  return { asks, capped };
+}
+
+/** The capped questions (countAsks) still open after the read are closed, and the flow moves on: a question of the planner's
+ *  own is closed; a meal question is closed as answered, so the meal is still planned from what is known (a skip is only the
+ *  family's: it stops the meal being planned); any other as skipped. Handed out no more; the closed ones' counts go. */
+export function capAsks(setup: Stored["setup"], capped: readonly string[], now: string): Stored["setup"] {
+  const ownClosed = (id: string) => setup.questions.some((q) => !!q.closed && ownQuestionId(q.text) === id);
+  const open = capped.filter((id) => !setup.answered.includes(id) && !setup.skipped.includes(id) && !(isOwnQuestionId(id) && ownClosed(id)));
+  const meals = open.filter((id) => id in MEAL_QUESTIONS), own = open.filter(isOwnQuestionId);
+  const rest = open.filter((id) => !(id in MEAL_QUESTIONS) && !isOwnQuestionId(id));
+  const answered = [...new Set([...setup.answered, ...meals])], skipped = [...new Set([...setup.skipped, ...rest])];
+  const shut = new Set([...answered, ...skipped, ...own, ...setup.questions.filter((q) => q.closed).map((q) => ownQuestionId(q.text))]);
+  const keep = <T>(m?: Record<string, T>) => Object.fromEntries(Object.entries(m ?? {}).filter(([id]) => !open.includes(id)));
+  return { ...setup, answered, skipped,
+    questions: setup.questions.map((q) => (!q.closed && own.includes(ownQuestionId(q.text)) ? { ...q, closed: now } : q)),
+    handedOut: (setup.handedOut ?? []).filter((id) => !open.includes(id)), handedAt: keep(setup.handedAt), handedAsk: keep(setup.handedAsk),
+    asks: Object.fromEntries(Object.entries(setup.asks ?? {}).filter(([id]) => !shut.has(id))) };
 }
 
 /** The offer to go on with the setup questions, after these lines: a family line said after it answers it, a yes (the read's
@@ -150,6 +188,12 @@ export function offerAnswer(setup: Stored["setup"], fresh: readonly ChatLine[], 
 export const planFeedback = (r: { touches: readonly unknown[]; planOk: boolean; planQuestion: string | null; ratings: readonly unknown[] }): boolean =>
   r.touches.length > 0 || r.planOk || !!r.planQuestion || r.ratings.length > 0;
 
+/** A read that answers the questions handed out (closeHandedOut): the read says the lines reply to the assistant's question or
+ *  are about the household's meals (its answers_ask), or the lines are about the plan (planFeedback). Anything else (a birthday
+ *  party to plan, a bill reminder) leaves them open. A setup question the read lists as answered is closed by that list as
+ *  before (a child's name said in passing), never a reason to close the others. Plumbing on the read's fields. */
+export const answersAsk = (r: { answersAsk: boolean } & Parameters<typeof planFeedback>[0]): boolean => r.answersAsk || planFeedback(r);
+
 export type CycleDeps = {
   households: HouseholdStore;
   plans: PlanStore;
@@ -157,6 +201,8 @@ export type CycleDeps = {
   /** How a range is scored (score.ts Scorer). */
   score: Scorer;
   today: () => string;
+  /** The time now (the first plan's sentAt); `new Date()` when not given. */
+  now?: () => Date;
   /** The local time now, "HH:MM" (the read's "next dinner still ahead"); left out when not given. */
   time?: () => string;
   /** The Week page link for the week of this Monday. */
@@ -442,8 +488,8 @@ export function cycle(d: CycleDeps) {
   /** The setup week's days still open, once the family has answered the first plan (an OK, or feedback on it) and setup is
    *  not done; else null. */
   const restOfSetupWeek = (stored: Stored, today: string): { from: string; days: number } | null => {
-    const { firstPlan, doneAt } = stored.setup;
-    if (!firstPlan || doneAt) return null;
+    const { firstPlan } = stored.setup;
+    if (!firstPlan || setupTold(stored.setup)) return null;
     const planned = new Set(d.plans.list(firstPlan.from, addDays(firstPlan.from, SETUP_WEEK_DAYS - 1)).map((m) => m.date));
     return restOfWeek(firstPlan.from, today, planned, stored.household.routine.meals);
   };
@@ -950,7 +996,17 @@ export function cycle(d: CycleDeps) {
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
     const bookNames = d.dishNames?.() ?? [];
     const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), dishes: bookNames, open: [...d.openQuestions(stored), ...plannerAsks(stored.setup)], log: d.log });
-    if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
+    // Their reply counts the asks put to them before it (countAsks), read or not: a failed read never lets a question be asked
+    // a third time.
+    const askCount = countAsks(stored.setup, fresh);
+    if (!read.ok) {
+      d.log(`read failed: ${read.code} ${read.message}`);
+      if (Object.keys(stored.setup.asks ?? {}).length) {
+        const cur = d.households.load();
+        d.households.save({ ...cur, setup: capAsks({ ...cur.setup, asks: askCount.asks }, askCount.capped, new Date().toISOString()) }, opts.by);
+      }
+      return { ok: false, notRead: true, trace };
+    }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes. What goes
     // with a dish keeps the family's own words: a quote no family line holds (a paraphrase, the assistant's) gives way to the
     // shortest span of their new lines that names the dish (edits.ts dishSpan, on quoteSource).
@@ -1124,7 +1180,10 @@ export function cycle(d: CycleDeps) {
         need: asked1.need, asked: new Date().toISOString() }
       : settled ? null : pending;
     const now = new Date().toISOString();
-    const handed = closeHandedOut(stored.setup, fresh);
+    // A handed-out question closes only on a reply that answers it (answersAsk): lines about something else leave it open.
+    const answering = answersAsk(r);
+    if (!answering && (stored.setup.handedOut ?? []).length) d.log(`not an answer: ${stored.setup.handedOut!.join(", ")} stay open`);
+    const handed = closeHandedOut(stored.setup, fresh, answering);
     const offer = offerAnswer(stored.setup, fresh, r);
     // Feedback on the first plan is only what is about the plan (owner, 8 Dec: a snack question for the movies counted, and
     // the grocery question never went): a change to a planned meal, a yes to the plan, a question about it, how a dish went.
@@ -1177,6 +1236,8 @@ export function cycle(d: CycleDeps) {
       },
     };
     next.setup.answered = next.setup.answered.filter((id) => id !== REVIEW_ID);
+    // A question asked MAX_ASKS times that this read did not answer is closed, and the flow moves on (setup.ts MAX_ASKS).
+    next.setup = capAsks({ ...next.setup, asks: askCount.asks }, askCount.capped, now);
     // They asked to do the setup again: reopened here, after the above, so a closed offer or handed-out question never undoes it.
     if (r.setupRestart) next.setup = restartSetup(next.setup, now);
     d.households.save(next, opts.by);
@@ -1303,13 +1364,16 @@ export function cycle(d: CycleDeps) {
     // matching to tie a line to a correction).
     const savedSaid = r.saved;
     // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
-    // heard: a reply to the Sunday "Night-before prep" line, the setup's prep question, else the chat.
-    const sunday = !![...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note).at(-1)?.text.includes(PREP_LINE_START);
-    const prepAsked = [...(stored.setup.handedOut ?? []), ...stored.setup.answered].includes(PREP_HABIT_ID);
+    // heard: a reply to the Sunday "Night-before prep" line, to the evening prep message, else the chat (setup asks no prep
+    // question since owner 18 Dec: a habit said during setup is heard here like any other).
+    const lastSaid = [...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT && !l.note).at(-1)?.text ?? "";
+    const sunday = lastSaid.includes(PREP_LINE_START);
+    // A reply to the 19:00 prep statement or the line under it (when Flock relays that message as the Assistant's).
+    const evening = !sunday && (lastSaid.includes("Tonight: ") || lastSaid.includes(PREP_CLARIFY_START));
     for (const h of r.prepHabits ?? []) {
       if (!d.setPrepHabit) break;
-      const had = (d.prepHabits?.() ?? []).some((x) => x.kind === h.kind);
-      d.setPrepHabit({ kind: h.kind, item: h.item, value: h.value, quote: h.quote || null, at: now, from: sunday ? "sunday" : prepAsked && !had ? "interview" : "chat" }, opts.by);
+      const from = sunday ? "sunday" : evening ? "reminder" : "chat";
+      d.setPrepHabit({ kind: h.kind, item: h.item, value: h.value, quote: h.quote || null, at: now, from }, opts.by);
       const line = prepHabitLine(h.kind, h.item, h.value);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     }
@@ -1528,9 +1592,15 @@ export function cycle(d: CycleDeps) {
       }
     }
     // Step 3: the days they asked for, only where nothing is planned yet.
-    const asked = rangeAsked(r.planRange, today);
+    // The ask that opened the setup ("sort out our meals for the week", the first lines ever told, nothing answered yet) is
+    // answered by the first question, never by a quick plan (journey 17 Dec: it planned the week before asking anything).
+    const opening = !stored.setup.chat.length && !stored.setup.answered.length && !stored.setup.skipped.length && !r.answered.length;
+    const opened = rangeAsked(r.planRange, today);
+    const quickOpen = !!opened && !!(await d.interviewOpen?.(d.households.load()));
+    if (opening && quickOpen) d.log("the setup's opening ask: no quick plan, the first question is asked");
+    const asked = opening && quickOpen ? null : opened;
     // Days asked for during the setup questions are a quick answer: never the first plan, and the ask offers to go on.
-    const quick = !!asked && !!(await d.interviewOpen?.(d.households.load()));
+    const quick = !!asked && quickOpen;
     if (asked) {
       const done = await rangeRun(asked.from, asked.days, { fillOnly: true, quick });
       if (done.ok) { steps++; rangeRan = true; planShown = done.shown; planned = planned ? { from: planned.from < done.from ? planned.from : done.from, to: planned.to > done.to ? planned.to : done.to } : { from: done.from, to: done.to }; }
@@ -1655,6 +1725,9 @@ export function cycle(d: CycleDeps) {
       feedback = false;
       question = null;
       asks.push({ id: FIRST_PLAN_ID, text: FIRST_PLAN_CLOSE });
+      // The change is marked on the first plan: the grocery question goes with this reply (setup.ts groceryStep).
+      const cur = d.households.load();
+      if (cur.setup.firstPlan && !cur.setup.firstPlan.changed) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { ...cur.setup.firstPlan, changed: now } } }, "app");
     }
     // An unclear request: one question with two options; the meal changed now, the need waits for the answer.
     if (choice && choice !== pending) question = choice.question;
@@ -1747,7 +1820,7 @@ export function cycle(d: CycleDeps) {
   /** The setup's first plan, from `from` to `to`. */
   function markFirst(from: string, to: string) {
     const cur = d.households.load();
-    if (!cur.setup.firstPlan) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { from, to } } }, "app");
+    if (!cur.setup.firstPlan) d.households.save({ ...cur, setup: { ...cur.setup, firstPlan: { from, to, sent: d.today(), sentAt: (d.now?.() ?? new Date()).toISOString() } } }, "app");
   }
   /** The offer to go on with the setup questions was sent: the next family reply answers it. */
   function offerSent() {
@@ -1841,8 +1914,14 @@ export function cycle(d: CycleDeps) {
     const meals = inOrder(stored, saved);
     if (!meals.length) return null;
     // The week's prep done at home, by the evening it is done (owner, 11 Dec): a reply to it about a habit goes to tell.
-    const prep = weekPrepLine(saved.filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) })), d.prepHabits?.() ?? [], d.today());
-    return [WEEK_PLANNED(d.link(mondayOf(from))), "", WEEK_PLANNED_QUESTION, ...(prep ? ["", prep] : [])].join("\n");
+    const cooked = saved.filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) }));
+    const habits = d.prepHabits?.() ?? [];
+    const prep = weekPrepLine(cooked, habits, d.today());
+    // Under it, while a batter or sprouts habit it includes is only assumed: "If you buy batter ready, tell me …" (owner, 17 Dec).
+    const inLine = cooked.flatMap((m) => m.dishes.flatMap((x) => x.prep.map((p) => ({ dish: x.name, prep: p, date: m.date }))))
+      .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) >= d.today(); });
+    const clarify = prep ? prepClarifyLine(assumedKinds(inLine, habits)) : null;
+    return [WEEK_PLANNED(d.link(mondayOf(from))), "", WEEK_PLANNED_QUESTION, ...(prep ? ["", prep] : []), ...(clarify ? [clarify] : [])].join("\n");
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.

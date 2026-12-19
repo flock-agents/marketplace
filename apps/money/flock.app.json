@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A household's money (not a business's books): transactions, budgets, investments and goals. Set overviewLead: spending (budget, running costs) or netWorth (investments).",
-  "version": "1.1.3-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -61,9 +61,7 @@
     "nav.investments": "Investments",
     "nav.goals": "Goals",
     "title.overview": "Overview",
-    "title.transactions": "Transactions",
     "title.budgets": "Budgets",
-    "title.investments": "Investments",
     "title.goals": "Goals"
   },
   "useCases": {
@@ -78,5 +76,239 @@
       "One trip's budget (use itinerary)",
       "Bills you issue to customers"
     ]
-  }
+  },
+  "customize": {
+    "pages": {
+      "overview": {
+        "label": "Overview",
+        "locked": true
+      },
+      "transactions": {
+        "label": "Transactions",
+        "open": true,
+        "empty": {
+          "title": "No transactions",
+          "hint": "Add one, or ask the assistant to."
+        }
+      },
+      "budgets": {
+        "label": "Budgets"
+      },
+      "investments": {
+        "label": "Investments",
+        "open": true,
+        "subtitle": {
+          "table": "holdings",
+          "one": "holding",
+          "many": "holdings"
+        },
+        "empty": {
+          "title": "No investments yet",
+          "hint": "Ask the assistant to add what you hold."
+        }
+      },
+      "goals": {
+        "label": "Goals"
+      }
+    },
+    "tables": {
+      "transactions": {
+        "label": "Transactions",
+        "title": "merchant",
+        "addFields": true,
+        "fields": {
+          "date": {
+            "label": "Date",
+            "locked": true
+          },
+          "merchant": {
+            "label": "Merchant",
+            "locked": true
+          },
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "amount": {
+            "label": "Amount",
+            "locked": true
+          },
+          "direction": {
+            "label": "Spent or received",
+            "locked": true
+          },
+          "receipt": {
+            "label": "Receipt",
+            "type": "files"
+          }
+        },
+        "body": true,
+        "rowTemplates": {
+          "spent": {
+            "label": "Money spent",
+            "values": {
+              "date": "$today",
+              "category": "Groceries",
+              "direction": "Spent",
+              "amount": 0
+            },
+            "default": true
+          },
+          "received": {
+            "label": "Money received",
+            "values": {
+              "date": "$today",
+              "category": "Other income",
+              "direction": "Received",
+              "amount": 0
+            }
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "budgets": {
+        "label": "Budgets",
+        "fields": {
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "month": {
+            "label": "Month",
+            "locked": true
+          },
+          "limit_amount": {
+            "label": "Limit",
+            "locked": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "holdings": {
+        "label": "Holdings",
+        "addFields": true,
+        "fields": {
+          "name": {
+            "label": "Holding",
+            "locked": true
+          },
+          "kind": {
+            "label": "Kind",
+            "locked": true
+          },
+          "invested": {
+            "label": "Invested",
+            "locked": true
+          },
+          "value": {
+            "label": "Worth today",
+            "locked": true
+          },
+          "gain": {
+            "label": "Gain",
+            "type": "formula",
+            "expr": "{value} - {invested}",
+            "format": "money"
+          },
+          "change": {
+            "label": "Change",
+            "type": "formula",
+            "expr": "({value} - {invested}) / {invested}",
+            "format": "percent"
+          }
+        },
+        "body": true,
+        "rowTemplates": {
+          "holding": {
+            "label": "Holding",
+            "values": {
+              "kind": "Index funds",
+              "invested": 0,
+              "value": 0
+            },
+            "default": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "goals": {
+        "label": "Goals",
+        "addFields": true,
+        "fields": {
+          "goal": {
+            "label": "Goal",
+            "locked": true
+          },
+          "saved": {
+            "label": "Saved so far",
+            "locked": true
+          },
+          "target": {
+            "label": "Target",
+            "locked": true
+          },
+          "by": {
+            "label": "By",
+            "locked": true
+          },
+          "progress": {
+            "label": "Progress",
+            "type": "formula",
+            "expr": "{saved} / {target}",
+            "format": "percent"
+          }
+        },
+        "body": true,
+        "rowTemplates": {
+          "goal": {
+            "label": "Goal",
+            "values": {
+              "saved": 0,
+              "target": 100000
+            },
+            "default": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "all_transactions": {
+        "table": "transactions",
+        "page": "transactions"
+      },
+      "all_holdings": {
+        "table": "holdings",
+        "page": "investments"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
+  },
+  "widgets": [
+    {
+      "id": "invested",
+      "title": "Investments",
+      "query": {
+        "table": "holdings",
+        "show": "sum",
+        "sumField": "value",
+        "label": "worth today (₹)"
+      }
+    },
+    {
+      "id": "goals",
+      "title": "Goals",
+      "query": {
+        "table": "goals",
+        "sort": "by",
+        "show": "list",
+        "titleField": "goal",
+        "subtitleFields": [
+          "by"
+        ],
+        "limit": 5
+      }
+    }
+  ]
 }

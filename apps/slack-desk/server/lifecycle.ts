@@ -183,7 +183,7 @@ async function readFirst(accountId: string, platform: PlatformContext): Promise<
 
     for (const hours of FIRST_RUN_WINDOWS_HOURS.slice(1)) {
       if (out.blocks > 0 || out.stopReason) break;
-      console.log(`[slack-desk] first pass found nothing in ${FIRST_RUN_WINDOWS_HOURS[0]}h — widening to ${hours}h`);
+      console.log(`[slack-desk] first pass found nothing in ${FIRST_RUN_WINDOWS_HOURS[0]}h: widening to ${hours}h`);
       // The day guard would refuse a second pass, and this is still the FIRST harvest: the
       // previous attempt remembered nothing, so there is nothing to protect from a re-read.
       clearHarvestDay(accountId, harvestDayKey(new Date(), readConfig(undefined).harvestHour));
@@ -386,7 +386,7 @@ export const slackDeskHooks: AppLifecycleHooks = {
       return {
         id: rec.accountId,
         title,
-        message: ran ? "Up to date with your channels" : "Set up — reading again tomorrow",
+        message: ran ? "Up to date with your channels" : "Set up. Reading again tomorrow",
         state: "done" as const,
       };
     });

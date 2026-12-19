@@ -1,0 +1,7 @@
+[
+  { "type": "Heading", "id": "what", "props": { "level": 3, "children": "What to do" } },
+  { "type": "Checklist", "id": "steps", "props": { "style": "task", "items": [
+    { "id": "who", "label": "Told the person who can fix it", "done": false },
+    { "id": "fixed", "label": "Fixed, or a date for the fix", "done": false }
+  ] } }
+]

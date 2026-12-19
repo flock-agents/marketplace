@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.13.2
+- Release of the betas below as a plain version.
+
+## 0.13.2-beta.1
+
+- The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, planning a trip? Tell me where and when, and I'll line up travel and stay options that fit your family."). No other change.
+- The offer also has a `tipSolo` for someone who lives alone ("...stay options that fit you."); Flock says it instead of `tip` to them.
+
+## 0.13.1
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
+- An empty time, traveller list or price shows "-" instead of a long dash.
+
+- The maps use the Leaflet the component library keeps for its own Map (`src/pages/leaflet.ts`), so the app ships one
+  Leaflet instead of two. The `leaflet` package is gone from `package.json`; `@types/leaflet` stays for the types.
+- The lock takes lucide-react 1.54.0, as the other templates do. Together the deploy set is 4.50 MB, down from 4.74 MB,
+  well under the 5 MB limit.
+- Built with Flock's component library 1.17.0. Nothing changes on the pages. A customized copy whose code was changed: take
+  `src/pages/leaflet.ts` and import `L` from it in its map files instead of `leaflet`. Needs Flock 0.34.0 or later.
+- **Shape the trip without code.** An agent can now add the family's own fields to stops and things to do, write a page for any stop or thing to do (notes, a checklist, links), add whole lists of their own (a packing list, a budget) and pages beside the trip. All of it is the app's data, so later updates keep it and the copy stays updatable. Declared in `flock.app.json` `customize`.
+- The four pages stay as they are and are locked: they can be renamed, never hidden, because the route, search, bookings and map work lives in them. A new name and the owner's own pages show in the tabs (`customPages` in `src/App.tsx`).
+- Status on stops and things to do shows as a status with groups. New things to do start as a family idea, with a short "Before you go" page.
+- The sample trip has a page for Eravikulam National Park and the Tea Museum.
+- Tests send the viewer's app level when they edit a stop, as Flock does.
+- Needs Flock 0.34.0 or later (`minFlockVersion`).
+
 ## 0.13.0-beta.1
 
 - **One write per booking.** The trip writes its bookings and kept places to Flock's event store only; Family Calendar shows them from there (4.0.0 and later). The second copy it also sent to Family Calendar is gone, so a kept place with no booking reference no longer shows twice.

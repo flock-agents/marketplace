@@ -1,4 +1,5 @@
-// The messages the app writes for its agent to send, word for word: the order going out and the two daily reminders; and what
+// The messages the app writes for its agent to send, word for word: the order going out and the two daily messages (the
+// morning's tomorrow's meals and cart, the evening's prep); and what
 // a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
 import { appName, SKIP_WORDS } from "./db/constants";
@@ -41,13 +42,13 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  *  cart is copied in the evening, Zepto and Instamart; null when a line has no price, or on a shop priced only at checkout). */
 /** `items`: what tonight put on the cart; `before`: what was on it already (kept until ordered). `total`: the whole cart's. */
 export type TomorrowCart = { app: string; app_name?: string; items: string[]; before?: string[]; total: number | null };
-/** What a reminder's messages are made of (reminder.ts Reminder). `tomorrow`: tomorrow's cart, per shop (the evening's only);
+/** What a daily message is made of (reminder.ts Reminder). `tomorrow`: tomorrow's cart, per shop (the morning's only);
  *  `carts` holds the lines of the carts it ordered. */
-export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; added: { item: string }[];
+export type ReminderText = { which: "morning" | "prep"; meals: MealView[]; added: { item: string }[];
   cart_items: string[]; tomorrow: TomorrowCart[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: string; app_name?: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
-  /** The evening's prep lines for what is done at home, each at its own lead (core/prep.ts prepTonightLine; sprouts two
-   *  evenings ahead). Given, they stand in for prepLines of tomorrow's meals. */
+  /** Tonight's prep (core/prep.ts tonightStatement, then prepClarifyLine when a habit is only assumed): the evening message's
+   *  whole text, and on the morning message only when both go at the same time (one message). */
   prep?: string[] };
 
 
@@ -96,34 +97,29 @@ export function prepLines(meals: readonly Pick<MealView, "slot" | "ordered_in" |
 export const WEEK_PLANNED = (link: string): string => `Next week is planned: [Week page](${link})`;
 export const WEEK_PLANNED_QUESTION = "Want to change anything?";
 
-/** The closing question of the plan message (owner, 6 Dec). */
-export const PLAN_QUESTION = "Do you want to change any of this? Or let's go ahead with this as plan?";
 
 /** The plan message (owner, 6 Dec): the meals it covers, each on its own line by its name in the day's order ("Tomorrow's meal
- *  plan:\nBreakfast: poha\nLunch: rajma chawal"), what the cook should know about a dish, and the question. No ingredients: nobody is asked
- *  what they have. "" when there is nothing to say. */
+ *  plan:\nBreakfast: poha\nLunch: rajma chawal") and what the cook should know about a dish. No closing question (owner, 18 Dec:
+ *  "Do you want to change any of this?" is understood): a reply is still a change or an ok. No ingredients: nobody is asked what
+ *  they have. Tonight's prep (owner, 18 Dec): the evening message is only that, the prep sentence and the line under it; on the
+ *  morning message it comes after the plan only when both go at the same time. "" when there is nothing to say. */
 export function planMessage(r: ReminderText): string {
   if (r.empty) return "";
+  const prep = r.prep?.length ? r.prep.join("\n") : "";
+  if (r.which === "prep") return prep;
   const meal = (m: MealView) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
   const parts: string[] = [];
-  if (r.meals.length) {
-    const lines = r.which === "afternoon" && r.meals.length === 1
-      ? [`Tonight's ${r.meals[0].slot.toLowerCase()}: ${meal(r.meals[0])}`]
-      : [r.which === "afternoon" ? "Tonight:" : "Tomorrow's meal plan:", ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)];
-    // The evening before, what tomorrow's dishes need done tonight (soak, ferment, marinate, set curd).
-    if (r.which === "evening") lines.push(...(r.prep ?? prepLines(r.meals)));
-    lines.push(...dishExtras(r.meals));
-    parts.push(lines.join("\n"), PLAN_QUESTION);
-  } else if (r.which === "evening" && r.prep?.length) parts.push(r.prep.join("\n"));
+  if (r.meals.length) parts.push(["Tomorrow's meal plan:", ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`), ...dishExtras(r.meals)].join("\n"));
+  if (prep) parts.push(prep);
   return parts.join("\n\n");
 }
 
-/** The shopping message, at 7 pm only (owner, 14 Dec): tomorrow's cart on each shop, once ("Tomorrow's cart on Zepto: milk,
+/** The shopping message, on the morning message only (owner, 14 Dec; the morning since 18 Dec): tomorrow's cart on each shop, once ("Tomorrow's cart on Zepto: milk,
  *  curd, about ₹95. Remove any, or say order."), with how far a shop copied in the evening is from free delivery; or what was
  *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block, so it reads the same on
  *  WhatsApp, in the family group and in the app chat. "" when there is nothing on tomorrow's cart. */
 export function shoppingMessage(r: ReminderText): string {
-  if (r.empty || r.which !== "evening") return "";
+  if (r.empty || r.which !== "morning") return "";
   const head: string[] = [];
   if (r.ordered.length) {
     for (const o of r.ordered) {
@@ -144,7 +140,7 @@ export function shoppingMessage(r: ReminderText): string {
   return head.join(" ");
 }
 
-/** The reminder as the agent sends it: the plan message, then (in the evening) the shopping message, each its own message,
+/** The daily message as the agent sends it: the plan message, then (in the morning) the shopping message, each its own message,
  *  word for word; an empty one is left out. */
 export const reminderMessages = (r: ReminderText): string[] => [planMessage(r), shoppingMessage(r)].filter(Boolean);
 

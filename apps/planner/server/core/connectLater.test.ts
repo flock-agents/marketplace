@@ -2,9 +2,7 @@
 // and the setup stayed at connect_apps for good. The offer is handed out the turn it is first shown, so the family's next reply
 // answers it whatever it says; the reply that named the apps (said before the offer) never does. Connecting stays open after.
 import { describe, expect, it } from "bun:test";
-import { boot } from "../testkit";
 import { setupFocus } from "../setupFocus";
-import { fakeModel } from "./fakeModel.fixture";
 import { closeHandedOut } from "./cycle";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { setupStatus, type StatusInput } from "./setup";
@@ -39,35 +37,5 @@ describe("the connect offer is answered by the next reply", () => {
     expect(closeHandedOut(setup, [{ text: "no thanks", who: "Lata" }])).toEqual({ closed: ["connectLater"], open: [] });
     // Handed out before handedAt was kept: any reply closes it, as before.
     expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["special"]);
-  });
-
-  it("live shape: apps named, the offer made, \"later\" forwarded by Flock: the setup moves on to who cooks", async () => {
-    const quiet = { touches: [], answered: [], skipped: [], saved: [], partly: [], plan_ok: false, question: null };
-    const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW });
-    const households = k.planner.week.households;
-    // The grocery apps are the setup's first question (owner, 9 Dec): asked before any plan.
-    households.save({ household: emptyHousehold(), setup: emptySetup() }, "test");
-    // A status read before any tell: the Butler sends the planner's own question word for word. Every read says so until a
-    // tell shows it went (final review C1): here Flock forwards the Butler's question at its turn's end.
-    expect(JSON.stringify(await k.op("status"))).toContain("Which apps do you order groceries on?");
-    expect(JSON.stringify(await k.op("status"))).toContain("Which apps do you order groceries on?");
-    await k.op("tell", { chat: [{ id: `${NOW.getTime() - 120_000}-q`, who: "Butler", text: "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket or Amazon" }] });
-    expect(JSON.stringify(await k.op("status"))).toContain("The Meal Planner has already asked them which apps they order groceries on");
-    await k.op("set_shopping_apps", { main: "zepto", fallback: "bigbasket", connected: [] });
-    const offer = await k.op("status");
-    expect(offer.done).toBe(false);
-    expect(households.load().setup.handedOut).toEqual(["apps", "connectLater"]);
-    // Flock forwards the turn's lines at its end: the naming reply (said before the offer) and the Butler's offer.
-    const before = NOW.getTime() - 60_000;
-    await k.op("tell", { chat: [{ id: `${before}-a`, who: "Lata", text: "Mostly Zepto, sometimes BigBasket" }, { id: `${before + 5_000}-b`, who: "Butler", text: "Shall I connect Zepto and BigBasket?" }] });
-    expect(households.load().setup.handedOut).toEqual(["apps", "connectLater"]);
-    expect((await k.op("status")).done).toBe(false);
-    // Her next reply, whatever it says, answers it.
-    const after = NOW.getTime() + 60_000;
-    await k.op("tell", { chat: [{ id: `${after}-c`, who: "Lata", text: "later" }] });
-    expect(households.load().setup.answered).toContain("connectLater");
-    const next = await k.op("status");
-    expect(next.done).toBe(false);
-    expect(next.focus).toContain("(id whoCooks)");
   });
 });

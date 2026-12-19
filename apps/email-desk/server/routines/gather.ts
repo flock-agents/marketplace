@@ -31,7 +31,7 @@ import { decideDraftEligibility, extractEmailAddress } from "../lib/draft-eligib
 import { isAutomatedSender } from "../lib/automated-sender";
 import { decide as decideSignificance } from "../lib/significance-gate";
 import { isSentRow } from "../lib/sent-row";
-import { THREAD_BODY_SEPARATOR as SEPARATOR, MAX_BODY_CHARS } from "../lib/thread-format";
+import { THREAD_BODY_SEPARATOR as SEPARATOR, MAX_BODY_CHARS, PREVIEW_SEPARATOR } from "../lib/thread-format";
 import { parseGmailDateTime } from "../lib/gmail-date";
 import { messageFingerprint } from "../lib/message-fingerprint";
 import { noteHandoverFingerprints, wasHandedOver } from "./seen";
@@ -50,7 +50,7 @@ export const HARVEST_TURN_TTL_MS = 20 * 60_000;
 export const LIST_PARAMS = { maxResults: 50 } as const;
 /** Heads a message an earlier hand-over of its thread already carried. Byte-for-byte Flock's wiki-extraction-prompts
  *  EARLIER_MESSAGE_MARK: the email extraction preamble tells the model to read such a message as context only. */
-export const EARLIER_MESSAGE_MARK = "[EARLIER — already read]";
+export const EARLIER_MESSAGE_MARK = "[EARLIER: already read]";
 
 /** Flock's POLL_CALL_TIMEOUT_MS for the listing. */
 export const LIST_TIMEOUT_MS = 2 * 60_000;
@@ -425,7 +425,7 @@ function subjectOf(row: ClaimedJournalEntry): string {
   const raw = row.raw ?? {};
   return typeof raw.subject === "string" && raw.subject.trim()
     ? raw.subject.trim()
-    : String(row.preview ?? "").split(" — ")[0]!.trim();
+    : String(row.preview ?? "").split(PREVIEW_SEPARATOR)[0]!.trim();
 }
 
 /** The personal rules' verdict for one row (harvest personalEligibility). A sent row's actor is the recipient: the

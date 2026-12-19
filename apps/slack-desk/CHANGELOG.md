@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2
+
+- The routine brief and the app skill's guide use no long dashes: a colon, comma or full stop instead.
+
+- The listing, the daily task's description, the reading setting's help and the status line read without long dashes ("Reads only. It never posts.", "Set up. Reading again tomorrow").
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 1.5.1-beta.1
 
 - Build memory from Slack now runs once a day at your reading hour (5:17 by default) instead of waking every hour to check. Changing the hour in its settings moves the run to that hour.

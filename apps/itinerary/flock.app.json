@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.1.4-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.1",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -48,11 +48,7 @@
     "nav.plan": "Plan",
     "nav.bookings": "Bookings",
     "nav.packing": "Packing",
-    "nav.budget": "Budget",
-    "title.plan": "Plan",
-    "title.bookings": "Bookings",
-    "title.packing": "Packing",
-    "title.budget": "Budget"
+    "nav.budget": "Budget"
   },
   "useCases": {
     "for": [
@@ -67,7 +63,211 @@
       "A standing weekly schedule such as meals (use planner)"
     ]
   },
-  "agentInterface": {
-    "offer": { "label": "Planning a family holiday", "order": 3 }
-  }
+  "customize": {
+    "pages": {
+      "plan": {
+        "label": "Plan",
+        "open": true,
+        "subtitle": {
+          "table": "plan",
+          "one": "thing, day by day",
+          "many": "things, day by day"
+        },
+        "empty": {
+          "title": "Nothing planned yet",
+          "hint": "Add a flight, a stay or a dinner, or ask the assistant to."
+        }
+      },
+      "bookings": {
+        "label": "Bookings",
+        "open": true,
+        "empty": {
+          "title": "No bookings yet",
+          "hint": "Add a flight or a stay, or ask the assistant to."
+        }
+      },
+      "packing": {
+        "label": "Packing",
+        "open": true,
+        "empty": {
+          "title": "Nothing to pack yet",
+          "hint": "Add the first item below."
+        }
+      },
+      "budget": {
+        "label": "Budget",
+        "open": true,
+        "subtitle": "Spent against what we planned for each part of the trip",
+        "empty": {
+          "title": "No budget yet",
+          "hint": "Ask the assistant to set a limit for flights, stay and food."
+        }
+      }
+    },
+    "tables": {
+      "plan": {
+        "label": "Plan",
+        "addFields": true,
+        "body": true,
+        "subItems": true,
+        "fields": {
+          "day": {
+            "label": "Day",
+            "locked": true
+          },
+          "time": "Time",
+          "kind": {
+            "label": "Kind",
+            "locked": true
+          },
+          "title": {
+            "label": "What",
+            "locked": true
+          },
+          "detail": "Detail"
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "bookings": {
+        "label": "Bookings",
+        "addFields": true,
+        "body": true,
+        "fields": {
+          "what": {
+            "label": "What",
+            "locked": true
+          },
+          "status": {
+            "label": "Status",
+            "locked": true,
+            "type": "status",
+            "options": {
+              "Pending": "todo",
+              "Confirmed": "done",
+              "Cancelled": "done"
+            }
+          },
+          "when": "Date",
+          "cost": "Cost",
+          "ref": "Reference",
+          "plan_id": {
+            "label": "Plan item",
+            "type": "relation",
+            "to": "plan",
+            "back": "Bookings"
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "packing": {
+        "label": "Packing",
+        "addFields": true,
+        "fields": {
+          "item": {
+            "label": "Item",
+            "locked": true
+          },
+          "who": "Who",
+          "packed": {
+            "label": "Packed",
+            "locked": true
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      },
+      "trip_budget": {
+        "label": "Budget",
+        "addFields": true,
+        "fields": {
+          "category": {
+            "label": "Category",
+            "locked": true
+          },
+          "spent": {
+            "label": "Spent",
+            "locked": true
+          },
+          "limit_amount": "Limit",
+          "left": {
+            "label": "Left",
+            "type": "formula",
+            "expr": "{limit_amount} - if(empty({spent}), 0, {spent})",
+            "format": "money"
+          },
+          "used": {
+            "label": "Used",
+            "type": "formula",
+            "expr": "if(empty({spent}), 0, {spent}) / {limit_amount}",
+            "format": "percent"
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "plan_by_day": {
+        "table": "plan",
+        "page": "plan"
+      },
+      "all_bookings": {
+        "table": "bookings",
+        "page": "bookings"
+      },
+      "packing_list": {
+        "table": "packing",
+        "page": "packing"
+      },
+      "budget_by_category": {
+        "table": "trip_budget",
+        "page": "budget"
+      },
+      "bookings_with_cost": {
+        "table": "bookings",
+        "page": "budget"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
+  },
+  "widgets": [
+    {
+      "id": "to_book",
+      "title": "Still to book",
+      "query": {
+        "table": "bookings",
+        "where": {
+          "status": "Pending"
+        },
+        "sort": "when",
+        "show": "list",
+        "titleField": "what",
+        "subtitleFields": [
+          "when"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "to_pack",
+      "title": "Left to pack",
+      "query": {
+        "table": "packing",
+        "where": {
+          "packed": false
+        },
+        "show": "count",
+        "label": "left to pack"
+      }
+    },
+    {
+      "id": "spent",
+      "title": "Trip spend",
+      "query": {
+        "table": "trip_budget",
+        "show": "sum",
+        "sumField": "spent",
+        "label": "spent (₹)"
+      }
+    }
+  ]
 }

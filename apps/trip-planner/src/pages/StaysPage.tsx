@@ -40,7 +40,7 @@ function ratingText(o: Opt): { big: string; scale: string } | null {
   const fives = (o.rating_site ?? o.site) === "airbnb";
   return fives ? { big: `★ ${(o.rating / 2).toFixed(2)}`, scale: "/ 5" } : { big: o.rating.toFixed(1), scale: "/ 10" };
 }
-const money = (n: number | null, o: Opt, cur: string) => (n == null ? "—" : formatMoney(n, o.currency || cur));
+const money = (n: number | null, o: Opt, cur: string) => (n == null ? "-" : formatMoney(n, o.currency || cur));
 
 /** The stop in the address ("#/stays/<row_id>"), followed as the address changes. */
 function useHashStop(): string | null {

@@ -1,5 +1,8 @@
 // The app's fixed vocabulary and its one setting. No Drizzle or Bun import here: the pages read these too.
 
+/** The newest data upgrade (upgrades.ts). A household row made fresh starts at it: its data is already in that shape. */
+export const DATA_VERSION = "5.7.12";
+
 /** The meals of a day when the family has named none yet (the setup always asks about these three). */
 export const SLOTS = ["Breakfast", "Lunch", "Dinner"] as const;
 /** A meal not cooked at home that day: eaten out, ordered in, the leftovers of the meal before, or no meal at all. */
@@ -121,7 +124,7 @@ export const PREP_CART_DAYS = 3;
 /** The app's owner-facing settings: declared here with their checks, passed to mountKit, and repeated without the checks in
  *  flock.app.json "settings". */
 export const SETTINGS = [
-  { key: "grocery_app", type: "string" as const, default: "zepto", scope: "owner" as const, label: "Your main grocery app",
+  { key: "grocery_app", type: "string" as const, default: "zepto", scope: "owner" as const, label: "Your main grocery app", learnable: true,
     check: (v: unknown) => appOf(v) !== null ? null : "grocery_app must be a grocery app" },
   { key: "fallback_app", type: "string" as const, default: "none", scope: "owner" as const, label: "When something isn't on your main app",
     check: (v: unknown) => v === "none" || appOf(v) !== null ? null : "fallback_app must be a grocery app, or none" },

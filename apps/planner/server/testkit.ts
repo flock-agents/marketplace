@@ -18,11 +18,13 @@ import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes, mountReminderTimeRoute } from "./reminder";
+import { weekLink } from "./messages";
 import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall, type WebSearch } from "./model";
 import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
 import { mountShopReads } from "./shopReads";
 import { mountOrderJobs } from "./orderJobs";
+import { afterRead, mountRefillRoutes } from "./refill";
 import type { PlannedMeal } from "./core/types";
 
 /** A meal as a test writes it: its dishes, everyone's plate unless plates are given; `ordered_in` is ordered in. */
@@ -136,8 +138,11 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     } });
   orderJobs.follow((fn) => kit.ctx.events.subscribe(fn));
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy });
-  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, idle: () => planner.cycle.idle() });
+  mountRefillRoutes(hono, planner.week.households);
+  const reads = mountShopReads(hono, kit.db, kit.emitChange, { platform: () => opts.shop ?? null, model, now, hono: () => hono, holdBusy: opts.holdBusy,
+    readDone: afterRead({ db: kit.db, households: planner.week.households, household: opts.household ?? (async () => null), learn: (key, value) => { kit.settings.learn(key, value); },
+      wake: async (routine, message, data) => opts.shop ? opts.shop.wake(routine, message, data) : { ok: false, reason: "no Flock wakes in this test" } }) });
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week, ordersFirst: opts.ordersFirst, reads, idle: () => planner.cycle.idle(), link: (w) => weekLink(deps.basePath, w) });
   mountReminderTimeRoute(hono, kit.db, kit.emitChange, { platform: () => opts.platform });
   return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner, reads, jobs, orderJobs, orderClock, clockStore };
 }

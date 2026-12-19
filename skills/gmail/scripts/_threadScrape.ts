@@ -218,7 +218,7 @@ export function assessThreadCompleteness(
   if (expectedCount > 0 && messages.length < expectedCount) {
     return {
       incomplete: true,
-      reason: `Expected ${expectedCount} message(s) in this thread but only scraped ${messages.length} — at least one message likely failed to expand.`,
+      reason: `Expected ${expectedCount} message(s) in this thread but only scraped ${messages.length}: at least one message likely failed to expand.`,
     };
   }
 
@@ -228,7 +228,7 @@ export function assessThreadCompleteness(
     if (blankTo.length > 0) {
       return {
         incomplete: true,
-        reason: `${blankTo.length} of ${messages.length} message(s) scraped with an empty "to" while others in this thread have recipients — likely a message that never fully expanded.`,
+        reason: `${blankTo.length} of ${messages.length} message(s) scraped with an empty "to" while others in this thread have recipients: likely a message that never fully expanded.`,
       };
     }
   }

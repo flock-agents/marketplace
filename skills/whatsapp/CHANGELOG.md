@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.4
+- Release of the betas below as a plain version.
+
+## 2.3.4-beta.1
+
+- `send-message` sends to a phone number the person has never chatted with (staging 2026-12-18: a message to a school's number was refused). `chat` may be a number in any common form (`+91 96321 04368`, `0091…`, `096321 04368`); a number with no country code takes the linked account's own, else the agent is asked for it (`NEED_COUNTRY_CODE`). The number is checked with WhatsApp first: one with no WhatsApp is refused plainly with `NOT_ON_WHATSAPP`. A contact saved in the phone with no chat yet is sent to as well.
+- Who to message is the agent's judgement: it works out one clear recipient from the person's words and what it knows, sends when they asked, and asks when it is not clear. One recipient per send; lists, broadcasts, groups they are not in and mass mentions stay refused, with the same limits and spacing.
+- A name that matches no chat now says there is no chat by that name (not only that it was renamed), and for a send, that a new person is reached by their phone number.
+
+## 2.3.3
+- Release of the betas below as a plain version.
+
 ## 2.3.3-beta.1
 
 - Failed connections no longer pause WhatsApp for good (prod 2026-12-06: Flock's own egress proxy answered 407 for a while, 3 failed WebSocket connections paused two homes as "refused", and their groups went unread for a week). 3 failed connections in a row (the network, the egress, no answer in time; not WhatsApp's verdict) now pause for an hour. Then the next call may try one connection: if it connects, the pause and the failed count clear; if not, it pauses an hour more. One try an hour, never a loop.

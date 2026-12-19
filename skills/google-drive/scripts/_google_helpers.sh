@@ -54,7 +54,7 @@ _check_flock_refusal() {
   detail=$(echo "$body" | jq -r '.message // .error // "(no error message)"' 2>/dev/null || echo "(unparseable response)")
 
   if [ "$err_field" = "session_not_ready" ] || [ "$code_field" = "session_not_ready" ]; then
-    _error_json "SESSION_NOT_READY" "Google browser session is not ready — Flock has either not finished connecting it or already marked it outdated. Log in via the dashboard."
+    _error_json "SESSION_NOT_READY" "Google browser session is not ready: Flock has either not finished connecting it or already marked it outdated. Log in via the dashboard."
   fi
   if [ "$err_field" = "access_denied" ] || [ "$code_field" = "access_denied" ]; then
     _error_json "ACCESS_DENIED" "Flock refused this request and never contacted Google: $detail"
@@ -123,7 +123,7 @@ _crawl_url() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Google returned sign-in page instead of authenticated content" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   echo "$page_content"
@@ -250,7 +250,7 @@ _browser_write() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Google redirected to sign-in during write operation" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   echo "$body"
@@ -298,7 +298,7 @@ _browser_interact() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Google redirected to sign-in during interaction" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   echo "$body"
@@ -343,7 +343,7 @@ _persistent_create() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Google redirected to sign-in during persistent session creation" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   echo "$body"
@@ -395,7 +395,7 @@ _persistent_interact() {
       -H "Authorization: Bearer ${FLOCK_AUTH_TOKEN:-}" \
       -d "$(jq -n --arg agent "$agent_id" --arg reason "Google redirected to sign-in during persistent session interaction" \
             '{agentId: $agent, reason: $reason}')" >/dev/null 2>&1 || true
-    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated — user needs to re-login via the dashboard."
+    _error_json "SESSION_OUTDATED" "Google session has expired. Marked as outdated; the user needs to re-login via the dashboard."
   fi
 
   echo "$body"

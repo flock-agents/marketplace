@@ -441,7 +441,7 @@ function runScript(): void {
         } catch (e: any) {
           if ((e as StepError)?.fatal) throw e;
           const reason = `read_failed: ${e?.message || e}`;
-          console.error(`[getThreads] ${view} read of ${threadId} failed — recorded, moving on (${reason})`);
+          console.error(`[getThreads] ${view} read of ${threadId} failed: recorded, moving on (${reason})`);
           threads.push({ threadId, subject: expectedSubject, messages: [], incomplete: true, reason, hasDraft: false, nav: "failed", readVia: view });
           failed++;
           stoppedAt = offset + i + 1;

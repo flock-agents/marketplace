@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Empty, ErrorCard, Section, Table, Tabs } from "../flock/ui";
+import { Empty, ErrorCard, RowList, Section, Tabs } from "../flock/ui";
 import type { Nutrient, NutrientGroup } from "../../server/nutrition/catalog";
 import type { NutritionReview } from "../../server/nutrition/review";
 import { useLive } from "./useLive";
@@ -11,7 +11,7 @@ type Review = NutritionReview & { nutrients: Nutrient[] };
 
 const amount = (n: number | null) => (n === null ? "–" : n.toLocaleString("en-IN", { maximumFractionDigits: 1 }));
 
-/** Every nutrient of the week's logged meals, a daily average per nutrient: the whole diet, beyond the numbers in focus. */
+/** Every nutrient of the week's logged meals as a list, the daily average at the right: the whole diet, beyond the numbers in focus. */
 export function NutrientsBlock() {
   const [group, setGroup] = useState<NutrientGroup>("Macros");
   const { data, error, refetch } = useLive<Review>(`nutrition?days=${DAYS}`, TABLES);
@@ -22,10 +22,7 @@ export function NutrientsBlock() {
   return (
     <Section title={title}>
       <Tabs tabs={GROUPS.map((g) => ({ id: g, label: g }))} value={group} onChange={(g) => setGroup(g as NutrientGroup)} />
-      <Table density="compact" loading={!data} rows={rows} columns={[
-        { key: "label", label: "Nutrient" },
-        { key: "average", label: "Per day", align: "end" as const, render: (r: (typeof rows)[number]) => `${amount(r.average)} ${r.unit}` },
-      ]} />
+      <RowList loading={!data} rows={rows} title={(r) => r.label} trailing={(r) => <span className="db-per-day">{amount(r.average)} {r.unit}</span>} />
       {data ? <p className="db-quiet">From {data.meals} meals; {data.fullBreakdown} carry the full breakdown.</p> : null}
     </Section>
   );

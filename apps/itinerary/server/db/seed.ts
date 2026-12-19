@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { bookings, packing, plan, trip_budget } from "./schema";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -57,9 +58,26 @@ export const staggered = <T extends object>(rows: T[], from = new Date()) =>
 /** For each sample booking, the index in samplePlan of the plan item it books (null for none). */
 const BOOKING_PLAN = [0, 1, 3, 7, 11, null] as const;
 
+/** Sample bodies: what a plan item's or a booking's own page holds beyond its fields, by its title or what. */
+export const samplePlanBodies: Record<string, unknown[]> = {
+  "Old Goa churches": [
+    { type: "Bullets", props: { items: ["Basilica of Bom Jesus first, it opens at 9", "Shoulders covered inside", "Parking behind the Se Cathedral"] } },
+    { type: "Callout", props: { tone: "info", title: "If it rains", children: "Sahakari spice farm in Ponda, lunch included, 40 minutes away." } },
+  ],
+};
+export const sampleBookingBodies: Record<string, unknown[]> = {
+  "Villa Azul, 3 nights": [
+    { type: "Markdown", props: { text: "Caretaker: Francis, +91 98220 44110. Wi-Fi password is on the fridge. Pool towels in the cupboard by the stairs." } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
-  const planIds = (await db.insert(plan).values(staggered(samplePlan())).returning({ id: plan.id })).map((r) => r.id);
-  await db.insert(bookings).values(staggered(sampleBookings().map((b, i) => ({ ...b, plan_id: BOOKING_PLAN[i] === null ? null : planIds[BOOKING_PLAN[i]!] }))));
+  const planRows = db.insert(plan).values(staggered(samplePlan())).returning({ id: plan.id, title: plan.title }).all();
+  const planIds = planRows.map((r) => r.id);
+  const bookingRows = db.insert(bookings).values(staggered(sampleBookings().map((b, i) => ({ ...b, plan_id: BOOKING_PLAN[i] === null ? null : planIds[BOOKING_PLAN[i]!] }))))
+    .returning({ id: bookings.id, what: bookings.what }).all();
+  for (const r of planRows) if (samplePlanBodies[r.title]) seedBody(db, "plan", r.id, samplePlanBodies[r.title]!);
+  for (const r of bookingRows) if (sampleBookingBodies[r.what]) seedBody(db, "bookings", r.id, sampleBookingBodies[r.what]!);
   await db.insert(packing).values(staggered(samplePacking.map(([item, who, packed]) => ({ item, who, packed }))));
   await db.insert(trip_budget).values(staggered(sampleBudget.map(([category, spent, limit_amount]) => ({ category, spent, limit_amount }))));
 }

@@ -83,20 +83,38 @@ Start here when the owner says "track our money", "budget", or "where does it al
 ### Data
 
 Four tables (server/db/schema.ts), each with the kit's `id`, `created_at`, `updated_at`, `updated_by`. Amounts are whole rupees.
-- `transactions`: `date` (ISO), `merchant`, `category`, `amount` (negative = spent, positive = received).
+- `transactions`: `date` (ISO), `merchant`, `category`, `amount` (negative = spent, positive = received), `direction`
+  (Spent or Received) and `receipt` (a files field: a JSON list of the kit's file ids). People never type a minus sign:
+  every write through `/api/_data/transactions` passes `server/direction.ts` first, which gives the amount the sign its
+  direction says (a direction in the write wins; else a negative amount is spent, as agents write it; else the row
+  template's or the row's direction). Rows from before `direction` get it from their sign at start; amounts never change.
 - `budgets`: `category`, `month` (YYYY-MM), `limit_amount`. What was spent is never stored; it is summed from the transactions.
   A month with no limits uses the latest earlier month's.
-- `holdings`: `name`, `kind`, `value` (worth today), `invested`. The Change column is worked out from these on the page, never stored.
-- `goals`: `goal`, `saved`, `target`, `by` (ISO date).
+- `holdings`: `name`, `kind`, `value` (worth today), `invested`. `gain` (worth minus invested) and `change` (the gain over
+  invested, a fraction shown as a percent) are template formulas in `flock.app.json`: worked out by the kit at every read, never stored.
+- `goals`: `goal`, `saved`, `target`, `by` (ISO date). `progress` (saved over target, a fraction shown as a percent) is a template formula.
 
 ### Pages
 
 - `overview`: net worth, this month's income / spent / saved, six months of income against spending, recent transactions.
-- `transactions`: date range, category filter, search, load more, and an Add form. Click a row to edit or delete it (Undo puts the same row back).
+- `transactions` (`pages/transactions.json`, drawn by AppShell): one View block, `all_transactions`, as a list: the merchant,
+  with the date and category under it and the signed amount at the right, newest first. Search, Filter and the view's "⋯"
+  come with the block. "+ New" starts from the "Money spent" row template (today, Groceries, Spent, amount 0); "Money
+  received" is the other. Either way the amount is typed as a plain number and stored with its sign. A transaction opens
+  as its own page, every field editable (Receipt takes photos and files), with Delete.
 - `budgets`: one bar per category, red when over. Reads the app's own route `GET /api/budget-status?month=YYYY-MM`.
-- `investments`: a share bar by kind and a table of holdings; click a holding to edit or delete it.
-- `goals`: a bar per goal with its date; Edit opens a goal to edit or delete.
-- Five pages mean the nav is on the left. The agent chat sits beside the page; the row last clicked is sent as its context.
+- `investments` (`pages/investments.json`): "N holdings" under the title; worth today, invested and the gain (a StatStrip,
+  `summary`, of the sums of holdings, in compact rupees, left out while every sum is 0: `hideZero`), the share by kind (a Chart bound to holdings) and one View block, `all_holdings`, as a
+  table that edits in place, with each holding's change as a coloured +29.2% (`kinds: { change: "change" }`). "+ New" starts from the "Holding" row template (Index funds,
+  amounts 0).
+- `goals` (code): a bar per goal, saved over its target, with its date; Open shows the goal as its own page (with its
+  Progress). It stays code because no page block draws a bar per row.
+- Five pages mean the nav is on the left. The agent chat sits beside the page; the open row page is sent as its context.
+- The fields of transactions, holdings and goals are named once in `src/pages/shared.ts` (`defineTableFields`). A viewer
+  without the app level "data" sees read-only cells and no "+ New".
+- What is open to reshape (`flock.app.json` `customize`): Overview is locked; blocks may be added anywhere on Transactions
+  and Investments; transactions, holdings and goals take the owner's own fields, a body and their row templates; the owner
+  may add their own lists and pages.
 
 ### The app's own routes (server/money-routes.ts, tested in server/budget-status.test.ts)
 

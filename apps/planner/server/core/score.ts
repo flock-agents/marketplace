@@ -89,7 +89,7 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
  *  standing needs ("egg curry on weekends", each person's boiled eggs); the needs stay for every other meal. */
 export const wantText = (want: string | undefined, removed: readonly string[] = []): string =>
   (want ? ` The family asked for this meal: "${want}"; what they asked is right for it, and beats standing needs for this meal only, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate.` : "")
-  + (removed.length ? ` Removed here: ${removed.join(", ")} — never on any plate of this meal; what they asked beats standing needs for this meal only, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate.` : "");
+  + (removed.length ? ` Removed here: ${removed.join(", ")}, never on any plate of this meal; what they asked beats standing needs for this meal only, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate.` : "");
 
 /** A meal's plates to score, one per person eating it, each with the needs that hold for them there; someone listed for the meal
  *  with no plate (a fast through it) is shown as having none. */

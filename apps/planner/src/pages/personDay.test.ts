@@ -153,8 +153,8 @@ describe("the add sheet's detail", () => {
     expect(measureLine("katori", "glass", 1)).toBe("Changed from katori. The amount stays 1, the numbers follow the new size.");
   });
   it("what the add does to her day: reaching her stated number, or how far it gets her; no number: what it adds", () => {
-    expect(addEffect(ekta, n(120, 8), n(1820, 74), n(380, 24), "Dinner")).toEqual({ title: "Adds 8 g protein — Ekta reaches her 80 g", sub: "Her day: 1,940 kcal. Dinner: 500 kcal.", reaches: true });
-    expect(addEffect(ekta, n(60, 3), n(1820, 74), n(380, 24), "Dinner").title).toBe("Adds 3 g protein — Ekta gets to 77 of 80 g");
+    expect(addEffect(ekta, n(120, 8), n(1820, 74), n(380, 24), "Dinner")).toEqual({ title: "Adds 8 g protein, Ekta reaches her 80 g", sub: "Her day: 1,940 kcal. Dinner: 500 kcal.", reaches: true });
+    expect(addEffect(ekta, n(60, 3), n(1820, 74), n(380, 24), "Dinner").title).toBe("Adds 3 g protein, Ekta gets to 77 of 80 g");
     expect(addEffect({ ...ekta, targets: [], stage: "man", name: "Viru" }, n(120, 8), n(1820, 74), null, "Lunch"))
       .toEqual({ title: "Adds 120 kcal and 8 g protein", sub: "His day: 1,940 kcal. Lunch: 120 kcal.", reaches: false });
   });

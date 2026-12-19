@@ -58,8 +58,10 @@ const after = (changes: PlannedMeal[]) => WEEK.map((m) => changes.find((c) => c.
 /** The order the days come in a message. */
 const dayOrder = (message: string) => DAYS.map((d) => message.indexOf(`*${d}*`));
 
-describe("A: after a change the whole plan is sent", () => {
-  it("'aloo methi is twice' changes one dinner; the message has every planned day in order, Friday and every dinner included", async () => {
+// After the first plan (owner 19 Dec) the Butler answers from facts: what changed, and the days ahead when the whole plan is the
+// subject; no message of the planner's own.
+describe("A: after a change with a question about the whole plan, the days ahead go with it", () => {
+  it("'aloo methi is twice' changes one dinner; the days ahead, Friday and every dinner included, go as facts with the link", async () => {
     const words = line("where did friday go");
     const touched = meal("2026-12-02", "Dinner", ["Phulka", "Aloo matar"]);
     const model = fakeModel({
@@ -212,25 +214,25 @@ describe("E: a small fix stays small", () => {
 });
 
 describe("F: a setup question already answered is never asked again", () => {
-  it("'cook comes morning around 6 and evening 5ish': only the missing piece is asked, recalling what they said; the next answer closes it", async () => {
-    const recall = "You said the cook comes around 6 and around 5: which meals does she make at each visit?";
+  it("'cook comes morning around 6 and evening 5ish': saved, never asked about (5.6.1-beta.6); a meal answered in part asks only the missing piece, recalling what they said; the next answer closes it", async () => {
+    const recall = "You said dal rice for lunch: is that most days, or does it change?";
     const model = fakeModel({ read: [
       { routine: { cooks: { upsert: [{ cook: "the cook", paid: true, at: "06:00", meals: [] }, { cook: "the cook", paid: true, at: "17:00", meals: [] }] } },
-        touches: [], answered: ["whoCooks"], partly: [{ id: "cook", ask: recall }], saved: ["The cook comes around 6 and 5."] },
-      { routine: { cooks: { upsert: [{ cook: "the cook", paid: true, at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, at: "17:00", meals: ["Dinner"] }] } },
-        touches: [], answered: ["cook", "otherDays"], saved: [] },
+        touches: [], answered: [], saved: ["The cook comes around 6 and 5."] },
+      { touches: [], answered: ["familyBreakfast", "familyDinner"], partly: [{ id: "familyLunch", ask: recall }], saved: [] },
+      { touches: [], answered: ["familyLunch"], saved: [] },
     ] });
     const k = await boot({ model, now: NOW });
-    // The grocery apps were asked first (groceryFirst.test.ts).
-    const st = k.planner.week.households.load();
-    k.planner.week.households.save({ ...st, setup: { ...st.setup, answered: ["apps"] } }, "test");
     const first = await tellAndUpdate(k, { lines: [{ text: line("we have a cook"), who: "Yogesh" }] });
     expect(model.calls[0].system).toContain("Never ask again\nwhat is saved");
-    expect(model.calls[0].user).toContain("- cook: ");
-    expect(first.focus).toContain(recall);
+    expect(model.calls[0].user).toContain("- familyDinner: ");
+    expect(model.calls[0].user).not.toContain("- cook: ");
+    expect(first.focus).toContain("What do you usually eat for breakfast, lunch and dinner?");
     expect(first.focus).not.toContain("Which meals does");
-    const next = await tellAndUpdate(k, { lines: [{ text: line("already said, morning 6"), who: "Yogesh" }] });
+    const second = await tellAndUpdate(k, { lines: [{ text: "poha in the morning, roti sabzi at night, lunch dal rice", who: "Yogesh" }] });
+    expect(second.focus).toContain(recall);
+    const next = await tellAndUpdate(k, { lines: [{ text: "already said, mostly dal rice", who: "Yogesh" }] });
     expect(next.focus).not.toContain(recall);
-    expect(next.focus).not.toContain("(id cook)");
+    expect(next.focus).not.toContain("(id familyLunch)");
   });
 });

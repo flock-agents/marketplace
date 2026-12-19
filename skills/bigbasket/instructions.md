@@ -35,7 +35,7 @@ The delivery addresses saved on BigBasket, and the location the site shows now. 
 Returns `{ addresses: [{ label, address, selected }], currentLocation }`. It opens the header's address picker, reads each saved address and closes it without changing anything. Fails `NO_SAVED_ADDRESSES` only when the opened picker has none, `PICKER_NOT_OPENED` when it did not open.
 
 ### set-delivery-location
-Select the saved address that is the given one, before searching or filling the cart: prices, stock and fees depend on it. Params: `{ address: string }` — the address agreed with the family, with its flat or house number and building (a label such as "Home" alone never matches).
+Select the saved address that is the given one, before searching or filling the cart: prices, stock and fees depend on it. Params: `{ address: string }`, the address agreed with the family, with its flat or house number and building (a label such as "Home" alone never matches).
 Matches by the flat or house number together with the building name; a different or missing pincode does not stop a match, and another flat number never matches. Succeeds only once the header shows the address: `{ success, selected, currentLocation, alreadySet }` (`alreadySet`: the header already showed it, nothing was clicked). Fails `ADDRESS_NOT_SWITCHED` (with `currentLocation`) when the header still shows another address after picking it: do not price that service. Fails without clicking: `ADDRESS_NOT_SAVED` (with `savedAddresses`) or `AMBIGUOUS_ADDRESS` (pass more of the address).
 
 ### empty-cart
@@ -68,19 +68,19 @@ Two phases. Params: `{ phase?: "review" | "pay", persistentSessionId?: string }`
 
 - `review` (default): reads the cart's items and total and stops there; the session stays open. Returns `{ success, platform, orderTotal, itemCount, items, persistentSessionId }`. Nothing is paid or pressed.
 - After review, read the owner's saved payment preference first (your `api` tool: GET `/api/internal/payments/preference?site=<host>`; payments guide), then ask the person once: the items, the total including every fee, and "BigBasket". Paying always needs that one confirmation, even in the owner's own chat.
-- `pay` (optional; needs `persistentSessionId` from review — choosing UPI on the page yourself does the same): only after the person said yes to the total. Clicks only a "Proceed" / "Checkout" control that names no payment or amount, then the exact "UPI" option, with payment capture on. It never presses "Click to Pay ₹…", Pay Now or Place Order; when no such control or option is on the page it clicks nothing and returns `captured: false`. Returns `{ success, platform, captured, persistentSessionId }` — never a payment link or UPI string. Then pay the preferred way (payments guide): with the preference you read before the yes, in this same persistent session (your `browser` tool's `act` and `read` with that `persistentSessionId`) choose UPI (or a gateway that names UPI), read the page again, and press Pay / Confirm / Place order once only when UPI is plainly the selected method, nothing else that pays is still ticked and the total is the one the person said yes to; otherwise ask with the page's options. When the page or the gateway offers a UPI ID option ("UPI ID", "Pay via UPI ID", "Enter UPI ID", "Add UPI ID") and there is a UPI ID to send the request to (the owner's saved one; in a group, only after the person chose the owner's UPI app), unless the saved preference is `upi_qr`, type it there and press that option's own verify / request button. That sends a payment request to the payer's UPI app and charges nothing by itself: tell them to approve it in their UPI app within the time shown. Otherwise — no UPI ID option, no UPI ID saved, or the person picks a QR — choose QR / "Show QR" and, right after your press, call your `browser` tool with action `show_qr`, that `persistentSessionId` and `wait` 15, before any hand-off: Flock never clicks, it reads the QR your press opened and posts the QR card itself, and you never paste a UPI link. One path per attempt: after a UPI ID request that expired or failed, offer a fresh request or the QR card, and for the QR card ask for a fresh payment screen: open the payment page anew and walk it to the QR again, or hand the page over. On `payment_blocked`, tell the person plainly "<site> blocks automated payment" with the total and the `payUrl`, and offer to hand them the page (`hand_to_owner` with that `persistentSessionId` and `payment` true) so they press Pay themselves; do not press Pay again or retry in a loop, and after that hand-off ends call `show_qr` once more. On `no_payment_found` after your press, or when the page needs a step the script did not take (an address or delivery slot, say), hand the page over: `hand_to_owner` with that `persistentSessionId` and `payment` true. After the request is sent or the card is shown, re-read the open payment page with `read` and that `persistentSessionId`, never an evaluate, every 15 seconds for up to 10 minutes and post the order confirmation. Never end a checkout by reporting a bug.
+- `pay` (optional; needs `persistentSessionId` from review: choosing UPI on the page yourself does the same): only after the person said yes to the total. Clicks only a "Proceed" / "Checkout" control that names no payment or amount, then the exact "UPI" option, with payment capture on. It never presses "Click to Pay ₹…", Pay Now or Place Order; when no such control or option is on the page it clicks nothing and returns `captured: false`. Returns `{ success, platform, captured, persistentSessionId }`: never a payment link or UPI string. Then pay the preferred way (payments guide): with the preference you read before the yes, in this same persistent session (your `browser` tool's `act` and `read` with that `persistentSessionId`) choose UPI (or a gateway that names UPI), read the page again, and press Pay / Confirm / Place order once only when UPI is plainly the selected method, nothing else that pays is still ticked and the total is the one the person said yes to; otherwise ask with the page's options. When the page or the gateway offers a UPI ID option ("UPI ID", "Pay via UPI ID", "Enter UPI ID", "Add UPI ID") and there is a UPI ID to send the request to (the owner's saved one; in a group, only after the person chose the owner's UPI app), unless the saved preference is `upi_qr`, type it there and press that option's own verify / request button. That sends a payment request to the payer's UPI app and charges nothing by itself: tell them to approve it in their UPI app within the time shown. Otherwise (no UPI ID option, no UPI ID saved, or the person picks a QR) choose QR / "Show QR" and, right after your press, call your `browser` tool with action `show_qr`, that `persistentSessionId` and `wait` 15, before any hand-off: Flock never clicks, it reads the QR your press opened and posts the QR card itself, and you never paste a UPI link. One path per attempt: after a UPI ID request that expired or failed, offer a fresh request or the QR card, and for the QR card ask for a fresh payment screen: open the payment page anew and walk it to the QR again, or hand the page over. On `payment_blocked`, tell the person plainly "<site> blocks automated payment" with the total and the `payUrl`, and offer to hand them the page (`hand_to_owner` with that `persistentSessionId` and `payment` true) so they press Pay themselves; do not press Pay again or retry in a loop, and after that hand-off ends call `show_qr` once more. On `no_payment_found` after your press, or when the page needs a step the script did not take (an address or delivery slot, say), hand the page over: `hand_to_owner` with that `persistentSessionId` and `payment` true. After the request is sent or the card is shown, re-read the open payment page with `read` and that `persistentSessionId`, never an evaluate, every 15 seconds for up to 10 minutes and post the order confirmation. Never end a checkout by reporting a bug.
 
-## No App Handoff — Everything In Chat
+## No App Handoff: Everything In Chat
 
 - NEVER tell the user to open the app, check the website, or review on the platform
-- Everything happens in this chat — search, cart, checkout, payment
+- Everything happens in this chat: search, cart, checkout, payment
 - If an item is out of stock, offer alternatives or check another connected platform
-- For payment, send the request to the payer's UPI app by UPI ID, or show the QR card (checkout above) — never paste a payment link, never redirect to app
-- If something cannot be done via the browser session, say so explicitly — do not redirect to the app
+- For payment, send the request to the payer's UPI app by UPI ID, or show the QR card (checkout above): never paste a payment link, never redirect to app
+- If something cannot be done via the browser session, say so explicitly: do not redirect to the app
 
 ## Address-First Flow
 
-When placing ANY new order or quoting a cart, the FIRST thing to do — before searching for items — is settle the delivery address:
+When placing ANY new order or quoting a cart, the FIRST thing to do, before searching for items, is settle the delivery address:
 
 1. Use the address agreed with the family (the agent's own notes say which), or ask: "Which address should I deliver to?"
 2. With your `run_skill` tool, before any browser use: `list-addresses`, then `set-delivery-location` with that address. Use the browser for the address only when `set-delivery-location` fails twice for a reason other than sign-in: then open the header's location picker, click the saved address's own entry (by its text), and say so.
@@ -89,27 +89,27 @@ When placing ANY new order or quoting a cart, the FIRST thing to do — before s
 **Rules:**
 - The same address for every service in a comparison: match the address itself (flat or house number and building), not its label or pincode. "Home" on BigBasket may be another place, and an office is not a home.
 - When the address isn't saved on BigBasket, don't quote another one. Adding it needs the owner's yes (one yes may cover several services); then add it on the website in the browser on the same signed-in session, and hand the page over if the form needs a map pin you cannot place.
-- Address selection happens BEFORE any item search — don't build a cart without knowing where to deliver
-- Remember the selected address for the session — don't ask again for subsequent orders in the same conversation
-- If only one address is saved, confirm it: "I'll deliver to Home — <address>. Correct?"
+- Address selection happens BEFORE any item search: don't build a cart without knowing where to deliver
+- Remember the selected address for the session: don't ask again for subsequent orders in the same conversation
+- If only one address is saved, confirm it: "I'll deliver to Home: <address>. Correct?"
 
 ## Channel Behavior
 
-When the message came from a channel (Telegram, WhatsApp, etc.) — identified by `[via telegram]`, `[via whatsapp]`, or `SECURITY CONTEXT: You are responding to an EXTERNAL user via` in the prompt:
+When the message came from a channel (Telegram, WhatsApp, etc.): identified by `[via telegram]`, `[via whatsapp]`, or `SECURITY CONTEXT: You are responding to an EXTERNAL user via` in the prompt:
 
 - Do NOT output intermediate working messages ("Creating session...", "Found the search bar...", "Adding milk to cart...")
 - Only output the FINAL result: cart summary with items, quantities, prices, and the total, then (after a yes) the payment request or the payment card
 - Keep your response to ONE concise message with the complete result
-- Intermediate messages flood the user's chat — they only want the final outcome
+- Intermediate messages flood the user's chat: they only want the final outcome
 
 ## Notes
 
 - BigBasket's website supports full ordering: search, add-to-cart, checkout, and payment all work via the browser
-- Cart syncs between the BigBasket app and website — items added on either side appear on both
+- Cart syncs between the BigBasket app and website: items added on either side appear on both
 - All prices are in INR
 - Delivery address is confirmed via the Address-First Flow before any items are added
 - The agent can complete the full flow: search → add to cart → checkout → payment request to the payer's UPI app, or the payment QR card
-- The person pays by approving the request in their UPI app, or by scanning the QR card, with their own UPI PIN — the agent never presses a Pay that charges by itself
+- The person pays by approving the request in their UPI app, or by scanning the QR card, with their own UPI PIN: the agent never presses a Pay that charges by itself
 - BigBasket has a mature web app with stable selectors
 - Cart contents persist across sessions on BigBasket's side
 

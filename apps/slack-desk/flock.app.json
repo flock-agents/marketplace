@@ -1,16 +1,17 @@
 {
   "name": "Slack Desk",
-  "version": "1.5.1-beta.1",
+  "version": "1.5.2",
+  "customizable": false,
   "usage": "app",
   "slug": "slack-desk",
   "type": "fullstack",
   "visibility": "headless",
   "icon": "icon.svg",
-  "description": "Builds memory from your Slack conversations and surfaces anything that looks like a task you missed. Reads only — it never posts.",
+  "description": "Builds memory from your Slack conversations and surfaces anything that looks like a task you missed. Reads only. It never posts.",
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
-  "_comment": "Runs OUT OF PROCESS, spawned by app-process.ts: own port, own store, reachable only over the lifecycle and data seams. Built entirely on @flock/app-sdk, which the PLATFORM supplies into node_modules at build time — its correct version is whatever this Flock build speaks, so it is not resolved from a registry. THE APP IS THE INSTALLABLE UNIT: no owning skill, because `config.requires` below declares the connector it needs and `routines` declares the work it does, and pairing grants both to the agent.",
+  "_comment": "Runs OUT OF PROCESS, spawned by app-process.ts: own port, own store, reachable only over the lifecycle and data seams. Built entirely on @flock/app-sdk, which the PLATFORM supplies into node_modules at build time: its correct version is whatever this Flock build speaks, so it is not resolved from a registry. THE APP IS THE INSTALLABLE UNIT: no owning skill, because `config.requires` below declares the connector it needs and `routines` declares the work it does, and pairing grants both to the agent.",
   "config": {
     "requires": {
       "skills": [
@@ -51,7 +52,7 @@
     {
       "id": "memory-extraction",
       "name": "Build memory from Slack",
-      "description": "Once a day, reads the channels you chose and remembers what matters — plus anything that reads like a task you have not done. No AI cost beyond the daily extraction; nothing is ever posted.",
+      "description": "Once a day, reads the channels you chose and remembers what matters, plus anything that reads like a task you have not done. No AI cost beyond the daily extraction; nothing is ever posted.",
       "trigger": {
         "type": "schedule",
         "cron": "17 5 * * *"
@@ -96,9 +97,9 @@
           "key": "enforceTriage",
           "type": "boolean",
           "label": "Only remember conversations that involve you",
-          "help": "On (recommended): reads conversations you were tagged in, recently took part in, or that happen in channels you are very active in — plus any channel you picked above. Off: reads everything in range and logs what it would have skipped, which costs considerably more.",
+          "help": "On (recommended): reads conversations you were tagged in, recently took part in, or that happen in channels you are very active in, plus any channel you picked above. Off: reads everything in range and logs what it would have skipped, which costs considerably more.",
           "default": true,
-          "_comment": "ON BY DEFAULT (owner, 2026-09-25). Slack is high volume and most of it concerns nobody in particular, so reading everything is a guaranteed cost for a speculative benefit — the conservative default is to read LESS. Off is a diagnostic: it computes the same verdict, extracts everything at full price anyway, and logs what would have been skipped, which is the only honest way to measure what the rule costs in memory before trusting it."
+          "_comment": "ON BY DEFAULT (owner, 2026-09-25). Slack is high volume and most of it concerns nobody in particular, so reading everything is a guaranteed cost for a speculative benefit: the conservative default is to read LESS. Off is a diagnostic: it computes the same verdict, extracts everything at full price anyway, and logs what would have been skipped, which is the only honest way to measure what the rule costs in memory before trusting it."
         },
         {
           "key": "maxBlocks",
@@ -123,7 +124,7 @@
     }
   ],
   "buildCommand": "bun run app:build",
-  "minFlockVersion": "0.32.0-beta.1",
+  "minFlockVersion": "0.32.0",
   "assemble": true,
   "deployDir": ".flock-out"
 }

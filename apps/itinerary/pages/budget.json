@@ -1,0 +1,13 @@
+[
+  { "type": "HeroStat", "id": "spent", "props": { "label": "Spent so far", "kind": "money",
+    "bind": { "table": "trip_budget", "agg": { "calc": "sum", "field": "spent" } } } },
+  { "type": "StatStrip", "id": "planned_left", "props": { "bind": { "table": "trip_budget", "stats": [
+    { "label": "Planned", "calc": "sum", "field": "limit_amount", "kind": "money" },
+    { "label": "Left", "calc": "sum", "field": "left", "kind": "money" }] } } },
+  { "type": "View", "id": "budget_by_category", "props": {
+    "table": "trip_budget", "name": "By category", "heading": "By category", "chrome": "none",
+    "view": { "layout": "table", "properties": ["category", "spent", "limit_amount", "left", "used"] } } },
+  { "type": "View", "id": "bookings_with_cost", "props": {
+    "table": "bookings", "name": "Bookings with a cost", "heading": "Bookings with a cost", "chrome": "none",
+    "view": { "layout": "table", "properties": ["what", "cost", "status"], "filter": [{ "field": "cost", "op": "gt", "value": 0 }], "sort": "-cost" } } }
+]

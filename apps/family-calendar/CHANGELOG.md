@@ -1,5 +1,41 @@
 # Changelog
 
+## 4.4.2
+- Release of the betas below as a plain version.
+
+## 4.4.2-beta.1
+
+- **The app starts up when Flock boots it (owner 2026-12-19).** The manifest now declares `lifecycle.initialize`. Without it Flock never ran the app's `initialize`, so the app never registered for saved events: plan-prep ran only at its 06:20 catch-up, and a trip offer came a day late or not at all.
+
+The school app is the Flock Assistant's job to finish (owner 2026-12-18): "it should mark it success only when it is able to use the portal", and "Flock assistant should do this right and not Flock". Needs a Flock with the setup's hand-back (`agentInterface.setup.handBack`) and the status's `waiting`.
+
+- **The Butler marks nothing done for the school app.** Handing it over (`setup_answered { item: "school_app" }`) records the hand-off only. `school_sign_in` is gone: the app refuses it, so a "they signed in" can no longer finish the school step.
+- **The Flock Assistant reports how the job ended** with the new `school_portal_result { result: connected | failed | dropped, proof?, routine_id?, why? }`, the setup's hand-back, at the end of the job. Only the Flock Assistant's call is taken (Flock names the caller); `connected` needs `proof`, one item its reader itself read from the school app, and the routine's id; `failed` needs `why`. The brief it is handed says so, and no longer asks it to end its report with "run it once now": the app starts that first run through the Butler once it hears "connected".
+- **The setup carries on while the job runs.** The activities come right after the hand-off; the school's WhatsApp groups (and, on the old order, Gmail) come after the activities while the job runs, so their connect never moves the chat while the school's sign-in link is out.
+- **Never "all set" without a result.** Everything asked and no report yet: the Butler closes with "Your family calendar is ready. <App> isn't connected yet: I'll tell you here as soon as it is." (`setup_answered { item: "school_wait" }`), then `status` answers `waiting: true`, not done, and Flock sends no nudge for it.
+- **The result is told once,** whenever it comes: "<App> is connected: I'll check it every day at 4 pm and put anything new on the calendar." (and its first run is started), "I couldn't connect <App>, so its updates won't come to the calendar.", or "<App> is left out, as you said: its updates won't come to the calendar." (`setup_answered { item: "school_result" }`). Then the setup closes. A changed later report is told again.
+- A Home handed over on an earlier version (school app answered, no job kept) waits for the report the same way.
+- **School and classes only in a home with a child** (owner 2026-12-19). The setup asks how the school sends updates, the school app, the WhatsApp groups and the classes only when the household facts Flock gives have a child (none known counts as none). A home with no child is asked only its email ("Connect your email and I'll pull reminders and important updates from it into the family calendar. ..."), and the setup is done once that is answered or left; a joiner there is asked only their email. A setup already on the school's questions carries on with them. The offer has words for a home with no child: `labelNoKids` "Reminders and important updates from your email" and `tipNoKids` "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?". Flock offers those to a home with no child only once it reads `labelNoKids`; an older Flock keeps offering the job only to homes with children (`when: "kids"`).
+
+- The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, school circulars, PTMs and activity classes are easy to miss. ..."), with `"when": "kids"`: offered only to a home with children. No other change.
+
+## 4.4.1
+
+- Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
+
+- The Events page says where each event is and where it came from ("from Shiva's email", or who added it) under its title again, as 4.4.0 did.
+- In an opened event, a new start takes the end along and keeps the event's length, so an event can be moved one time at a time (the start, then the end). A start too late for the end to follow on the same day is refused as before.
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+- Built with Flock's component library 1.14.3: a view grouped by a date that holds a time groups each row by its day here. Nothing to change in a customized copy.
+- Built with Flock's component library 1.14.2: Escape closes a small menu or picker also while focus is still on the button that opened it. Nothing to change in a customized copy.
+- Built with Flock's component library 1.14.1: Escape closes the small menus and pickers, a failed save takes back only its own change, number cells read 1.5k, 2L and 1.2cr, an edit that moves a row out of a view says so with Undo, and on phones only the first column stays pinned. Needs Flock 0.34.0 or later (`minFlockVersion`).
+- Flock now refuses every change on this app's own routes from someone who may only look, so writes here need the "data" level like the list's rows do. Nothing to change in a customized copy.
+- The Events page is a list: each event's title, with when, its time and who under it, and its open to-dos at the right. It was a table that hid Where on phones. Search and Add stay.
+- An event opens on its own, from the Week or the Events page: a window on a computer, a full page with Back on a phone. Each field changes in place and saves at once, checked as the Add form checks it (a bad time or an end before the start is said and nothing is saved); where it came from and its to-dos sit under the fields, and Delete asks first. It no longer opens a form under its row. A family member opens the same way from the family list.
+- Changing and deleting follow both the family role (a member may add events but not change one) and the person's level in the app: someone who may only look sees no Add and opens events read-only.
+- Needs the component library with `RecordView` and `useAccess` (1.14.0).
+- For a customized copy: take `src/pages/EventRecord.tsx`, `src/pages/useEventWrites.ts`, `EVENT_COLUMNS`, `MEMBER_COLUMNS` and the two `defineTableFields` calls in `src/pages/shared.ts`, and `changeEvent` in `src/pages/dates.ts`. In `EventsPage.tsx` replace the `Table` (and its `expanded` editor) with the `RowList`, and open the picked event with `EventRecord`; in `WeekPage.tsx` the Schedule's `expanded` is only the Add form now, and a tapped event opens in `EventRecord`; in `FamilyList.tsx` the member's form under the row becomes a `RecordView`. `EventEditor` only adds now (no `event`, `role` or `onRemove`). Hide Add where `useAccess().mayEdit` is false. Any `phone: "hide"` goes.
+
 ## 4.4.0-beta.3
 
 - The family list follows the kit's layout rules: it is a plain section (no box around its own panels), and the New member form sits in its panel without a second card.

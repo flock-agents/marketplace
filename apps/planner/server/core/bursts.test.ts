@@ -10,6 +10,7 @@ import type { ModelCall, ModelRequest } from "../model";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
 import { COULD_NOT_UPDATE } from "./cycle";
 import { addOwed, joinOwed } from "./owed";
+import { UPDATE_PLAN_NEXT } from "./routes";
 
 const NOW = () => new Date("2026-12-08T12:00:00+05:30"); // Tuesday noon; Saturday is 2026-12-12
 const SAT = "2026-12-12";
@@ -47,7 +48,7 @@ const owed = (k: Kit) => joinOwed(k.planner.week.households.owed().entries);
 const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
 
 describe("tell saves, update_plan re-plans", () => {
-  it("three rule messages: three Saved answers with update_plan, no plan change until update_plan; one update_plan re-plans once", async () => {
+  it("three rule messages: three silent answers with update_plan (no saved line), no plan change until update_plan; one update_plan re-plans once", async () => {
     const model = fakeModel({ read: [rule("Yash likes pasta"), rule("Yash likes idli"), rule("Yash likes dosa")],
       revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
     const k = await home(model);
@@ -241,7 +242,7 @@ describe("tell saves, update_plan re-plans", () => {
     expect(owed(k)).toMatchObject({ meals: [`${SAT} Dinner`], needs: ["yash-likes-dosa"] });
   });
 
-  it("a rule already saved, said again: answered from the saved row as Already noted, never silence; a new rule still says Saved", async () => {
+  it("a rule already saved, said again: answered from the saved row as Already noted, never silence; a new rule says no saved line", async () => {
     const model = fakeModel({ read: [rule("Yash likes pasta"), rule("Yash likes pasta"), rule("Yash likes dosa")],
       revise: [planned(["Pasta", "Moong dal"])], plan: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
     const k = await home(model);

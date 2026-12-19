@@ -105,3 +105,16 @@ export const numbersAnswer = (row: (dish: string) => object, count: (dish: strin
   return { dishes: a.dishes.map((dish) => ({ dish, ...asIngredients(row(dish) as Record<string, unknown>),
     portions: a.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: count(dish, p.id), stage: stage(p.id) })) })) };
 };
+
+/** What an answer tells, as one text for a test to read (stage's 5.6.2 tests, merged): its `message` when it has one, then its
+ *  facts as `said` reads them (the view, what was saved, the notes, what is still short and the asks). */
+export function told(r: any): string {
+  return [r?.message, said(r)].filter((x) => typeof x === "string" && x).join("\n");
+}
+
+/** Two answers' facts as one: lists joined (the first's first), a single value the first's when it has one. */
+export function joinFacts(a: Record<string, unknown> = {}, b: Record<string, unknown> = {}): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...b };
+  for (const [k, v] of Object.entries(a)) out[k] = Array.isArray(v) && Array.isArray(b[k]) ? [...v, ...(b[k] as unknown[])] : v ?? b[k];
+  return out;
+}

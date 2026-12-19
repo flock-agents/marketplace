@@ -285,7 +285,7 @@ function runScript(): void {
         if (!threadWasUnread) return false;
         const elapsedMs = Date.now() - startedAt;
         if (elapsedMs > RESTORE_BUDGET_MS) {
-          console.error(`[createReplyDraft] skipping unread restore — ${elapsedMs}ms elapsed, past the ${RESTORE_BUDGET_MS}ms restore budget`);
+          console.error(`[createReplyDraft] skipping unread restore: ${elapsedMs}ms elapsed, past the ${RESTORE_BUDGET_MS}ms restore budget`);
           markResult = "skipped-budget";
           return false;
         }
@@ -476,8 +476,8 @@ function runScript(): void {
         restoredUnread,
         unreadDiag,
         reason: autosaveSeen === false
-          ? "Gmail never showed its 'Draft saved' confirmation, and no row appeared in #drafts within 5 attempts (1s apart) — the reply was probably not saved."
-          : "Draft was composed but its row did not appear in #drafts within 3 attempts (2s apart) — it may still be indexing.",
+          ? "Gmail never showed its 'Draft saved' confirmation, and no row appeared in #drafts within 5 attempts (1s apart): the reply was probably not saved."
+          : "Draft was composed but its row did not appear in #drafts within 3 attempts (2s apart): it may still be indexing.",
       }));
       return;
     }

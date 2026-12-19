@@ -3,7 +3,7 @@
   "slug": "amazon",
   "icon": "icon.svg",
   "description": "Search products, add to cart, place orders, and track deliveries on Amazon.in",
-  "version": "1.1.14",
+  "version": "1.1.15",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -21,7 +21,7 @@
       "loginUrl": "https://www.amazon.in/",
       "description": "Log in to Amazon.in via the dashboard browser session to access shopping and orders",
       "recommended": true,
-      "rationale": "Amazon has no public shopping API — a saved browser session is how the agent shops on your behalf."
+      "rationale": "Amazon has no public shopping API: a saved browser session is how the agent shops on your behalf."
     }
   ],
   "hasScripts": true,

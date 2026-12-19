@@ -1,5 +1,3 @@
-import { KINDS } from "../../server/db/constants";
-
 export interface Metric {
   id: string; label: string; value: number; unit: string | null;
   created_at: string; updated_at: string; updated_by: string | null;
@@ -8,11 +6,6 @@ export interface DashEvent {
   id: string; title: string; at: string; kind: string | null;
   created_at: string; updated_at: string; updated_by: string | null;
 }
-export const EVENT_FIELDS = [
-  { type: "text", name: "title", label: "What happened", required: true },
-  { type: "text", name: "at", label: "When (2026-10-08 or 2026-10-08T14:30)", required: true },
-  { type: "select", name: "kind", label: "Kind", options: [...KINDS] as string[] },
-] as const;
 export const KIND_TONES = { Sale: "success", Alert: "danger", Milestone: "accent", Note: "muted" } as const;
 
 /** "₹" shows as money, "%" as a share (a plain 64%), "min" as minutes, anything else as a plain number. */

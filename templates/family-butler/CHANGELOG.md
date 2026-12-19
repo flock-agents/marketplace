@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.13.2-beta.1
+## 1.13.3
+
+- A suggested starter message uses a comma, not a long dash.
+
+## 1.13.2
 
 - **A new calendar event says so.** The morning and evening briefs said "New: Sports day, Sat 19 Dec", and a family asked why they were being reminded of it so early. The line now reads "New event added: Sports day, Sat 19 Dec (school)", one event per line.
 - **New Butlers only**, as every template change since Flock 0.26: a Butler that exists keeps its own prompts.

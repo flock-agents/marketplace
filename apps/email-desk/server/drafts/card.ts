@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import type { PlatformContext } from "@flock/app-sdk";
 import { rfc5322Actor } from "../journal";
 import { isSentRow } from "../lib/sent-row";
-import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
+import { PREVIEW_SEPARATOR, THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { getStore } from "../store";
 import type { DraftRecord } from "./records";
 import { getFollowUp } from "../routines/follow-up-store";
@@ -98,7 +98,7 @@ export function answeredMessage(db: Database, accountId: string, threadId: strin
   const address = str(newest.actor.email);
   const rawName = str(newest.actor.name);
   const name = rawName && !rawName.includes("@") ? rawName : address || rawName;
-  const subject = str(newest.raw.subject) || str(newest.preview).split(" — ")[0]!.trim();
+  const subject = str(newest.raw.subject) || str(newest.preview).split(PREVIEW_SEPARATOR)[0]!.trim();
   const body = (typeof newest.body === "string" && newest.body.trim() ? messageText(newest.body, address) : "")
     || str(newest.raw.snippet) || str(newest.preview);
   return {

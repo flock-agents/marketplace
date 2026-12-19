@@ -8,8 +8,7 @@ import { house, library, slot_days, slot_dishes } from "../db/schema";
 import { findHouse, type Db, type Emit } from "../family";
 import { dishKey, PLANNER_MADE } from "../dishText";
 import { catalogPrep, inCatalog, norm } from "./catalog";
-import { KIND_OF_PREP, PREP_KINDS, withHabit, type PrepHabit, type PrepKind } from "./prep";
-import type { Stored } from "./householdStore";
+import { boughtPrepHabit, PREP_KINDS, withHabit, type PrepHabit } from "./prep";
 import { prepsOf, type PrepAhead } from "./types";
 
 /** What the dish book says a dish needs ahead: its preps, "none" (kept as needing nothing), or null (not known). A row keeps a
@@ -60,6 +59,19 @@ export function setPrepHabit(db: Db, h: PrepHabit, by: string, emit?: Emit): voi
   emit?.("house", row.id, "update", by);
 }
 
+/** A ready-made prep item the home buys (an order read's line, or one they asked to order or put on the cart), kept as that
+ *  kind's habit "buy" (owner, 17 Dec), silently: `from` "orders" or "request". Never over what the family said (withHabit). True
+ *  when the words were a prep item. `at`: when it was bought or asked (an ISO day or time; the newest inferred one holds). */
+export function inferPrepHabit(db: Db, words: string, from: "orders" | "request", at: string, by: string, emit?: Emit): boolean {
+  const h = boughtPrepHabit(words);
+  if (!h) return false;
+  const had = prepHabits(db);
+  const next = withHabit(had, { kind: h.kind, item: h.item, value: "buy", from, quote: null, at });
+  if (JSON.stringify(next) === JSON.stringify(had)) return true;
+  setPrepHabit(db, { kind: h.kind, item: h.item, value: "buy", from, quote: null, at }, by, emit);
+  return true;
+}
+
 /** The dishes planned between two dates that need work ahead, cooked at home (a meal eaten out or ordered in needs none), with
  *  their prep as it holds now (the dish book's word over the row's). */
 export function plannedPrep(db: Db, from: string, to: string): { date: string; slot: string; dish: string; prep: PrepAhead }[] {
@@ -74,35 +86,3 @@ export function plannedPrep(db: Db, from: string, to: string): { date: string; s
   });
 }
 
-const BATTER_WORDS = ["idli", "dosa", "uttapam", "appam", "dhokla", "paniyaram"];
-/** The prep kinds the setup asks about (batter, sprouts) that the family's own dishes need and whose habit is not known, with the
- *  word to ask by: from the dishes they said (each meal's usual, their needs), the dish book, and the plans. */
-export function prepOpenOf(db: Db, stored: Stored): { kind: PrepKind; word: string }[] {
-  const habits = prepHabits(db);
-  const known = new Set(habits.map((h) => h.kind));
-  const names = new Set<string>();
-  // A planner's suggestion the family has not taken up (core/suggest.ts) is not a dish of theirs.
-  for (const r of db.select({ name: library.name, suggested: library.suggested }).from(library).all()) if (r.suggested !== 1) names.add(r.name);
-  for (const r of db.select({ dish: slot_dishes.dish }).from(slot_dishes).all()) names.add(r.dish);
-  const h = stored.household;
-  const said = [...h.routine.meals.map((m) => m.usual ?? ""), ...h.tree.flatMap((n) => n.needs.map((x) => x.text))].join(" ").toLowerCase();
-  const batter = new Set<string>(), kinds = new Set<PrepKind>();
-  const see = (dish: string) => {
-    for (const p of resolvePrep(db, dish)) {
-      const k = KIND_OF_PREP[p];
-      kinds.add(k);
-      if (k === "batter") { const w = BATTER_WORDS.find((x) => dish.toLowerCase().includes(x)); if (w) batter.add(w); }
-    }
-  };
-  for (const n of names) see(n);
-  // The words they said: a batter dish or sprouts named anywhere in them.
-  for (const w of BATTER_WORDS) if (new RegExp(`\\b${w}s?\\b`).test(said)) { kinds.add("batter"); batter.add(w); }
-  if (/\bsprout/.test(said)) kinds.add("sprout");
-  const out: { kind: PrepKind; word: string }[] = [];
-  if (kinds.has("batter") && !known.has("batter")) {
-    const w = batter.has("dosa") ? "dosa" : BATTER_WORDS.find((x) => batter.has(x)) ?? "dosa";
-    out.push({ kind: "batter", word: `${w} batter` });
-  }
-  if (kinds.has("sprout") && !known.has("sprout")) out.push({ kind: "sprout", word: "sprouts" });
-  return out;
-}

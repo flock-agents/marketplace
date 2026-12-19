@@ -68,8 +68,8 @@ function createSchema(db: Database): void {
       ON ingest_events(thread_key, account_id, ts);
 
     -- Email CONTENT, split out of the fused ingest_events (email-desk-portability N1, doc 02
-    -- §2.2a). The domain-specific half of a journal row — the actual mail (actor=sender,
-    -- preview=snippet, raw=full fetched item, body=verbatim body) — keyed by the SAME
+    -- §2.2a). The domain-specific half of a journal row: the actual mail (actor=sender,
+    -- preview=snippet, raw=full fetched item, body=verbatim body): keyed by the SAME
     -- (source,account,event) identity as the platform envelope. EXPAND phase: this is DUAL-
     -- WRITTEN alongside the fused ingest_events columns (which are NOT dropped in Set 1) and
     -- BACKFILLED from them (N4); readers resolve content NEW-FIRST from here with a fallback to
@@ -108,12 +108,12 @@ function createSchema(db: Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_engaged_domains_account ON engaged_domains(account_id);
 
-    -- Draft records: one row per (account_id, thread_id) — the single Gmail draft
+    -- Draft records: one row per (account_id, thread_id), the single Gmail draft
     -- written for that thread + body_written (the three-way-compare base that keeps
     -- an owner's Gmail edit from being silently overwritten).
     --
     -- sent_at / sent_by (send-on-approve, founder 2026-09-13): the "Sent by Flock"
-    -- record is a SENT-STATUS ON THIS DRAFT ROW — NOT a separate content-duplicating
+    -- record is a SENT-STATUS ON THIS DRAFT ROW, NOT a separate content-duplicating
     -- log. When an Approve sends the draft, the send-email skill stamps sent_at + sent_by
     -- (the agent/routine). The "what did Flock send" view is a READ over these rows.
     -- The sensitive email content (body/recipients/subject) lives ONLY here, never in a
@@ -161,8 +161,8 @@ function createSchema(db: Database): void {
     );
 
     -- Per-account lifecycle state (email-desk-portability N3, doc 06 §6.3). The APP's own
-    -- per-mailbox initialization sequence — "has this app initialized this account, when did
-    -- it start / finish, when did it last make progress" — which used to live in the PLATFORM's
+    -- per-mailbox initialization sequence: "has this app initialized this account, when did
+    -- it start / finish, when did it last make progress", which used to live in the PLATFORM's
     -- onboarding.json (accountInitializations). One 'sequence' row per account today; the
     -- per-stage (extract/voice) shape is reserved by the (account_id, stage) key for when the
     -- stage marks move here too (Set 2 / C6). EXPAND phase: this mirrors onboarding.json (seeded
@@ -183,7 +183,7 @@ function createSchema(db: Database): void {
     -- Send-on-approve idempotency ledger (design 03 §3.3d, Sam P0-1 / Vik P1-1).
     -- Keyed on (account_id, thread_id, draft_record) via idempotency_key. The
     -- send-email skill records 'in_flight' BEFORE calling gmail send and flips to
-    -- 'sent' after — so a concurrent retry during in-flight blocks, and a replay
+    -- 'sent' after, so a concurrent retry during in-flight blocks, and a replay
     -- after success returns without re-sending. Populated in Phase 1 slice 7.
     CREATE TABLE IF NOT EXISTS send_ledger (
       idempotency_key TEXT PRIMARY KEY,
@@ -218,7 +218,7 @@ function createSchema(db: Database): void {
 
     -- App-owned key/value metadata (durable one-shot flags the app records for itself, e.g.
     -- the S2.7 platform-journal-retired marker and the relocated v8 gmail-deeplink-repair flag).
-    -- NOT the platform dataVersion watermark — this is the app's own applied-once bookkeeping.
+    -- NOT the platform dataVersion watermark: this is the app's own applied-once bookkeeping.
     CREATE TABLE IF NOT EXISTS app_meta (
       key        TEXT PRIMARY KEY,
       value      TEXT,

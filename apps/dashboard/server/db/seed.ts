@@ -1,4 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { seedBody } from "@flock/app-kit";
 import { metrics, events } from "./schema";
 export { KINDS } from "./constants";
 
@@ -37,9 +38,24 @@ export const sampleEvents = (from = new Date()) => [
   { title: "Rating dipped to 4.3 after two late deliveries on Monday", at: `${inDays(0, from)}T08:50`, kind: "Alert" },
 ];
 
+/** Sample bodies, by the event's title: what an event's own page holds beyond its fields. */
+export const sampleBodies: Record<string, unknown[]> = {
+  "Gas cylinder delivery is late; the kitchen is down to one burner": [
+    { type: "Markdown", props: { text: "The agency says Thursday. Dal and rice are cooked first so lunch still goes out on time." } },
+    { type: "Checklist", props: { style: "task", items: [
+      { id: "backup", label: "Borrow a cylinder from the store next door", done: true },
+      { id: "second", label: "Book a second connection so this doesn't happen again", done: false },
+    ] } },
+  ],
+  "Corporate lunch plan signed with a Sarjapur Road startup (25 meals a day)": [
+    { type: "Bullets", props: { items: ["Starts Monday, weekdays only", "Delivery by 12:45 pm at their office", "Invoice at the end of each month"] } },
+  ],
+};
+
 export async function seed(db: BunSQLiteDatabase<any>) {
   await db.insert(metrics).values(sampleMetrics());
-  await db.insert(events).values(sampleEvents());
+  const made = db.insert(events).values(sampleEvents()).returning({ id: events.id, title: events.title }).all();
+  for (const e of made) if (sampleBodies[e.title]) seedBody(db, "events", e.id, sampleBodies[e.title]!);
 }
 
 /** A plan's sample readings arrive in one import, so every reading of a label carries the same minute and the trend repeats one time.

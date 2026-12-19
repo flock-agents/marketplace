@@ -15,10 +15,9 @@ import { plateDishes, plateKey, type PlateDishes } from "./plateDishes";
 import { portionPeople } from "./numbers";
 import { dishKey } from "./shapes";
 import { namedTree, ownerName } from "./render";
-import { FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
+import { askingIds, FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
-import { prepOpenOf } from "./prepBook";
-import { carriesGroceryAsk, carriesReoffer, GROCERY_ASK, namesShopApp, personOf, planningAdults, REOFFER_ASK, spouseReached } from "./grocery";
+import { carriesGroceryAsk, namesShopApp, personOf, planningAdults, spouseReached } from "./grocery";
 import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
@@ -115,7 +114,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const { connected, connections } = shoppingApps(d.db);
     const household = await d.household().catch(() => null);
     return setupStatus({ person, stored, facts: householdFacts(household), planned: plannedDates(), apps: { named: namedApps(d.db), connected, connections, names: houseAppNames(d.db) }, now: d.now(),
-      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read, prepOpen: prepOpenOf(d.db, stored) });
+      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read });
   };
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */
@@ -123,26 +122,40 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const stored = d.households.load();
     const s = await status(stored, person, read);
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
+    // Setup's end is kept once (doneAt: from the first plan on), and how it goes from here as told once (toldAt; null while
+    // it is still to come).
     const done = s.stage === "done" && !stored.setup.doneAt;
+    const told = !!s.tellsHow && !stored.setup.toldAt;
     const at = d.now().toISOString();
     // A setup question before the first plan keeps the ask it was handed out with: it closes only once that was sent.
     const askOf = (id: string): string | undefined => AFTER_PLAN.has(id) ? undefined : s.gaps.find((g) => g.id === id)?.ask ?? QUESTIONS.find((q) => q.id === id)?.ask;
     const asks = Object.fromEntries(handed.flatMap((id) => { const a = askOf(id); return a ? [[id, a]] : []; }));
-    if (handed.length || done) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
+    // Each question put to them now is marked as put (setup.asks[id].since, once until their reply counts it: cycle.ts
+    // countAsks); a question no longer put to them is waiting for nothing.
+    const putNow = askingIds(s);
+    const counts: Record<string, { n: number; since?: string }> = {};
+    for (const id of new Set([...Object.keys(stored.setup.asks ?? {}), ...putNow])) {
+      const a = stored.setup.asks?.[id] ?? { n: 0 };
+      if (putNow.includes(id)) counts[id] = { n: a.n, since: a.since ?? at };
+      else if (a.n > 0) counts[id] = { n: a.n };
+    }
+    const marked = JSON.stringify(counts) !== JSON.stringify(stored.setup.asks ?? {});
+    if (handed.length || done || told || marked) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
       handedAt: { ...stored.setup.handedAt, ...Object.fromEntries(handed.map((id) => [id, at])) },
-      handedAsk: { ...stored.setup.handedAsk, ...asks },
-      ...(done ? { doneAt: at } : {}) } }, "app");
+      handedAsk: { ...stored.setup.handedAsk, ...asks }, asks: counts,
+      ...(done ? { doneAt: at } : {}), ...(done || told ? { toldAt: s.tellsHow ? at : null } : {}) } }, "app");
     return s;
   };
 
-  /** The planner's own grocery question, when it is due (setup.ts groceryAsk), with a tell's lines. It is kept as asked here
+  /** The planner's own grocery question, when it is due (setup.ts groceryStep), with a tell's lines. It is kept as asked here
    *  only, never on a status read (Flock reads the status many times a turn: final review C1). The Butler already sent it
    *  (its line is among the tell's): kept as sent, not posted again, and a family line after it in the same tell answers it.
-   *  A family line that names an app ("we order on Zepto"): never asked, and answered (final review I2); the connect offer
-   *  follows once set_shopping_apps saves it. Otherwise it goes with this answer and is kept as sent. */
+   *  A family line that names an app ("we order on Zepto"): never asked, and answered (final review I2). Answered, the home's
+   *  connect offer is too: naming the apps was the yes to it. Otherwise it goes with this answer, last, and is kept as sent. */
   const groceryAsk = async (lines: readonly ChatLine[]): Promise<string | null> => {
     const stored = d.households.load();
-    if (!(await status(stored)).groceryAsk) return null;
+    const due = (await status(stored)).groceryAsk;
+    if (!due) return null;
     // The line that carries the question is the Butler's, whoever it is said to be (a per-person Butler's own name, `butler` not
     // passed: re-review N1); it lists the apps, so it never counts as naming one.
     const at = lines.findIndex((l) => carriesGroceryAsk(l.text));
@@ -150,19 +163,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const named = lines.some((l, n) => family(l) && namesShopApp(l.text, at >= 0 && n > at));
     const answered = named || (at >= 0 && lines.slice(at + 1).some(family));
     d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, askedAt: d.now().toISOString() },
-      ...(answered ? { answered: [...new Set([...stored.setup.answered, "apps"])] } : {}) } }, "app");
-    return at >= 0 || named ? null : GROCERY_ASK;
-  };
-
-  /** The connect offer once more, with the first plan (setup.ts reofferDue), when it is due, with a tell's lines: kept as sent
-   *  here only, never on a status read (re-review, the same shape as C1). The Butler's line already carries it: kept as sent,
-   *  not posted again; otherwise it goes with this answer, after the reply, and is kept as sent. */
-  const THEN_SEND_HOW = "Send then_send now, word for word, as a message of its own after the plan's view and your reply (never inside them), and say nothing else with it.";
-  const reofferAsk = async (lines: readonly ChatLine[]): Promise<string | null> => {
-    const stored = d.households.load();
-    if (!(await status(stored)).reoffer) return null;
-    d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, reofferedAt: d.now().toISOString() } } }, "app");
-    return lines.some((l) => carriesReoffer(l.text)) ? null : REOFFER_ASK;
+      ...(answered ? { answered: [...new Set([...stored.setup.answered, "apps", "connectLater"])] } : {}) } }, "app");
+    return at >= 0 || named ? null : due;
   };
 
   /** tell's answer, as the Butler reads it: what was read, its facts (facts.ts) and the plan's view, the question to ask first,
@@ -170,12 +172,10 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** The writer's connect ask is never posted here: the focus has the Butler ask it, and the tell whose focus asks it keeps it
    *  as asked. */
   const answer = async (r: MessageResult, setupDone: boolean, household: unknown, lines: readonly ChatLine[]) => {
-    // The grocery question is the setup's first (owner, 9 Dec): it goes with this answer, after the reply to what they said
-    // (same bubble), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with the grocery question
-    // alone). It is due only before the first plan.
+    // The grocery question goes with this answer, after the reply to what they said (the rest of the week and the Week page
+    // message, on their OK to the first plan), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with
+    // the grocery question alone). It is due only after the first plan (setup.ts groceryStep).
     const ask = r.ok ? await groceryAsk(lines) : null;
-    // The connect offer once more goes as its own message after the plan's view (owner, 9 Dec, live replay), never inside it.
-    const reoffer = r.ok && !ask ? await reofferAsk(lines) : null;
     const s = await statusNow();
     if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...setupFocus(s) } };
     // The connect ask is in the focus only. A tell is the Butler mid-turn, so it asks in this same reply: kept as asked now
@@ -205,7 +205,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       plan_update: r.planUpdate ?? null, confirm,
       // A request that did not say this time or every week: one question with two options, shown as a choice (spec call 2).
       ...(r.options ? { question: r.question, options: r.options } : {}),
-      ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}), ...focus } };
+      ...focus } };
   };
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
   /** `short`: the short days go into the view (fix round 9); never on set_tracking's portion read-back (turning tracking on only
@@ -331,7 +331,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
     const household = await d.household().catch(() => null);
     const before = d.households.load().setup;
-    const setupDone = !!before.doneAt;
+    // After the first plan nothing is asked as setup (owner, 17 Dec): a question of the read's is asked as in a finished home.
+    const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
     return answer(r, setupDone, household, named);
   });
@@ -408,12 +409,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const asked = b.week_start === undefined && b.from === undefined ? [] : [addDays(from, days - 1)];
       const end = [...asked, addDays(start1.day, FIRST_PLAN_DAYS - 1)].sort().pop()!;
       const span = Math.min(PLAN_DAYS_MAX, Math.round((Date.parse(end) - Date.parse(start1.day)) / 86_400_000) + 1);
-      const body = await range(start1.day, span, { first: true, fillOnly: true, fromMinute: start1.fromMinute });
-      // The first plan is made in the setup chat: the Butler sends its view unchanged, and the connect offer
-      // once more, when due, is then_send, a message of its own after it.
-      const ok = (body as { ok?: unknown }).ok === true;
-      const reoffer = ok ? await reofferAsk([]) : null;
-      return { body: { ...body, ...(reoffer ? { then_send: reoffer, then_send_how: THEN_SEND_HOW } : {}) } };
+      // The first plan is made in the setup chat: the Butler sends its view unchanged. Nothing about groceries
+      // goes with it: the grocery question waits for their OK or a change, or, with no reply, the next 9 am message (setup.ts groceryStep).
+      return { body: await range(start1.day, span, { first: true, fillOnly: true, fromMinute: start1.fromMinute }) };
     }
     // A week or some days plan only what is not planned yet (live run 6: "Plan next week" re-planned the days the setup had
     // planned). Planned days stay as they are; a change to them is the family's to ask, through tell.

@@ -39,7 +39,7 @@ export function BookingsPage() {
                   <Stack gap="sm">
                     <PropertyChips items={[
                       { label: "Status", value: BOOKING_LABELS[b.status as keyof typeof BOOKING_LABELS] ?? b.status, kind: "select", tones: BOOKING_TONES },
-                      { label: "Travellers", value: b.travellers.join(", ") || "—" },
+                      { label: "Travellers", value: b.travellers.join(", ") || "-" },
                     ]} />
                     {b.stops.length ? (
                       <RowList<Stop>

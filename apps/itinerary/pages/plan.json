@@ -1,0 +1,5 @@
+[
+  { "type": "View", "id": "plan_by_day", "props": {
+    "table": "plan", "name": "Plan",
+    "view": { "layout": "list", "properties": ["title", "time", "kind", "detail"], "groupBy": "day", "sort": "time" } } }
+]

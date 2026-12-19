@@ -19,9 +19,13 @@ export const house = sqliteTable("house", {
   notes: text("notes"),
   profile_to_structure: text("profile_to_structure"),          // the 2.0 household.profile, waiting to be turned into rows
   intro_sent_at: text("intro_sent_at"),
-  afternoon_time: text("afternoon_time"),                      // "HH:MM": when the afternoon reminder really runs, written by that routine
-  evening_time: text("evening_time"),                          // "HH:MM": the same for the evening reminder
-  time_asked_at: text("time_asked_at"),                        // the evening reminder that carried "Want a different time?" (its date:which key): asked once, never again
+  afternoon_time: text("afternoon_time"),                      // retired in 5.6.1-beta.7 (the 15:00 message is gone): kept, never written
+  evening_time: text("evening_time"),                          // retired in 5.6.1-beta.7: the 19:00 reminder's time, read once by the upgrade (upgrades.ts twoDailyMessages)
+  morning_time: text("morning_time"),                          // "HH:MM": when the morning message (tomorrow's meals and cart) runs, written by that routine and set_reminder_time
+  prep_time: text("prep_time"),                                // "HH:MM": the same for the evening prep message
+  prep_time_wanted: text("prep_time_wanted"),                  // "HH:MM": the prep message's time the upgrade asks Flock for on the prep routine's next run; null = none
+  moved_note: text("moved_note"),                              // the upgrade's one-time line: "due", then the morning message's key that carried it; null = never
+  time_asked_at: text("time_asked_at"),                        // the morning message that carried "Want a different time?" (its date:which key): asked once, never again
   cuisines: text("cuisines"),                                  // JSON string[]: the family's cuisine profile (kinds.json cuisines), shown in the read-back; null = not read yet
   plan_time: text("plan_time"),                                // "HH:MM": the same for the weekly plan
   connected_apps: text("connected_apps"),                      // JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)

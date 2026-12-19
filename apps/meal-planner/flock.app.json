@@ -4,6 +4,7 @@
   "icon": "icon.svg",
   "type": "fullstack",
   "access": "private",
+  "customizable": false,
   "buildCommand": "bun install && cd frontend && bun install && bun run build",
   "buildDir": "frontend/dist",
   "processConfig": {

@@ -44,6 +44,10 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   setupStop: boolean;
   /** They asked to do the setup or the meal planning over from the start. */
   setupRestart: boolean;
+  /** The new lines reply to the question the assistant asked, or are about the household's meals, food or groceries: a bare
+   *  "no", "nothing special" or "ok" counts. False only for lines wholly about something else (a birthday party, a bill
+   *  reminder): a handed-out question stays open (cycle.ts closeHandedOut). True when the read leaves it out. */
+  answersAsk: boolean;
   /** Dishes they put on their options for a meal ("as an option", "sometimes"): the dish list, never a need. */
   options: OptionAsked[];
   /** They asked what is saved (rules and options), for a day and meal (null for any): code lists it (keep.ts savedRulesText). */
@@ -256,6 +260,9 @@ The household is mostly their own words, organised by group or person:
   that node. When they later give their name, the node's name becomes it; its id stays.
   A child known only by a description ("my toddler", "the kid") is named the same way when they say the name (the setup
   question childName): upsert that node by its id with the name; never a second node.
+  Whenever a name arrives, in any reply, for someone saved only by a relation or description (a node whose name is "Husband",
+  "my toddler", or its own id), that saved node gets the name: upsert it by its saved id with the new name, and put their needs
+  on that id. Never a new node for them under the name, and never a node that is them twice.
   A person node's id is their relation to whoever set up the planner (the owner, the saved "self"), never to whoever is speaking,
   when that is said or clear ("my husband Tarun", said by the owner: id "husband"; "our daughter Ira": id "daughter"; "my
   mother": id "mother"); otherwise the id is their name as before. A line's bracketed relation says who the speaker is to the
@@ -344,7 +351,9 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   dish is made ("it already has egg, so no egg curry beside it") is still read as before, beside this. The fact itself is
   never also a need or a routine word.
 - prep_habits: whether the family makes a prep item at home or buys it ready, said in any words, or as the answer to a question
-  about it (the setup's "do you make them at home or buy them ready?", the Sunday "Night-before prep" line): "we get batter from
+  about it (the setup's "do you make them at home or buy them ready?", the Sunday "Night-before prep" line, the evening's "Tonight:
+  soak …" line and the "If you buy batter ready, tell me …" line under it: "we buy it" there is the kinds that line named, buy;
+  "we make it at home" is home): "we get batter from
   the shop": { kind: "batter", value: "buy" }; "I set curd at home": { kind: "set_curd", value: "home" }; "we buy marinated
   chicken": { kind: "marinate", item: "chicken", value: "buy" }; "by the way we use canned chole, no soaking needed": { kind:
   "soak", item: "chole", value: "buy" } (canned, ready or bought means no soaking: buy); "we soak our own rajma": { kind: "soak",
@@ -482,9 +491,10 @@ separate food?", "who gave you this instruction?"); then plan_question holds it.
 planned (the dish should not be there, or is there too often) is a complaint: its touches are listed as above.
 "plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
 about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
-A short approval sent right after the assistant's last line was a plan asking for their OK is plan_ok true, however short:
-"ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the rest". Examples, with the plan ("...Do you want to
-change any of this? Or let's go ahead with this as plan?") as the assistant's last line earlier in the chat: new line "OK":
+A short approval sent right after the assistant's last line was a plan (it may end with a question, or with the meals and no
+question at all) is plan_ok true, however short: "ok", "okay", "OK", "looks good", "fine", "go ahead", "yes", "👍", "ok plan the
+rest". Examples, with a plan ("Tomorrow's meal plan:\nBreakfast: poha\nLunch: rajma chawal") as the assistant's last line earlier
+in the chat: new line "OK":
 plan_ok true; new line "ok plan the rest": plan_ok true; new line "👍": plan_ok true; new line "ok but no rajma on Friday": plan_ok
 false (a change). Such an approval is never "not about the plan".
 Also true for "go with this for now", "we'll decide on Saturday", "let's see how the week goes": they accept the plan for now,
@@ -530,6 +540,12 @@ dinner"). False for a "later", "not now" or "skip" that answers the question jus
 "setup_restart": true only when they ask to do the setup or the meal planning over from the start ("can we begin the planner again from
 scratch", "redo the whole setup", "start over"). False otherwise, never for changing a dish ("change Saturday's dinner to
 rajma") or planning a day again ("plan tomorrow again"); it is no fact of the household either.
+"answers_ask": true when the new lines reply to the question the assistant asked (an open setup question, a question of the
+planner's, the saved setup read back, the grocery apps question, the assistant's last question in the chat) or say anything about
+the household's meals, food or groceries. A short reply is an answer, whatever it says: "no", "nope", "nothing", "nothing
+special", "none", "nope that's it", "all good", "skip", "later", "ok", "yes", a name, the apps they order on. False only when
+every new line is about something else entirely and leaves the question unanswered: planning a birthday party or another event,
+a bill or other reminder, a trip, what this group or chat is for, a question about something other than meals.
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -632,11 +648,12 @@ export const READ_SCHEMA = {
     number_none: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
+    answers_ask: { type: "boolean", description: "The new lines reply to the assistant's question (a bare \"no\", \"nothing special\", \"ok\" too) or are about the household's meals, food or groceries; false only when they are wholly about something else." },
   },
 };
 
 type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; snack_yes?: boolean | null; snack_slot?: { name?: unknown; time?: unknown } | null; number_none?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; answers_ask?: boolean; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; snack_yes?: boolean | null; snack_slot?: { name?: unknown; time?: unknown } | null; number_none?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; fits?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
@@ -804,6 +821,8 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
       ? { name: j.snack_slot.name.trim(), time: typeof j.snack_slot.time === "string" ? j.snack_slot.time : null } : null,
     setupStop: j.setup_stop === true,
     setupRestart: j.setup_restart === true,
+    // Left out, the lines count as an answer (the closing rule before 5.6.1-beta.7's fix): only an explicit false holds it open.
+    answersAsk: j.answers_ask !== false,
     options: (Array.isArray(j.options) ? j.options : []).filter((o) => str(o?.dish) && str(o?.meal)).map((o) => ({ dish: str(o.dish), meal: str(o.meal),
       weekdays: (Array.isArray(o.weekdays) ? o.weekdays : []).map(str).filter(Boolean),
       every_days: typeof o.every_days === "number" && o.every_days > 0 ? Math.round(o.every_days) : null, quote: str(o.quote) })),

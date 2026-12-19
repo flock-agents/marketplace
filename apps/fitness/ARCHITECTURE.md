@@ -96,6 +96,12 @@ One person's fitness dashboard, kept by their coach agent.
 
 Today and Yesterday (`src/pages/DayPage.tsx`), History, Exercises (opened from the workout plan).
 
+History (`src/pages/HistoryPage.tsx`) opens with Past days (`PastDays.tsx`): a read-only `Table`, one row per finished day and a
+column per tracked number, each toned against its target; on a phone it scrolls sideways with the day column pinned. Under it
+the week's nutrients (`NutrientsBlock.tsx`) are a `RowList` per group: the nutrient, and its daily average at the right. Both
+read the app's own routes (`/api/days`, `/api/nutrition`), worked out from the readings and meals, so neither is a `DataView`
+over a table and the app declares no `customize` views.
+
 ### Settings (`GET/PATCH /api/_app/settings`)
 
 - `person`, `timezone`, `exercises_note` (`server/profile/settings.ts`): who the dashboard is for. Nothing personal is

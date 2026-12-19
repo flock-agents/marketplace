@@ -86,7 +86,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     expect(factsOf(r)).not.toContain("from now on");
   });
 
-  it("\"Fridays are always rolls\" is from now on: the need is saved and the line says so", async () => {
+  it("\"Fridays are always rolls\" is from now on: the need is saved, no saved line", async () => {
     const need = { node: "household", text: "Fridays are always rolls", meals: ["Lunch"], days: "Fridays", hard: false };
     const m = model([readOf("from_now", [need], { date: FRI, meal: "Lunch", want: "rolls", remove: [] })]);
     const k = await familyB(m, tuesday(), true);
@@ -426,7 +426,7 @@ describe("saved rules can be seen and undone", () => {
     const h = k.planner.week.households.load().household;
     const text = savedRulesText(h, listOptions(k.kit.db), { weekday: "Saturday", meal: null });
     const lines = text.split("\n");
-    expect(lines[0]).toBe("Saved for Saturdays:");
+    expect(lines[0]).toBe("Your rules for Saturdays:");
     expect(lines[1]).toBe(`1. Egg Satti Soru, an option for Saturday lunch: "${ADD}"`);
     expect(text).toContain(`. ${PAIRING.text}: "${PAIRING.said.quote}"`);
     expect(text).toContain('Egg curry for lunch on weekends: "You can suggest egg curry for lunch on weekends too"');
@@ -598,7 +598,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     expect(pairing).toMatch(/now and then on a day[\s\S]*is an option \(the read's "options"\), never a need/);
   });
 
-  it("the voice note, \"Just this Friday\": kept for that Friday only, and said so", async () => {
+  it("the voice note, \"Just this Friday\": kept for that Friday only, and the Butler is given that scope", async () => {
     const m = withReads([voiceRead("this_time", [GOURD, PANEER]), nothing]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
@@ -619,7 +619,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     expect(factsOf(r2)).not.toContain("Saved: every Friday from now on.");
   });
 
-  it("the voice note read as from now on: both lines, the exact Friday one and the dislike", async () => {
+  it("the voice note read as from now on: both facts for the Butler, the every-Friday one and the dislike", async () => {
     const m = withReads([voiceRead("from_now", [GOURD, PANEER])]);
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
@@ -733,7 +733,7 @@ describe("Task 9 fix round 2", () => {
     expect(factsOf(r)).not.toMatch(/rasam|Wednesday/i);
   });
 
-  it("a Friday choice settled by an unrelated line keeps it that Friday and says nothing; \"Just this Friday\" says it", async () => {
+  it("a Friday choice settled by an unrelated line keeps it that Friday and says nothing; \"Just this Friday\" gives the Butler that scope", async () => {
     const read = { touches: [{ ...FRIDAY_TOUCH, keep: "this_time" }], answered: [], saved: [], needs: { upsert: [PANEER] } };
     const k = await familyB(withReads([read, nothing]), tuesday());
     await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
@@ -873,11 +873,11 @@ describe("said back from what was stored", () => {
   const need = (id: string, o: object) => ({ id, text: "words", meals: [], hard: true, said, ...o });
   it("a shaped need is said from its shape", () => {
     const n = need("n1", { node: "child", meals: ["Lunch"], shape: { include: [{ dish: "plain paratha" }], count: 2 } });
-    expect(savedLine(n as any, tree)).toBe("Saved: the child's Lunch, 2 plain parathas.");
+    expect(savedLine(n as any, tree)).toBe("Saved: your child's Lunch, 2 plain parathas.");
   });
   it("a when shape is said from its shape", () => {
     const n = need("n2", { node: "child", meals: ["Breakfast"], when: ["upma"], shape: { when: { has: [{ dish: "upma" }], then: [{ dish: "pancake" }], not: [{ dish: "upma" }] } } });
-    expect(pairingLine(n as any, "Upma", tree, "")).toBe("Saved: when Breakfast is upma, pancake and no upma for the child.");
+    expect(pairingLine(n as any, "Upma", tree, "")).toBe("Saved: when Breakfast is upma, pancake and no upma for your child.");
   });
   it("a need without a shape is said as today", () => {
     expect(savedLine({ text: "Aarav doesn't like the bottle gourd", node: "household" }, tree)).toBe("Saved: aarav doesn't like the bottle gourd.");
@@ -885,7 +885,7 @@ describe("said back from what was stored", () => {
   it("more than 3 saved lines are grouped by person under one Saved:", () => {
     const l = (who: string, t: string) => ({ who, line: `Saved: ${t}.` });
     expect(groupSaved([l("child", "a"), l("child", "b"), l("grandpa", "c")], tree)).toHaveLength(3);
-    expect(groupSaved([l("child", "a"), l("grandpa", "c"), l("child", "b"), l("grandpa", "d")], tree)).toEqual(["Saved:", "the child: a; b.", "Grandpa: c; d."]);
+    expect(groupSaved([l("child", "a"), l("grandpa", "c"), l("child", "b"), l("grandpa", "d")], tree)).toEqual(["Saved:", "Your child: a; b.", "Grandpa: c; d."]);
   });
   it("recap lists slots and firm rules, no soft ones, ends with the one line", () => {
     const t: any[] = JSON.parse(JSON.stringify(tree));
@@ -905,9 +905,9 @@ describe("said back from what was stored", () => {
     expect(lines.at(-1)).toBe("Tell me if anything's wrong.");
     expect(text).not.toContain("mango");
     expect(text).not.toContain("rules");
-    expect(text).toContain("Tiffin on Mon-Fri for the child, the breakfast.");
+    expect(text).toContain("Tiffin on Mon-Fri for your child, the breakfast.");
     expect(text).toContain("School lunch is not planned, it isn't made at home.");
-    expect(text).toContain("the child: Lunch 2 plain parathas.");
+    expect(text).toContain("Your child: Lunch 2 plain parathas.");
     expect(text).toContain("Grandpa: never egg.");
   });
   it("a slot line fires only for a new or changed fill or planned:false, whatever the key order", () => {

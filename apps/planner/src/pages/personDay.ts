@@ -1,4 +1,4 @@
-// A person's day in the Week page's person tabs (owner, 18 Dec; mockup "Meal Planner — plates and nutrition (v2)"): the day's
+// A person's day in the Week page's person tabs (owner, 18 Dec; mockup "Meal Planner: plates and nutrition (v2)"): the day's
 // calories as one number, protein, carbs, fat and fibre as tiles, a bar only for a number the family stated (amber short of it,
 // green met), then a card per meal with the dishes on that person's plate. No React and no library import here, so the maths and
 // the words are tested on their own.
@@ -203,8 +203,8 @@ export function perIn(per: Numbers, from: Measure, to: Measure): Numbers | null 
 /** `count` of a dish at `per` each. */
 export const times = (per: Numbers, count: number): Numbers => Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v * count])) as Numbers;
 
-/** What adding a dish does to the person's day (the detail's callout): with a stated protein number, "Adds 8 g protein — Ekta
- *  reaches her 80 g" (green) or "Adds 8 g protein — Ekta gets to 74 of 80 g"; without one, "Adds 120 kcal and 8 g protein". The
+/** What adding a dish does to the person's day (the detail's callout): with a stated protein number, "Adds 8 g protein, Ekta
+ *  reaches her 80 g" (green) or "Adds 8 g protein, Ekta gets to 74 of 80 g"; without one, "Adds 120 kcal and 8 g protein". The
  *  line under it: "Her day: 1,940 kcal. Dinner: 500 kcal." `day` and `meal`: the numbers now, before the add. */
 export function addEffect(person: NutritionPerson, adds: Numbers, day: Numbers, meal: Numbers | null, slot: string): { title: string; sub: string; reaches: boolean } {
   const her = pronounOf(person.stage), Her = `${her[0]!.toUpperCase()}${her.slice(1)}`;
@@ -212,7 +212,7 @@ export function addEffect(person: NutritionPerson, adds: Numbers, day: Numbers, 
   const p = Math.round(adds.protein_g), after = Math.round(day.protein_g + adds.protein_g);
   const reaches = min !== null && after >= min;
   const title = min === null ? `Adds ${kcalText(adds.kcal)} kcal and ${whole(adds.protein_g)} g protein`
-    : `Adds ${whole(p)} g protein — ${reaches ? `${person.name} reaches ${her} ${whole(min)} g` : `${person.name} gets to ${whole(after)} of ${whole(min)} g`}`;
+    : `Adds ${whole(p)} g protein, ${reaches ? `${person.name} reaches ${her} ${whole(min)} g` : `${person.name} gets to ${whole(after)} of ${whole(min)} g`}`;
   const sub = `${Her} day: ${kcalText(day.kcal + adds.kcal)} kcal. ${slot.trim()}: ${kcalText((meal?.kcal ?? 0) + adds.kcal)} kcal.`;
   return { title, sub, reaches };
 }

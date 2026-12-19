@@ -42,10 +42,10 @@ describe("mealPlanItems", () => {
     expect(plannedTotals(items)).toEqual({ kcal: 850, protein_g: 50, fiber_g: 13 });
     expect(shareText("2026-10-22", items)).toBe([
       "Meal plan for 2026-10-22:",
-      "1. Breakfast: Besan chilla + curd — 330 kcal · 18 g protein · 6 g fiber",
+      "1. Breakfast: Besan chilla + curd (330 kcal · 18 g protein · 6 g fiber)",
       "2. Snack: Roasted chana",
       "3. Snack: Apple ✓",
-      "4. Dinner: Paneer bhurji + 2 roti — 520 kcal · 32 g protein · 7 g fiber",
+      "4. Dinner: Paneer bhurji + 2 roti (520 kcal · 32 g protein · 7 g fiber)",
       "Planned: 850 kcal · 50 g protein · 13 g fiber",
     ].join("\n"));
     expect(shareText("2026-10-22", [])).toBe("No meal plan set for 2026-10-22.");

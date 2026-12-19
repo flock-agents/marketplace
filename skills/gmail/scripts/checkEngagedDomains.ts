@@ -261,7 +261,7 @@ function runScript(): void {
           // and the gate fails open (see the ALL OR NOTHING note above).
           await persistentClose(psId).catch(() => {});
           psId = "";
-          errorJson("BROWSER_ERROR", `Engaged-domain search for ${domain} did not finish rendering — refusing to report it as unengaged. Page at 20s: ${describeSearchDiag(diag)}`);
+          errorJson("BROWSER_ERROR", `Engaged-domain search for ${domain} did not finish rendering: refusing to report it as unengaged. Page at 20s: ${describeSearchDiag(diag)}`);
         }
         if (hasSentRows(diag.rows)) engaged.push(domain);
       }

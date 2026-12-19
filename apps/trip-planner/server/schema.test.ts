@@ -86,16 +86,40 @@ describe("the manifest", () => {
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.stays": "Stays", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
-  // The Flock that runs app jobs and events (platform.jobs): the soon looks and the search deadlines.
-  const MIN_FLOCK = "0.32.0-beta.1";
-  it(`is one version everywhere: 0.13.0-beta.1, needing Flock ${MIN_FLOCK}`, () => {
+  it("opens its shape as data: pages locked, stops and things to do with their own fields and pages, owner tables and pages", async () => {
+    const hono = await boot();
+    const c = await (await hono.request("/api/_app/custom")).json() as any;
+    expect(c.pages.filter((p: any) => !p.owner).map((p: any) => [p.id, p.locked])).toEqual([["route", true], ["stays", true], ["days", true], ["bookings", true]]);
+    const status = (t: string) => c.tables.find((x: any) => x.id === t).fields.find((f: any) => f.id === "status");
+    expect(status("activities")).toMatchObject({ type: "status", locked: true });
+    expect(status("stops")).toMatchObject({ type: "status", locked: true });
+    const app = JSON.parse(readFileSync(join(root, "flock.app.json"), "utf8"));
+    expect(app.customize).toMatchObject({ ownerTables: true, ownerPages: true, tables: { stops: { addFields: true, body: true }, activities: { addFields: true, body: true } } });
+  });
+  it("seeds a sample page for a stop and a thing to do, and new things to do start as a family idea", async () => {
+    const hono = await boot();
+    const rows = async (t: string) => ((await (await hono.request(`/api/_data/${t}?limit=50`)).json()) as any).rows as any[];
+    const body = async (t: string, id: string) => (await (await hono.request(`/api/_data/${t}/${id}/_body`)).json()) as any;
+    const park = (await rows("stops")).find((r) => r.title === "Eravikulam National Park");
+    expect(JSON.stringify(await body("stops", park.id))).toContain("Book the entry slot online");
+    const museum = (await rows("activities")).find((r) => r.name === "Tea Museum");
+    expect(JSON.stringify(await body("activities", museum.id))).toContain("tasting");
+    const made = await hono.request("/api/_data/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Spice garden walk", _template: "family_idea" }) });
+    expect(made.status).toBe(201);
+    const row = ((await made.json()) as any).row;
+    expect(row).toMatchObject({ source: "family", status: "suggested" });
+    expect(JSON.stringify(await body("activities", row.id))).toContain("Before you go");
+  });
+  // The Flock with data apps (customize: owner tables and pages, row pages), which also runs app jobs and events.
+  const MIN_FLOCK = "0.34.0";
+  it(`is one version everywhere: 0.13.1, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     // catalog.json is generated (gen-schemas) and carries the version, not the Flock it needs.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.0-beta\.1\n/); continue; }
-      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.0-beta.1"]); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.0-beta.1", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.1\n/); continue; }
+      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.1"]); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.1", MIN_FLOCK]);
     }
   });
   // 0.12.0: the trip writes Flock's event store, which takes writes only from a package that declares it.

@@ -60,7 +60,7 @@ validateId(messageId, "messageId");
   const content = result?.content || "{}";
   let parsed: any;
   try { parsed = typeof content === "string" ? JSON.parse(content) : content; }
-  catch { parsed = { success: null, message: "Action completed, but could not confirm the result — verify in Gmail." }; } // CRAFO-988
+  catch { parsed = { success: null, message: "Action completed, but could not confirm the result: verify in Gmail." }; } // CRAFO-988
   // A reply added a message to the thread; drop any cached copy so the next read includes it. Swallowed.
   invalidateCachedThreadForMessage(messageId, "replyToMessage");
   console.log(JSON.stringify(parsed));

@@ -55,15 +55,18 @@ describe("pipeline schema", () => {
     for (const row of fixture.deals) if (row.stage !== undefined) expect(stages, `fixture stage ${row.stage}`).toContain(row.stage);
   });
 
-  it("the labels name the noun, every page and every stage, with the stored value as each stage's fallback", () => {
+  it("the labels name the noun, every page and every stage, with the stored value as each stage's fallback, and nothing the code never reads", () => {
     const labels: Record<string, string> = manifest.labels;
     expect(labels["noun.one"]).toBe("deal");
+    // noun.many is read by the Pipeline page's title and both pages' counts (customize.pages heading and subtitle label).
     expect(labels["noun.many"]).toBe("deals");
+    expect(manifest.customize.pages.board.heading).toEqual({ label: "noun.many", text: "Deals" });
+    for (const page of ["board", "table"]) expect(manifest.customize.pages[page].subtitle.label, page).toBe("noun");
     for (const page of manifest.pages) {
       expect(labels[`nav.${page}`], `nav.${page}`).toBeString();
-      expect(labels[`title.${page}`], `title.${page}`).toBeString();
     }
     for (const s of stages) expect(labels[`stage.${s}`], `stage.${s}`).toBe(s);
-    expect(manifest.titleFromName).toBe("title.board");
+    for (const page of manifest.pages) expect(labels[`title.${page}`], `title.${page}`).toBeUndefined();
+    expect(manifest.titleFromName).toBeUndefined();
   });
 });

@@ -19,6 +19,8 @@ import { noteImport, noteOrdersRead } from "./ordersRead";
 import { addAka, akaOf, itemByAka, matchItems } from "./itemMatch";
 import { NO_MODEL, type ModelCall } from "./model";
 import { addedUse } from "./core/added";
+import { refillOnIn } from "./refill";
+import { inferPrepHabit } from "./core/prepBook";
 
 export type ItemRow = typeof items.$inferSelect;
 export type EventRow = typeof item_events.$inferSelect;
@@ -31,10 +33,12 @@ const stamp = (by: string) => ({ updated_at: new Date().toISOString(), updated_b
 const DAY_MS = 86_400_000;
 /** What the house buys most often, from its purchases, in a line the setup reads back after an import: at most 8 items bought
  *  within about ten days, most often first ("milk (1 l every day), eggs (30 pc once a week)"); "" when none is known yet. */
-export function boughtSaid(db: Db): string {
+export function boughtSaid(db: Db): string { return boughtList(db).join(", "); }
+/** The same items one by one ("milk (1 l every day)"), for a sentence of the planner's own (refill.ts refillAsk); [] when none. */
+export function boughtList(db: Db): string[] {
   return db.select().from(items).all().filter((i) => i.lasts_days != null && i.lasts_days > 0 && i.lasts_days <= 10 && !i.subscription)
     .sort((a, b) => a.lasts_days! - b.lasts_days! || a.name.localeCompare(b.name)).slice(0, 8)
-    .map((i) => `${i.name} (${cycleText(i, i.stated_days != null && i.lasts_days === i.stated_days)})`).join(", ");
+    .map((i) => `${i.name} (${cycleText(i, i.stated_days != null && i.lasts_days === i.stated_days)})`);
 }
 const utc = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
 const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / DAY_MS);
@@ -175,11 +179,11 @@ export type PantryRow = { id: string; name: string; quantity: string | null; cyc
 /** The Pantry: every item, by name, with its cycle (else the amount usually bought) and its status. A subscription is a
  *  pantry item's setting: the item stays listed, as "Subscription", and is never put in a cart. */
 export function pantryView(db: Db, today: string): { counts: { all: number; in_stock: number; due: number; snoozed: number; subscription: number }; rows: PantryRow[] } {
-  const onCart = dueOnCart(db);
+  const onCart = dueOnCart(db), refill = refillOnIn(db);
   const pictures = new Map<string, string>();
   for (const p of db.select({ item: products.item, image: products.image }).from(products).all()) { const url = imageUrl(p.image); if (url && !pictures.has(p.item)) pictures.set(p.item, url); }
   const rows = db.select().from(items).all()
-    .map((i) => ({ id: i.id, name: i.name, quantity: quantityText(i.usual_amount, i.unit), cycle: cycleText(i, cycleStated(i)), status: pantryStatus(stateOf(i), today, onCart.has(i.id)),
+    .map((i) => ({ id: i.id, name: i.name, quantity: quantityText(i.usual_amount, i.unit), cycle: cycleText(i, cycleStated(i)), status: pantryStatus(stateOf(i), today, onCart.has(i.id), refill),
       subscription: i.subscription, image: imageUrl(i.image) ?? pictures.get(i.item) ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const n = (s: PantryStatus) => rows.filter((r) => r.status === s).length;
@@ -198,7 +202,7 @@ export function itemView(db: Db, id: string, today: string) {
   const priced = purchases.find((e) => e.price != null && (e.tag === "counted" || e.tag === "early_buy")) ?? purchases.find((e) => e.price != null);
   const state = stateOf(i);
   return {
-    item: { id: i.id, name: i.name, status: pantryStatus(state, today, dueOnCart(db).has(id)), not_reminded: notRemindedWhy(state), run_out: i.run_out, snoozed_until: i.snoozed_until,
+    item: { id: i.id, name: i.name, status: pantryStatus(state, today, dueOnCart(db).has(id), refillOnIn(db)), not_reminded: notRemindedWhy(state), run_out: i.run_out, snoozed_until: i.snoozed_until,
       subscription: i.subscription, product: i.product, usual: quantityText(i.usual_amount, i.unit), price: priced?.price ?? null, lasts_days: i.lasts_days,
       uses: usesText(i.usual_amount, i.lasts_days, i.unit), follows_plan: !!i.follows_plan, cycle: cycleText(i, cycleStated(i)), cycle_stated: cycleStated(i) },
     events: evs.map((e) => ({
@@ -358,6 +362,9 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
             count: l.count, price: l.price, order_ref: o.ref, order_id: mine?.id, account });
           if ("duplicate" in r) duplicates++; else { recorded++; changed.set(r.event_id, ["item_events", r.event_id, "insert", by]); }
           touched.add(itemFor(tx, l.item)!.id);
+          // A ready-made prep item (batter, sprouts, marinated meat, canned chole) says the home buys that prep: kept as its
+          // habit, silently (prepBook.ts inferPrepHabit; what the family said wins).
+          inferPrepHabit(tx, `${l.item} ${l.product ?? ""}`, "orders", o.date, by);
           // Bought on the shop, not through the app's cart: its line on the open cart is not wanted any more.
           if (!mine && !("duplicate" in r)) boughtElsewhere(tx, itemFor(tx, l.item)!.id, o.date, by, { changes: lineChanges });
           // Oldest first, so the newest order's picture is the one shown.

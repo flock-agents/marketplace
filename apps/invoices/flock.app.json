@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Bills your own customers with GST (you are the seller), tracks who has paid you, and lets an agent chase what's overdue; not for bills you pay.",
-  "version": "1.1.3-beta.1",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -182,5 +182,119 @@
       "GST filing, e-invoices (IRN / QR) or e-way bills",
       "Quotes and deals before they are won (use pipeline)"
     ]
-  }
+  },
+  "customize": {
+    "pages": {
+      "invoices": {
+        "label": "Invoices",
+        "locked": true
+      },
+      "customers": {
+        "label": "Customers",
+        "locked": true,
+        "open": true,
+        "subtitle": {
+          "table": "customers",
+          "one": "customer",
+          "many": "customers",
+          "label": "noun"
+        },
+        "empty": {
+          "title": "No one to bill yet",
+          "hint": "Add the people you bill, or ask the assistant to."
+        },
+        "heading": {
+          "label": "noun.many",
+          "text": "Customers"
+        }
+      },
+      "settings": {
+        "label": "Settings",
+        "locked": true
+      }
+    },
+    "tables": {
+      "customers": {
+        "label": "Customers",
+        "addFields": true,
+        "fields": {
+          "name": {
+            "label": "Name",
+            "locked": true
+          },
+          "gstin": {
+            "label": "GSTIN",
+            "locked": true
+          },
+          "email": {
+            "label": "Email",
+            "type": "email"
+          },
+          "phone": {
+            "label": "Phone",
+            "type": "phone"
+          },
+          "address": {
+            "label": "Address",
+            "locked": true
+          }
+        },
+        "body": true,
+        "rowBody": "templates/customer-body.json",
+        "confirmDelete": "Issued invoices keep the name, address and GSTIN they were billed to; drafts lose the customer. Undo is there briefly."
+      },
+      "invoices": {
+        "label": "Invoices",
+        "title": "number",
+        "fields": {
+          "number": {
+            "label": "Invoice",
+            "locked": true
+          },
+          "customer_id": {
+            "label": "Customer",
+            "locked": true,
+            "type": "relation",
+            "to": "customers",
+            "back": "Invoices"
+          },
+          "status": {
+            "label": "Status",
+            "locked": true,
+            "type": "status",
+            "options": {
+              "draft": "todo",
+              "sent": "doing",
+              "overdue": "doing",
+              "paid": "done",
+              "void": "done"
+            }
+          }
+        },
+        "confirmDelete": "Its lines and payments stay with it, so Undo brings everything back for a few seconds."
+      }
+    },
+    "views": {
+      "all_customers": {
+        "table": "customers",
+        "page": "customers"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
+  },
+  "widgets": [
+    {
+      "id": "drafts",
+      "title": "Drafts to send",
+      "query": {
+        "table": "invoices",
+        "where": {
+          "status": "draft"
+        },
+        "show": "count",
+        "label": "drafts"
+      }
+    }
+  ]
 }

@@ -9,22 +9,20 @@ export type Question = { id: string; ask: string; recall?: string; reask?: strin
 export const QUESTIONS: Question[] = ((manifest as { setup?: unknown[] }).setup ?? []).filter(isObject)
   .filter((q) => typeof q.id === "string" && typeof q.ask === "string" && !q.action) as Question[];
 
-/** Asked after the first plan, never before (grocery apps, then what their orders say). */
-export const AFTER_PLAN = new Set(["apps", "mainApp", "connectLater", "orderFindings"]);
-/** The setup's rounds before the first plan (spec 2026-11-29 "The flow"), in order, one topic each: cooking (who cooks, the cook's
- *  meals and time, her days off, who takes care of the cooking), who eats where (weekday lunch, the children's food and box),
- *  then every meal together with each box (owner, exp.5: what they generally eat first, the last few days as examples). Then the confirms, with "anything special?" asked among them once (where
- *  differently and ownDish are asked now). Nothing said or saved is read back: the first plan is what the family checks. */
+/** Asked after the first plan, never before (the grocery question, the connect offer, then what their orders say; the main app
+ *  is never asked: setup.ts groceryStep). */
+export const AFTER_PLAN = new Set(["apps", "connectLater", "orderFindings"]);
+/** The setup's rounds before the first plan, in order, one topic each. One round since 5.6.1-beta.6 (owner, 17 Dec): every meal
+ *  together, what they usually eat with the last few days as examples, as ONE question (setup.ts mealsAsk); the three ids stay
+ *  apart, so a skipped meal is kept per meal. Who cooks, the cook's days, who decides, who eats where and the children's food
+ *  and box are not asked: what the family says about them in their own words is still read and saved, and a box is their
+ *  routine only when they mention it. Then "anything special?" once, with the confirms. Nothing said or saved is read back:
+ *  the first plan is what the family checks. */
 export const ROUNDS: { name: string; ids: string[] }[] = [
-  // Who does the cooking, on its own first (owner, 30 Nov: the sign-up page no longer asks about help at home); a home whose
-  // facts already name a cook skips it.
-  { name: "who cooks", ids: ["whoCooks"] },
-  { name: "cooking", ids: ["cook", "otherDays", "roles"] },
-  { name: "where", ids: ["lunchWhere", "childSame"] },
-  { name: "meals", ids: ["familyBreakfast", "familyLunch", "familyDinner", "childMeals"] },
+  { name: "meals", ids: ["familyBreakfast", "familyLunch", "familyDinner"] },
 ];
 /** "Anything special?" (something someone doesn't eat, an allergy, a fasting day): asked once with the confirms, before the
- *  first plan; any reply closes it. */
+ *  first plan; a reply that answers it closes it, a bare "no" too (a line about something else does not: cycle.ts closeHandedOut). */
 export const SPECIAL_ID = "special";
 /** The meal each meals-round question is about: a skipped one ("breakfast we can decide later") is not planned until they ask
  *  for it (owner, 7 Dec). */

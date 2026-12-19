@@ -3,8 +3,8 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "Rows with a status: vendors, repairs, collections, anything to follow up. Not for hiring (use pipeline).",
-  "version": "1.1.3-beta.2",
-  "minFlockVersion": "0.22.0",
+  "version": "1.2.0",
+  "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
@@ -28,8 +28,7 @@
   },
   "assemble": true,
   "pages": [
-    "list",
-    "detail"
+    "list"
   ],
   "tables": [
     "items"
@@ -39,10 +38,8 @@
   ],
   "nav": "auto",
   "chat": "side",
-  "titleFromName": "title.list",
   "labels": {
-    "nav.list": "All",
-    "title.list": "Tracker"
+    "nav.list": "All"
   },
   "useCases": {
     "for": [
@@ -56,5 +53,106 @@
       "A simple list to tick off (use checklist)",
       "Contacts with a picture and a phone number (use directory)"
     ]
-  }
+  },
+  "customize": {
+    "pages": {
+      "list": {
+        "label": "All",
+        "open": true,
+        "subtitle": {
+          "table": "items",
+          "one": "in the list",
+          "many": "in the list"
+        },
+        "heading": "$app",
+        "empty": {
+          "title": "Nothing here yet",
+          "hint": "Add the first row, or ask the assistant to."
+        }
+      }
+    },
+    "tables": {
+      "items": {
+        "label": "Items",
+        "addFields": true,
+        "body": true,
+        "subItems": true,
+        "fields": {
+          "title": {
+            "label": "Title",
+            "locked": true
+          },
+          "status": {
+            "label": "Status",
+            "locked": true,
+            "type": "status",
+            "options": {
+              "New": "todo",
+              "In progress": "doing",
+              "Waiting": "doing",
+              "Done": "done"
+            }
+          },
+          "owner": "Owner",
+          "due": {
+            "label": "Due",
+            "locked": true
+          },
+          "priority": "Priority",
+          "notes": "Notes"
+        },
+        "rowTemplates": {
+          "vendor": {
+            "label": "Vendor quote",
+            "values": {
+              "status": "New",
+              "priority": "Normal"
+            },
+            "body": "templates/vendor.json"
+          }
+        },
+        "confirmDelete": "You can undo it for a few seconds."
+      }
+    },
+    "views": {
+      "all_items": {
+        "table": "items",
+        "page": "list"
+      }
+    },
+    "ownerTables": true,
+    "ownerPages": true
+  },
+  "widgets": [
+    {
+      "id": "in_progress",
+      "title": "In progress",
+      "query": {
+        "table": "items",
+        "where": {
+          "status": "In progress"
+        },
+        "sort": "due",
+        "show": "list",
+        "titleField": "title",
+        "subtitleFields": [
+          "owner",
+          "due"
+        ],
+        "limit": 5
+      }
+    },
+    {
+      "id": "waiting",
+      "title": "Waiting on someone",
+      "query": {
+        "table": "items",
+        "where": {
+          "status": "Waiting"
+        },
+        "show": "count",
+        "label": "waiting"
+      }
+    }
+  ]
 }

@@ -1,21 +1,19 @@
-import { useEffect, useState } from "react";
-import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
-import { BoardPage } from "./pages/BoardPage";
-import { TablePage } from "./pages/TablePage";
-import type { Selected } from "./pages/shared";
+import { AppShell, AgentChat, useApp, useDeepRoute, useHashRoute, label, customPages, type AppShellProps } from "./flock/ui";
+import "./fields";
 
 // The name, object, accent, starters and labels come from the app's display (GET /api/_app); these are the fallbacks.
 const STARTERS = ["What has gone quiet?", "What is due this week?", "What should I follow up on first?"];
 
+/** The pages are `pages/table.json` and `pages/board.json`, drawn by AppShell; a deal opens as its own page. The chat follows
+ *  the open deal. */
 export default function App() {
   const app = useApp();
-  const [page, go] = useHashRoute("board");
-  const [selected, setSelected] = useState<Selected>(null);
-  useEffect(() => setSelected(null), [page]);   // the chat follows the page: a deal picked elsewhere is not what the viewer is looking at now
-  const pages = [
-    { id: "board", label: label("nav.board", "Board"), icon: "kanban" },
-    { id: "table", label: label("nav.table", "Table"), icon: "table" },
-  ];
+  const open = useDeepRoute();
+  const pages = customPages([
+    { id: "table", label: label("nav.table", "All deals"), icon: "table" },
+    { id: "board", label: label("nav.board", "Pipeline"), icon: "kanban" },
+  ]);
+  const [page, go] = useHashRoute("table", pages.map((p) => p.id));
   return (
     <AppShell
       name={app.name ?? document.title} object={app.display.object ?? "briefcase"} accent={app.display.accent as AppShellProps["accent"]}
@@ -25,13 +23,13 @@ export default function App() {
         render: () => (
           <AgentChat
             placement="side"
-            context={selected}
+            context={open?.kind === "row" ? { table: open.table, id: open.id, label: `this ${label("noun.one", "deal")}` } : null}
             starters={app.display.starters ?? STARTERS}
           />
         ),
       }}
     >
-      {page === "table" ? <TablePage selected={selected} onSelect={setSelected} /> : <BoardPage selected={selected} onSelect={setSelected} />}
+      {null}
     </AppShell>
   );
 }

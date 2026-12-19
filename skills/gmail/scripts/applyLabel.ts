@@ -28,7 +28,7 @@ const actions = [
   { action: "wait", delay: 1000 },
   ...markThenClick("label-option", `(() => { const target = ${labelNameJson}; const labels = document.querySelectorAll(".J-N-Jz, .brC-brG-btb"); for (const l of labels) { if (l.textContent?.trim() === target) { mark(l, "label-option"); return {ok:true,message:"Label selected"}; } } const checkboxes = document.querySelectorAll(".J-Kh-Jt input[type=checkbox]"); for (const cb of checkboxes) { const label = cb.closest(".J-N")?.querySelector(".J-N-Jz"); if (label && label.textContent?.trim() === target) { mark(cb, "label-option"); return {ok:true,message:"Label checkbox toggled"}; } } return {ok:false,message:"Label not found in dropdown"}; })()`),
   { action: "wait", delay: 500 },
-  ...markThenClick("label-apply", `(() => { const applyBtn = document.querySelector(".brC-aMv-auR[role=button]") || Array.from(document.querySelectorAll("button")).find(b => b.textContent?.trim() === "Apply"); if (applyBtn) { mark(applyBtn, "label-apply"); return {ok:true}; } return {ok:true,message:"No apply button — label may have auto-applied"}; })()`),
+  ...markThenClick("label-apply", `(() => { const applyBtn = document.querySelector(".brC-aMv-auR[role=button]") || Array.from(document.querySelectorAll("button")).find(b => b.textContent?.trim() === "Apply"); if (applyBtn) { mark(applyBtn, "label-apply"); return {ok:true}; } return {ok:true,message:"No apply button, label may have auto-applied"}; })()`),
   { action: "wait", delay: 1500 },
 ];
 

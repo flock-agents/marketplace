@@ -39,7 +39,9 @@ async function settled(model: ReturnType<typeof fakeModel>, planned: string[]) {
 }
 const SAID_ONLY = { tree: { upsert: [{ id: "household", kind: "household", name: "Household", parent: null, said: [{ quote: "The meal plan is good. Can I share this with my wife", by: "Manish" }] }] } };
 
-describe("approval, more days, one message", () => {
+// After the first plan (owner 19 Dec) nothing here is a message: each step's result is a fact for the Butler's own words,
+// gathered in one answer; only the grocery question is posted, alone and as written.
+describe("approval, more days, one answer", () => {
   it("approval with a question settles and plans the rest of the week", async () => {
     const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true, ...SAID_ONLY }], plan: [{ meals: rest }], score: [pass(rest)], reply: [{ message: "Here is the rest of the week.", question: "" }] });
@@ -49,8 +51,8 @@ describe("approval, more days, one message", () => {
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
     expect(said(r)).not.toContain("Here is the rest of the week.");
-    // No grocery question: the grocery apps were the setup's first question (owner, 9 Dec).
-    expect(said(r)).not.toContain(GROCERY_ASK);
+    // The grocery question follows their OK (stage 5.6.2, owner 17 Dec), last.
+    expect(said(r)).toEndWith(GROCERY_ASK);
   });
 
   it("a settled household with an open setup day plans it on a later 'thanks'", async () => {
@@ -77,10 +79,11 @@ describe("approval, more days, one message", () => {
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("family wants: something lighter");
     expect(said(r)).toStartWith("Friday to Sunday is planned.");
-    expect(said(r)).toEndWith(FIRST_PLAN_CLOSE);
+    // The swap is a change: the first plan's close goes with it, then the grocery question (stage 5.6.2).
+    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
   });
 
-  it("plan_range fills gaps only, in one message showing the whole plan", async () => {
+  it("plan_range fills gaps only; the days asked go as facts with the Week page link", async () => {
     const before = ["2026-12-03", "2026-12-04", "2026-12-05"];
     const fill = week(["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_range: { from: "2026-12-03", to: "2026-12-12" } }], plan: [{ meals: fill }], score: [pass(fill)], reply: [{ message: "Planned till the 12th.", question: "" }] });
@@ -101,7 +104,7 @@ describe("approval, more days, one message", () => {
     expect(said(r)).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
   });
 
-  it("a plan_range alone shows the whole plan, old days with the new", async () => {
+  it("a plan_range alone: the days asked, as facts", async () => {
     const old = ["2026-12-03", "2026-12-04", "2026-12-05"].map((d) => ({ ...dinner(d), dishes: ["Old khichdi"], plates: [{ who: "household", dishes: ["Old khichdi"] }] }));
     const fill = week(["2026-12-06", "2026-12-07"]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_range: { from: "2026-12-06", to: "2026-12-07" } }], plan: [{ meals: fill }], score: [pass(fill)], reply: [{ message: "Added two days.", question: "" }] });
@@ -113,7 +116,7 @@ describe("approval, more days, one message", () => {
     expect(said(r)).not.toContain("Added two days.");
   });
 
-  it("a touch change and a range in one turn: one message, the touched meal stays touched", async () => {
+  it("a touch change and a range in one turn: one answer, the touched meal stays touched", async () => {
     const touched = { ...dinner("2026-12-05"), dishes: ["Light khichdi"], plates: [{ who: "household", dishes: ["Light khichdi"] }] };
     // The touch answers the setup's first plan, so the rest of its week (Monday to Thursday) is planned in the same turn; the
     // range asked (Monday and Tuesday) is then already planned.
@@ -143,7 +146,7 @@ describe("approval, more days, one message", () => {
     expect(said(r)).toContain("Light khichdi");
   });
 
-  it("approval and a range in one turn: one message", async () => {
+  it("approval and a range in one turn: one answer", async () => {
     const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
     const more = week(["2026-12-11", "2026-12-12"]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true, plan_range: { from: "2026-12-04", to: "2026-12-12" } }],
@@ -155,7 +158,7 @@ describe("approval, more days, one message", () => {
     expect(said(r)).toContain("Aloo methi");
   });
 
-  it("a question about the plan and a range: the answer stays in the one message", async () => {
+  it("a question about the plan and a range: the meals for the answer and the rest of the week, in one answer", async () => {
     const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true, plan_question: "why so much rice", plan_range: { from: "2026-12-07", to: "2026-12-10" } }], plan: [{ meals: rest }], score: [pass(rest)],
       reply: [{ message: "ANSWER-ABOUT-RICE", question: "" }, { message: "Rest of the week is in.", question: "" }] });

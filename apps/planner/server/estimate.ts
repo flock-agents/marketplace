@@ -205,13 +205,13 @@ export function dueOn(i: ItemState, day: string): boolean {
   return addDays(i.run_out, -DUE_WINDOW.before) <= day && day <= addDays(i.run_out, DUE_WINDOW.after);
 }
 
-/** What the Pantry shows. Due: tonight's reminder would put it on tomorrow's cart (`today` + 1), or the app put it on an open
- *  cart (`onCart`). */
-export function pantryStatus(i: ItemState, today: string, onCart: boolean): "In stock" | "Due" | "Snoozed" | "Subscription" {
+/** What the Pantry shows. Due: tonight's reminder would put it on tomorrow's cart (`today` + 1: only with refill reminders on,
+ *  `refill`), or the app put it on an open cart (`onCart`). */
+export function pantryStatus(i: ItemState, today: string, onCart: boolean, refill = true): "In stock" | "Due" | "Snoozed" | "Subscription" {
   // Delivered outside the apps: never in a cart.
   if (i.subscription) return "Subscription";
   if (i.snoozed_until && i.snoozed_until >= today) return "Snoozed";
-  return dueOn(i, addDays(today, 1)) || onCart ? "Due" : "In stock";
+  return (refill && dueOn(i, addDays(today, 1))) || onCart ? "Due" : "In stock";
 }
 
 // ── An item's cycle ──

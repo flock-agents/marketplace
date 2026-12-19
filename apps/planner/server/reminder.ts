@@ -1,48 +1,68 @@
-// The reminder: what the 15:00 (tonight's dinner) and 19:00 (tomorrow's meals) messages say and do (owner, 6 Dec; the simple
-// cart, docs/2026-12-14-simple-cart-spec.md). The 15:00 one is the plan only. The 19:00 one is the plan (the meals it covers,
-// Breakfast, Lunch, Dinner in that order, and "change any of this?"), then the shopping: it builds tomorrow's cart from what is
-// due by each item's cycle (estimate.ts dueOn) and what tomorrow's and the next days' meals need, and says it once ("Tomorrow's
-// cart on Zepto: milk, curd, about ₹95. Remove any, or say order."). Nothing is asked about stock. With "Order without asking"
-// on, every open cart is ordered. A meal's need whose meal is over goes first (cart.ts dropExpired); every other line is kept,
-// and only what tonight put on is named, with what was there from before after it. A dry run (the routine's
-// "anything to say?") answers the same and changes nothing. Lines put on while an app's cart is being ordered go to a new open
-// cart of that app (cart.ts setLine). The meals' dishes carry last time's note and their video link (messages.ts dishExtras).
-// Neither asks about the dishes themselves (owner, 11 Dec); what the family says on its own about a dish is still read and kept.
+// The two daily messages (owner, 18 Dec; the simple cart, docs/2026-12-14-simple-cart-spec.md). The morning one (9 am) is
+// tomorrow's plan (the meals it covers, Breakfast, Lunch, Dinner in that order; no closing question), then the shopping: it
+// builds tomorrow's cart from what is due by each item's cycle (estimate.ts dueOn) and what tomorrow's and the next days' meals
+// need, and says it once ("Tomorrow's cart on Zepto: milk, curd, about ₹95. Remove any, or say order."), so the family has the
+// day to order. Nothing is asked about stock. With "Order without asking" on, every open cart is ordered then. A meal's need
+// whose meal is over goes first (cart.ts dropExpired); every other line is kept, and only what this message put on is named,
+// with what was there from before after it. The evening one (7 pm, movable within 17:00 to 22:00) is only tonight's prep, the
+// prep sentence and the "If you buy … ready" line, and only on a day with prep to do. When both are set to the same time they
+// are one message: the plan, the prep, then the cart. A dry run (the routine's "anything to say?") answers the same and
+// changes nothing. Lines put on while an app's cart is being ordered go to a new open cart of that app (cart.ts setLine). The
+// meals' dishes carry last time's note and their video link (messages.ts dishExtras). Neither asks about the dishes themselves
+// (owner, 11 Dec); what the family says on its own about a dish is still read and kept.
 import type { Hono } from "hono";
 import { and, eq, inArray } from "drizzle-orm";
 import { house, items, order_lines, orders } from "./db/schema";
 import { copiesEvening, PREP_CART_DAYS, type GroceryApp } from "./db/constants";
 import { addDays, mondayOf, todayStr } from "./dates";
-import { appLabel, getHouse, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
+import { appLabel, getHouse, namedApps, refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
 import { itemFor, planUse, recomputeItem, stateOf } from "./items";
 import { addedUse } from "./core/added";
 import { dueOn } from "./estimate";
 import { cartOf, cartsView, dropExpired, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, touchCart, type Change, type LineRow } from "./cart";
 import { normItem, packsFor, productFor } from "./products";
-import { boughtItem, nightsAhead, PREP_RULES, prepMode, prepTonightLine, whenSaid } from "./core/prep";
+import { assumedKinds, boughtItem, nightsAhead, PREP_RULES, prepClarifyLine, prepMode, prepTonightLine, tonightStatement, whenSaid } from "./core/prep";
 import { plannedPrep, prepHabits } from "./core/prepBook";
 import { reminderMessages, type TomorrowCart } from "./messages";
 import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
-import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE } from "./reminderAsks";
+import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE, inPrepWindow, MORNING_TIME, MOVED_LINE, PREP_TIME, PREP_WINDOW_SAID } from "./reminderAsks";
+import { refillOn } from "./refill";
+import { groceryMorningDue } from "./core/setup";
+import { groceryMorningAsk } from "./core/grocery";
 
 /** The furthest evening ahead a prep is said (sprouts: two). */
 const MAX_NIGHTS = Math.max(...Object.values(PREP_RULES).map((r) => r.nights));
 export { PREP_CART_DAYS };
 
-export const WHICH = ["afternoon", "evening"] as const;
+/** The two daily messages: `morning`, tomorrow's meals and cart; `prep`, tonight's prep. */
+export const WHICH = ["morning", "prep"] as const;
 export type Which = (typeof WHICH)[number];
-export type Reminder = { which: Which; date: string /* the meals' date: today (afternoon) or tomorrow (evening) */;
+/** Each message's routine in flock.app.json. The morning one keeps the old evening reminder's id, so Flock moves an installed
+ *  home's 19:00 row to the new 9:00 and keeps a time the family chose (app-routine-reconcile.ts syncDeclaredCrons). */
+export const ROUTINE_OF: Record<Which, string> = { morning: "evening-reminder", prep: "evening-prep" };
+/** A wake from before the two daily messages (held past the update) still builds the morning message. */
+const OLD_WHICH: Record<string, Which> = { evening: "morning" };
+
+/** The two messages' times as the house keeps them (the usual ones until a routine has run or a time was set), and whether
+ *  they are one message: the same time. */
+export const dailyTimes = (h: { morning_time?: string | null; prep_time?: string | null }) => {
+  const morning = h.morning_time ?? MORNING_TIME, prep = h.prep_time ?? PREP_TIME;
+  return { morning, prep, together: morning === prep };
+};
+
+export type Reminder = { which: Which; date: string /* the meals' date: tomorrow, for both */;
   meals: MealView[]; added: { app: GroceryApp; item: string }[];
-  /** Evening only: what is on tomorrow's cart, every shop's items in one list, and per shop (`tomorrow`). */
+  /** Morning only: what is on tomorrow's cart, every shop's items in one list, and per shop (`tomorrow`). */
   cart_items: string[]; tomorrow: TomorrowCart[]; delivery_gap: { app: string; rupees: number } | null;
-  /** Evening only: what is done at home tonight for a meal ahead, at each kind's lead (core/prep.ts): sprouts two evenings ahead. */
+  /** What is done at home tonight for a meal ahead, at each kind's lead (core/prep.ts): sprouts two evenings ahead. The prep
+   *  message's; the morning's only when both go at the same time. */
   prep: string[];
   ordered: { order_id: string; app: GroceryApp; app_name?: string; message: string }[]; empty: boolean;
-  /** What the agent sends, each its own message, in order, word for word: the plan, then (evening) the shopping (left out
+  /** What the agent sends, each its own message, in order, word for word: the plan, then (morning) the shopping (left out
    *  when tomorrow's cart is empty). No block, in every chat. */
   messages: string[];
-  /** `sync`: copy this cart to its shop now (an evening shop, connected, with changes not yet copied). */
+  /** `sync`: copy this cart to its shop now (a shop copied ahead, connected, with changes not yet copied). */
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
 
 /** Thrown inside a dry run's transaction, so everything it wrote is rolled back. */
@@ -55,49 +75,79 @@ function onCarts(tx: Db, statuses: string[], forDate: string | null): Set<string
   return new Set(rows.filter((l) => forDate == null || l.for_date === forDate).map((l) => normItem(l.item)));
 }
 
-/** The meals a reminder covers: tonight's dinner when it is cooked (afternoon); every meal of tomorrow (evening). */
-function coveredMeals(tx: Db, d: WeekDeps, which: Which, date: string): MealView[] {
+/** The meals the morning message covers: every meal of tomorrow. */
+function coveredMeals(tx: Db, d: WeekDeps, date: string): MealView[] {
   const day = weekView(tx, d, mondayOf(date)).days.find((x) => x.date === date)?.meals ?? [];
-  return which === "afternoon" ? day.filter((m) => m.slot.toLowerCase() === "dinner" && !m.ordered_in && m.dishes.length)
-    : day.filter((m) => m.ordered_in || m.dishes.length);
+  return day.filter((m) => m.ordered_in || m.dishes.length);
 }
 
-/** The evening reminder's once-only lines, at the end of its last message: the reminder time asked once, and, for a home that
- *  never connected a grocery app, the connect offer once. Each is kept (time_asked_at; setup.grocery.reofferedAt) as the reminder
- *  is built for real, under this reminder's key, so the agent's second call of the same reminder says the same lines; a dry run
- *  keeps nothing. */
-function withOnceLines(tx: Db, d: WeekDeps, key: string, messages: string[], by: string, changes: Change[], dry: boolean, now: Date): string[] {
+/** The morning message's once-only lines: at the end of its last message the time asked once, and, for a home that never
+ *  connected a grocery app, the connect offer once; at the top of its first message, for a home from before the two daily
+ *  messages, the line that says so (house.moved_note, set "due" by the upgrade). Each is kept (time_asked_at;
+ *  setup.grocery.reofferedAt; moved_note) as the message is built for real, under this message's key, so the agent's second
+ *  call of the same message says the same lines; a dry run keeps nothing. */
+function withOnceLines(tx: Db, d: WeekDeps, key: string, today: string, messages: string[], by: string, changes: Change[], dry: boolean, now: Date): string[] {
   const h = getHouse(tx);
   const lines: string[] = [];
+  const keep = (set: Partial<typeof house.$inferInsert>) => {
+    tx.update(house).set({ ...set, updated_at: now.toISOString(), updated_by: by }).where(eq(house.id, h.id)).run();
+    changes.push(["house", h.id, "update", by]);
+  };
+  const moved = h.moved_note === "due" || h.moved_note === key;
+  if (moved && !dry && h.moved_note === "due") keep({ moved_note: key });
   if (!h.time_asked_at || h.time_asked_at === key) {
-    lines.push(timeAskLine(h.evening_time));
-    if (!dry && !h.time_asked_at) { tx.update(house).set({ time_asked_at: key, updated_at: now.toISOString(), updated_by: by }).where(eq(house.id, h.id)).run(); changes.push(["house", h.id, "update", by]); }
+    lines.push(timeAskLine(dailyTimes(h).morning));
+    if (!dry && !h.time_asked_at) keep({ time_asked_at: key });
   }
   const stored = d.households.load();
-  if (connectLineDue(stored, shoppingApps(tx), key)) {
+  if (connectLineDue(stored, shoppingApps(tx), key, today)) {
     lines.push(CONNECT_LINE);
     if (!dry && stored.setup.grocery?.reofferedAt !== key) d.households.save({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, reofferedAt: key } } }, "app");
   }
-  if (!lines.length) return messages;
-  return [...messages.slice(0, -1), `${messages[messages.length - 1]}\n\n${lines.join("\n\n")}`];
+  const out = lines.length ? [...messages.slice(0, -1), `${messages[messages.length - 1]}\n\n${lines.join("\n\n")}`] : messages;
+  return moved ? [`${MOVED_LINE}\n\n${out[0]}`, ...out.slice(1)] : out;
 }
 
 type Schedule = (key: string, run: null, ms: number) => void;
+/** A week's page link (messages.ts weekLink), from its Monday. */
+type Link = (weekStart: string) => string;
 
-/** The day a reminder runs on, from its `date` (the meals' date): the afternoon's is that day, the evening's the day before. */
-const runDay = (which: Which, date: string): string => (which === "afternoon" ? date : addDays(date, -1));
+/** The planner's grocery question, once, as the morning message's last message, when the first plan had no reply at all
+ *  (owner, 18 Dec: "it was supposed to go on the 9 am reminder"; setup.ts groceryMorningDue), led by the first plan's week
+ *  page (grocery.ts groceryMorningAsk). Built for real it is kept as asked (setup.grocery.askedAt, askedIn: this message's
+ *  key, so the same message built again says it again) and handed out (apps, connectLater), so a reply after it that answers it closes it
+ *  and it is never asked again. A dry run keeps nothing. Null when not due. */
+function groceryMorningLine(tx: Db, d: WeekDeps, key: string, today: string, dry: boolean, now: Date, link?: Link): string | null {
+  const stored = d.households.load();
+  const { setup } = stored;
+  const fp = setup.firstPlan;
+  if (!fp) return null;
+  const again = !!setup.grocery?.askedIn && setup.grocery.askedIn === key;
+  const shop = shoppingApps(tx);
+  if (!again && !groceryMorningDue(setup, { named: namedApps(tx), connected: shop.connected, connections: shop.connections }, today)) return null;
+  if (!dry && !again) {
+    const at = now.toISOString();
+    d.households.save({ ...stored, setup: { ...setup, grocery: { ...setup.grocery, askedAt: at, askedIn: key },
+      handedOut: [...new Set([...(setup.handedOut ?? []), "apps", "connectLater"])],
+      handedAt: { ...setup.handedAt, apps: at, connectLater: at } } }, "app");
+  }
+  return groceryMorningAsk(link ? link(mondayOf(fp.from)) : null);
+}
+
+/** The day a message runs on, from its `date` (the meals' date, tomorrow): the day before. */
+const runDay = (date: string): string => addDays(date, -1);
 
 /** The lines' cost, or null when one has no price. */
 const costOf = (lines: LineRow[]): number | null =>
   lines.length && lines.every((l) => l.price != null) ? lines.reduce((sum, l) => sum + (l.qty ?? 1) * l.price!, 0) : null;
 
-/** Tomorrow's cart, built at 19:00: what is due by its cycle (estimate.ts dueOn: three paid purchases or a stated cycle, a
+/** Tomorrow's cart, built by the morning message: what is due by its cycle (estimate.ts dueOn: three paid purchases or a stated cycle, a
  *  cycle of a month or less, in its window), then what a meal in the next PREP_CART_DAYS days needs (a follows-plan item, a
  *  prep item bought ready: no purchase count, on even when never bought), each once, at the usual packs, for `tomorrow`.
  *  An item on an open cart or one being ordered (any day: a line is kept until ordered), or bought for tomorrow already, is
  *  left as it is (her own qty stands). A meal's need on an open cart that no meal ahead needs any more (the plan changed, or it
  *  was bought) goes, without a word. Answers what it put on: tonight's new lines. */
-function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts: { changes: Change[]; at: Date }): Reminder["added"] {
+function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts: { changes: Change[]; at: Date; refill: boolean }): Reminder["added"] {
   const added: Reminder["added"] = [];
   const forTomorrow = onCarts(tx, ["placed", "paid"], tomorrow);
   for (const x of onCarts(tx, ["open", "ordering"], null)) forTomorrow.add(x);
@@ -112,8 +162,9 @@ function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts:
     forTomorrow.add(it.item);
     added.push({ app, item: row.item });
   };
-  // While a shop's orders are being read, nothing goes on by its cycle: its newest orders may not be in yet.
-  if (!readRunning(tx)) for (const it of tx.select().from(items).all()) if (dueOn(stateOf(it), tomorrow)) put(it, "low", null);
+  // While a shop's orders are being read, nothing goes on by its cycle: its newest orders may not be in yet. Nothing ever does
+  // until the family said yes to refill reminders (refill.ts refillOn).
+  if (opts.refill && !readRunning(tx)) for (const it of tx.select().from(items).all()) if (dueOn(stateOf(it), tomorrow)) put(it, "low", null);
   // What the meals ahead need: a follows-plan item the plan uses up before a meal, and a prep item bought ready (dosa batter).
   const until = addDays(today, PREP_CART_DAYS);
   const needs: { it: typeof items.$inferSelect; date: string; slot: string }[] = [];
@@ -152,13 +203,37 @@ function fillTomorrow(tx: Db, today: string, tomorrow: string, by: string, opts:
   return added;
 }
 
-function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string, dry = false): Reminder {
-  const today = given ? runDay(which, given) : todayStr(now), tomorrow = addDays(today, 1);
-  const date = which === "afternoon" ? today : tomorrow, key = `${date}:${which}`;
+/** Tonight's prep (owner, 11 Dec), done at home: one statement of every dish whose prep is done tonight, at as many evenings
+ *  ahead as its kind needs (sprouts two) (owner, 17 Dec: "Tonight: soak the rajma … and set the dosa batter …"), with one line
+ *  under it while a batter or sprouts habit is only assumed ("If you buy batter ready, tell me …"), every evening until they
+ *  say. One bought ready is a need of its meal on tomorrow's cart (fillTomorrow). [] on a day with nothing to do tonight. */
+function tonightPrep(tx: Db, today: string): string[] {
+  const habits = prepHabits(tx);
+  const tonight = plannedPrep(tx, addDays(today, 1), addDays(today, MAX_NIGHTS))
+    .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) === today; })
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (!tonight.length) return [];
+  const clarify = prepClarifyLine(assumedKinds(tonight, habits));
+  return [...tonightStatement([...new Set(tonight.map((x) => prepTonightLine(x.dish, x.prep, x.slot, x.date, today)))]), ...(clarify ? [clarify] : [])];
+}
+
+function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string, dry = false, link?: Link): Reminder {
+  const today = given ? runDay(given) : todayStr(now), tomorrow = addDays(today, 1);
+  const date = tomorrow, key = `${date}:${which}`;
+  const together = dailyTimes(getHouse(tx)).together;
+  const nothing = { which, date, meals: [], added: [], cart_items: [], tomorrow: [], delivery_gap: null, ordered: [], carts: [] };
+  // The evening message: tonight's prep only, and nothing when the morning message goes at the same time (it says the prep).
+  if (which === "prep") {
+    const prep = together ? [] : tonightPrep(tx, today);
+    const r: Reminder = { ...nothing, prep, empty: !prep.length, messages: [] };
+    r.messages = reminderMessages(r);
+    return r;
+  }
   const opts = { changes, at: now };
   const shop = shoppingApps(tx);
-  // A meal's need whose meal is over is gone, without a word (at 19:00 today's meals are over too); every other line is kept.
-  dropExpired(tx, today, by, { ...opts, evening: which === "evening" });
+  // A meal's need whose meal is over is gone, without a word (the cart is tomorrow's: today's meals count as over too); every
+  // other line is kept.
+  dropExpired(tx, today, by, { ...opts, evening: true });
   // A follows-plan item's run-out comes from the final plan, which may have changed since it was last worked out: worked out
   // again before anything below reads it (inside this transaction, so a dry run keeps none of it).
   for (const it of tx.select().from(items).where(eq(items.follows_plan, 1)).all()) {
@@ -167,50 +242,57 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
   }
 
   // The meals, in the day's order (meals.ts weekView). Their ingredients are not asked about (owner, 6 Dec).
-  const meals = coveredMeals(tx, d, which, date);
-  const evening = which === "evening";
+  const meals = coveredMeals(tx, d, date);
+  // Tonight's prep, here only when both messages go at the same time: one message.
+  const prep = together ? tonightPrep(tx, today) : [];
 
-  // Prep ahead (owner, 11 Dec), done at home: the evening's "Tonight:" line, said as many evenings ahead as its kind needs
-  // (sprouts two). One bought ready is a need of its meal on tomorrow's cart (fillTomorrow).
-  const habits = prepHabits(tx);
-  const prep = evening ? [...new Set(plannedPrep(tx, tomorrow, addDays(today, MAX_NIGHTS))
-    .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) === today; })
-    .sort((a, b) => a.date.localeCompare(b.date)).map((x) => prepTonightLine(x.dish, x.prep, x.slot, x.date, today)))] : [];
+  // Tomorrow's cart (owner, 18 Dec: built in the morning, so the family has the day to order).
+  const refill = refillOn(d.households.load());
+  const added = fillTomorrow(tx, today, tomorrow, by, { ...opts, refill });
 
-  // Tomorrow's cart, at 19:00 only (owner, 14 Dec: the 15:00 reminder is the plan only).
-  const added = evening ? fillTomorrow(tx, today, tomorrow, by, opts) : [];
-
-  // Order without asking: at 19:00, each open cart is ordered as her yes would order it (cart.ts orderCart), only on an app the
+  // Order without asking: with the morning message, each open cart is ordered as her yes would order it (cart.ts orderCart), only on an app the
   // family has signed in to (the agent cannot check out on one it is not connected to). An app with an order still being
   // placed keeps its open cart open, ordered at the next yes. `ordered` is every cart this reminder ordered, so a retry answers
-  // the same.
-  if (evening && shop.order_without_asking) {
+  // the same. With refill reminders off (refill.ts) it orders the plan's lines as ever and leaves out what is due by its cycle:
+  // a "low" line still on an open cart from when they were on is taken off first, without a word.
+  if (shop.order_without_asking) {
+    if (!refill) {
+      const low = tx.select({ id: order_lines.id, order_id: order_lines.order_id }).from(order_lines).innerJoin(orders, eq(order_lines.order_id, orders.id))
+        .where(and(eq(orders.status, "open"), eq(order_lines.source, "low"))).all();
+      if (low.length) tx.delete(order_lines).where(inArray(order_lines.id, low.map((l) => l.id))).run();
+      for (const l of low) changes.push(["order_lines", l.id, "delete", by]);
+      for (const id of new Set(low.map((l) => l.order_id))) { const c = tx.select().from(orders).where(eq(orders.id, id)).get(); if (c) touchCart(tx, c, by, opts); }
+    }
     for (const c of cartsView(tx).carts) if (c.status === "open" && shop.connected.includes(c.app as GroceryApp)) orderCart(tx, c.app as GroceryApp, by, { ...opts, reminder_key: key, schedule });
   }
   const ordered: Reminder["ordered"] = tx.select().from(orders).where(and(eq(orders.status, "ordering"), eq(orders.reminder_key, key))).all()
     .map((o) => { const a = orderAnswer(tx, o); return { order_id: o.id, app: o.app as GroceryApp, app_name: appLabel(tx, o.app), message: a.message }; });
 
   const all = cartsView(tx).carts;
-  // Tomorrow's cart, per shop: a shop copied in the evening says about what it costs; one priced only at checkout does not.
+  // Tomorrow's cart, per shop: a shop copied ahead says about what it costs; one priced only at checkout does not.
   // Said once (owner, 14 Dec evening): a shop's cart is in the message only when something new is on it for tomorrow (put on
-  // tonight, or added by hand since the last evening); what was on it from before (kept, its day passed) is named after
-  // ("Still on it from before: milk, curd."), and the cost is theirs together. A line for a later day waits for its evening.
-  const tomorrowCarts = evening ? all.filter((c) => c.status === "open")
+  // now, or added by hand since the last message); what was on it from before (kept, its day passed) is named after
+  // ("Still on it from before: milk, curd."), and the cost is theirs together. A line for a later day waits for its morning.
+  const tomorrowCarts = all.filter((c) => c.status === "open")
     .map((c) => ({ c, lines: c.lines.filter((l) => (l.qty ?? 0) > 0 && !!l.for_date && l.for_date <= tomorrow) }))
-    .filter((x) => x.lines.some((l) => l.for_date === tomorrow)) : [];
+    .filter((x) => x.lines.some((l) => l.for_date === tomorrow));
   const tomorrowView: TomorrowCart[] = tomorrowCarts.map(({ c, lines }) => ({ app: c.app, app_name: c.app_name,
     items: lines.filter((l) => l.for_date === tomorrow).map((l) => l.item), before: lines.filter((l) => l.for_date! < tomorrow).map((l) => l.item),
     total: copiesEvening(c.app) ? costOf(lines) : null }));
   const cart_items = [...new Set(tomorrowView.flatMap((c) => c.items))];
   const short = tomorrowCarts.find(({ c }) => copiesEvening(c.app) && (c.delivery_gap ?? 0) > 0)?.c;
-  // Copied now: a cart of a shop copied in the evening, signed in to, with changes not copied yet (sync_state pending).
+  // Copied now: a cart of a shop copied ahead, signed in to, with changes not copied yet (sync_state pending).
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
-    sync: evening && c.status === "open" && copiesEvening(c.app) && shop.connected.includes(c.app as GroceryApp) && c.sync_state === "pending" }));
+    sync: c.status === "open" && copiesEvening(c.app) && shop.connected.includes(c.app as GroceryApp) && c.sync_state === "pending" }));
+  // The grocery question after a first plan with no reply: once, as its own last message; on a morning with nothing else to
+  // say it is the message (the routine wakes the agent for it).
+  const groceryAsk = groceryMorningLine(tx, d, key, today, dry, now, link);
   const r: Reminder = { which, date, meals, added, cart_items, tomorrow: tomorrowView, prep,
     delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
-    empty: !meals.length && !prep.length && !cart_items.length && !ordered.length, messages: [], carts };
+    empty: !meals.length && !prep.length && !cart_items.length && !ordered.length && !groceryAsk, messages: [], carts };
   r.messages = reminderMessages(r);
-  if (evening && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, r.messages, by, changes, dry, now);
+  if (!r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, today, r.messages, by, changes, dry, now);
+  if (groceryAsk) r.messages = [...r.messages, groceryAsk];
   return r;
 }
 
@@ -218,12 +300,12 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
  *  the changes are told to `emit` once they are committed, and a cart it orders drops its app's waiting copy (`schedule`).
  *  `date`: the reminder's date (its meals' day) as the routine that woke the agent worked it out, so the agent's call builds
  *  the reminder the routine checked even when it runs after midnight; without it, the reminder of `now`. */
-export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts: { dryRun: boolean; by?: string; emit?: Emit; schedule?: Schedule; date?: string }): Reminder {
+export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts: { dryRun: boolean; by?: string; emit?: Emit; schedule?: Schedule; date?: string; link?: Link }): Reminder {
   const changes: Change[] = [];
   let out = null as Reminder | null;
   try {
     db.transaction((tx) => {
-      out = build(tx as unknown as Db, d, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date, opts.dryRun);
+      out = build(tx as unknown as Db, d, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date, opts.dryRun, opts.link);
       if (opts.dryRun) throw new DryRun();
     });
   } catch (e) {
@@ -243,36 +325,37 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
     /** The planner's shop reads (shopReads.ts): refresh starts a read of every saved shop not read in `staleMs`. */ reads?: { refresh(staleMs: number): number };
     /** Resolves once no plan update is in flight (cycle.idle): the reminder reads the plan after it (live run 12: the 7 pm
      *  reminder ran mid re-plan and sent the meals from before the change). Waited for at most IDLE_WAIT_MS. */
-    idle?: () => Promise<unknown> }) {
+    idle?: () => Promise<unknown>;
+    /** A week's page link (messages.ts weekLink), for the morning's grocery question. */ link?: Link }) {
   const write = writeRoutes(hono);
   /** Each reminder (which and its day) being built (review R9-3): a routine whose call timed out while the reminder waited may
    *  call again; while the first is built it gets that build's answer, never a second fill, schedule or emit. Once it is done, a
    *  call builds afresh (a reminder asked again later says what is new). */
   const builds = new Map<string, Promise<ReturnType<typeof buildReminder>>>();
   write("/api/reminders/:which", async (b, by, c) => {
-    const which = c.req.param("which") ?? "";
+    const asked = c.req.param("which") ?? "", which = OLD_WHICH[asked] ?? asked;
     if (!(WHICH as readonly string[]).includes(which)) refuse(`which must be one of: ${WHICH.join(", ")}`);
     const now = (deps.now ?? (() => new Date()))();
     let date: string | undefined;
     if (b?.date != null) {
       date = dateOf(b.date, "date");
       const today = todayStr(now);
-      if (![today, addDays(today, -1)].includes(runDay(which as Which, date))) refuse(`date ${date} is not the date of today's ${which} reminder or yesterday's: send the date the wake gave`);
+      if (![today, addDays(today, -1)].includes(runDay(date))) refuse(`date ${date} is not the date of today's ${which} message or yesterday's: send the date the wake gave`);
     }
-    // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the reminder puts
-    // nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
+    // Order history first: the planner reads each saved shop not read lately itself (shopReads.ts), and the morning message
+    // puts nothing on by its cycle while a read runs (fillTomorrow). The agent never reads orders for it.
     // By the day it runs, the date given or not (a retry may leave it out).
-    const key = `${which}|${date ? runDay(which as Which, date) : todayStr(now)}`;
+    const key = `${which}|${date ? runDay(date) : todayStr(now)}`;
     const had = builds.get(key);
     if (had) return { body: await had };
     const body = (async () => {
-      if (deps.ordersFirst) deps.reads?.refresh(ORDERS_FRESH_MS);
+      if (deps.ordersFirst && which === "morning") deps.reads?.refresh(ORDERS_FRESH_MS);
       if (deps.idle) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([deps.idle().catch(() => undefined), new Promise((r) => { timer = setTimeout(r, IDLE_WAIT_MS); })]);
         clearTimeout(timer);
       }
-      return buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date });
+      return buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date, link: deps.link });
     })();
     builds.set(key, body);
     try { return { body: await body }; } finally { builds.delete(key); }
@@ -283,24 +366,31 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
  *  older Flock has neither (or answers 404), which is a failure here, never a throw. */
 // Narrow cast: the app's local SDK types may not carry `routines` yet (final review removes it).
 type SetDailyTime = (routineId: string, time: string) => Promise<{ ok: boolean; status?: number } | null | undefined>;
-export async function changeReminderTime(platform: unknown, time: string): Promise<boolean> {
+export async function changeRoutineTime(platform: unknown, which: Which, time: string): Promise<boolean> {
   const routines = (platform as { routines?: { setDailyTime?: SetDailyTime } } | null | undefined)?.routines;
   if (typeof routines?.setDailyTime !== "function") return false;
-  try { return !!(await routines.setDailyTime.call(routines, "evening-reminder", time))?.ok; } catch { return false; }
+  try { return !!(await routines.setDailyTime.call(routines, ROUTINE_OF[which], time))?.ok; } catch { return false; }
 }
 
-/** set_reminder_time { time: "HH:MM" } → POST /api/reminder-time: the person's new time for the evening reminder, set on Flock;
- *  kept on the house at once, so the line that names the time stays right. { ok, said }, or { ok: false } when Flock would not. */
+/** set_reminder_time { time: "HH:MM", which?: morning | prep } → POST /api/reminder-time: the person's new time for one of the
+ *  two daily messages, set on Flock; no `which` is the morning message, the one people ask to move. The prep message stays in the
+ *  evening, 17:00 to 22:00: any other time is refused with `said`, the hours it may go at. Kept on the house at once, so the line
+ *  that names the time stays right, and the two are one message from then on exactly while their times are the same.
+ *  { ok, said }, or { ok: false } when Flock would not. */
 export function mountReminderTimeRoute(hono: Hono<any>, db: Db, emit: Emit, deps: { platform?: () => unknown }) {
   hono.post("/api/reminder-time", async (c) => {
     const b = await c.req.json().catch(() => null);
     const time = typeof b?.time === "string" ? b.time.trim() : "";
+    const which = b?.which == null || b.which === "" ? "morning" : b.which;
+    if (!(WHICH as readonly string[]).includes(which)) return c.json({ error: `which must be one of: ${WHICH.join(", ")}`, code: "APP_REFUSED" }, 400);
     const m = /^(\d{1,2}):(\d{2})$/.exec(time);
     if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return c.json({ error: "time must be 24-hour HH:MM, like 20:00", code: "APP_REFUSED" }, 400);
     const at = `${m[1].padStart(2, "0")}:${m[2]}`;
-    if (!(await changeReminderTime(deps.platform?.(), at))) return c.json({ ok: false });
+    if (which === "prep" && !inPrepWindow(at)) return c.json({ ok: false, said: PREP_WINDOW_SAID });
+    if (!(await changeRoutineTime(deps.platform?.(), which as Which, at))) return c.json({ ok: false });
     const h = getHouse(db as Db);
-    db.update(house).set({ evening_time: at, updated_at: new Date().toISOString(), updated_by: "app" }).where(eq(house.id, h.id)).run();
+    db.update(house).set({ ...(which === "prep" ? { prep_time: at, prep_time_wanted: null } : { morning_time: at }), updated_at: new Date().toISOString(), updated_by: "app" })
+      .where(eq(house.id, h.id)).run();
     emit("house", h.id, "update", "app");
     return c.json({ ok: true, said: `Done. I'll send it at ${sayTime(at)} from now on.` });
   });

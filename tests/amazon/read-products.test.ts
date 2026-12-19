@@ -174,6 +174,8 @@ describe("the answer reaches the agent whole", () => {
 const appDir = process.env.FLOCK_APP_DIR;
 const playwrightPath = appDir ? join(appDir, "node_modules", "playwright-core") : "";
 const canBrowse = !!appDir && existsSync(playwrightPath);
+// Starting Chrome takes longer than bun's 5 s hook limit while other test files run beside it.
+const BROWSER_TIMEOUT_MS = 30_000;
 
 describe.skipIf(!canBrowse)("the in-page reader on saved Amazon.in pages (scripts off, as read)", () => {
   let browser: any, tab: any;
@@ -182,8 +184,8 @@ describe.skipIf(!canBrowse)("the in-page reader on saved Amazon.in pages (script
     browser = await chromium.launch({ channel: "chrome", headless: true });
     // The page's own scripts stay off: only the reader runs, against the HTML as Amazon sent it.
     tab = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
-  });
-  afterAll(async () => { await browser?.close(); });
+  }, BROWSER_TIMEOUT_MS);
+  afterAll(async () => { await browser?.close(); }, BROWSER_TIMEOUT_MS);
   const read = async (name: string, src: string) => {
     await tab.setContent(fixture(name), { waitUntil: "domcontentloaded" });
     return JSON.parse(await tab.evaluate(src));

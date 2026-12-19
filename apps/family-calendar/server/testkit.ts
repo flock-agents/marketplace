@@ -222,15 +222,15 @@ export async function boot(opts: { seed?: boolean; now?: () => Date; store?: Ret
   mountEventRoutes(hono, kit, { now, near: closest, platform: () => tasks.platform });
   // With the store, the first start's move runs as index.ts runs it (nothing to move on a new install), unless `migrated: false`.
   if (opts.store && opts.migrated !== false) await migrateToStore(cal);
-  /** A request as the owner. */
+  /** A request as the owner, with the app level Flock's proxy gives them (the kit refuses a row write from a viewer without "data"). */
   const owner = async (method: string, path: string, body?: unknown) => {
-    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester", "X-Flock-App-Level": "customise" }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any };
   };
   /** A request from a viewer as Flock's proxy sends it: X-Flock-User (the owner's username, or "user:<id>" for someone the
-   *  owner shared with) and X-Flock-Role. */
+   *  owner shared with), X-Flock-Role, and the app level "data" (rows may change; the family role still decides). */
   const viewer = async (user: string, role: string, method: string, path: string, body?: unknown) => {
-    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": user, "X-Flock-Role": role }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": user, "X-Flock-Role": role, "X-Flock-App-Level": "data" }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any };
   };
   /** One of the agent's operations, called as Flock relays it. */

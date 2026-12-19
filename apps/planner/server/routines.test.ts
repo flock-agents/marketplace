@@ -1,5 +1,5 @@
-// The four routines, run by hand with a context that records each wake of the agent: the Sunday plan, the 15:00 and 19:00
-// reminders, the daily order clock; the family gate in front of them; and an order's unpaid and stuck jobs (orderJobs.ts),
+// The four routines, run by hand with a context that records each wake of the agent: the Sunday plan, the morning message
+// (9 am) and the evening prep message (7 pm), the daily order clock; the family gate in front of them; and an order's unpaid and stuck jobs (orderJobs.ts),
 // which do the order clock's work on time. The weekly run's planning is the core's cycle (tested
 // there): here a stand-in cycle answers it.
 import { describe, it, expect } from "bun:test";
@@ -20,7 +20,7 @@ import type { TreeNode } from "./core/types";
 
 const MON = "2026-11-23";
 const SUN_MORNING = new Date(2026, 10, 22, 11, 0);   // Sun 22 Nov, 11:00: the weekly run
-const WEEKLY = { type: "schedule", cron: "0 11 * * 0" }, DAILY_3PM = { type: "schedule", cron: "0 15 * * *" }, DAILY_7PM = { type: "schedule", cron: "0 19 * * *" };
+const WEEKLY = { type: "schedule", cron: "0 11 * * 0" }, DAILY_9AM = { type: "schedule", cron: "0 9 * * *" }, DAILY_7PM = { type: "schedule", cron: "0 19 * * *" };
 
 type Wake = { message: string; data: any };
 // What Flock carries of a wake (flock-app/server/src/app-routine-runs.ts wakeAppRoutineAgent): a message of 4,000 characters
@@ -180,14 +180,14 @@ describe("a wake that does not go", () => {
 
 describe("the family gate", () => {
   it("has the four routines, by their handlers", () => {
-    expect(Object.keys(routines).sort()).toEqual(["afternoon-reminder", "evening-reminder", "order-clock", "weekly-plan"]);
+    expect(Object.keys(routines).sort()).toEqual(["evening-prep", "evening-reminder", "order-clock", "weekly-plan"]);
   });
 
   it("before the family is known: the reminders are silent", async () => {
     const k = await app({ family: false });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-    await routines["afternoon-reminder"](k.ctx(DAILY_3PM), new Date(2026, 10, 23, 15, 0));
-    await routines["evening-reminder"](k.ctx(DAILY_7PM), new Date(2026, 10, 23, 19, 0));
+    await routines["evening-reminder"](k.ctx(DAILY_9AM), new Date(2026, 10, 23, 9, 0));
+    await routines["evening-prep"](k.ctx(DAILY_7PM), new Date(2026, 10, 23, 19, 0));
     expect(k.wakes).toEqual([]);
   });
 
@@ -206,12 +206,14 @@ describe("the family gate", () => {
 describe("the manifest", () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
 
-  it("the manifest has the four routines at Sun 11:00, 15:00, 19:00 and the order clock daily at 9:15", () => {
+  it("the manifest has the four routines: Sun 11:00, the morning message at 9:00 (the old evening reminder's id), the prep at 19:00, the order clock daily at 9:15; no 15:00 one", () => {
     expect(manifest.routines.map((r: any) => [r.id, r.trigger.type, r.trigger.cron, r.executionMode, r.handler])).toEqual([
       ["weekly-plan", "schedule", "0 11 * * 0", "app-relay", "weekly-plan"],
-      ["afternoon-reminder", "schedule", "0 15 * * *", "app-relay", "afternoon-reminder"],
-      ["evening-reminder", "schedule", "0 19 * * *", "app-relay", "evening-reminder"],
+      ["evening-reminder", "schedule", "0 9 * * *", "app-relay", "evening-reminder"],
+      ["evening-prep", "schedule", "0 19 * * *", "app-relay", "evening-prep"],
       ["order-clock", "schedule", "15 9 * * *", "app-relay", "order-clock"]]);
+    expect(manifest.routines.map((r: any) => r.name)).toEqual(["Weekly meal plan", "Tomorrow's meals and cart", "Tonight's prep", "Order clock"]);
+    expect(manifest.routines.some((r: any) => r.id === "afternoon-reminder" || r.trigger.cron === "0 15 * * *")).toBe(false);
     expect(manifest.routines.find((r: any) => r.id === "order-clock").description).not.toMatch(/15 minutes/);
     for (const r of manifest.routines) {
       expect(routines[r.handler], r.handler).toBeFunction();
@@ -234,162 +236,160 @@ describe("the run's time of day", () => {
 });
 
 describe("the reminders", () => {
-  const MON_3PM = new Date(2026, 10, 23, 15, 0), MON_7PM = new Date(2026, 10, 23, 19, 0), TUE = "2026-11-24";
-  const run = (k: Awaited<ReturnType<typeof app>>, which: "afternoon" | "evening", now: Date, answer?: (data: any) => { ok: boolean; reason?: string }) =>
-    reminder(k.ctx(which === "afternoon" ? DAILY_3PM : DAILY_7PM, answer), which, now);
-  /** A family with tonight's dinner planned (Mon 23 Nov), curd every day, and Zepto connected. */
+  const MON_9AM = new Date(2026, 10, 23, 9, 0), MON_7PM = new Date(2026, 10, 23, 19, 0), TUE = "2026-11-24";
+  const run = (k: Awaited<ReturnType<typeof app>>, which: "morning" | "prep", now: Date, answer?: (data: any) => { ok: boolean; reason?: string }) =>
+    reminder(k.ctx(which === "morning" ? DAILY_9AM : DAILY_7PM, answer), which, now);
+  /** A family with tomorrow's dinner planned (Tue 24 Nov), curd every day, and Zepto connected. */
   const family = async (o: { dinner?: boolean; curd?: boolean; connected?: boolean } = {}) => {
-    let t = MON_7PM.getTime();
+    let t = MON_9AM.getTime();
     const k = await app({ now: () => new Date(t) });
     // The main app is always among the connected ones: a family with none connected has not set its shopping apps.
     if (o.connected !== false) await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    if (o.connected !== false) await k.op("set_refill_reminders", { on: true }); // refill reminders on (refill.ts): they said yes
     if (o.curd) await k.op("set_item", { item: "curd", usual_amount: 400, unit: "g", every_days: 1 });
-    if (o.dinner) k.plan([{ date: MON, slot: "Dinner", dishes: [{ name: "methi thepla", ingredients: [{ item: "methi", amount: 1, unit: "pc" }] }] }]);
+    if (o.dinner) k.plan([{ date: TUE, slot: "Dinner", dishes: [{ name: "methi thepla", ingredients: [{ item: "methi", amount: 1, unit: "pc" }] }] }]);
     return Object.assign(k, { clock: (d: Date) => { t = d.getTime(); } });
   };
 
-  it("each reminder records its time; nothing for a family the app does not know", async () => {
+  it("each message records its time; nothing for a family the app does not know", async () => {
     const k = await app({ family: false });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-    await reminder(k.ctx(DAILY_3PM), "afternoon", MON_3PM);
-    await reminder(k.ctx({ type: "schedule", cron: "15 20 * * *" }), "evening", MON_7PM);
+    await reminder(k.ctx({ type: "schedule", cron: "15 8 * * *" }), "morning", MON_9AM);
+    await reminder(k.ctx({ type: "schedule", cron: "30 20 * * *" }), "prep", MON_7PM);
     expect(k.wakes).toEqual([]);
-    expect([k.house().afternoon_time, k.house().evening_time]).toEqual(["15:00", "20:15"]);
-    // Each writes only its own; a trigger that is not one daily time clears it.
-    await reminder(k.ctx({ type: "schedule", cron: "0 15 * * 1-5" }), "afternoon", MON_3PM);
-    expect([k.house().afternoon_time, k.house().evening_time]).toEqual([null, "20:15"]);
+    expect([k.house().morning_time, k.house().prep_time]).toEqual(["08:15", "20:30"]);
+    // Each writes only its own; a trigger that is not one daily time clears it. The old columns are never written.
+    await reminder(k.ctx({ type: "schedule", cron: "0 9 * * 1-5" }), "morning", MON_9AM);
+    expect([k.house().morning_time, k.house().prep_time, k.house().afternoon_time, k.house().evening_time]).toEqual([null, "20:30", null, null]);
   });
 
   describe("the rolling top-up (owner, 11 Dec: always 7 days planned ahead)", () => {
-    it("the 15:00 run tops up today and the six days after it first, today only from the meals 4 hours away; the 19:00 run does not", async () => {
+    it("the morning run tops up today and the six days after it first, today only from the meals 4 hours away; the prep run does not", async () => {
       const k = await family({ dinner: true });
-      await run(k, "afternoon", MON_3PM);
+      await run(k, "morning", MON_9AM);
       expect(k.cycle.calls).toEqual([[MON, 7]]);
-      // The household's clock (India), whatever the server's zone: 15:00 there is dinner from 19:00 on.
-      const ist = householdClock(MON_3PM);
+      // The household's clock (India), whatever the server's zone.
+      const ist = householdClock(MON_9AM);
       expect(k.cycle.opts).toEqual([{ fromMinute: ist.getHours() * 60 + ist.getMinutes() + 4 * 60 }]);
       expect(k.wakes).toHaveLength(1);
-      await run(k, "evening", MON_7PM);
+      await run(k, "prep", MON_7PM);
       expect(k.cycle.calls).toHaveLength(1);
     });
 
-    it("a top-up that fails or throws never stops the reminder: it goes out with what is planned", async () => {
+    it("a top-up that fails or throws never stops the message: it goes out with what is planned", async () => {
       for (const fill of [{ ok: false as const, code: "unavailable", filled: [] }, new Error("planner down")]) {
         const k = await family({ dinner: true });
         routineEnv.cycle = standInCycle({ fill });
-        await run(k, "afternoon", MON_3PM);
-        expect(k.wakes.map((w) => w.data.which)).toEqual(["afternoon"]);
+        await run(k, "morning", MON_9AM);
+        expect(k.wakes.map((w) => w.data.which)).toEqual(["morning"]);
       }
     });
 
     it("no top-up before the first plan, or on a Flock with no model call", async () => {
       const k = await family({ dinner: true });
       k.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
-      await run(k, "afternoon", MON_3PM);
+      await run(k, "morning", MON_9AM);
       expect(k.cycle.calls).toEqual([]);
       const none = await family({ dinner: true });
-      await reminder(none.ctx(DAILY_3PM, undefined, platformOf(undefined, false)), "afternoon", MON_3PM);
+      await reminder(none.ctx(DAILY_9AM, undefined, platformOf(undefined, false)), "morning", MON_9AM);
       expect(none.cycle.calls).toEqual([]);
       expect(none.wakes).toHaveLength(1);
     });
   });
 
-  it("the afternoon run with nothing to say does not wake; the evening run wakes for the history read when an app is connected", async () => {
-    const k = await family();
-    await run(k, "afternoon", MON_3PM);
+  it("the prep run with no prep tonight does not wake; the morning run wakes for the history read when an app is connected", async () => {
+    const k = await family({ dinner: true });
+    await run(k, "prep", MON_7PM);
     expect(k.wakes).toEqual([]);
-    await run(k, "evening", MON_7PM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("evening"), data: { which: "evening", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
+    await run(k, "morning", MON_9AM);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
     // The dry run changed nothing.
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("item_events")).toEqual([]);
 
-    // With no app connected and nothing to say, the evening is silent too.
+    // With no app connected and nothing to say, the morning is silent too.
     const none = await family({ connected: false });
-    await run(none, "evening", MON_7PM);
+    await run(none, "morning", MON_9AM);
     expect(none.wakes).toEqual([]);
   });
 
   describe("with no meal plan", () => {
-    /** A known family with no first plan, Zepto connected, curd every day, and tonight's dinner on the plan (a plan is not a first plan). */
+    /** A known family with no first plan, Zepto connected, curd every day, and only today's dinner on the plan (a plan is not a first plan). */
     const noPlan = async () => {
-      const k = await family({ dinner: true, curd: true });
-      k.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
+      const k = await family({ curd: true });
+      k.plan([{ date: MON, slot: "Dinner", dishes: [{ name: "methi thepla" }] }]);
+      k.planner.week.households.save({ household: emptyHousehold(), setup: { ...emptySetup(), grocery: { refill: true } } }, "t");
       return k;
     };
-    it("no plan, 15:00 sends nothing", async () => {
+    it("no plan, the prep run sends nothing", async () => {
       const k = await noPlan();
-      await run(k, "afternoon", MON_3PM);
+      k.plan([{ date: TUE, slot: "Lunch", dishes: [{ name: "Rajma" }] }]);
+      await run(k, "prep", MON_7PM);
       expect(k.wakes).toEqual([]);
     });
-    it("no plan, 19:00, something due: one wake, the shopping message only (no plan message)", async () => {
+    it("no plan, morning, something due: one wake, the shopping message only (no plan message)", async () => {
       const k = await noPlan();
-      await run(k, "evening", MON_7PM);
+      await run(k, "morning", MON_9AM);
       expect(k.wakes).toHaveLength(1);
-      const r = await k.op("get_reminder", { which: "evening", date: TUE });
+      const r = await k.op("get_reminder", { which: "morning", date: TUE });
       expect(r.messages).toHaveLength(1);
-      // The once-only lines (the reminder time) follow it in the same message.
+      // The once-only lines (the message's time) follow it in the same message.
       expect(r.messages[0].startsWith("Tomorrow's cart on Zepto: curd. Remove any, or say order.")).toBe(true);
     });
-    it("no plan, 19:00, nothing due and no cart: the reminder is empty, so the agent sends nothing", async () => {
-      const none = await app({ now: () => MON_7PM });
+    it("no plan, morning, nothing due and no cart: the message is empty, so the agent sends nothing", async () => {
+      const none = await app({ now: () => MON_9AM });
       none.planner.week.households.save({ household: emptyHousehold(), setup: emptySetup() }, "t");
       await none.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-      const r = await none.op("get_reminder", { which: "evening", date: TUE });
+      await none.op("set_refill_reminders", { on: true }); // refill reminders on (refill.ts): they said yes
+      const r = await none.op("get_reminder", { which: "morning", date: TUE });
       expect(r.empty).toBe(true);
       expect(r.messages).toEqual([]);
     });
-    it("with a plan, 15:00 still wakes with the plan message first", async () => {
-      const k = await family({ dinner: true });
-      await run(k, "afternoon", MON_3PM);
-      expect(k.wakes).toHaveLength(1);
-      const r = await k.op("get_reminder", { which: "afternoon", date: MON });
-      expect(r.messages[0]).toContain("Tonight's dinner");
-    });
   });
 
-  it("the reminder goes only to the people usually home and the cook, never a visitor", async () => {
+  it("the message goes only to the people usually home and the cook, never a visitor", async () => {
     const k = await family({ dinner: true });
     k.knownFamily([person("Asha"), person("Nani", false)]);
     const platform = platformOf({ people: [{ name: "Asha" }, { name: "Nani" }], help: [{ name: "Ravi", role: "cook" }, { name: "Sunil", role: "driver" }] });
-    await reminder(k.ctx(DAILY_3PM, undefined, platform), "afternoon", MON_3PM);
+    await reminder(k.ctx(DAILY_9AM, undefined, platform), "morning", MON_9AM);
     expect(k.wakes[0].data.send_to).toEqual(["Asha", "Ravi"]);
-    expect(REMINDER_PROMPT("afternoon")).toContain(SEND_TO_LINE);
+    expect(REMINDER_PROMPT("morning")).toContain(SEND_TO_LINE);
+    expect(REMINDER_PROMPT("prep")).toContain(SEND_TO_LINE);
   });
 
-  it("the afternoon run wakes when tonight's dinner is planned, and the dry run puts nothing on a cart", async () => {
+  it("the morning run's dry run puts nothing on a cart", async () => {
     const k = await family({ dinner: true, curd: true });
-    await run(k, "afternoon", MON_3PM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("afternoon"), data: { which: "afternoon", date: MON, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
+    await run(k, "morning", MON_9AM);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("order_lines")).toEqual([]);
   });
 
-  it("the reminder wake's message and data fit Flock's limits and name get_reminder", async () => {
+  it("the message wake's message and data fit Flock's limits and name get_reminder", async () => {
     const k = await family({ curd: true });
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-10-20", order_ref: "Z1", items: [{ item: "atta", group: "monthly", pack: "10 kg" }] }] });
-    await run(k, "evening", MON_7PM);
+    await run(k, "morning", MON_9AM);
     expect(k.wakes).toHaveLength(1);
     const { message, data } = k.wakes[0];
     expect(flockRefusal(message, data)).toBeNull();
-    expect(data).toEqual({ which: "evening", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" }, send_to: ["Asha"] });
+    expect(data).toEqual({ which: "morning", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" }, send_to: ["Asha"] });
     // `since` is the woken agent's own reading. Another person's agent read its own account of the same app further: the
     // wake of this agent does not move, so none of its own orders are skipped.
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-22", order_ref: "M1", items: [{ item: "milk", group: "daily", pack: "500 ml" }] }] }, "meera-agent");
-    await reminder({ ...k.ctx(DAILY_7PM), agentId: "meal-agent" }, "evening", MON_7PM);
+    await reminder({ ...k.ctx(DAILY_9AM), agentId: "meal-agent" }, "morning", MON_9AM);
     expect(k.wakes[1].data.since).toEqual({ zepto: "2026-10-20" });
-    await reminder({ ...k.ctx(DAILY_7PM), agentId: "meera-agent" }, "evening", MON_7PM);
+    await reminder({ ...k.ctx(DAILY_9AM), agentId: "meera-agent" }, "morning", MON_9AM);
     expect(k.wakes[2].data.since).toEqual({ zepto: "2026-11-22" });
     // An agent that has read nothing yet has no `since`: it reads the last 3 months. A date kept before readers were told
     // apart is the woken agent's.
-    await reminder({ ...k.ctx(DAILY_7PM), agentId: "new-agent" }, "evening", MON_7PM);
+    await reminder({ ...k.ctx(DAILY_9AM), agentId: "new-agent" }, "morning", MON_9AM);
     expect(k.wakes[3].data.since).toEqual({});
     k.kit.sqlite.run(`UPDATE house SET history_synced = '{"zepto":"2026-11-01"}'`);
-    await reminder({ ...k.ctx(DAILY_7PM), agentId: "new-agent" }, "evening", MON_7PM);
+    await reminder({ ...k.ctx(DAILY_9AM), agentId: "new-agent" }, "morning", MON_9AM);
     expect(k.wakes[4].data.since).toEqual({ zepto: "2026-11-01" });
     // An agent holding two accounts of an app has a `since` per account it read, "<app>:<account>", beside the plain one.
     await k.op("import_order_history", { app: "zepto", account: "Zepto (Ankita)", orders: [{ date: "2026-11-05", order_ref: "A1", items: [{ item: "atta", group: "monthly", pack: "5 kg" }] }] }, "new-agent");
-    await reminder({ ...k.ctx(DAILY_7PM), agentId: "new-agent" }, "evening", MON_7PM);
+    await reminder({ ...k.ctx(DAILY_9AM), agentId: "new-agent" }, "morning", MON_9AM);
     expect(k.wakes[5].data.since).toEqual({ zepto: "2026-11-01", "zepto:Zepto (Ankita)": "2026-11-05" });
     expect(flockRefusal(k.wakes[5].message, k.wakes[5].data)).toBeNull();
     // The planner reads the shops' orders itself (shopReads.ts): the wake never tells the agent to read them.
@@ -399,9 +399,9 @@ describe("the reminders", () => {
       "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "set_cart_line",
       "order_cart"]) expect(message, s).toContain(s);
     expect(message).not.toContain("answer_running_low");
-    // The steps in their order: history, the reminder, copy its carts to the apps, the reminder again, send, check out, replies.
+    // The steps in their order: history, the message, copy its carts to the apps, the message again, send, check out, replies.
     // The carts are copied before anything is sent, so the delivery gap the sent text quotes is the app's cart as it now is.
-    for (const p of [message, REMINDER_PROMPT("afternoon")]) {
+    for (const p of [message, REMINDER_PROMPT("prep")]) {
       const at = (s: string, from = 0) => p.indexOf(s, from);
       const first = at("get_reminder"), again = at("get_reminder", first + 1);
       const steps = [at("Never read the shops"), first, at("sync_cart"), again, at("word for word"), at("`ordered`"), at("The family's replies")];
@@ -412,37 +412,40 @@ describe("the reminders", () => {
       for (const old of ["`text`", "`app_text`", "`block` in"]) expect(p).not.toContain(old);
       // The family's replies to tomorrow's cart: remove is qty 0, add is set_cart_line, and a yes orders first, before payment.
       for (const s of ["\"remove the curd\"", "set_cart_line { item, qty: 0 }", "order_cart { app } for every app in `tomorrow`, called FIRST",
-        "the payment question included", "only a Zepto or Instamart cart", "\"change Tuesday dinner\""]) expect(p, s).toContain(s);
-      for (const s of ["\"1 3 2 5 4\"", "by `n`", "in_stock"]) expect(p, s).not.toContain(s);
+        "the payment question included", "only a Zepto or Instamart cart", "\"change Tuesday dinner\"", "which: \"prep\" only when they ask to move the prep reminder",
+        "a time with no message named moves the morning message"]) expect(p, s).toContain(s);
+      for (const s of ["\"1 3 2 5 4\"", "by `n`", "in_stock", "15:00", "afternoon"]) expect(p, s).not.toContain(s);
       expect(p).not.toContain("\u2014");
       expect(p).not.toMatch(/about 20 orders/);
     }
-    // Neither reminder reads the history itself: the planner does (shopReads.ts), and the reminder waits for its read.
-    expect(REMINDER_PROMPT("afternoon")).toContain("Never read the shops' orders yourself");
-    expect(REMINDER_PROMPT("afternoon")).toContain("15:00");
+    expect(REMINDER_PROMPT("morning")).toContain("The morning message about tomorrow's meals and tomorrow's cart is due.");
+    expect(REMINDER_PROMPT("prep")).toContain("The evening message about tonight's prep is due.");
   });
 
-  it("a reminder whose wake did not go fails the run", async () => {
+  it("a message whose wake did not go fails the run", async () => {
     const k = await family({ dinner: true });
-    await expect(run(k, "afternoon", MON_3PM, () => ({ ok: false, reason: "agent busy" }))).rejects.toThrow("the agent was not woken: agent busy");
-    expect(k.house().afternoon_time).toBe("15:00");
+    await expect(run(k, "morning", MON_9AM, () => ({ ok: false, reason: "agent busy" }))).rejects.toThrow("the agent was not woken: agent busy");
+    expect(k.house().morning_time).toBe("09:00");
   });
 
-  it("a wake near midnight: the agent's get_reminder builds the reminder the routine checked, by the date in the wake", async () => {
+  it("a wake near midnight: the agent's get_reminder builds the message the routine checked, by the date in the wake", async () => {
     const k = await family({ curd: true });
-    await run(k, "evening", new Date(2026, 10, 23, 23, 59));
+    await run(k, "morning", new Date(2026, 10, 23, 23, 59));
     expect(k.wakes[0].data.date).toBe(TUE);
-    // The agent answers after midnight: with the wake's date it is still Monday evening's reminder, for Tuesday.
+    // The agent answers after midnight: with the wake's date it is still Monday's message, for Tuesday.
     k.clock(new Date(2026, 10, 24, 0, 10));
-    const r = await k.op("get_reminder", { which: "evening", date: k.wakes[0].data.date });
-    expect(r).toMatchObject({ which: "evening", date: TUE, added: [{ app: "zepto", item: "curd" }] });
+    const r = await k.op("get_reminder", { which: "morning", date: k.wakes[0].data.date });
+    expect(r).toMatchObject({ which: "morning", date: TUE, added: [{ app: "zepto", item: "curd" }] });
     expect(k.rows("order_lines").map((l) => [l.item, l.for_date])).toEqual([["curd", TUE]]);
-    // A retry is the same reminder: nothing added twice.
-    expect((await k.op("get_reminder", { which: "evening", date: TUE })).added).toEqual([]);
-    // Without a date it is the reminder of the agent's own clock: Tuesday evening's, for Wednesday.
-    expect((await k.op("get_reminder", { which: "evening" })).date).toBe("2026-11-25");
-    // A date that is not this reminder's, yesterday's or today's, is refused.
-    for (const date of ["2026-11-20", "2026-11-27", "24 Nov"]) expect((await k.op("get_reminder", { which: "evening", date })).code, date).toBe("APP_REFUSED");
+    // A retry is the same message: nothing added twice.
+    expect((await k.op("get_reminder", { which: "morning", date: TUE })).added).toEqual([]);
+    // Without a date it is the message of the agent's own clock: Tuesday's, for Wednesday.
+    expect((await k.op("get_reminder", { which: "morning" })).date).toBe("2026-11-25");
+    // A date that is not this message's, yesterday's or today's, is refused; so is the 15:00 message, gone.
+    for (const date of ["2026-11-20", "2026-11-27", "24 Nov"]) expect((await k.op("get_reminder", { which: "morning", date })).code, date).toBe("APP_REFUSED");
+    expect((await k.op("get_reminder", { which: "afternoon" })).code).toBe("APP_REFUSED");
+    // A wake from before the two messages (which: "evening", held past the update) builds the morning message.
+    expect((await k.op("get_reminder", { which: "evening", date: TUE })).which).toBe("morning");
   });
 });
 
@@ -454,6 +457,7 @@ describe("an order's jobs, and the daily order clock", () => {
     let t = T0.getTime();
     const k = await app({ now: () => new Date(t), holdBusy: opts.holdBusy });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    await k.op("set_refill_reminders", { on: true }); // refill reminders on (refill.ts): they said yes
     await k.op("set_cart_line", { item: "rice", qty: 1 });
     const id = (await k.op("order_cart", { app: "zepto" })).order_id as string;
     expect(id).toBeString();
@@ -550,6 +554,7 @@ describe("an order's jobs, and the daily order clock", () => {
     await k.orderJobs.switched(["weekly-plan"]);
     expect(k.orderClock).toEqual({ state: "waiting", starts: 0 });
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+    await k.op("set_refill_reminders", { on: true }); // refill reminders on (refill.ts): they said yes
     await k.op("set_cart_line", { item: "rice", qty: 1 });
     const id = (await k.op("order_cart", { app: "zepto" })).order_id as string;
     await k.orderJobs.settled();

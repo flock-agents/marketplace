@@ -16,7 +16,7 @@
       "service": "google",
       "description": "Read, send, and organize emails via browser session",
       "recommended": true,
-      "rationale": "Uses your existing Google login \u2014 no app passwords or extra setup needed."
+      "rationale": "Uses your existing Google login, with no app passwords or extra setup needed."
     }
   ],
   "auth": {
@@ -249,7 +249,7 @@
   },
   "name": "Gmail",
   "slug": "gmail",
-  "version": "1.6.10",
+  "version": "1.6.11",
   "minFlockVersion": "0.25.0",
   "author": "flock"
 }

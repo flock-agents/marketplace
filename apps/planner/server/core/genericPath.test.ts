@@ -8,6 +8,7 @@ import { allPass, fakeModel, numbersAnswer, tellAndUpdate, said } from "./fakeMo
 import type { PlannedMeal } from "./types";
 import { FIRST_PLAN_CLOSE } from "./keep";
 import { lockedSoon } from "./cycle";
+import { GROCERY_ASK } from "./grocery";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const plate = (dishes: string[]) => [{ who: "household", dishes }];
@@ -42,7 +43,7 @@ async function home(model: ReturnType<typeof fakeModel>, o: { firstPlan?: { from
   const k = await boot({ model, now: NOW });
   const stored = k.planner.week.households.load();
   k.planner.week.households.save({ ...stored, household: HOUSEHOLD as never,
-    setup: { ...stored.setup, firstPlan: o.firstPlan ?? THIS_WEEK, ...(o.settled ? { settledAt: "2026-11-30T10:00:00Z" } : {}) } }, "test");
+    setup: { ...stored.setup, firstPlan: o.firstPlan ?? THIS_WEEK, ...(o.settled ? { settledAt: "2026-11-30T10:00:00Z", answered: [...stored.setup.answered, "apps"] } : {}) } }, "test");
   if (o.plan ?? WEEK) k.planner.week.plans.save(o.plan ?? WEEK, "app");
   return k;
 }
@@ -74,11 +75,12 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(said(r)).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Poha\n");
     expect(said(r)).toContain("*Friday*\n• Breakfast: Poha\n• Lunch: Rice, Masoor dal\n• Dinner: Airfryer veg pasta");
     expect(said(r)).toContain(`Saved for dinner: ${FANCY}.`);
-    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
+    // Stage 5.6.2: a change to the open first plan brings the grocery question after its close (firstPlan.changed).
+    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
     expect(said(r)).not.toContain("Week page");
     expect(said(r)).not.toContain("Updated the plan:");
     expect(r.then ?? null).toBeNull();
-    expect(r.messages ?? null).toBeNull();
+    expect(r.messages).toBeUndefined();
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
     // The rest of the week is not planned: only their OK does that.
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(0);
@@ -94,7 +96,7 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
   });
 
-  it("one sentence kept in three places (a need, the slot's usual words, a routine word) is said back once", async () => {
+  it("one sentence kept in three places (a need, the slot's usual words, a routine word): no line of the planner's own, the facts for the Butler", async () => {
     const quote = "Dinner is fancy now and then, otherwise roti sabzi.";
     const read = { routine: { slots: { upsert: [{ name: "Dinner", usual: FANCY }] }, words: { add: [quote] } },
       needs: { upsert: [{ node: "household", text: "fancy dinner now and then", meals: ["Dinner"], said: { quote } }] }, touches: [], answered: [], saved: [] };
@@ -109,13 +111,13 @@ describe("the generic path: a household change re-checks the plan ahead", () => 
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "score"]);
-    expect(said(r)).toBe(`Saved for dinner: ${FANCY}.\n\n${FIRST_PLAN_CLOSE}`);
+    expect(said(r)).toBe(`Saved for dinner: ${FANCY}.\n\n${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
     expect(r.view).toBeNull();
     expect(r.post_message).toBeUndefined();
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
   });
 
-  it("after the OK, a change breaking a meal mid-week: 'Updated the plan:' with that day in full; an edited meal is kept", async () => {
+  it("after the OK, a change breaking a meal mid-week: the changed meal as a fact; an edited meal is kept", async () => {
     const wrap = meal("2026-12-03", "Dinner", ["Paneer kathi roll"]);
     const model = fakeModel({ read: [READ], score: [failing(WEEK, ["2026-12-02 Dinner", "2026-12-03 Dinner"]), allPass(WEEK.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? wrap : m)), ["veg"])],
       revise: [{ meals: [wrap], new_to_family: [] }] });

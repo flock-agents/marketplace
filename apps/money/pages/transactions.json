@@ -1,0 +1,5 @@
+[
+  { "type": "View", "id": "all_transactions", "props": {
+    "table": "transactions", "name": "Transactions",
+    "view": { "layout": "list", "properties": ["merchant", "date", "category", "amount"], "sort": "-date" } } }
+]

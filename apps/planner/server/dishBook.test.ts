@@ -118,20 +118,18 @@ describe("the messages", () => {
 
   // A plan is a suggestion (spec §1, §5.7): no reminder asks how the day's food went or whether the plan was cooked. The
   // family's own word about a dish is still kept (through tell), and shows next time.
-  it("no reminder asks how today's food went: the evening and afternoon say nothing about what was cooked", async () => {
+  it("no message asks how today's food went: the morning and the evening prep say nothing about what was cooked", async () => {
     const k = await start();
     await planned(k);
-    const r = await k.op("get_reminder", { which: "evening" });
+    const r = await k.op("get_reminder", { which: "morning" });
     expect(r.rate_today).toBeUndefined();
     for (const said of ["How was", "did you", "Did you"]) expect(r.messages.join("\n\n")).not.toContain(said);
-    expect(REMINDER_PROMPT("evening")).not.toContain("how today's food went");
-    const k2 = await start(15);
-    await planned(k2);
-    expect((await k2.op("get_reminder", { which: "afternoon" })).messages.join("\n\n")).not.toContain("How was");
+    for (const which of ["morning", "prep"] as const) expect(REMINDER_PROMPT(which)).not.toContain("how today's food went");
+    expect((await k.op("get_reminder", { which: "prep" })).messages.join("\n\n")).not.toContain("How was");
     // A day with only today's home food and nothing else to say: nothing to send.
     const k3 = await start();
     k3.plan([meal(MON, "Lunch", "Dal")]);
-    expect((await k3.op("get_reminder", { which: "evening" })).empty).toBe(true);
+    expect((await k3.op("get_reminder", { which: "morning" })).empty).toBe(true);
   });
 
   it("the cook's message carries last time's note and the dish's video for the day's dishes", async () => {
@@ -140,13 +138,13 @@ describe("the messages", () => {
     rate(k, [{ dish: "Rajma chawal", rating: "okay", note: "too salty" }, { dish: "Jeera aloo", rating: "good" }], "2026-11-20");
     await k.op("set_dish_video", { dish: "Rajma chawal", url: RAJMA_VIDEO });
     await planned(k);
-    const r = await k.op("get_reminder", { which: "evening" });
+    const r = await k.op("get_reminder", { which: "morning" });
     const plan = r.messages[0].split("\n");
     expect(plan[0]).toBe("Tomorrow's meal plan:");
     expect(plan[1]).toMatch(/^[A-Z][a-z]+: Rajma chawal, Jeera aloo$/);
-    // The night-before line (owner, 11 Dec) comes before what the cook should know about a dish.
-    expect(plan[2]).toMatch(/^Tonight: soak the rajma for /);
-    expect(plan[3]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
+    // The night-before line is the evening prep message's (owner, 18 Dec): the morning plan is followed by what the cook
+    // should know about a dish.
+    expect(plan[2]).toBe(`Rajma chawal, last time: too salty. Video: ${RAJMA_VIDEO}`);
     expect(r.messages[0]).not.toContain("Jeera aloo, last time");
   });
 

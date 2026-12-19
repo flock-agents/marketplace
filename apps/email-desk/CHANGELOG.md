@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.2
+
+- No long dashes in what the app writes: the drafting rules, the assistant's notes and a mail's preview ("subject · snippet"; older previews with a dash still read).
+
+- Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
+
 ## 3.3.1-beta.1
 
 - The settings page shows your voice as soon as it is learned, without checking again every few seconds.
