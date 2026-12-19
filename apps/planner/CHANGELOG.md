@@ -1,6 +1,16 @@
 # Changelog
 
-## 5.7.0-beta.5
+## 5.7.0-beta.6
+
+A slimmer plan cycle (owner, 20 Dec): the model plans, code finds, the scorer decides.
+
+- The read says whether a message needs a re-plan, and the change in the family's words. tell hands update_plan that change and the meals they named, through the Butler as it is; nothing is kept between the two calls. A need said again word for word still re-plans nothing.
+- The plan sees the whole plan ahead with the change and returns only the meals it changes. The scope step is gone (who a change is about, held plates, plates put back as they were, re-checks of the plan, the "owed" list). Meals the family edited, past meals and today's meals less than four hours away stay as they are; code drops any the model returns.
+- Every code check is now a finding the scorer reads on the plate it is about: a broken rule, a removed dish still there, a target's day totals with the totals before the change, a slot rule, the week's new dishes past the allowance, and each changed meal as it was before. The scorer also checks that each changed meal changed nothing nobody asked for.
+- A round is kept when fewer scorer items fail, then by the higher total. A revise gets only the failing meals and why. Two revise rounds by default (PLANNER_MAX_ROUNDS or the run's own setting can change it; the evals use 4), and the result keeps the plan after each round.
+- Plan and revise are told: a portion is never raised for a target; a liked dish with no meal named goes into a meal or two this week for everyone, where it costs the targets least; a target the family was told is out of reach is neither chased nor lowered. They see the family's own dishes by protein per 100 kcal.
+- A target still short after the last round: one call names what is in the way (the family's own rules, each as a plate change), and code works out the day totals each would reach. The fact carries them as choices; nothing changes until the family picks one. It is said once: again only when the numbers change, a new week is planned, or the family asks about that person.
+- Removed: the light snack offer, the dish search and offer for a target, the 3% rule for a wish that did not move, and code's own round ranking.
 
 Merged stage (5.6.2): its planner changes are in, on 5.7's answers. Open for the owner: how answers reach the family after the first plan (see ARCHITECTURE.md, "Merged with stage 5.6.2").
 
