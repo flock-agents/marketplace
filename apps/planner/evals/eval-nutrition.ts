@@ -40,7 +40,7 @@ import { DEFAULT_BARS, DEFAULT_WEIGHTS, type Household, type PlannedMeal, type T
 import { appModel, arg, flag, pool, spend, type CallRow } from "./lib/model";
 import { NUMBERS_LABELS } from "./lib/nutrition-labels";
 import { seedFamily, UPSTREAM, type Booted, type FamilyFixture } from "./live-families";
-import { commitSha, PROD_DECIDE, stubSearch } from "./lib/prod";
+import { commitSha, stubSearch } from "./lib/prod";
 import { answerMeals, dishesOf, distance, gapId } from "./lib/plan-answers";
 import { EVAL_MAX_ROUNDS } from "../server/core/loop";
 // The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
@@ -49,7 +49,6 @@ process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 // Scored as prod scores (tiers.ts SCORER "decide"); the web search is a stub (no results: suggest answers from the model's own
 // knowledge), reported; the commit is recorded in every result.
 const SHA = commitSha();
-const decideRows: CallRow[] = [];
 const searches = stubSearch();
 
 const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
@@ -336,5 +335,5 @@ for (const r of results) {
       `Gaps on the saved plan: ${s.gapsAfter.map((g) => `${g.id} ${g.have} (off by ${g.distance})`).join("; ") || "none"}`, `Firm: ${s.firmClosed} closed, ${s.firmShrunk} shrunk`, "");
   }
 }
-lines.splice(3, 0, `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; scorer decide (${PROD_DECIDE}, ${decideRows.length} decisions, $${decideRows.reduce((a, r) => a + r.cost, 0).toFixed(3)}); web search STUBBED (${searches.asked.length} searches answered with no results)`, "");
-done(lines, { kind: "eval3-families", commit: SHA, runs: RUNS, models: UPSTREAM, scorer: { kind: "decide", model: PROD_DECIDE, decisions: decideRows.length }, searchStubbed: searches.asked.length, spend, bars, errors, results }, pass);
+lines.splice(3, 0, `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; scorer: the plan scorer on the score tier; web search STUBBED (${searches.asked.length} searches answered with no results)`, "");
+done(lines, { kind: "eval3-families", commit: SHA, runs: RUNS, models: UPSTREAM, scorer: { kind: "decide" }, searchStubbed: searches.asked.length, spend, bars, errors, results }, pass);

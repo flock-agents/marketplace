@@ -123,7 +123,10 @@ describe("M2: the first plan", () => {
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "score"]);
-    expect(model.calls[4].user).toBe(model.calls[2].user);
+    // Fix round 3: the second revise is told the round dropped before it (what it changed, why it lost): never the same prompt.
+    expect(model.calls[4].user).not.toBe(model.calls[2].user);
+    expect(model.calls[4].user).toContain("Tried before and dropped");
+    expect(model.calls[2].user).not.toContain("Tried before and dropped");
     const wedDinner = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Dinner")!;
     expect(wedDinner.dishes).toEqual(["Phulka", "Dal", "Bhindi sabzi"]);
   });
@@ -150,7 +153,7 @@ describe("M2: the first plan", () => {
     expect(model.purposes()).toEqual(["plan", "score"]);
   });
 
-  it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked the whole plan each round (5.7.0-beta.8)", async () => {
+  it("the plan prompt carries the household, the meals to plan and the category rule; the scorer is asked again only the meals that changed (fix round 3)", async () => {
     const model = fakeModel({ plan: [FIRST], score: [FAILS, allPass([...FIRST.meals, ...REVISED.meals])], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
@@ -159,9 +162,11 @@ describe("M2: the first plan", () => {
     expect(plan.user).toContain("nothing with nuts");
     expect(plan.user).toContain("- 2026-12-04|Dinner\n  eating: manish (Manish), lata (Lata), appa (Appa), yash (Yash)");
     expect(plan.user).toContain("- 2026-12-04|Lunch\n  eating: manish (Manish, packed), lata (Lata, packed), appa (Appa), yash (Yash, packed)");
-    // The plan scorer (decide.ts, testkit's default as in production; review 2 M8): a fresh plan's every meal is an item each round.
-    const second = model.calls[3].user;
-    expect([...second.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["02", "03", "04"].flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => `2026-12-${d} ${m}`)));
+    // The plan scorer (decide.ts, testkit's default as in production; review 2 M8): a fresh plan's every meal is in scope; the
+    // second scoring asks only the meals the revise changed, the rest keeping their verdicts (fix round 3).
+    const first = model.calls[1].user, second = model.calls[3].user;
+    expect([...first.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["02", "03", "04"].flatMap((d) => ["Breakfast", "Lunch", "Dinner"].map((m) => `2026-12-${d} ${m}`)));
+    expect([...second.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["2026-12-02 Lunch", "2026-12-02 Dinner"]);
     // The hard rules go with the family; who has each dish, and Appa's dinner note, with each meal.
     expect(second).toContain("Hard rules:\n- Household: vegetarian, no eggs at home\n- Appa: diabetic\n- Appa: two phulkas, no rice at night\n- Yash: one simple dish in his school box, nothing with nuts\n");
     expect(second).toContain("M2: Wed 2 Dec Lunch (2026-12-02 Lunch)\n  Dishes (who has each, with their portion):\n  - Steamed rice: Manish, Lata, Appa\n");
@@ -466,11 +471,11 @@ describe("the nutrition offer and the read-back", () => {
     // His meals are checked again on the change, whatever its level: the scorer judges his target over the whole plan (the plan
     // scorer, testkit's default as in production; review 2 M8). A meal the plan call left alone is no meal to revise (review 2 I2).
     const target = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "score")!.user;
-    expect(target(soft)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, before this change → now: Wed 2 Dec 163 → 163;");
+    expect(target(soft)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
     const hard = fakeModel({ read: [aim("firm")], plan: [{ meals: [] }], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
     const k2 = await tracked(hard);
     await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });
-    expect(target(hard)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, before this change → now: Wed 2 Dec 163 → 163;");
+    expect(target(hard)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
   });
 
   describe("the family's numbers for a dish (final review I3)", () => {

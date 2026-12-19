@@ -340,6 +340,13 @@ export function lockedSoon(meals: StoredMeal[], today: string, time: string | un
 
 /** The soft needs a message newly saved (an id not saved before, not a hard rule): a like or a wish, which always goes to the planner
  *  (5.7.0-beta.8). */
+/** Whether a like's words name a dish (fix round 3: a like is placed only when its dish is on a changed meal): the dish's name, or
+ *  one of its words of four letters or more, as whole words of the like (plumbing, no meaning). */
+export function likeNames(text: string, dish: string): boolean {
+  const words = ` ${dishKey(text)} `, k = dishKey(dish);
+  return !!k && (words.includes(` ${k} `) || k.split(" ").some((w) => w.length >= 4 && words.includes(` ${w} `)));
+}
+
 export function newLikes(before: Pick<Household, "tree">, after: Pick<Household, "tree">): (Need & { node: string })[] {
   const had = new Set(allNeeds(before).map((n) => n.id));
   return allNeeds(after).filter((n) => !n.hard && !had.has(n.id));
@@ -928,10 +935,13 @@ export function cycle(d: CycleDeps) {
     const days = new Set([...changed.map((m) => m.date), ...changedDates(before, all)]);
     d.log(days.size ? `update_plan: ${changed.map(mealKey).join(", ") || "a meal dropped"} planned again` : "update_plan: nothing had to change");
     const { tree } = view(stored);
-    // A new like the plan placed nowhere waits for the next plan (5.7.0-beta.8): said as such, never as not met. Placed nowhere: no
-    // meal changed but the ones the family named (review 2 M1: a named meal changing beside it no longer hides it).
-    const namedKeys = new Set(named.map(mealKey));
-    const waiting = changed.some((m) => !namedKeys.has(mealKey(m))) ? [] : likes;
+    // A new like the plan placed nowhere waits for the next plan (5.7.0-beta.8): said as such, never as not met. Placed only when
+    // its dish is on a changed meal, brought there by this change (fix round 3: whatever else changed).
+    const waiting = likes.filter((l) => !changed.some((m) => {
+      const was = before.find((x) => mealKey(x) === mealKey(m));
+      const had = new Set((was ? [...was.dishes, ...was.plates.flatMap((p) => p.dishes)] : []).map(dishKey));
+      return [...m.dishes, ...m.plates.flatMap((p) => p.dishes)].some((d) => !had.has(dishKey(d)) && likeNames(l.text, d));
+    }));
     const unmet = (done.unmet ?? []).filter((x) => !waiting.some((y) => y.id === x.id));
     facts.notes.push(...unmetNotes(unmet, tree));
     if (waiting.length) facts.next_plan = waiting.map((x) => `${tree.find((n) => n.id === x.who)?.name ?? x.who}: ${x.text}`);

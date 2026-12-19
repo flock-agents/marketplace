@@ -85,20 +85,38 @@ A household's week of meals, what the family needs to buy gathered into one cart
 out for each item, and saved recipes. The agent reasons (plans, answers the questions, copies carts to the apps, checks out);
 the app stores, estimates, builds the carts and runs the clock.
 
-**The plan scorer (`core/decide.ts`, 5.7.0-beta.8).** One question behind every item: would this family object? Code builds the
-items with its own ids (`M1..` one per meal the run may change, `ASK` for a change, `VARIETY` when code found a repeat, `T1..` one
-per person's target) and one call on the score tier (balanced-reasoning since fix round 2) answers them all: pass or fail, the reason and what to change, by id. An id
+**The plan scorer (`core/decide.ts`, 5.7.0-beta.8; fix round 3, 5.7.0-beta.10).** One question behind every item: would this
+family object? Code builds the items with its own ids (`M1..` one per meal in the run's scope, the id fixed by its place so it means
+the same meal every round; `ASK` for a change; `VARIETY` when code found a repeat; `T1..` one per person's target) and one call on
+the score tier (balanced-reasoning since fix round 2) answers them all: pass or fail, the reason and what to change, by id. An id
 left out is asked once more, then passes with a logged warning; an answer under an unknown id is dropped. The rubric is principles
 only (`SCORER_SYSTEM`); the family's own data carries the rest, said once: the people, hard rules, words per meal and targets,
 their recent 14 days, each meal's dishes once with who has each and their portion, the wishes that hold there in their own words,
-code's findings (facts to weigh, not verdicts) and "what changed" against the plan before the request. A target item gets code's
-day totals before and now and code's margin (`marginOf`: a mean a day over the plan's days 5% of the target further from it; no
-single-day rule); being short alone never fails. Variety findings leave out staples: the family's recent staples at that meal, a
-dish the meal's own words name, and a catalog base or side (`findings.ts stapleTest`). A scoring call that fails is asked once
-more; a revise round still unscored is dropped, and a first plan still unscored is kept with a logged warning (the run never fails
-for its scoring). Pass = no item fails; the loop keeps the round with fewer failing items, then the higher mean meal quality
-(0 to 4, ties only), and every round is scored on the whole plan. `score.ts` keeps the 5.6 LLM scorer for the tests' fakes
+code's findings (facts to weigh, not verdicts) and "what changed" against the plan before the request. A target item gives each
+day in code's numbers against the target or limit (`targetDayText`), with before → now on a change or once the plan moved from its
+first version (a new plan's first version is judged against the target itself), and a tenth of the target; it fails for a day over
+a stated limit by more than a little, a day this request took about a tenth of the target further away, or a target told out of
+reach chased with odd plates; being short of a told minimum never fails. Code's 5% mean rule (`marginOf`) is one more fact. "What
+to change" for any item never lowers a target holder's day or pushes one over a limit. In a change run the variety item judges only
+the repeats the change brought or made worse (`findings.ts varietySplit`; the rest are listed as context), the ask item never
+charges a meal a revise changed for another item (`askedBy`), and a like left out passes only on the planner's own reason, a rule or
+target every meal it could go in would break (`left_out`). A meal carried from an earlier scoring (`known`) is no item: its verdict
+is settled as it was and the meal is listed with the rest of the plan as context. Variety findings leave out staples: the family's
+recent staples at that meal, a dish the meal's own words name, and a catalog base or side (`findings.ts stapleTest`). A scoring call
+that fails is asked once more; a revise round still unscored is dropped, and a first plan still unscored is kept with a logged
+warning (the run never fails for its scoring). Pass = no item fails. `score.ts` keeps the 5.6 LLM scorer for the tests' fakes
 (`PLANNER_SCORER=llm`), its answer read into the same items.
+
+**The plan loop (`core/loop.ts planLoop`; review 2, fix round 3).** Plan, then code's numbers and findings, then the scorer, then at
+most `MAX_REVISE_ROUNDS` (2; the evals run 4) revise rounds on the failing meals in scope. Scope: a fresh plan's every meal it plans;
+a change run's named meals and the meals it changed, fixed after the first plan (a kept plan-again round adds its own). A meal whose
+item text reads as at an earlier scoring this run (`decide.ts mealSig`: dishes, portions, wants, what changed, code's findings) keeps
+that verdict and is not asked again, so rounds compare on the same verdicts. A round is kept when it fails fewer items, a tie on the
+higher mean meal quality. A dropped round is written into the next revise or plan-again prompt ("Tried before and dropped": the
+meals it changed, the items it made fail and the scorer's reasons), so no two rounds after a drop get the same prompt. Every plan
+and revise call gets each target holder's days in code's numbers (`decide.ts targetDayLines`, before → now on a change) and
+`plan.ts TARGET_GUARD`. An ask that fails naming no meal runs the plan call again once a run (`notMade`), then stays failed
+(`NOT_FITTED`). A target or variety miss on meals a change run did not change is only reported (still_short, what's in the way).
 
 **Meal Planner 5 (`server/core/`, design in `docs/v5-core.md`).** The meals run on one cycle (`core/cycle.ts`): read (one
 model call, saved as read: no second check call, owner 11 Dec), plan, score, revise, then the answer's facts (no reply call

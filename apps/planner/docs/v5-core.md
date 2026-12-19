@@ -199,11 +199,22 @@ At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedba
 Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now; an unknown purpose is balanced and logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
 scope, fasts, boxes on school days, categories stay pattern words) and the batched scoring prompts were lifted from 4.6.
 
-### The plan scorer (5.7.0-beta.8)
+### The plan scorer (5.7.0-beta.8) and the slim loop (5.7.0-beta.10)
 
-`core/decide.ts` replaced the decision-model scorer: one text call on the score tier answers every item (each meal, the change
-asked, variety, each target) with pass or fail, the reason and what to change, keyed by code's ids. See ARCHITECTURE.md, "The
-plan scorer". The household's `bars` and the separate reasons call are no longer used.
+`core/decide.ts` replaced the decision-model scorer: one text call on the score tier answers every item (each meal in scope, the
+change asked, variety, each target, the target judged day by day) with pass or fail, the reason and what to change, keyed by
+code's ids. See ARCHITECTURE.md, "The plan scorer" and "The plan loop". The household's `bars` and the separate reasons call are
+no longer used. Steps 3 and 4 above describe the older loop; today's (`core/loop.ts`):
+
+- Scope per run: a fresh plan's every meal it plans; a change run's named meals and the meals it changed. Only scope meals are
+  meal items or go to revise; the rest of the plan is the scorer's context. A target or variety miss on meals a change run did
+  not change is only reported (still_short, what's in the way).
+- Plan-again: an ask that fails naming no meal runs the plan call again with the scorer's reason (`notMade`), at most once a run;
+  still not made with no meal changed, the facts say NOT_FITTED.
+- Revise learning: a meal unchanged since an earlier scoring keeps that verdict; a dropped round's meals and the items it made
+  fail, with the scorer's reasons, go into the next revise or plan-again prompt; each target holder's days go into every plan and
+  revise prompt with the rule that a fix never lowers a day or pushes one over a limit.
+- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept when it fails fewer items, a tie on the higher meal quality.
 
 The read writes each need as what the family means, with common sense (`read.ts NEED_RULES`): for whom, only the meals and
 situations it is about, a dish preference only when that dish is in the meal (its words say so and `when` lists the dish words;
@@ -270,7 +281,11 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
   plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
   update owed, `next` says to call update_plan in the same turn and answer from its facts.
-- `update_plan { meals? }`: re-plans the meals tell's `plan_update` named. Before the first plan `{ ok, message, changed }`;
+- `update_plan { change?, meals?, needs?, likes?, kept? }`: tell's `plan_update`, passed exactly as it is, every field (review 2
+  I6: the planner holds nothing between tell and update_plan). `change` is the family's words, `meals` the meals they named (each
+  with `want` / `remove`), `needs` the ids of the needs the message saved or changed (one still not met is said so), `likes` the
+  likes the re-plan was forced for (a like is placed only when its dish is on a changed meal; otherwise it is `next_plan`), `kept`
+  what tell kept. Before the first plan `{ ok, message, changed }`;
   after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, send_to, kept?, kept_say? }`, or
   `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan

@@ -69,6 +69,23 @@ const weekOf = (date: string, from: string): number => Math.floor((Date.parse(`$
  *  the most times the family had it in a week of their recent days (weeks counted back from the plan's first day), one line when
  *  the plan's is higher and at least 2; and a dish on the plan's first day that they had the day before at the same meal. */
 export function varietyFindings(plan: readonly PlannedMeal[], history: readonly PlannedMeal[] = [], routine: readonly RoutineMeal[] = []): string[] {
+  return varietyItems(plan, history, routine).map((x) => x.line);
+}
+
+/** One variety finding: `key` the dish (and, for one right after they had it, the meal), `n` its most times in a week of the plan. */
+export type VarietyItem = { key: string; n: number; line: string };
+
+/** A change run's variety findings (fix round 3): the ones this change brought or made worse (`judged`: a dish more often than in
+ *  the plan before the request, or one not found there), and the ones already in the plan before (`before`: context, never a failure
+ *  now). */
+export function varietySplit(now: readonly VarietyItem[], before: readonly VarietyItem[]): { judged: string[]; before: string[] } {
+  const had = new Map(before.map((x) => [x.key, x.n]));
+  const worse = (x: VarietyItem) => !had.has(x.key) || x.n > had.get(x.key)!;
+  return { judged: now.filter(worse).map((x) => x.line), before: now.filter((x) => !worse(x)).map((x) => x.line) };
+}
+
+/** varietyFindings, each with its dish and count (varietySplit). */
+export function varietyItems(plan: readonly PlannedMeal[], history: readonly PlannedMeal[] = [], routine: readonly RoutineMeal[] = []): VarietyItem[] {
   const meals = cooked(plan).sort((a, b) => a.date.localeCompare(b.date));
   if (!meals.length) return [];
   const first = meals[0].date;
@@ -91,21 +108,21 @@ export function varietyFindings(plan: readonly PlannedMeal[], history: readonly 
   };
   const most = (s: Seen | undefined) => (s ? Math.max(...s.weeks.values()) : 0);
   const now = count(meals), before = count(past);
-  const lines: string[] = [];
+  const lines: VarietyItem[] = [];
   for (const [k, s] of now) {
     const n = most(s), had = most(before.get(k));
     if (n < 2 || n <= had) continue;
     const dates = s.keys.map((x) => x.slice(0, 10));
     const days = [...new Set(dates)].sort();
     const when = [days.length < dates.length ? "twice in one day" : "", days.some((d, i) => i > 0 && addDays(days[i - 1], 1) === d) ? "on back-to-back days" : ""].filter(Boolean).join(", ");
-    lines.push(`Dish ${s.label} comes ${n} times in a week of the plan (${s.keys.join(", ")}${when ? `; ${when}` : ""}); ${past.length ? (had ? `in their recent days at most ${had} time${had === 1 ? "" : "s"} in a week` : "not in their recent days") : "no recent days known"}.`);
+    lines.push({ key: k, n, line: `Dish ${s.label} comes ${n} times in a week of the plan (${s.keys.join(", ")}${when ? `; ${when}` : ""}); ${past.length ? (had ? `in their recent days at most ${had} time${had === 1 ? "" : "s"} in a week` : "not in their recent days") : "no recent days known"}.` });
   }
   const dayBefore = addDays(first, -1);
   for (const m of meals.filter((x) => x.date === first)) {
     const had = past.find((x) => x.date === dayBefore && slotOf(x.meal) === slotOf(m.meal));
     if (!had) continue;
     for (const d of m.dishes.filter((x) => !staple(x, m.meal) && had.dishes.some((y) => norm(y) === norm(x))))
-      lines.push(`Dish ${d.trim()} on ${mealKey(m)} comes right after they had it on ${mealKey(had)}.`);
+      lines.push({ key: `after|${norm(d)}|${slotOf(m.meal)}`, n: 1, line: `Dish ${d.trim()} on ${mealKey(m)} comes right after they had it on ${mealKey(had)}.` });
   }
   return lines;
 }

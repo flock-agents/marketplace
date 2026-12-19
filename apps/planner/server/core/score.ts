@@ -76,7 +76,7 @@ export const SCORE_SCHEMA = {
 
 /** One of code's findings on a meal (loop.ts): `who` the person whose plate it is about, null for the meal as a whole. */
 export type Note = { key: string; who: string | null; text: string };
-/** `toScore`: the meals judged, every round the same (the whole plan a run may change); `changeable`: the meals a failure may name
+/** `toScore`: the meals judged, every round the same (the meals in the run's scope); `changeable`: the meals a failure may name
  *  for change; `findings`: code's variety findings across the plan's days; `notes`: code's findings on each meal (a hard rule, a
  *  dish taken off still there, new dishes past the allowance); `changes`: each changed meal's "what changed" line against the plan
  *  before the request, portions included, by key; `change`: what the family asked, in their words. */
@@ -94,7 +94,17 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   /** When the family was told a person's target is not reachable with their meals, else null. */
   told?: (who: string, nutrient: Nutrient) => string | null;
   /** The family's own saved dishes (the dish book's). */
-  dishes?: readonly string[] };
+  dishes?: readonly string[];
+  /** Meals whose item is unchanged since an earlier scoring this run (fix round 3: dishes, portions and context the same), by key,
+   *  with that verdict: carried as it was, never asked again. */
+  known?: ReadonlyMap<string, Verdict>;
+  /** A change run's variety findings already in the plan before the request: context, never a failure now (fix round 3). */
+  findingsBefore?: readonly string[];
+  /** Meals a revise changed because another failing item asked for it (variety, a target, the meal's own check), by key, with
+   *  which: never charged to the ask (fix round 3). */
+  askedBy?: Readonly<Record<string, string>>;
+  /** What the planner left out of the change, with its reason (fix round 3: a like left out only for a rule or target). */
+  leftOut?: readonly { what: string; why: string }[] };
 
 /** The family's own ask for a meal, and what they took off it, as a scorer reads it: for that meal only, what they asked beats the
  *  standing needs ("egg curry on weekends", each person's boiled eggs); the needs stay for every other meal. */

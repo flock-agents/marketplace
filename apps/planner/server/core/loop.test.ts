@@ -299,6 +299,116 @@ describe("the slim plan cycle", () => {
       expect(seen[0]!.baseDays!.find((d) => d.who === "dad" && d.date === "2026-12-15")!.numbers.protein_g).toBe(20);
       expect(seen[0]!.told!("dad", "protein_g")).toBe("2026-12-12");
     });
+
+    // Fix round 3 ruling 4: the revise is told each target holder's days and that a fix never lowers one.
+    it("a revise is told each target holder's days, before this request → now, and the rule a fix keeps them by", async () => {
+      const prompts: { purpose: string; user: string }[] = [];
+      const ask: Ask = async (purpose, prompt) => { prompts.push({ purpose, user: prompt.user });
+        return { ok: true, json: { meals: [{ id: "2026-12-15|Lunch", status: "cook", dishes: ["Plain rice"], plates: [{ who: "dad", dishes: ["Plain rice"] }] }] } as any }; };
+      let n = 0;
+      const scorer: Scorer = async () => ({ ok: true, json: n++ === 0 ? scores(["2026-12-15 Lunch"]) : scores([]) });
+      const r = await planLoop(ask, scorer, { ...base, household: fam, range: [dadMeal("2026-12-15", "Dal rice")], change: "lighter lunches", numbers: book, maxRounds: 1 });
+      if (!r.ok) throw new Error("loop failed");
+      const revise = prompts.find((p) => p.purpose === "revise")!.user;
+      expect(revise).toContain("Each person with a target, day by day on the plan now (code's numbers):");
+      expect(revise).toContain("- Dad, at least 60 g protein a day, before this request → now: Tue 15 Dec 20 → 5 (55 short; 15 further from the target than before)");
+      expect(revise.replace(/\s+/g, " ")).toContain("A change never takes a target holder's day further from their target, and never pushes a day over a limit");
+    });
+  });
+
+  // Fix round 3 (eval 2: every revise round got the identical prompt, a re-roll that never learned why it was dropped).
+  it("a dropped round's meals and why it lost go to the next revise: two revise rounds never get the same prompt", async () => {
+    const revises: string[] = [];
+    let k = 0;
+    const ask: Ask = async (purpose, prompt) => {
+      k++;
+      if (purpose === "revise") revises.push(prompt.user);
+      return { ok: true, json: { meals: ids(prompt.user).filter((id) => purpose === "revise" || id.startsWith("2026-12-16")).map((id) => ({ id, status: "cook", dishes: [`Try ${k}`], plates: [{ who: "household", dishes: [`Try ${k}`] }] })) } as any };
+    };
+    // Round 0 fails Wednesday; every revise round also fails the ask (worse): every revise round is dropped.
+    let n = 0;
+    const scorer: Scorer = async () => { const first = n++ === 0; return { ok: true, json: { items: [
+      { id: "2026-12-16 Lunch", kind: "meal", ok: false, why: "too heavy", change: "a lighter lunch", meals: ["2026-12-16 Lunch"], quality: 1 },
+      { id: "ask", kind: "ask", ok: first, why: first ? "made" : "the lunch no longer gives what they asked", change: "", meals: [], quality: null }] } as Scores }; };
+    const r = await planLoop(ask, scorer, { ...base, change: "lighter lunches", maxRounds: 2 });
+    if (!r.ok) throw new Error("loop failed");
+    expect(revises).toHaveLength(2);
+    expect(revises[1]).not.toBe(revises[0]);
+    expect(revises[0]).not.toContain("Tried before and dropped");
+    expect(revises[1]).toContain("Tried before and dropped");
+    // The dropped candidate's meal as it tried it, and the item it made fail, with the scorer's reason.
+    expect(revises[1]).toContain("Try 2");
+    expect(revises[1]).toContain("the lunch no longer gives what they asked");
+  });
+
+  // Fix round 3 (eval 2: unchanged meals were scored again each round, and the noise dropped better rounds).
+  it("a meal unchanged since an earlier scoring keeps its verdict: never asked again, and a noisy verdict never drops a better round", async () => {
+    const seen: ScoreInput[] = [], logs: string[] = [];
+    const ask: Ask = async (purpose, prompt) => ({ ok: true, json: { meals: ids(prompt.user).filter((id) => purpose === "revise" || id >= "2026-12-16").map((id) => ({ id, status: "cook",
+      dishes: [`${purpose} ${id.slice(8, 10)}`], plates: [{ who: "household", dishes: [`${purpose} ${id.slice(8, 10)}`] }] })) } as any });
+    const v = (key: string, ok: boolean, why: string) => ({ id: key, kind: "meal" as const, ok, why, change: "", meals: [key], quality: ok ? 3 : 1 });
+    let n = 0;
+    // Round 0: Wednesday fails, Thursday passes. Round 1 (Wednesday revised): Wednesday passes; Thursday, unchanged, fails (noise).
+    const scorer: Scorer = async (i) => { seen.push(i); return { ok: true, json: { items: n++ === 0
+      ? [v("2026-12-16 Lunch", false, "too heavy"), v("2026-12-17 Lunch", true, "fine")]
+      : [v("2026-12-16 Lunch", true, "fine"), v("2026-12-17 Lunch", false, "noise")] } }; };
+    const r = await planLoop(ask, scorer, { ...base, change: "lighter lunches", maxRounds: 1 }, (l) => logs.push(l));
+    if (!r.ok) throw new Error("loop failed");
+    // The second scoring is told Thursday's earlier verdict; Thursday keeps its pass and round 1 is kept.
+    expect([...(seen[1]!.known?.values() ?? [])].map((x) => [x.id, x.ok])).toEqual([["2026-12-17 Lunch", true]]);
+    expect(r.scores.items.find((x) => x.id === "2026-12-17 Lunch")!.ok).toBe(true);
+    expect(logs.some((l) => /round 1 kept/.test(l))).toBe(true);
+    expect(r.plan.find((m) => m.date === "2026-12-16")!.dishes).toEqual(["revise 16"]);
+  });
+
+  // Fix round 3 (eval 2: in change runs variety failed repeats already in the plan, and the ask charged the changes variety asked for).
+  describe("a change run's variety and ask", () => {
+    const stew = (date: string, dish: string) => meal(date, dish);
+    const rng = [stew("2026-12-15", "Stew X"), stew("2026-12-16", "Stew X"), stew("2026-12-17", "Stew Y")];
+    const run = async (to: string, scorer?: Scorer) => {
+      const seen: ScoreInput[] = [];
+      const ask: Ask = async (purpose, prompt) => ({ ok: true, json: { meals: ids(prompt.user).filter((id) => purpose === "revise" || id.startsWith("2026-12-17")).map((id) => ({ id, status: "cook",
+        dishes: [purpose === "revise" ? "Stew Z" : to], plates: [{ who: "household", dishes: [purpose === "revise" ? "Stew Z" : to] }] })) } as any });
+      const r = await planLoop(ask, async (i) => { seen.push(i); return scorer ? scorer(i) : { ok: true, json: scores([]) }; }, { ...base, range: rng, change: "something new on Thursday", maxRounds: 1 });
+      if (!r.ok) throw new Error("loop failed");
+      return seen;
+    };
+    it("a repeat already in the plan before the request is context, never a variety finding to judge", async () => {
+      const seen = await run("Paneer stew");
+      expect(seen[0]!.findings).toEqual([]);
+      expect((seen[0]!.findingsBefore ?? []).some((f) => f.includes("Stew X"))).toBe(true);
+    });
+    it("a repeat this change made worse is judged", async () => {
+      const seen = await run("Stew X");
+      expect(seen[0]!.findings.some((f) => f.includes("Stew X comes 3 times"))).toBe(true);
+    });
+    it("a meal changed because another item asked for it is marked for the ask", async () => {
+      let n = 0;
+      const seen = await run("Stew X", async () => ({ ok: true, json: { items: n++ === 0
+        ? [{ id: "variety", kind: "variety", ok: false, why: "Stew X three days running", change: "another stew Thursday", meals: ["2026-12-17 Lunch"], quality: null }]
+        : [] } as Scores }));
+      expect(seen[1]!.askedBy?.["2026-12-17 Lunch"]).toContain("variety");
+    });
+  });
+
+  // Fix round 3 (eval 2: the scorer passed a like left out with no reason).
+  it("a like the plan leaves out goes to the scorer with the planner's reason", async () => {
+    const seen: ScoreInput[] = [];
+    const ask: Ask = async () => ({ ok: true, json: { meals: [], left_out: [{ what: "pasta", why: "every meal it could go in would break the vegetarian rule" }] } as any });
+    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: scores([]) }; }, { ...base, change: "Anay likes pasta" });
+    if (!r.ok) throw new Error("loop failed");
+    expect(seen[0]!.leftOut).toEqual([{ what: "pasta", why: "every meal it could go in would break the vegetarian rule" }]);
+  });
+
+  // Also (fix round 3): a plan-again for an ask not made runs at most once a run.
+  it("an ask still not made gets one plan-again a run, then the loop stops", async () => {
+    const asked: string[] = [];
+    const ask: Ask = async (purpose) => { asked.push(purpose); return { ok: true, json: { meals: [] } as any }; };
+    const failAsk: Scores = { items: [{ id: "ask", kind: "ask", ok: false, why: "nothing changed", change: "", meals: [], quality: null }] } as Scores;
+    const r = await planLoop(ask, async () => ({ ok: true, json: failAsk }), { ...base, change: "eat a bit lighter", maxRounds: 4 });
+    if (!r.ok) throw new Error("loop failed");
+    expect(asked).toEqual(["plan", "plan"]);
+    expect(r.askFailed).toBe(true);
   });
 
   it("new dishes past the week's allowance are a finding on the meals that brought them, never a revise of code's own", async () => {

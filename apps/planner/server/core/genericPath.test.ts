@@ -129,8 +129,8 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     const model = fakeModel({ read: [READ], plan: [{ meals: [] }], score: [notMade] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
-    // Planned again for it each round it stays not made (two rounds, as revise rounds), never a revise of every meal.
-    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score", "plan", "score"]);
+    // Planned again for it once (fix round 3: at most once a run), never a revise of every meal; then said as not done.
+    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
     expect(r.facts.notes).toContain(NOT_FITTED);
     expect(r.facts.notes).not.toContain(PLAN_FITS);
     expect(r.kept?.plan ?? null).not.toBe("already fits");
@@ -372,6 +372,17 @@ describe("a new like re-plans", () => {
     const r = await k.op("update_plan", told.plan_update);
     expect(r.facts.changed.map((m: any) => `${m.date} ${m.meal}`)).toEqual(["2026-12-02 Dinner"]);
     expect(r.facts.next_plan).toEqual(["Household: likes a new dish"]);
+  });
+
+  // Fix round 3 (the controller's ruling): a like is placed only when its dish is on a changed meal, whatever else changed.
+  it("a meal changed but the like's dish is on none of the changed meals: it waits for the next plan", async () => {
+    const read = { ...likeRead, needs: { upsert: [{ node: "household", text: "likes pasta", hard: false, said: { quote: "we like pasta" } }] } };
+    const other = meal("2026-12-04", "Dinner", ["Roti", "Aloo matar"]);
+    const model = fakeModel({ read: [read], plan: [{ meals: [other] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? other : m)), ["veg"])] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const r = await tellAndUpdate(k, { lines: [{ text: "we like pasta", who: "Yogesh" }] });
+    expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Aloo matar"]);
+    expect(r.facts.next_plan).toEqual(["Household: likes pasta"]);
   });
 
   it("no meal changed for it: the facts say it is saved for the next plan, and facts_say tells the Butler to say so", async () => {

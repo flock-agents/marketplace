@@ -12,7 +12,6 @@ import { appModel, arg, spend } from "./lib/model";
 import { checkPlan } from "../server/core/check";
 import { targetOf as t } from "../server/core/shapes";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
-import type { CallRow } from "./lib/model";
 import { EVAL_MAX_ROUNDS } from "../server/core/loop";
 // The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
 process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
@@ -55,7 +54,6 @@ function withRules(f: FamilyFixture, rules: Rule[]): FamilyFixture {
 }
 
 const DECIDE = arg("decide") ?? "typesafe/jev-1.14";
-const decideRows: CallRow[] = [];
 const WEEK = { from: "2026-12-14", to: "2026-12-20" };
 const NOW = "2026-12-08T12:00:00+05:30";
 
@@ -109,6 +107,6 @@ if (import.meta.main) {
   console.log("\n| rule | family | kept |\n|---|---|---|");
   for (const r of RULES) console.log(`| ${r.about} | ${r.family} | ${passes[r.id]}/${runs} |`);
   console.log(`\nmodel ${upstream.balanced} (fast ${upstream.fast}, plan/revise ${upstream.reasoning ?? upstream.balanced}), prod tiers; rules kept per run: ${totals.join(", ")} of ${RULES.length}; mean ${(totals.reduce((a, b) => a + b, 0) / runs).toFixed(1)}`);
-  console.log(`spend: $${(spend.cost + decideRows.reduce((a, r) => a + r.cost, 0)).toFixed(3)} over ${spend.calls} calls + ${decideRows.length} decisions (${decideRows.filter((r) => !r.ok).length} failed)`);
+  console.log(`spend: $${spend.cost.toFixed(3)} over ${spend.calls} calls`);
   if (arg("out")) writeFileSync(arg("out")!, JSON.stringify({ upstream, runs, passes, totals, log }, null, 1));
 }

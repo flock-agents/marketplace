@@ -5,10 +5,9 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../../server/testkit";
 import type { ModelCall } from "../../server/model";
-import { openRouterDecide } from "../../scripts/replay-v5";
 import { appModel, spend, type CallRow } from "../lib/model";
-import { commitSha, PROD_DECIDE, PROD_UPSTREAM, stubSearch } from "../lib/prod";
-import { fakeDecide, fakeJudge, fakePlannerModel } from "./fake";
+import { commitSha, PROD_UPSTREAM, stubSearch } from "../lib/prod";
+import { fakeJudge, fakePlannerModel } from "./fake";
 import { liveJudge, JUDGE_MODEL, type JudgeCall } from "./judge";
 import type { NutritionHousehold } from "./types";
 import { EVAL_MAX_ROUNDS } from "../../server/core/loop";
@@ -16,7 +15,6 @@ import { EVAL_MAX_ROUNDS } from "../../server/core/loop";
 process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 export const SHA = commitSha();
-export const decideRows: CallRow[] = [];
 export const searches = stubSearch();
 export type Home = Awaited<ReturnType<typeof boot>> & { calls: CallRow[]; logs: string[] };
 
@@ -35,7 +33,7 @@ export async function withHome<T>(h: NutritionHousehold, o: { fake: boolean; now
       return r;
     };
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model, now: () => new Date(o.now ?? h.now), log: (l) => logs.push(l), household: async () => h.facts,
-      scorer: "decide", decide: o.fake ? fakeDecide : openRouterDecide(PROD_DECIDE, decideRows), search: searches });
+      scorer: "decide", search: searches });
     return await fn(Object.assign(k, { calls, logs }));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -47,7 +45,7 @@ export const modelsLine = (fake: boolean) => fake
   ? "FAKE models (no paid call: plumbing only, scores mean nothing)"
   : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); scorer: the plan scorer on the score tier; judge ${JUDGE_MODEL}`;
 export const runLine = (fake: boolean) => `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${modelsLine(fake)}; web search STUBBED (${searches.asked.length} searches answered with no results)`;
-export const spendLine = () => `spend $${(spend.cost + decideRows.reduce((a, r) => a + r.cost, 0)).toFixed(3)}: ${spend.calls} model/judge calls + ${decideRows.length} decisions`;
+export const spendLine = () => `spend $${spend.cost.toFixed(3)}: ${spend.calls} model/judge calls`;
 
 export function save(out: string, lines: string[], json: unknown) {
   mkdirSync(out, { recursive: true });

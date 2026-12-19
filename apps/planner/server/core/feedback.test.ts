@@ -232,7 +232,8 @@ describe("M3: feedback", () => {
     // The scorer sees the whole plan: the meals this run did not change as context only (review 2 I2), no items.
     expect(model.calls[2].user).toContain("The rest of the plan (no items here; for variety and what the plan already has):\n");
     expect(model.calls[2].user).toContain("- Fri 4 Dec Dinner: Chapati, Palak paneer");
-    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, ASK, VARIETY.");
+    // Fix round 3: the plan's repeat was there before the request and this change made it no worse: context, no variety item.
+    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, ASK.");
     expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Moong dal");
     expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: the change asked: Thursday lunch still has moong dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));

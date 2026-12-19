@@ -28,7 +28,8 @@ export type Target = { date: string; meal: string; now?: PlannedMeal | null; wan
   options?: string[];
   /** For a revise: the portions now of the people with a target who eat this meal (nutrition.ts portionLines). */
   portions?: string[] };
-export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[] };
+/** `leftOut`: what the plan left out of the change, with which rule or target every meal it could go in would break (fix round 3). */
+export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[]; leftOut?: { what: string; why: string }[] };
 
 /** How a meal is planned: shared by the plan and the revise prompts. */
 const MEAL_RULES = `How a meal is planned:
@@ -52,6 +53,8 @@ const MEAL_RULES = `How a meal is planned:
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
+- A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
+  size, never a full meal with the new dish stacked on top.
 - Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.
 - When people at a meal need different things, prefer one shared base with small variations per person over separate dishes: a
   variation from the same dough, batter or pan costs the cook little (plain phulka for adults on low oil and high protein, and a
@@ -84,7 +87,9 @@ const MEAL_RULES = `How a meal is planned:
 - A dish the family keeps for a set day ("Friday is khichdi night") comes on that day and not on other days.
 - Variety: no dish two days running, at any meals of the two days (rajma at Saturday lunch and again at Sunday dinner is two days
   running), or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
-  family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept.
+  family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept. Across the plan's days each
+  meal rotates through its options about as much as this family's own recent weeks do (their recent meals are listed): never a
+  cycle of two options at a meal unless their own weeks show one.
 - Fit the cook: what shares a dough, batter, pan or pot is one piece of work (roti and a paratha from the same dough, rice and curd
   rice from one pot); a dish with its own separate preparation is more.
 - Needs and preferences ("less oil", "less spicy", "extra ghee on her chapati") are kept by the dishes you choose and
@@ -153,9 +158,13 @@ what still cannot be met after these steps stays short.`;
 /** Where a dish the family likes goes when they name no meal for it (owner, 20 Dec): a meal or two this week, for everyone (cooked
  *  once), where it costs anyone's target least; when no meal fits, it waits for the next plan. */
 export const LIKED_DISH_RULE = `A dish the family says they like, naming no meal, goes in a meal or two this week where it fits, for
-everyone at that meal (it is cooked once), at the meal where it costs any person's nutrition target least. When no meal fits it,
-it is not placed: it waits for the next plan.`;
+everyone at that meal (it is cooked once), at the meal where it costs any person's nutrition target least, taking the place of part
+of that meal. Leave it out only when every meal it could go in would break one of their rules or a target, and then say in
+left_out which rule or target that is.`;
 /** A target the family was already told is not reachable with their meals (owner, 20 Dec): neither chased nor lowered. */
+/** A fix and a target (fix round 3: the revise is told each target holder's days, so a variety or plate fix never spends them). */
+export const TARGET_GUARD = `A change never takes a target holder's day further from their target, and never pushes a day over a limit: when a
+dish on their plate changes, change it to one as dense in that nutrient (for a limit, no heavier in it), by the numbers given.`;
 export const RESTING_TARGET_RULE = `A target marked "told not reachable": the family already knows their meals cannot reach it. Do not
 chase it (no change to any meal for it), and do not lower it (no change that takes that person's day further from it).`;
 
@@ -195,6 +204,8 @@ export const PLAN_SCHEMA = {
         dish: { type: "string" }, preps: { type: "array", items: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] } } }, required: ["dish", "preps"] } } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
+    left_out: { type: "array", description: "Only for a change the family asked: a dish or wish of it you placed on no meal, and why: which of their rules or targets every meal it could go in would break. None: empty.",
+      items: { type: "object", properties: { what: { type: "string" }, why: { type: "string" } }, required: ["what", "why"] } },
   },
   required: ["meals"],
 };
@@ -214,7 +225,16 @@ export type PlanInput = {
   theirs?: readonly string[];
   /** When the family was told a person's target is not reachable with their meals, else null (RESTING_TARGET_RULE). */
   told?: (who: string, nutrient: Nutrient) => string | null;
+  /** Each target holder's days on the plan now, one line a target (decide.ts targetDayLines; fix round 3, TARGET_GUARD). */
+  targetDays?: string[];
+  /** The rounds tried before and dropped this run, one line each: what they changed and why they lost (fix round 3). */
+  tried?: string[];
 };
+
+/** The target holders' days and the rule a fix keeps them by; nothing when none. */
+const targetDaysSection = (i: PlanInput): string[] => (i.targetDays?.length ? ["Each person with a target, day by day on the plan now (code's numbers):", ...i.targetDays, TARGET_GUARD, ""] : []);
+/** The rounds tried and dropped, so a round never tries the same again; nothing when none. */
+const triedSection = (i: PlanInput): string[] => (i.tried?.length ? ["Tried before and dropped (each came out worse than the plan kept; find another way, never the same again):", ...i.tried, ""] : []);
 
 /** A target's id, as the prompt names it and the answer gives it back. */
 export const targetId = (t: Pick<Target, "date" | "meal">): string => `${t.date}|${t.meal}`;
@@ -375,6 +395,8 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     `Today: ${i.today}.`, "", ...sameDay,
     "Meals to fix:", ...i.targets.map((t) => targetLine(i.household, t, true)), "",
     ...reviseContext(i),
+    ...targetDaysSection(i),
+    ...triedSection(i),
     "The rest of the plan (dishes only, for variety):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
     REVISE_LAST,
@@ -391,6 +413,8 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     "Other meals in this range (dishes only):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
     ...findingsSection(i.findings ?? []),
+    ...targetDaysSection(i),
+    ...triedSection(i),
     ...(i.dishNotes.length ? ["What the family said about dishes before:", ...i.dishNotes, ""] : []),
     "Dish ideas (optional, by kind):", IDEAS_TEXT, "",
     PLAN_LAST,
@@ -418,7 +442,10 @@ const prepOf = (m: RawMeal, dishes: readonly string[]): Record<string, PrepAhead
   }
   return Object.keys(out).length ? out : undefined;
 };
-type RawPlan = { meals?: RawMeal[]; new_to_family?: string[] };
+type RawPlan = { meals?: RawMeal[]; new_to_family?: string[]; left_out?: { what?: unknown; why?: unknown }[] };
+/** What the plan left out, each with its reason (fix round 3). */
+const leftOutOf = (r: RawPlan): { what: string; why: string }[] =>
+  (Array.isArray(r.left_out) ? r.left_out : []).flatMap((x) => (str(x?.what) && str(x?.why) ? [{ what: str(x.what), why: str(x.why) }] : []));
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const STATUSES = new Set(["cook", "eat_out", "order_in", "leftovers", "skip"]);
@@ -510,15 +537,17 @@ export async function planStep(ask: Ask, i: PlanInput, purpose: "plan" | "revise
   const newToFamily = (Array.isArray(r.json.new_to_family) ? r.json.new_to_family : []).map(name).filter(Boolean);
   const missing = i.targets.filter((t) => !t.optional && !first.meals.some((m) => mealKey(m) === mealKey(t)));
   const own = (ms: PlannedMeal[]) => ms.map((m) => perPerson(m, i.household));
-  if (!missing.length) return { ok: true, json: { meals: own(first.meals), newToFamily } };
+  const leftOut = leftOutOf(r.json);
+  const lo = leftOut.length ? { leftOut } : {};
+  if (!missing.length) return { ok: true, json: { meals: own(first.meals), newToFamily, ...lo } };
   log(`plan: ${missing.length} of ${i.targets.length} meals not answered${first.stray.length ? ` (answered under unknown ids: ${first.stray.join(", ")})` : ""}${first.unknown.length ? ` (plates for ids not in the household: ${first.unknown.join(", ")})` : ""}; asked once more`);
   const again = planPrompt({ ...i, targets: missing, change: undefined }, purpose);
   const reason = `\n\nYour last answer did not plan these meals${skipped.length ? ` (it marked ${skipped.join(", ")} as not cooked, but nothing the family said makes that day's meal not cooked: plan them with dishes: the fixed meals listed on other dates are those dates' own, never these days', and a fast is a plate with no dishes)` : ""}${first.stray.length ? ` (it used ids that are not in the list: ${first.stray.join(", ")})` : ""}.`
     + (first.unknown.length ? ` It gave plates for ${first.unknown.join(", ")}, which are not ids in this household: a plate's who is the id listed under eating (${tree.map((n) => n.id).join(", ")}).` : "")
     + ` Plan each of them now, with its exact id (a meal nobody cooks too, with its status): ${missing.map(targetId).join(", ")}.`;
   const r2 = await ask<RawPlan>(purpose, { ...again, user: again.user + reason });
-  if (!r2.ok) return first.meals.length ? { ok: true, json: { meals: own(first.meals), newToFamily } } : r2;
+  if (!r2.ok) return first.meals.length ? { ok: true, json: { meals: own(first.meals), newToFamily, ...lo } } : r2;
   const second = matchMeals(Array.isArray(r2.json.meals) ? r2.json.meals : [], missing, tree);
   if (second.meals.length < missing.length) log(`plan: ${missing.length - second.meals.length} meals still not answered${second.unknown.length ? ` (plates for ids not in the household: ${second.unknown.join(", ")})` : ""}`);
-  return { ok: true, json: { meals: own([...first.meals, ...second.meals]), newToFamily: [...newToFamily, ...(Array.isArray(r2.json.new_to_family) ? r2.json.new_to_family.map(name) : [])] } };
+  return { ok: true, json: { meals: own([...first.meals, ...second.meals]), newToFamily: [...newToFamily, ...(Array.isArray(r2.json.new_to_family) ? r2.json.new_to_family.map(name) : [])], ...lo } };
 }
