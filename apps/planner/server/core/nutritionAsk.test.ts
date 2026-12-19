@@ -187,11 +187,28 @@ describe("the light snack offer (owner, 17 Dec)", () => {
     // The Week page reads whose slot it is.
     const { familyView } = await import("../family");
     expect(familyView(k.planner.week.households.load().household).slots.find((x) => x.name === "Evening snack")).toEqual({ name: "Evening snack", for: ["Ekta"] });
-    // A name already taken: the person's name is added; no name read: "Snack", as before.
+    // A name already taken by a slot for exactly these people is that slot (round 15, live run 14: never a second one); taken by
+    // someone else's: the person's name is added; no name read: "Snack", as before.
     const { withSnackSlot } = await import("./nutritionAsk");
     const h = k.planner.week.households.load().household;
-    expect(withSnackSlot(h, ["wife"], { name: "Evening snack", time: "17:00" })?.slot).toBe("Evening snack for Ekta");
+    const again = withSnackSlot(h, ["wife"], { name: "Evening snack", time: "17:00" })!;
+    expect(again.slot).toBe("Evening snack");
+    expect(again.household.routine.meals.length).toBe(h.routine.meals.length);
+    const son = withSnackSlot(h, ["son"], { name: "Evening snack", time: null })!;
+    expect(son.slot).toMatch(/^Evening snack for /);
+    expect(son.household.routine.meals.length).toBe(h.routine.meals.length + 1);
     expect(withSnackSlot(h, ["son"], null)?.slot).toBe("Snack");
+  });
+
+  // Live run 14 t4: the reply's read saved the slot "Evening snack" for her itself, and the snack yes then added "Evening snack for
+  // Ekta" beside it: one slot only, planned; never an empty twin.
+  it("a yes whose read also saves the slot for her makes one slot, with the snack's words", async () => {
+    const slot = { routine: { slots: { upsert: [{ id: null, name: "Evening snack", for: ["wife"], time: "17:00", weekdays: [] }] } } };
+    const { k } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ ...slot, snack_yes: true, snack_slot: { name: "Evening snack", time: "17:00" } })]);
+    await say(k, "Ekta should get 70 g of protein a day");
+    await say(k, "Yes, add an evening snack for her.");
+    const mine = k.planner.week.households.load().household.routine.meals.filter((m) => m.for?.includes("wife"));
+    expect(mine.map((m) => [m.name, m.time, m.usual])).toEqual([["Evening snack", "17:00", "A light, healthy snack"]]);
   });
 
   it("a no: never asked again, the slots unchanged", async () => {

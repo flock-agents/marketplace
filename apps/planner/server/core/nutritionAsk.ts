@@ -151,9 +151,18 @@ export function withSnackSlot(h: Household, ids: readonly string[], named: { nam
   const names = who.map((id) => h.tree.find((n) => n.id === id)!.name.trim());
   // The name and time the reply or the offer named (the read's snack_slot; live run 8: "Snack" with no time), else "Snack".
   const base = named?.name.trim() || "Snack";
+  const time = named?.time && /^\d{2}:\d{2}$/.test(named.time) ? named.time : null;
+  // A slot of that name already for exactly these people (live run 14: the same reply's read saved "Evening snack" for her, and a
+  // second "Evening snack for Ekta" was added, never planned, an empty row every day) is the snack: one slot, given its words.
+  const same = (m: RoutineMeal) => [base, `${base} for ${andList(names)}`].some((x) => m.name.trim().toLowerCase() === x.toLowerCase())
+    && !!m.for?.length && m.for.length === who.length && who.every((id) => m.for!.includes(id));
+  const had = h.routine.meals.find(same);
+  if (had) {
+    const meals = h.routine.meals.map((m) => (m === had ? { ...m, usual: m.usual?.trim() ? m.usual : "A light, healthy snack", ...(!m.time && time ? { time } : {}) } : m));
+    return { household: { ...h, routine: { ...h.routine, meals } }, slot: had.name };
+  }
   const name = [base, `${base} for ${andList(names)}`].find((s) => !taken(s));
   if (!name) return null;
-  const time = named?.time && /^\d{2}:\d{2}$/.test(named.time) ? named.time : null;
   const slot: RoutineMeal = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, for: who, usual: "A light, healthy snack", ...(time ? { time } : {}) };
   // Between lunch and dinner: placed before the last slot of the day when the routine ends with one.
   const meals = [...h.routine.meals];

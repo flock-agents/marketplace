@@ -72,6 +72,9 @@ export type SetupState = {
   whichDish?: { ask: string; quote: string; dishes: string[]; at: string } | null;
   /** Every dish ever offered so (never offered twice). */
   dishesOffered?: string[];
+  /** Each target said to be short ("<person id>|<nutrient>|<min>|<max>", cycle.ts shortKey): not said again on a request about
+   *  someone else (owner, 19 Dec: "call it quits"). */
+  shortSaid?: string[];
   doneAt?: string | null;
   /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
    *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the

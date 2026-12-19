@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { bareKey, changeScope, heldNow, planLoop } from "./loop";
+import { aboutOnly, bareKey, changeScope, heldNow, onStep, planLoop } from "./loop";
 import { PLAN_SYSTEM } from "./plan";
 import { applyChanges } from "./edits";
 import { emptyHousehold } from "./householdStore";
@@ -979,9 +979,9 @@ describe("nutrition targets in the plan loop", () => {
   });
 
   // R6-3 (owner, 18 Dec): "if a dish is liked by one person it is made for everyone, unless there is a strong dislike for one
-  // person": a like about one person is not held to their plate; the others' target gaps still stay out of its revise.
-  // Re-review 8, R8-1: with no plate held, everyone's plate may change, so every tracked person's target gap is in the revise.
-  it("a re-check about one person's like lets the shared meal change for everyone, and revises for everyone's target gaps", async () => {
+  // person": a like about one person is not held to their plate. Owner, 19 Dec ("do the 4 rounds ... then call it quits"; live
+  // run 14): its revise is about the like only, never another person's target gap (supersedes re-review 8 R8-1).
+  it("a re-check about one person's like lets the shared meal change for everyone, and never revises for another's target gap", async () => {
     const h = fam(true);
     h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true },
       needs: [{ id: "pasta", text: "likes pasta", meals: [], hard: false, said: { quote: "Mom likes pasta" } }] } as never);
@@ -1007,8 +1007,78 @@ describe("nutrition targets in the plan loop", () => {
     const out = await planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
       changedNeeds: new Set(["pasta"]), numbers: bookOf(["plain rice", "pasta"]), recheck: { meals: new Set(["2026-12-15 Lunch"]), who: new Set(["mom"]), hold: new Set() } });
     if (!out.ok) throw new Error("loop failed");
-    expect(reviseUser.join("\n")).toContain("protein of their 60 g");
+    expect(reviseUser.length).toBeGreaterThan(0);
+    expect(reviseUser.join("\n")).not.toContain("protein of their 60 g");
+    expect(reviseUser.join("\n")).not.toContain("Dishes rich in");
     expect(out.plan.find((m) => m.date === "2026-12-15")!.plates.map((p) => p.dishes)).toEqual([["Pasta"], ["Pasta"]]);
+  });
+
+  // Owner, 19 Dec ("call it quits"): a meal asked for that names nobody is no request about anyone's target: its plan lists no
+  // target and no revise is sent for a gap; an ask naming the person (or a need of theirs changed now) is, and may try again.
+  it("a meal asked for that names nobody never chases a target; one naming the person does", async () => {
+    const go = async (want: string) => {
+      const r = rig("Dal rice");
+      const out = await planLoop(r.ask, r.scorer, { household: fam(true), today: "2026-12-14", range: [], targets: [{ ...days[0], want }], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+        changedNeeds: new Set(), numbers: bookOf(["plain rice", "paneer curry"]) });
+      if (!out.ok) throw new Error("loop failed");
+      return r;
+    };
+    const plain = await go("something with rice");
+    expect(plain.planUser[0]).not.toContain("Their nutrition targets");
+    expect(plain.planUser[0]).not.toContain("Dishes rich in");
+    expect(plain.revisedIds).toEqual([]);
+    const dad = await go("more protein for Dad");
+    expect(dad.planUser[0]).toContain("Their nutrition targets");
+    expect(dad.revisedIds[0]).toEqual(["2026-12-15|Lunch"]);
+  });
+
+  // Owner, 19 Dec: a round that breaks a wish the kept plan meets is never kept (live run 14: the pasta turn kept rounds the scorer
+  // logged "eat a bit lighter" NOT MET on, and Viru's trims were gone).
+  it("a round that breaks a wish the plan met, on a plate it changed, is not kept", async () => {
+    const h = fam(true);
+    const dadNode = h.tree.find((n) => n.id === "dad")!;
+    dadNode.targets = [];
+    dadNode.needs = [{ id: "lighter", text: "eats lighter", meals: [], hard: false, said: { quote: "Dad eats lighter" } } as never];
+    h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true },
+      needs: [{ id: "pasta", text: "likes pasta", meals: [], hard: false, said: { quote: "Mom likes pasta" } }] } as never);
+    const both = (dish: string) => [{ who: "dad", dishes: [dish] }, { who: "mom", dishes: [dish] }];
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
+      if (purpose === "numbers") return { ok: true, json: { dishes: [] } as any };
+      return { ok: true, json: { meals: ids(prompt.user).map((id) => ({ id, status: "cook", dishes: ["Pasta"], plates: both("Pasta") })) } as any };
+    };
+    const scorer: Scorer = async (input) => {
+      const pasta = input.plan.some((m) => m.plates.some((p) => p.who === "dad" && p.dishes.includes("Pasta")));
+      return { ok: true, json: { meals: [{ date: "2026-12-15", meal: "Lunch", plates: [{ who: "mom", score: pasta ? 9 : 3, ok: pasta, why: pasta ? "fine" : "no pasta" }, { who: "dad", score: 8, ok: true, why: "fine" }] }],
+        sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [{ id: "lighter", met: !pasta, why: pasta ? "heavier now" : "light", meals: [] }, { id: "pasta", met: pasta, why: "", meals: [] }] } as unknown as Scores };
+    };
+    const logs: string[] = [];
+    const range = [{ date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: both("Plain rice") }] as unknown as PlannedMeal[];
+    const out = await planLoop(ask, scorer, { household: h, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: new Set(["pasta"]), recheck: { meals: new Set(["2026-12-15 Lunch"]), who: new Set(["mom"]), hold: new Set() } }, (l) => logs.push(l));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.plan[0]!.dishes).toEqual(["Plain rice"]);
+    expect(logs).toContain("loop: round 1 breaks a wish the plan met: lighter");
+    expect(out.unmet).toEqual([{ id: "pasta", who: "mom", text: "likes pasta" }]);
+  });
+
+  it("a revise's portions: only for the people the change is about, and on their dish's step", () => {
+    const m = { date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice", "Paneer curry"], plates: [{ who: "dad", dishes: ["Plain rice", "Paneer curry"] }],
+      portions: [{ who: "dad", dish: "Plain rice", count: 0.9 }, { who: "mom", dish: "Plain rice", count: 1 }] } as unknown as PlannedMeal;
+    const logs: string[] = [];
+    expect(aboutOnly(m, (w) => w === "dad", (l) => logs.push(l)).portions).toEqual([{ who: "dad", dish: "Plain rice", count: 0.9 }]);
+    expect(logs).toEqual(["loop: 2026-12-15 Lunch: portions of mom not changed: this change is not about them"]);
+    expect(aboutOnly(m, () => false).portions).toBeUndefined();
+    const h = fam(true);
+    h.tree.find((n) => n.id === "dad")!.portions = [{ dish: "Plain rice", count: 1, by: "model" }, { dish: "Paneer curry", count: 1, by: "model" }];
+    const nb = bookOf(["plain rice", "paneer curry"]).of;
+    // 0.9 of a katori, against 1 now: the nearest step is the count now, so one step down (live run 14: shown as "1").
+    const step = (count: number, dish = "Plain rice") => onStep({ ...m, portions: [{ who: "dad", dish, count }] }, h, nb).portions![0]!.count;
+    expect(step(0.9)).toBe(0.75);
+    expect(step(0.6)).toBe(0.5);
+    expect(step(1.1, "Paneer curry")).toBe(1.25);
+    expect(step(0.1)).toBe(0.25);
+    expect(step(0.75)).toBe(0.75);
   });
 
   // Owner, 19 Dec ("share the paneer bhurji and cook once"; live run 13: Ekta's target put the dense dish on her plate only, five

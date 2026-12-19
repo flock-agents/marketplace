@@ -577,14 +577,19 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     // Round 4 (brief: still_short only when it bears on this turn, a plan changed or shown among them): a re-plan for something
-    // else names a tracked person's gap only on the days it shows, never the rest of the week's.
-    it("a standing gap on a re-plan for something else: only the shown day's, no offer again (review I2a, round 4)", async () => {
+    // else names a tracked person's gap only on the days it shows, never the rest of the week's. Owner, 19 Dec ("call it quits"):
+    // a target already said to be out of reach is not said again on it at all; one never said is, on the shown days only.
+    it("a standing gap on a re-plan for something else: not said again once said; else only the shown day's; no offer again (review I2a, round 4)", async () => {
       const paneer = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "something with paneer" }], answered: [], saved: [], plan_ok: false };
       const dinner = { meals: day("2026-12-03", ["Lemon rice"], ["Phulka", "Paneer bhurji", "Aloo gobi"]).filter((m) => m.meal === "Dinner") };
       const model = fakeModel({ read: [aim, paneer], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED, dinner], plan: [dinner], numbers: [numbersFor], suggest: [found] });
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
       expect(first.still_short[0].dates.length).toBeGreaterThan(1);
+      expect(k.planner.week.households.load().setup.shortSaid).toEqual(["appa|protein_g|200|"]);
+      // As if never said (a home from before round 15): the shown days' gaps only.
+      const cur = k.planner.week.households.load();
+      k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: [] } }, "test");
       const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "make Wednesday dinner something with paneer", who: "Lata" }] });
       // The open first plan is shown again in full (its three days): the gaps are those days' only.
       const shown = [...String(r.view).matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1]);
@@ -601,6 +606,12 @@ describe("the nutrition offer and the read-back", () => {
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
       expect(new Set(first.still_short.flatMap((x: { dates: string[] }) => x.dates)).size).toBeGreaterThan(1);
+      // Said already (round 15): a question about a meal does not say it again.
+      const again = await tellAndUpdate(k, { lines: [{ id: "q0", text: "what's for dinner on Thursday?", who: "Lata" }] });
+      expect(again.still_short).toEqual([]);
+      // Never said: that meal's day only.
+      const cur = k.planner.week.households.load();
+      k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: [] } }, "test");
       const r = await tellAndUpdate(k, { lines: [{ id: "q", text: "what's for dinner on Thursday?", who: "Lata" }] });
       expect(r.still_short.length).toBeGreaterThan(0);
       expect([...new Set(r.still_short.flatMap((x: { dates: string[] }) => x.dates))]).toEqual(["2026-12-03"]);

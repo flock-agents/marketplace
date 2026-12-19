@@ -245,8 +245,8 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
     expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6", "5.7.8"]);
-    // 5.7.7 (measures) and 5.7.9 (a man's big bowl) come after them and run once they are done.
-    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9"]);
+    // 5.7.7 (measures), 5.7.9 (a man's big bowl) and 5.7.10 (one snack slot) come after them and run once they are done.
+    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9", "5.7.10"]);
   });
 
   it("on Viru-like notes (a wife, a son aged four): one call; age and sex filled where missing; a kept age stays; stages follow", async () => {
@@ -593,7 +593,8 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
     const logged: string[] = [];
     await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
     // 5.7.9 runs right after it (no catalog big-bowl rows here).
-    expect(logged).toEqual(['data 5.7.8 (measures the numbers read gives): {"numbers":2,"rows":3,"homes":1}', 'data 5.7.9 (a man\'s big bowl): {"rows":0,"cleared":0,"homes":0}']);
+    expect(logged).toEqual(['data 5.7.8 (measures the numbers read gives): {"numbers":2,"rows":3,"homes":1}', 'data 5.7.9 (a man\'s big bowl): {"rows":0,"cleared":0,"homes":0}',
+      'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}']);
     expect(k.rows("house")[0].data_version).toBe(LAST);
     // One call, for the two dishes no catalog and no family gave numbers for (the catalog's Milk and chai need none).
     expect(model.purposes()).toEqual(["numbers"]);
@@ -698,8 +699,8 @@ describe("the 5.7.9 upgrade (a man's big bowl)", () => {
     const k = await home();
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}']);
-    expect(k.rows("house")[0].data_version).toBe("5.7.9");
+    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}', 'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.10");
     expect(of(k, "viru")).toEqual([
       { dish: "Steamed rice", count: 1, by: "model", stage: "man" },
       // A row from before stages were kept: sized for the stage the person has now.
@@ -721,8 +722,43 @@ describe("the 5.7.9 upgrade (a man's big bowl)", () => {
   });
 
   it("runs after 5.7.8, once that model step is done", async () => {
-    expect(UPGRADES.at(-1)!.version).toBe("5.7.9");
+    expect(UPGRADES.map((u) => u.version)).toContain("5.7.9");
     expect(olderThan(MODEL_UPGRADES.at(-1)!.version, "5.7.9")).toBe(true);
-    expect(LAST).toBe("5.7.9");
+  });
+});
+
+// Round 15 (live run 14): the snack yes added "Evening snack for Ekta" while the same reply's read saved "Evening snack" for her,
+// never planned: an empty row every day. And a revise's 0.9 big bowl showed as 1.
+describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () => {
+  it("drops the never-planned twin slot (its time kept on the other), and puts a revise's off-step one-meal rows on the step", async () => {
+    const { house } = await import("./db/schema");
+    const k = await boot({ now: () => NOW });
+    runUpgrades(k.kit.db, () => {}, NOW, () => {});
+    k.kit.db.update(house).set({ data_version: "5.7.9" }).run();
+    const stored = k.planner.week.households.load();
+    const person = (id: string, extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });
+    const tree = [person("household", { kind: "household", nutrition: { on: true } }), person("ekta"), person("anay"),
+      person("viru", { portions: [{ dish: "Steamed rice", count: 1, by: "model", stage: "man" }, { dish: "Steamed rice", date: "2026-12-21", meal: "Lunch", count: 0.9, by: "model" },
+        { dish: "Phulka", date: "2026-12-21", meal: "Dinner", count: 3.5, by: "model" }, { dish: "Steamed rice", date: "2026-12-22", meal: "Lunch", count: 0.6, by: "model" }] })];
+    const meals = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Evening snack", for: ["ekta"], time: "17:00" }, { name: "Evening snack for Ekta", for: ["ekta"], usual: "A light, healthy snack" },
+      { name: "Snack", for: ["anay"] }, { name: "Snack for Anay", for: ["anay"] }, { name: "Dinner" }];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: tree as never, routine: { ...stored.household.routine, meals } as never } }, "app");
+    // The twin with " for Ekta" was planned; both of Anay's were (nothing goes there).
+    k.planner.week.plans.save([{ date: "2026-12-21", meal: "Evening snack for Ekta", status: "cook", dishes: ["Roasted chana"], plates: [{ who: "ekta", dishes: ["Roasted chana"] }] },
+      { date: "2026-12-21", meal: "Snack", status: "cook", dishes: ["Apple"], plates: [{ who: "anay", dishes: ["Apple"] }] },
+      { date: "2026-12-22", meal: "Snack for Anay", status: "cook", dishes: ["Banana"], plates: [{ who: "anay", dishes: ["Banana"] }] }] as never, "app");
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.10 (one snack slot and portions on their step): {"slots":1,"rows":2,"homes":1}']);
+    const after = k.planner.week.households.load().household;
+    expect(after.routine.meals.map((m) => [m.name, m.time ?? null])).toEqual([["Breakfast", null], ["Lunch", null], ["Evening snack for Ekta", "17:00"], ["Snack", null], ["Snack for Anay", null], ["Dinner", null]]);
+    // 0.9 of a big bowl against his usual 1: one step under (¾); 0.6: the nearest (½); 3.5 phulka is on its step.
+    expect(after.tree.find((n) => n.id === "viru")!.portions!.filter((r) => r.date).map((r) => r.count)).toEqual([0.75, 3.5, 0.5]);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+  });
+
+  it("is the last step", () => {
+    expect(UPGRADES.at(-1)!.version).toBe("5.7.10");
+    expect(LAST).toBe("5.7.10");
   });
 });

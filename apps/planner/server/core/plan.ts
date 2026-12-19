@@ -41,7 +41,9 @@ const MEAL_RULES = `How a meal is planned:
   needs or what the family said about that meal for them ask for it (their usual dish, the staple they eat instead, a rule). Plan
   the fewest dishes for the meal that meet everyone's needs and targets: two people who eat the same kind of dish there share one.
 - A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks
-  that person's needs or what the family said about that meal for them, which keeps what it had. The same holds for a dish
+  that person's needs or what the family said about that meal for them, which keeps what it had. A packed plate, and a meal
+  eaten away from the table, takes such a dish only when it fits how that meal is packed and eaten (the family's words for it);
+  otherwise that plate keeps what it had. The same holds for a dish
   brought in for a wish about a nutrient (more or less of it), with or without a number. A wish about one person's amount
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
@@ -197,6 +199,8 @@ export type PlanInput = {
   /** For a plan with someone holding a target, or a revise with someone short of one: catalog dishes dense in that nutrient that
    *  fit their hard rules (suggest.ts richDishes), ideas the model may choose from, never must. */
   rich?: { nutrient: string; lines: string[] };
+  /** The people this run is about (loop.ts about): only their targets are listed and only their portions may move. None: everyone. */
+  aims?: ReadonlySet<string>;
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -286,12 +290,14 @@ const HELD_SHORT = { type: "array", description: "Only for a person still short 
   items: { type: "object", properties: { who: { type: "string" }, why: { type: "string" } }, required: ["who", "why"] } };
 /** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal may carry portions (PORTION_RULE),
  *  only for the people with a nutrition target (review M1: never a group, the household, or someone told their numbers only). */
-export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise" = "plan"): object {
+export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise" = "plan", aims: ReadonlySet<string> | null = null): object {
   const ids = h.tree.map((n) => n.id);
   const meal = PLAN_SCHEMA.properties.meals.items;
-  const holders = trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && n.targets?.length).map((n) => n.id) : [];
+  // Only the people the run is about (loop.ts about; owner, 19 Dec): anyone else's target and portions are not this run's.
+  const mine = (id: string) => !aims || aims.has(id);
+  const holders = trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && n.targets?.length && mine(n.id)).map((n) => n.id) : [];
   // A portion may also move for a person's own amount wish (PORTION_RULE; round 14 fix 8); held_short is only for a target.
-  const sized = portionHolders(h).map((n) => n.id);
+  const sized = portionHolders(h).filter((n) => mine(n.id)).map((n) => n.id);
   const portions: { portions?: object; held_short?: object } = purpose === "revise" && sized.length ? { portions: { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: sized } } } },
     ...(holders.length ? { held_short: { ...HELD_SHORT, items: { ...HELD_SHORT.items, properties: { ...HELD_SHORT.items.properties, who: { type: "string", enum: holders } } } } } : {}) } : {};
   if (!ids.length && !portions.portions) return PLAN_SCHEMA;
@@ -312,15 +318,16 @@ export function countsSection(h: Household): string[] {
 
 /** Each tracked person's targets in plain words (nutrition.ts targetsText), one line each, so the first plan meets them where it
  *  can and revise handles only what is left: "- Dad: at least 60 g protein". Every target is firm (owner, 15 Dec). Nothing at all
- *  when no tracked person has a target. */
-export function targetsSection(h: Household): string[] {
-  const lines = tracked(h).flatMap((n) => { const t = targetsText(h, n.id); return t ? [`- ${n.name}: ${t}`] : []; });
+ *  when no tracked person has a target. `aims`: the people the run is about (loop.ts about; owner, 19 Dec: a target that was
+ *  called quits is not chased by an unrelated request); null: everyone. */
+export function targetsSection(h: Household, aims: ReadonlySet<string> | null = null): string[] {
+  const lines = tracked(h).filter((n) => !aims || aims.has(n.id)).flatMap((n) => { const t = targetsText(h, n.id); return t ? [`- ${n.name}: ${t}`] : []; });
   return lines.length ? ["Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):", ...lines, TARGET_HABIT_RULE, ""] : [];
 }
 
 /** The plan prompt; a revise gets the small, focused one. */
 export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): { system: string; user: string; schema: object } {
-  const schema = planSchema(i.household, purpose);
+  const schema = planSchema(i.household, purpose, i.aims ?? null);
   const sameDay = [...(i.targets.some((t) => t.date === i.today) ? [SAME_DAY_LINE, ""] : []), ...(i.targets.some((t) => t.date === addDays(i.today, 1)) ? [NEXT_DAY_LINE, ""] : [])];
   if (purpose === "revise") return { system: systemFor(REVISE_SYSTEM, i.household), schema, user: [
     `Today: ${i.today}.`, "", ...sameDay,
@@ -333,7 +340,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     `Today: ${i.today}. New dishes allowed this week: about ${i.newDishesPerWeek}.`, "", ...sameDay,
     "Household:", planningText(i.household), "",
     ...countsSection(i.household),
-    ...targetsSection(i.household),
+    ...targetsSection(i.household, i.aims ?? null),
     ...richSection(i),
     "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t, false)), "",
     ...rulesSection(i.household),

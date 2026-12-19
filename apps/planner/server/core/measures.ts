@@ -28,3 +28,12 @@ export function convert(count: number, from: Measure, to: Measure): number | nul
   const a = ML[from], b = ML[to];
   return a === undefined || b === undefined ? null : (count * a) / b;
 }
+
+/** The measure a dish's own name leads with, after its count ("One bowl tomato soup", "2 glasses buttermilk"): the family's words
+ *  for how it is served (live run 14: "One bowl … soup" read as a big bowl, live run 13 a katori). "bowl", the measure's old name
+ *  (150 ml, upgrades.ts 5.7.7), is a katori. `name`: lower case, its count already off. None: null. */
+export function leadMeasure(name: string): Measure | null {
+  const t = name.trim().toLowerCase().replace(/\s+/g, " ");
+  for (const m of [...MEASURES].sort((a, b) => b.length - a.length)) if (new RegExp(`^${m}(?:e?s)?\\b`).test(t)) return m;
+  return /^bowls?\b/.test(t) ? "katori" : null;
+}

@@ -42,8 +42,11 @@ export type PlanStore = {
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
   /** `keptOff(who)(dish)`: the family's rules keep the dish off that person's plate (check.ts keptOffPlate); none: nothing is.
    *  `ownWords(who)`: that person said something of their own for this meal (check.ts ownNeedAt); none: nobody did. */
+  /** `swapTo`: the people whose plates lost a dish earlier in the same edit session (meals.ts): a dish only added now goes onto
+   *  their plates, as a swap (owner: a swap reaches only the plates that had the dish taken off). Returns the people whose plates
+   *  lost a dish in this edit. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string,
-    keptOff?: (who: string) => (dish: string) => boolean, ownWords?: (who: string) => boolean): void;
+    keptOff?: (who: string) => (dish: string) => boolean, ownWords?: (who: string) => boolean, swapTo?: ReadonlySet<string>): { lost: string[] };
   /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
    *  family's own edits stay. Returns how many were removed. */
   removeMeals(meals: readonly string[], from: string, by: string): number;
@@ -51,7 +54,8 @@ export type PlanStore = {
 
 /** Each person's plate after the family's menu edit (live run 11 bug 1; re-review 6 R6-1), `before` and `now` the menus:
  *  - a dish taken off the menu leaves every plate;
- *  - a swap (a dish taken off and one added): the dish added goes onto the plates that held a dish taken off;
+ *  - a swap (a dish taken off and one added): the dish added goes onto the plates that held a dish taken off; so does a dish only
+ *    added in the edit session that took one off earlier (`swapTo`, those plates' people);
  *  - a dish only added (owner, 19 Dec: "cook once"): onto every plate with dishes, but a plate of its person's own words for this
  *    meal (`ownWords`: a need of theirs naming it) that shares no dish with another plate (live run 13: a soup-only dinner);
  *  - when no plate takes it either way, onto every plate with dishes;
@@ -60,7 +64,7 @@ export type PlanStore = {
  *  - a plate with no dishes (someone fasting through it) stays so; a person's own dish still on the menu stays theirs;
  *  - never a dish the family's rules keep off that person's plate (`keptOff`, the plan's own check). */
 export function editPlates(old: readonly Plate[], before: readonly string[], now: readonly string[], keptOff: (who: string) => (dish: string) => boolean,
-  ownWords: (who: string) => boolean = () => false): Plate[] {
+  ownWords: (who: string) => boolean = () => false, swapTo: ReadonlySet<string> = new Set()): Plate[] {
   const key = (x: string) => x.trim().toLowerCase();
   const holds = (p: Plate, d: string) => p.dishes.some((x) => key(x) === key(d));
   const sharedOf = (plates: readonly Plate[], menu: readonly string[]) => menu.filter((d) => plates.filter((p) => holds(p, d)).length >= Math.min(2, plates.length));
@@ -70,7 +74,9 @@ export function editPlates(old: readonly Plate[], before: readonly string[], now
   const swap = (p: Plate) => p.dishes.some((x) => gone.has(key(x)));
   // A plate of its own: it shares no dish with another plate (one plate alone shares with nobody, and is not one).
   const ownPlate = (p: Plate) => full.length > 1 && !p.dishes.some((d) => full.some((q) => q !== p && holds(q, d)));
-  const takes = (p: Plate) => (gone.size ? swap(p) : !(ownPlate(p) && ownWords(p.who)));
+  // A dish only added in the edit session that took a dish off some plates (`swapTo`; live run 14: remove-then-add in the meal
+  // editor put Kachumber salad on Anay's plate, who never had the Cucumber salad) is the second half of that swap.
+  const takes = (p: Plate) => (gone.size ? swap(p) : swapTo.size && full.some((q) => swapTo.has(q.who)) ? swapTo.has(p.who) : !(ownPlate(p) && ownWords(p.who)));
   const anyTakes = full.some(takes);
   const kept = old.map((p): Plate => {
     if (!p.dishes.length) return p;
@@ -168,7 +174,8 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         db.update(slot_days).set({ asked: JSON.stringify(list), updated_at: new Date().toISOString(), updated_by: by }).where(where).run();
       }
     },
-    saveEdit(e, by, keptOff, ownWords) {
+    saveEdit(e, by, keptOff, ownWords, swapTo) {
+      const lost: string[] = [];
       db.transaction(() => {
         // Each person's plate follows the menu (live run 11 bug 1; re-review 6 R6-1): editPlates.
         const had = db.select().from(slot_days).where(and(eq(slot_days.date, e.date), eq(slot_days.slot, e.meal))).get();
@@ -176,13 +183,17 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         if (had && e.dishes) {
           const before = db.select({ dish: slot_dishes.dish }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, had.id)).all().map((x) => x.dish);
           const old = json<Plate[]>(had.plates, []);
-          if (old.length) plates = JSON.stringify(editPlates(old, before, e.dishes.map((x) => x.dish), keptOff ?? (() => () => false), ownWords));
+          const key = (x: string) => x.trim().toLowerCase();
+          const gone = new Set(before.map(key).filter((x) => !e.dishes!.some((y) => key(y.dish) === x)));
+          lost.push(...old.filter((p) => p.dishes.some((x) => gone.has(key(x)))).map((p) => p.who));
+          if (old.length) plates = JSON.stringify(editPlates(old, before, e.dishes.map((x) => x.dish), keptOff ?? (() => () => false), ownWords, swapTo));
         }
         // Their own edit is the meal now: what they asked for it in chat before no longer holds.
         const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}), ...(plates !== undefined ? { plates } : {}) }, by);
         if (e.dishes) writeDishes(dayId, e.dishes, by);
         else if (e.skip) writeDishes(dayId, [], by);
       });
+      return { lost };
     },
     removeMeals(meals, from, by) {
       const names = new Set(meals.map((m) => m.trim().toLowerCase()));

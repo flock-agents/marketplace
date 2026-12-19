@@ -321,6 +321,28 @@ describe("a menu edit cooks once (owner, 19 Dec)", () => {
     await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: ["Steamed rice", "Toor dal", "Rajma"].map((dish) => ({ dish })) });
     expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Rajma"], kritika: ["Steamed rice", "Toor dal"], evani: ["Steamed rice", "Toor dal"] });
   });
+
+  // Live run 14: the meal editor saves each tap on its own, so a remove then an add reached Anay, who never had the dish taken off.
+  // In one edit session (the page's `edit` id) it is one swap; another session's add, or one with no id, is a plain add.
+  it("remove then add in one edit session is a swap: the add reaches only the plates that lost a dish", async () => {
+    const k = await boot({ now: NOW });
+    const lunch = () => k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }] }], "app");
+    lunch();
+    const post = (dishes: string[], edit?: string) => k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: dishes.map((dish) => ({ dish })), ...(edit ? { edit } : {}) });
+    await post(["Steamed rice", "Toor dal"], "s1");
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal"], kritika: ["Steamed rice", "Toor dal"], evani: ["Steamed rice", "Toor dal"] });
+    await post(["Steamed rice", "Toor dal", "Rajma"], "s1");
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Rajma"], kritika: ["Steamed rice", "Toor dal"], evani: ["Steamed rice", "Toor dal"] });
+    // Another session: a plain add, onto every plate.
+    await post(["Steamed rice", "Toor dal", "Rajma", "Curd"], "s2");
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Rajma", "Curd"], kritika: ["Steamed rice", "Toor dal", "Curd"], evani: ["Steamed rice", "Toor dal", "Curd"] });
+    // No session id (the agent, an older page): as before.
+    lunch();
+    await post(["Steamed rice", "Toor dal"]);
+    await post(["Steamed rice", "Toor dal", "Rajma"]);
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Rajma"], kritika: ["Steamed rice", "Toor dal", "Rajma"], evani: ["Steamed rice", "Toor dal", "Rajma"] });
+  });
 });
 
 // Fix round 10 (live run 12, R9 item 4): a dish added with the Week page's desktop Edit was never sized for a tracked person

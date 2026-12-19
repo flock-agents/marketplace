@@ -64,6 +64,10 @@ export function WeekPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [draws, setDraws] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);                       // the meal open for edit: "date|slot"
+  // The meal editor's session, sent with each of its saves: a dish taken off and one added while it is open is one swap (live run
+  // 14: each tap is saved on its own, so the add reached plates that never had the dish taken off).
+  const editSession = useRef<string | null>(null);
+  useEffect(() => { editSession.current = editing ? `${editing}|${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` : null; }, [editing]);
   const [panel, setPanel] = useState<{ key: string; dish: string } | null>(null);    // a dish's full editor: its id, or "new"
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<string | null>(null);                               // wide: the person whose tab is open
@@ -215,7 +219,7 @@ export function WeekPage() {
   // The same changes as the agent's set_slot_day: ordered in takes its dishes off, cooked at home again plans its dishes; a
   // meal's dishes are saved as its whole list.
   const orderIn = (date: string, slot: string, on: boolean) => { setEditing(null); void save(date, slot, { skip: on ? "ordered_in" : null }); };
-  const setDishes = (date: string, slot: string, list: DishView[]) => void save(date, slot, { dishes: dishesSent(list) });
+  const setDishes = (date: string, slot: string, list: DishView[]) => void save(date, slot, { dishes: dishesSent(list), ...(editSession.current ? { edit: editSession.current } : {}) });
 
   /** A dish's video: the dish's own (kept by its name across weeks), else the first link of the recipe it points at. Only a
    *  safe link is ever shown. */
@@ -267,7 +271,7 @@ export function WeekPage() {
     const m = mealAt(date, slot), key = `${date}|${slot}`, at = m?.slot ?? slot, dishes = m && !m.ordered_in ? m.dishes : [];
     if (panel?.key === key) {
       const dish = panel.dish === "new" ? null : dishes.find((d) => d.id === panel.dish) ?? null;
-      return <div className="pl-editor"><DishPanel key={panel.dish} dish={dish} dishes={dishes} at={{ date, slot: at }} portions={!tracked.length} onDone={() => { setPanel(null); refetch(); }} /></div>;
+      return <div className="pl-editor"><DishPanel key={panel.dish} dish={dish} dishes={dishes} at={{ date, slot: at }} portions={!tracked.length} edit={editSession.current} onDone={() => { setPanel(null); refetch(); }} /></div>;
     }
     if (m?.ordered_in) return (
       <div className="pl-editor">

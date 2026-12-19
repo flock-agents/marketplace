@@ -201,23 +201,60 @@ describe("update_plan with a target still missed", () => {
     expect(r.still_short[0]).toMatchObject({ person: "Dad", what: "protein", aim: "at least 200 g" });
   });
 
-  // Re-review 8, R8-1: a like holds no plate, so anyone's plate may change: the gap of everyone whose plate changed is said,
-  // not only the gaps of the people the change was about.
-  it("a like about one person that changes the shared meal: another tracked person's gap is said too", async () => {
+  // Owner, 19 Dec ("do the 4 rounds of review that we do today and then call it quits after that"; live run 14: "Anay likes pasta"
+  // re-planned 49 plates for Ekta's protein, and the Butler repeated her shortfall): a like about one person never revises for
+  // another person's target, and a target already said to be out of reach is not said again on it, though her plate changed.
+  // Supersedes re-review 8 R8-1.
+  it("a like about one person: another's target is not chased, and her shortfall said before is not said again", async () => {
     const numbers = numbersAnswer(() => ({ unit: "katori", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }));
     const read = { touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text: "Likes pasta", hard: false, said: { quote: "dad likes pasta" } }] } };
-    const pasta = WEEK.map((m, i) => (i === 0 ? meal(m.date, m.meal, ["Pasta"]) : m));
-    const model = fakeModel({ read: [read], score: [failing(WEEK, [`${WEEK[0]!.date} ${WEEK[0]!.meal}`]), allPass(pasta, ["veg"])], revise: [{ meals: [pasta[0]], new_to_family: [] }], numbers: [numbers] });
-    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const two = (date: string, m: string, dishes: string[]): PlannedMeal => ({ date, meal: m, status: "cook", dishes, plates: [{ who: "dad", dishes }, { who: "mom", dishes }] });
+    const week = WEEK.map((m) => two(m.date, m.meal, m.dishes));
+    const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
+    const fail = (meals: PlannedMeal[]) => { const s = allPass(meals, ["veg"]); return { ...s, meals: s.meals.map((m, i) => (i === 0 ? { ...m, plates: m.plates.map((p) => (p.who === "dad" ? { ...p, score: 3, ok: false, why: "no pasta" } : p)) } : m)) }; };
+    const model = fakeModel({ read: [read], score: [fail(week), allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], revise: [{ meals: [pasta], new_to_family: [] }], numbers: [numbers] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true, plan: week });
+    const stored = k.planner.week.households.load();
+    const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, ...extra });
+    const tree = [...stored.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)), person("dad", "Dad"),
+      person("mom", "Mom", { targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Mom needs 200 g protein" } }] })];
+    // Her 200 g was said to be out of reach on an earlier turn.
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never, setup: { ...stored.setup, shortSaid: ["mom|protein_g|200|"] } }, "test");
+    const told = await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] });
+    expect(told.plan_update).toBeTruthy();
+    const r = await k.op("update_plan", { meals: told.plan_update.meals });
+    // The pasta went in for both (cook once); no revise was asked for her protein.
+    expect(k.planner.week.plans.list(pasta.date, pasta.date).find((m) => m.meal === pasta.meal)!.dishes).toEqual(["Pasta"]);
+    expect(model.calls.filter((c) => c.purpose === "revise").every((c) => !c.user.includes("protein of their"))).toBe(true);
+    expect(model.calls.filter((c) => c.purpose === "revise").every((c) => !c.user.includes("Mom: at least"))).toBe(true);
+    expect(r.still_short).toEqual([]);
+    expect(said(r)).not.toContain("not reachable");
+  });
+
+  it("a target never said short before is said once, on the turn its person's plate changed; a later unrelated change does not repeat it", async () => {
+    const numbers = numbersAnswer(() => ({ unit: "katori", kcal: 200, protein_g: 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }));
+    const like = (text: string) => ({ touches: [], answered: [], saved: [], needs: { upsert: [{ node: "dad", text, hard: false, said: { quote: `dad ${text.toLowerCase()}` } }] } });
+    const two = (date: string, m: string, dishes: string[]): PlannedMeal => ({ date, meal: m, status: "cook", dishes, plates: [{ who: "dad", dishes }, { who: "mom", dishes }] });
+    const week = WEEK.map((m) => two(m.date, m.meal, m.dishes));
+    const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]), rolls = two(week[2]!.date, week[2]!.meal, ["Rolls"]);
+    const failAt = (meals: PlannedMeal[], i0: number) => { const s = allPass(meals, ["veg"]); return { ...s, meals: s.meals.map((m, i) => (i === i0 ? { ...m, plates: m.plates.map((p) => (p.who === "dad" ? { ...p, score: 3, ok: false, why: "not what he likes" } : p)) } : m)) }; };
+    const after1 = week.map((m, i) => (i === 0 ? pasta : m)), after2 = after1.map((m, i) => (i === 2 ? rolls : m));
+    const model = fakeModel({ read: [like("Likes pasta"), like("Likes rolls")], score: [failAt(week, 0), allPass(after1, ["veg"]), failAt(after1, 2), allPass(after2, ["veg"])],
+      revise: [{ meals: [pasta], new_to_family: [] }, { meals: [rolls], new_to_family: [] }], numbers: [numbers, numbers] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true, plan: week });
     const stored = k.planner.week.households.load();
     const person = (id: string, name: string, extra: object = {}) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true }, ...extra });
     const tree = [...stored.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)), person("dad", "Dad"),
       person("mom", "Mom", { targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Mom needs 200 g protein" } }] })];
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const told = await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] });
-    expect(told.plan_update).toBeTruthy();
-    const r = await k.op("update_plan", { meals: told.plan_update.meals });
-    expect(r.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
+    const r1 = await k.op("update_plan", { meals: told.plan_update.meals });
+    expect(r1.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
+    expect(k.planner.week.households.load().setup.shortSaid).toEqual(["mom|protein_g|200|"]);
+    const told2 = await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] });
+    const r2 = await k.op("update_plan", { meals: told2.plan_update.meals });
+    expect(k.planner.week.plans.list(rolls.date, rolls.date).find((m) => m.meal === rolls.meal)!.dishes).toEqual(["Rolls"]);
+    expect(r2.still_short).toEqual([]);
   });
 });
 

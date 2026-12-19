@@ -2,11 +2,11 @@
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
 // to the family.
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, library, orders, planner_household } from "./db/schema";
+import { house, item_events, items, library, orders, planner_household, slot_days } from "./db/schema";
 import { PLANNER_MADE } from "./dishText";
 import { todayStr } from "./dates";
 import { catalogNumbers, kindNamed } from "./core/catalog";
-import { asMeasure, convert, ML, type Measure } from "./core/nutrition";
+import { asMeasure, convert, ML, stepOf, type Measure } from "./core/nutrition";
 import { nodeStage, roundPortion, stagePortion, type LifeStage } from "./core/stages";
 import { dishKey as wordKey } from "./core/shapes";
 import { getHouse, type Db, type Emit } from "./family";
@@ -291,6 +291,59 @@ function manBigBowl(tx: Db, _today: string, changes: Change[]): Record<string, n
   return { rows, cleared, homes };
 }
 
+/** One snack slot and portions on their step (round 15; live run 14). (1) A slot for some people that was never planned (no
+ *  slot-day row ever) beside another slot for exactly those people named the same with "for <names>" after it (the snack yes
+ *  added "Evening snack for Ekta" while the same reply's read saved "Evening snack" for her: an empty row every day) goes; the slot
+ *  kept takes its time when it has none. (2) A revise's one-meal model row off its dish's step (a 0.9 big bowl shown as 1) goes onto
+ *  the step: the nearest, or one step under the person's usual row for the dish when the nearest is the usual and it was under. */
+function oneSnackSlot(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let slots = 0, rows = 0, homes = 0;
+  const planned = new Set(tx.select({ slot: slot_days.slot }).from(slot_days).all().map((r) => r.slot.trim().toLowerCase()));
+  type Slot = { name?: unknown; for?: unknown; time?: unknown };
+  type Row = { dish?: unknown; extra?: unknown; date?: unknown; meal?: unknown; count?: unknown; unit?: unknown; by?: unknown };
+  for (const h of tx.select().from(planner_household).all()) {
+    let routine: { meals?: Slot[] }, tree: (TreeNode & { portions?: Row[] })[];
+    try { routine = JSON.parse(h.routine); tree = JSON.parse(h.tree); } catch { continue; }
+    let here = 0;
+    const meals = Array.isArray(routine?.meals) ? routine.meals : [];
+    const lc = (x: unknown) => String(x ?? "").trim().toLowerCase();
+    const forOf = (m: Slot) => (Array.isArray(m.for) ? [...m.for].map(String).sort().join(",") : "");
+    const gone = new Set<Slot>();
+    const kept = new Map<Slot, Slot>();
+    for (const a of meals) for (const b of meals) {
+      if (a === b || !forOf(a) || forOf(a) !== forOf(b) || !lc(b.name).startsWith(`${lc(a.name)} for `)) continue;
+      const empty = [a, b].filter((m) => !planned.has(lc(m.name)));
+      if (empty.length !== 1 || gone.has(empty[0]!)) continue;
+      const drop = empty[0]!, keep = drop === a ? b : a;
+      gone.add(drop);
+      if (!keep.time && typeof drop.time === "string") kept.set(keep, { ...keep, time: drop.time });
+    }
+    const nextMeals = meals.filter((m) => !gone.has(m)).map((m) => kept.get(m) ?? m);
+    slots += gone.size; here += gone.size;
+    const nextTree = Array.isArray(tree) ? tree.map((n) => {
+      if (n?.kind !== "person" || !Array.isArray(n.portions)) return n;
+      let moved = false;
+      const portions = n.portions.map((r) => {
+        if (!r || r.by !== "model" || !r.date || r.extra || typeof r.dish !== "string" || typeof r.count !== "number") return r;
+        const unit = asMeasure(r.unit) ?? asMeasure(dishNumbers(tx, r.dish)?.unit), step = stepOf(unit);
+        if (Math.abs(Math.round(r.count / step) * step - r.count) < 1e-9) return r;
+        const usual = n.portions!.find((x) => x && !x.date && !x.extra && typeof x.dish === "string" && wordKey(x.dish) === wordKey(r.dish as string) && typeof x.count === "number");
+        let c = Math.round(r.count / step) * step;
+        if (usual && Math.abs(c - (usual.count as number)) < 1e-9 && r.count < c) c -= step;
+        c = Math.max(step, Math.round(c * 100) / 100);
+        moved = true; rows++; here++;
+        return { ...r, count: c };
+      });
+      return moved ? { ...n, portions } : n;
+    }) : tree;
+    if (!here) continue;
+    tx.update(planner_household).set({ routine: JSON.stringify({ ...routine, meals: nextMeals }), tree: JSON.stringify(nextTree) }).where(eq(planner_household.id, h.id)).run();
+    changes.push(["planner_household", h.id, "update", "app"]);
+    homes++;
+  }
+  return { slots, rows, homes };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
   { version: "5.7", name: "dishes the planner made up", run: plannerMade },
@@ -299,7 +352,8 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   { version: "5.7.3", name: "ages from the notes", run: agesFromNotes },
   { version: "5.7.4", name: "dishes the planner made up, again", run: plannerMade },
   { version: "5.7.7", name: "measures by the type of food", run: measuresByFood, ahead: true },
-  { version: "5.7.9", name: "a man's big bowl", run: manBigBowl }];
+  { version: "5.7.9", name: "a man's big bowl", run: manBigBowl },
+  { version: "5.7.10", name: "one snack slot and portions on their step", run: oneSnackSlot }];
 
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The

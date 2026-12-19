@@ -67,6 +67,19 @@ describe("readNumbers", () => {
     const r = await readNumbers(ask, ["Phulka", "Thing"], undefined, undefined, src());
     expect(r.ok && r.json.map((x) => [x.dish, x.per])).toEqual([["Phulka", per5]]);
   });
+  // Live run 14: "One bowl tomato soup" was read as a big bowl (live run 13: a katori). A dish whose own name says its measure is read
+  // in it, "bowl" (the measure's old name, 150 ml) as a katori; the grams follow by millilitres.
+  it("a dish whose name says its measure is read in that measure, the grams moved by millilitres", async () => {
+    const { leadMeasure } = await import("./measures");
+    expect(leadMeasure("bowl tomato soup")).toBe("katori");
+    expect(leadMeasure("big bowl of rice")).toBe("big bowl");
+    expect(leadMeasure("glasses buttermilk")).toBe("glass");
+    expect(leadMeasure("tomato soup")).toBeNull();
+    const ask: Ask = async () => ({ ok: true, json: { dishes: [row("One bowl tomato soup", "big bowl"), row("Tomato soup", "big bowl")] } as any });
+    const r = await readNumbers(ask, ["One bowl tomato soup", "Tomato soup"], undefined, undefined, src());
+    if (!r.ok) throw new Error("read failed");
+    expect(r.json.map((x) => [x.dish, x.unit, x.per.kcal])).toEqual([["One bowl tomato soup", "katori", 50], ["Tomato soup", "big bowl", 100]]);
+  });
   it("splits past 25", async () => {
     let calls = 0;
     const ask: Ask = async (_p, prompt) => { calls++; const d = JSON.parse(prompt.user.split("\n")[1]); return { ok: true, json: { dishes: d.map((x: string) => row(x)) } as any }; };

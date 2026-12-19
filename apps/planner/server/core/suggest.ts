@@ -75,8 +75,9 @@ cannot meet. Read the web search results (when there are any; else use your own 
 5 real, well-known dishes that fit this family's food (their cuisine and diet, as their rules and words show; never a food their rules
 keep off) and move the day toward
 the target at the meal given. Each dish keeps what the family said about this person's meals (listed below): at a meal they want
-light, only a light dish, never a heavy main or a second main; when what they said about a meal leaves no room for a dish, suggest
-none for that meal. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure by the type of food: piece for countable items, katori 150 ml for dal,
+light, only a light dish, never a heavy main or a second main; at a meal whose dishes they described for this person, only a dish
+that could be had in place of one they described, never one more beside them; when what they said about a meal leaves no room for
+a dish, suggest none for that meal. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure by the type of food: piece for countable items, katori 150 ml for dal,
 sabzi, curd or soup, big bowl 300 ml for rice, biryani, noodles or pasta, glass 250 ml for milk, buttermilk, lassi or juice, cup
 200 ml for chai or coffee, tbsp, tsp), its numbers for ONE unit as plain estimates (${NUTRIENTS.join(", ")}: kcal, grams for the rest), and contains: its main
 ingredients, a word or two each.`;
@@ -221,8 +222,14 @@ export function dishOffer(h: Household, found: readonly FoundDish[], plan: reado
   if (!left.length || !gaps.length) return null;
   const count = new Map<string, number>();
   for (const f of left) count.set(f.meal, (count.get(f.meal) ?? 0) + 1);
-  const meal = [...count].sort((a, b) => b[1] - a[1])[0][0];
-  const dishes = left.filter((f) => f.meal === meal).slice(0, 3).map((f) => f.dish);
   const who = gapToSearch(gaps)!.who;
+  // The meal (live run 14: "add Matar paneer to Ekta's dinners" against the light dinner her family described, offered because the
+  // tie between one dish a meal fell to the found order): a meal the family said nothing about for this person first (their words
+  // there already say what the meal is), then the meal with most dishes found, then the earlier meal of the day.
+  const order = h.routine.meals.map((m) => lc(m.name).trim());
+  const described = (meal: string) => mealWordsOf(h, who, [meal]).length > 0;
+  const rank = (meal: string) => order.indexOf(lc(meal).trim()) + 1 || 99;
+  const meal = [...count].sort((a, b) => Number(described(a[0])) - Number(described(b[0])) || b[1] - a[1] || rank(a[0]) - rank(b[0]))[0][0];
+  const dishes = left.filter((f) => f.meal === meal).slice(0, 3).map((f) => f.dish);
   return { line: dishOfferLine(dishes, nameOf(h, who), meal, !!speaker && speaker === who), dishes };
 }

@@ -364,7 +364,7 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     expect(portionLines(m, fam, numbersOf)[0]).toContain("bigger eaters here have: mom 4)");
   });
 
-  test("a row holds only while it applies: the meal re-planned drops it, a past day's goes, a meal kept as it was keeps it (review I2)", async () => {
+  test("a row holds only while it applies: re-planned without the dish on that plate drops it, a past day's goes, the dish still on the plate keeps it (review I2; owner, 19 Dec)", async () => {
     const { withMealPortions } = await import("./nutrition");
     const raised = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs"] });
     const h = withMealPortions(house({ portions: [{ dish: "Boiled eggs", count: 2, by: "model" }, { dish: "Boiled eggs", meal: "Lunch", date: "2026-12-10", count: 3, by: "model" }] }),
@@ -373,11 +373,15 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     // The same dishes planned again (nothing re-planned), no portion said: the row stays; a past day's goes.
     const kept = withMealPortions(h, [raised], { before: [raised], today: "2026-12-14" });
     expect(datedOf(kept)).toEqual(["2026-12-15 Breakfast 4"]);
-    // Re-planned with other dishes, the eggs back on the plate: the earlier revise's count no longer holds.
+    // Re-planned with another dish beside, the eggs still on his plate (owner, 19 Dec; live run 14: an unrelated re-plan reset
+    // Viru's "eat lighter" trims to full): his count holds.
     const replanned = meal("2026-12-15", "Breakfast", { dad: ["Poha", "Boiled eggs"] });
     const after = withMealPortions(kept, [replanned], { before: [raised], today: "2026-12-14" });
-    expect(datedOf(after)).toEqual([]);
-    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(after), [], "2026-12-15")).toBe(2);
+    expect(datedOf(after)).toEqual(["2026-12-15 Breakfast 4"]);
+    // Re-planned with the eggs off his plate: the count no longer holds.
+    const gone = withMealPortions(kept, [meal("2026-12-15", "Breakfast", { dad: ["Poha"], appa: ["Boiled eggs"] })], { before: [raised], today: "2026-12-14" });
+    expect(datedOf(gone)).toEqual([]);
+    expect(servingsOf("Boiled eggs", nums("boiled eggs"), "Breakfast", dad(gone), [], "2026-12-15")).toBe(2);
     // Re-planned with a new portion said: that one only.
     const again = withMealPortions(kept, [{ ...replanned, portions: [{ who: "dad", dish: "Boiled eggs", count: 3 }] }], { before: [raised] });
     expect(datedOf(again)).toEqual(["2026-12-15 Breakfast 3"]);

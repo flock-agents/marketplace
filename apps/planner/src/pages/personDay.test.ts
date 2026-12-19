@@ -130,6 +130,9 @@ describe("the words on the page", () => {
     expect(everywhereText("Ekta", "Rice", 0.75, "big bowl")).toBe("Ekta’s rice is now ¾ big bowl everywhere");
     expect(changedToast("Ekta", "Rice", 0.75, "big bowl")).toBe("Rice: ¾ big bowl for Ekta from now on");
     expect(addLabel("Ekta", "Dinner")).toBe("Add to Ekta’s dinner");
+    // A slot named for the person (live run 14: "Add to Ekta’s evening snack for ekta").
+    expect(addLabel("Ekta", "Evening snack for Ekta")).toBe("Add to Ekta’s evening snack");
+    expect(addLabel("Ekta", "Snack for Anay")).toBe("Add to Ekta’s snack for anay");
     // Live run 10: the page does not know who is looking, so it never names who added it: added from the list, or typed in.
     expect(addedText(false, "Dinner")).toBe("Added · this dinner");
     expect(addedText(true, "Evening snack")).toBe("Typed · this evening snack");

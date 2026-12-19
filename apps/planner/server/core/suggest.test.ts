@@ -98,6 +98,7 @@ describe("dishes found for a gap", () => {
     expect(a.seen[0].user).not.toContain("Asha");
     expect(SUGGEST_SYSTEM.replace(/\s+/g, " ")).toContain("Each dish keeps what the family said about this person's meals");
     expect(SUGGEST_SYSTEM.replace(/\s+/g, " ")).toContain("at a meal they want light, only a light dish");
+    expect(SUGGEST_SYSTEM.replace(/\s+/g, " ")).toContain("at a meal whose dishes they described for this person, only a dish that could be had in place of one they described, never one more beside them");
   });
   it("no search on this Flock: the call answers from its own knowledge", async () => {
     const a = answer([row("Sprouts usal", ["moong sprouts"])]);
@@ -120,6 +121,23 @@ describe("what the family is told", () => {
     expect(dishOffer(h, [f("Moong chilla")], plan, gaps, [], "p1")!.line).toBe("Want me to add Moong chilla to your breakfasts?");
     expect(dishOffer(h, [f("Moong chilla")], plan, gaps, ["moong chilla"])).toBeNull();
     expect(dishOffer(h, [f("Paneer dosa")], plan, gaps, [])).toBeNull();
+  });
+
+  // Live run 14 t5: "add Matar paneer to Ekta's dinners" against the dinner her family described ("maybe one roti with some sort of
+  // sabzi or some salad"): one dish was found a meal and the tie fell to the found order. A meal the family said nothing about for
+  // her comes first, then the meal with most dishes found, then the earlier meal of the day.
+  it("the offer goes to a meal the family said nothing about for that person, before one whose dishes they described", () => {
+    const at = (dish: string, meal: string) => ({ dish, meal, unit: "piece" as const, per: { kcal: 1, protein_g: 1, carbs_g: 1, fat_g: 1, fibre_g: 1 }, contains: [] });
+    const dinnerWords = { id: "d", text: "maybe one roti with some sort of sabzi at dinner", meals: ["Dinner"], hard: false, scope: "plate", said: { quote: "" } };
+    const hh = { ...house([node("p1", "Asha", [dinnerWords])]), routine: { meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Snack for Asha", for: ["p1"] }, { name: "Dinner" }], where: [], cooks: [], words: [] } } as unknown as Household;
+    const gaps = [gap("p1", "2026-12-16", 40)];
+    expect(dishOffer(hh, [at("Matar paneer", "Dinner"), at("Paneer tikka", "Snack for Asha")], [], gaps, [])!.line).toBe("Want me to add Paneer tikka to Asha's snacks?");
+    expect(dishOffer(hh, [at("Matar paneer", "Dinner"), at("Paneer tikka", "Snack for Asha")], [], gaps, [])!.dishes).toEqual(["Paneer tikka"]);
+    // Most found at an undescribed meal wins; a tie goes to the earlier meal.
+    expect(dishOffer(hh, [at("Chilla", "Lunch"), at("Sprouts", "Breakfast")], [], gaps, [])!.dishes).toEqual(["Sprouts"]);
+    expect(dishOffer(hh, [at("Chilla", "Lunch"), at("Usal", "Lunch"), at("Sprouts", "Breakfast")], [], gaps, [])!.dishes).toEqual(["Chilla", "Usal"]);
+    // Only the described meal has dishes: offered there, as before.
+    expect(dishOffer(hh, [at("Matar paneer", "Dinner")], [], gaps, [])!.dishes).toEqual(["Matar paneer"]);
   });
 });
 

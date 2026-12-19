@@ -174,8 +174,12 @@ export const amountText = (count: number, unit: Measure | null): string =>
   `${countText(count, unit)}${unit ? ` ${unit === "piece" && count <= 1 ? "piece" : measureWord(count, unit)}` : ""}`;
 /** A dish row's numbers: "240 kcal · 12 g protein". */
 export const rowMeta = (n: Numbers): string => `${kcalText(n.kcal)} kcal · ${whole(n.protein_g)} g protein`;
-/** The add button at the bottom of a meal card: "Add to Ekta’s dinner". */
-export const addLabel = (name: string, slot: string): string => `Add to ${name}’s ${slot.trim().toLowerCase()}`;
+/** The add button at the bottom of a meal card: "Add to Ekta’s dinner". A slot named for the person ("Evening snack for Ekta")
+ *  drops its own "for Ekta" (live run 14: "Add to Ekta’s evening snack for ekta"). */
+export const addLabel = (name: string, slot: string): string => {
+  const meal = slot.trim().replace(new RegExp(`\\s+for\\s+${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "");
+  return `Add to ${name}’s ${(meal || slot.trim()).toLowerCase()}`;
+};
 /** Under an added dish: "Added · this dinner", "Typed · this dinner" for one typed in (its numbers an estimate). Never who added it
  *  (live run 10: the page does not know who is looking, so "Added by Ekta" was wrong when Viru added it). */
 export const addedText = (typed: boolean, slot: string): string => `${typed ? "Typed" : "Added"} · this ${slot.trim().toLowerCase()}`;

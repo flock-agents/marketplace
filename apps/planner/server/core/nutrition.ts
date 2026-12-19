@@ -170,14 +170,20 @@ export function portionsMissing(plan: readonly PlannedMeal[], h: Household, numb
  *  date and meal, in place of the model row they had there; in the dish's own unit (`numbersOf`, else their usual row's for the dish)
  *  and with the stage they are sized for (their usual row's for the dish, else their other rows'), like every other row (live run
  *  7). A dated row holds only while it applies (review I2): `before` given, a meal of `plan` whose dishes differ from it there
- *  (re-planned) drops every model row for that date and meal first; `today` given, rows for days before it are dropped. Nothing
+ *  (re-planned) drops the model rows for that date and meal whose dish is no longer on that person's plate (owner, 19 Dec: an
+ *  unrelated re-plan keeps everyone's amounts); `today` given, rows for days before it are dropped. Nothing
  *  changed: the household as it is (the same object). */
 export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: { before?: readonly PlannedMeal[]; today?: string; numbersOf?: (dish: string) => DishNumbers | null } = {}): Household {
   const rows = plan.flatMap((m) => (m.portions ?? []).map((p) => ({ who: p.who, row: { dish: p.dish, meal: m.meal, date: m.date, count: p.count, by: "model" as const } })));
   const was = o.before ? new Map(o.before.map((m) => [`${m.date}|${m.meal}`, m.dishes.join("|")])) : null;
   const replanned = was ? plan.filter((m) => was.get(`${m.date}|${m.meal}`) !== m.dishes.join("|")) : [];
-  const stale = (r: Portion) => !!r.date && ((!!o.today && r.date < o.today) || (r.by === "model" && replanned.some((m) => m.date === r.date && exactMeal(r.meal, m.meal))));
-  if (!rows.length && !h.tree.some((n) => n.portions?.some(stale))) return h;
+  // A re-planned meal still holding the dish on that person's plate keeps their row (owner, 19 Dec; live run 14: an unrelated
+  // re-plan reset Viru's "eat lighter" trims to full where only other dishes changed).
+  const onPlate = (who: string, r: Portion, m: PlannedMeal) => platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree)
+    .some((p) => p.who === who && p.dishes.some((d) => forDish(r, d)));
+  const stale = (r: Portion, who: string) => !!r.date && ((!!o.today && r.date < o.today)
+    || (r.by === "model" && replanned.some((m) => m.date === r.date && exactMeal(r.meal, m.meal) && !onPlate(who, r, m))));
+  if (!rows.length && !h.tree.some((n) => n.portions?.some((r) => stale(r, n.id)))) return h;
   const same = (r: Portion, x: Portion) => !r.extra && r.date === x.date && exactMeal(r.meal, x.meal!) && forDish(r, x.dish);
   return { ...h, tree: h.tree.map((n) => {
     const had = n.portions ?? [];
@@ -187,8 +193,8 @@ export function withMealPortions(h: Household, plan: readonly PlannedMeal[], o: 
       return { ...r, ...(unit ? { unit } : {}), ...(stage ? { stage } : {}) };
     };
     const mine = rows.filter((x) => x.who === n.id).map((x) => sized(x.row));
-    if (!mine.length && !n.portions?.some(stale)) return n;
-    return { ...n, portions: [...had.filter((r) => !stale(r) && !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] };
+    if (!mine.length && !n.portions?.some((r) => stale(r, n.id))) return n;
+    return { ...n, portions: [...had.filter((r) => !stale(r, n.id) && !(r.by === "model" && mine.some((x) => same(r, x)))), ...mine] };
   }) };
 }
 
@@ -215,10 +221,11 @@ export const portionHolders = (h: Pick<Household, "tree">): TreeNode[] =>
 
 /** Each tracked person with a target at a meal, with their portion of each dish on their plate there, for the revise round
  *  (owner, 16 Dec): "- sourav (Sourav, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)". The life stage is the
- *  one the numbers read sized their portions for. None: nobody with a target eats it, or nothing has numbers. */
-export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null): string[] {
+ *  one the numbers read sized their portions for. None: nobody with a target eats it, or nothing has numbers. `only`: the people
+ *  the run is about (loop.ts about; owner, 19 Dec): anyone else's portions are not shown. */
+export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null, only: (id: string) => boolean = () => true): string[] {
   if (m.status !== "cook") return [];
-  const people = new Map(portionHolders(h).map((p) => [p.id, p]));
+  const people = new Map(portionHolders(h).filter((p) => only(p.id)).map((p) => [p.id, p]));
   const plates = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree);
   // What bigger eaters at this meal have of a dish (targets2 open item 1): those whose stage has a larger share than the person's,
   // with their count of it here; code only computes, the model reads it beside the person's own (PORTION_RULE).

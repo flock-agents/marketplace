@@ -86,6 +86,8 @@ export const dateOf = (v: unknown, what: string): string =>
 export const flag = (v: unknown, what: string): boolean => (typeof v === "boolean" ? v : refuse(`${what} must be true or false`));
 
 export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
+  /** The meal editor's open sessions, by "<date>|<meal>": the session's id and the people whose plates lost a dish in it. */
+  const editSessions = new Map<string, { edit: string; lost: ReadonlySet<string> }>();
   // The Week page's read: one week, by its Monday.
   hono.get("/api/weeks/:week_start", (c) => {
     const weekStart = c.req.param("week_start");
@@ -110,8 +112,20 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
     // does not hold here, the family's edit is the meal-wide decision (re-review 7 R7-1). A dish only added goes on every plate
     // but a plate of someone's own words for this meal (owner, 19 Dec: cook once).
     const h = d.households.load().household;
-    d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf, { own: true }),
-      (who) => ownNeedAt(h, who, date, meal));
+    // One edit session of the meal editor (`edit`: the id the page gives it when the meal opens for edit): a dish taken off and one
+    // added in it is a swap, though each tap is saved on its own (live run 14): the plates that lost a dish are kept for the
+    // session's next add.
+    const edit = typeof b.edit === "string" && b.edit.trim() ? b.edit.trim().slice(0, 80) : null, at = `${date}|${meal.toLowerCase()}`;
+    const session = edit ? editSessions.get(at) : undefined;
+    const swapTo = session && session.edit === edit ? session.lost : new Set<string>();
+    const done = d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf, { own: true }),
+      (who) => ownNeedAt(h, who, date, meal), swapTo);
+    if (edit && dishes) {
+      const lost = new Set([...(session && session.edit === edit ? session.lost : []), ...(done?.lost ?? [])]);
+      editSessions.delete(at);
+      if (lost.size) editSessions.set(at, { edit, lost });
+      while (editSessions.size > 50) editSessions.delete(editSessions.keys().next().value!);
+    }
     // Its dishes sized for every tracked plate they land on (fix round 10): queued, the edit answers at once.
     if (dishes) d.sizeMeal?.(date, meal);
     return { body: { ok: true } };

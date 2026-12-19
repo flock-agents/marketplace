@@ -5,6 +5,8 @@
 import type { Ask, Asked } from "./ask";
 import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
+import { leadMeasure } from "./measures";
+import { COUNT } from "./shapes";
 import { dishPer, ingredientKey, ingredientValues, memoryStore, type IngredientGrams, type IngredientSource } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
 import { lifeStage, stagePortion, type LifeStage, type PortionStage, type Sex } from "./stages";
@@ -165,7 +167,12 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
     // A dish no catalog knows (evals 18 Dec, concern 2): a person with a stage, and no words about their appetite, gets their stage's
     // share of the man's portion the read gives, in their dish's measure, as a catalog dish's (stages.ts stagePortion); else the
     // model's count for them.
-    const unit = known ?? (x.unit as Measure), man = known ? null : num(x.man);
+    // A dish whose own name says its measure ("One bowl tomato soup") is read in it (the family's words), its grams and man's
+    // count moved to it by millilitres; a measure that will not convert keeps the model's.
+    const given = x.unit as Measure, named = known ? null : leadMeasure(norm(dish).replace(COUNT, ""));
+    const f = named && named !== given ? convert(1, named, given) : null;
+    if (f !== null) for (const g of ingredients) g.grams = Math.round(g.grams * f * 10) / 10;
+    const unit = known ?? (f !== null ? named! : given), man = known ? null : f !== null && num(x.man) ? Math.round((num(x.man)! / f) * 100) / 100 : num(x.man);
     const byStage = (p: (typeof who)[number]): number | null => {
       if (!man || !p.stage || p.stage === "infant" || p.appetite) return null;
       return stagePortion(man, unit, p.stage, p.dishes.find((z) => norm(z.dish) === norm(dish))?.unit ?? unit);
