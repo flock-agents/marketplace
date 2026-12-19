@@ -49,6 +49,15 @@ kitchen note only on a plate that differs from the meal's shared dishes (a stand
 
 One cycle for setup, feedback, rule changes and weekly plans; there is no other write path for meaning.
 
+**Since 5.7 (the slim cycle, owner 20 Dec)**: read (the needs, and whether to re-plan, with the change in the family's words)
+-> plan (sees the whole unlocked plan ahead with the change, returns only the meals it changes) -> code's numbers and findings
+on each plate -> the scorer decides -> up to 2 revise rounds on the failing meals -> for a target still short, one call for
+what is in the way, each change with the total it reaches. No reply call: code answers. Before the first plan the answer is
+the plan's own `message`, sent word for word; after it, `facts` (`changed`, `meals`, `rules`, `notes`, `failed`, `sources`,
+`week_link`, with tracking on `nutrition` day totals and `still_short` with `in_the_way`) and `facts_say`, which the Butler
+answers in its own words (`kept` + `kept_say` for what a message kept; the grocery question alone in `message`). Steps 4 and
+5 below are the 5.6 cycle, kept for history.
+
 1. **Read** (`core/read.ts`, 1 call): the family's new lines (the Butler's own lines marked as the assistant's) + the recent
    chat + the household model + today + a 21-day calendar with weekday names + the planned meals ahead + the open setup
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question

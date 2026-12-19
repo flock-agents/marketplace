@@ -138,10 +138,15 @@ is asked. A home mid-way from an earlier build (first plan sent, no `doneAt`) si
 is migrated. Restarting the setup clears `doneAt` and `toldAt`. Nothing is pushed by setup itself: Flock reads the status.
 Naming apps is the yes; the main app is the
 first named (`set_shopping_apps` needs no `main`) and, once orders are read, the one ordered from most (`refill.ts afterRead`).
-**Merged with stage 5.6.2 (5.7.0-beta.5), not settled:** the code keeps 5.7's answers (facts beside one code-made `view` the
-Butler sends unchanged, `facts.ts`, no reply-writer call) before and after the first plan. The paragraph below is stage's
-shape (`PlanFacts`, `facts_say`, `kept`, the grocery question in `message`), which this build does not return; the skills and
-tool descriptions carry both texts until the owner decides which holds.
+**Stage's answers, decided** (owner, 20 Dec; 5.7.0-beta.7): the code returns stage's shape below, with nutrition added, and no
+code-made `view` or "Saved" line anywhere. Two differences from stage: there is no reply-writer call (5.7 round 4), so a
+plan's questions are the planner's own (`confirm` after the first plan, appended to the message before it); and `facts` carry
+nutrition (`facts.ts dayTotals`: each tracked person's day totals for the meals in `meals`, kcal to the nearest 10, grams
+whole; `still_short` only when new or asked, with `in_the_way` when the last round left a target short; saying those as
+choices is in `facts_say`, `routes.ts factsSay` with `factsExtra`). The plates and their numbers stay on the Week page.
+`plan { week_start }` plans the week again, holding what is locked (`loop.ts lockedSoon`: past, edited on the page, today's
+too close to cook); `plan { from, days }` fills only open days, else `already_planned` with those days as facts
+(`cycle.ts planFacts`).
 **After the first plan, everything is dynamic** (owner, 19 Dec; 5.6.1-beta.8). Once `setup.firstPlan` or `setup.doneAt` is set
 (`cycle.ts afterFirstPlan`; a restart clears both), no answer to a family message carries plan text: tell's `answer()`
 (`cycle.message`), `update_plan` and `plan` answer `facts` (`cycle.ts PlanFacts`: `changed` the meals it changed, `meals` the
@@ -154,10 +159,7 @@ fields through. The one exception is the planner's own grocery question (`grocer
 `message` with `post_message: true` and `instructions` `routes.ts SEND_ASK`; `facts_say` then says that message goes as its own
 and is never repeated. `kept` goes with the facts (`keptSay("facts")`: in the same reply). tell's `next` for an owed plan
 update is `UPDATE_PLAN_NEXT` (call update_plan in this turn, then answer from its facts); before the first plan the old
-`UPDATE_PLAN_NEXT_AS_WRITTEN` texts stand. The reply-writer call (`reply.ts`) is dropped where its words were all it gave
-(a question about the plan, `update_plan`, `plan` already planned); it is kept where its `question` is still wanted, the
-change path and the ranges tell and `plan` make (a clash of their own rules, asked as `confirm`), its words never sent (a
-confirm's reason goes as a note). The first plan itself, the setup's plans before it, the 9 am and 7 pm messages, order and
+`UPDATE_PLAN_NEXT_AS_WRITTEN` texts stand. The first plan itself, the setup's plans before it, the 9 am and 7 pm messages, order and
 cart messages, the Sunday note (`messages.ts WEEK_SEND_TEXT`) and the interview are unchanged.
 
 **People with no name of their own** (`names.ts`, owner 17 Dec). A person node whose name is only a spouse or child word or

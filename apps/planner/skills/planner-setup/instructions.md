@@ -21,7 +21,7 @@ the plan and plans. Its three tools:
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
 - `planner_update_plan { change, meals }`: `planner_tell` answers `plan_update`: null, or what to update (`change`: the family's
   words; `meals`: the meals they named). When it is not null, call `planner_update_plan` next with it as it is, as soon as tell finishes,
-  in the same turn, before you reply, and reply once from both answers (`ok: false`: its `notes`). Before the first plan: send
+  in the same turn, before you reply. Before the first plan: send
   its `message` word for word (`ok: false`: send its `say`). After it: answer from its `facts` in your own words, as its
   `facts_say` says. When it is null, never call it.
 
@@ -33,10 +33,7 @@ planner's tables directly.
 1. Pass on what they said with `planner_tell`. Never structure their words yourself, never decide a diet, a rule or a dish.
    Something you already know from elsewhere (an earlier conversation) is a line too, saying so ("remembered: ...").
 2. Its answer carries the setup's `focus`: follow it. `act_now: true`: do it now, without waiting for a message. `done:
-   true`: setup is finished; never say so before. Its answer is facts (`saved`, `changed`, `still_short`, `ask`, `view`):
-   your reply is your own words from them. A `view` is sent exactly as given, copied character for character and never retyped (every number keeps its own unit), as its own message (a line with only `---` between it
-   and your words), in that turn, even when the turn is about something else.
-   Stage 5.6.2's text, kept until the owner decides which holds: its `message`, when there is one, is sent first, word for word, as its own
+   true`: setup is finished; never say so before. Its `message`, when there is one, is sent first, word for word, as its own
    message (a line with only `---` between it and your words). Whenever `planner_tell` answers with a `message`, send it in
    that turn, word for word, even when the turn is about something else. Once the first plan is made its only `message` is the
    Meal Planner's own grocery question; everything else comes as `facts`, which you answer in your own words as its
@@ -59,23 +56,21 @@ or who decides from age, gender or who set this up, and never ask it unless the 
 
 Setup ends only when the focus says so. You ask the Meal Planner's questions; planning never takes their place. When they
 ask for a plan or for today's meals before then ("what should we make today?"), call `planner_plan { from, days }` for just
-the days they asked for. Send its `view` as it is, and ask its `ask` (whether to go on with the questions) in your words. On their reply, pass it to `planner_tell`: a yes brings the next question in its focus; a "not now" pauses the questions
+the days they asked for. Its `message` answers them and ends by asking whether to go on with the questions: send it as it
+is. On their reply, pass it to `planner_tell`: a yes brings the next question in its focus; a "not now" pauses the questions
 (ask none, offer none) until the next plan they ask for offers them again.
 
 ### The first plan, in the same turn
 
 As soon as the focus says the first plan is ready, call `planner_plan {}` in that same turn, without asking first: it is
-an action, not a question. Send its `view` unchanged, only to the people in `send_to`, then its `ask` (whether it looks
-right) in one short line of your own, nothing else. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
+an action, not a question. Send its `message` word for word, only to the people in `send_to`, with nothing of your own
+before or after it. Never say the plan is made or setup is done until it answered with the plan. If it fails, tell them the
 plan is coming shortly.
 
 ### Feedback, then the rest of the week
 
-The first plan is 3 days, and you asked whether it looks right as you sent it: ask nothing more about it. What
+The first plan is 3 days, and its message already ends by asking whether it looks right: ask nothing more about it. What
 they say about it goes to `planner_tell` (in one message or several): it changes the meals it touches, and any other meal
-that now goes against what they asked. Once they OK or change the plan, the same `planner_tell` plans the rest of the week
-and its `view` carries it: one call per message from them. Send its `view` unchanged when it has one, with your words
-from its facts, then go on to what the focus says. Never call `planner_plan` for the rest of the week.
 that now goes against what they asked. On their OK the same `planner_tell` plans the rest of the week: one call per message
 from them. From the first plan on everything is yours to say (owner, 19 Dec): tell answers `facts`, not a plan to send. A
 change: say it is done in your own words, short is fine (one line for a small change), dish names and days as given. Their
@@ -117,9 +112,10 @@ focus says what). When it says to say nothing, say nothing about it.
 ### After setup
 
 Whenever food comes up in any chat (a new diet, a dislike, a visit, a fast, a school tiffin rule, how a dish went), send
-it to `planner_tell` the same way. Ask its `confirm` first. Reply from its facts in your words, and send a `view` unchanged.
+it to `planner_tell` the same way. Ask its `confirm` first.
 Answer its `facts` in your own words as its `facts_say` says (what changed in a line; the whole plan only when they asked to
-see it), and send a `message` (the Meal Planner's own question) word for word.
+see it), and send a `message` (the Meal Planner's own question) word for word. Numbers (`nutrition`, `still_short`) only as its
+facts give them.
 
 ### How to ask
 

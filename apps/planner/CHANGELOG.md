@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.7.0-beta.7
+
+Stage's answers, as the owner chose (20 Dec), with nutrition facts added.
+
+- After the first plan, tell, update_plan, plan and set_tracking answer `facts` (changed, meals, rules, notes, failed, sources, week_link) with `facts_say`, never plan text of code's own. The Butler answers in its own words; the plates and numbers stay on the Week page. Before the first plan, the plan's `message` is still sent word for word.
+- The grocery question after the first plan is the planner's own `message` again, sent as written.
+- No "saved" line: what a message kept is `kept` with `kept_say`, acknowledged in the Butler's own words.
+- update_plan failing answers `say` (before the first plan) or `facts.failed` (after it).
+- "Plan next week" and "redo the week" (`plan { week_start }`) plan the week again, keeping meals that are past, edited on the page or too close to cook. `plan { from, days }` still fills only the days nobody has planned.
+- The rules list ends with "Say which to remove."
+- Nutrition facts: with tracking on, `facts.nutrition` has each person's day totals for the meals in `meals` (kcal to the nearest 10, grams whole); a target still short comes only when new or asked; when the last round left it short, its `in_the_way` lists the changes that would lift it, each with the total it reaches. Saying them as choices is now in `facts_say`, not in the fact. A short target is said only for the days the facts show, and a day with nothing counted yet gives no totals (never a 0).
+- The skills, tool descriptions and instructions carry stage's text again, plus one line on nutrition numbers; the "kept until the owner decides" markers are gone.
+
 ## 5.7.0-beta.6
 
 A slimmer plan cycle (owner, 20 Dec): the model plans, code finds, the scorer decides.
