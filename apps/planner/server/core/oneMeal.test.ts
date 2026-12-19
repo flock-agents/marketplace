@@ -8,7 +8,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, told } from "./fakeModel.fixture";
 import { hardNeedBreaks, planLoop, removedStill } from "./loop";
 import type { Scorer, Scores } from "./score";
 import { groundedRemovals, rowsWords, unsavedClaims } from "./cycle";
@@ -117,11 +117,13 @@ describe("the reply never claims what was not saved", () => {
       reply: [{ message: "Removed the egg curry and boiled eggs", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    const message = String(r?.body?.message ?? r?.message ?? "");
+    const message = told(r?.body ?? r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(message).not.toContain("Removed the egg curry and boiled eggs");
     const lunch = meal(k, SAT, "Lunch")!;
-    expect(message).toContain(rowsWords([lunch], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }, { meal: `${SAT} Lunch`, dish: "Boiled eggs" }]));
+    // After the first plan (owner 19 Dec): the changed lunch as a fact, and what is still on it from the rows.
+    expect(r.facts.changed.map((x: any) => `${x.day} ${x.meal}`)).toEqual(["Saturday Lunch"]);
+    expect(r.facts.notes).toEqual([rowsWords([], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }])]);
     // Code never takes a dish off a plate (owner, 10 Dec): dad's hard "No eggs" still broken stays, logged only, never said.
     expect(lunch.plates.find((p) => p.who === "father")!.dishes).toContain("Egg curry");
     expect(message).not.toContain("Took Egg curry off");
@@ -157,11 +159,12 @@ describe("no failure when the removed dish is not there", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
     expect(removedStill([meal(k, SAT, "Dinner")!], [{ date: SAT, meal: "Dinner", remove: ["Egg curry"] }])).toEqual([]);
     expect(model.purposes()).not.toContain("revise");
-    const message = String(r?.body?.message ?? r?.message ?? "");
-    expect(message).toContain("Saturday dinner is phulka and paneer bhurji.");
-    // Saturday is shown in full (owner, 10 Dec): its lunch's own egg curry is listed; the dinner and the words claim none.
-    expect(message).toContain("• Dinner: Phulka, Paneer bhurji\n");
-    expect(message.slice(message.indexOf("• Dinner:"))).not.toMatch(/egg curry/i);
+    const message = told(r?.body ?? r);
+    // After the first plan (owner 19 Dec): no words of the planner's own; nothing the family would see changed, so nothing is
+    // listed and the plan fits it already, as a fact.
+    expect(message).not.toMatch(/egg curry/i);
+    expect(r.facts.changed).toBeUndefined();
+    expect(r.facts.notes).toEqual(["The plan already fits that."]);
   });
 });
 
@@ -194,7 +197,7 @@ describe("the honest words reach the family when nothing changed", () => {
       reply: [{ message: "Removed the egg curry.", question: "" }] });
     const k = await familyB(model);
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
-    const message = String(r?.body?.message ?? r?.message ?? "");
+    const message = told(r?.body ?? r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
     expect(r?.body?.changed ?? r?.changed).toEqual([]);
     expect(message).toContain(rowsWords([], [{ meal: `${SAT} Lunch`, dish: "Egg curry" }]));

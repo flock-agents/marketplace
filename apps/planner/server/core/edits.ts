@@ -1,6 +1,7 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
 import { forIds } from "./presence";
+import { renamedIn, unnamedWords } from "./names";
 import { validFill, validShape } from "./shapes";
 import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
@@ -68,6 +69,18 @@ function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today
   };
 }
 
+/** Every node's stored lines that name `was` by its placeholder ("Husband doesn't eat onion", about "husband's office in
+ *  Whitefield") with `name` in its place: each need's text and each about line. The family's own words (said, a need's said) and
+ *  the setup chat stay as they were said. A line that changes nothing is kept as it was (the same object). */
+function renamedLines(tree: TreeNode[], was: Pick<TreeNode, "id" | "name">, name: string): TreeNode[] {
+  return tree.map((n) => {
+    const needs = (n.needs ?? []).map((x) => { const text = renamedIn(x.text ?? "", was, name); return text === (x.text ?? "") ? x : { ...x, text }; });
+    const about = (n.about ?? []).map((a) => renamedIn(a, was, name));
+    const same = needs.every((x, i) => x === n.needs?.[i]) && about.every((a, i) => a === n.about?.[i]);
+    return same ? n : { ...n, needs, about };
+  });
+}
+
 function applyTree(tree: TreeNode[], c: Changes["tree"], today: string): TreeNode[] {
   if (!c) return tree;
   const gone = new Set(strs(c.remove).filter((id) => id !== "household"));
@@ -79,6 +92,10 @@ function applyTree(tree: TreeNode[], c: Changes["tree"], today: string): TreeNod
     const id = had?.id ?? (str(u.id) && !taken.has(slug(str(u.id))) ? slug(str(u.id)) : freshId(str(u.name) || "person", taken));
     const next = node(u, had, id, today);
     out = had ? out.map((n) => (n.id === id ? next : n)) : [...out, next];
+    // A person known only by a placeholder ("Husband", "my little one") who gets their name now: the saved needs' words that
+    // name them by the placeholder take the name ("Husband doesn't eat onion" → "Rohan doesn't eat onion"). The family's own
+    // quotes (said) stay as they were said.
+    if (had && had.kind === "person" && unnamedWords(had) && !unnamedWords(next) && next.name !== had.name) out = renamedLines(out, had, next.name);
   }
   return out;
 }
@@ -318,15 +335,30 @@ export function findPerson(tree: readonly TreeNode[], p: { name: string; relatio
   return byRel && named(byRel) ? null : byRel;
 }
 
+/** The one person still known only by a placeholder ("Husband", "my toddler", or their id) whose relation is `rel`'s kin: the
+ *  one of exactly that word when there is one, else the only one of that kin (a "daughter" named for the one unnamed "toddler").
+ *  Two or more: null, never a guess (the child-name question asks). */
+export function unnamedOfKin(tree: readonly TreeNode[], rel: string): TreeNode | null {
+  if (!rel) return null;
+  const kinOf = (n: TreeNode) => relationWord(n.id.replace(/-\d+$/, "")) || relationWord(n.name);
+  const kept = tree.filter((n) => n.kind === "person" && unnamedWords(n) && kinOf(n) && sameKin(rel, kinOf(n)));
+  const exact = kept.filter((n) => kinOf(n) === rel);
+  return exact.length === 1 ? exact[0]! : exact.length === 0 && kept.length === 1 ? kept[0]! : null;
+}
+
 /** A new person in an upsert (an id the tree lacks) who is one already saved takes that one's id, in the upsert and in every
- *  need and where item of the same changes (owner, 8 Dec: "my dad" from Manish made a second Appa). */
+ *  need and where item of the same changes (owner, 8 Dec: "my dad" from Manish made a second Appa). A new person with a real
+ *  name whose id is a relation (the read's "husband" / "daughter") and no saved person of that name is the one saved person
+ *  still known only by a placeholder of that relation (unnamedOfKin), renamed in place: their id stays (owner, 17 Dec: no
+ *  second person when a name arrives). */
 function resolvePeople(tree: readonly TreeNode[], c: Changes): Changes {
   const to = new Map<string, string>();
   for (const u of arr<Partial<TreeNode>>(c.tree?.upsert)) {
     const id = str(u.id);
     if (!id || tree.some((n) => n.id === id) || to.has(id)) continue;
     if (u.kind !== "person" && !(u.kind === undefined && relationWord(id))) continue;
-    const at = findPerson(tree, { name: str(u.name), relation: relationWord(id) });
+    const at = findPerson(tree, { name: str(u.name), relation: relationWord(id) })
+      ?? (str(u.name) && !unnamedWords({ id: "", name: str(u.name) }) ? unnamedOfKin(tree, relationWord(id.replace(/-\d+$/, ""))) : null);
     if (at) to.set(id, at.id);
   }
   return to.size ? renameIds(c, to) : c;
@@ -426,7 +458,7 @@ export function withoutRemovals(c: Changes): { changes: Changes; dropped: number
 const KIN: Record<string, { kin: string; sex?: "m" | "f" }> = {
   spouse: { kin: "spouse" }, partner: { kin: "spouse" }, husband: { kin: "spouse", sex: "m" }, hubby: { kin: "spouse", sex: "m" }, wife: { kin: "spouse", sex: "f" },
   child: { kin: "child" }, kid: { kin: "child" }, toddler: { kin: "child" }, baby: { kin: "child" }, son: { kin: "child", sex: "m" }, boy: { kin: "child", sex: "m" },
-  daughter: { kin: "child", sex: "f" }, girl: { kin: "child", sex: "f" },
+  daughter: { kin: "child", sex: "f" }, girl: { kin: "child", sex: "f" }, "little-one": { kin: "child" }, infant: { kin: "child" }, newborn: { kin: "child" },
   parent: { kin: "parent" }, father: { kin: "parent", sex: "m" }, dad: { kin: "parent", sex: "m" }, daddy: { kin: "parent", sex: "m" }, papa: { kin: "parent", sex: "m" },
   mother: { kin: "parent", sex: "f" }, mom: { kin: "parent", sex: "f" }, mum: { kin: "parent", sex: "f" }, mummy: { kin: "parent", sex: "f" }, mommy: { kin: "parent", sex: "f" },
   "parent-in-law": { kin: "parent-in-law" }, "father-in-law": { kin: "parent-in-law", sex: "m" }, "mother-in-law": { kin: "parent-in-law", sex: "f" },
@@ -455,7 +487,8 @@ export function nameSpeakers(h: Household, lines: readonly { who: string; relati
     const kept = tree.filter((n) => n.kind === "person" && relationWord(n.name) && sameKin(rel, relationWord(n.name)));
     const exact = kept.filter((n) => relationWord(n.name) === rel);
     const at = exact.length === 1 ? exact[0] : kept.length === 1 ? kept[0] : null;
-    if (at) tree = tree.map((n) => (n === at ? { ...n, name: who } : n));
+    // Their placeholder in the saved needs' words takes their name too (as applyTree does).
+    if (at) tree = renamedLines(tree.map((n) => (n === at ? { ...n, name: who } : n)), at, who);
   }
   return tree === h.tree ? h : { ...h, tree };
 }

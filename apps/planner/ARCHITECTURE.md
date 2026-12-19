@@ -92,7 +92,111 @@ where nothing is planned, in the turn's one message). A node upsert that brings 
 no plan (`edits.ts changesAnything`). Revise may rewrite a shown meal only when it was asked, or a need this message saved or
 changed (`changedNeeds`, by content) breaks there. The reply sees `questionsAsked` (the questions already sent, kept in
 `setup.questions` once sent) and never asks again. The setup status returns `usable` (first plan accepted) and, from then,
-`share_with` (adults in the tree, spouse first) for Flock's share offer with `family.shareReason`.
+`share_with` (adults in the tree, spouse first) for Flock's share offer with `family.shareReason`. Before the first plan the
+status asks only the one meals question (`setup.ts mealsAsk`, code's words) and "anything special?", with the planner's own
+follow-ups and a child's name (5.6.1-beta.6: who cooks, who eats where, the children's food and box and the
+grocery apps are no longer asked; what the family says about them is still read). No setup question is asked more than
+`MAX_ASKS` (2) times: `routes.ts statusNow` marks when each was put (`setup.asks[id].since`), `cycle.ts countAsks` counts a
+family reply after it (a failed read too) and `capAsks` closes one asked twice that the read did not answer.
+A handed-out question ("anything special?", the planner's own, a child's name, the review, the grocery question and the
+connect offer) closes only on a reply that answers it (owner, 19 Dec): the read's `answers_ask` (`read.ts`; a bare "no",
+"nothing special", "ok" or "skip" is an answer) or feedback on the plan (`cycle.ts answersAsk`). A reply wholly about something
+else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed (`closeHandedOut`).
+After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the planner's own grocery question (`grocery.ts GROCERY_ASK`) goes
+once: with the reply to their OK or to a change to the plan (`cycle.ts` marks `firstPlan.changed`; `routes.ts groceryAsk`
+puts it alone in the tell's `message`, the rest of the week or the changed plan's close going as facts beside it); or, when
+the plan had no reply at all (owner, 18 Dec: "it was supposed to go on the 9 am reminder"), with the planner's own 9 am
+morning message on a morning after the day the plan went, while the first plan's week runs (`setup.ts groceryMorningDue`,
+`reminder.ts groceryMorningLine`): its own last message, one line with the week's page then the question
+(`groceryMorningAsk`); on a morning with nothing else to say it is the message alone, so the routine still wakes the agent.
+Built for real it is kept as asked (`grocery.askedAt`, `askedIn` the message's key, so the agent's second build says it
+again) and handed out (`apps`, `connectLater`); the agent passes a reply to `tell` with the question as its own line first.
+Either way, once asked a reply that answers it closes it (and the home's connect offer with it; a reply about something
+else entirely leaves it open); with none nothing more is said, ever (no
+nudge, and no morning connect line: `reminderAsks.ts connectLineDue` also waits while the question may still come,
+`setup.ts groceryToCome`).
+**The 3-day plan is the setup-complete step** (owner, 17 Dec; restated 18 Dec after a live run where Flock held every tip for
+hours because setup still read open): **setup is done the moment the first plan went.** From `setup.firstPlan` on, the
+status's stage is `done` (`setup.ts afterFirstPlan`), so the status's (and every tell answer's) `done` field, the one "setup
+closed" signal for Flock (`setupFocus.ts`: `done = stage === "done"`), is true at the first status or tell after the plan,
+and `routes.ts statusNow` stores `setup.doneAt` then (with `toldAt: null`); it never depends on their reply. Nothing is asked
+as setup (no confirm of the planner's own questions, no `plan_rest`) and the focus never says setup is unfinished: the step
+is `after_plan` (`setupFocus.ts AFTER_PLAN_FOCUS`: an answer to the plan goes to `planner_tell`, anything else is ordinary
+chat), or the grocery question / connect offer when one is due. Everything after the plan is an ordinary follow-up in a
+finished home, gated on its own facts, not on `doneAt`: an OK plans the rest of the week (`cycle.ts restOfSetupWeek`) and a
+change shows the first plan again while its week runs (`firstPlanOpen`: no OK yet, not told yet, week not over);
+`firstPlanUnanswered` is no OK, no feedback, not told yet, week not over; the grocery question as above; the home's connect offer once they answered the plan; a read's own question goes as the
+tell's `confirm`. **How it goes from here is told once** (`HOW_IT_WORKS_NEXT`; with no grocery app connected
+`HOW_IT_WORKS_NO_SHOP`, no cart and no ordering), in the person's own turn: the answer that closes the grocery question or the
+home's connect offer (`apps` / `connectLater` closed after it went), or their answer to the plan when nothing is left to send
+(no grocery question due or waiting, no connect offer). That status carries `tellsHow`, and `statusNow` keeps it as
+`setup.toldAt`; from then on the focus says `SETUP_DONE_TOLD`, the grocery question never comes and an OK or a change is
+an ordinary plan change (`setupTold`). With no
+reply ever, they are never told. A home closed by an earlier build (`doneAt` kept, no `toldAt`) reads as told: nothing more
+is asked. A home mid-way from an earlier build (first plan sent, no `doneAt`) simply reads done at its next status; nothing
+is migrated. Restarting the setup clears `doneAt` and `toldAt`. Nothing is pushed by setup itself: Flock reads the status.
+Naming apps is the yes; the main app is the
+first named (`set_shopping_apps` needs no `main`) and, once orders are read, the one ordered from most (`refill.ts afterRead`).
+**After the first plan, everything is dynamic** (owner, 19 Dec; 5.6.1-beta.8). Once `setup.firstPlan` or `setup.doneAt` is set
+(`cycle.ts afterFirstPlan`; a restart clears both), no answer to a family message carries plan text: tell's `answer()`
+(`cycle.message`), `update_plan` and `plan` answer `facts` (`cycle.ts PlanFacts`: `changed` the meals it changed, `meals` the
+meals a question is about or the days ahead, each `{ date, day, meal, dishes }` from `render.ts mealFacts`; `rules` numbered;
+`notes` short facts like `restPlanned` "The rest of the week is planned: Saturday to Tuesday." or `PLAN_FITS`; `failed`;
+`sources` for "why is that a rule"; `week_link`) with one instruction, `facts_say` (`routes.ts factsSay`): the Butler answers in
+its own words, short, dish names and days as given, the whole plan only when asked, the Week page link when the whole plan
+or the rest of the week is the subject, only to `send_to`. `message` and `post_message` are left out, so Flock passes the
+fields through. The one exception is the planner's own grocery question (`grocery.ts GROCERY_ASK`): exact, alone in
+`message` with `post_message: true` and `instructions` `routes.ts SEND_ASK`; `facts_say` then says that message goes as its own
+and is never repeated. `kept` goes with the facts (`keptSay("facts")`: in the same reply). tell's `next` for an owed plan
+update is `UPDATE_PLAN_NEXT` (call update_plan in this turn, then answer from its facts); before the first plan the old
+`UPDATE_PLAN_NEXT_AS_WRITTEN` texts stand. The reply-writer call (`reply.ts`) is dropped where its words were all it gave
+(a question about the plan, `update_plan`, `plan` already planned); it is kept where its `question` is still wanted, the
+change path and the ranges tell and `plan` make (a clash of their own rules, asked as `confirm`), its words never sent (a
+confirm's reason goes as a note). The first plan itself, the setup's plans before it, the 9 am and 7 pm messages, order and
+cart messages, the Sunday note (`messages.ts WEEK_SEND_TEXT`) and the interview are unchanged.
+
+**People with no name of their own** (`names.ts`, owner 17 Dec). A person node whose name is only a spouse or child word or
+description ("Husband", "my little one", "the toddler") or its own id, or a group named "kids", is said to the family as the
+owner says them, lower case mid-sentence: "your husband", "your wife", "your spouse", "your son", "your daughter", "your little
+one", "the kids" (`chatName`), with a capital only at the start of a line or in the Week page's people list. Every family-facing
+renderer goes through it: `render.ts` (mealText, dishesFor, notesFor, so the plan message and the Week page), `meals.ts` (people),
+`keep.ts` (savedRules, recapText; savedLine, groupSaved and `shapes.ts sayShape` word the "Saved: ..." lines, which since
+owner 18 Dec never go to chat: `cycle.ts SAVED_LINE`; they become plain facts, `keep.ts keptFacts`, in the answer's `kept` { facts, plan } with `routes.ts keptSay`, and the Butler acknowledges them in its own words; with update_plan owed the facts wait in `cycle.ts keptOwed` and go with its answer; before the first plan nothing is noted); a need's stored words with the placeholder are
+said the same way (`sayPeople`). Parent and sibling words ("Dad", "Appa", "Nani") stay as names. The model's own view keeps the
+saved name (`context.ts nameOf`, `plan.ts rulesSection`). The words are the owner's: a member who writes is named by
+Flock before the read (`edits.ts nameSpeakers`), so a message to the Family group says "your husband" only of someone who has
+never written. **A name that arrives renames in place**: the read upserts the saved node by its id with the name (READ_SYSTEM);
+code backs it (`edits.ts resolvePeople`): a new person with a real name under a relation id the tree lacks, matching no saved
+person (`findPerson`), is the one saved person still known only by a placeholder of that kin (`unnamedOfKin`: the one of exactly
+that word, else the only one of that kin with a compatible sex; spouse words husband / wife / spouse / partner, child words son /
+daughter / toddler / baby / kid / child / little one), and takes that id; two or more, or none: a new node, never a guess (the
+child-name question asks). On a rename (`applyTree`, and `nameSpeakers`) every node's need texts and about lines that name the
+person by the placeholder take the name (`renamedLines`); the family's quotes (`said`) and the setup chat transcript are never
+rewritten.
+**Prep ahead** (`core/prep.ts`, `core/prepBook.ts`, owner 11 and 17 Dec). Each kind's default and lead are fixed (`PREP_RULES`);
+the family's habit per prep item is a JSON list on the house row (`house.prep_habits`). The evening prep message (19:00,
+`reminder.ts tonightPrep`) is tonight's home prep only, sent only on a day with some, as ONE statement (`tonightStatement`: the "Tonight: …" pieces joined with commas and "and"; the dough's "make it
+tomorrow morning, or tonight" its own sentence after it). Setup asks no prep question (owner, 18 Dec: an unknown habit is
+assumed "home", and the line below and the orders settle it). While an asked kind (batter, sprouts) in it, or in the Sunday
+"Night-before prep:" line (`cycle.ts savedMessage`), has no habit from any source, a line goes right under it every time
+(`assumedKinds` + `prepClarifyLine`: "If you buy batter ready, tell me and I'll add it to the cart instead.", sprouts "them", both
+"batter or sprouts"). Habits are heard by the read in any chat, setup's included (READ_SYSTEM prep_habits names the evening lines too); the reply's
+`from` is "sunday" or "reminder" when the Butler's last relayed line is that message ("reminder": the prep message, or a
+morning message carrying it, found by its "Tonight: " / "If you buy " text) (tell's `chat`, the Butler's lines as
+`Assistant`), and the reminder routine tells the agent to send a reply to the prep lines to tell with its own line first. A habit
+is also **inferred, silently**: `prepBook.ts inferPrepHabit` with `boughtPrepHabit` (batter of idli / dosa / uttapam / appam /
+dhokla, sprouts or sprouted, marinated chicken / mutton / fish / prawn / paneer / lamb / pork / beef, canned / tinned / boiled /
+cooked / ready-to-cook / in-brine chole / chana / chickpeas / rajma / kidney beans / lobia as a soak of that legume; curd, dry
+legumes and Brussels sprouts never) from an order read (`items.ts` history import, each line's item and product: `from:
+"orders"`, `at` the order's day) and from a line they put on the cart (`cartRoutes.ts /api/carts/line`, qty > 0, source `added`
+only: `from: "request"`). Precedence (`withHabit`, `habitFor`): what the family said wins whenever said; an inferred habit never
+replaces a said one of the same kind and item, a said one replaces an inferred one; among inferred ones the newest wins; in
+`habitFor` said item, said kind, inferred item, inferred kind, in that order. An inferred habit counts as answered for the line.
+**Refill reminders** (`refill.ts`) are off until a yes: when a shop's read ends with something to show (`items.ts boughtList`),
+the planner wakes its agent once per home to send "This is what your home buys regularly: … Do you want me to remind you when
+things might be running out?"; the answer is `set_refill_reminders`. Off, nothing due by its cycle goes on a cart (`reminder.ts
+fillTomorrow`), or shows as Due (`estimate.ts pantryStatus`), and Order without asking leaves such lines out; plan lines and ordering on demand work
+either way. Homes connected before 5.6.1 are set on by the upgrade (`upgrades.ts refillKept`).
 
 **Files, one job each.** `server/index.ts` mounts the kit (`settings`, `routines`, `keepTables: OLD_TABLES`; no seed) and
 the routes; `agentOps.ts` maps each operation to one of those routes, so the agent and the pages pass the same checks;
@@ -150,24 +254,42 @@ at once: slots, rules, library, seed slot-days, the cook; called again with more
 `set_slot`, `set_slot_day`, `add_dish` (with the contains read before it answers), `set_rule`, `set_setting`, `record_made`,
 `record_feedback`; items: `set_regular` (the older way to state a cycle), `import_order_history` (about 8 orders and 80
 items a call, one app a call), `record_bought_outside`, `set_item`, `set_subscription`,
-`remember_product`; the reminder and carts: `get_reminder` (afternoon | evening, with an optional date), `get_cart`,
+`remember_product`; the daily messages and carts: `get_reminder` (morning | prep, with an optional date; an old `evening` is the morning
+one), `set_reminder_time` (time, which: morning (default) | prep, the prep only 17:00 to 22:00), `get_cart`,
 `set_cart_line`, `order_cart`, `sync_cart`, `record_order`, `cancel_order`; `save_recipe`; dishes: `set_dish_video`,
 `rate_dishes`, `get_dish`. The old plan operations (`plan_week`, `plan_menu`, `set_meal`, `set_dish`, `set_slots`,
 `set_house_rules`, `set_family_dishes`, `set_cooking_days`) are gone. The `sync-cart` intent asks the agent to make an
 app's own cart match a cart.
 
-**Routines and the gate.** The plan is kept 7 days ahead: `afternoon-reminder` first plans each day from today to six days
-ahead that has no meal (cycle.ts `topUp`, no model call when none is missing, never before the setup's first plan exists; once
-it does, whether or not the family has answered it, and their first OK then shows those days as the rest of the week).
+**Routines and the gate.** Two daily messages (owner, 18 Dec; the 15:00 "Tonight's dinner" message is gone). The
+morning message (`evening-reminder`, 9:00, any time of day; the old evening reminder's id kept so Flock moves an installed
+home's row, below) first keeps the plan 7 days ahead: it plans each day from today to six days ahead that has no meal
+(cycle.ts `topUp`, no model call when none is missing, never before the setup's first plan exists; once it does, whether or
+not the family has answered it, and their first OK then shows those days as the rest of the week). It is tomorrow's plan,
+then tomorrow's cart: what is due and what the meals ahead need (`fillTomorrow`), so the family has the day to order;
+"Order without asking" orders then. The evening prep message (`evening-prep`, 19:00, only 17:00 to 22:00) is tonight's prep
+only, and nothing on a day without prep. Both at the same time (`reminder.ts dailyTimes`: `house.morning_time` ==
+`house.prep_time`) are one message, the morning one with the prep after the plan; the prep one is then empty. Each run
+records the time it really runs at; `set_reminder_time` sets either one on Flock (`platform.routines.setDailyTime`) and on
+the house. The morning message's once-only lines: its time asked once ("I send this every day at 9 am. ..."), the connect
+offer, and for an upgraded home the change said once (`moved_note`).
 `weekly-plan` (Sunday 11:00) is a reminder: it fills any empty day of next week the same way and wakes the agent only
 to send next week as saved (nothing is sent while the first plan is out and not answered, `setup.ts firstPlanUnanswered`) (cycle.ts `savedMessage`) and, once, the intro, with one question when a festival the family likely keeps is near (the agent judges it
-from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. `afternoon-reminder` (15:00) and `evening-reminder` (19:00) check as a dry run whether
-there is anything to say and wake the agent only then (the evening one also when an app is connected, for the day's read of
-its history); each records the time it really runs at, which the intro names. The woken agent reads the order history first,
-calls `get_reminder` (at 19:00 it builds tomorrow's cart: what is due and what the meals ahead need; at 15:00 it is the
-plan only), copies the Zepto and Instamart carts to the apps with the connectors (`sync_cart`), calls `get_reminder` again
-with the same date (nothing is added twice), then sends the messages the app wrote (`messages`: the plan, then at 19:00
-"Tomorrow's cart on <App>: ... Remove any, or say order."), each on its own. An order's clocks are one-off Flock jobs
+from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. The two
+daily messages check as a dry run whether there is anything to say and wake the agent only then (the morning one also when
+an app is connected, for the day's read of its history). The woken agent calls `get_reminder`, copies the Zepto and
+Instamart carts to the apps with the connectors (`sync_cart`), calls `get_reminder` again with the same date (nothing is
+added twice), then sends the messages the app wrote (`messages`: the plan, then "Tomorrow's cart on <App>: ... Remove any,
+or say order."), each on its own.
+**The two messages' upgrade** (`upgrades.ts twoDailyMessages`, data 5.6.1.1). Flock does the routines on the update
+(`app-routine-reconcile.ts`): the `afternoon-reminder` row goes (no longer declared); the `evening-reminder` row moves from
+19:00 to the newly declared 9:00 while its cron is still the declared one, and keeps a time the family set; `evening-prep`
+is made at 19:00 and started by the app (`starts.ts`). The upgrade sets the house's times by the same rule from the old
+reminder's last time (`evening_time`); a chosen time inside 17:00 to 22:00 puts the prep there too (`prep_time_wanted`,
+asked of Flock by the prep routine's first run, which then says nothing). A home whose old messages ran, and whose morning
+message is before noon, says "From today I send tomorrow's meals in the morning, and only the prep reminder in the evening."
+once. A Flock row keeps its old name ("Evening reminder") and description: Flock syncs only the cron.
+An order's clocks are one-off Flock jobs
 (`orderJobs.ts`, armed when the order enters the state, cancelled when it moves on, following the orders table on the kit's
 change stream; `order-clock`, daily at 9:15, arms them all again): `unpaid:<order>` marks a placed order
 nobody paid within 24 hours not paid, and nothing else (no message, nothing back on a cart), and `stuck:<order>` reopens a cart left `ordering` for an hour with
@@ -175,14 +297,14 @@ nothing recorded. The gate
 (`gate.ts`): nothing runs until one person is saved. On an upgrade, boot copies `household.profile` to
 `house.profile_to_structure`; until cleared, the weekly run asks only to structure it, then plan. 2.0's 18 tables stay, unread.
 
-**A cart's life.** One `open` cart per app collects lines, each for a day (`for_date`): at 19:00 what is due tomorrow by
+**A cart's life.** One `open` cart per app collects lines, each for a day (`for_date`): in the morning message what is due tomorrow by
 its cycle (source `low`) and what the meals ahead need (`meal`, "for Thursday's breakfast"), and what the family added
 (`added`, for tomorrow unless said). A line is kept until it is ordered or taken off: only a meal's need goes once its meal is over
-(`meal_date`; `dropExpired`, when a cart is read or built) or when no meal ahead needs it (the 19:00 build), and a line
+(`meal_date`; `dropExpired`, when a cart is read or built) or when no meal ahead needs it (the morning build), and a line
 leaves when the item is bought another way (`boughtElsewhere`: the shop's history, or bought outside). Adding by hand is
 "it ran out" (an `out` event: run-out that day, the next purchase restocks whatever its size). Taking off a line the app
 put there is "we still have it": a `removed` event moves the item's run-out on one cycle; taking off a hand add undoes it. The family's yes (a reply, or the Order button, which sends "Order my
-<App> cart"; with "Order without asking" on, the reminder's yes for the items it is sure about) moves it to `ordering`; the
+<App> cart"; with "Order without asking" on, the morning message's yes for the items it is sure about) moves it to `ordering`; the
 agent checks out and records it `placed`, then `paid` (only then are its lines purchases, dated by their delivery day,
 restarting their items' cycles; a late payment too, and an app order found in the shop's order history counts as paid) or
 `not_paid`. A cart not paid for 24 hours, or recorded unpaid, is only marked `not_paid`. `cancelled` is a cart being ordered that went back, or

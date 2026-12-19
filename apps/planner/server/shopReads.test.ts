@@ -1,6 +1,7 @@
 // The planner's own read of a shop's past orders (shopReads.ts): listed page by page in code through a connection's recipe,
 // or through fresh agent jobs for a browser shop; items through one model call per batch of 3; the import as import_order_history.
 // Today is Friday 11 Dec 2026. The households and orders here are made up.
+import { REFILL_PROMPT } from "./refill";
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -548,7 +549,9 @@ describe("a page job reads the items of an order with no link of its own", () =>
     expect(batch).toContain("H3"); expect(batch).not.toContain("H1"); expect(batch).not.toContain("H2");
     await k.op("import_order_history", { app: "examplemart", orders: [{ date: daysBack(7), order_ref: "H3", items: [{ item: "milk", group: "daily" }] }] });
     await k.reads.idle();
-    expect(wakes).toHaveLength(2);
+    // The read ended with milk to show: the refill question, a plain wake of its own (refill.ts), after the two jobs.
+    expect(wakes.filter((w) => w.fresh)).toHaveLength(2);
+    expect(wakes.filter((w) => !w.fresh).map((w) => w.message)).toEqual([REFILL_PROMPT]);
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 3, imported: 3, pages: 1 });
     expect(k.rows("items").map((i) => i.name)).toContain("spinach");
   });
@@ -582,7 +585,9 @@ describe("a page job reads the items of an order with no link of its own", () =>
     expect(k.rows("item_events").map((e) => e.order_ref).filter(Boolean).sort()).toEqual(["H1", "H2", "H3", "H4", "H5"]);
     await k.op("orders_page", { read, page: 2, orders: [withItems("H6", daysBack(6))], next: null, done: true });
     await k.reads.idle();
-    expect(wakes).toHaveLength(2);
+    // The read ended with milk to show: the refill question, a plain wake of its own (refill.ts), after the two jobs.
+    expect(wakes.filter((w) => w.fresh)).toHaveLength(2);
+    expect(wakes.filter((w) => !w.fresh).map((w) => w.message)).toEqual([REFILL_PROMPT]);
     expect((await k.op("read_status", {})).reads[0]).toMatchObject({ state: "done", listed: 6, imported: 6, pages: 2 });
   });
 

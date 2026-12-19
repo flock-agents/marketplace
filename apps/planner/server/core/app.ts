@@ -14,7 +14,7 @@ import { scorerOf, type ScorerKind } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
-import { prepHabits, prepOpenOf, setPrepHabit } from "./prepBook";
+import { prepHabits, setPrepHabit } from "./prepBook";
 import { mountCoreRoutes } from "./routes";
 import { householdFacts, interviewOpen, openSetupQuestions, setupStatus } from "./setup";
 
@@ -34,12 +34,12 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const ask = askWith(d.model);
   const score = (d.scorer ?? scorerOf()) === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask, log) : llmScorer(ask);
   const run = cycle({
-    households, plans, ask, score, today: () => todayStr(householdClock(d.now())), time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
+    households, plans, ask, score, today: () => todayStr(householdClock(d.now())), now: d.now, time: () => localStamp(householdClock(d.now())).slice(11), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => Number(setting(d.db, "new_dishes_per_week")) || 0, dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
     // The grocery apps are asked only after the first plan, so the status before it needs none.
     interviewOpen: async (stored) => interviewOpen(stored, setupStatus({ stored, facts: householdFacts(await d.household().catch(() => null)),
-      apps: { named: [], connected: [] }, now: d.now(), prepOpen: prepOpenOf(d.db, stored) })),
+      apps: { named: [], connected: [] }, now: d.now() })),
     rateDishes: (ratings, today, by) => rateDishes(d.db, d.emit, ratings, today, by, log),
     // Options live on the dish list (library rows) and come into a plan when due.
     addOption: (o, by) => {

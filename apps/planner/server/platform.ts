@@ -50,7 +50,7 @@ export function shopPlatform(platform: unknown) {
       try { return await exec.call(p!.connectors, { skillId: skill, functionName: tool, params: args, ...(opts?.account ? { accountHint: opts.account } : {}) }); }
       catch (e) { return failed(e); }
     },
-    async wake(routine: string, message: string, data: Record<string, unknown>, opts: { fresh: true }) {
+    async wake(routine: string, message: string, data: Record<string, unknown>, opts?: { fresh: true }) {
       const wake = p?.routines?.wake;
       if (typeof wake !== "function") return { ok: false, reason: "this Flock gives the planner no routine wakes" };
       try { return await wake.call(p!.routines, routine, message, data, opts); }

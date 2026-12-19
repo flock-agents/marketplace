@@ -7,7 +7,7 @@ import { addDays, weekDates, weekdayOf } from "./dates";
 import { dishKey, type LastTime } from "./dishText";
 import { bookOf, lastTime, videoOf, type DishVideo } from "./dishBook";
 import { isObject, refuse, writeRoutes, type Db } from "./family";
-import { nameOf } from "./core/context";
+import { capital, chatName } from "./core/names";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
 import { dishesFor, notesFor } from "./core/render";
@@ -42,7 +42,7 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
     const forOf = new Map(dishesFor(m, tree).map((d) => [d.dish, d.for]));
     return {
       id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: null,
-      people: [...new Set(m.plates.map((p) => nameOf(tree, p.who)))], status: "planned" as SlotDayStatus, notes: notesFor(m, tree),
+      people: [...new Set(m.plates.map((p) => capital(chatName(tree, p.who))))], status: "planned" as SlotDayStatus, notes: notesFor(m, tree),
       dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forOf.get(x.name) ?? null, portion_note: null, recipe_id: null, video_url: null, new: x.new,
         video: videoOf(book.get(dishKey(x.name))), last_time: lastTime(book.get(dishKey(x.name)), m.date),
         ingredients: x.ingredients, prep: x.prep, prep_what: x.prep.length ? prepWhat(x.name) : null })),

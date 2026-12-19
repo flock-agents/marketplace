@@ -56,7 +56,8 @@ describe("ask once", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "good, make Saturday lighter", who: "Shiva" }] });
     const texts = k.planner.week.households.load().setup.questions.map((q) => q.text);
     expect(model.calls.filter((c) => c.purpose === "reply").length).toBeGreaterThan(1);
-    expect(r.message).toContain("Second question?");
+    // After the first plan (owner 19 Dec) the question goes as `confirm`, never inside a message.
+    expect(r.confirm).toEqual(["Second question?"]);
     expect(texts).toContain("Second question?");
     expect(texts).not.toContain("First question?");
   });

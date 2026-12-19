@@ -4,15 +4,16 @@
 // that's easier to make as default."). Written from the family's words, before the prompts were changed:
 // - nothing saved: when dad cannot eat the meal's dish, he gets one more easy dish on his plate; everyone else keeps theirs.
 // - "we all eat the same food, don't make a separate dish for anyone": saved on the household's routine (their words kept),
-//   said as "Saved: one meal for everyone, no separate dishes.", listed with the saved rules and removable by number.
-// - "a separate dish for dad is fine": back to the default, said as "Saved: a separate easy dish for whoever can't eat the meal."
+//   listed with the saved rules and removable by number. (Its "Saved: one meal for everyone, ..." line is logged only since
+//   owner 18 Dec: the reply is what the plan check says.)
+// - "a separate dish for dad is fine": back to the default (its "Saved: a separate easy dish ..." line is logged only).
 // - one meal saved: a hard break on dad's plate plans the whole meal again, for everyone.
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
-import { allPass, fakeModel, tellAndUpdate } from "./fakeModel.fixture";
+import { allPass, fakeModel, tellAndUpdate, told } from "./fakeModel.fixture";
 import { applyChanges } from "./edits";
 import { ONE_MEAL_LABEL, ONE_MEAL_OFF_LINE, ONE_MEAL_ON_LINE, ONE_MEAL_REMOVED_LINE, savedRules } from "./keep";
 import { hardNeedBreaks } from "./loop";
@@ -92,7 +93,7 @@ describe("old households load: nothing saved is the default", () => {
 });
 
 describe("\"we all eat the same food, don't make a separate dish for anyone\"", () => {
-  it("is saved on the household's routine with their words, and said in code's line; no need is saved", async () => {
+  it("is saved on the household's routine with their words, and given to the Butler as a fact (no line of the planner's own, owner 18 Dec); no need is saved", async () => {
     const m = model([{ ...nothing, one_meal: { on: true, quote: ONE, by: "Lata" } }]);
     const k = await familyB(m);
     const before = allNeedTexts(household(k));
@@ -101,7 +102,9 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(h.routine.oneMeal?.said.by).toBe("Lata");
     expect(allNeedTexts(h)).toEqual(before);
-    expect(String(r.message)).toContain(ONE_MEAL_ON_LINE);
+    expect(String(r.message)).not.toMatch(/Saved/);
+    expect(r.kept?.facts).toContain("one meal for everyone, no separate dishes");
+    expect(String(r.message ?? "")).not.toContain("Got it");
     expect(String(r.message)).not.toContain(ONE_MEAL_OFF_LINE);
   });
   it("the read writes it as a household need too (the same words): code keeps it once, on the routine", async () => {
@@ -114,7 +117,9 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(allNeedTexts(h)).toEqual(before);
     expect(h.routine.words).not.toContain(ONE);
-    expect(String(r.message)).toContain(ONE_MEAL_ON_LINE);
+    expect(String(r.message)).not.toMatch(/Saved/);
+    expect(r.kept?.facts).toContain("one meal for everyone, no separate dishes");
+    expect(String(r.message ?? "")).not.toContain("Got it");
     expect(String(r.message)).not.toContain("Saved: everyone eats");
   });
   it("a quote that is not the family's words gives way to their line", async () => {
@@ -133,12 +138,14 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
 });
 
 describe("\"a separate dish for dad is fine\"", () => {
-  it("with one meal saved: back to the default, and said so", async () => {
+  it("with one meal saved: back to the default, given to the Butler as a fact", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);
     const k = await familyB(m, true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
-    expect(String(r.message)).toContain(ONE_MEAL_OFF_LINE);
+    expect(String(r.message)).not.toMatch(/Saved/);
+    expect(r.kept?.facts).toContain("a separate easy dish for whoever can't eat the meal");
+    expect(String(r.message ?? "")).not.toContain("Got it");
   });
   it("with nothing saved: nothing changes, nothing is said", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);
@@ -163,11 +170,11 @@ describe("the saved rules list shows it, and removing it restores the default", 
     const m = model([{ ...nothing, rules_asked: { weekday: null, meal: null } }]);
     const k = await familyB(m, true);
     const shown: any = await tellAndUpdate(k, { lines: [{ text: "what rules have you saved?", who: "Manish", relation: "husband" }] });
-    expect(String(shown.message)).toContain(`1. ${ONE_MEAL_LABEL}: "${ONE}"`);
+    expect(told(shown)).toContain(`1. ${ONE_MEAL_LABEL}: "${ONE}"`);
     const reads = m.purposes().filter((p) => p === "read").length;
     const r: any = await tellAndUpdate(k, { lines: [{ text: "remove 1", who: "Manish", relation: "husband" }] });
     expect(m.purposes().filter((p) => p === "read").length).toBe(reads);
-    expect(String(r.message)).toBe(ONE_MEAL_REMOVED_LINE);
+    expect(told(r)).toBe(ONE_MEAL_REMOVED_LINE);
     expect(household(k).routine.oneMeal ?? null).toBeNull();
   });
 });

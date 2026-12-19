@@ -226,15 +226,18 @@ describe("the read keeps a family's words about a dish's contents", () => {
     const r = await readStep(ask({ ...nothing, dish_contents: [{ dish: "Satti Soru", has: ["Eggs"], not: [], quote: "satti soru has egg in it", by: "Manish" }, { dish: "Dal", has: [], not: [] }] }), i);
     expect(r.ok && r.json.contents).toEqual([{ dish: "Satti Soru", meal: null, has: ["egg"], not: [], quote: "satti soru has egg in it", by: "Manish" }]);
   });
-  it("a tell saves it on the dish, says it back in code's line, and plans nothing for it", async () => {
+  it("a tell saves it on the dish, gives the Butler the fact to answer in its own words (no line of its own, owner 18 Dec), and plans nothing for it", async () => {
     const model = fakeModel({ read: [{ ...nothing, dish_contents: [{ dish: "Satti Soru", has: ["egg"], not: [], quote: "satti soru has egg in it", by: "Manish" }] }],
       score: [allPass([])], reply: [{ message: "", question: "" }] });
     const k = await boot({ model, now: NOW });
     const s = k.planner.week.households.load();
-    k.planner.week.households.save({ ...s, household: H }, "test");
+    // A finished setup: before the first plan nothing is said, the setup's focus carries the next step.
+    k.planner.week.households.save({ ...s, household: H, setup: { ...s.setup, doneAt: "2026-12-01T09:00:00.000Z" } }, "test");
     k.planner.week.plans.save([lunch({ appa: ["Steamed rice"], me: ["Satti Soru"] })], "test");
     const r = await k.op("tell", { lines: [{ who: "Manish", text: "satti soru has egg in it" }] });
-    expect(String(r.body?.message ?? r.message)).toContain("Saved: Satti Soru has egg in it.");
+    expect(r.message).toBeUndefined();
+    expect(r.kept).toEqual({ facts: ["Satti Soru has egg in it"], plan: null });
+    expect(String(r.kept_say)).toContain("own words");
     const row = rowsOf(k.kit.db, "satti soru")[0];
     expect(JSON.parse(row.contains_read)).toMatchObject({ from: "family", quote: "satti soru has egg in it", by: "Manish" });
     expect(model.purposes()).not.toContain("plan");

@@ -7,6 +7,7 @@ import { ASSISTANT, type ChatLine } from "./householdStore";
 import type { ReadResult, Touch } from "./read";
 import { allNeeds, holdsFor, type Household, type Need, type Routine, type RoutineMeal, type TreeNode } from "./types";
 import { sayFill, sayShape, shapeBody } from "./shapes";
+import { capital, chatName, sayPeople } from "./names";
 
 export type Keep = "this_time" | "from_now" | "option" | "unclear";
 export const KEEPS: readonly Keep[] = ["this_time", "from_now", "option", "unclear"];
@@ -274,16 +275,18 @@ export function pairingLine(n: Pick<Need, "text" | "when"> & { node?: string; sh
   return `Saved: whenever ${dish} is made, ${rest.charAt(0).toLowerCase()}${rest.slice(1)}.`;
 }
 
-/** The plain line for any other need a message saved or changed, worded from the need as saved (fix round 1: "Aarav doesn't like
+/** The plain line for any other need a message saved or changed (since owner 18 Dec logged only, never said: cycle.ts
+ *  SAVED_LINE), worded from the need as saved (fix round 1: "Aarav doesn't like
  *  the bottle gourd" was saved and never said): "Saved: no bottle gourd for Aarav."; a need on a person or group whose words do
  *  not name them says whose it is ("Saved for Aarav: no bottle gourd."). */
 export function savedLine(n: Pick<Need, "text"> & { node?: string; shape?: Need["shape"]; meals?: string[] }, tree: readonly TreeNode[]): string {
   if (n.shape && n.node) return sayShape({ ...n, meals: n.meals ?? [], node: n.node } as Need & { node: string }, tree);
-  const text = n.text.trim().replace(/[.\s]+$/, "");
+  // A person with no name of their own is said as the owner says them, in the line and its "for" (names.ts).
+  const text = sayPeople(n.text.trim().replace(/[.\s]+$/, ""), tree);
   if (!text) return "";
   const node = tree.find((x) => x.id === n.node);
   const bare = node ? quoteWords(node.name.replace(/^(my|our)\s+/i, "")) : "";
-  const whose = node && node.kind !== "household" && bare && !` ${quoteWords(text)} `.includes(` ${bare} `) ? node.name.trim() : "";
+  const whose = node && node.kind !== "household" && bare && !` ${quoteWords(text)} `.includes(` ${bare} `) ? chatName(tree, node.id) : "";
   // The first word is lowered unless it is a person's name.
   const first = text.split(/\s+/)[0].toLowerCase();
   const named = tree.some((x) => x.kind !== "household" && x.name.trim().split(/\s+/)[0].toLowerCase() === first);
@@ -332,8 +335,8 @@ export function savedRules(h: Household, options: readonly LibraryDish[], q: Rul
     const atMeal = !meal || !n.meals.length || n.meals.some((m) => m.trim().toLowerCase() === meal);
     const onDay = !day || (!!n.days && daysName(n.days, day)) || (!!n.when?.length && names.some((d) => holdsFor(n, [d])));
     if (!atMeal || !onDay) continue;
-    const whose = n.node === "household" ? "" : ` (${h.tree.find((x) => x.id === n.node)?.name ?? n.node})`;
-    items.push({ kind: "need", id: n.id, label: quoted(`${n.text}${whose}`, n.said?.quote) });
+    const whose = n.node === "household" ? "" : ` (${chatName(h.tree, n.node)})`;
+    items.push({ kind: "need", id: n.id, label: quoted(`${sayPeople(n.text, h.tree)}${whose}`, n.said?.quote) });
   }
   return items;
 }
@@ -348,7 +351,7 @@ export function rulesText(items: readonly RuleItem[], q: RulesAsked): string {
   const meal = q.meal?.trim().toLowerCase() ?? "";
   const what = day && meal ? `${day} ${meal}` : day ? `${day}s` : meal;
   if (!items.length) return what ? `Nothing is saved for ${what}.` : "Nothing is saved yet.";
-  return [what ? `Saved for ${what}:` : "Saved rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`), "Say which to remove."].join("\n");
+  return [what ? `Your rules for ${what}:` : "Your rules and options:", ...items.map((x, n) => `${n + 1}. ${x.label}`), "Say which to remove."].join("\n");
 }
 
 /** A line that is only a pick from a listed set of rules (fix round 1: "drop 2 rotis from dinner" deleted rule 2, and "cancel
@@ -418,7 +421,8 @@ export function dropOneMealNeeds(changes: Changes, quote: string): { changes: Ch
     ...(keptWords && keptWords.length !== add!.length ? { routine: { ...changes.routine, words: { ...changes.routine!.words, add: keptWords } } } : {}) }, dropped };
 }
 
-/** What the family said a dish has in it, or not (dishBook.ts setFamilyContents), said back in code's words from what was kept:
+/** What the family said a dish has in it, or not (dishBook.ts setFamilyContents), in code's words from what was kept (logged
+ *  only since owner 18 Dec, never said: cycle.ts SAVED_LINE):
  *  "Saved: Satti Soru has egg in it.", "Saved: Pongal has no egg in it.", "Saved: Pongal has ghee and no egg or cashew in it." */
 export function contentsLine(dish: string, has: readonly string[], not: readonly string[]): string {
   const join = (xs: readonly string[], last: string) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${last} ${xs[xs.length - 1]}`);
@@ -474,14 +478,22 @@ export function firstPlanMessage(plan: string, first: boolean, firstPlanSet: boo
   return at < 0 ? `${plan}\n\n${FIRST_PLAN_CLOSE}` : `${plan.slice(0, at)}\n\n${FIRST_PLAN_CLOSE}${plan.slice(at)}`;
 }
 
+/** A line that only says something was kept, as plain facts for the Butler (cycle.ts Kept; owner 18 Dec: the Butler answers
+ *  in its own words): "Saved: you buy batter ready." is "you buy batter ready", "Saved for Rohan: no onion." "Rohan: no onion",
+ *  "Saved for this Friday only." "for this Friday only". Never a line to send: no "Saved", no closing full stop. */
+export function keptFacts(line: string): string[] {
+  const body = line.replace(/^Saved(?: for ([^:\n]*))?:\s*/, (_m, who?: string) => (who ? `${who}: ` : "")).replace(/^Saved\s+/, "");
+  return body.split("\n").map((l) => l.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+}
+
 /** More than 3 saved lines in one message: one "Saved:" and a line per person. `who`: the node id a line is about ("" none). */
 export function groupSaved(items: readonly { who: string; line: string }[], tree: readonly TreeNode[]): string[] {
   if (items.length <= 3) return items.map((i) => i.line);
   const by = new Map<string, string[]>();
   for (const i of items) {
-    const name = tree.find((x) => x.id === i.who)?.name ?? "";
+    const name = i.who && tree.some((x) => x.id === i.who) ? capital(chatName(tree, i.who)) : "";
     const body = i.line.replace(/^Saved(?: for [^:]*)?:\s*/, "").replace(/\.$/, "");
-    const mine = name && body.startsWith(`${name}, `) ? body.slice(name.length + 2) : body;
+    const mine = name && body.toLowerCase().startsWith(`${name.toLowerCase()}, `) ? body.slice(name.length + 2) : body;
     by.set(name, [...(by.get(name) ?? []), mine]);
   }
   return ["Saved:", ...[...by].map(([name, parts]) => `${name ? `${name}: ` : ""}${parts.join("; ")}.`)];
@@ -503,7 +515,7 @@ export function recapText(h: Household): string {
   if (names.length) slots.push(`Meals: ${names.join(", ")}.`);
   for (const m of h.routine.meals) {
     if (m.planned === false) { slots.push(`${m.name} is not planned, it isn't made at home.`); continue; }
-    const who = (m.for ?? []).map((id) => h.tree.find((x) => x.id === id)?.name ?? id).join(" and ");
+    const who = (m.for ?? []).map((id) => chatName(h.tree, id)).join(" and ");
     const days = daysSaid(m.weekdays ?? []);
     const lead = [m.name, days ? `on ${days}` : "", who ? `for ${who}` : ""].filter(Boolean).join(" ");
     if (m.fill) slots.push(`${lead}${sayFill(m, h.tree).replace(/^Saved: [^,]*/, "").replace(/\.$/, "")}.`);
@@ -512,10 +524,10 @@ export function recapText(h: Household): string {
   const rules: string[] = [];
   for (const node of h.tree) {
     const parts = (node.needs ?? []).filter((n) => n.hard).map((n) => {
-      const body = n.shape ? shapeBody(n) : n.text.trim().replace(/[.\s]+$/, "");
+      const body = n.shape ? shapeBody(n) : sayPeople(n.text.trim().replace(/[.\s]+$/, ""), h.tree);
       return n.shape && !("exclude" in n.shape) && !("when" in n.shape) && n.meals.length ? `${n.meals.join(" or ")} ${body}` : body;
     });
-    if (parts.length) rules.push(`${node.name}: ${parts.join("; ")}.`);
+    if (parts.length) rules.push(`${node.kind === "household" ? node.name : capital(chatName(h.tree, node.id))}: ${parts.join("; ")}.`);
   }
   const room = 9 - slots.length;
   return [...slots.slice(0, 9), ...rules.slice(0, Math.max(0, room)), RECAP_END].join("\n");

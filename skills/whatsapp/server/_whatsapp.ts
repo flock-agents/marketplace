@@ -645,15 +645,35 @@ export class WhatsAppService {
 
   /** The one chat with the id or the exact name `chat`, or a refusal. A miss asks WhatsApp for the groups once (a group
    *  that never came across, or was renamed) and looks again, at most once per `groupsRetryGapMs`. */
-  private async chatNamed(conn: Connection, chat: string): Promise<StoredChat> {
+  private async chatNamed(conn: Connection, chat: string, sending = false): Promise<StoredChat> {
     const look = (): StoredChat[] => { const byId = this.store.chatById(chat); return byId ? [byId] : this.store.findChats(chat); };
     let found = look();
     if (found.length === 0 && this.now() - this.groupsAskedAt >= this.t.groupsRetryGapMs && await this.fetchGroups(conn, "lookup")) {
       found = look();
     }
-    if (found.length === 0) fail("CHAT_NOT_FOUND", chatGone(chat));
+    if (found.length === 0) fail("CHAT_NOT_FOUND", chatGone(chat, sending));
     if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${chat}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
     return found[0];
+  }
+
+  /** Who a send goes to: a chat by its name or id; else, when `chat` is a phone number, that number if it is on
+   *  WhatsApp, even with no chat yet. Who to message is the agent's judgement; the connector only finds the number. */
+  private async recipientOf(conn: Connection, chat: string): Promise<StoredChat> {
+    const byId = this.store.chatById(chat);
+    if (byId) return byId;
+    const number = phoneOf(chat);
+    if (!number || this.store.findChats(chat).length) return this.chatNamed(conn, chat, true);
+    const digits = withCountryCode(number, ownDigitsOf(conn.auth));
+    let found: Array<{ jid: string; exists: unknown }> | undefined;
+    try {
+      if (!conn.sock.onWhatsApp) throw new Error("no number check on this connection");
+      found = await conn.sock.onWhatsApp(digits);
+    } catch (e) {
+      fail("SEND_FAILED", `WhatsApp could not check +${digits} just now (${(e as Error).message}); nothing was sent. Try again in a moment.`);
+    }
+    const jid = found?.find((r) => r.exists)?.jid;
+    if (!jid) fail("NOT_ON_WHATSAPP", `+${digits} has no WhatsApp, so nothing is sent. This is final: tell the person in one line and ask if they have another number for them.`);
+    return this.store.chatById(jid) ?? { jid, name: `+${digits}`, kind: "person", lastAt: 0, unread: 0, messages: [] };
   }
 
   async readChat(params: { chat?: unknown; count?: unknown }): Promise<Record<string, unknown>> {
@@ -684,19 +704,18 @@ export class WhatsAppService {
 
   // --- Sending ---
 
-  /** One text message to one existing chat, by its exact name. */
+  /** One text message to one recipient: a chat by its exact name or id, or a phone number that is on WhatsApp. */
   async sendMessage(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (Array.isArray(params.chat) || LIST_PARAMS.some((p) => p in params)) fail("ONE_RECIPIENT", "One existing chat per send: give chat as one chat's name. Lists, broadcasts and new numbers are never sent to.");
+    if (Array.isArray(params.chat) || LIST_PARAMS.some((p) => p in params)) fail("ONE_RECIPIENT", "One recipient per send: give chat as one chat's name, id or phone number. Lists and broadcasts are never sent to.");
     const name = text(params.chat);
     const message = typeof params.text === "string" ? params.text.replace(/\r\n/g, "\n").trim() : "";
-    if (!name) fail("MISSING_PARAM", "Give chat: the chat's exact name or id as list-chats shows it.");
+    if (!name) fail("MISSING_PARAM", "Give chat: the chat's exact name or id as list-chats shows it, or a phone number.");
     if (!message) fail("MISSING_PARAM", "Give text: the message the person approved.");
     if (message.length > MAX_SEND_TEXT) fail("TOO_LONG", `The message is ${message.length} characters; at most ${MAX_SEND_TEXT}.`);
     if (MASS_MENTION.test(message)) fail("MASS_MENTION", "Messages that mention everyone in a group are never sent.");
     return this.call("send-message", async () => {
       return this.withConnection(async (conn) => {
-        const chat = await this.chatNamed(conn, name);
-        if (!this.store.hasChat(chat.jid)) fail("CHAT_NOT_FOUND", `There is no chat with "${chat.name}" on this WhatsApp yet, so nothing is sent: only chats the person already has. This is final: tell them in one line that they start that chat on their phone first.`);
+        const chat = await this.recipientOf(conn, name);
         const jitterMs = this.t.sendJitterMinMs + Math.floor(this.random() * (this.t.sendJitterMaxMs - this.t.sendJitterMinMs));
         await this.sleep(reserveSend(chat.jid, message, { ...this.limitOpts, gapMs: this.t.sendGapMs, jitterMs }));
         if (conn.ended) fail("SEND_FAILED", "The connection to WhatsApp dropped before sending; nothing went out. Try again.");
@@ -714,9 +733,33 @@ export class WhatsAppService {
 }
 
 /** A chat that is not on this WhatsApp (any more): final, never a hint to try again or wait. */
-export const chatGone = (chat: string): string =>
-  `"${chat}" is not on this WhatsApp now: it was renamed, removed, or the person left it. This is final: do not retry or wait. ` +
-  "If list-chats or search shows it under a new name, use that; otherwise tell the person in one line and ask if they want to pick that chat again.";
+export const chatGone = (chat: string, sending = false): string =>
+  `There is no chat named "${chat}" on this WhatsApp: it never was, or it was renamed, removed, or the person left it. This is final: do not retry or wait. ` +
+  "If list-chats or search shows it under a new name, use that" +
+  (sending ? "; to message someone new, give their phone number with the country code as chat" : "") +
+  "; otherwise tell the person in one line and ask if they want to pick that chat again.";
+
+/** A phone number as written (+91 96321-04368, 096321 04368): its digits, with a leading + kept, or undefined when
+ *  `chat` is not a number. */
+export function phoneOf(chat: string): string | undefined {
+  const compact = chat.replace(/[\s().-]/g, "");
+  return /^\+?\d{7,15}$/.test(compact) ? compact : undefined;
+}
+
+/** A number in full international form, digits only. A number written without + or 00 and at most 10 digits (after
+ *  a leading 0) is local, so it takes the linked account's own country code; with none known, the agent is asked. */
+export function withCountryCode(number: string, ownDigits: string | undefined): string {
+  if (number.startsWith("+")) return number.slice(1);
+  if (number.startsWith("00")) return number.slice(2);
+  const local = number.replace(/^0/, "");
+  if (local.length > 10) return local;
+  const code = ownDigits ? callingCodeOf(ownDigits) : "";
+  if (!code) fail("NEED_COUNTRY_CODE", `"${number}" has no country code. Give the number with its country code, such as +91 for India.`);
+  return code + local;
+}
+
+/** The linked account's own number, digits only. */
+const ownDigitsOf = (auth: AuthHandle | undefined): string | undefined => OWN_JID.exec(String(auth?.state.creds?.me?.id ?? ""))?.[1];
 
 /** A refusal as the agent gets it. */
 export function failureOf(e: unknown): { error: string; message: string } {

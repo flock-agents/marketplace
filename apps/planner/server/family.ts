@@ -237,12 +237,15 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
       return id;
     };
     const before = namedApps(db).length ? shoppingApps(db) : null;
-    // A sign-in alone, in a house with no app saved yet (a joiner's, before anyone named the house's): its app is the main one.
-    const signInOnly = b.main == null && isObject(b.signed_in);
-    if (b.main == null && !before && !signInOnly) refuse(`main is required: the app they order on most (${known})`);
+    // No main in a house with no app saved yet (owner, 17 Dec: the main app is never asked): the first app the call names is the
+    // main one, the sign-in's, else the first connected, else the fallback (which then is no fallback). It becomes the app they
+    // order from most once their orders are read (refill.ts afterRead).
+    const firstNamed = b.main != null ? b.main : isObject(b.signed_in) ? b.signed_in.app : Array.isArray(b.connected) && b.connected.length ? b.connected[0] : b.fallback;
+    if (firstNamed == null && !before) refuse(`main is required: the first app they named (${known})`);
+    const fromFallback = b.main == null && !before && firstNamed === b.fallback;
     const keep = before !== null && (b.signed_in != null || b.main == null);
-    const main = keep ? before.main : one(signInOnly ? (b.signed_in as Record<string, unknown>).app : b.main, "main");
-    const fallback = keep ? before.fallback : b.fallback == null ? null : one(b.fallback, "fallback");
+    const main = keep ? before.main : one(firstNamed, "main");
+    const fallback = keep ? before.fallback : b.fallback == null || fromFallback ? null : one(b.fallback, "fallback");
     if (fallback === main) refuse("fallback must be a different app from main");
     if (b.connected != null && !Array.isArray(b.connected)) refuse(`connected must be a list of shopping apps (${known})`);
     if (b.disconnected != null && !Array.isArray(b.disconnected)) refuse(`disconnected must be a list of shopping apps (${known})`);

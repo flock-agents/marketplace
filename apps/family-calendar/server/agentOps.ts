@@ -11,7 +11,7 @@ import { storeOf } from "./store";
 import { afterPlanDone } from "./jobs";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
-import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus, type Who } from "./setup";
+import { SCHOOL_RESULT_FIELDS, SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolPortalResult, schoolUpdates, setupAnswered, setupStatus, type Who } from "./setup";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
  *  field never passes unread. `need`: the fields it cannot do without. */
@@ -29,6 +29,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   status: { fields: ["person"] },
   school_updates: { fields: SCHOOL_UPDATES_FIELDS },
   setup_answered: { fields: SETUP_ANSWERED_FIELDS, need: ["item"] },
+  school_portal_result: { fields: SCHOOL_RESULT_FIELDS, need: ["result"] },
 };
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
@@ -77,7 +78,8 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
   "- status { person? } (the setup: this turn's instruction, { done, focus })",
   "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM, whatsapp_for?: school | activities | both } (the setup: how the school sends updates, and when a school app is read each day)",
-  "- setup_answered { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates)"].join("\n");
+  "- setup_answered { item: updates | school_app | whatsapp | whatsapp_shared | email | activities | activities_updates | school_wait | school_result, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates; school_app records the hand-off to the Flock Assistant only)",
+  "- school_portal_result { result: connected | failed | dropped, proof?, routine_id?, why? } (the Flock Assistant's own report of the school app job it was handed, at its end; refused from any other agent; connected needs proof and routine_id, failed needs why)"].join("\n");
 
 /** Who the call is for: Flock's SDK reads its own headers (x-flock-person-id, x-flock-setup-role, x-flock-private-setup;
  *  never an agent's) into ctx, from Flock 0.29.1. The name is status's `person`. No role: the household's setup. */
@@ -135,5 +137,7 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     status: async (payload, ctx) => checkFields("status", payload ?? {}) ?? setupStatus(withFlock(ctx), whoOf(ctx, payload ?? {})),
     school_updates: async (payload, ctx) => checkFields("school_updates", payload ?? {}) ?? schoolUpdates(withFlock(ctx), payload ?? {}, whoOf(ctx, payload ?? {})),
     setup_answered: async (payload, ctx) => checkFields("setup_answered", payload ?? {}) ?? setupAnswered(withFlock(ctx), payload ?? {}, whoOf(ctx, payload ?? {})),
+    // The caller is Flock's x-flock-agent-id (the proven agent): only the Flock Assistant's report is taken (owner 2026-12-18).
+    school_portal_result: async (payload, ctx) => checkFields("school_portal_result", payload ?? {}) ?? schoolPortalResult(withFlock(ctx), payload ?? {}, ctx.agentId ?? null),
   };
 }

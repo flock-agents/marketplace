@@ -1,6 +1,6 @@
 // Grocery accounts: every planning adult connects their own (owner, 8 Dec: "it connected only Jaya's account. It didnt ask
 // Navi … both of them should have connected their primary grocery accounts"). Who the planning adults are, who has connected
-// which app, who has said for themselves, the question the planner sends itself and its one next-day nudge. Plumbing only: no
+// which app, who has said for themselves, the question the planner sends itself (no nudge: owner, 17 Dec). Plumbing only: no
 // meaning is read here, only the tree's ids, the speakers Flock names and the times lines were said.
 import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";
@@ -10,13 +10,22 @@ import { ASSISTANT, type ChatLine, type Stored } from "./householdStore";
 export type Connection = { app: GroceryApp; person: string };
 /** The grocery step's own state, kept with the setup. */
 export type GroceryState = {
-  /** When the planner sent the grocery question itself (GROCERY_ASK), in a tell answer. */
+  /** When the planner sent the grocery question itself (GROCERY_ASK): in a tell answer, or on the 9 am message (askedIn). */
   askedAt?: string | null;
-  /** When the one next-day nudge went: never a second. */
+  /** The morning message's key (reminder.ts) the grocery question went with, when it went there (setup.ts groceryMorningDue):
+   *  the same message built again says it again. */
+  askedIn?: string | null;
+  /** When the old next-day nudge went (homes from before 5.6.1-beta.6; no nudge is sent any more: owner, 17 Dec). */
   nudgedAt?: string | null;
-  /** When the connect offer came once more, with the first plan (owner, 9 Dec): never a second time. Missing (a home from before
-   *  it was kept) is as null: not yet offered. */
+  /** When the evening reminder's connect line went (reminderAsks.ts connectLineDue), kept under that reminder's key: never a
+   *  second time. Missing (a home from before it was kept) is as null: not yet said. */
   reofferedAt?: string | null;
+  /** When the planner's "This is what your home buys regularly" question went (refill.ts askRefill): once per home, after the
+   *  first read of a shop's orders that has something to show. */
+  refillAskedAt?: string | null;
+  /** Refill reminders (owner, 17 Dec): true once they said yes to that question (or set_refill_reminders on), false on a no.
+   *  Missing is off: what is due by its buying cycle goes on no cart until they say yes (refill.ts refillOn). */
+  refill?: boolean;
   /** The planning adults the connect ask went out to, by tree id, and when: kept by the routine wake that sent the spouse's ask
    *  into the planner's chat (spouseAskDue), or by the tell whose focus asked the writer, never by a status read; so their next
    *  line with a Flock id, in any chat, answers it. */
@@ -40,11 +49,17 @@ export type GroceryState = {
   heard?: Record<string, string[]>;
 };
 
-/** The planner's own grocery question, the setup's first (owner, 9 Dec: before who cooks): sent as its own message, by the
- *  Butler from the status focus or posted with a tell's answer, and kept as asked only once a tell shows it went. */
-export const GROCERY_ASK = "Which apps do you order groceries on? Zepto, Blinkit, Instamart, BigBasket, Amazon or any other";
+/** The planner's own grocery question, in its words (owner, 17 Dec): asked once, after the first plan (setup.ts groceryStep):
+ *  with the reply to their OK to it or to a change, kept as asked only once a tell shows it went; or, when the plan had no
+ *  reply at all, on the next morning's 9 am message (groceryMorningAsk, setup.ts groceryMorningDue). Naming the apps is the yes: each gets its sign-in. */
+export const GROCERY_ASK = "Want me to help you order groceries for this plan? Even if not, connect your home's grocery accounts and I'll remind you when things need a refill. Which apps do you order on?";
+/** The grocery question on the 9 am message after a first plan that had no reply (owner, 18 Dec; reminder.ts): one line with
+ *  the week's page, then the question, in place of asking again whether the plan is OK. */
+export const groceryMorningAsk = (weekLink: string | null | undefined): string =>
+  `${weekLink ? `Your week is planned: [Week page](${weekLink}).` : "Your week is planned."}\n\n${GROCERY_ASK}`;
 const words = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-/** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word)? */
+/** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word; the morning's
+ *  lead line before it changes nothing)? */
 export const carriesGroceryAsk = (text: string): boolean => words(text).includes(words(GROCERY_ASK.split("?")[0]));
 /** The words a family uses for the grocery apps (constants.ts SHOP_APPS, APP_NAMES). Never a food or shopping app's bare name
  *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
@@ -59,14 +74,6 @@ const nameLike = (w: string): boolean => /^[A-Z][A-Za-z0-9]*('[A-Za-z]+)?$/.test
 export const namesShopApp = (text: string, answering = false): boolean =>
   APP_WORDS.some((w) => words(text).includes(` ${w} `)) || (answering && text.split(/\s+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").replace(/[\u2019]/g, "'")).some(nameLike));
 
-/** The connect offer once more, with the first plan: the planner's own words. */
-export const REOFFER_ASK = "Want me to connect your grocery app now? Then I can tell you every evening what is running low.";
-/** Does a line carry the re-offer (its first sentence, as the Butler sent it word for word)? */
-export const carriesReoffer = (text: string): boolean => words(text).includes(words(REOFFER_ASK.split("?")[0]));
-/** The one nudge, a day after the question with no reply. */
-export const GROCERY_NUDGE = `Just checking: ${GROCERY_ASK.charAt(0).toLowerCase()}${GROCERY_ASK.slice(1)}`;
-/** How long the grocery question waits for a reply before its one nudge. */
-export const NUDGE_AFTER_MS = 24 * 60 * 60 * 1000;
 /** Whom a house-level connection from before connections were kept per person is attributed to, when nothing says who. */
 export const OWNER_ID = "self";
 const OWNER_IDS = ["self", "me", "owner", "i"];
@@ -280,13 +287,6 @@ export function answersAsk(text: string): boolean {
   return t.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && !!knownAppOf(w));
 }
 
-/** When a line was said: Flock's line ids start with their time in ms; else when it was read; else now. */
-const lineAt = (l: ChatLine): number => {
-  const m = /^(\d{12,})-/.exec(l.id ?? "");
-  if (m) return Number(m[1]);
-  return l.at ? Date.parse(l.at) : Infinity;
-};
-
 /** The offers these family lines answer: a planning adult's line after the ask went out answers it for them. The ask is kept
  *  as sent only in a tell answer, after that call's lines were in the chat: a fresh line is later in the chat than it, unless
  *  its Flock id says it was said before (Flock forwarding a turn's earlier lines). `closedLater`: the home's first offer
@@ -321,15 +321,3 @@ export function answerOffers(stored: Stored, fresh: readonly ChatLine[], closedL
 /** When a line was said by its Flock id (ms); null for a line with none: such a line never answers an ask, since nothing says
  *  it came after it (a Butler may relay a line said before the ask arrived). */
 export const flockTime = (l: ChatLine): number | null => { const m = /^(\d{12,})-/.exec(l.id ?? ""); return m ? Number(m[1]) : null; };
-
-/** The one nudge, a day after the planner's grocery question with no reply: the question again, once. Null when it is not due:
- *  not asked, already nudged, answered (apps named or connected, or the question closed), or a family line since. */
-export function groceryNudge(stored: Stored, apps: { named: readonly string[]; connected: readonly string[] }, now: Date): string | null {
-  const g = stored.setup.grocery;
-  if (!g?.askedAt || g.nudgedAt || stored.setup.doneAt) return null;
-  const at = Date.parse(g.askedAt);
-  if (Number.isNaN(at) || now.getTime() - at < NUDGE_AFTER_MS) return null;
-  if (apps.named.length || apps.connected.length || ["apps", "connectLater"].some((id) => stored.setup.answered.includes(id))) return null;
-  if (stored.setup.chat.some((l) => l.who !== ASSISTANT && lineAt(l) >= at && Number.isFinite(lineAt(l)))) return null;
-  return GROCERY_NUDGE;
-}

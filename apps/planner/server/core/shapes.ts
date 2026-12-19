@@ -2,6 +2,7 @@
 // This module stands alone (no loop.ts): the check module that uses it is imported by loop.ts.
 import { kindNamed, kindOf, norm } from "./catalog";
 import { FOOD_GROUPS, containsFood, dishHas, groupsOf, words } from "./contents";
+import { chatName } from "./names";
 import type { RoutineMeal, Shape, SlotFill, Target, TreeNode, Need } from "./types";
 
 export const COUNT = /^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|half|\d+)\s+/;
@@ -151,7 +152,8 @@ export const shapeBody = (n: Pick<Need, "shape" | "meals">): string => {
 export const sayShape = (n: Need & { node: string }, tree: readonly TreeNode[]): string => {
   const s = n.shape;
   if (!s) return "";
-  const name = tree.find((x) => x.id === n.node)?.name ?? n.node;
+  // A person with no name of their own is said as the owner says them ("your little one's Lunch"): names.ts.
+  const name = n.node === "household" ? tree.find((x) => x.id === n.node)?.name ?? n.node : chatName(tree, n.node);
   const meal = n.meals.length ? n.meals.join(" or ") : "";
   if ("exclude" in s) return `Saved: ${name}, ${shapeBody(n)}.`;
   if ("when" in s) return `Saved: ${shapeBody(n)} for ${name}.`;
