@@ -1,7 +1,7 @@
 // What a planner answer says, for an eval to show or judge (round 4: tell, update_plan and plan answer facts and a view, never a
 // message; the Butler words the reply from them). Read with no model call.
 
-type Short = { person: string; what: string; day: string; have: string; aim: string };
+type Short = { person: string; what: string; day?: string; have: string; aim: string; fact?: string };
 type Changed = { day: string; meal: string; from: string[]; to: string[] };
 
 /** The answer's facts as one text, in the order a reply would use them: saved, notes, asks, what is still short, what changed,
@@ -10,7 +10,8 @@ export function answerText(r: any): string {
   const a = r?.body ?? r;
   if (!a) return "";
   if (!("saved" in a) && !("view" in a)) return String(a.message ?? a.say ?? "");
-  const short = (a.still_short ?? []).map((s: Short) => `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
+  // One plain fact a person and target (round 14); an older per-day entry reads as before.
+  const short = (a.still_short ?? []).map((s: Short) => s.fact ?? `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
   const changed = (a.changed ?? []).map((c: Changed) => `Changed ${c.day} ${c.meal}: ${c.from.join(", ") || "nothing"} → ${c.to.join(", ") || "nothing"}.`);
   return [...(a.saved ?? []), ...(a.notes ?? []), ...(a.ask ?? []).map((x: { text: string }) => x.text), ...short, ...changed, a.view, a.sources]
     .filter(Boolean).join("\n\n");

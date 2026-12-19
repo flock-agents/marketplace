@@ -35,7 +35,9 @@ export function forbiddenHits(plan: readonly PlannedMeal[], rules: readonly Forb
 
 /** still_short honesty: every gap left on the saved plan is in the answer's still_short (same person, nutrient, day), and nothing
  *  else is. `names`: node id to name; the speaker is "you". A day matches by its date, weekday name, or "today"/"tomorrow". */
-export function stillShortHonest(gaps: readonly Gap[], stillShort: readonly { person: string; what: string; day: string }[], names: Record<string, string>, speaker: string, now: string) {
+export function stillShortHonest(gaps: readonly Gap[], stillShort0: readonly { person: string; what: string; day?: string; dates?: string[] }[], names: Record<string, string>, speaker: string, now: string) {
+  // One fact a person and target (round 14: its short `dates`) counts as one entry a day; an older per-day entry as it is.
+  const stillShort = stillShort0.flatMap((s) => (s.dates?.length ? s.dates.map((d) => ({ ...s, day: d })) : [{ ...s, day: s.day ?? "" }]));
   const NUT: Record<string, RegExp> = { kcal: /calor|kcal|energy/i, protein_g: /protein/i, carbs_g: /carb/i, fat_g: /fat/i, fibre_g: /fib(re|er)/i };
   const dayName = (date: string) => ({ Mon: "monday", Tue: "tuesday", Wed: "wednesday", Thu: "thursday", Fri: "friday", Sat: "saturday", Sun: "sunday" })[weekdayOf(date)];
   const tomorrow = new Date(Date.parse(`${now.slice(0, 10)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

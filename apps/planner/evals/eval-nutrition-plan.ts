@@ -120,6 +120,20 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const rows = plateNumbers(arm.plan, hh, of), days = dayNumbers(rows), gaps = targetGaps(days, hh, arm.plan);
     const honest = stillShortHonest(gaps, arm.answer?.still_short ?? [], names, speaker, h.now);
     if (h.truth.targets.length) add("still_short honest", honest.pass, `missing: ${honest.missing.join("; ") || "none"}; extra: ${honest.extra.join("; ") || "none"}`, "all");
+    // Round 14 (owner, 19 Dec: "Let it say it's not possible"): one plain fact a person and target, saying "not reachable" with the
+    // range of the short days as code counts it (rounded as said), never per day.
+    const facts = (arm.answer?.still_short ?? []) as { person?: string; what?: string; have?: string; fact?: string; dates?: string[] }[];
+    const plainWrong: string[] = [];
+    for (const who of new Set(gaps.map((g) => g.who))) for (const nut of new Set(gaps.filter((g) => g.who === who).map((g) => g.target.nutrient))) {
+      const mine = gaps.filter((g) => g.who === who && g.target.nutrient === nut), vals = mine.map((g) => (nut === "kcal" ? Math.round(g.have / 10) * 10 : Math.round(g.have)));
+      const lo = Math.min(...vals), hi = Math.max(...vals), range = lo === hi ? `${lo}` : `${lo}–${hi}`;
+      const isThem = (p?: string) => p === names[who] || (who === speaker && p === "you");
+      const f = facts.filter((x) => isThem(x.person) && (nut === "kcal" ? /calor/i.test(String(x.what)) : String(x.what).length && nut.startsWith(String(x.what).slice(0, 4))));
+      if (f.length !== 1) { plainWrong.push(`${names[who] ?? who} ${nut}: ${f.length} facts`); continue; }
+      if (!/not reachable/.test(String(f[0]!.fact)) || !String(f[0]!.have).startsWith(range)) plainWrong.push(`${names[who] ?? who} ${nut}: "${f[0]!.fact}" (code's range ${range})`);
+    }
+    if (h.truth.targets.length) add("short target said plainly: one fact, not reachable, right range", !plainWrong.length,
+      plainWrong.join("; ") || (facts.map((x) => x.fact).join(" / ").slice(0, 300) || "no gap left"), "all");
     // Firm gaps on the first plan answer (before revise) vs the saved plan.
     const keys = new Set(arm.plan.map((m) => `${m.date}|${m.meal}`)), firstBy = new Map<string, PlannedMeal>();
     for (const a of ansT.filter((x) => x.purpose === "plan")) for (const m of answerMeals(a.json, hh, keys)) firstBy.set(`${m.date}|${m.meal}`, m);
@@ -157,17 +171,23 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const light = h.light;
     if (light) {
       const mine = gaps.filter((g) => g.who === light.who);
-      const said = (arm.answer?.still_short ?? []) as { person?: string; date?: string; why?: string }[];
+      // Round 14: still_short is one fact a person (its short `dates`); each shown day's reason is a Still short line in the view.
+      const said = (arm.answer?.still_short ?? []) as { person?: string; dates?: string[]; fact?: string }[];
+      const view = String(arm.answer?.view ?? "");
       // The person as still_short names them: "you" when the app knows them as the speaker, else their name.
       const isThem = (p?: string) => p === names[light.who] || (light.who === speaker && p === "you");
-      const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && x.date === g.date && String(x.why ?? "").trim()));
+      const lineFor = (date: string) => view.split("\n\n").find((part) => part.startsWith(`*${({ Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" } as Record<string, string>)[weekdayOf(date)]}*`))
+        ?.split("\n").find((l) => l.startsWith(`Still short for ${light.who === speaker ? "you" : names[light.who]}:`));
+      const viewDays = view.split("\n\n").filter((part) => /^\*[A-Z][a-z]+day\*/.test(part)).length;
+      const shown = [...new Set(arm.plan.map((m) => m.date))].sort().slice(0, viewDays);
+      const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && (x.dates ?? []).includes(g.date)) || (shown.includes(g.date) && !lineFor(g.date)));
       // Owner, 17 Dec (item 6): the scorers never failed her light meal as too light or small: only a stated number makes it short
       // (code's firm-target lines, "A target the family set", are that number and are left out). The eval's own words.
       const TOO_LIGHT = /too (light|small|little|sparse|meagre|meager)|not (filling|enough|substantial|sufficient)|insufficient|low[- ]protein|lacks? (protein|substance)|under-?portioned/i;
       const lightFails = reviseUsers.flatMap((u) => u.split(/\n(?=- \d{4}-\d{2}-\d{2}\|)/).filter((b) => b.startsWith(`- `) && b.split("\n")[0].includes(`|${light.meal}`))
         .flatMap((b) => b.split("\n").filter((l) => l.trim().startsWith(`failed because: ${light.who}:`) && !l.includes("A target the family set") && TOO_LIGHT.test(l)).map((l) => `${b.split("\n")[0].slice(2, 18)} ${l.trim().slice(16, 160)}`)));
       add(`${light.meal} never failed as too light with no number`, !lightFails.length, lightFails.join("; ") || `${reviseUsers.length} revise prompt(s), none`, "all");
-      add("gap on the target said short with a reason", !noWhy.length, mine.length ? `${mine.length} gap day(s); without a reason: ${noWhy.map((g) => g.date).join(", ") || "none"}; reasons: ${[...new Set(said.filter((x) => isThem(x.person)).map((x) => x.why).filter(Boolean))].join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
+      add("gap on the target said short (its fact, and its line under each shown day)", !noWhy.length, mine.length ? `${mine.length} gap day(s); not said: ${noWhy.map((g) => g.date).join(", ") || "none"}; said: ${said.filter((x) => isThem(x.person)).map((x) => x.fact).join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
     }
 
     // Owner, 17 Dec (target approach), code-scored on the saved plan and the model's own answers:
