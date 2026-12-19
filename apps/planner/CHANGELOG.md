@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.7.0-beta.10
+
+Fixes to the planner and the revise loop, from the second rounds eval and its judges.
+
+- A revise round learns from the rounds before it. When a round is dropped, the next revise or plan-again is told what that round changed, which checks it made fail and why. Two rounds never get the same prompt after a drop.
+- A meal that has not changed keeps its verdict for the rest of the run. Only the meals that changed, the change asked, variety and the targets are checked again. Rounds are compared on the same verdicts, so a different answer about an unchanged meal can no longer drop a better round.
+- Targets are checked day by day. Each day shows its number against the target, and, on a change or a revise, before and now. A day over a stated limit by more than a little fails. A day this change took about a tenth of the target further away fails. A new plan's first version is checked against the target itself, not against itself. Being short of a minimum the family was told is out of reach does not fail. The old average rule is now one fact among the others.
+- A revise and a plan-again are told each person's target days, and that a fix may not lower a day or push one over a limit. The checker's "what to change" follows the same rule.
+- A first plan rotates each meal through its options about as much as the family's own recent weeks do. A two-option cycle only comes when their own weeks show one.
+- In a change, variety only fails repeats the change brought or made worse. Repeats that were there before are background. A meal changed because variety, a target or the meal's own check asked for it is never counted against the change asked.
+- A like may be left out only when the planner says which rule or target every meal it could go in would break. The checker judges that reason. A dish added to a plate takes the place of part of it, so the plate stays about that person's usual size.
+- A light meal is smaller and simpler, but still a full meal of the family's usual kind. A simple staple with a lentil dish is fine on its own.
+- A like counts as placed only when its dish is on a changed meal. Otherwise it is saved for the next plan, whatever else changed.
+- When the change asked was not made, the plan call runs again at most once in a run. If it is still not made, the answer says it could not be fitted.
+- The evals no longer print the old decision-call counts.
+
 ## 5.7.0-beta.9
 
 Fixes from the second code review.
