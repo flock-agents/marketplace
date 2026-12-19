@@ -216,7 +216,11 @@ A fresh worktree has no `node_modules/@flock/*`: `bun install` in `apps/planner`
   rule, implausible numbers for dishes the key does not cover, per person where the read-back reads wrong for them; and one blind pairwise call per soft wish
   (tracked vs baseline week for that person, A/B order alternated), with the nutrient's shift per day as a number. Reported
   across households: firm gaps on the first plan closed or shrunk (proposed bar ≥ 50%), soft pairs won by the tracked week
-  (proposed ≥ 60%), usual-dish share both arms, calls and cost per arm.
+  (proposed ≥ 60%), usual-dish share both arms, calls and cost per arm. Cook once (owner, 19 Dec; reported, no bar;
+  `score-plan.ts cookOnce`, `targetDays`): distinct dishes per meal (mean and max, by meal), dishes on one plate whose person
+  stated nothing for that meal (no hard need, no soft need naming the meal, no family portion there, no box), each minimum
+  target's whole days met, and the light meal's kcal. Households: the four, `light-dinner-protein` (live run 6) and `cook-once`
+  (live run 13: a soup dinner, a light dinner with an 80 g protein target, a child's fuller dinner).
 - **Dish numbers** (`eval-dish-numbers.ts`, `nutrition/dishes.ts`): 45 dishes (South 12, North 13, East 8, West 8, everywhere 4;
   veg, egg, non-veg) through the numbers call alone, as the planner asks it, with one person per life stage (2, 8, 15, 35, 72)
   asking a default portion of each. **The bar is the recipe key** (owner, 16 Dec: `nutrition/recipes.ts`, 2-3 recipes a dish from

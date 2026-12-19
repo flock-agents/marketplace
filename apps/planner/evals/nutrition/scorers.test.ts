@@ -270,3 +270,47 @@ describe("targetSpread", () => {
     expect(targetSpread([day("2026-12-26", { Breakfast: 10, Lunch: 10, Dinner: 40 }, true), day("2026-12-27", { Breakfast: 20, Lunch: 30 })], [holder], slots, awayOn).days).toBe(0);
   });
 });
+
+// Owner, 19 Dec ("share the paneer bhurji and cook once"): distinct dishes per meal, and dishes on one plate only when that
+// person said nothing that needs it at that meal.
+describe("cookOnce and targetDays", () => {
+  const { cookOnce, targetDays } = require("./score-plan") as typeof import("./score-plan");
+  const node = (id: string, needs: object[] = [], extra: object = {}) => ({ id, kind: "person", name: id, parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs, ...extra });
+  const tree = [{ id: "household", kind: "household", name: "Household", parent: null, about: [], said: [], presence: { usuallyHome: true },
+      needs: [{ id: "veg", text: "Vegetarian", meals: [], hard: true, everyone: true, said: { quote: "" } }] },
+    node("dev", [{ id: "soup", text: "Mostly has soup for dinner", meals: ["Dinner"], hard: false, said: { quote: "" } }]),
+    node("kavya", [{ id: "light", text: "One roti with a sabzi at dinner", meals: ["Dinner"], hard: false, said: { quote: "" } }]),
+    node("arush", [{ id: "fuller", text: "Something fuller at dinner", meals: ["Dinner"], hard: false, said: { quote: "" } }, { id: "pasta", text: "Likes pasta", meals: [], hard: false, said: { quote: "" } }])] as unknown as TreeNode[];
+  const meal = (date: string, name: string, plates: [string, string[]][]) =>
+    ({ date, meal: name, status: "cook", dishes: [...new Set(plates.flatMap(([, d]) => d))], plates: plates.map(([who, dishes]) => ({ who, dishes })), cook: null, note: null }) as PlannedMeal;
+  test("five dishes for three, two of them on one plate with no stated need there, against three dishes cooked once", () => {
+    const before = cookOnce([meal("2026-12-19", "Dinner", [["dev", ["Tomato soup"]], ["kavya", ["Chapati", "Paneer bhurji"]], ["arush", ["Aloo paratha", "Cabbage sabzi"]]]),
+      meal("2026-12-19", "Lunch", [["dev", ["Rice", "Dal"]], ["kavya", ["Rice", "Dal", "Curd"]], ["arush", ["Rice", "Dal"]]])], tree);
+    expect([before.meals, before.mean, before.max]).toEqual([2, 4, 5]);
+    expect(before.byMeal).toEqual({ Dinner: { meals: 1, mean: 5, max: 5 }, Lunch: { meals: 1, mean: 3, max: 3 } });
+    // Dinner: each of them said something about dinner, so their own dishes there are theirs to have; lunch: Kavya said nothing.
+    expect(before.lone).toEqual(["2026-12-19 Lunch kavya: Curd"]);
+    // Every dish on one plate, whatever was said: the soup, the chapati, the bhurji, the paratha and the sabzi, and the curd.
+    expect(before.loneAll).toBe(6);
+    const after = cookOnce([meal("2026-12-19", "Dinner", [["dev", ["Tomato soup"]], ["kavya", ["Chapati", "Paneer bhurji"]], ["arush", ["Aloo paratha", "Paneer bhurji"]]])], tree);
+    expect([after.mean, after.max, after.lone, after.loneAll]).toEqual([4, 4, [], 3]);
+  });
+  test("a soft need on every meal (a like) does not make a lone dish theirs; a hard need, a family portion at the meal or a box does", () => {
+    const lunch = (plates: [string, string[]][], extra: Partial<PlannedMeal> = {}) => ({ ...meal("2026-12-20", "Lunch", plates), ...extra }) as PlannedMeal;
+    expect(cookOnce([lunch([["dev", ["Rice", "Dal"]], ["arush", ["Rice", "Dal", "Pasta"]]])], tree).lone).toEqual(["2026-12-20 Lunch arush: Pasta"]);
+    const hard = tree.map((n) => (n.id === "arush" ? { ...n, needs: [{ id: "no-dal", text: "No dal", meals: [], hard: true, said: { quote: "" } }] } : n)) as TreeNode[];
+    expect(cookOnce([lunch([["dev", ["Rice", "Dal"]], ["arush", ["Rice", "Curd"]]])], hard).lone).toEqual(["2026-12-20 Lunch dev: Dal"]);
+    const portion = tree.map((n) => (n.id === "arush" ? { ...n, portions: [{ dish: "Curd", count: 1, meal: "Lunch", by: "family" }] } : n)) as TreeNode[];
+    expect(cookOnce([lunch([["dev", ["Rice", "Dal"]], ["arush", ["Rice", "Dal", "Curd"]]])], portion).lone).toEqual([]);
+    const boxed = { ...lunch([["dev", ["Rice", "Dal"]], ["arush", ["Rice", "Dal", "Pasta"]]]), plates: [{ who: "dev", dishes: ["Rice", "Dal"] }, { who: "arush", dishes: ["Rice", "Dal", "Pasta"], packed: true }] } as PlannedMeal;
+    expect(cookOnce([boxed], tree).lone).toEqual([]);
+    // A meal not cooked, or with one plate, is not counted.
+    expect(cookOnce([lunch([["dev", ["Rice"]]]), { ...lunch([["dev", ["Rice"]], ["arush", ["Rice"]]]), status: "eat_out" } as PlannedMeal, lunch([["dev", ["Rice"]], ["arush", ["Rice"]]])], tree).meals).toBe(1);
+  });
+  test("targetDays: whole days a minimum target is met on, by its value as shown (rounded)", () => {
+    const holder = { id: "kavya", kind: "person", targets: [{ id: "t", nutrient: "protein_g", min: 80, said: { quote: "" } }] } as unknown as TreeNode;
+    const d = (date: string, protein_g: number, partial = false) => ({ who: "kavya", date, partial, numbers: { protein_g } });
+    expect(targetDays([d("2026-12-19", 79.6), d("2026-12-20", 79.4), d("2026-12-21", 90), d("2026-12-22", 10, true)], [holder]))
+      .toEqual([{ who: "kavya", nutrient: "protein_g", min: 80, met: 2, days: 3, values: [80, 79, 90] }]);
+  });
+});

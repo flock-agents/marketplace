@@ -175,3 +175,47 @@ export function targetSpread(days: readonly { who: string; date: string; partial
   }
   return { days: judged, failed, skipped };
 }
+
+/** Cook once (owner, 19 Dec: "share the paneer bhurji and cook once"): over the cooked meals at home with two plates or more, the
+ *  distinct dishes per meal (mean and max, overall and by meal name), and each dish on only one person's plate when that person
+ *  has no stated need or rule for that meal (`lone`): a hard need of theirs or a group's (never the household's), a soft need of
+ *  theirs naming that meal, a family portion at that meal, or a packed box. A soft need on every meal (a like) does not count.
+ *  `loneAll`: every dish on one plate only, whatever was said. Reported, no bar. */
+export function cookOnce(plan: readonly PlannedMeal[], tree: readonly TreeNode[]) {
+  const byId = new Map(tree.map((n) => [n.id, n]));
+  const lineage = (who: string): TreeNode[] => {
+    const out: TreeNode[] = [];
+    for (let n = byId.get(who); n && n.kind !== "household" && !out.includes(n); n = n.parent ? byId.get(n.parent) : undefined) out.push(n);
+    return out;
+  };
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const stated = (who: string, meal: string) => lineage(who).some((n) => (n.needs ?? []).some((x) => x.hard || (x.meals ?? []).some((m) => same(m, meal)))
+    || (n.portions ?? []).some((r) => r.by === "family" && !!r.meal && same(r.meal, meal)));
+  const counted: { meal: string; n: number }[] = [], lone: string[] = [];
+  let loneAll = 0;
+  for (const m of plan) {
+    if (m.status !== "cook" || m.plates.length < 2) continue;
+    const dishes = new Map<string, string>();
+    for (const d of [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]) if (!dishes.has(dishKey(d))) dishes.set(dishKey(d), d);
+    counted.push({ meal: m.meal, n: dishes.size });
+    for (const [k, d] of dishes) {
+      const on = m.plates.filter((p) => p.dishes.some((x) => dishKey(x) === k));
+      if (on.length !== 1) continue;
+      loneAll++;
+      const p = on[0]!;
+      if (!p.packed && !stated(p.who, m.meal)) lone.push(`${m.date} ${m.meal} ${p.who}: ${d}`);
+    }
+  }
+  const stats = (ns: number[]) => ({ meals: ns.length, mean: ns.length ? Math.round((ns.reduce((a, b) => a + b, 0) / ns.length) * 100) / 100 : 0, max: ns.length ? Math.max(...ns) : 0 });
+  const all = stats(counted.map((c) => c.n));
+  const byMeal = Object.fromEntries([...new Set(counted.map((c) => c.meal))].sort().map((name) => [name, stats(counted.filter((c) => c.meal === name).map((c) => c.n))]));
+  return { ...all, byMeal, lone, loneAll };
+}
+
+/** The whole days each person's minimum target is met on, by its value as shown (rounded, as the page and still_short judge it). */
+export function targetDays(days: readonly { who: string; date: string; partial: boolean; numbers: Record<string, number> }[], holders: readonly TreeNode[]) {
+  return holders.flatMap((p) => (p.targets ?? []).filter((t) => t.min != null).map((t) => {
+    const values = days.filter((d) => d.who === p.id && !d.partial).map((d) => Math.round(d.numbers[t.nutrient] ?? 0));
+    return { who: p.id, nutrient: t.nutrient, min: t.min!, met: values.filter((v) => v >= t.min!).length, days: values.length, values };
+  }));
+}

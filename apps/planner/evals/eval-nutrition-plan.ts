@@ -29,7 +29,7 @@ import { PLAN_HOUSEHOLDS as HOUSEHOLDS } from "./nutrition/households";
 import { judgeLightMeal, judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
-import { awayNotCounted, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, targetSpread, weekdayOf } from "./nutrition/score-plan";
+import { awayNotCounted, cookOnce, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, targetDays, targetSpread, weekdayOf } from "./nutrition/score-plan";
 import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
@@ -259,10 +259,15 @@ async function runOnce(h: NutritionHousehold, run: number) {
         } catch (e) { soft.push({ who: s.who, wish: s.words, better: "error", why: String(e).slice(0, 120), shift: "" }); }
       }
     }
+    // Cook once (owner, 19 Dec), reported with no bar: distinct dishes per meal, dishes on one plate with no stated need there,
+    // each minimum target's whole days met, and the light meal's calories as code counts them.
+    const once = { tracked: cookOnce(arm.plan, hh.tree), baseline: cookOnce(base.plan, hh.tree) };
+    const met = targetDays(days, holders);
+    const lightKcal = light ? rows.filter((x) => x.who === light.who && x.meal === light.meal).map((x) => Math.round(x.numbers.kcal)) : [];
     const history = new Set((h.fixture.plans as { dishes: string[] }[]).flatMap((m) => m.dishes).map(dishKey));
     const usual = (p: PlannedMeal[]) => { const ds = p.filter((m) => m.status === "cook").flatMap((m) => m.dishes); return ds.length ? r1((ds.filter((d) => history.has(dishKey(d))).length / ds.length) * 100) : null; };
     return { household: h.id, run, ok: true, ms: Date.now() - t0, checks, soft, judged,
-      facts: { firstGaps: before.length, savedGaps: gaps.length, closed, shrunk, appBreaks, baselineHits: hitsB, usualShare: { baseline: usual(base.plan), tracked: usual(arm.plan) },
+      facts: { cookOnce: once, targetDays: met, lightKcal, firstGaps: before.length, savedGaps: gaps.length, closed, shrunk, appBreaks, baselineHits: hitsB, usualShare: { baseline: usual(base.plan), tracked: usual(arm.plan) },
         calls: { baseline: base.calls, tracked: arm.calls }, cost: { baseline: base.cost, tracked: arm.cost }, ms: { baseline: base.ms, tracked: arm.ms }, keyOut: keyed.out, keySummary: ks, uncovered: keyed.uncovered.map((d) => d.dish),
         // Every planned dish's numbers per unit as the plan used them, so a later key or bar re-scores a saved run offline.
         dishNumbers: withNumbers,
@@ -293,7 +298,9 @@ const pairs = results.flatMap((r) => r.soft), won = pairs.filter((p) => p.better
 lines.push("## Across households (reported; proposed bars for the owner)", "",
   `- Firm gaps on first plans closed or shrunk: ${firstGaps ? `${fixed}/${firstGaps} (${r1((fixed / firstGaps) * 100)}%; proposed bar ≥ 50%)` : "no firm gap on any first plan (not judged)"}`,
   `- Soft wishes, tracked week preferred by the blind judge: ${pairs.length ? `${won}/${pairs.length} (${r1((won / pairs.length) * 100)}%; ties ${pairs.filter((p) => p.better === "tie").length}; proposed bar ≥ 60%)` : "none judged"}`,
-  `- Web search: STUBBED (${searches.asked.length} searches, no results): a firm gap that needs a new dish relies on the model's own knowledge.`, "");
+  `- Web search: STUBBED (${searches.asked.length} searches, no results): a firm gap that needs a new dish relies on the model's own knowledge.`,
+  `- Cook once (no bar): dishes per meal, mean of runs ${ok.length ? r1(ok.reduce((a, r) => a + r.facts.cookOnce.tracked.mean, 0) / ok.length) : "–"}, max ${Math.max(0, ...ok.map((r) => r.facts.cookOnce.tracked.max))}; ` +
+    `dishes on one plate with no stated need there ${ok.reduce((a, r) => a + r.facts.cookOnce.tracked.lone.length, 0)} over ${ok.reduce((a, r) => a + r.facts.cookOnce.tracked.meals, 0)} meals`, "");
 const table: Record<string, Record<string, { passes: number; runs: number; bar: Check["bar"]; ok: boolean }>> = {};
 for (const h of chosen) {
   const rs = results.filter((r) => r.household === h.id);
@@ -317,7 +324,11 @@ for (const h of chosen) {
     lines.push(`Run ${r.run}: firm gaps ${f.firstGaps} → ${f.savedGaps} (${f.closed} closed, ${f.shrunk} shrunk); usual-dish share ${f.usualShare.baseline ?? "–"}% → ${f.usualShare.tracked ?? "–"}%; ` +
       `calls baseline ${JSON.stringify(f.calls.baseline)}, tracked ${JSON.stringify(f.calls.tracked)}; cost $${f.cost.baseline.toFixed(3)} + $${f.cost.tracked.toFixed(3)}; ` +
       `app's own hard-rule check: ${f.appBreaks.length ? f.appBreaks.join("; ") : "none"}${f.baselineHits.length ? `; baseline breaks (eval words): ${f.baselineHits.length}` : ""}`,
-      ...(r.soft as { who: string; wish: string; better: string; why: string; shift: string }[]).map((s) => `- soft "${s.wish}" for ${s.who}: judge prefers ${s.better} (${s.why}); ${s.shift}`), "");
+      ...(r.soft as { who: string; wish: string; better: string; why: string; shift: string }[]).map((s) => `- soft "${s.wish}" for ${s.who}: judge prefers ${s.better} (${s.why}); ${s.shift}`),
+      `- cook once: dishes per meal mean ${f.cookOnce.tracked.mean}, max ${f.cookOnce.tracked.max} (${Object.entries(f.cookOnce.tracked.byMeal).map(([m, x]) => `${m} ${x.mean}/${x.max}`).join(", ")}); baseline arm ${f.cookOnce.baseline.mean}/${f.cookOnce.baseline.max}; ` +
+        `dishes on one plate with no stated need there: ${f.cookOnce.tracked.lone.length}${f.cookOnce.tracked.lone.length ? ` (${f.cookOnce.tracked.lone.join("; ")})` : ""}; on one plate at all: ${f.cookOnce.tracked.loneAll}`,
+      ...f.targetDays.map((t) => `- ${t.who} ${t.nutrient} ≥ ${t.min}: met on ${t.met} of ${t.days} whole days (${t.values.join(", ")})`),
+      ...(f.lightKcal.length ? [`- ${h.light!.who}'s ${h.light!.meal} kcal: ${f.lightKcal.join(", ")}`] : []), "");
   }
 }
 save(OUT, lines, { kind: "nutrition-plan", fake: FAKE, commit: SHA, runs: RUNS, searchStubbed: searches.asked.length, table, results });
