@@ -7,7 +7,7 @@
   },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "4.4.1-beta.2",
+  "version": "4.4.1-beta.4",
   "customizable": false,
   "minFlockVersion": "0.34.0-beta.1",
   "type": "fullstack",
@@ -49,6 +49,9 @@
     "placement": "side"
   },
   "events": true,
+  "lifecycle": {
+    "initialize": true
+  },
   "labels": {
     "nav.week": "Week",
     "nav.events": "Events",
@@ -121,18 +124,23 @@
     {
       "id": "calendar-setup",
       "name": "Setting up the family calendar",
-      "description": "How to set up the family calendar with the person in chat: how the school sends updates, a school app handed to the Flock Assistant, then classes and activities outside school, one question at a time, never the kids' names or ages again.",
+      "description": "How to set up the family calendar with the person in chat: their email first; then, only in a home with a child, how the school sends updates, a school app handed to the Flock Assistant, then classes and activities outside school, one question at a time, never the kids' names or ages again.",
       "setup": true
     }
   ],
   "agentInterface": {
     "offer": {
       "label": "Reminders for the kids' school and activities",
-      "order": 2
+      "order": 2,
+      "tip": "Btw, connect your email and I'll pull school dates and other important reminders into one family calendar. Want that?",
+      "when": "kids",
+      "labelNoKids": "Reminders and important updates from your email",
+      "tipNoKids": "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?"
     },
     "setup": {
       "status": "status",
       "skill": "calendar-setup",
+      "handBack": "school_portal_result",
       "tools": [
         "status",
         "school_updates",
@@ -186,7 +194,7 @@
       },
       {
         "name": "status",
-        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus }: focus says what to ask now, word for word, and how to save the reply; follow it. done: true, the setup is finished."
+        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus, waiting? }: focus says what to ask now, word for word, and how to save the reply; follow it. done: true, the setup is finished. waiting: true, everything is asked and the setup waits only for the Flock Assistant's report on the school app."
       },
       {
         "name": "school_updates",
@@ -194,7 +202,11 @@
       },
       {
         "name": "setup_answered",
-        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?: true when they leave it, via?: [whatsapp | app | email] and words?: their reply, only for activities_updates (how the classes send updates) }. Answers { ok }."
+        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | school_app | whatsapp | whatsapp_shared | email | activities | activities_updates | school_wait | school_result, skipped?: true when they leave it, via?: [whatsapp | app | email] and words?: their reply, only for activities_updates (how the classes send updates) }. school_app records the hand-off to the Flock Assistant only: how it ended is the Flock Assistant's own report. Answers { ok }."
+      },
+      {
+        "name": "school_portal_result",
+        "description": "The Flock Assistant's own report of the school app job Family Calendar's setup handed it, at the end of that job; refused from any other agent. { result: connected | failed | dropped, proof?: one item the reader itself read from the school app (its title and date), routine_id?: the routine that reads it daily, why?: why it can't be made to work }. connected only after one real read, with proof and routine_id; failed needs why; dropped when the family left it out. Answers { ok, result }."
       },
       {
         "name": "trip_offers",

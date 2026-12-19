@@ -1,9 +1,11 @@
-// A week of shopping, Monday 30 Nov to Sunday 6 Dec 2026, on a planned week (shoppingWeek.fixture.json): each day the 15:00
-// and 19:00 reminders run as the routines run them (routines/reminders.ts builds a dry run and wakes the agent; the agent then
+// A week of shopping, Monday 30 Nov to Sunday 6 Dec 2026, on a planned week (shoppingWeek.fixture.json): each day the morning
+// message (tomorrow's meals and cart) runs as the routine runs it (routines/reminders.ts builds a dry run and wakes the agent; the agent then
 // calls get_reminder with the wake's date, and once more as its guide says), and the family answers as families do: ordering
 // (and paying) some days and not others, adding an item themselves, changing Thursday's dinner on the Week page, and switching
-// on Order without asking on Sunday. No model. The simple cart (docs/2026-12-14-simple-cart-spec.md): the 15:00 reminder is
-// the plan only; the 19:00 one builds tomorrow's cart from what is due and says it once.
+// on Order without asking on Sunday. No model. The simple cart (docs/2026-12-14-simple-cart-spec.md): the morning message
+// builds tomorrow's cart from what is due and says it once. It runs here at 19:00, the hour this week was first written for (a
+// family may set it to any time; what it builds does not depend on the hour), so the family's doings keep their order: the
+// "afternoon" steps are the family's own, before it.
 //
 // The order history the reminders learn from, dated back from Sunday 29 Nov: milk 2 × 500 ml every day, curd every 2 days,
 // bread every 3 days (all last bought on the 29th), atta every 20 days, three times (last 18 Nov: out 8 Dec), and tea, sugar,
@@ -64,7 +66,7 @@ async function family() {
   const h = emptyHousehold();
   k.planner.week.households.save({ household: { ...h, tree: [...h.tree, ...F.people.map((p: { name: string }) =>
     ({ id: p.name.toLowerCase(), kind: "person", name: p.name, parent: "household", about: [], presence: { usuallyHome: true }, said: [] }))] },
-    // The week is the family's first plan: the 15:00 reminder waits for one (routines/reminders.ts hasPlan).
+    // The week is the family's first plan (routines/reminders.ts hasPlan).
     setup: { ...emptySetup(), firstPlan: { from: MON, to: SUN } } }, "app");
   routineEnv.week = k.planner.week;
   const { plans } = k.planner.week;
@@ -76,6 +78,7 @@ async function family() {
   for (const x of (F.slot_days as FixtureDay[]).flatMap((d) => d.dishes ?? []).filter((x) => x.new))
     k.kit.sqlite.run("UPDATE slot_dishes SET new = 1 WHERE dish = ?", [x.dish]);
   await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
+  await k.op("set_refill_reminders", { on: true }); // refill reminders on (refill.ts): they said yes
   for (const p of F.products) await k.op("remember_product", p);
   const byDate = new Map<string, object[]>();
   for (const [item, h] of Object.entries<any>(F.history)) for (const date of h.dates)
@@ -87,10 +90,10 @@ async function family() {
   const wakes: any[] = [];
   const ctx = { kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange }, routine: { trigger: null },
     wakeAgent: async (_m: string, data?: unknown) => { wakes.push(data); return { ok: true }; } };
-  /** One reminder as it really runs: the routine's dry run at 15:00 or 19:00 (null when it wakes nobody), then the agent's
-   *  get_reminder with the wake's date, and the same call again (its guide's step 4). */
+  /** One message as it really runs: the routine's dry run (null when it wakes nobody), then the agent's get_reminder with the
+   *  wake's date, and the same call again (its guide's step 4). */
   const run = async (which: Which, day: string) => {
-    clock(day, which === "afternoon" ? 15 : 19);
+    clock(day, 19);
     const n = wakes.length;
     await routineReminder(ctx as any, which, new Date(t));
     if (wakes.length === n) return null;
@@ -105,11 +108,10 @@ type K = Awaited<ReturnType<typeof family>>;
 
 const item = (k: K, name: string) => k.rows("items").find((i) => i.item === name);
 const statusOf = (k: K, orderId: string) => k.rows("orders").find((o) => o.id === orderId)?.status;
-/** The meals a reminder must cover, read straight from the plan store: tonight's Dinner cooked at home (15:00), or every meal
- *  of tomorrow with dishes or not cooked at home (19:00). */
-function mealsDue(k: K, which: Which, date: string) {
-  return k.planner.week.plans.list(date, date)
-    .filter((m) => (which === "afternoon" ? m.meal === "Dinner" && m.status === "cook" && m.dishRows.length > 0 : m.status !== "cook" || m.dishRows.length > 0));
+/** The meals the morning message must cover, read straight from the plan store: every meal of tomorrow with dishes or not
+ *  cooked at home. */
+function mealsDue(k: K, date: string) {
+  return k.planner.week.plans.list(date, date).filter((m) => m.status !== "cook" || m.dishRows.length > 0);
 }
 describe("a week of shopping", () => {
   it("the week as stored: the meals not cooked at home have no dishes, and the history taught each item its cycle", async () => {
@@ -124,7 +126,7 @@ describe("a week of shopping", () => {
     expect(item(k, "paneer")).toMatchObject({ subscription: "the dairy" });
   });
 
-  it("Monday to Sunday: the 15:00 and 19:00 reminders, with the family ordering some days and not others", async () => {
+  it("Monday to Sunday: the morning message each day, with the family ordering some days and not others", async () => {
     const k = await family();
     let yeses = 0;
     /** Her yes to the Zepto cart, and the agent recording it placed and then paid. */
@@ -170,24 +172,24 @@ describe("a week of shopping", () => {
 
     type Row = { day: string; which: Which; meals: string[]; added: string[]; cart: string[]; ordered: string[]; feedback: string[] };
     const table: Row[] = [];
-    for (const day of WEEK) for (const which of ["afternoon", "evening"] as Which[]) {
-      const key = `${day}:${which}`;
+    for (const day of WEEK) for (const step of ["afternoon", "evening"] as const) {
+      const key = `${day}:${step}`;
       await before[key]?.();
-      const date = which === "afternoon" ? day : nextDay(day);
+      // The afternoon is the family's own doings only: no message goes then (the 15:00 one is gone, owner 18 Dec).
+      if (step === "afternoon") { await after[key]?.(null); continue; }
+      const which: Which = "morning", date = nextDay(day);
       const outOfOpen = k.rows("orders").filter((o) => o.status !== "open").length;
       const ran = await k.run(which, day);
-      // Saturday's dinner is ordered in: no dinner tonight, so the 15:00 reminder has nothing to say and wakes nobody.
-      if (key === `${SAT}:afternoon`) { expect(ran).toBeNull(); table.push({ day, which, meals: [], added: [], cart: [], ordered: [], feedback: [] }); continue; }
-      // The first evening's last message also asks the reminder time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
+      // The first message's last part also asks its time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
       const once = key === `${MON}:evening` ? `\n\n${timeAskLine(null)}` : "";
       const withOnce = (m: string[]) => [...m.slice(0, -1), `${m.at(-1)}${once}`];
-      // Every other reminder this week has something to say (and the evening one always wakes the agent: Zepto is connected).
+      // Every message this week has something to say (and it always wakes the agent: Zepto is connected).
       expect(ran, key).not.toBeNull();
       const { wake, first: r, again } = ran!;
       expect(wake).toMatchObject({ which, date, connected: ["zepto"] });
 
       // 2. The meals are exactly the right slot-days; no ingredient is asked about (owner, 6 Dec).
-      const due = mealsDue(k, which, date);
+      const due = mealsDue(k, date);
       // In the day's reading order: Breakfast, then Kabir's tiffin (no slot time saved: a box is packed in the morning, slots.ts
       // byName), Lunch, Dinner.
       expect(r.meals.map((m: any) => `${m.date} ${m.slot}`)).toEqual(inSlotOrder([], due, (m) => m.meal).map((m) => `${m.date} ${m.meal}`));
@@ -197,11 +199,6 @@ describe("a week of shopping", () => {
       // The second call (the agent's step 4, the messages it sends) is the same reminder: nothing added twice.
       expect(again.messages).toEqual(withOnce(reminderMessages({ ...r, added: [] })));
       expect(again.added).toEqual([]);
-      // 1. The 15:00 reminder is the plan only: nothing put on, nothing about the cart.
-      if (which === "afternoon") {
-        expect(r.added).toEqual([]);
-        expect(r.messages.join(" ")).not.toMatch(/cart|order/i);
-      }
       // Items due go on for tomorrow at the usual packs; one line per item and date across every cart, ever; none at 0.
       const tomorrow = nextDay(day);
       for (const a of r.added.filter((x: any) => PACKS[x.item]))
@@ -210,7 +207,7 @@ describe("a week of shopping", () => {
       expect(lines.filter((l) => !l.qty)).toEqual([]);
       for (const l of lines) expect(lines.filter((x) => x.item === l.item && x.for_date === l.for_date)).toHaveLength(1);
       // The shopping message says exactly tomorrow's lines on the open cart, once.
-      if (which === "evening" && !r.ordered.length) {
+      if (!r.ordered.length) {
         const open = k.rows("orders").find((o) => o.status === "open");
         const forTomorrow = open ? lines.filter((l) => l.order_id === open.id && l.for_date === tomorrow).map((l) => l.item) : [];
         expect(r.cart_items).toEqual(forTomorrow);
@@ -226,7 +223,7 @@ describe("a week of shopping", () => {
         added: r.added.map((a: any) => a.item), cart: r.cart_items, ordered: r.ordered.map((o: any) => o.message), feedback: r.messages.filter((m: string) => /did you like it|OK to make (it|them)/i.test(m)) });
       await after[key]?.(r);
     }
-    if (process.env.SHOPPING_WEEK_TABLE) console.log(table.map((x) => [x.day.slice(5), x.which === "afternoon" ? "15:00" : "19:00", x.meals.join(", ") || "-",
+    if (process.env.SHOPPING_WEEK_TABLE) console.log(table.map((x) => [x.day.slice(5), x.which, x.meals.join(", ") || "-",
       x.added.join(", ") || "-", x.cart.join(", ") || "-", x.feedback.join(", ") || "-", x.ordered.join(" ") || "-"].join(" | ")).join("\n"));
 
     const ALL = ["Breakfast", "Kabir's tiffin", "Lunch", "Dinner"];
@@ -236,20 +233,13 @@ describe("a week of shopping", () => {
     // Saturday evening have nothing new, so nothing is said (owner, 14 Dec evening). Thursday 8 pm orders Wednesday night's
     // lines, delivered Thursday, so bread is due again on Friday.
     expect(table.map((x) => [x.day, x.which, x.meals, x.added, x.cart, x.feedback])).toEqual([
-      [MON, "afternoon", ["Dinner"], [], [], []],
-      [MON, "evening", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [TUE, "afternoon", ["Dinner"], [], [], []],
-      [TUE, "evening", ALL, ["milk", "curd"], ["kabuli chana", "milk", "curd"], []],
-      [WED, "afternoon", ["Dinner"], [], [], []],
-      [WED, "evening", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [THU, "afternoon", ["Dinner"], [], [], []],
-      [THU, "evening", ALL, [], [], []],
-      [FRI, "afternoon", ["Dinner"], [], [], []],
-      [FRI, "evening", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [SAT, "afternoon", [], [], [], []],
-      [SAT, "evening", ["Breakfast", "Lunch (eaten out)", "Dinner"], [], [], []],
-      [SUN, "afternoon", ["Dinner"], [], [], []],
-      [SUN, "evening", [], ["atta", "milk", "curd", "bread"], [], []],
+      [MON, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
+      [TUE, "morning", ALL, ["milk", "curd"], ["kabuli chana", "milk", "curd"], []],
+      [WED, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
+      [THU, "morning", ALL, [], [], []],
+      [FRI, "morning", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
+      [SAT, "morning", ["Breakfast", "Lunch (eaten out)", "Dinner"], [], [], []],
+      [SUN, "morning", [], ["atta", "milk", "curd", "bread"], [], []],
     ]);
 
     // Paid orders are purchases on their delivery day: milk, curd and bread were bought for these days.
@@ -273,7 +263,7 @@ describe("a week of shopping", () => {
 
     // 6. Sunday 19:00, Order without asking on: tomorrow's cart (atta, due in its window, with milk and curd) was ordered,
     //    nothing asked; the agent placed it.
-    const auto = k.rows("orders").find((o) => o.reminder_key === `${NEXT_MON}:evening`);
+    const auto = k.rows("orders").find((o) => o.reminder_key === `${NEXT_MON}:morning`);
     expect(auto).toMatchObject({ status: "paid", app_order_ref: "ZO-auto" });
     expect(k.rows("order_lines").filter((l) => l.order_id === auto.id).map((l) => [l.item, l.qty, l.source])).toEqual([["atta", 1, "low"], ["milk", 2, "low"], ["curd", 1, "low"], ["bread", 1, "low"]]);
     expect(table.at(-1)!.ordered).toEqual(["Ordering this now: atta, Amul Taaza toned milk ×2, Mother Dairy dahi, Harvest Gold white bread on Zepto"]);   // atta has no price: no total

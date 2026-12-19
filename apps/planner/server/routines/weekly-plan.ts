@@ -1,5 +1,5 @@
 // The weekly run (Sunday 11:00): a reminder of the coming week (owner, 11 Dec: "The Sunday message is just a reminder to the
-// user for the upcoming week"). The plan is kept 7 days ahead every day by the 15:00 run's top-up (reminders.ts topUpAhead);
+// user for the upcoming week"). The plan is kept 7 days ahead every day by the morning run's top-up (reminders.ts topUpAhead);
 // here any day of next Monday to Sunday still with no meal is filled the same way (cycle.ts topUp, a safety net), and the agent
 // is woken only to send the family the week as saved, in the app's words (cycle.ts savedMessage), with one question when a
 // festival the family likely keeps is near (FESTIVAL_PROMPT). Nothing is bought or put on a cart here.

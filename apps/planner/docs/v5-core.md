@@ -34,7 +34,7 @@ structured; everything about food is the family's own words, on the node it belo
 4. **Setup** (`setup`): question ids answered or skipped, open questions, chat ids read and recent chat, questions handed out,
    the first plan's range, when feedback came, when setup was done.
 
-The catalog (kinds.json) is only a list of dish ideas in the plan prompt; the pantry and the evening reminder read a known dish's
+The catalog (kinds.json) is only a list of dish ideas in the plan prompt; the pantry and the daily messages read a known dish's
 ingredient names and night-before prep from it.
 
 **Plans** reuse `slot_days` (one slot on one date; `skip` for eaten out / ordered in / leftovers / no meal) and `slot_dishes` (the
@@ -53,8 +53,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    chat + the household model + today + a 21-day calendar with weekday names + the planned meals ahead + the open setup
    questions. Returns changes to the tree (nodes and their needs) / routine (slots, where, cooks) / weights, the setup question
    ids answered (also when their facts are already saved), `partly` (an open setup question answered in part: only its missing
-   piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply closes it,
-   but only once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
+   piece, worded to recall what they said; the setup status asks that in place of the question, once: the next reply that answers it
+   closes it (`answers_ask`: a bare "no" counts, a line wholly about something else does not, `cycle.ts answersAsk`), but only
+   once its ask was really sent, an assistant line since the hand-out carrying most of its words, `closeHandedOut`;
    a quick plan sent in its place takes the hand-out back), `touches` (planned meals it
    changes, with what the family wants there; owner, 8 Dec: a meal named with no day, "curd rice for Aarav for dinner", is the
    next one of that meal still ahead, today's when it has not been eaten yet by the time now the read is given, else
@@ -74,8 +75,10 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    saved slot-day and some slot of the family's on them, fill only); a household that answered it with days still open is
    retried on a later turn that changes nothing and asks nothing about the plan. Since 5.6.1 the rolling top-up plans those
    days before any answer (owner, 15 Dec); their first OK then plans nothing again and shows them as saved, with the Week page
-   line, and a change still shows the first plan again until the OK (`setup.ts firstPlanOpen`). Until those days are planned, the status
-   after feedback is `plan_rest` (`REST_BY_TELL`: never a plan call for it), then the grocery apps. Where it starts (owner, 8 Dec,
+   line, and a change still shows the first plan again until the OK (`setup.ts firstPlanOpen`). After the first plan the status
+   asks nothing as setup (`after_plan`; owner, 17 Dec: the 3-day plan is the setup-complete step), apart from the grocery
+   question (`setup.ts groceryStep`: with the reply to their OK or a change; with no reply, once on the next 9 am message:
+   `setup.ts groceryMorningDue`), and is `done` as soon as the first plan went (owner, 18 Dec; `setup.ts afterFirstPlan`). Where it starts (owner, 8 Dec,
    `setup.ts firstPlanStart`, local time): made before 16:00 (`FIRST_PLAN_CUTOFF_HOUR`) it starts with today's dinner, today's
    meals before dinner never planned (`slots.ts dinnerOrLater`: Dinner and any meal read after it; a dinner eaten out or
    ordered in that day is saved as that); from 16:00 on it starts tomorrow. Later plans and quick plans are unchanged. A meal
@@ -243,7 +246,8 @@ server/core/
   render.ts          the plain list and the message envelope
   context.ts         how the household and meals are shown to the model
   cycle.ts           the operations: message (update / feedback), plan a range
-  setup.ts           status: the setup questions as the Butler asks them
+  setup.ts           status: the setup questions as the Butler asks them (before the first plan: the meals question,
+                     "anything special?", the planner's own follow-ups, prep, a child's name; each asked at most twice)
   sendTo.ts          who gets the plan message
   routes.ts          the HTTP routes behind the ops
   app.ts             puts it together (database, model, clock and household facts handed in)
@@ -265,10 +269,21 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
   `{ applied, saved, confirm, changed, message?, post_message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
   A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
-  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec). Once the first plan
-  has real feedback (a touch, a yes, a question about it, how a dish went), the planner's own grocery question goes the same
-  way (owner, 8 Dec); after a plan answer it is in the same bubble, after a blank line (Flock posts `message` as it is).
-- `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week.
+  went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec). The planner's own
+  grocery question goes the same way when it is due (only after the first plan since 5.6.1-beta.6: with the reply to their
+  OK); nothing goes as `then_send` any more.
+  **After the first plan** (5.6.1-beta.8, owner 19 Dec: "everything is dynamic") a `message` is only that grocery question,
+  alone and exact (`instructions`: `SEND_ASK`). Everything else is `facts` { changed?, meals?, rules?, notes?, failed?,
+  sources?, week_link? } (meals as `{ date, day, meal, dishes }`) with `facts_say`, the one instruction: the Butler answers
+  in its own words, short, the Week page link when the whole plan or the rest of the week is the subject. An OK to the first
+  plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
+  update owed, `next` says to call update_plan in the same turn and answer from its facts.
+- `update_plan { meals? }`: re-plans the meals tell's `plan_update` named. Before the first plan `{ ok, message, changed }`;
+  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, send_to, kept?, kept_say? }`, or
+  `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
+- `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan
+  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, send_to, confirm }` (days already
+  planned: those days' facts, `already_planned: true`).
 
 Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use
 them; the setup skill (`skills/planner-setup`) the setup. The Week page reads `GET /api/weeks/:monday` (WeekView / MealView /

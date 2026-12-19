@@ -27,7 +27,8 @@ describe("replay-v5", () => {
     expect(report).toContain("# shiva-exp25 on fake");
     expect(report).toContain("plan (");
     expect(report).toContain("tell (");
-    expect(report).toMatch(/Categories saved as dishes: 2026-12-02 Breakfast: Dal \(which dal\?\)/);
+    // 5.6.1-beta.6: the shorter setup reaches the first plan by 10:00, so it starts with today's dinner (2026-12-01).
+    expect(report).toMatch(/Categories saved as dishes: 2026-12-01 Dinner: Dal \(which dal\?\); 2026-12-02 Breakfast: Dal \(which dal\?\)/);
     expect(report).not.toMatch(/Categories saved as dishes:.*Chapati/);
     expect(fake.calls.filter((c) => c.purpose === "judge")).toHaveLength(1);
     expect(report).toContain("Internal words in messages: none");
@@ -36,7 +37,9 @@ describe("replay-v5", () => {
   const wrap = (fake: ReturnType<typeof fakeModel>, rows: CallRow[]) => async (req: ModelRequest) => {
     const r = await fake(req); rows.push({ purpose: req.purpose ?? "", tier: req.tier, ms: 0, ok: r.ok, attempts: 1, out: 0, think: 0, cost: 0 }); return r; };
 
-  it("makes the first plan at the end when the conversation never reached it, and counts the broken shapes on it", async () => {
+  // 5.6.1-beta.6: no setup question is asked more than twice (setup.ts MAX_ASKS), so a read that answers nothing no longer keeps
+  // the conversation from its first plan: the plan is made in it (step 6), and the broken shapes are counted on that plan.
+  it("a read that answers nothing still reaches the first plan (two asks at most), and counts the broken shapes on it", async () => {
     const plan = (req: ModelRequest) => ({ meals: asked(req).map((t) => ({ ...t, status: "cook", dishes: ["Egg curry", "Rice"], plates: [{ who: "household", dishes: ["Egg curry", "Rice"] }] })) });
     const fake = fakeModel({ read: [{ answered: [], touches: [], saved: ["noted"] }], plan: [plan], revise: [plan], judge: [{ categories: [] }],
       score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }], reply: [{ message: "Here's a start.", question: "" }] });
@@ -48,7 +51,8 @@ describe("replay-v5", () => {
         k.planner.week.households.save({ ...stored, household: { ...stored.household, tree: stored.household.tree.map((n) => n.id === "household"
           ? { ...n, needs: [...n.needs, { id: "no-egg", text: "never egg", meals: [], hard: true, said, shape: { exclude: [{ group: "egg" }] } }] } : n) } } as never, "app");
       } });
-    expect(report).toContain("no plan yet at the end");
+    expect(report).toContain("(the status says the first plan is ready)");
+    expect(report).not.toContain("no plan yet at the end");
     expect(report).not.toContain("no plan made");
     expect(report).toMatch(/hard shapes broken on plates: [1-9]/);
   });

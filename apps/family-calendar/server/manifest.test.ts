@@ -20,7 +20,7 @@ const desc = (name: string) => operations.find((o) => o.name === name)!.descript
 describe("the agent's interface", () => {
   it("declares guide, add_events, import_events, plan_done, brief and get_events, each with a handler, and says what each takes", () => {
     expect(operations.map((o) => o.name).sort()).toEqual([...OPERATION_NAMES].sort());
-    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events", "trip_offers", "get_booking_travellers", "status", "school_updates", "setup_answered"]);
+    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events", "trip_offers", "get_booking_travellers", "status", "school_updates", "setup_answered", "school_portal_result"]);
     const handlers = agentOps(() => null as any, () => null as any);
     for (const o of operations) { expect(o.description, o.name).toContain("{"); expect(typeof handlers[o.name], o.name).toBe("function"); }
   });
@@ -97,7 +97,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.1-beta.1");
+    expect(manifest.version).toBe("4.4.1-beta.4");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
     expect(manifest.minFlockVersion).toBe("0.34.0");

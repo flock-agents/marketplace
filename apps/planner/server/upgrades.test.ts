@@ -4,6 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { olderThan, runUpgrades } from "./upgrades";
+import { getHouse } from "./family";
 
 const NOW = new Date(2026, 11, 14, 10);
 const TODAY = "2026-12-14", TOMORROW = "2026-12-15";
@@ -61,8 +62,9 @@ describe("the 5.6 upgrade", () => {
     // 5. The unpaid order is not spoken of.
     expect(k.rows("orders").find((o) => o.id === "o-unpaid").unpaid_notice).toBe("sent");
     // Done once: the version is kept, and a second run does nothing.
-    expect(k.rows("house")[0].data_version).toBe("5.6");
-    expect(logged).toHaveLength(1);
+    // (and the 5.6.1 and 5.6.1.1 ones after it: upgrades run in order)
+    expect(k.rows("house")[0].data_version).toBe("5.6.1.1");
+    expect(logged).toHaveLength(3);
     expect(logged[0]).toContain('"lines":3');
     expect(emitted).toContain("order_lines:l-pasta");
     k.kit.sqlite.run(`INSERT INTO order_lines (id, order_id, item, qty, source, for_date, created_at, updated_at) VALUES ('l-new', 'cart', 'rice', 0, 'added', NULL, '2026-12-14', '2026-12-14')`);
@@ -72,11 +74,33 @@ describe("the 5.6 upgrade", () => {
 
   it("runs on a home with nothing in it", async () => {
     const k = await boot({ now: () => NOW });
-    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(1);
-    expect(k.rows("house")[0].data_version).toBe("5.6");
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toHaveLength(3);
+    expect(k.rows("house")[0].data_version).toBe("5.6.1.1");
   });
 
   it("versions compare by their numbers", () => {
+    expect(olderThan("5.6", "5.6.1")).toBe(true);
+    expect([olderThan("5.6.1", "5.6.1.1"), olderThan("5.6.1.1", "5.6.2")]).toEqual([true, true]);
     expect([olderThan(null, "5.6"), olderThan("4.6", "5.6"), olderThan("5.6", "5.6"), olderThan("5.10", "5.6"), olderThan("5.5.9", "5.6")]).toEqual([true, true, false, false, true]);
+  });
+});
+
+// Refill reminders are off until the family says yes (5.6.1, refill.ts): a home that connected a shop before keeps them on, as
+// if it had said yes (never asked); a home with none connected starts off, and is asked after its first read.
+describe("the 5.6.1 upgrade", () => {
+  it("a home with a shop connected keeps refill reminders on and is never asked; one with none stays off", async () => {
+    const k = await boot({ now: () => NOW });
+    await k.op("set_shopping_apps", { main: "zepto", connected: ["zepto"] });
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.6'`);
+    expect(k.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})[0]).toContain('"kept":1');
+    const g = k.planner.week.households.load().setup.grocery;
+    expect(g?.refill).toBe(true);
+    expect(g?.refillAskedAt).toBeTruthy();
+    const none = await boot({ now: () => NOW });
+    getHouse(none.kit.db);
+    none.kit.sqlite.run(`UPDATE house SET data_version = '5.6'`);
+    expect(runUpgrades(none.kit.db, () => {}, NOW, () => {})[0]).toContain('"kept":0');
+    expect(none.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
   });
 });

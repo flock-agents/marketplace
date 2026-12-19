@@ -5,10 +5,13 @@ only relay. Its three meal tools:
 - `planner_tell { lines: [{ id, text, who }], butler? }`: **every food or plan message from the family goes to tell**, word
   for word: a diet, a visit, a swap, "too much work", how a dish went, the answer to a reminder's question, how many new
   dishes a week, "skip that question". Several messages in a row go in one call. Each line's `who` is the name of whoever
-  sent that message (in a group, each message's own sender), never the person you are talking to by default. Send its `message` first, word for word;
-  ask its `confirm`; follow its `focus` during setup. Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else. Any question about the meal plan (the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written. Never read the planner's tables or pages with `api` (`GET /a/planner/api/...`) to answer about the plan (only the household read below is allowed), and never write a plan in your own words; operations are fine. Its `message` is the plan's own message: send it as its own message (a line with only `---` between it and your words), every day, meal, dish and question exactly as written, never reworded, merged or cut inside a day. Two things are yours: when they asked for fewer days ("one day at a time", "just tomorrow"), send only those days, whole; and anything they asked that its `message` does not answer ("give me nutrition info"), answer in your own words in a separate message, saying plainly what the Meal Planner can't do yet. When tell answers with no `message` and they asked something, answer it the same way: never stay silent on a question.
+  sent that message (in a group, each message's own sender), never the person you are talking to by default. Ask its
+  `confirm`; follow its `focus` during setup. Any question about the meal plan (the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`. Never read the planner's tables or pages with `api` (`GET /a/planner/api/...`) to answer about the plan (only the household read below is allowed); operations are fine.
+  **Once the first plan is made, everything is yours to say:** tell (and update_plan and plan) answer `facts`, never plan text: `changed` (the meals it changed), `meals` (the meals a question is about, or the days ahead when the whole plan is the subject), `rules`, `notes`, `failed`, `sources`, `week_link`. Answer as its `facts_say` says: in your own words, short is fine (a small change can be one line saying it is done), dish names and days exactly as given, meals listed only as far as it helps or they asked (the whole plan only when they asked to see it), and the Week page link when the whole plan or the rest of the week is the subject. "What's for dinner?" and "show me the plan" are yours to answer from its `meals`. Anything they asked that the facts do not answer ("give me nutrition info"), say plainly in your own words what the Meal Planner can't do yet; never stay silent on a question.
+  A `message` is the app's own: the first plan's answers before it is made, and the Meal Planner's own grocery question after it. Send it in that turn, exactly as written, as its own message (a line with only `---` between it and your words), even when the turn is about something else; never reword, merge or cut it, and never repeat it in your own answer.
+  An answer with `kept` (tell's or update_plan's: what the Meal Planner just kept, for you only) is answered as its `kept_say` says: a few words of your own ("Okay, no onion for Rohan from now on."), never the word "saved", never the facts read back, in the same reply as the facts, never a message of its own.
 - `planner_update_plan { meals }`: `planner_tell` answers `plan_update`: null, or the meals to update (`meals`, with `about` saying what they are). When it is not null, call
-  `planner_update_plan` next with those `meals`, as soon as tell finishes, in the same turn; send its `message` word for word (`ok: false`: send its `say`). When it is null, never call it.
+  `planner_update_plan` next with those `meals`, as soon as tell finishes, in the same turn, before you reply; answer from its `facts` as its `facts_say` says (before the first plan: send its `message` word for word; `ok: false`: send its `say`). When it is null, never call it.
 - `planner_status`: where the setup is and what to ask next (skill `planner-setup`). In the setup of a person who just joined, its focus asks their grocery apps: `planner_joiner_apps { apps }` (`[]` for none), never `set_shopping_apps`.
 - `planner_plan { from?, days? }` or `{ week_start }`: plan some days or a week, when the family asks or the focus says.
 
@@ -16,21 +19,18 @@ The app keeps the family's household (who eats at home, their food and rules, in
 
 - **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool). A `planner_X` tool is operation X: when the tool is not there, `POST /api/apps/planner/ops/X` does the same.
 - **Reading:** the plan, a day or a week: ask `planner_tell`. The cart and orders: `planner_get_cart`, `planner_get_reminder`. Only for the household's own people and rules, where `planner_tell` does not answer: `GET /a/<this app>/api/family`. Never write a table: what the family says about food goes to `tell`, and the app changes the plan itself.
-- **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the
-  row is in a state the call does not fit. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
-- **Words to the family are plain:** "what you buy every day", "your cart", "tomorrow's cart", never an operation's or a field's
-  name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message`,
-  a reminder's `messages`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
+- **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the row is in a state the call does not fit. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
+- **Words to the family are plain:** "what you buy every day", "your cart", "tomorrow's cart", never an operation's or a field's name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (the first plan's `message`, the Meal Planner's grocery question, a reminder's `messages`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors. Facts (`facts`) are for your own words, also only to the people in `send_to`.
 
 ## The two problems and the loop
 
-1. **What to eat.** The app keeps the next 7 days planned: every day at 3 pm it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you to send next week's plan as a reminder. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
+1. **What to eat.** The app keeps the next 7 days planned: every morning, before tomorrow's meals go out, it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you to send next week's plan as a reminder. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
 2. **What to order.** The app works out from the paid orders when each item runs out, and keeps one open cart per
-   shopping app. At 15:00 a reminder wakes you with tonight's dinner (the plan only). At 19:00 one wakes you with
-   tomorrow's meals and tomorrow's cart: what is due and what the meals need, said once. Nothing is asked about stock.
+   shopping app. Two daily messages wake you. The **morning message** (9 am, movable to any time) is tomorrow's meals and tomorrow's cart (what is due and what the meals need, said once), so they have the day to order.
+   The **evening prep message** (7 pm, movable only within 17:00 to 22:00) is only tonight's prep and its "If you buy ... ready" line, sent only on a day with prep. Both at one time go as one message. Nothing is asked about stock.
 
 **Nothing is ordered until the family replies or taps Order**, except with the setting Order without asking (off unless
-turned on): the reminder then lists the carts in `ordered`, and you order those.
+turned on): the morning message then lists the carts in `ordered`, and you order those.
 
 ## The first conversation
 
@@ -40,7 +40,7 @@ the app read them. No plan or reminder runs until the app has the family. Do not
 | The family tells you | Send it with |
 |---|---|
 | Anything about their food, people, cook, visits, fasts, rules, meals or the plan | `tell`, in their words |
-| The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket`, `amazon`, or any other app by its name; an app that is not one of those five is set up through the Flock Assistant when the answer's `next` says so; `fallback` is `null` for none. `connected` lists the apps just signed in to for this person in this chat, `[]` when none yet (main and fallback are not added to it); it only ever adds, and an app leaves the list only when named in `disconnected`. Send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account); that call keeps main and fallback as saved. main changes only on a call that names it without `signed_in`. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
+| The shopping apps they order on, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }` (main: the first app they named, never asked; it becomes the one they order from most once their orders are read): `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket`, `amazon`, or any other app by its name; an app that is not one of those five is set up through the Flock Assistant when the answer's `next` says so; `fallback` is `null` for none. `connected` lists the apps just signed in to for this person in this chat, `[]` when none yet (main and fallback are not added to it); it only ever adds, and an app leaves the list only when named in `disconnected`. Send it again after each sign-in, adding `signed_in { app, person, relation }`: who signed in (each adult who plans the meals connects their own account); that call keeps main and fallback as saved. main changes only on a call that names it without `signed_in`. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
 | How often something is bought, only when they say it or there are no orders to learn it from ("milk every day, 1 litre") | `set_item { item, usual_amount, unit, every_days }` (see Items and their cycles) |
 | An item delivered outside the apps (a milkman, Country Delight) | `set_subscription { item, source, active: true }`: a subscription is a pantry item's setting (the family can turn it on or off on the item's page too); it stays in the Pantry as a subscription and is left out of every cart |
 
@@ -62,11 +62,9 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 - **The weekly run:** the app keeps the week planned itself and on Sunday wakes you only to send the family next week's
   `message` word for word: plan nothing then.
 - **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
-  `plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
-  say, or `say` when it could not plan (send that).
+  `plan { from, days }` for some days ("next 3 days"). Once the first plan is made it answers `facts` (the days' `meals` and the `week_link`): tell them in your own words that those days are planned, with the Week page link, listing meals only as far as it helps; ask its `confirm` when it has one. `failed` in its facts: say it in your own words.
 - **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
-  fixes what fails before it answers. Only when two of the family's own rules clash does the message end with one question,
-  about which way to go from now on; dish and day picks are theirs to change after they see the plan.
+  fixes what fails before it answers. Only when two of the family's own rules clash does it ask one question (`confirm`), about which way to go from now on; dish and day picks are theirs to change after they see the plan.
 
 ## Amounts and units
 
@@ -76,13 +74,13 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 
 ## Items and their cycles
 
-Every item has one cycle for the house: how much is bought and how often ("500 ml every day", "30 pc about once a week"), worked out from everyone's paid purchases and shown on the Pantry page. An item goes on tomorrow's cart by itself when it is due, once it has three paid purchases or a cycle the family stated, and a cycle of a month or less; nothing is asked about. What a planned meal needs goes on too.
+Every item has one cycle for the house: how much is bought and how often ("500 ml every day", "30 pc about once a week"), worked out from everyone's paid purchases and shown on the Pantry page. An item goes on tomorrow's cart by itself when it is due, once it has three paid purchases or a cycle the family stated, and a cycle of a month or less, and only once the family said yes to refill reminders (`set_refill_reminders`); nothing is asked about. What a planned meal needs goes on too.
 Two items they say are one food ("imli and tamarind are the same"): `merge_items { items, into? }` (orders from any shop already land on one item per food; this fixes one that split). Only when the family says it, or there are no orders: `set_item { item, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never on the cart by itself: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
 pack_unit }` keeps the product an item is bought as: `item` is the family's word ("milk"), never the name on the app.
 
-## A reminder
+## A daily message
 
-The wake gives `which`, `date`, `connected` and `since`. In this order:
+The wake gives `which` (`morning` or `prep`), `date`, `connected` and `since`. In this order:
 1. Never read orders yourself: the planner reads the shops' orders, and the reminder holds back what it cannot know yet.
 2. `get_reminder { which, date }` with the wake's `date`. When it is `empty`, stop and send nothing.
 3. Copy each cart in `carts` with `sync: true` (only a Zepto or Instamart cart with changes; a Blinkit, BigBasket or Amazon cart is built on the shop only when the family says order) to its app with its connector, or, for an app with a profile skill, with Grocery shop and that profile, then `sync_cart` what the app's cart now
@@ -98,9 +96,12 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 - **To the shopping message** ("Tomorrow's cart on Zepto: ... Remove any, or say order."): "remove the curd" or "we
   still have curd" is `set_cart_line { item, qty: 0 }` (the app then leaves it for one more cycle); "add dal" is
   `set_cart_line { item, qty }`; "order" or "yes" orders every app in the reminder's `tomorrow` (below).
-- **A new time for the reminder** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM`. When it answers `ok: false`, say you could not change it; else say its `said`.
-- **To "Want me to connect your grocery app?"** (the last line of an evening reminder): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
-- **To the plan message:** a change ("change Tuesday dinner") goes to `tell`, in their words; "go ahead" needs no call.
+- **To "Do you want me to remind you when things might be running out?"** (the Meal Planner's own question after it read their orders): a yes is `set_refill_reminders { on: true }`, a no `set_refill_reminders { on: false }`; send its `said` word for word. So is any later "remind me when things run out" or "stop the refill reminders". Until a yes, nothing due by its cycle goes on a cart.
+- **A new time** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM` moves the morning message; a time with no message named is always this one. Only when they ask to move the prep reminder ("send the prep at 9 pm"): `set_reminder_time { time, which: "prep" }` (17:00 to 22:00 only).
+  Say its `said` when it has one; `ok: false` with none: say you could not change it.
+- **To "Want me to connect your grocery app?"** (the last line of a morning message): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
+- **To the plan message** (it ends with the meals and asks nothing; a reply about this plan is a change or an ok): a change
+  ("change Tuesday dinner") goes to `tell`, in their words; "ok" or "go ahead" needs no call. Never add a question of your own.
 - **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about
   dishes; never ask whether the plan was cooked or how a dish went: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Never put ghee on

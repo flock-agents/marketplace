@@ -1,5 +1,61 @@
 # Changelog
 
+## 5.6.1-beta.8
+
+After the first plan, everything is dynamic (owner, 19 Dec).
+
+- Once your first plan is made, the planner no longer writes the reply you get. It tells the Butler what it did or found, and the Butler answers in its own words: a small change can be one line saying it is done, "what's for dinner?" gets the dinner, and "show me the plan" gets the days ahead with the Week page link.
+- Saying OK to the first plan plans the rest of the week as before; you now get a short line that it is planned, with the Week page link, instead of every day in the chat.
+- The question about which apps you order groceries on is unchanged: it is still the planner's own words, sent as written, as its own message.
+- For Flock: after the first plan, tell, update_plan and plan answer `facts` { changed?, meals?, rules?, notes?, failed?, sources?, week_link? } with one instruction, `facts_say`, and no `message` or `post_message`, except the grocery question, which comes alone in `message` with `post_message: true`. tell's `next` for an owed plan update says to call update_plan in the same turn and answer from its facts. `kept` is acknowledged in the same reply. The first plan, plans before it, the 9 am and 7 pm messages, cart and order messages, the Sunday note and the setup questions are unchanged.
+- No reply-writer model call for a question about the plan, for update_plan or for days already planned. It is still called for a change and for days planned, only for its question about a clash of your own rules (asked as `confirm`).
+- The app's skills and its operation descriptions say the same.
+
+## 5.6.1-beta.7
+
+Two daily messages.
+
+- Needs Flock 0.34.2-beta.2 or later (the Flock that moves these routines by their time rules and words what was kept).
+
+- A setup question is only closed by a reply to it. Answering "anything special?" with something else entirely (like "can you plan my son's birthday party?") no longer counts as your answer, so the 3-day plan no longer goes out on top of that conversation: the question is still waiting. "No", "nothing special" or "that's it" are answers and the plan follows as before. The same holds for the planner's own follow-up questions, a child's name and the grocery apps question.
+- Setup is done as soon as your 3-day plan is sent. You no longer have to reply to it first, so nothing else waits on it. Saying OK still plans the rest of your week, and asking for a change still changes the plan. If you never reply to the plan, the question about which apps you order groceries on comes once, with the next morning's 9 am message (even on a morning with nothing else to say), and your reply to it is your answer.
+- During setup the batter or sprouts answer is no longer confirmed with its own "Saved: ..." message: the next question (or the plan) follows straight away.
+- Setup no longer asks whether you make batter or sprouts at home, so your 3-day plan comes one question sooner. Until you say, the planner assumes you make them at home, and it learns the answer from your reply to the 7 pm prep message or from your orders. If you mention it yourself during setup, it is still kept.
+- No "Saved: ..." or "Saved for ..." line in chat anywhere any more (owner 18 Dec: it was there to confirm what gets saved, but it adds noise). What is kept is unchanged. A reply that has something else to say (a plan, a changed day, an added option, a question) just loses the line; a plan update opens with "Updated the plan:"; the planner words no acknowledgement of its own either (owner 18 Dec: "Planner should send to Butler and Butler can use its judgement to answer in its own words"): tell's answer (or, with a plan update owed, update_plan's) carries `kept` { facts: each thing kept in plain words with its scope ("for this Friday only", "every Friday from now on", "whenever that dish is made"), plan: "already fits" | "changed" | null } and `kept_say`, and the Butler answers in one short line of its own, never "saved", no list read back, never a second message beside a `message`. update_plan answers an empty `message` (no more "The plan already fits that.") when nothing changed. Before the first plan nothing is noted: the next setup question or the plan follows. The saved rules list now opens "Your rules for ...:".
+- The menu offer has a `tipSolo` for someone who lives alone ("...a week of meals you already eat, with the grocery list ready. Want that?"); Flock says it instead of `tip` to them.
+
+- Every morning at 9 am: tomorrow's meals, then tomorrow's cart when a grocery app is connected ("Tomorrow's cart on Zepto: ... Remove any, or say order."). The cart is built in the morning, so you have the day to order; a change to tomorrow's meals during the day still updates it. With Order without asking on, it orders then. The first one says "I send this every day at 9 am. Want a different time? Just tell me the time." once.
+- Every evening at 7 pm, only when something needs doing tonight for the meals ahead: the prep sentence ("Tonight: soak the rajma for tomorrow's lunch.") and, while a batter or sprouts habit is only assumed, "If you buy batter ready, tell me and I'll add it to the cart instead.". Nothing else, and nothing at all on a day without prep.
+- The 3 pm "Tonight's dinner" message is gone. Sunday's note and the order clock are as before.
+- "Send it at 8" moves the morning message, to any time of day. "Send the prep at 9 pm" moves the prep message, only between 5 pm and 10 pm; any other time is answered "I can send the prep reminder only in the evening, between 5 pm and 10 pm. Tell me a time in that range.". set_reminder_time takes `which: morning | prep` (none: the morning one).
+- Both at the same time are one message: the plan, the prep, then the cart. Set apart again, they are two again.
+- The grocery connect line now says "every morning" ("Then I can tell you every morning what is running low.").
+- Homes from before (data upgrade 5.6.1.1): the 7 pm message becomes the 9 am morning message and the 3 pm one stops. A home that had chosen its own time keeps it for the morning message; its prep message goes at 7 pm, or, when that time is between 5 pm and 10 pm, at that same time (one message). The first morning message after the update says once "From today I send tomorrow's meals in the morning, and only the prep reminder in the evening." (only when it does go in the morning); new homes never see it.
+- get_reminder takes `which: morning | prep` (an old `evening` is the morning one). Routines: `evening-reminder` is now "Tomorrow's meals and cart" at 9:00 (same id, so Flock moves an installed home's row and keeps a time the family chose), `evening-prep` "Tonight's prep" at 19:00 is new, `afternoon-reminder` is removed (Flock removes its row on update).
+- Setup's "how it works" names the two messages.
+- The app builds again: a type guard in the prep line (`prepClarifyLine`) that `tsc` refused.
+
+## 5.6.1-beta.6
+
+A shorter setup.
+
+- Setup starts with one question: "What do you usually eat for breakfast, lunch and dinner? Recall what you had in the last few days too. A voice note works best." A meal you skip drops out of it.
+- Then "Anything special?" (a diet, an allergy, a special need), and, as before, any follow-up the planner has, the prep question and a child's name. Then your first plan.
+- Who cooks, the cook's days, days off, who decides, who eats where, a child's food and school box, and the grocery apps are no longer asked before the plan. When you mention any of it yourself, it is still saved; a box is planned only when you mention one.
+- No setup question is asked more than twice: after the second time with no answer, it is left and setup moves on. A meal question left this way is still planned from what is known.
+- A setup that was waiting on one of the dropped questions goes on with the new ones. Starting the setup again follows the new order.
+- The Butler never reads or imports your past orders during setup: the Meal Planner reads them itself.
+- Groceries come after the plan. With the reply to your OK to the 3-day plan (after the rest of the week), or to a change you ask for in it (after the changed plan): "Want me to help you order groceries for this plan? Even if not, connect your home's grocery accounts and I'll remind you when things need a refill. Which apps do you order on?" It no longer waits for an earlier "later". If the plan has no reply 16 hours after it went, the question goes then, led by "Your week is planned: <week page link>.", in place of asking about the plan again. Asked once: any reply closes it (a reply naming apps still connects them); with no reply, nothing more is said about groceries until you write (no nudge, no evening "connect your grocery app?" line). The old "connect once more" offer is gone.
+- Naming your apps is the yes: each gets its sign-in. "Which is your main app?" is never asked: the first app you name is the main one, and once your orders are read it becomes the app you order from most. set_shopping_apps no longer needs `main` the first time.
+- The 3-day plan completes the setup: after it nothing is asked as setup and nothing is held open (no confirm, prep or "rest of the week" step; the Butler is never told setup is unfinished). Setup reports done (`done: true`) when you answer the grocery question (or the plan, with nothing left to send), or at the latest from 16 hours after the plan went, after the "Your week is planned" message when one is owed, silently otherwise. After "Not now" with no grocery app connected, how it works names no cart and no ordering.
+- The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, I can take 'what do we cook tomorrow?' off your plate: ..."), led by what it does for you, not by setting up an app.
+- The 3 pm and 7 pm meal messages no longer end with "Do you want to change any of this? Or let's go ahead with this as plan?": they end after the meals (and the prep). A reply that changes a meal, or says ok, works as before. The first 3-day plan still asks "Does this look right?".
+- The 7 pm prep is one sentence: "Tonight: soak the rajma for tomorrow's lunch and set the dosa batter to ferment for tomorrow's breakfast." While we don't know whether you make batter or sprouts at home, a line under it (and under Sunday's "Night-before prep") says "If you buy batter ready, tell me and I'll add it to the cart instead.", every time until you say either way. "We buy it" puts it on the cart and stops the reminder; "we make it at home" keeps the reminder and drops the line.
+- Batter, sprouts, marinated meat or canned chole in your grocery orders, or one you ask to add to the cart, is taken to mean you buy it ready (nothing is said). What you tell us always wins over this.
+- Someone you have not named yet is said as you say them: "Bread omelette for your husband", "Ragi porridge for your little one", "the kids", never "for Husband". The Week page lists them as "Your husband". Parents keep the word you use ("Dad", "Appa").
+- When you give their name later, in any reply, the same person is renamed: no second person is added, and saved rules that named them by the word ("Husband doesn't eat onion") now use the name. Your own words as you said them are kept. When it is unclear which person a name is for (two unnamed children), nothing is guessed.
+- Refill reminders are off until you say yes. When the first read of a shop's orders finds things your home buys regularly, the Meal Planner asks once: "This is what your home buys regularly: … Do you want me to remind you when things might be running out?" (new operation set_refill_reminders). Nothing found, or a read that failed or stopped: nothing is said. Until a yes, nothing due by its buying cycle goes on tomorrow's cart, shows as Due on the Pantry, and "Order without asking" leaves those lines out (it still orders the rest); what the plan's meals need, and ordering when you ask, work either way. Homes that connected a shop before this version keep refill reminders on (data upgrade 5.6.1).
+
 ## 5.6.1-beta.5
 
 - The plan notes the planner writes (removed dishes, broken rules) use no long dashes: a colon or comma instead.

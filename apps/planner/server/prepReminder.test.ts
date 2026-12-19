@@ -1,6 +1,6 @@
 // Night-before prep (owner, 11 Dec: "if the meal plan has dishes that need soaking, then the reminder needs to send it before"):
 // each planned dish keeps what it needs the night before (the catalog's word, else the plan step's prep_ahead) on its row, and
-// the 19:00 reminder about tomorrow says one line for each such dish. A dish that needs nothing says nothing.
+// the 19:00 prep message says them, in one sentence. A dish that needs nothing says nothing; a day with nothing to do sends nothing.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { prepLine } from "./messages";
@@ -14,7 +14,7 @@ const start = async () => {
   const k = await boot({ now: () => new Date(2026, 10, 23, 19) });
   // The once-only "different time?" line is asked already: these tests read the plan message only.
   k.kit.sqlite.run("UPDATE house SET time_asked_at = 'earlier'");
-  const evening = async (): Promise<any> => k.op("get_reminder", { which: "evening" });
+  const evening = async (): Promise<any> => k.op("get_reminder", { which: "prep" });
   const prepOf = (dish: string) => k.rows("slot_dishes").find((d) => d.dish === dish)?.prep ?? null;
   return Object.assign(k, { evening, prepOf });
 };
@@ -44,8 +44,8 @@ describe("a dish's prep is kept on its row", () => {
   });
 });
 
-describe("the evening reminder says what tomorrow needs tonight", () => {
-  it("one line per prep dish, at its meal, after the meals; a catalog dish and a tagged one; none for a dish with no prep", async () => {
+describe("the evening prep message says what tomorrow needs tonight", () => {
+  it("only the prep: one statement of every prep dish and the line under it; no meals, no cart, no once-only line", async () => {
     const k = await start();
     k.planner.week.plans.save([
       meal(MON, "Dinner", ["Chole", "Phulka"]),
@@ -55,27 +55,24 @@ describe("the evening reminder says what tomorrow needs tonight", () => {
     ], "app");
     const r = await k.evening();
     expect(r.empty).toBe(false);
-    expect(r.messages[0].split("\n\n")[0]).toBe([
-      "Tomorrow's meal plan:",
-      "Breakfast: Idli, Coconut chutney",
-      "Lunch: Ajji's kadale usli, Phulka",
-      "Dinner: Chicken tikka, Jeera rice",
-      "Tonight: set the idli batter to ferment for tomorrow's breakfast.",
-      "Tonight: soak the ajji's kadale usli for tomorrow's lunch.",
-      "Tonight: marinate the chicken for tomorrow's dinner (Chicken tikka).",
-    ].join("\n"));
-    // Today's chole is today's: the evening reminder is about tomorrow only.
+    // Only the prep (owner, 18 Dec): the statement and the line under it, as one message.
+    expect(r.messages).toEqual([[
+      // One statement (owner, 17 Dec), and the line under it while batter is only assumed.
+      "Tonight: set the idli batter to ferment for tomorrow's breakfast, soak the ajji's kadale usli for tomorrow's lunch and marinate the chicken for tomorrow's dinner (Chicken tikka).",
+      "If you buy batter ready, tell me and I'll add it to the cart instead.",
+    ].join("\n")]);
+    // Today's chole is today's: the prep is for the meals ahead only.
     expect(r.messages.join("\n")).not.toContain("chickpeas");
   });
 
-  it("no line when tomorrow's dishes need nothing ahead", async () => {
+  it("nothing at all when tomorrow's dishes need nothing ahead", async () => {
     const k = await start();
     k.planner.week.plans.save([meal(TUE, "Lunch", ["Bhindi sabzi", "Phulka"])], "app");
     const r = await k.evening();
-    expect(r.messages.join("\n")).not.toContain("Tonight:");
+    expect(r).toMatchObject({ which: "prep", empty: true, messages: [] });
   });
 
-  it("a reminder with only a prep dish tomorrow and nothing to buy is not empty", async () => {
+  it("a prep dish tomorrow makes the evening message", async () => {
     const k = await start();
     k.planner.week.plans.save([meal(TUE, "Lunch", ["Rajma", "Steamed rice"])], "app");
     const r = await k.evening();

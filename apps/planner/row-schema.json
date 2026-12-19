@@ -91,6 +91,30 @@
               "null"
             ]
           },
+          "morning_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prep_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prep_time_wanted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "moved_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "time_asked_at": {
             "type": [
               "string",

@@ -121,7 +121,7 @@ export const PREP_CART_DAYS = 3;
 /** The app's owner-facing settings: declared here with their checks, passed to mountKit, and repeated without the checks in
  *  flock.app.json "settings". */
 export const SETTINGS = [
-  { key: "grocery_app", type: "string" as const, default: "zepto", scope: "owner" as const, label: "Your main grocery app",
+  { key: "grocery_app", type: "string" as const, default: "zepto", scope: "owner" as const, label: "Your main grocery app", learnable: true,
     check: (v: unknown) => appOf(v) !== null ? null : "grocery_app must be a grocery app" },
   { key: "fallback_app", type: "string" as const, default: "none", scope: "owner" as const, label: "When something isn't on your main app",
     check: (v: unknown) => v === "none" || appOf(v) !== null ? null : "fallback_app must be a grocery app, or none" },

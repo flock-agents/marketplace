@@ -15,23 +15,23 @@ const order = (k: Awaited<ReturnType<typeof boot>>) =>
 describe("wantedStarts", () => {
   it("an empty household starts nothing", async () => {
     const k = await boot();
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": false, "order-clock": false });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "evening-reminder": false, "evening-prep": false, "order-clock": false });
   });
-  it("a connected grocery app alone starts only the evening reminder", async () => {
+  it("a connected grocery app alone starts only the morning message (evening-reminder)", async () => {
     const k = await boot();
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "afternoon-reminder": false, "evening-reminder": true, "order-clock": false });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": false, "evening-reminder": true, "evening-prep": false, "order-clock": false });
   });
-  it("a first plan alone starts the plan and both reminders", async () => {
+  it("a first plan alone starts the plan and both daily messages", async () => {
     const k = await boot();
     planned(k);
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "afternoon-reminder": true, "evening-reminder": true, "order-clock": false });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "evening-reminder": true, "evening-prep": true, "order-clock": false });
   });
   it("a plan and an order start all four", async () => {
     const k = await boot();
     planned(k);
     order(k);
-    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "afternoon-reminder": true, "evening-reminder": true, "order-clock": true });
+    expect(wantedStarts({ db: k.kit.db })).toEqual({ "weekly-plan": true, "evening-reminder": true, "evening-prep": true, "order-clock": true });
   });
   // M1 (final review): "Starts with your first order": an open cart is no order yet.
   it("an open cart does not start the order clock; the first order does", async () => {
@@ -45,7 +45,7 @@ describe("wantedStarts", () => {
 
 describe("kitStarts", () => {
   it("the kit starts every waiting routine but the order clock, which the app starts itself (orderJobs.ts)", () => {
-    expect(Object.keys(kitStarts).sort()).toEqual(["afternoon-reminder", "evening-reminder", "weekly-plan"]);
+    expect(Object.keys(kitStarts).sort()).toEqual(["evening-prep", "evening-reminder", "weekly-plan"]);
   });
 });
 

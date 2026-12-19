@@ -30,7 +30,7 @@ export type SetupState = {
   chat: ChatLine[];
   /** An open setup question answered in part, by its id: only the missing piece, worded by the read to recall what was said. */
   recall?: Record<string, string>;
-  /** Questions handed out by the status ("anything special?"): any reply from the family closes them. */
+  /** Questions handed out by the status ("anything special?"): a family reply that answers them closes them (cycle.ts closeHandedOut). */
   handedOut?: string[];
   /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
@@ -38,7 +38,14 @@ export type SetupState = {
   /** The ask handed out for a setup question before the first plan, as the focus worded it: it closes only once an assistant
    *  line carried it (cycle.ts closeHandedOut). */
   handedAsk?: Record<string, string>;
-  firstPlan?: { from: string; to: string } | null;
+  /** How often each setup question was asked (setup.ts MAX_ASKS), by its id: `n` the family replies after it was put to them
+   *  with no answer read for it (a failed read too), `since` when it was last put to them and not replied to yet (routes.ts
+   *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it). */
+  asks?: Record<string, { n: number; since?: string }>;
+  /** The setup's first plan: its days, `sentAt`, when it went (ISO; cycle.ts markFirst), and `sent`, the household day it
+   *  went (the 9 am grocery question goes on a later morning: setup.ts groceryMorningDue); `changed`, when a change they asked for was first applied to it (cycle.ts: the
+   *  grocery question goes with that reply). */
+  firstPlan?: { from: string; to: string; sent?: string; sentAt?: string; changed?: string } | null;
   /** When a plan asked for during the setup questions was sent with the offer to go on with them (SETUP_OFFER): the next family
    *  reply answers it, a yes going on with the questions and anything else pausing them. */
   offer?: string | null;
@@ -51,7 +58,12 @@ export type SetupState = {
   feedbackAt?: string | null;
   /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
   settledAt?: string | null;
+  /** When setup was first reported done (routes.ts statusNow): since owner 17/18 Dec, as soon as the first plan went. */
   doneAt?: string | null;
+  /** When they were told how it goes from here (setup.ts HOW_IT_WORKS_NEXT, routes.ts statusNow), once. Null: setup is done
+   *  and that is still to come (an answer to the plan, the grocery question or the connect offer). Missing while doneAt is
+   *  set: a setup closed by an earlier build, which told them then or said nothing (setup.ts setupTold). */
+  toldAt?: string | null;
   /** A request that did not say whether it holds this time only or every week (keep.ts): the question with its two options,
    *  and the standing need held back. The next family reply settles it: "Every …" saves the need, any other reply leaves the
    *  change as this time only. */

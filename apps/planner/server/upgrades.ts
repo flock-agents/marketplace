@@ -1,12 +1,14 @@
 // The data upgrades that run after the kit has opened the tables (preKit.ts runs the steps before it). Each runs once, behind
 // its version on house.data_version, in order, inside one commit with the version set. Silent: logged only, nothing is said
-// to the family.
+// to the family (the two daily messages' upgrade only marks the line the next morning message says once).
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { house, item_events, items, orders } from "./db/schema";
+import { house, item_events, items, orders, shop_reads } from "./db/schema";
 import { todayStr } from "./dates";
-import { getHouse, type Db, type Emit } from "./family";
+import { getHouse, houseView, type Db, type Emit } from "./family";
+import { householdStore } from "./core/householdStore";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
+import { inPrepWindow, MORNING_TIME, PREP_TIME } from "./reminderAsks";
 
 type Upgrade = { version: string; name: string; run: (tx: Db, today: string, changes: Change[]) => Record<string, number> };
 
@@ -38,8 +40,44 @@ function simpleCart(tx: Db, today: string, changes: Change[]): Record<string, nu
   return { lines, purchases: gone.length, snoozes: asked.size, items: all.length, notices: notices.length };
 }
 
+/** Refill reminders are off until the family says yes (5.6.1, refill.ts): a home that had connected a shop before keeps them on,
+ *  as if it had said yes, and is never asked, so nobody loses a reminder silently. */
+function refillKept(tx: Db): Record<string, number> {
+  const connected = houseView(getHouse(tx)).connected_apps.length > 0 || !!tx.select({ id: shop_reads.id }).from(shop_reads).limit(1).get();
+  const store = householdStore(tx, () => {});
+  const cur = store.load();
+  if (!connected || cur.setup.grocery?.refill !== undefined) return { kept: 0 };
+  store.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery, refill: true, refillAskedAt: cur.setup.grocery?.refillAskedAt ?? new Date().toISOString() } } }, "app");
+  return { kept: 1 };
+}
+
+/** The two daily messages (5.6.1-beta.7, owner 18 Dec): the 19:00 reminder becomes the morning message (tomorrow's meals and
+ *  cart) and the 15:00 one stops; the evening has only the prep. Flock does the routines' part on the update: the 15:00 row goes
+ *  (no longer declared), the evening-reminder row (the morning message's id now) moves from 19:00 to 9:00 unless the family had
+ *  set its own time, which it keeps, and a new evening-prep row is made at 19:00 (app-routine-reconcile.ts). Here the house's
+ *  times follow the same rule, read from the time the old reminder last ran at (evening_time): the morning message keeps a
+ *  time of their own, else 9:00; the prep is at 19:00, unless their own time is inside 17:00 to 22:00, when it goes at that
+ *  same time too (one message), asked of Flock on the prep routine's first run (prep_time_wanted, routines/reminders.ts
+ *  movePrep). A home that had the old messages says the change once on its first morning message (moved_note), only when that
+ *  message is really in the morning (before noon); a new home never does. */
+function twoDailyMessages(tx: Db): Record<string, number> {
+  const h = getHouse(tx);
+  const old = h.evening_time ?? null;
+  const own = !!old && old !== PREP_TIME;
+  const morning = own ? old! : MORNING_TIME;
+  const together = own && inPrepWindow(old!);
+  const had = old != null || h.afternoon_time != null;
+  const note = had && morning < "12:00";
+  tx.update(house).set({ morning_time: morning, prep_time: together ? old : PREP_TIME, prep_time_wanted: together ? old : null,
+    moved_note: note ? "due" : null }).where(eq(house.id, h.id)).run();
+  return { own: own ? 1 : 0, together: together ? 1 : 0, note: note ? 1 : 0 };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
-export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart }];
+export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
+  { version: "5.6.1", name: "refill reminders kept for connected homes", run: refillKept },
+  // 5.6.1-beta.7; olderThan compares by numbers, so "5.6.1.1" comes after "5.6.1" and before any 5.6.2.
+  { version: "5.6.1.1", name: "the two daily messages", run: twoDailyMessages }];
 
 /** Is version a older than b ("4.6" < "5.6" < "5.10"). Null is older than any. */
 export function olderThan(a: string | null, b: string): boolean {

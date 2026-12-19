@@ -14,7 +14,7 @@ async function home(model: ReturnType<typeof fakeModel>) {
   const k = await boot({ model, now: NOW });
   const s = k.planner.week.households.load();
   k.planner.week.households.save({ ...s, household: { ...s.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
-    setup: { ...s.setup, answered: ["apps", "whoCooks", "cook", "prepHabit", "otherDays", "roles"] } }, "test");
+    setup: { ...s.setup, answered: ["apps", "whoCooks", "cook", "otherDays", "roles"] } }, "test");
   return k;
 }
 const setup = (k: Awaited<ReturnType<typeof boot>>) => k.planner.week.households.load().setup;

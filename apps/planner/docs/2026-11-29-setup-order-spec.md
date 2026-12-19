@@ -10,7 +10,41 @@ the Butler's full turns with every setup-focus and tool input/output are in
 (read it before you start: it is what a real family said), the planner's rows after the run in
 `.../scratchpad/muse/data/apps/planner/data/app.db` (sqlite, with -wal).
 
-## The flow (owner's words, decided)
+## The flow today (5.6.1-beta.6, owner 17 Dec: supersedes the rounds below)
+
+1. **Meals**: one question, in code's words (setup.ts mealsAsk): "What do you usually eat for breakfast, lunch and dinner?
+   Recall what you had in the last few days too. A voice note works best." The three meal ids stay apart; a skipped meal
+   drops out of the words and is not planned.
+2. **Anything special?** (a diet, an allergy, a special need), once, with the confirms.
+3. As before, still before the plan: the planner's own follow-ups, the prep question (batter, sprouts) and a child's name.
+4. **The first plan** (3 days), then on its OK the rest of the week.
+
+Not asked before the plan: who cooks, the cook's meals and days, days off, who decides, who eats where, the children's food
+and box, the grocery apps. What the family says about any of them in their own words is read and saved as before; a box is
+their routine only when they mention it. No question is asked more than twice (setup.ts MAX_ASKS): after the second ask with
+no answer read for it, it is closed (a meal question as answered, so the meal is still planned; any other as skipped). The
+Butler never reads or imports past orders during setup: the Meal Planner reads them itself.
+
+**After the first plan (owner, 17 Dec): "The 3-day plan is the setup-complete step. Nothing stays open after it."** Nothing is
+asked as setup after it, and the Butler is never told setup is unfinished; a message that is not about the plan is ordinary
+chat, and the daily messages run as for any home (they are gated only on the first plan being out). Kept: "OK" plans the rest
+of the week and sends the Week page and the grocery question; a change sends the changed plan and the grocery question; no
+reply plans the rest of the week anyway (rolling top-up) and 16 hours after the plan went (setup.ts SETUP_CLOSE_AFTER_HOURS)
+hands out "Your week is planned: [Week
+page](link)." with the grocery question, once. The grocery question is a question after setup: a named app or a yes opens the
+grocery connect; "Not now" gets the short how-it-works message (with no app connected it names no cart and no ordering); no
+answer gets nothing, ever (no nudge).
+
+**Setup closed, for Flock**: the status's (and every tell answer's) `done: true`, kept from then on (`setup.doneAt`). It turns
+true (a) in the person's own turn, in the answer to the tell that reads their answer to the grocery question (or the connect
+offer, or to the plan when nothing is left to send), with how it works told once; or (b) at the latest at the first read from
+16 hours after the first plan went (Flock's one reminder before the person's 24-hour window closes reads it), once nothing is
+owed: after the tell that keeps the
+hand-out as sent when one is owed, otherwise at once and silently. Before that `done` is false but the focus asks nothing; no
+`act_now` except for the grocery question itself. After it an OK or a change is an ordinary plan change and a grocery answer an
+ordinary ask.
+
+## The flow (owner's words, decided 29 Nov; rounds 1 and 2 dropped in 5.6.1-beta.6)
 
 1. **Cooking**: who cooks, which meals she makes, what time she comes, who cooks when she is off (and is anything eaten
    out or ordered in), who takes care of the cooking. With no cook: "Who cooks at home, and is any meal eaten out or
@@ -26,9 +60,13 @@ the Butler's full turns with every setup-focus and tool input/output are in
    corrects anything is saved, any allergy/fast/health confirm it raises is asked (one message), and the **updated
    outline** is shown again. On their yes: the first plan in that same turn.
 7. **First plan** (first 3 days) → feedback → rest of the week (as today).
-8. **Grocery apps**, after the first plan's feedback (as today): ask which apps they order on, offer once to connect,
-   on a yes connect at once **in this person's own chat** and read past orders. Never ask who orders the groceries.
-   They can ignore the offer.
+8. **Grocery apps**, after the first plan (5.6.1-beta.6, owner 17 Dec): the planner's own question, once, "Want me to help
+   you order groceries for this plan? Even if not, connect your home's grocery accounts and I'll remind you when things need
+   a refill. Which apps do you order on?", with the reply to their OK or to a change they ask for; or, with no reply to the plan 16 hours after it went,
+   led by "Your week is planned: <week page link>." in place of asking about the plan again. Naming apps is the yes: each is
+   signed in **in this person's own chat**; the first named is the main app (never asked). No reply: nothing more about
+   groceries until they write. Never ask who orders the groceries. When the first read of a shop's orders has something to
+   show, the planner asks once whether to remind them when things might be running out; refill reminders are off until a yes.
 
 Removed: `differently` from the first round (it is the outline's "anything special", with `ownDish`); the groceries
 half of `roles` ("who orders the groceries"); the rule "whoever orders connects in their own chat" (connectRules).

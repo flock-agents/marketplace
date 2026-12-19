@@ -11,7 +11,7 @@ import { FIRST_PLAN_CLOSE } from "./keep";
 import type { ModelRequest } from "../model";
 
 const NOW = () => new Date("2026-12-07T10:00:00"); // Monday 10:00: the first plan starts with today's dinner (before 16:00)
-const ALL = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
+const ALL = ["familyBreakfast", "familyLunch", "familyDinner", "special", "differently"];
 /** Every asked meal planned as poha. */
 const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
 const read = (extra: object = {}) => ({ touches: [], answered: [], saved: [], plan_ok: false, ...extra });
@@ -49,7 +49,7 @@ describe("a plan asked for during the setup questions", () => {
     expect(setup(k).offer ?? null).toBeNull();
     expect(setup(k).paused).toBe(false);
     expect(setup(k).feedbackAt ?? null).toBeNull();
-    expect(r.focus).toContain("(id whoCooks)");
+    expect(r.focus).toContain("(ids familyBreakfast, familyLunch, familyDinner)");
   });
 
   it("a no pauses the questions; the next plan asked for offers them again", async () => {
@@ -113,7 +113,7 @@ describe("the first plan once every question is asked", () => {
     // No Week page link on the first plan (owner, 10 Dec): it goes with the rest of the week.
     expect(r.message).toEndWith(`\n\n${FIRST_PLAN_CLOSE}`);
     expect(r.message).not.toContain("Week page");
-    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-09" });
+    expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-09" });
   });
 
   it("a later day asked for widens the first plan", async () => {
@@ -121,7 +121,7 @@ describe("the first plan once every question is asked", () => {
     const k = await home(model, ALL);
     await k.op("plan", { from: "2026-12-07", days: 7 });
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
-    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-13" });
+    expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-13" });
   });
 
   it("plan {} plans 3 days from today's dinner, keeping a quick plan's day as it is", async () => {
@@ -130,7 +130,7 @@ describe("the first plan once every question is asked", () => {
     k.planner.week.plans.save([{ date: "2026-12-08", meal: "Dinner", status: "cook", dishes: ["Khichdi"], plates: [{ who: "household", dishes: ["Khichdi"] }] }], "app");
     await k.op("plan", {});
     expect(targets(model)).toEqual(["2026-12-07", "2026-12-09"]);
-    expect(setup(k).firstPlan).toEqual({ from: "2026-12-07", to: "2026-12-09" });
+    expect(setup(k).firstPlan).toMatchObject({ from: "2026-12-07", to: "2026-12-09" });
     expect(k.planner.week.plans.list("2026-12-08", "2026-12-08")[0].dishes).toEqual(["Khichdi"]);
   });
 });
@@ -200,7 +200,7 @@ describe("a setup question closes only when it was asked", () => {
 
 describe("a skipped meal (owner, 7 Dec, Esha)", () => {
   const BLD = { meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }], where: [], cooks: [], words: [] };
-  async function esha(model: ReturnType<typeof fakeModel>, answered = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame"]) {
+  async function esha(model: ReturnType<typeof fakeModel>, answered = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame"]) {
     const k = await boot({ model, now: NOW });
     const s = k.planner.week.households.load();
     k.planner.week.households.save({ ...s, household: { ...s.household, routine: BLD }, setup: { ...s.setup, answered } }, "test");
