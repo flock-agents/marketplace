@@ -37,11 +37,19 @@ describe("facts in code's words", () => {
     expect(changedMeals(before, all, tree)[0].people).toBeUndefined();
   });
 
-  // Live run 8 bug 5: a re-plan for one person's target added family dishes to everyone's plate. The model judges, with this rule.
-  it("the plan and revise prompts keep a change made for one person on that person's plate, unless the dish suits the others as they are", async () => {
+  // Owner, 19 Dec ("share the paneer bhurji and cook once"; live run 13: five dishes for three at one dinner, the dense dish on
+  // one plate only). This replaces live run 8's "a change for one person goes on their plate only" for targets; an amount wish
+  // still changes only that person. The model judges, with this rule, in the one place both prompts share.
+  it("the plan and revise prompts cook a meal once, put a dish for one person's target on every plate it breaks no rule on, and keep an amount wish to that person", async () => {
     const { PLAN_SYSTEM, REVISE_SYSTEM } = await import("./plan");
     const flat = (x: string) => x.replace(/\s+/g, " ");
-    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) expect(flat(s)).toContain("A change made for one person (their nutrition target or amount wish) goes on their plate only");
+    for (const s of [PLAN_SYSTEM, REVISE_SYSTEM]) {
+      expect(flat(s)).toContain("A meal is cooked once: the people at it share the same dishes, and a plate differs from the others only where that person's own needs or what the family said about that meal for them ask for it");
+      expect(flat(s)).toContain("Plan the fewest dishes for the meal that meet everyone's needs and targets");
+      expect(flat(s)).toContain("A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks that person's needs or what the family said about that meal for them");
+      expect(flat(s)).toContain("A wish about one person's amount (eating lighter, less or more) changes only that person's portions or their own dish");
+      expect(flat(s)).not.toContain("goes on their plate only");
+    }
     // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).
     const { readFileSync } = await import("fs");
     const skill = readFileSync(new URL("../../skills/planner/instructions.md", import.meta.url), "utf8");
@@ -238,13 +246,15 @@ describe("a target that pulls against what the family said", () => {
       expect(text).toContain("breakfast and lunch carry most of it (each about a third of the day or more), each with a dish dense in it");
       expect(text).toContain("starting at the meal furthest under its share");
       expect(text).toContain("first replace a dish low in the nutrient with a denser one this family already eats");
-      expect(text).toContain("for everyone at that meal or on that person's plate only");
+      // Owner, 19 Dec: the denser dish is for everyone at that meal (cook once), never steered to her plate alone.
+      expect(text).toContain("for everyone at that meal (the meal is cooked once)");
+      expect(text).not.toContain("on that person's plate");
       expect(text).toContain("then put a drink or a small side dense in it that they already have beside a meal they already eat");
       // Protein tune eval: rounds that cut the shortfall by a quarter were dropped for a side or a dense dish new to the family
       // over the week's allowance: the steps use their own dishes first.
       expect(text).toContain("A dish new to them counts against the week's new dishes, so these steps use their own dishes first.");
       expect(text).toContain("a raised portion stays a small step above their usual");
-      expect(text).toContain("A new main dish only for them never goes to a light meal");
+      expect(text).toContain("No main dish is added to a meal they want light");
       expect(text).toContain("it changes to one as dense in the nutrient");
       expect(text).toContain("what still cannot be met after these steps stays short");
     }

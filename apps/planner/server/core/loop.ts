@@ -348,8 +348,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  plates change (live run 11 bug 2: "Viru wants to eat a bit lighter" stacked dairy on Ekta for her protein target). */
   const scoped: ReadonlySet<string> | null = i.recheck && i.recheck.who.size && !i.recheck.who.has("*") ? i.recheck.who : null;
   /** The plate guard (R6-3, owner 18 Dec: "if a dish is liked by one person it is made for everyone, unless there is a strong
-   *  dislike for one person"): only a re-check about people's own amount or nutrition goal ("eat lighter", a count, a target)
-   *  keeps every other plate; a like or a dish wish goes to the model, which may change the shared meal. */
+   *  dislike for one person"): only a re-check about people's own amount ("eat lighter", a count) keeps every other plate; a like,
+   *  a dish wish or a target (owner, 19 Dec: cook once) goes to the model, which may change the shared meal. */
   const guarded: ReadonlySet<string> | null = scoped && [...scoped].every((w) => i.recheck?.hold?.has(w)) ? scoped : null;
   /** Only with the other plates held are the other people's target gaps left out of the revise (re-review 8 R8-1): a re-check
    *  that may change anyone's plate (a like, a mix) revises for every tracked person's target. */
@@ -746,8 +746,9 @@ const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A need as it shapes plans: without its quote (`said`) or the numbers kept to judge it (`baseline`). Its text is compared as
  *  saved: code does not judge meaning; the read sends a need said again back as saved (read.ts). */
 const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseline: _b, ...x } = n; return x; };
-/** `hold`: the people whose change is only about their own amount or nutrition goal (a soft wish the read tagged with nutrients,
- *  to lose weight or about hunger; a count or a target): a re-check about them keeps the other plates (R6-3). */
+/** `hold`: the people whose change is only about their own amount (a soft wish the read tagged with nutrients, to lose weight or
+ *  about hunger; a count): a re-check about them keeps the other plates (R6-3). A target holds nothing (owner, 19 Dec: "share the
+ *  paneer bhurji and cook once": a dish brought in for one person's target is everyone's at that meal, unless it breaks their rule). */
 export function changeScope(before: Household, after: Household, plan: readonly PlannedMeal[]): { meals: Set<string>; who: Set<string>; hold: Set<string> } {
   const meals = new Set<string>(), who = new Set<string>();
   const amount = new Set<string>(), other = new Set<string>();
@@ -791,13 +792,15 @@ export function changeScope(before: Household, after: Household, plan: readonly 
     // re-checks nothing by itself (owner, 15 Dec: "track me again" re-planned the whole week), and neither does turning it on for
     // the first time (owner, 16 Dec: nobody's rules change by turning it on, it only informs; live run 5: a home with no switch
     // saved owed all 21 meals).
-    if (b?.kind === "person" && trackingOf(after)?.on && (b.targets ?? []).length
-      && (j(theirs(a)) !== j(theirs(b)) || j(a?.targets ?? []) !== j(b.targets ?? []))) {
+    const counts = j(theirs(a)) !== j(theirs(b)), targets = j(a?.targets ?? []) !== j(b?.targets ?? []);
+    if (b?.kind === "person" && trackingOf(after)?.on && (b.targets ?? []).length && (counts || targets)) {
       const mine = new Set<string>([id]);
       for (let up = b.parent; up && !mine.has(up); up = after.tree.find((x) => x.id === up)?.parent) mine.add(up);
       for (const m of plan) if (m.status === "cook" && m.plates.some((pl) => mine.has(pl.who))) meals.add(mealKey(m));
       who.add(id);
-      amount.add(id);
+      // A count is their own amount (held); a target may change the shared dishes (not held, owner 19 Dec).
+      if (counts) amount.add(id);
+      if (targets) other.add(id);
     }
   }
   // Plates are a person's: a change on a group or the household is about everyone in it ("the kids carry lunch boxes").

@@ -888,6 +888,40 @@ describe("nutrition targets in the plan loop", () => {
     expect(out.plan.find((m) => m.date === "2026-12-15")!.plates.map((p) => p.dishes)).toEqual([["Pasta"], ["Pasta"]]);
   });
 
+  // Owner, 19 Dec ("share the paneer bhurji and cook once"; live run 13: Ekta's target put the dense dish on her plate only, five
+  // dishes for three): a dish brought in for one person's target goes on everyone's plate at that meal, except a plate it breaks
+  // that person's rule on. A new target holds no plate (changeScope), so the revise's shared swap is kept as the model gave it.
+  it("a re-check about one person's new target lets a shared swap reach every plate, and a plate it breaks a rule on keeps its own dish", async () => {
+    const h = fam(true);
+    h.tree.push({ id: "mom", kind: "person", name: "Mom", parent: "household", about: [], said: [], presence: { usuallyHome: true }, needs: [] } as never,
+      { id: "son", kind: "person", name: "Son", parent: "household", about: [], said: [], presence: { usuallyHome: true },
+        needs: [{ id: "no-paneer", text: "No paneer", meals: [], hard: true, scope: "plate", shape: { exclude: [{ dish: "paneer" }] }, said: { quote: "Son can't have paneer" } }] } as never);
+    const after = { ...h, tree: h.tree.map((n) => (n.id === "mom" ? { ...n, targets: [{ id: "mom:protein_g", nutrient: "protein_g", min: 70, said: { quote: "Mom needs 70 g protein" } }] } : n)) } as Household;
+    const three = (dad: string, mom: string, son: string) => [{ who: "dad", dishes: [dad] }, { who: "mom", dishes: [mom] }, { who: "son", dishes: [son] }];
+    const range = [{ date: "2026-12-15", meal: "Lunch", status: "cook", dishes: ["Plain rice"], plates: three("Plain rice", "Plain rice", "Plain rice") }] as unknown as PlannedMeal[];
+    const scope = changeScope(h, after, range);
+    expect([...scope.who]).toEqual(["mom"]);
+    expect([...scope.hold]).toEqual([]);
+    const logs: string[] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      if (purpose === "ingredients") return { ok: true, json: ingredientsAnswer(prompt) as any };
+      if (purpose === "numbers") {
+        const asked = numbersAsked({ user: prompt.user } as never);
+        return { ok: true, json: { dishes: asked.dishes.map((dish) => ({ dish, ...asIngredients({ unit: "katori", ...per(PROTEIN[dish.toLowerCase()] ?? 10) }),
+          portions: asked.people.filter((p) => p.dishes.some((x) => x.dish === dish)).map((p) => ({ id: p.id, count: 1 })) })) } as any };
+      }
+      // The revise swaps the shared dish for a denser one for everyone, and the son, whom it breaks a rule for, keeps a dish of his own.
+      return { ok: true, json: { meals: ids(prompt.user).map((id) => ({ id, status: "cook", dishes: ["Paneer curry", "Dal rice"], plates: three("Paneer curry", "Paneer curry", "Dal rice") })) } as any };
+    };
+    const scorer: Scorer = async (input) => ({ ok: true, json: { meals: input.plan.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 8, ok: true, why: "fine" })) })),
+      sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+    const out = await planLoop(ask, scorer, { household: after, today: "2026-12-14", range, targets: [], locked: new Set(), history: [], dishNotes: [], newDishesPerWeek: 1,
+      changedNeeds: new Set(), numbers: bookOf(["plain rice", "paneer curry", "dal rice"]), recheck: { meals: scope.meals, who: scope.who, hold: scope.hold } }, (l) => logs.push(l));
+    if (!out.ok) throw new Error("loop failed");
+    expect(out.plan.find((m) => m.date === "2026-12-15")!.plates).toEqual(three("Paneer curry", "Paneer curry", "Dal rice"));
+    expect(logs.join("\n")).not.toContain("the other plates kept");
+  });
+
   // Re-review 6, R6-2: a change naming nobody (a cook's visit: meals, no who) is not scoped to nobody; its meals still revise
   // toward a tracked person's target, and their plates may change.
   it("a re-check that names nobody still revises for the targets, as before", async () => {
@@ -937,8 +971,20 @@ describe("changeScope for nutrition changes", () => {
     expect(changeScope(firm, applyChanges(firm, count("dad"), "2026-12-10"), plan).meals.size).toBe(2);
     none(changeScope(firm, applyChanges(firm, count("son"), "2026-12-10"), plan));
   });
+  // Owner, 19 Dec ("share the paneer bhurji and cook once"): an amount (a count) still holds the others' plates; a target does not,
+  // and a count and a target of the same person in one change hold nothing.
+  it("hold: a count of a person with a target holds the others' plates; a new or changed target does not", () => {
+    const count = applyChanges(firm, { nutrition: { portions: { upsert: [{ node: "dad", dish: "dal", count: 2, unit: "katori" }] } } } as never, "2026-12-10");
+    expect([...changeScope(firm, count, plan).hold]).toEqual(["dad"]);
+    const target = applyChanges(firm, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 120 }] } } }, "2026-12-10");
+    const t = changeScope(firm, target, plan);
+    expect([...t.who]).toEqual(["dad"]);
+    expect([...t.hold]).toEqual([]);
+    const both = applyChanges(count, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "carbs_g", max: 120 }] } } }, "2026-12-10");
+    expect([...changeScope(firm, both, plan).hold]).toEqual([]);
+  });
   // R6-3 (owner, 18 Dec): a change about one person's amount or nutrition goal holds the others' plates; a like does not.
-  it("hold: a nutrition wish, a count or a target of one person holds the others' plates; a like or a dish wish does not", () => {
+  it("hold: a nutrition wish or a count of one person holds the others' plates; a like, a dish wish or a target does not", () => {
     const need = (node: string, text: string, extra: object = {}) => ({ needs: { upsert: [{ node, text, hard: false, scope: "plate", said: { quote: text }, ...extra }] } }) as never;
     const lighter = changeScope(base, applyChanges(base, need("dad", "Eat a bit lighter", { nutrients: ["kcal"] }), "2026-12-10"), plan);
     expect([...lighter.who]).toEqual(["dad"]);
@@ -946,7 +992,8 @@ describe("changeScope for nutrition changes", () => {
     const likes = changeScope(base, applyChanges(base, need("son", "Likes pasta"), "2026-12-10"), plan);
     expect([...likes.who]).toEqual(["son"]);
     expect([...likes.hold]).toEqual([]);
-    expect([...changeScope(base, applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60 }] } } }, "2026-12-10"), plan).hold]).toEqual(["dad"]);
+    // Owner, 19 Dec: a target holds no plate (a dish brought in for it is everyone's at that meal, unless it breaks their rule).
+    expect([...changeScope(base, applyChanges(base, { nutrition: { targets: { upsert: [{ node: "dad", nutrient: "protein_g", min: 60 }] } } }, "2026-12-10"), plan).hold]).toEqual([]);
     // A like and a nutrition wish of the same person: not held.
     const both = applyChanges(applyChanges(base, need("dad", "Eat a bit lighter", { nutrients: ["kcal"] }), "2026-12-10"), need("dad", "Likes pasta"), "2026-12-10");
     expect([...changeScope(base, both, plan).hold]).toEqual([]);

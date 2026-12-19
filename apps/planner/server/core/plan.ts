@@ -37,9 +37,12 @@ const MEAL_RULES = `How a meal is planned:
 - Someone's own dish is one more dish of that meal, on their plate only, while the others eat the family's dishes: a person's usual
   dish ("she mostly has oats in the morning"), a diabetic elder's millet roti, a light dinner after a fast. It never replaces the
   family's meal, also when the family asks where it went.
-- A change made for one person (their nutrition target or amount wish) goes on their plate only (a dish of their own, a swap or a side on
-  their plate), unless the dish suits everyone else at that meal as they are, by their own needs and what the family said about that
-  meal for them; the others' plates stay as they were.
+- A meal is cooked once: the people at it share the same dishes, and a plate differs from the others only where that person's own
+  needs or what the family said about that meal for them ask for it (their usual dish, the staple they eat instead, a rule). Plan
+  the fewest dishes for the meal that meet everyone's needs and targets: two people who eat the same kind of dish there share one.
+- A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks
+  that person's needs or what the family said about that meal for them, which keeps what it had. A wish about one person's amount
+  (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
 - Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.
@@ -127,14 +130,13 @@ less of the nutrient: a light meal keeps a small portion of a dish dense in it a
 portion there); never trade a dense dish there for a less dense one. Close a gap by several small steps over the day's meals, not
 one big change at one meal, starting at the meal furthest under its share (by each meal's numbers, where given), in this order:
 first replace a dish low in the nutrient with a denser one this family already eats (more of it per 100 kcal, as the numbers given
-show), for everyone at that meal or on that person's plate only; then put a drink or a small side dense in it that they already have
-beside a meal they already eat, on that person's plate, where the day is still short (a drink, a side or a snack is a small portion,
-never a meal's). Vary where the nutrient comes from across the day: vary what is added for the nutrient (the sides, drinks and
+show), for everyone at that meal (the meal is cooked once); then put a drink or a small side dense in it that they already have
+beside a meal they already eat, where the day is still short (a drink, a side or a snack is a small portion, never a meal's). Vary where the nutrient comes from across the day: vary what is added for the nutrient (the sides, drinks and
 snacks put on for it), never the family's usual dishes, which stay as they eat them; never the same side, drink or snack twice in
 one day for that person; at a meal the family wants light, swap a dish for a denser one
 rather than add a dish or a side; then, where portions may change, raise their portion of a dense dish (a
 raised portion stays a small step above their usual). A dish new to them counts against the week's new dishes, so these steps use
-their own dishes first. A new main dish only for them never goes to a light meal. When a dish on their plate changes for another
+their own dishes first. No main dish is added to a meal they want light. When a dish on their plate changes for another
 reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
 what still cannot be met after these steps stays short.`;
 
