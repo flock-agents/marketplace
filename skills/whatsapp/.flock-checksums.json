@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-19T10:00:00.000Z",
-  "sourceVersion": "2.3.4-beta.1",
-  "sourceTag": "whatsapp-v2.3.4-beta.1",
+  "generatedAt": "2026-12-19T12:00:00.000Z",
+  "sourceVersion": "2.3.4",
+  "sourceTag": "whatsapp-v2.3.4",
   "files": {
-    "CHANGELOG.md": "ca412a68f5dedca6bc2d43db1dedc4e1cca687c5ae6b1dbfbca23c3e9dd41154",
-    "flock.skill.json": "d0b63620d93a4b696e7150c4cf27d14311c35fc1ac02a08dcbc61635627cd289",
+    "CHANGELOG.md": "a0e87702dc8740655e18d790ae087822f0d8706b785118f17d1031de8c5de3b1",
+    "flock.skill.json": "06d9cd1fca098d72904f71921906dd02aeed99a3b2a7ef204fb13c788ce34242",
     "icon.svg": "1d9a927c3ad3cca31305211227611789007bb568d9414e9a78e1be9f84569e9f",
     "instructions.md": "594337b49074da84266b4066f80eb08f6b3c19b8100f0d5c25f5fde2ccf6a4e2",
     "server/_guide.ts": "97138ea72b70c705f4800d31b73a4491e3562767a07915e9a34b7a7a77853415",

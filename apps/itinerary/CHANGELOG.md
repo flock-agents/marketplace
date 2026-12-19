@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Release of the betas below as a plain version.
+
 ## 1.2.1-beta.1
 
 - No longer offered by the Butler as a family job: the menu offer (`agentInterface.offer`, "Planning a family holiday") is removed; Trip Planner owns that offer. Homes that have Itinerary keep it as it is. No other change.

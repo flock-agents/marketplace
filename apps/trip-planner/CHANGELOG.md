@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.2
+- Release of the betas below as a plain version.
+
 ## 0.13.2-beta.1
 
 - The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, planning a trip? Tell me where and when, and I'll line up travel and stay options that fit your family."). No other change.

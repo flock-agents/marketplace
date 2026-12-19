@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.6.2
+- Release of the betas below as a plain version. Needs Flock 0.35.0 or later.
+
 ## 5.6.2-beta.1
 
 After the first plan, everything is dynamic (owner, 19 Dec).

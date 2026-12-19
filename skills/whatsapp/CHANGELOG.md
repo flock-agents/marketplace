@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.4
+- Release of the betas below as a plain version.
+
 ## 2.3.4-beta.1
 
 - `send-message` sends to a phone number the person has never chatted with (staging 2026-12-18: a message to a school's number was refused). `chat` may be a number in any common form (`+91 96321 04368`, `0091…`, `096321 04368`); a number with no country code takes the linked account's own, else the agent is asked for it (`NEED_COUNTRY_CODE`). The number is checked with WhatsApp first: one with no WhatsApp is refused plainly with `NOT_ON_WHATSAPP`. A contact saved in the phone with no chat yet is sent to as well.

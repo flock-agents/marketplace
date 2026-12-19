@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.4.2
+- Release of the betas below as a plain version.
+
 ## 4.4.2-beta.1
 
 - **The app starts up when Flock boots it (owner 2026-12-19).** The manifest now declares `lifecycle.initialize`. Without it Flock never ran the app's `initialize`, so the app never registered for saved events: plan-prep ran only at its 06:20 catch-up, and a trip offer came a day late or not at all.
