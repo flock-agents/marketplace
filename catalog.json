@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-19T10:00:00Z",
+  "updatedAt": "2026-12-20T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "4.4.1",
-      "latestTag": "family-calendar-v4.4.1",
+      "latestVersion": "4.4.2",
+      "latestTag": "family-calendar-v4.4.2",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-20T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -704,11 +704,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/itinerary",
-      "latestVersion": "1.2.0",
-      "latestTag": "itinerary-v1.2.0",
+      "latestVersion": "1.2.1",
+      "latestTag": "itinerary-v1.2.1",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-20T00:00:00Z"
     },
     {
       "slug": "trip-planner",
@@ -728,11 +728,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/trip-planner",
-      "latestVersion": "0.13.1",
-      "latestTag": "trip-planner-v0.13.1",
+      "latestVersion": "0.13.2",
+      "latestTag": "trip-planner-v0.13.2",
       "minFlockVersion": "0.34.0",
       "publishedAt": "2026-11-23T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-20T00:00:00Z"
     },
     {
       "slug": "money",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.6.1",
-      "latestTag": "planner-v5.6.1",
-      "minFlockVersion": "0.32.0",
+      "latestVersion": "5.6.2",
+      "latestTag": "planner-v5.6.2",
+      "minFlockVersion": "0.35.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-17T09:30:00Z"
+      "updatedAt": "2026-12-20T00:00:00Z"
     },
     {
       "slug": "tracker",
