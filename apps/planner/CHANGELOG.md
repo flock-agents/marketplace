@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.6.1-beta.8
+## 5.6.2-beta.1
 
 After the first plan, everything is dynamic (owner, 19 Dec).
 
@@ -11,11 +11,9 @@ After the first plan, everything is dynamic (owner, 19 Dec).
 - No reply-writer model call for a question about the plan, for update_plan or for days already planned. It is still called for a change and for days planned, only for its question about a clash of your own rules (asked as `confirm`).
 - The app's skills and its operation descriptions say the same.
 
-## 5.6.1-beta.7
-
 Two daily messages.
 
-- Needs Flock 0.34.2-beta.2 or later (the Flock that moves these routines by their time rules and words what was kept).
+- Needs Flock 0.34.4-beta.1 or later (the Flock that moves these routines by their time rules and words what was kept).
 
 - A setup question is only closed by a reply to it. Answering "anything special?" with something else entirely (like "can you plan my son's birthday party?") no longer counts as your answer, so the 3-day plan no longer goes out on top of that conversation: the question is still waiting. "No", "nothing special" or "that's it" are answers and the plan follows as before. The same holds for the planner's own follow-up questions, a child's name and the grocery apps question.
 - Setup is done as soon as your 3-day plan is sent. You no longer have to reply to it first, so nothing else waits on it. Saying OK still plans the rest of your week, and asking for a change still changes the plan. If you never reply to the plan, the question about which apps you order groceries on comes once, with the next morning's 9 am message (even on a morning with nothing else to say), and your reply to it is your answer.
@@ -34,8 +32,6 @@ Two daily messages.
 - get_reminder takes `which: morning | prep` (an old `evening` is the morning one). Routines: `evening-reminder` is now "Tomorrow's meals and cart" at 9:00 (same id, so Flock moves an installed home's row and keeps a time the family chose), `evening-prep` "Tonight's prep" at 19:00 is new, `afternoon-reminder` is removed (Flock removes its row on update).
 - Setup's "how it works" names the two messages.
 - The app builds again: a type guard in the prep line (`prepClarifyLine`) that `tsc` refused.
-
-## 5.6.1-beta.6
 
 A shorter setup.
 
@@ -56,27 +52,20 @@ A shorter setup.
 - When you give their name later, in any reply, the same person is renamed: no second person is added, and saved rules that named them by the word ("Husband doesn't eat onion") now use the name. Your own words as you said them are kept. When it is unclear which person a name is for (two unnamed children), nothing is guessed.
 - Refill reminders are off until you say yes. When the first read of a shop's orders finds things your home buys regularly, the Meal Planner asks once: "This is what your home buys regularly: … Do you want me to remind you when things might be running out?" (new operation set_refill_reminders). Nothing found, or a read that failed or stopped: nothing is said. Until a yes, nothing due by its buying cycle goes on tomorrow's cart, shows as Due on the Pantry, and "Order without asking" leaves those lines out (it still orders the rest); what the plan's meals need, and ordering when you ask, work either way. Homes that connected a shop before this version keep refill reminders on (data upgrade 5.6.1).
 
-## 5.6.1-beta.5
+## 5.6.1
 
+- A new home opens empty again: the 5.6 data upgrade no longer makes a household row on a home with nothing in it. A household row made fresh starts at data version 5.6, so it is never upgraded again.
 - The plan notes the planner writes (removed dishes, broken rules) use no long dashes: a colon or comma instead.
-
-## 5.6.1-beta.4
 
 - The starting-rows schema and the catalogue list "out" as an event kind again: 5.6.0 added it to the kinds but never regenerated them, so a plan that marked someone out could be refused before it was made.
 - The app builds again: the read's raw answer type names `cannot`, which 5.6.1-beta.3 reads but never declared (`tsc` refused the build).
 
-## 5.6.1-beta.3
-
 - A complaint about the plan you were shown ("why is there X?", "so many X") changes every planned meal that has it, also when it names no day. A plain question about the plan still changes nothing.
 - A dish someone gets only when something else is made (pancakes on upma days) stays their own; it is never what their box always holds.
-
-## 5.6.1-beta.2
 
 - Each setup question of the planner's own is asked, and counts as asked only once it was sent.
 - Something the planner cannot do is said plainly; it is never saved or promised.
 - The Butler sends the planner's message as its own message, word for word, then says anything else it has to add.
-
-## 5.6.1-beta.1
 
 - Meals are planned 7 days ahead as soon as your first plan is made, even before you answer it. Before, nothing after the first plan was planned until you answered it, or until its week was over.
 - When you say OK to your first plan, the rest of the week is shown as it was planned, with the Week page link. If you change something in the first plan, you see the first plan again, as before.

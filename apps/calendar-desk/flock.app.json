@@ -1,6 +1,6 @@
 {
   "name": "Private Calendar",
-  "version": "3.1.2-beta.2",
+  "version": "3.1.2",
   "customizable": false,
   "usage": "app",
   "slug": "calendar-desk",
@@ -11,7 +11,7 @@
   "bundled": false,
   "deletable": true,
   "apiPrefix": "/api",
-  "minFlockVersion": "0.32.0-beta.1",
+  "minFlockVersion": "0.32.0",
   "events": true,
   "_comment": "Runs OUT OF PROCESS like Slack Desk, on @flock/app-sdk (platform-supplied into node_modules). No clock of its own: the app registers one-off jobs with Flock (the next Google read, each meeting's prep time, a first read's retry) and hears events.saved; the routines' daily runs arm the day's jobs again. Reminders are Flock TODOs, not this app's.",
   "config": {

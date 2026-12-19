@@ -2,7 +2,7 @@
   "name": "slack-desk",
   "slug": "slack-desk",
   "description": "Builds memory from your Slack conversations and surfaces tasks you missed. Reads only, never posts",
-  "version": "1.5.2-beta.3",
+  "version": "1.5.2",
   "author": "flock",
   "category": "productivity",
   "tags": [
@@ -11,6 +11,6 @@
     "tasks",
     "conversations"
   ],
-  "minFlockVersion": "0.32.0-beta.1",
+  "minFlockVersion": "0.32.0",
   "customizable": false
 }

@@ -1,19 +1,15 @@
 # Changelog
 
-## 0.13.1-beta.4
+## 0.13.2-beta.1
 
 - The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, planning a trip? Tell me where and when, and I'll line up travel and stay options that fit your family."). No other change.
 - The offer also has a `tipSolo` for someone who lives alone ("...stay options that fit you."); Flock says it instead of `tip` to them.
 
-## 0.13.1-beta.3
+## 0.13.1
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
 
-## 0.13.1-beta.2
-
 - An empty time, traveller list or price shows "-" instead of a long dash.
-
-## 0.13.1-beta.1
 
 - The maps use the Leaflet the component library keeps for its own Map (`src/pages/leaflet.ts`), so the app ships one
   Leaflet instead of two. The `leaflet` package is gone from `package.json`; `@types/leaflet` stays for the types.

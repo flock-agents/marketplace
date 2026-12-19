@@ -242,7 +242,8 @@ describe("an installed home moves over (data upgrade 5.6.1.1)", () => {
   it("a new home never sees the line", async () => {
     const k = await home();
     runUpgrades(k.kit.db, () => {}, at(23, "08:00"), () => {});
-    expect(times(k)).toEqual(["09:00", "19:00", null, null]);
+    // A new home keeps no times of its own (the upgrade leaves it alone): the messages go at the usual 9 am and 7 pm.
+    expect(times(k)).toEqual([null, null, null, null]);
     const r = await k.get("morning");
     expect(r.messages.join("\n")).not.toContain(MOVED_LINE);
     expect(r.messages.at(-1)).toContain(TIME_LINE("9 am"));

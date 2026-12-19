@@ -2,13 +2,13 @@
   "name": "Butler",
   "slug": "family-butler",
   "description": "The family's shared assistant: plans trips and outings, keeps the Family Calendar, meals, groceries, lists and reminders, in the family group or a direct chat",
-  "version": "1.13.2-beta.2",
+  "version": "1.13.3",
   "author": "flock",
   "icon": "icon.svg",
   "bird": "bird:penguin;color=night;head=tophat;face=monocle",
   "category": "family",
   "tags": ["household", "grocery", "family", "meal-planning"],
-  "minFlockVersion": "0.25.0-beta.1",
+  "minFlockVersion": "0.25.0",
   "sortOrder": 0,
 
   "agent": {

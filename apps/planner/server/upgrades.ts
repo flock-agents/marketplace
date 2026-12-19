@@ -4,7 +4,7 @@
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { house, item_events, items, orders, shop_reads } from "./db/schema";
 import { todayStr } from "./dates";
-import { getHouse, houseView, type Db, type Emit } from "./family";
+import { findHouse, getHouse, houseView, type Db, type Emit } from "./family";
 import { householdStore } from "./core/householdStore";
 import { recomputeItem } from "./items";
 import { dropOldLines, emitAll, type Change } from "./cart";
@@ -43,7 +43,10 @@ function simpleCart(tx: Db, today: string, changes: Change[]): Record<string, nu
 /** Refill reminders are off until the family says yes (5.6.1, refill.ts): a home that had connected a shop before keeps them on,
  *  as if it had said yes, and is never asked, so nobody loses a reminder silently. */
 function refillKept(tx: Db): Record<string, number> {
-  const connected = houseView(getHouse(tx)).connected_apps.length > 0 || !!tx.select({ id: shop_reads.id }).from(shop_reads).limit(1).get();
+  // A new home (no household row yet) has nothing to keep, and no row is made for it here.
+  const h = findHouse(tx);
+  if (!h) return { kept: 0 };
+  const connected = houseView(h).connected_apps.length > 0 || !!tx.select({ id: shop_reads.id }).from(shop_reads).limit(1).get();
   const store = householdStore(tx, () => {});
   const cur = store.load();
   if (!connected || cur.setup.grocery?.refill !== undefined) return { kept: 0 };
@@ -61,7 +64,9 @@ function refillKept(tx: Db): Record<string, number> {
  *  movePrep). A home that had the old messages says the change once on its first morning message (moved_note), only when that
  *  message is really in the morning (before noon); a new home never does. */
 function twoDailyMessages(tx: Db): Record<string, number> {
-  const h = getHouse(tx);
+  // A new home has no old times to carry: its messages go at the usual times with no row made here.
+  const h = findHouse(tx);
+  if (!h) return { own: 0, together: 0, note: 0 };
   const old = h.evening_time ?? null;
   const own = !!old && old !== PREP_TIME;
   const morning = own ? old! : MORNING_TIME;
@@ -91,16 +96,21 @@ export function olderThan(a: string | null, b: string): boolean {
 export function runUpgrades(db: Db, emit: Emit, now: Date = new Date(), log: (line: string) => void = (l) => console.log(`[planner] ${l}`)): string[] {
   const out: string[] = [];
   for (const u of UPGRADES) {
-    if (!olderThan(getHouse(db).data_version ?? null, u.version)) continue;
+    const had = findHouse(db);
+    if (had && !olderThan(had.data_version ?? null, u.version)) continue;
     const changes: Change[] = [];
     const did = db.transaction((txRaw) => {
       const tx = txRaw as unknown as Db;
       const r = u.run(tx, todayStr(now), changes);
+      // A home with no household row and nothing this upgrade changed is a new one: no row is made for it here (the row is
+      // made at the newest version when first needed).
+      if (!had && !changes.length) return null;
       const h = getHouse(tx);
       tx.update(house).set({ data_version: u.version }).where(eq(house.id, h.id)).run();
       changes.push(["house", h.id, "update", "app"]);
       return r;
     });
+    if (!did) continue;
     emitAll(emit, changes);
     const line = `data ${u.version} (${u.name}): ${JSON.stringify(did)}`;
     out.push(line);

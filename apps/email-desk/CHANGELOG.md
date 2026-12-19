@@ -1,10 +1,8 @@
 # Changelog
 
-## 3.3.2-beta.2
+## 3.3.2
 
 - No long dashes in what the app writes: the drafting rules, the assistant's notes and a mail's preview ("subject · snippet"; older previews with a dash still read).
-
-## 3.3.2-beta.1
 
 - Not customizable: every copy runs exactly this code, so updates always apply in full. Its title, labels, settings, routines and data stay yours.
 

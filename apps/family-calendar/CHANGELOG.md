@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.4.1-beta.4
+## 4.4.2-beta.1
 
 - **The app starts up when Flock boots it (owner 2026-12-19).** The manifest now declares `lifecycle.initialize`. Without it Flock never ran the app's `initialize`, so the app never registered for saved events: plan-prep ran only at its 06:20 catch-up, and a trip offer came a day late or not at all.
 
@@ -14,15 +14,11 @@ The school app is the Flock Assistant's job to finish (owner 2026-12-18): "it sh
 - A Home handed over on an earlier version (school app answered, no job kept) waits for the report the same way.
 - **School and classes only in a home with a child** (owner 2026-12-19). The setup asks how the school sends updates, the school app, the WhatsApp groups and the classes only when the household facts Flock gives have a child (none known counts as none). A home with no child is asked only its email ("Connect your email and I'll pull reminders and important updates from it into the family calendar. ..."), and the setup is done once that is answered or left; a joiner there is asked only their email. A setup already on the school's questions carries on with them. The offer has words for a home with no child: `labelNoKids` "Reminders and important updates from your email" and `tipNoKids` "Btw, connect your email and I'll pull reminders and important updates into one family calendar. Want that?". Flock offers those to a home with no child only once it reads `labelNoKids`; an older Flock keeps offering the job only to homes with children (`when: "kids"`).
 
-## 4.4.1-beta.3
-
 - The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, school circulars, PTMs and activity classes are easy to miss. ..."), with `"when": "kids"`: offered only to a home with children. No other change.
 
-## 4.4.1-beta.2
+## 4.4.1
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.
-
-## 4.4.1-beta.1
 
 - The Events page says where each event is and where it came from ("from Shiva's email", or who added it) under its title again, as 4.4.0 did.
 - In an opened event, a new start takes the end along and keeps the event's length, so an event can be moved one time at a time (the start, then the end). A start too late for the end to follow on the same day is refused as before.
