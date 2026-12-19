@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { convert, dayNumbers, gapText, nutritionFindings, plateNumbers, portionChangeNote, portionLines, servingsOf, withMealPortions, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
+import { convert, dayNumbers, gapText, plateNumbers, portionChangeNote, portionLines, servingsOf, withMealPortions, targetGaps, tracked, type DishNumbers, type NutritionTarget, type Portion } from "./nutrition";
 import type { Household, Need, PlannedMeal, TreeNode } from "./types";
 
 const n = (kcal: number, protein_g: number, carbs_g: number, fat_g: number, fibre_g: number) => ({ kcal, protein_g, carbs_g, fat_g, fibre_g });
@@ -191,19 +191,6 @@ describe("target gaps", () => {
     expect(gaps).toHaveLength(1);
     expect(gaps[0].have).toBe(185);
     expect(targetGaps(dayNumbers(plateNumbers(day, hh(target({ nutrient: "carbs_g", max: 200 })), gof)), hh(target({ nutrient: "carbs_g", max: 200 })), day)).toEqual([]);
-  });
-
-  test("every target's findings name each meal of the day, as a target the family set (owner, 15 Dec: any number is firm)", () => {
-    const found = nutritionFindings(day, hh(target({ min: 60 })), gof);
-    expect(found.map((f) => f.key)).toEqual(["2026-12-15 Breakfast", "2026-12-15 Lunch", "2026-12-15 Dinner"]);
-    for (const f of found) {
-      expect(f.text.startsWith(`${f.key}: Dad, Tue 15 Dec: 39 g protein`)).toBe(true);
-      expect(f.text).toContain("A target the family set");
-      expect(f.text).not.toContain("preference");
-    }
-    // A row stored with the old guidance level reads the same.
-    expect(nutritionFindings(day, hh({ ...target({ min: 60 }), level: "guidance" } as NutritionTarget), gof)).toEqual(found);
-    expect(nutritionFindings(day, house({ nutrition: { on: false }, targets: [target({ min: 60 })] }), gof)).toEqual([]);
   });
 });
 

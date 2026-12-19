@@ -24,7 +24,7 @@ import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
 export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
-/** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else. */
+/** In tell's answer with a plan_update: the instruction itself, ahead of the focus, which may say something else. */
 /** Beside every answer's `view` (live run 11: the t6 view was never sent, and t2's "924 kcal" went out as "924 g kcal"). */
 /** A short day as one line of the view (live run 12, fix round 9: the reasons never reached the family). */
 export const shortLine = (x: Short): string => `Still short for ${x.person}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`;
@@ -51,7 +51,7 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 }
 
 export const VIEW_HOW = "Send view as its own message after your reply, to send_to only: copy it exactly as given, never retype, shorten or reformat it.";
-export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with { meals } from plan_update, before you reply: its answer says what changed. Reply once, after it.";
+export const UPDATE_PLAN_NEXT = "Call planner_update_plan now with plan_update as it is ({ change, meals }), before you reply: its answer says what changed. Reply once, after it.";
 /** The grocery question's id in an answer's `ask` (grocery.ts GROCERY_ASK): asked as worded, since its words are matched when the
  *  Butler's line comes back (carriesGroceryAsk). */
 export const GROCERY_ASK_ID = "grocery_apps";
@@ -359,14 +359,22 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // never the first plan, and its ask offers to go on with the questions. Once they are all asked, the first plan is
   // FIRST_PLAN_DAYS (owner, 10 Dec: 3 days), also when fewer days are asked for, and any later day they asked for: the days
   // already planned are kept. The rest of the setup week follows by tell once they OK it.
-  // update_plan { meals? }: re-plans what tell left owed (owed.ts) and answers its facts { ok, saved, changed, still_short, ask,
-  // view } (facts.ts); { ok: true, nothing_owed: true } when nothing is owed; { ok: false, notes } when it could not (all stays
-  // owed). meals (tell's plan_update.meals): only those owed meals; none given, everything owed.
+  // update_plan { change?, meals? } (tell's plan_update, as it is): re-plans for the change in the family's words, with the meals
+  // they named (cycle.ts updatePlan), and answers its facts { ok, saved, changed, still_short, ask, view } (facts.ts);
+  // { ok: true, nothing_owed: true } when there is nothing to plan; { ok: false, notes } when it could not.
   write("/api/update-plan", async (b) => {
-    const raw = (b as { meals?: unknown } | undefined)?.meals;
+    const body = (b ?? {}) as { meals?: unknown; change?: unknown };
+    const raw = body.meals;
     if (raw !== undefined && raw !== null && !Array.isArray(raw)) refuse("meals must be a list of { date, meal }");
-    const meals = Array.isArray(raw) ? raw.map((m) => ({ date: dateOf((m as { date?: unknown })?.date, "date"), meal: str((m as { meal?: unknown })?.meal) || refuse("meal must be named") })) : undefined;
-    const r = await d.cycle.updatePlan(meals);
+    if (body.change !== undefined && body.change !== null && typeof body.change !== "string") refuse("change must be the family's words");
+    const words = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+    const meals = Array.isArray(raw) ? raw.map((m) => {
+      const x = (m ?? {}) as { date?: unknown; meal?: unknown; want?: unknown; remove?: unknown; said?: unknown };
+      const remove = words(x.remove);
+      return { date: dateOf(x.date, "date"), meal: str(x.meal) || refuse("meal must be named"), ...(str(x.want) ? { want: str(x.want) } : {}),
+        ...(remove.length ? { remove } : {}), ...(str(x.said) ? { said: str(x.said) } : {}) };
+    }) : [];
+    const r = await d.cycle.updatePlan({ change: typeof body.change === "string" ? body.change : null, meals });
     const household = r.facts.view ? await d.household().catch(() => null) : null;
     return { body: { ok: r.ok, ...(r.ok && r.nothing_owed ? { nothing_owed: true } : {}), ...factsBody(r.facts, household) } };
   });
@@ -386,8 +394,6 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   });
 
   write("/api/plan", async (b) => {
-    // The fallback: what tell left owed and update_plan never planned is planned before any plan is made or answered.
-    if (d.households.load().setup.firstPlan) await d.cycle.updatePlan();
     const stored = d.households.load();
     const s = await status(stored);
     const quick = interviewOpen(stored, s);

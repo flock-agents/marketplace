@@ -19,8 +19,8 @@ the plan and plans. Its three tools:
   a row go in one call; your own question before them too (who: your name, with `butler`: your name). Your own lines are
   only messages you really sent, as sent: never a question you were about to ask, or the focus's next question.
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
-- `planner_update_plan { meals }`: `planner_tell` answers `plan_update`: null, or the meals to update (`meals`, with `about`
-  saying what they are). When it is not null, call `planner_update_plan` next with those `meals`, as soon as tell finishes,
+- `planner_update_plan { change, meals }`: `planner_tell` answers `plan_update`: null, or what to update (`change`: the family's
+  words; `meals`: the meals they named). When it is not null, call `planner_update_plan` next with it as it is, as soon as tell finishes,
   in the same turn, before you reply, and reply once from both answers (`ok: false`: its `notes`). Before the first plan: send
   its `message` word for word (`ok: false`: send its `say`). After it: answer from its `facts` in your own words, as its
   `facts_say` says. When it is null, never call it.

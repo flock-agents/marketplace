@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, numbersAnswer, said } from "./fakeModel.fixture";
 import { SCORE_SCHEMA } from "./score";
-import { planPrompt, TARGET_HABIT_RULE } from "./plan";
+import { planPrompt, RESTING_TARGET_RULE, TARGET_HABIT_RULE } from "./plan";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
@@ -142,8 +142,8 @@ describe("plan input lists the targets people stated, with tracking on (owner, 1
     expect(user).not.toContain('"targets"');
     expect(user).not.toContain('"nutrition"');
     expect(user).not.toContain("aim");
-    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions; code checks the day):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n"
-      + `${TARGET_HABIT_RULE}\n\nMeals to plan:`);
+    expect(user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions):\n- Yogesh: at least 60 g protein; at most 150 g carbs\n"
+      + `${TARGET_HABIT_RULE}\n${RESTING_TARGET_RULE}\n\nMeals to plan:`);
   });
   it("the plan input is byte-identical when tracking is off or nobody has a target", () => {
     const strip = (h: typeof HOME) => JSON.parse(JSON.stringify(h, (k, v) => (k === "targets" || k === "nutrition" ? undefined : v)));
@@ -189,19 +189,24 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
   });
 });
 
-// Owner, 17 Dec (swap before adding): the plan step, like the revise, sees the catalog's dishes dense in a target's nutrient,
-// densest first, with that person's portion.
-describe("the dishes dense in a target's nutrient", () => {
-  it("are shown to the plan as well as the revise, under a header that says densest first", async () => {
+// Owner, 17 Dec (swap before adding); 20 Dec (the dish offer removed, the figures kept): the plan step, like the revise, sees the
+// family's own dishes by protein per 100 kcal, densest first, as text; code computes the figures, the model judges.
+describe("the family's own dishes dense in a target's nutrient", () => {
+  it("are shown to the plan as well as the revise, densest first; none without a target", async () => {
     const { planPrompt } = await import("./plan");
-    const { emptyHousehold } = await import("./householdStore");
-    const rich = { nutrient: "protein", lines: ["- Paneer bhurji (per bowl: 1 kcal; 8 g protein per 100 kcal)"] };
-    const base = { household: emptyHousehold(), today: "2026-12-17", targets: [{ date: "2026-12-18", meal: "Lunch" }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2, rich };
+    const per = (kcal: number, protein_g: number) => ({ kcal, protein_g, carbs_g: 10, fat_g: 2, fibre_g: 1 });
+    const book: Record<string, ReturnType<typeof per>> = { "paneer bhurji": per(200, 16), "aloo paratha": per(300, 6) };
+    const numbersOf = (d: string) => (book[d.toLowerCase()] ? { unit: "bowl", per: book[d.toLowerCase()]!, from: "family" } : null);
+    const withTarget = { ...HOME, tree: HOME.tree.map((n) => (n.id === "yogesh" ? { ...n, targets: [{ id: "t1", nutrient: "protein_g", min: 60, said: { quote: "60 g" } }] }
+      : n.kind === "household" ? { ...n, nutrition: { on: true } } : n)) };
+    const base = { household: withTarget, today: "2026-12-17", targets: [{ date: "2026-12-18", meal: "Lunch" }], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2,
+      numbersOf, theirs: ["Aloo paratha", "Paneer bhurji", "Dal"] };
     for (const purpose of ["plan", "revise"] as const) {
       const user = planPrompt(base as never, purpose).user;
-      expect(user).toContain("Dishes rich in protein, densest first (protein per 100 kcal)");
-      expect(user).toContain(rich.lines[0]);
+      expect(user).toContain("The family's own dishes by protein per 100 kcal, densest first:\n- Paneer bhurji: ");
+      expect(user.indexOf("- Paneer bhurji")).toBeLessThan(user.indexOf("- Aloo paratha"));
     }
+    expect(planPrompt({ ...base, household: HOME } as never, "plan").user).not.toContain("per 100 kcal, densest first");
   });
 });
 

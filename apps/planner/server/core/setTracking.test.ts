@@ -6,7 +6,6 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { checkFields } from "../agentOps";
 import { fakeModel, numbersAnswer, numbersAsked } from "./fakeModel.fixture";
-import { joinOwed } from "./owed";
 import { keepReadNumbers } from "../dishBook";
 import type { PlannedMeal } from "./types";
 
@@ -68,7 +67,6 @@ describe("set_tracking: one switch for the family", () => {
     // Kabir's day (42 g) meets his 40 g: nobody short.
     expect(r.still_short).toEqual([]);
     expect(model.calls).toHaveLength(0);
-    expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-01", "2026-12-31"))).toBe(before);
     // The switch is the household's; no person carries one.
     expect(nodeOf(k, "household").nutrition).toEqual({ on: true });
@@ -127,7 +125,6 @@ describe("set_tracking: one switch for the family", () => {
     expect(asked.people.map((p) => [p.id, p.stage, p.dishes])).toEqual([["wife", null, [{ dish: "Phulka", unit: "piece" }, { dish: "Dal", unit: "katori" }]]]);
     // Each row keeps the stage the numbers read sized it for: the read-back names it (round 7 fix I1).
     expect(nodeOf(k, "wife").portions).toEqual([{ dish: "Phulka", count: 3, unit: "piece", by: "model", stage: "adult" }, { dish: "Dal", count: 0.5, unit: "katori", by: "model", stage: "adult" }]);
-    expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
     // A later, unrelated message: no second portions call, no read-back and no gaps ride along.
     const later = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Ravi" }] });
     expect(model.purposes()).toEqual(["numbers", "read"]);
@@ -205,7 +202,6 @@ describe("set_tracking: one switch for the family", () => {
     const r = await k.op("tell", { lines: [{ id: "x", text: "we're eating out Saturday", who: "Meera" }] });
     expect(r.plan_update ?? null).toBeNull();
     expect(r.still_short).toEqual([]);
-    expect(joinOwed(k.planner.week.households.owed().entries).meals).toEqual([]);
     expect(model.purposes()).toEqual(["read"]);
   });
 

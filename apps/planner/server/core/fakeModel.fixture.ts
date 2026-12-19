@@ -21,6 +21,8 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
     // of `calls` like contents, so a test about the plan's steps sees only those.
     if (req.purpose === "ingredients" && !answers.ingredients) { unlisted.push(req); return { ok: true, json: ingredientsAnswer(req), model: "fake" }; }
     if (req.purpose === "ingredient_web" && !answers.ingredient_web) { unlisted.push(req); return { ok: true, json: { foods: [] }, model: "fake" }; }
+    // What stands in the way of a target still short (inTheWay.ts): read only for a test that gives it answers, like contents.
+    if (req.purpose === "in_the_way" && !answers.in_the_way) { unlisted.push(req); return { ok: false, code: "unavailable", message: "no fake answer for in_the_way" }; }
     calls.push(req);
     const list = answers[req.purpose ?? ""];
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
@@ -49,6 +51,29 @@ export const allPass = (meals: { date: string; meal: string; plates: { who: stri
   needs: needIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
 });
 
+/** A score answer read from the score prompt (score.ts platesText): a plate fails when code found something on it, with what code
+ *  found as its reason; every other plate passes (owner, 20 Dec: code finds, the scorer decides; this scorer takes code's word). */
+export const scoreFound = (req: ModelRequest) => {
+  const meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[] = [];
+  const text = req.user.slice(req.user.indexOf("Plates to score:"));
+  for (const line of text.split("\n")) {
+    const head = line.match(/^(\d{4}-\d{2}-\d{2}) (.+):$/);
+    if (head) { meals.push({ date: head[1]!, meal: head[2]!, plates: [] }); continue; }
+    const plate = line.match(/^ {2}- (\S+) \(/);
+    if (plate && meals.length) {
+      const found = line.match(/\| code found: (.*)$/);
+      meals.at(-1)!.plates.push({ who: plate[1]!, score: found ? 2 : 9, ok: !found, why: found ? found[1]! : "fine" });
+    }
+  }
+  return { meals, sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] }, needs: [] };
+};
+
+/** A score answer where every plate of the meals given fails (owner, 20 Dec: only the scorer's failures send a meal to revise). */
+export const allFail = (meals: { date: string; meal: string; plates: { who: string }[] }[], why = "does not fit") => ({
+  meals: meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 3, ok: false, why })) })),
+  sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] }, needs: [],
+});
+
 /** An answer's facts as one text (round 4: the planner answers facts, the Butler writes the reply), for the tests that check
  *  what the family is told: the view, then what was saved, the notes, what is still short and the asks, each on its own. */
 export function said(a: any): string {
@@ -60,13 +85,13 @@ export function said(a: any): string {
     .filter(Boolean).join("\n\n");
 }
 
-/** tell, then update_plan with tell's plan_update meals when it answered one, as the Butler does in one turn (owner, 10 Dec): one
+/** tell, then update_plan with tell's plan_update as it is when it answered one, as the Butler does in one turn (owner, 10 Dec): one
  *  answer, both answers' facts together (update_plan's first) and update_plan's view when it has one. For the tests written
  *  before tell stopped re-planning for a saved change. */
 export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
-  const done = await k.op("update_plan", { meals: told.plan_update.meals });
+  const done = await k.op("update_plan", told.plan_update);
   if (!done?.ok) return { ...told, update: done };
   const both = (f: string) => [...(done[f] ?? []), ...(told[f] ?? [])];
   return { ...told, view: done.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),

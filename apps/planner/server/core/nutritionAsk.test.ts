@@ -35,12 +35,12 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const { k, model } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({})]);
     const told = await say(k, "Ekta needs more protein");
     expect(needsOf(k, "wife").map((x) => [x.text, x.hard])).toEqual([["More protein", false]]);
-    // Both the number and the snack would ask this turn: one short ask.
+    // One short ask for the number (owner, 20 Dec: no snack offer).
     const ask = told.ask.find((a: { id: string }) => a.id === "nutrition_ask");
-    expect(ask?.text).toBe("Does Ekta have a daily number in mind for protein? And want me to add a light, healthy snack for Ekta on the days it fits?");
+    expect(ask?.text).toBe("Does Ekta have a daily number in mind for protein?");
     expect(told.ask.filter((a: { id: string }) => a.id === "nutrition_ask").length).toBe(1);
     expect(ask.text).not.toMatch(/\d/);
-    expect(model.calls[0].system).toContain('"snack_yes"');
+    expect(model.calls[0].system).not.toContain('"snack_yes"');
     // The family's next line is read with the question open.
     await say(k, "hmm");
     expect(model.calls[1].user).toContain("Does Ekta have a daily number in mind for protein?");
@@ -51,7 +51,7 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const told = await say(k, "Ekta needs more protein");
     const ask = told.ask.find((a: { id: string }) => a.id === "nutrition_ask");
     expect(ask).toBeTruthy();
-    const up = await k.op("update_plan", { meals: told.plan_update?.meals ?? [] });
+    const up = await k.op("update_plan", told.plan_update ?? {});
     expect(up.ask.filter((a: { id: string }) => a.id === "nutrition_ask")).toEqual([ask]);
     // Sent once (review R4-5): a later update_plan before the family's reply (the fallback, another Butler call) does not repeat it.
     const again = await k.op("update_plan", {});
@@ -68,14 +68,14 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const ekta = tree(k).find((n) => n.id === "wife")!;
     expect(ekta.targets?.map((t) => [t.nutrient, t.min])).toEqual([["protein_g", 70]]);
     expect(ekta.needs).toEqual([]);
-    // The number part is answered and closed; the snack part, not answered, is asked once more on its own (live run 8 bug 8).
-    expect(told.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Ekta on the days it fits?");
-    expect(k.planner.week.households.load().setup.nutritionAsk?.number).toEqual([]);
+    // The number part is answered and closed; nothing is left to ask.
+    expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
+    expect(k.planner.week.households.load().setup.nutritionAsk?.number ?? []).toEqual([]);
   });
 
   it("no number (\"no idea\"): it stays soft, and the same wish said again is never asked about again", async () => {
     const saved: { id?: string } = {};
-    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ number_none: true, snack_yes: false }),
+    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ number_none: true }),
       () => read({ needs: { upsert: [{ ...wish("wife", "More protein, she is always tired"), id: saved.id }] } })]);
     await say(k, "Ekta needs more protein");
     const told = await say(k, "no idea");
@@ -99,10 +99,10 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     expect(tree(k).find((n) => n.id === "wife")!.targets?.map((t) => [t.nutrient, t.min])).toEqual([["protein_g", 80]]);
   });
 
-  it("the combined ask closes each part only when it is answered: a snack-only answer leaves the number question, asked once more, then never", async () => {
-    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({ snack_yes: false }), read({}), read({})]);
+  it("an answer that is not the number leaves the number question, asked once more, then never", async () => {
+    const { k } = await home([read({ needs: { upsert: [wish("wife", "More protein")] } }), read({}), read({}), read({})]);
     await say(k, "Ekta needs more protein");
-    const again = await say(k, "no snack for her");
+    const again = await say(k, "she eats well otherwise");
     expect(again.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Does Ekta have a daily number in mind for protein?");
     expect(k.planner.week.households.load().setup.nutritionAsk?.number.map((e) => e.who)).toEqual(["wife"]);
     const after = await say(k, "ok thanks");
@@ -116,8 +116,7 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
     const { k, model } = await home([read({ needs: { upsert: [wish("self", "Eat a bit lighter", { nutrients: ["kcal"] })] } }), read({ number_none: true }), read({})]);
     await say(k, "I want to eat a bit lighter");
     const told = await say(k, "no number, just lighter");
-    // Only the snack part was unanswered: asked once more on its own.
-    expect(told.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for you on the days it fits?");
+    expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
     expect(model.calls[0].system).toContain('"number_none"');
   });
 
@@ -151,113 +150,3 @@ describe("a nutrition wish with no number (owner, 17 Dec)", () => {
   });
 });
 
-// Owner, 17 Dec: "adding more smaller meals is also important. like having a light but healthy snack so that you dont feel too hungry
-// in dinner." Offered once per person, never added silently; a yes adds a slot for that person, planned like any slot.
-describe("the light snack offer (owner, 17 Dec)", () => {
-  const target = { node: "wife", nutrient: "protein_g", min: 70, max: null, quote: "70 g of protein a day for Ekta" };
-  it("a target and three meals a day: offered once for that person; a yes adds a slot for them alone, planned on the planned days", async () => {
-    const { k, model } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: true })]);
-    const pm = k.planner.week.plans;
-    pm.save([{ date: "2026-12-18", meal: "Lunch", status: "planned", dishes: ["Phulka"], plates: [] }, { date: "2026-12-19", meal: "Lunch", status: "planned", dishes: ["Phulka"], plates: [] }] as never, "test");
-    const told = await say(k, "Ekta should get 70 g of protein a day");
-    expect(told.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Ekta on the days it fits?");
-    const before = k.planner.week.households.load().household.routine.meals.length;
-    await say(k, "yes please");
-    const meals = k.planner.week.households.load().household.routine.meals;
-    expect(meals.length).toBe(before + 1);
-    const snack = meals.find((m) => m.for?.includes("wife"))!;
-    expect(snack.for).toEqual(["wife"]);
-    // Planned like any slot, only its own slot-days, on the days already planned.
-    const planCall = model.calls.find((c) => c.purpose === "plan");
-    expect(planCall?.user).toContain(`2026-12-18|${snack.name}`);
-    expect(planCall?.user).toContain(`2026-12-19|${snack.name}`);
-    expect(planCall?.user).not.toContain("2026-12-20|");
-    expect(planCall?.user).not.toContain("2026-12-18|Lunch\n");
-    expect(k.planner.week.households.load().setup.nutritionAsk ?? null).toBeNull();
-  });
-
-  // Live run 8 bug 12: the yes to "an evening snack" made a slot named "Snack" with no time.
-  it("a yes keeps the name and time the reply or the offer named; the read is told how to give them", async () => {
-    const { k, model } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: true, snack_slot: { name: "Evening snack", time: "17:30" } })]);
-    await say(k, "Ekta should get 70 g of protein a day");
-    await say(k, "yes, an evening snack around 5:30");
-    const snack = k.planner.week.households.load().household.routine.meals.find((m) => m.for?.includes("wife"))!;
-    expect([snack.name, snack.time, snack.for]).toEqual(["Evening snack", "17:30", ["wife"]]);
-    expect(model.calls[1].system).toContain('"snack_slot"');
-    // The Week page reads whose slot it is.
-    const { familyView } = await import("../family");
-    expect(familyView(k.planner.week.households.load().household).slots.find((x) => x.name === "Evening snack")).toEqual({ name: "Evening snack", for: ["Ekta"] });
-    // A name already taken by a slot for exactly these people is that slot (round 15, live run 14: never a second one); taken by
-    // someone else's: the person's name is added; no name read: "Snack", as before.
-    const { withSnackSlot } = await import("./nutritionAsk");
-    const h = k.planner.week.households.load().household;
-    const again = withSnackSlot(h, ["wife"], { name: "Evening snack", time: "17:00" })!;
-    expect(again.slot).toBe("Evening snack");
-    expect(again.household.routine.meals.length).toBe(h.routine.meals.length);
-    const son = withSnackSlot(h, ["son"], { name: "Evening snack", time: null })!;
-    expect(son.slot).toMatch(/^Evening snack for /);
-    expect(son.household.routine.meals.length).toBe(h.routine.meals.length + 1);
-    expect(withSnackSlot(h, ["son"], null)?.slot).toBe("Snack");
-  });
-
-  // Live run 14 t4: the reply's read saved the slot "Evening snack" for her itself, and the snack yes then added "Evening snack for
-  // Ekta" beside it: one slot only, planned; never an empty twin.
-  it("a yes whose read also saves the slot for her makes one slot, with the snack's words", async () => {
-    const slot = { routine: { slots: { upsert: [{ id: null, name: "Evening snack", for: ["wife"], time: "17:00", weekdays: [] }] } } };
-    const { k } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ ...slot, snack_yes: true, snack_slot: { name: "Evening snack", time: "17:00" } })]);
-    await say(k, "Ekta should get 70 g of protein a day");
-    await say(k, "Yes, add an evening snack for her.");
-    const mine = k.planner.week.households.load().household.routine.meals.filter((m) => m.for?.includes("wife"));
-    expect(mine.map((m) => [m.name, m.time, m.usual])).toEqual([["Evening snack", "17:00", "A light, healthy snack"]]);
-  });
-
-  it("a no: never asked again, the slots unchanged", async () => {
-    const more = { ...target, min: 80, quote: "make it 80 g" };
-    const { k } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: false }), read({ nutrition: { targets: { upsert: [more] } } })]);
-    await say(k, "Ekta should get 70 g of protein a day");
-    const before = k.planner.week.households.load().household.routine.meals;
-    await say(k, "no snacks");
-    const later = await say(k, "make it 80 g");
-    expect(k.planner.week.households.load().household.routine.meals).toEqual(before);
-    expect(later.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
-  });
-
-  it("someone who already eats a smaller meal in their day (four slots) is not offered one", async () => {
-    const { k } = await home([read({ nutrition: { targets: { upsert: [target] } } })]);
-    const cur = k.planner.week.households.load();
-    k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { ...cur.household.routine, meals: [...cur.household.routine.meals, { name: "Evening tea" }] } } } as never, "test");
-    const told = await say(k, "Ekta should get 70 g of protein a day");
-    expect(told.ask.some((a: { id: string }) => a.id === "nutrition_ask")).toBe(false);
-  });
-});
-
-// Live run 8 bug 3: the snack yes ran rangeRun(... { fillOnly, slots: ["Snack"] }), and its revise rounds rewrote 11 dinners.
-describe("a slot-only run (the snack yes)", () => {
-  const target = { node: "wife", nutrient: "protein_g", min: 70, max: null, quote: "70 g of protein a day for Ekta" };
-  it("keeps every other slot-day exactly as it was: the revise may change only the new slot's meals", async () => {
-    const lunch = (date: string, dishes: string[]) => ({ date, meal: "Lunch", status: "cook", dishes, plates: [{ who: "household", dishes }] });
-    const snack = (date: string, dishes: string[], name: string) => ({ date, meal: name, status: "cook", dishes, plates: [{ who: "wife", dishes }] });
-    // The snack's name is the routine's, read from the plan prompt: every answer is built from it.
-    const nameOf = (req: { user: string }) => /2026-12-18\|([^|\n]+)/.exec(req.user.split("\n").filter((l) => !l.includes("|Lunch")).join("\n"))?.[1]?.trim() ?? "Snack";
-    const plan = (req: { user: string }) => ({ meals: ["2026-12-18", "2026-12-19"].map((d) => snack(d, ["Roasted chana"], nameOf(req))) });
-    // The scorer fails both lunches (Ekta's plate) and passes the snacks: a whole-range revise would rewrite the lunches.
-    const score = (req: { user: string }) => ({
-      meals: ["2026-12-18", "2026-12-19"].flatMap((d) => [{ date: d, meal: "Lunch", plates: [{ who: "wife", score: 2, ok: false, why: "needs more protein" }, { who: "self", score: 9, ok: true, why: "fine" }] },
-        { date: d, meal: nameOf(req), plates: [{ who: "wife", score: 3, ok: false, why: "too small" }] }]),
-      sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] },
-      // An older need the scorer says is not met at the lunches (live run 8: Ekta's roti need named all 11 dinners).
-      needs: [{ id: "n-lunch", met: false, why: "not kept at lunch", meals: ["2026-12-18 Lunch", "2026-12-19 Lunch"] }] });
-    const revise = (req: { user: string }) => ({ meals: ["2026-12-18", "2026-12-19"].flatMap((d) => [lunch(d, ["Paneer bhurji", "Phulka"]), snack(d, ["Sprouts chaat"], nameOf(req))]) });
-    const withNeed = TREE.map((n) => (n.id === "wife" ? { ...n, needs: [{ id: "n-lunch", text: "A bigger lunch", meals: ["Lunch"], hard: false, said: { quote: "Ekta likes a bigger lunch" } }] } : n));
-    const { k, model } = await home([read({ nutrition: { targets: { upsert: [target] } } }), read({ snack_yes: true })], { tree: withNeed, answers: { plan: [plan], score: [score], revise: [revise] } });
-    const pm = k.planner.week.plans;
-    pm.save([lunch("2026-12-18", ["Phulka", "Aloo gobi"]), lunch("2026-12-19", ["Phulka", "Bhindi"])] as never, "test");
-    await say(k, "Ekta should get 70 g of protein a day");
-    await say(k, "yes please");
-    const lunches = pm.list("2026-12-18", "2026-12-19").filter((m) => m.meal === "Lunch").map((m) => m.dishes);
-    expect(lunches).toEqual([["Phulka", "Aloo gobi"], ["Phulka", "Bhindi"]]);
-    const asked = model.calls.filter((c) => c.purpose === "revise").map((c) => c.user);
-    expect(asked.length).toBeGreaterThan(0);
-    for (const u of asked) expect(u).not.toContain("not kept at lunch");
-  });
-});

@@ -153,8 +153,12 @@ describe("what a dish contains: family words, then the catalog, then a model's l
 
 describe("the model reads a new dish once, batched, in a plan run", () => {
   const ids = (prompt: { user: string }) => [...prompt.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]);
-  const scorer: Scorer = async (i) => ({ ok: true, json: { meals: i.toScore.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 10, ok: true, why: "" })) })),
-    sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
+  // Code finds, the scorer decides (owner, 20 Dec): this scorer fails a plate code's findings name.
+  const found = (i: { notes?: { key: string; who: string | null }[] }, key: string, who: string) => (i.notes ?? []).some((n) => n.key === key && n.who === who);
+  const scorer: Scorer = async (i) => ({ ok: true, json: { meals: i.toScore.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => {
+    const bad = found(i, `${m.date} ${m.meal}`, p.who);
+    return { who: p.who, score: bad ? 2 : 10, ok: !bad, why: bad ? "code found a rule broken" : "" };
+  }) })), sessions: [], variety: { score: 10, ok: true, why: "", meals: [] }, needs: [] } as unknown as Scores });
   const run = (book: ReturnType<typeof contentsBook>, contents: (dishes: string[]) => unknown, log: string[] = []) => {
     const calls: { purpose: string; user: string }[] = [];
     const ask: Ask = async (purpose, prompt) => {

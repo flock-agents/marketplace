@@ -172,7 +172,7 @@ describe("D: repeats are found by code and judged by the model", () => {
     expect(score).toContain("Dish Coconut chutney comes 2 times");
     expect(score).not.toContain("Dish Aloo methi");
     expect(SCORE_SYSTEM).toContain('"plain phulka or chapati" is broken by a missi roti');
-    expect(SCORE_SYSTEM).toContain("not rules, and may be wrong");
+    expect(SCORE_SYSTEM).toContain("automatic observations (a rule a dish breaks, a target's day totals, a repeat), never verdicts");
   });
 });
 
@@ -200,7 +200,8 @@ describe("E: a small fix stays small", () => {
     const fails = { ...allPass(after(touched), [...NEEDS]), needs: [...NEEDS.map((id) => ({ id, met: true, why: "", meals: [] })),
       { id: "no-bread-toast-chapati-with-the-omelette", met: false, why: "Saturday breakfast has bread toast", meals: ["2026-12-05 Breakfast"] }] };
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Breakfast", want: "chapati, no bread toast" }],
-      needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast") }] }, answered: [], saved: [] }],
+      needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast") }] }, answered: [], saved: [],
+      replan: true, change: "we dont really do bread toast" }],
       plan: [{ meals: touched }], score: [fails, allPass(after(touched), NEEDS)], revise: [{ meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], reply: [{ message: "No more bread toast.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();

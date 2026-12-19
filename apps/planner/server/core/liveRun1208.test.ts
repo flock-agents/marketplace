@@ -8,7 +8,6 @@ import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel, tellAndUpdate, said } from "./fakeModel.fixture";
 import { changeShown, oneMealTouches, WHOLE_PLAN_SHARE, wholePlanShown } from "./cycle";
-import { keepUnasked } from "./loop";
 import { READ_SYSTEM } from "./read";
 import { FIRST_PLAN_CUTOFF_HOUR, firstPlanStart } from "./setup";
 import { mealMinutes } from "./slots";
@@ -49,10 +48,17 @@ describe("'can we make it curd rice for Aarav for dinner' (Navi, Tuesday 15:00)"
   /** The planner as it answered live: curd rice for Aarav, and a soup for Navi nobody asked for. */
   const planned = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd", "Curd rice", "Mixed vegetable soup"],
     plates: [{ who: "jaya", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd"] }, { who: "navi", dishes: ["Mixed vegetable soup"] }, { who: "aarav", dishes: ["Curd rice"] }] })) });
+  const unasked = { meals: [{ date: "2026-12-08", meal: "Dinner", plates: [{ who: "jaya", score: 9, ok: true, why: "" },
+    { who: "navi", score: 2, ok: false, why: "her plate changed to a soup nobody asked for" }, { who: "aarav", score: 9, ok: true, why: "" }] }],
+    sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] };
+  const fixed = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd", "Curd rice"],
+    plates: [{ who: "jaya", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd"] }, { who: "navi", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd"] }, { who: "aarav", dishes: ["Curd rice"] }] })) });
   const live = (line: string, reply = "Aarav gets curd rice at dinner tonight.") => fakeModel({
     // The read as it answered live: Tuesday's and Wednesday's dinner.
     read: [{ touches: [{ date: "2026-12-08", meal: "Dinner", want: "curd rice for Aarav" }, { date: "2026-12-09", meal: "Dinner", want: "curd rice for Aarav" }], answered: [], saved: ["Curd rice for Aarav at dinner."] }],
-    plan: [planned], score: [allPass([])], reply: [{ message: reply, question: "" }] });
+    // Owner, 20 Dec: code no longer puts plates back; the scorer's check of a changed meal fails Navi's plate (changed though
+    // nobody asked), and the revise fixes only that meal.
+    plan: [planned], score: [unasked, allPass([])], revise: [fixed], reply: [{ message: reply, question: "" }] });
 
   it("changes only the next dinner ahead (tonight's), and only Aarav's plate: Navi gets no soup, Wednesday stays", async () => {
     const model = live(CURD);
@@ -217,18 +223,6 @@ describe("the pieces", () => {
     expect(oneMealTouches(["so many pancakes! why is curd in breakfast?"], [off("2026-12-08", ["Banana pancakes", "Curd"]), off("2026-12-09", ["Besan pancakes"])])).toHaveLength(2);
     expect(oneMealTouches(["so many pancakes!"], [off("2026-12-08", ["Banana pancakes"]), off("2026-12-09", [])])).toHaveLength(1);
     expect(oneMealTouches(["can we make it curd rice for Aarav for dinner"], [{ ...t("2026-12-08"), remove: ["Bhindi sabzi"] }, { ...t("2026-12-09"), remove: ["Dal tadka"] }])).toHaveLength(1);
-  });
-
-  it("keepUnasked: a wish naming someone keeps everyone else's plate; one naming nobody is kept as planned", () => {
-    const now = WEEK[0];
-    const next: PlannedMeal = { ...now, dishes: ["Curd rice", "Mixed vegetable soup", "Moong dal khichdi"], plates: [{ who: "jaya", dishes: ["Moong dal khichdi"] }, { who: "navi", dishes: ["Mixed vegetable soup"] }, { who: "aarav", dishes: ["Curd rice"] }] };
-    const kept = keepUnasked(now, next, "curd rice for Aarav", TREE as TreeNode[]);
-    expect(kept.plates).toEqual([{ who: "jaya", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd"] }, { who: "navi", dishes: ["Moong dal khichdi", "Bhindi sabzi", "Curd"] }, { who: "aarav", dishes: ["Curd rice"] }]);
-    expect(kept.dishes).toEqual(["Curd rice", "Moong dal khichdi", "Bhindi sabzi", "Curd"]);
-    expect(keepUnasked(now, next, "something lighter", TREE as TreeNode[])).toBe(next);
-    // A group named: its members' plates are its own.
-    const kids = [...TREE.map((n) => (n.id === "aarav" ? { ...n, parent: "kids" } : n)), { id: "kids", kind: "group", name: "Kids", parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }];
-    expect(keepUnasked(now, next, "curd rice for the kids", kids as TreeNode[]).plates.find((p) => p.who === "aarav")!.dishes).toEqual(["Curd rice"]);
   });
 });
 

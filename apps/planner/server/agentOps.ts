@@ -18,7 +18,7 @@ export const ROUTES: Record<string, Route> = {
   // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
-  // Re-plans what tell saved and left owed (tell's plan_update: its meals, else everything owed): core/owed.ts.
+  // Re-plans for the change tell handed over (tell's plan_update as it is: { change, meals }): core/cycle.ts updatePlan.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
   // core/cycle.ts setTracking.
@@ -67,7 +67,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   status: { fields: ["person"] },
   joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start"] },
-  update_plan: { fields: ["meals"] },
+  update_plan: { fields: ["change", "meals"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },

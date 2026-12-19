@@ -1,5 +1,8 @@
 // The decision scorer: the same four criteria as the LLM scorer (score.ts), asked of Flock's decision model (one pass, a level or
-// a yes-probability per question, no text). Every question is narrowed to what it judges:
+// a yes-probability per question, no text). Code's findings on a meal (loop.ts: a rule a dish breaks, a target's day totals, a
+// dish taken off still there, a slot list, the new dishes) are read into that meal's plate questions as text, never as verdicts;
+// a changed meal also gets one check of its own: did it change something the family did not ask for (owner, 20 Dec). Every
+// question is narrowed to what it judges:
 //   - meal questions: each present person's plate at each meal (a score, with only that person's plate and the plate needs that
 //     hold for them there: their own and their groups', scoped by meal and dates in presence.ts, and a need about a dish only
 //     when that dish is on their plate), each plate need at each meal it holds at (yes or no, with the plates of the people it
@@ -14,11 +17,11 @@
 import { addDays, weekdayOf } from "../dates";
 import type { Decide, DecisionAnswer, DecisionQuestion } from "../model";
 import type { Ask, Asked } from "./ask";
-import { CHECKED_BY_CODE, codeChecked, dishesLine, nameOf, needsText, needText } from "./context";
+import { dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
-import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
-import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
+import { notesFor, wantText, type Finding, type MealScore, type Note, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
 
 /** The most questions the decision model takes in one call (Flock's System One check). */
@@ -83,8 +86,11 @@ const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s)
 /** The meal questions of one meal: a plate per present person and a yes-or-no per plate need that holds for any of them there. */
 /** The ref of the check that a meal gives what the family asked for it (not a saved need: it lives only in this run's scores). */
 export const ASKED_PREFIX = "asked:";
+/** The ref of the check that a changed meal changed nothing the family did not ask for (owner, 20 Dec; this run's scores only). */
+export const UNASKED_PREFIX = "unasked:";
 
-function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void, numbersOf?: (dish: string) => DishNumbers | null, plan: PlannedMeal[] = [m]): void {
+function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void, numbersOf?: (dish: string) => DishNumbers | null, plan: PlannedMeal[] = [m],
+  more: { notes?: readonly Note[]; before?: string; change?: string } = {}): void {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
@@ -96,18 +102,21 @@ function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: 
   const ownWords = (who: string) => { const w = familyWordsAt(needsFor(h.tree, who, present, m.date, m.meal), m.meal); return w.length ? ` The family's own words about ${nameOf(h.tree, who)}'s ${m.meal}: ${w.map((q) => `"${q}"`).join("; ")}.` : ""; };
   for (const p of plates) {
     const shown = plateNumbersNote(m, h, p.who, numbersOf);
-    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, p.who, numbersOf)}${addedNote(m, h, p.who)}${shown}`;
+    const found = notesFor(h, more.notes ?? [], mealKey(m), p.who);
+    const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}${portionChangeNote(m, h, p.who, numbersOf)}${addedNote(m, h, p.who)}${shown}${found.length ? `. Code found: ${found.join(" ")}` : ""}`;
     const aims = numbersOf ? targetsText(h, p.who) : "";
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
-      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""}${ownWords(p.who)} Their needs here: ${needsOf(p).map((x) => `${x.text}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("; ") || "none said"}.${aims ? ` Their nutrition targets (code checks the day): ${aims}.` : ""}${shown || aims ? ` ${NUMBERS_INFO_ONLY}` : ""}${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
+      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""}${ownWords(p.who)} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}.${aims ? ` Their nutrition targets: ${aims}.` : ""}${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
+  // A changed meal: did it change something the family did not ask for (owner, 20 Dec: the scorer sees a change nobody asked for)?
+  if (more.before !== undefined) add({ group: "meal", kind: "need", ref: `${UNASKED_PREFIX}${mealKey(m)}`, text: `the change at ${at(m)} (before: ${more.before})`, meals: [mealKey(m)],
+    question: { type: "noul", instructions: `At ${at(m)}, before this change: ${more.before}. Now: ${plates.map(plateText).join("; ")}.${more.change ? ` The family asked: "${more.change}".` : ""}${want ? ` For this meal they asked: "${want}".` : ""} Code's findings here: ${notesFor(h, more.notes ?? [], mealKey(m), "").join(" ") || "none"}. Did this meal change only what the family asked for or what its findings need, and nothing else?` } });
   // What the family asked for this meal is a check of its own (live 8 Dec: "change Thursday's dinner to something with paneer"
   // came back khichdi, said as updated): a meal that does not give it fails, so the revise round changes it and the reply says so.
   if (want) add({ group: "meal", kind: "need", ref: `${ASKED_PREFIX}${mealKey(m)}`, text: `what the family asked for at ${at(m)}: "${want}"`, meals: [mealKey(m)],
     question: { type: "noul", instructions: `At ${at(m)}, the plates: ${plates.map(plateText).join("; ")}. The family asked for this meal: "${want}". Does the meal give them what they asked?` } });
   const byNeed = new Map<string, { need: Need & { node: string }; plates: typeof plates }>();
-  // A need code checks (a shape: check.ts) is no question: code judges it, the decision model never does.
-  for (const p of plates) for (const x of needsOf(p).filter((y) => !codeChecked(y))) {
+  for (const p of plates) for (const x of needsOf(p)) {
     const e = byNeed.get(x.id) ?? { need: x, plates: [] };
     e.plates.push(p);
     byNeed.set(x.id, e);
@@ -124,7 +133,7 @@ export function decisionItems(i: ScoreInput): Item[] {
   const h = i.household;
   const items: Item[] = [];
   const add = (it: Omit<Item, "name">) => items.push({ ...it, name: `${it.kind}_${items.length}` });
-  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add, i.numbersOf, i.plan);
+  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add, i.numbersOf, i.plan, { notes: i.notes, before: i.before?.[mealKey(m)], change: i.change });
   for (const s of sessionsOf(h, i.plan)) {
     const text = `${s.cook} cooking on ${weekdayOf(s.date)} ${s.date}: ${s.meals.map((m) => `${m.meal}: ${m.dishes.join(", ")}`).join("; ")}`;
     add({ group: "meal", kind: "session", ref: "", text, meals: s.meals.map(mealKey), question: { type: "score", criteria: SESSION_LEVELS,
@@ -242,7 +251,7 @@ export function scoresOf(h: Household, items: Item[], value: Map<string, number>
     needs: [...allNeeds(h).map((x) => {
       const failed = of("need").filter((it) => it.ref === x.id).map(view).filter((v) => !v.ok);
       return { id: x.id, met: !failed.length, why: failed.map((v) => v.why).join(" "), meals: [...new Set(failed.flatMap((v) => v.meals))] };
-    }), ...of("need").filter((it) => it.ref.startsWith(ASKED_PREFIX)).map((it) => {
+    }), ...of("need").filter((it) => it.ref.startsWith(ASKED_PREFIX) || it.ref.startsWith(UNASKED_PREFIX)).map((it) => {
       const v = view(it);
       return { id: it.ref, met: v.ok, why: v.ok ? "" : v.why, meals: v.ok ? [] : it.meals };
     })],

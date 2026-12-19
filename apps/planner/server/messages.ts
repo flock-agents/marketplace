@@ -183,16 +183,6 @@ export function youtubeThumb(url: string): string | null {
 /** The one offer of nutrition tracking for the family, said once after the family OKs the first plan (owner, 15 Dec). */
 export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for the family?";
 
-/** The one offer of dishes found for a target the family's own could not meet (owner, 15 Dec): "Want me to add moong chilla and
- *  sprouts to <name>'s breakfasts?" A yes adds them to the family's dishes for later plans. */
-export const dishOfferLine = (dishes: string[], name: string, meal: string, you = false): string =>
-  `Want me to add ${andList(dishes)} to ${you ? "your" : `${name}'s`} ${mealsWord(ownSlot(meal, name))}?`;
-/** A slot named for the person ("Evening snack for Ekta") said without its own "for Ekta" beside their name. */
-const ownSlot = (meal: string, name: string): string => meal.trim().replace(new RegExp(`\\s+for\\s+${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "") || meal.trim();
-/** "breakfast" → "breakfasts", "lunch" → "lunches". */
-const mealsWord = (meal: string): string => { const m = meal.trim().toLowerCase(); return /(ch|sh|s|x)$/.test(m) ? `${m}es` : `${m}s`; };
-/** Said when the family says yes to the dishes offered: they are theirs from now on. */
-export const dishesAddedLine = (dishes: string[]): string => `Added ${andList(dishes)} to your dishes.`;
 
 /** A dish on a read-back plate: its portion in its unit; null when none yet. */
 export type ReadBackDish = { dish: string; count: number | null; unit: string };

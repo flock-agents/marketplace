@@ -233,11 +233,10 @@ describe("tracked plates carry their numbers", () => {
     const items = decisionItems(input(withAsha({ nutrition: { on: true }, targets }), true));
     const q = plateOf(items, "asha");
     expect(q.text).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre)");
-    expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets (code checks the day): at least 60 g protein; at most 150 g carbs.");
+    expect((q.question as { instructions: string }).instructions).toContain("Their nutrition targets: at least 60 g protein; at most 150 g carbs.");
     expect(plateOf(items, "ravi").text).not.toContain("≈");
-    // Numbers never lower a plate's score on their own (final review I1), but may judge a stated soft need about nutrition (owner, 15 Dec).
-    expect((q.question as { instructions: string }).instructions).toContain("at most 150 g carbs. These numbers and targets never lower a plate's score on their own: code checks the targets on the day. Use them only to judge a need about nutrition the family stated for this person");
-    expect((plateOf(items, "ravi").question as { instructions: string }).instructions).not.toContain("never lower a plate's score");
+    // Owner, 20 Dec: code finds, the scorer decides: no "code checks the day" line keeps targets out of the plate's judgement.
+    expect((q.question as { instructions: string }).instructions).not.toContain("code checks");
   });
 
   it("a plate with a dish that has no numbers shows none", () => {
@@ -278,8 +277,8 @@ describe("tracked plates carry their numbers", () => {
     const { platesText } = await import("./score");
     const h = withAsha({ nutrition: { on: true }, targets });
     const m = meal("2026-12-03", "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]);
-    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets (code checks the day): at least 60 g protein; at most 150 g carbs | These numbers and targets never lower a plate's score on their own: code checks the targets on the day.");
-    expect(platesText(h, m, numbersOf).split("\n").find((l) => l.includes("ravi"))).not.toContain("never lower a plate's score");
+    expect(platesText(h, m, numbersOf)).toContain("Phulka, Bhindi sabzi (≈ 180 kcal · 5 g protein · 26 g carbs · 5 g fat · 5 g fibre) | needs: vegetarian; rice about once a week; low oil | Their nutrition targets: at least 60 g protein; at most 150 g carbs");
+    expect(platesText(h, m, numbersOf)).not.toContain("code checks");
     expect(platesText(h, m)).not.toContain("≈");
     expect(platesText(h, m)).not.toContain("never lower a plate's score");
     expect(platesText(h, m)).not.toContain("nutrition targets");
@@ -349,5 +348,34 @@ describe("the scores in the planner log", () => {
     expect(log).toContain(`NOT MET (${why})`);
     expect(log).toContain(`${"x".repeat(397)}...`);
     expect(log).not.toContain("x".repeat(398));
+  });
+});
+
+// Owner, 20 Dec: code finds, the scorer decides. Code's findings on a meal are read into that meal's plate questions; a changed
+// meal gets one check of its own (did it change something nobody asked for); a need code can check by its shape is still asked.
+describe("code's findings in the decision scorer's questions", () => {
+  const lunch = meal("2026-12-03", "Lunch", ["Phulka", "Egg curry"], ["asha", "ravi"]);
+  const base = { household: HOME as unknown as Household, plan: [lunch], history: [], toScore: [lunch], changeable: [], findings: [] };
+  it("a finding about one person's plate is in that plate's question only; a finding on the meal is on every plate", () => {
+    const items = decisionItems({ ...base, notes: [{ key: "2026-12-03 Lunch", who: "asha", text: "the rule says no egg; the plate has Egg curry." },
+      { key: "2026-12-03 Lunch", who: null, text: "Phulka comes 3 times." }] } as never);
+    const plate = (ref: string) => items.find((x) => x.kind === "plate" && x.ref === ref)!;
+    expect((plate("asha").question as { instructions: string }).instructions).toContain("Code found: the rule says no egg; the plate has Egg curry. Phulka comes 3 times.");
+    expect((plate("ravi").question as { instructions: string }).instructions).toContain("Code found: Phulka comes 3 times.");
+    expect((plate("ravi").question as { instructions: string }).instructions).not.toContain("no egg");
+  });
+  it("a changed meal gets one check that it changed nothing the family did not ask for, scored as a need of this run", () => {
+    const items = decisionItems({ ...base, before: { "2026-12-03 Lunch": "Phulka, Bhindi sabzi" }, change: "more protein for Asha" } as never);
+    const check = items.find((x) => x.ref === "unasked:2026-12-03 Lunch")!;
+    expect(check.kind).toBe("need");
+    expect((check.question as { instructions: string }).instructions).toContain("before this change: Phulka, Bhindi sabzi");
+    expect((check.question as { instructions: string }).instructions).toContain('The family asked: "more protein for Asha"');
+    expect(decisionItems(base as never).some((x) => x.ref.startsWith("unasked:"))).toBe(false);
+  });
+  it("a need code can check by its shape is asked of the scorer too", () => {
+    const shaped = { ...HOME, tree: HOME.tree.map((n) => (n.id === "asha" ? { ...n, needs: [{ id: "a-two", text: "2 phulkas for Asha", meals: ["Lunch"], hard: true, scope: "plate",
+      shape: { kind: "count", target: { dish: "phulka", count: 2 } }, said: { quote: "2 phulkas" } }] } : n)) };
+    const items = decisionItems({ ...base, household: shaped as unknown as Household } as never);
+    expect(items.some((x) => x.kind === "need" && x.ref === "a-two")).toBe(true);
   });
 });

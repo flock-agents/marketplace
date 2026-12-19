@@ -24,7 +24,10 @@ export type Short = { person: string; what: string; day: string; date: string; h
   why?: string;
   /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
    *  possible": short on every one of them is said as not reachable with the current meals). */
-  of?: number };
+  of?: number;
+  /** What stands in the way (inTheWay.ts; owner, 20 Dec): the family's rules, each as a plate change with the day total code
+   *  computed it would reach. Said once in the fact as choices; nothing changes until the family picks one. */
+  options?: string[] };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
  *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once. The days' own lines are inside
@@ -166,7 +169,9 @@ export function shortFacts(short: readonly Short[]): ShortFact[] {
     const fact = all
       ? `${target} is not reachable with the family's current meals: ${have} a day, ${s.length === 1 ? "short on the one day checked" : s.length === 2 ? "short on both days" : `short on all ${s.length} days`}.`
       : `${target} is not reachable on ${of !== undefined ? `${s.length} of ${of} days` : s.length === 1 ? "one day" : `${s.length} days`} with the family's current meals (${andList(s.map((x) => x.day))}): ${have} ${s.length === 1 ? "that day" : "on those days"}.`;
-    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact };
+    const options = [...new Set(s.flatMap((x) => x.options ?? []))];
+    const way = options.length ? ` What is in the way, each of the family's own rules as the change that would lift it: ${options.join("; ")}. Say these once as choices; nothing changes until they pick one.` : "";
+    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact: fact + way };
   });
 }
 

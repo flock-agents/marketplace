@@ -32,12 +32,10 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   planOk: boolean; planWhy: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null;
   /** Their answer to going on with the setup questions: true to go on, false for not now, null when the lines do not say. */
   setupContinue: boolean | null;
-  /** The family's answer to the offer of dishes found for a target (cycle.ts): true yes, false no, null not answered. */
-  dishesYes?: boolean | null;
-  /** Their answer to the planner's snack offer (nutrition_ask): true, false, or null when not answered. */
-  snackYes?: boolean | null;
-  /** With a yes to the snack offer: the snack as a meal of the day, its name and time ("HH:MM"), as the reply or the offer said. */
-  snackSlot?: { name: string; time: string | null } | null;
+  /** Whether what they said should change the planned meals (owner, 20 Dec: the read says yes or no, no kind of update). */
+  replan?: boolean;
+  /** With replan: the change in the family's own words, with any meal they named; else null. */
+  change?: string | null;
   /** They said they have no daily number for the planner's number question (nutrition_ask): true; else null. */
   numberNone?: boolean | null;
   /** They said outright to stop the setup questions and do something else (never a "later" to the question just asked). */
@@ -449,9 +447,14 @@ week" are yours to resolve. When a date, a person or what they mean is really un
 in "question" and leave that part out.
 
 Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
-each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new rule, a new
-stay or fast: list each planned meal it affects. A meal only asked about is no touch: a question that only wants to know what
-is planned ("what's on Friday?") changes nothing.
+each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new stay or fast:
+list each planned meal it names or falls on. A rule, a like or a nutrition wish that names no meal is no touch: it goes in
+"change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to know
+what is planned ("what's on Friday?") changes nothing.
+"replan": true when what the new lines say should change any planned meal (a change asked at a meal, or a new or changed rule,
+like, dislike, nutrition wish or target, stay or fast that bears on the meals planned); false when no planned meal needs to change
+(a question, thanks, a setup answer, a fact that changes no meal). "change": with replan true, what should change, in the
+family's own words, with any meal they named; otherwise null.
 A wish about a meal named with no day ("can we make it curd rice for him for dinner", "make lunch lighter") is about the next
 one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
 against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
@@ -522,18 +525,12 @@ with them?") and the new lines answer it, true for a yes ("yes", "ok", "sure, as
 now", "later", "no", "just the plan for now"); also true whenever they say to go on with the questions. Otherwise null: a
 "later", "not now" or "skip" that answers the question just asked is that question in "skipped", never false here. Their
 yes or no is never a fact of the household.
-"dishes_yes": when the open question dish_offer (the planner's offer to add dishes to someone's meals) is open and the new lines
-answer it: true for a yes ("yes", "sure, add them", "ok"), false for a no ("no", "not those"); otherwise null. It is no fact of the
-household either. The open question which_dish is answered by the dish the new lines name ("the second one", "the one with
-lentils"): write the fact it was asked about for that dish, by its exact name.
-"snack_yes": when the open question nutrition_ask offers a light, healthy snack and the new lines answer that offer: true for a
-yes, false for a no; otherwise null. It is no fact of the household: code adds the snack. A daily number given in answer to the
-same question is a nutrition target as always; "no idea", "not sure" or no number writes no target and leaves the wish as saved.
-"snack_slot": with snack_yes true, the snack as a meal of the day: "name", in capitals, as the new lines or the question they
-answer call it, with the time of day they name; when none is named, your own short name for it from when it fits in their day;
-"time": "HH:MM" (24-hour), the time they named, else your judgement from their day. Otherwise null.
+The open question which_dish is answered by the dish the new lines name ("the second one", "the one with lentils"): write the fact
+it was asked about for that dish, by its exact name.
+A daily number given in answer to the open question nutrition_ask is a nutrition target as always; "no idea", "not sure" or no
+number writes no target and leaves the wish as saved.
 "number_none": when the open question nutrition_ask asks for a daily number and the new lines say they have none or will not give
-one ("no idea", "no number", "just keep it lighter"): true; otherwise null (also when they give a number, or answer only the snack).
+one ("no idea", "no number", "just keep it lighter"): true; otherwise null (also when they give a number).
 "setup_stop": true only when they say outright to stop or leave the setup questions as a whole and do something else ("stop
 asking questions", "no more questions, just make the plan", "let's do the questions another day, help me with tonight's
 dinner"). False for a "later", "not now" or "skip" that answers the question just asked, and for anything else.
@@ -642,9 +639,8 @@ export const READ_SCHEMA = {
     prep_habits: { type: "array", description: "Whether they make a prep item at home or buy it ready.", items: { type: "object", properties: {
       kind: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] }, item: NS, value: { type: "string", enum: ["home", "buy"] }, quote: S }, required: ["kind", "value", "quote"] } },
     setup_continue: { type: ["boolean", "null"] },
-    dishes_yes: { type: ["boolean", "null"] },
-    snack_yes: { type: ["boolean", "null"] },
-    snack_slot: { type: ["object", "null"], properties: { name: S, time: NS }, required: ["name", "time"] },
+    replan: { type: "boolean" },
+    change: NS,
     number_none: { type: ["boolean", "null"] },
     setup_stop: { type: "boolean" },
     setup_restart: { type: "boolean" },
@@ -653,7 +649,7 @@ export const READ_SCHEMA = {
 };
 
 type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; answers_ask?: boolean; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; dishes_yes?: boolean | null; snack_yes?: boolean | null; snack_slot?: { name?: unknown; time?: unknown } | null; number_none?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
+  touches?: (Omit<Touch, "remove"> & { remove?: unknown[] })[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; answers_ask?: boolean; cannot?: string[]; plan_meals?: { date?: string; meal?: string }[]; plan_ok?: boolean; plan_why?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null; setup_continue?: boolean | null; replan?: boolean; change?: string | null; number_none?: boolean | null; setup_stop?: boolean; setup_restart?: boolean;
   options?: Partial<OptionAsked>[]; rules_asked?: { weekday?: unknown; meal?: unknown } | null; one_meal?: { on?: unknown; quote?: unknown; by?: unknown } | null;
   dish_contents?: { dish?: unknown; fits?: unknown; meal?: unknown; has?: unknown; not?: unknown; quote?: unknown; by?: unknown }[];
   prep_habits?: { kind?: unknown; item?: unknown; value?: unknown; quote?: unknown }[]; };
@@ -814,11 +810,9 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
     setupContinue: typeof j.setup_continue === "boolean" ? j.setup_continue : null,
-    dishesYes: typeof j.dishes_yes === "boolean" ? j.dishes_yes : null,
-    snackYes: typeof j.snack_yes === "boolean" ? j.snack_yes : null,
+    replan: j.replan === true,
+    change: j.replan === true ? str(j.change) || null : null,
     numberNone: j.number_none === true ? true : null,
-    snackSlot: j.snack_slot && typeof j.snack_slot.name === "string" && j.snack_slot.name.trim()
-      ? { name: j.snack_slot.name.trim(), time: typeof j.snack_slot.time === "string" ? j.snack_slot.time : null } : null,
     setupStop: j.setup_stop === true,
     setupRestart: j.setup_restart === true,
     // Left out, the lines count as an answer (the closing rule before 5.6.1-beta.7's fix): only an explicit false holds it open.

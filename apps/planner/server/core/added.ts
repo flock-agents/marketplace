@@ -12,7 +12,6 @@ import { getHouse, refuse, writeRoutes, type Db } from "../family";
 import type { Ask } from "./ask";
 import { catalogDishNumbers, catalogNamesOf, catalogNumbers, ingredientsOf, inCatalog, kindPartOf, norm } from "./catalog";
 import { keptOffPlate } from "./check";
-import { MIN_RICH_GRAMS } from "./suggest";
 import { householdStore, type HouseholdStore, type Stored } from "./householdStore";
 import { memoryStore } from "./ingredients";
 import { asMeasure, inUnit, per100kcal, servingsOf, stepOf, tracked, type AddedDish, type DishNumbers, type Measure, type Nutrient, type Numbers, type NumbersBook } from "./nutrition";
@@ -23,6 +22,9 @@ import { householdFacts } from "./setup";
 import { nodeStage, roundPortion, stagePortion } from "./stages";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 import { addDays, todayStr } from "../dates";
+
+/** The least a dish gives of a grams nutrient at the person's portion (else per unit): less does not move a daily target. */
+export const MIN_RICH_GRAMS = 3;
 
 /** One dish the add sheet lists: its measure, the person's usual count of it (their own portion, else their stage's share of the
  *  catalog's, else one), and its numbers per one measure (null: not read yet; picking it reads them). `family`: one of the
@@ -219,7 +221,7 @@ export function mountAddedRoutes(hono: Hono<any>, d: AddedDeps) {
       const dense = (n: Numbers) => per100kcal(n, k) ?? n[k];
       const small = catalogDishNumbers().filter((x) => SMALL_PARTS.has(kindPartOf(x.kind) ?? "") && x.numbers.per[k] > 0 && !theirs(x.dish))
         .sort((a, b) => dense(b.numbers.per) - dense(a.numbers.per) || a.dish.localeCompare(b.dish));
-      // One of a kind, and enough at the person's usual amount to move their day (suggest.ts MIN_RICH_GRAMS: never a chutney, dense
+      // One of a kind, and enough at the person's usual amount to move their day (MIN_RICH_GRAMS: never a chutney, dense
       // only for being tiny).
       more = [];
       const kinds = new Set<string>();

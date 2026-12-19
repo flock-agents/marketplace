@@ -1,12 +1,6 @@
 // How the household and the plan are shown to the model: plain JSON and one line a meal. Shared by every step.
 import { needsFor, presentAt } from "./presence";
 import { allNeeds, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
-import { codeChecked } from "./check";
-export { codeChecked };
-
-/** The mark on a need code checks itself (check.ts codeChecked): the scorer does not judge it again. */
-export const CHECKED_BY_CODE = " (checked by code)";
-
 /** The household model as the read keeps it: the tree with every node's needs and the family's quotes, and the routine. */
 /** Never the dishes the family added to one meal (live run 11 bug 3: a name the model sees is a dish it may plan): the plate lines
  *  say what they add, without their names (nutrition.ts addedNote, addedLine). */
@@ -22,8 +16,8 @@ export const planningText = (h: Household, o: { needs: boolean } = { needs: true
 /** A need as the planner and scorer read it: its id, whose, its words and scope. */
 export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>
   `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
-/** Every need across the tree, one line each; a need code checks is marked "(checked by code)". */
-export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}${codeChecked(x) ? CHECKED_BY_CODE : ""}`).join("\n") || "(none)";
+/** Every need across the tree, one line each (owner, 20 Dec: none marked as code's to check; code's findings go to the scorer). */
+export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}`).join("\n") || "(none)";
 
 /** Where the plan's rules came from, for the reply to explain a part of the plan they question (owner, 7 Dec): each need with
  *  who said it and their words, and each person's own words, one line each. */

@@ -806,61 +806,6 @@ describe("Task 9 fix round 2", () => {
     expect(factsOf(r)).toContain("Saved: no bottle gourd for Aarav.");
     expect(factsOf(r)).not.toContain("whenever");
   });
-
-  // Fix round 3, e2e turn 4: a hard-need break found on dad's plate was revised as the whole meal, and the family's Egg Satti Soru
-  // became Vegetable Satti Soru for everyone (with a paratha for Aarav nobody asked for).
-  it("a break on dad's plate revises only dad's plate: the others keep Egg Satti Soru", async () => {
-    const PAIRING = "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad";
-    const ONE = ["Egg Satti Soru", "Moong dal", "Aloo fry"];
-    const plates = (dad: string[], rest: string[], aarav: string[] = rest) => (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [], plates: [
-      { who: "self", dishes: rest }, { who: "son", dishes: aarav }, { who: "husband", dishes: rest }, { who: "father-in-law", dishes: rest }, { who: "father", dishes: dad }] })) });
-    const m = fakeModel({
-      read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg curry or boiled eggs; steamed rice for father", remove: ["Egg curry", "Two boiled eggs", "One boiled egg", "Four boiled eggs"], keep: "this_time" }], answered: [], saved: [] }],
-      // The plan step leaves Egg Satti Soru on dad's plate beside his rice (a hard break); the revise swaps the whole table.
-      plan: [plates([...ONE, "Steamed rice"], ONE)],
-      revise: [plates(["Vegetable Satti Soru", "Steamed rice", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Plain paratha"])],
-      score: [allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
-    const k = await familyB(m, tuesday());
-    await tellAndUpdate(k, { lines: [{ text: PAIRING, who: "Manish", relation: "husband" }] });
-    expect(m.purposes()).toContain("revise");
-    const lunch = k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")!;
-    const plate = (who: string) => lunch.plates.find((p: any) => p.who === who)?.dishes ?? [];
-    for (const who of ["self", "son", "husband", "father-in-law"]) expect(plate(who)).toContain("Egg Satti Soru");
-    expect(plate("son")).not.toContain("Plain paratha");
-    expect(plate("father")).toEqual(expect.arrayContaining(["Vegetable Satti Soru", "Steamed rice"]));
-    expect(plate("father")).not.toContain("Egg Satti Soru");
-  });
-
-  // Fix round 4: the plate guard froze every plate but the code-broken one, so a hard failure only the scorer sees (Yash's
-  // cashew allergy) stayed on his plate.
-  it("a scorer-found hard failure on Yash's plate beside dad's break: both plates may change, the others are kept", async () => {
-    const PAIRING = "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad";
-    const ONE = ["Egg Satti Soru", "Moong dal", "Aloo fry"];
-    const plates = (dad: string[], rest: string[], son: string[] = rest) => (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [], plates: [
-      { who: "self", dishes: rest }, { who: "son", dishes: son }, { who: "husband", dishes: rest }, { who: "father-in-law", dishes: rest }, { who: "father", dishes: dad }] })) });
-    const LUNCH = `${SAT} Lunch`;
-    const cashewFails = { ...allPass([]), needs: [{ id: "cashew-allergy", met: false, why: "The kheer on Yash's plate has cashews", meals: [LUNCH] }] };
-    const m = fakeModel({
-      read: [{ touches: [{ date: SAT, meal: "Lunch", want: "no egg curry or boiled eggs; steamed rice for father", remove: ["Egg curry", "Two boiled eggs", "One boiled egg", "Four boiled eggs"], keep: "this_time" }], answered: [], saved: [] }],
-      plan: [plates([...ONE, "Steamed rice"], ONE)],
-      revise: [plates(["Vegetable Satti Soru", "Steamed rice", "Moong dal", "Aloo fry"], ["Vegetable Satti Soru", "Moong dal", "Aloo fry"], ["Egg Satti Soru", "Moong dal", "Plain paratha"])],
-      score: [cashewFails, allPass([])], reply: [{ message: "Saturday lunch: steamed rice for dad.", question: "" }] });
-    const k = await familyB(m, tuesday());
-    const f = fixture();
-    const tree = f.tree.map((n: any) => (n.id === "son" ? { ...n, needs: [...n.needs, { id: "cashew-allergy", text: "Cashew allergy", meals: [], hard: true, scope: "plate" }] } : n));
-    k.planner.week.households.save({ household: { tree, routine: f.routine, weights: f.weights, bars: f.bars }, setup: f.setup }, "fixture");
-    await tellAndUpdate(k, { lines: [{ text: PAIRING, who: "Manish", relation: "husband" }] });
-    expect(m.purposes()).toContain("revise");
-    const lunch = k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")!;
-    const plate = (who: string) => lunch.plates.find((p: any) => p.who === who)?.dishes ?? [];
-    expect(plate("son")).not.toContain("Kheer");
-    expect(plate("son")).toContain("Plain paratha");
-    expect(plate("father")).toEqual(expect.arrayContaining(["Vegetable Satti Soru", "Steamed rice"]));
-    for (const who of ["self", "husband", "father-in-law"]) {
-      expect(plate(who)).toContain("Egg Satti Soru");
-      expect(plate(who)).not.toContain("Vegetable Satti Soru");
-    }
-  });
 });
 
 describe("said back from what was stored", () => {

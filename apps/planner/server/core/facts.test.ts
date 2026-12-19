@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
-import { allPass, fakeModel } from "./fakeModel.fixture";
+import { allFail, allPass, fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
 import { shortLine, VIEW_HOW, withShortLines } from "./routes";
 import { shortFacts } from "./facts";
@@ -145,8 +145,9 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     k.planner.week.plans.save(DATES.map((d) => dinner(d)), "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Saturday dinner lighter", who: "Shiva" }] });
     for (const gone of ["message", "messages", "post_message", "instructions"]) expect(told[gone]).toBeUndefined();
-    expect(told.plan_update.meals).toEqual([{ date: "2026-12-05", meal: "Dinner" }]);
-    const done = await k.op("update_plan", { meals: told.plan_update.meals });
+    // The handoff (owner, 20 Dec): the meal they named, with what they want there and the line update_plan says.
+    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter", said: "Saved for this Saturday only." }] });
+    const done = await k.op("update_plan", told.plan_update);
     for (const gone of ["message", "post_message", "say"]) expect(done[gone]).toBeUndefined();
     expect(done).toMatchObject({ ok: true, saved: ["Saved for this Saturday only."], still_short: [], ask: [],
       changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", from: ["Phulka", "Aloo methi"], to: ["Moong dal khichdi"] }] });
@@ -177,7 +178,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
       weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 } };
     const dinner = (extra: object = {}) => ({ ...meal("2026-12-04", "Dinner", dishes, [{ who: "appa", dishes }]), id: "2026-12-04|Dinner", ...extra });
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter for Appa" }], answered: [], saved: [], plan_ok: false }],
-      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 2 }] })] }], score: [allPass([dinner()])] });
+      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ portions: [{ who: "appa", dish: "Boiled eggs", count: 2 }] })] }], score: [allFail([dinner()], "over his calories"), allPass([dinner()])] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
@@ -185,7 +186,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     setFamilyNumbers(k.kit.db, { dish: "Boiled eggs", meal: "Dinner", numbers: per(70, 6), unit: "piece" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter for Appa", who: "Shiva" }] });
-    const done = await k.op("update_plan", { meals: told.plan_update.meals });
+    const done = await k.op("update_plan", told.plan_update);
     expect(model.purposes()).toContain("revise");
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
@@ -227,7 +228,7 @@ describe("a target that pulls against what the family said", () => {
     // The revise swaps in a denser dish (a target never raises a portion: owner, 19 Dec) and says why the day stays short.
     const denser = ["Phulka", "Paneer bhurji"];
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter for Appa" }], answered: [], saved: [], plan_ok: false }],
-      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ held_short: [{ who: "appa", why: WHY }] }, denser)] }], score: [allPass([dinner(), dinner({}, denser)])] });
+      plan: [{ meals: [dinner()] }], revise: [{ meals: [dinner({ held_short: [{ who: "appa", why: WHY }] }, denser)] }], score: [allFail([dinner()], "short of his protein"), allPass([dinner(), dinner({}, denser)])] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
@@ -236,7 +237,7 @@ describe("a target that pulls against what the family said", () => {
     setFamilyNumbers(k.kit.db, { dish: "Paneer bhurji", meal: "Dinner", numbers: per(150, 18), unit: "katori" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter for Appa", who: "Shiva" }] });
-    const done = await k.op("update_plan", { meals: told.plan_update.meals });
+    const done = await k.op("update_plan", told.plan_update);
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     const flat = (t: string) => t.replace(/\s+/g, " ");
     for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {
@@ -286,9 +287,9 @@ describe("a target that pulls against what the family said", () => {
     // Code's numbers for the day first (live run 8 bug 4), then the revise's reason.
     expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", dates: ["2026-12-04"], aim: "at least 60 g" }]);
     expect(done.view).toContain("Still short for Appa: protein 23 g of at least 60 g. Protein by meal: Dinner 23 g; 37 g to go. His dinner stays light, as the family said.");
-    // Still short after the run, with few meals a day: the light snack offer, once (owner, 17 Dec).
-    expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")?.text).toBe("Want me to add a light, healthy snack for Appa on the days it fits?");
-    expect(k.planner.week.households.load().setup.nutritionAsked).toEqual(["snack:appa"]);
+    // Owner, 20 Dec: no snack offer; what is in the way is said with the still-short fact instead.
+    expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")).toBeUndefined();
+    expect(k.planner.week.households.load().setup.nutritionAsked ?? []).toEqual([]);
   });
 });
 

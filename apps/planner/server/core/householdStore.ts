@@ -9,7 +9,6 @@ import type { AddedDish, Portion } from "./nutrition";
 import { dishKey } from "./shapes";
 import type { PendingChoice, PendingRules } from "./keep";
 import type { GroceryState } from "./grocery";
-import { emptyOwed, type Owed } from "./owed";
 import type { JoinerState } from "./joinerSetup";
 
 /** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md): 2 keeps
@@ -71,17 +70,18 @@ export type SetupState = {
   nutritionAsked?: string[];
   /** The parts of it the family's last reply left unanswered, asked once more at that turn's answer (nutritionAsk.ts unanswered). */
   nutritionLeft?: Pick<NutritionAsk, "number" | "snack"> | null;
-  /** Dishes found for a target the family's own could not meet, offered to add to their dishes (core/suggest.ts dishOffer): the
-   *  family's next reply answers it (read: dishes_yes), a yes taking them up; any reply closes it. */
+  /** An older build's offer of dishes found for a target (gone since 5.7.0-beta.6): closed by the family's next reply. */
   dishOffer?: { dishes: string[]; at: string; line?: string } | null;
   /** A correction that fit several dishes, asked which (keep.ts whichDishLine): the question, the family's words and the dishes
    *  it fit. Shown to the next read as one of the planner's own open questions; the family's next reply closes it. */
   whichDish?: { ask: string; quote: string; dishes: string[]; at: string } | null;
   /** Every dish ever offered so (never offered twice). */
   dishesOffered?: string[];
-  /** Each target said to be short ("<person id>|<nutrient>|<min>|<max>", cycle.ts shortKey): not said again on a request about
-   *  someone else (owner, 19 Dec: "call it quits"). */
+  /** Each target said to be short ("<person id>|<nutrient>|<min>|<max>", cycle.ts shortKey). */
   shortSaid?: string[];
+  /** Each target said to be short, by the same key: the day it was said and what was said (its week and its range of day totals),
+   *  so it is said again only when that changes (owner, 20 Dec: said once), and the plan knows the family was told. */
+  shortSaidAs?: Record<string, { on: string; sig: string }>;
   /** When setup was first reported done (routes.ts statusNow): since owner 17/18 Dec, as soon as the first plan went. */
   doneAt?: string | null;
   /** When they were told how it goes from here (setup.ts HOW_IT_WORKS_NEXT, routes.ts statusNow), once. Null: setup is done
@@ -98,9 +98,6 @@ export type SetupState = {
   /** The grocery step (grocery.ts): the planner's own question and its one nudge, and each planning adult's offer to connect
    *  their own account and their answer. */
   grocery?: GroceryState;
-  /** The re-plan owed for what tell saved (owed.ts). Owned by the store's owed()/setOwed(): save() keeps the row's own, so a
-   *  household loaded before a message's model calls never undoes update_plan's clear, nor the other way round. */
-  owed?: Owed;
   /** Each joiner's own setup (joinerSetup.ts), by Flock person id. Owned by the store's joiners()/setJoiner(): save() keeps the
    *  row's own, so a household save never drops or mixes a joiner's answers. */
   joiners?: Record<string, JoinerState>;
@@ -183,8 +180,6 @@ export type HouseholdStore = { load(): Stored;
   setAdded(who: string, f: (list: AddedDish[]) => AddedDish[], by: string, since?: string): AddedDish[] | null;
   /** Every person's added dishes dated before `since` go. */
   pruneAdded(since: string, by: string): void;
-  /** The re-plan owed (owed.ts), empty when none. */ owed(): Owed;
-  /** Keep the re-plan owed; the rest of the row stays as it is. */ setOwed(o: Owed, by: string): void;
   /** Every joiner's own setup, by person id. */ joiners(): Record<string, JoinerState>;
   /** Keep one joiner's own setup; the rest of the row (and every other joiner) stays as it is. */ setJoiner(personId: string, s: JoinerState, by: string): void };
 
@@ -204,13 +199,13 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
     },
     save(s, by) {
       const had = row();
-      // The re-plan owed is the row's own (setOwed's), whatever the caller loaded.
-      const kept = had ? parse<{ owed?: Owed; joiners?: Record<string, JoinerState> }>(had.setup, {}) : {};
-      const owed = kept.owed, joiners = kept.joiners;
-      const { owed: _given, joiners: _joiners, ...setup } = s.setup;
+      // The joiners are the row's own (setJoiner's), whatever the caller loaded. A re-plan owed by an older build goes.
+      const kept = had ? parse<{ joiners?: Record<string, JoinerState> }>(had.setup, {}) : {};
+      const joiners = kept.joiners;
+      const { owed: _owed, joiners: _joiners, ...setup } = s.setup as typeof s.setup & { owed?: unknown };
       const tree = had ? treeToSave(s.household.tree, parse<TreeNode[]>(had.tree, []), (s.household as { [LOADED]?: Loaded })[LOADED], had.updated_at ?? had.created_at ?? "") : s.household.tree;
       const values = { version: MODEL_VERSION, tree: JSON.stringify(tree), routine: JSON.stringify(s.household.routine),
-        weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify({ ...setup, ...(owed ? { owed } : {}), ...(joiners ? { joiners } : {}) }) };
+        weights: JSON.stringify(s.household.weights), bars: JSON.stringify(s.household.bars ?? DEFAULT_BARS), setup: JSON.stringify({ ...setup, ...(joiners ? { joiners } : {}) }) };
       const out = had
         ? db.update(planner_household).set({ ...values, updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get()
         : db.insert(planner_household).values({ ...values, updated_by: by }).returning().get();
@@ -243,17 +238,6 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       if (!gone) return;
       const saved = db.update(planner_household).set({ tree: JSON.stringify(out), updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get();
       emit("planner_household", saved.id, "update", by);
-    },
-    owed() {
-      const r = row();
-      return { ...emptyOwed(), ...(r ? parse<{ owed?: Owed }>(r.setup, {}).owed : undefined) };
-    },
-    setOwed(owed, by) {
-      if (!row()) store.save({ household: emptyHousehold(), setup: emptySetup() }, by);
-      const had = row()!;
-      const setup = { ...parse<Record<string, unknown>>(had.setup, {}), owed };
-      const out = db.update(planner_household).set({ setup: JSON.stringify(setup), updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get();
-      emit("planner_household", out.id, "update", by);
     },
     joiners() {
       const r = row();

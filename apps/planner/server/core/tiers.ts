@@ -7,13 +7,13 @@
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "suggest" | "people";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "in_the_way" | "people";
 
 export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", contents: "fast", numbers: "fast",
   // An unknown ingredient (ingredients.ts): which USDA food it is, and its values read from web results; both small, on fast.
   ingredients: "fast", ingredient_web: "fast",
-  // New dishes for a target the family's dishes cannot meet (suggest.ts): at most one call a message, real dishes and their numbers.
-  suggest: "balanced",
+  // What stands in the way of a target still short (inTheWay.ts): at most one call an answer, the family's rules as plate changes.
+  in_the_way: "balanced",
   // Who is who for portions in an older home (upgrade 5.7.5): each person's age and sex from their saved notes, once; small, on fast.
   people: "fast" };
 export const DEFAULT_TIER: Tier = "balanced";

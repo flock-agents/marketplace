@@ -2,7 +2,7 @@
 // handed in (database, model, clock, household facts), so a test builds the same app with fakes.
 import type { Hono } from "hono";
 import { householdClock, localStamp, todayStr } from "../dates";
-import { addOption, contentsBook, keepFoundDishes, libraryNames, takeUpFound, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents, setFamilyNumbers } from "../dishBook";
+import { addOption, contentsBook, libraryNames, numbersBook, dishNotes, dueOptions, listOptions, optionSaved, rateDishes, removeOption, setFamilyContents, setFamilyNumbers } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import { SETTINGS } from "../db/constants";
 import type { WeekDeps } from "../meals";
@@ -32,7 +32,7 @@ const NEW_DISHES_DEFAULT = Number(SETTINGS.find((x) => x.key === "new_dishes_per
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
   /** Flock's decision model (`platform.model.decide`), for the decision scorer. */ decide?: Decide;
-  /** Flock's web search (model.ts sdkSearch), for dishes found for a target gap (suggest.ts); unavailable without it. */ search?: WebSearch;
+  /** Flock's web search (model.ts sdkSearch), for an ingredient's values (ingredients.ts); unavailable without it. */ search?: WebSearch;
   /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
   log?: (line: string) => void;
   /** The planner's paired agent as a caller (`agent:<id>`), null when unpaired (core/routes.ts RouteDeps.attached). */
@@ -74,10 +74,6 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     contents: contentsBook(d.db, d.emit),
     numbers,
     dishNames: () => libraryNames(d.db),
-    // Dishes found for a target the family's own cannot meet (suggest.ts): kept as suggestions, theirs on a yes.
-    ...(d.search ? { search: d.search } : {}),
-    keepFound: (found, by) => { try { keepFoundDishes(d.db, found, by, d.emit); } catch (e) { log(`found dishes not kept: ${e instanceof Error ? e.message : String(e)}`); } },
-    takeUpDishes: (dishes, by) => { try { return takeUpFound(d.db, dishes, by, d.emit); } catch (e) { log(`dishes not taken up: ${e instanceof Error ? e.message : String(e)}`); return []; } },
     setNumbers: (x, by) => {
       try { return setFamilyNumbers(d.db, { dish: x.dish, numbers: x.numbers, ...(x.unit ? { unit: x.unit } : {}), ...(x.meal ? { meal: x.meal } : {}), ...(x.ingredients ? { ingredients: x.ingredients } : {}) }, by, d.emit); }
       catch (e) { log(`numbers of ${x.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); return null; }

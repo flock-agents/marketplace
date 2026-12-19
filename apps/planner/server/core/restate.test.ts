@@ -1,8 +1,8 @@
 // Round 4 D (live, 15 Dec): a soft need said again, or tracking turned off, owed the whole week (26 meals, 19-29 model calls).
+// Slim cycle (owner, 20 Dec): the read says whether to re-plan, and code still re-plans nothing for a need saved already word for word.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
-import { joinOwed } from "./owed";
 import type { PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
@@ -28,54 +28,60 @@ async function home(read: object, wishText?: string) {
   k.planner.week.plans.save(PLAN, "app");
   return { k, model };
 }
-const owedOf = (k: Awaited<ReturnType<typeof home>>["k"]) => joinOwed(k.planner.week.households.owed().entries);
 
 describe("a need said again changes nothing (round 4 D)", () => {
-  it("the same soft need restated, with a new quote: nothing owed, no plan update", async () => {
+  it("the same soft need restated, with a new quote, though the read says to re-plan: no plan update", async () => {
     const { k, model } = await home({ touches: [], answered: [], saved: ["Ekta should have a bit more protein (her existing need, restated)."],
-      needs: { upsert: [{ ...WISH, node: "wife", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] } });
+      needs: { upsert: [{ ...WISH, node: "wife", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] }, replan: true, change: "Ekta needs a bit more protein too" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Ekta needs a bit more protein too", who: "Viru" }] });
     expect(r.plan_update).toBeNull();
     expect(r.saved).toEqual([]);
     expect(r.notes).toEqual(["Already noted: should have more protein."]);
     expect(r.changed).toEqual([]);
     expect(r.view).toBeNull();
-    expect(owedOf(k).meals).toEqual([]);
     expect(model.purposes()).toEqual(["read"]);
   });
 
   // Round 7 C2: code compares a need's text as saved (no English softener list); the read sends a restated need back word for
-  // word (the case above). Reworded, it is a change: owed.
-  it("the same soft need sent back reworded is a change: owed", async () => {
+  // word (the case above). Reworded, it is a change: re-planned when the read says so, with the change in their words.
+  it("the same soft need sent back reworded is a change: the plan update carries their words", async () => {
     const { k } = await home({ touches: [], answered: [], saved: ["Ekta should have a bit more protein too."],
-      needs: { upsert: [{ ...WISH, node: "wife", text: "Should have a bit more protein, too", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] } });
+      needs: { upsert: [{ ...WISH, node: "wife", text: "Should have a bit more protein, too", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] },
+      replan: true, change: "Ekta needs a bit more protein too" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Ekta needs a bit more protein too", who: "Viru" }] });
-    expect(r.plan_update).not.toBeNull();
-    expect(owedOf(k).meals.length).toBeGreaterThan(0);
+    expect(r.plan_update).toEqual({ change: "Ekta needs a bit more protein too", meals: [] });
   });
 
-  // Re-review R1: a degree word is what the need asks ("not too spicy" is not "not spicy"): a change, owed.
-  it("a degree word changed is a change: owed", async () => {
+  // Re-review R1: a degree word is what the need asks ("not too spicy" is not "not spicy"): a change.
+  it("a degree word changed is a change", async () => {
     const { k } = await home({ touches: [], answered: [], saved: ["Ekta's food should not be too spicy."],
-      needs: { upsert: [{ ...WISH, node: "wife", text: "should not be too spicy", said: { quote: "not too spicy for Ekta", by: "Viru" } }], remove: [] } }, "should not be spicy");
+      needs: { upsert: [{ ...WISH, node: "wife", text: "should not be too spicy", said: { quote: "not too spicy for Ekta", by: "Viru" } }], remove: [] },
+      replan: true, change: "not too spicy for Ekta" }, "should not be spicy");
     const r = await k.op("tell", { lines: [{ id: "1", text: "not too spicy for Ekta", who: "Viru" }] });
-    expect(r.plan_update).not.toBeNull();
-    expect(owedOf(k).meals.length).toBeGreaterThan(0);
+    expect(r.plan_update).toEqual({ change: "not too spicy for Ekta", meals: [] });
   });
 
-  it("a need that asks something else is a change: owed", async () => {
+  it("a need that asks something else is a change", async () => {
     const { k } = await home({ touches: [], answered: [], saved: ["Ekta should have more protein at dinner."],
-      needs: { upsert: [{ ...WISH, node: "wife", meals: ["Dinner"], said: { quote: "more protein for Ekta at dinner", by: "Viru" } }], remove: [] } });
+      needs: { upsert: [{ ...WISH, node: "wife", meals: ["Dinner"], said: { quote: "more protein for Ekta at dinner", by: "Viru" } }], remove: [] },
+      replan: true, change: "more protein for Ekta at dinner" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "more protein for Ekta at dinner", who: "Viru" }] });
     expect(r.plan_update).not.toBeNull();
   });
 
-  it("tracking turned off by tell: nothing owed, nothing re-planned", async () => {
+  it("a change the read says not to re-plan for: saved, no plan update", async () => {
+    const { k, model } = await home({ touches: [], answered: [], saved: ["Ekta should have more protein at dinner."],
+      needs: { upsert: [{ ...WISH, node: "wife", meals: ["Dinner"], said: { quote: "more protein for Ekta at dinner", by: "Viru" } }], remove: [] }, replan: false, change: null });
+    const r = await k.op("tell", { lines: [{ id: "1", text: "more protein for Ekta at dinner", who: "Viru" }] });
+    expect(r.plan_update).toBeNull();
+    expect(model.purposes()).toEqual(["read"]);
+  });
+
+  it("tracking turned off by tell: nothing re-planned", async () => {
     const { k, model } = await home({ touches: [], answered: [], saved: ["Stopped nutrition tracking for now."],
       nutrition: { track: false } });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Stop tracking nutrition for now.", who: "Viru" }] });
     expect(r.plan_update).toBeNull();
-    expect(owedOf(k).meals).toEqual([]);
     expect(model.purposes()).toEqual(["read"]);
     expect(r.saved).toContain("Tracking off for the family.");
   });

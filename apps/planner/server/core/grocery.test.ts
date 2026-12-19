@@ -105,8 +105,9 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
 
   it("before the first plan, a line that saved something: the reply alone (no grocery question before the plan since 5.6.1-beta.6)", async () => {
     const comment = { ...quiet, ratings: [{ dish: "Kadhi", date: "2026-12-09", rating: "didnt_work", note: "too sour", again: null }],
-      needs: { upsert: [{ node: "household", text: "Less sour kadhi", meals: ["Dinner"], hard: false, said: { quote: "the kadhi was too sour, make it less sour", by: "Jaya" } }] } };
-    const k = await boot({ model: fakeModel({ read: [comment], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "ok", meals: [] }, needs: [] }] }), now: () => NOW });
+      needs: { upsert: [{ node: "household", text: "Less sour kadhi", meals: ["Dinner"], hard: false, said: { quote: "the kadhi was too sour, make it less sour", by: "Jaya" } }] },
+      replan: true, change: "the kadhi was too sour, make it less sour" };
+    const k = await boot({ model: fakeModel({ read: [comment], plan: [{ meals: [] }], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "ok", meals: [] }, needs: [] }] }), now: () => NOW });
     k.planner.week.households.save({ ...home(), setup: emptySetup() }, "test");
     k.planner.week.plans.save(PLAN, "app");
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
@@ -115,7 +116,7 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     expect(factsOf(r)).toBe("Saved: less sour kadhi.");
     expect(r.plan_update).not.toBeNull();
     // Nothing had to change: no canned "already fits" sentence (round 4), nothing changed, no view.
-    expect(await k.op("update_plan")).toMatchObject({ ok: true, changed: [], view: null });
+    expect(await k.op("update_plan", r.plan_update)).toMatchObject({ ok: true, changed: [], view: null });
   });
 });
 

@@ -157,7 +157,8 @@ describe("M3: feedback", () => {
     const fails = { ...allPass(all, ["veg", "no-rajma"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "no-rajma", met: false, why: "Sunday lunch has rajma", meals: ["2026-12-06 Lunch"] }] };
     const fixed = meal("2026-12-06", "Lunch", ["Chapati", "Chole"]);
-    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no rajma", meals: ["Lunch"], hard: true, said: { quote: "we don't eat rajma" } }] }, touches: [], answered: [], saved: [] }],
+    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no rajma", meals: ["Lunch"], hard: true, said: { quote: "we don't eat rajma" } }] }, touches: [], answered: [], saved: [],
+      replan: true, change: "we don't eat rajma" }], plan: [{ meals: [] }],
       score: [fails, allPass(all.map((m) => (m.date === "2026-12-06" && m.meal === "Lunch" ? fixed : m)), ["veg", "no-rajma"])], revise: [{ meals: [fixed] }],
       reply: [{ message: "No rajma.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
@@ -174,7 +175,7 @@ describe("M3: feedback", () => {
     const fixed = meal("2026-12-06", "Dinner", ["Chapati", "Chana masala"]);
     const after = [...WEEK, ...topped].map((m) => (m.date === "2026-12-04" && m.meal === "Lunch" ? swap : m));
     const read = { needs: { upsert: [{ node: "household", everyone: true, text: "no paneer", meals: [], hard: true, said: { quote: "no paneer for anyone from now on" } }] },
-      touches: [{ date: "2026-12-04", meal: "Lunch", want: "bhindi instead of mixed veg" }], answered: [], saved: [] };
+      touches: [{ date: "2026-12-04", meal: "Lunch", want: "bhindi instead of mixed veg" }], answered: [], saved: [], replan: true, change: "no paneer for anyone from now on, and bhindi instead of mixed veg on friday lunch" };
     const fails = { ...allPass(after, ["veg", "no-paneer"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "no-paneer", met: false, why: "Sunday dinner has paneer", meals: ["2026-12-06 Dinner"] }] };
     const model = fakeModel({ read: [read], plan: [{ meals: [swap] }], score: [fails, allPass(after.map((m) => (m.date === "2026-12-06" && m.meal === "Dinner" ? fixed : m)), ["veg", "no-paneer"])],
@@ -204,7 +205,7 @@ describe("M3: feedback", () => {
     const words = ownerLine("dal at lunch every day is too much");
     const read = {
       needs: { upsert: [{ node: "household", text: "lunch is roti and one sabzi, no dal", meals: ["Lunch"], hard: false, said: { quote: "just roti and one sabzi for lunch, dal at night is fine", by: "Yogesh" } }] },
-      touches: [{ date: "2026-12-02", meal: "Lunch", want: "roti and one sabzi, no dal or rice" }], answered: [], saved: ["No dal at lunch."] };
+      touches: [{ date: "2026-12-02", meal: "Lunch", want: "roti and one sabzi, no dal or rice" }], answered: [], saved: ["No dal at lunch."], replan: true, change: "just roti and one sabzi for lunch, dal at night is fine" };
     const planWed = { meals: [meal("2026-12-02", "Lunch", ["Chapati", "Aloo gobi"])] };
     const all = WEEK.map((m) => (m.date === "2026-12-02" && m.meal === "Lunch" ? planWed.meals[0] : m));
     const scoreFails = { ...allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"]),
@@ -259,11 +260,12 @@ describe("M3: feedback", () => {
   });
 
   it("a rule with no meal touched: the plan is checked, nothing fails, nothing is planned and no reply call is made", async () => {
-    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [] }],
-      score: [allPass(WEEK)] });
+    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [],
+      replan: true, change: "nobody eats mushrooms" }], plan: [{ meals: [] }], score: [allPass(WEEK)] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "nobody eats mushrooms", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "score"]);
+    // Owner, 20 Dec: the plan sees the whole plan with the change and returns none; the scorer passes it.
+    expect(model.purposes()).toEqual(["read", "plan", "score"]);
     // What was saved is a fact, worded from the saved need (Task 9 fix round 1); no reply call. The plan ahead was checked against
     // it and nothing had to change: no canned "already fits" sentence (round 4), nothing changed and no view.
     expect(r.update).toMatchObject({ ok: true, changed: [], view: null, still_short: [] });

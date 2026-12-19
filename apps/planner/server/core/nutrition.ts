@@ -385,7 +385,7 @@ export function knownDays(h: Household, plan: PlannedMeal[], numbersOf: (dish: s
 
 /** A full day of a tracked person outside one of their targets: `meals` are the mealKeys of that day's home meals. */
 /** `byMeal`: the target's nutrient in each of the person's meals that day, by meal name (code's numbers, for the still-short facts). */
-/** `kcal`: the day's calories (suggest.ts richDishes: dishes denser than the day now). */
+/** `kcal`: the day's calories. */
 export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[]; byMeal?: Record<string, number>; kcal?: number };
 
 /** Each full day's gap to its person's targets: below a `min`, above a `max`. A partial day (a dish with no numbers) has none. */
@@ -435,24 +435,8 @@ export function needBaselines(before: Household, after: Household, plan: Planned
   });
   return changed ? { ...after, tree } : after;
 }
-/** How far a person's numbers a day must move from a wish's baseline before the plan counts as changed for it (round 14 fix 8):
- *  less, on every nutrient the baseline keeps, and nothing on their plates moved yet. */
-export const WISH_STEP = 0.03;
-/** A soft nutrient wish whose person's numbers a day on `plan` are where they were before it (each baseline nutrient within
- *  WISH_STEP of it): never kept, whatever a scorer says (live run 13: "eat a bit lighter" scored met on an unchanged plan, then
- *  not met and met again with no plate of his changed). Code computes only that nothing moved, as the reason; which way it should
- *  move stays the scorer's, on a plan that moved. null: no baseline, untracked, no numbers, or the numbers moved. */
-export function wishUnmoved(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string | null {
-  if (need.hard || !need.baseline || !numbersOf || !tracked(h).some((p) => p.id === need.node)) return null;
-  const ks = NUTRIENTS.filter((k) => typeof need.baseline![k] === "number" && need.baseline![k]! > 0);
-  const now = ks.length ? meanPerDay(h, need.node, plan, numbersOf, ks) : null;
-  if (!now || ks.some((k) => typeof now[k] !== "number" || Math.abs(now[k]! - need.baseline![k]!) >= WISH_STEP * need.baseline![k]!)) return null;
-  const say = (v: Partial<Record<Nutrient, number>>) => ks.map((k) => amount(v[k]!, k, true)).join(", ");
-  const name = h.tree.find((n) => n.id === need.node)?.name ?? need.node;
-  return `${name}'s day is about ${say(now)} on the plan now, as before this wish (${say(need.baseline)}): nothing on their plates has changed for it yet; change their own plates the asked way (their own portions or a lighter or richer dish of theirs).`;
-}
-/** How a soft nutrient wish is judged (owner, 15 Dec: the scorer's judgement, never code's; round 14 fix 8: an unchanged day is
- *  never kept, wishUnmoved). */
+/** How a soft nutrient wish is judged (owner, 15 Dec; 20 Dec: the scorer's judgement, never code's, on the numbers before and
+ *  after, baselineNote). */
 export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish.";
 /** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. */
 export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string {
@@ -463,7 +447,7 @@ export function baselineNote(h: Household, need: Need & { node: string }, plan: 
   return now ? ` Their numbers a day before this wish: about ${say(need.baseline)}; on the plan now: about ${say(now)}. ${WISH_MET}` : "";
 }
 
-const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
+export const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };
 const amount = (n: number, k: Nutrient, named: boolean) => `${Math.round(n)} ${named ? LABEL[k] : k === "kcal" ? "kcal" : "g"}`;
 
 /** A gap in one line, code's observation from the numbers it has: "Dad, Tue 16 Dec: 39 g protein of their 60 g a day
@@ -477,18 +461,6 @@ export function gapText(g: Gap, h: Household, days: DayNumbers[] = []): string {
   const meals = day ? Object.entries(day.meals).map(([m, n]) => `${m} ${Math.round(n[k])}`).join(", ") : "";
   return `${name}, ${dayLabel(g.date)}: ${amount(g.have, k, true)}${low ? "" : ","} ${of}${meals ? ` (${meals})` : ""}`;
 }
-
-/** Code's findings on tracked people's targets: each gap names each meal of its day (`key` its mealKey, `text` "<key>: <gap>"),
- *  for the revise round of a meal this message may change. Every target is firm (owner, 15 Dec): a gap is handled like a
- *  hard-rule finding. Nobody tracked: none. */
-export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: (dish: string) => DishNumbers | null): { key: string; text: string; who: string }[] {
-  if (!tracked(h).length) return [];
-  const days = dayNumbers(plateNumbers(plan, h, numbersOf));
-  return targetGaps(days, h, plan)
-    .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}`, who: g.who })));
-}
-/** How a target gap reads to the revise round. */
-export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink; never a bigger portion).";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */
@@ -513,11 +485,6 @@ export function plateNumbersNote(m: PlannedMeal, h: Household, who: string, numb
  *  their needs, of any scope, that name this meal. [] when none. `needs`: the needs that hold for them there (presence.ts needsFor). */
 export const familyWordsAt = (needs: readonly Need[], meal: string): string[] =>
   [...new Set(needs.filter((x) => x.meals.some((m) => m.trim().toLowerCase() === meal.trim().toLowerCase())).map((x) => (x.said?.quote || x.text).trim()).filter(Boolean))];
-
-/** Said on a plate question whose plate shows numbers or targets (owner, 15 Dec): the numbers never lower a plate's score on their
- *  own (code checks targets on the day), but a soft need about nutrition the family stated ("more protein") may be judged with them. */
-export const NUMBERS_INFO_ONLY = "These numbers and targets never lower a plate's score on their own: code checks the targets on the day. "
-  + "Use them only to judge a need about nutrition the family stated for this person (\"more protein\", \"less carbs\").";
 
 /** A tracked person's targets in plain words: "at least 60 g protein; at most 150 g carbs". "" when none. */
 export function targetsText(h: Household, who: string): string {

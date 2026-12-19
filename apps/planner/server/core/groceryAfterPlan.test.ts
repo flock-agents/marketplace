@@ -377,7 +377,7 @@ describe("tell owes a plan update and holds the grocery question (17 Dec fix, in
   it("next tells the Butler to call update_plan; the grocery question rides in this answer's `ask`, as worded", async () => {
     const k = await home();
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals).toEqual([{ date: "2026-12-12", meal: "Dinner" }]);
+    expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
     expect(r.ask).toContainEqual({ id: "grocery_apps", text: GROCERY_ASK, exact: true });
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
     expect(r.post_message).toBeUndefined();
@@ -387,7 +387,7 @@ describe("tell owes a plan update and holds the grocery question (17 Dec fix, in
   it("with no message of its own (the grocery question already asked): update_plan alone", async () => {
     const k = await home({ askedAt: "2026-12-08T05:00:00.000Z" });
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals).toEqual([{ date: "2026-12-12", meal: "Dinner" }]);
+    expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
     expect(r.ask.map((a: { id: string }) => a.id)).not.toContain("grocery_apps");
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
   });
