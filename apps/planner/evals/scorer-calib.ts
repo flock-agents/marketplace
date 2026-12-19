@@ -48,7 +48,10 @@ async function scoreOne(l: Label, tapes: string, score: ReturnType<typeof planSc
   const numbers: NumbersBook = { of: (d) => book.get(d) ?? null, keep: () => {} };
   const people = new Map<string, any>((mine.people ?? []).map((p: any) => [p.id, p]));
   const h0 = start.household as Household;
-  const household = { ...h0, tree: h0.tree.map((n) => (people.has(n.id) ? { ...n, portions: people.get(n.id).portions ?? n.portions } : n)) } as Household;
+  // The scoring's standing rows (the run's default portions read for its dishes), with the dated rows saved before the run; never
+  // the scoring's own dated rows, which are the plan's meal portions (fix round 3: they made "before" read as "now" on a change).
+  const household = { ...h0, tree: h0.tree.map((n) => (people.has(n.id) ? { ...n, portions: [...(people.get(n.id).portions ?? []).filter((r: any) => !r.date),
+    ...(n.portions ?? []).filter((r) => (r as { date?: string }).date)] } : n)) } as Household;
   // When the family was told a target is out of reach: code's own note says it.
   const toldOn = new Map<string, string>();
   for (const s of scorings) for (const n of s.notes ?? []) {
