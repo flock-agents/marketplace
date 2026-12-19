@@ -69,7 +69,7 @@ async function plan(k: Home, h: NutritionHousehold, seed: FamilyFixture, answers
   const calls: Record<string, number> = {};
   for (const c of k.calls) calls[c.purpose] = (calls[c.purpose] ?? 0) + 1;
   return { ok: answer?.ok === true, ...(answer?.ok === true ? {} : { error: JSON.stringify(answer).slice(0, 300) }), plan: planned, household: k.planner.week.households.load().household, answer, answers,
-    calls, cost: k.calls.reduce((a, c) => a + c.cost, 0), ms: Date.now() - t0, logs: k.logs.filter((l) => /^(loop|plan|suggest): /.test(l)) };
+    calls, cost: k.calls.reduce((a, c) => a + c.cost, 0), ms: Date.now() - t0, logs: k.logs.filter((l) => /^(loop|plan|in the way): /.test(l)) };
 }
 
 /** A person's week as text, their plates only (a shared plate counts as theirs). A cooked meal with no plate of theirs is one they
@@ -211,12 +211,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
       else if (added.length) sides += added.length;
     }
     if (holders.length) add("swaps before adds", adds <= swaps, `${swaps} swap(s), ${sides} side(s) or drink(s) beside a meal, ${adds} add(s)${addsAt.length ? `: ${addsAt.join("; ")}` : ""}`);
-    // The light snack offer: someone left short who eats fewer than four slots is offered one, in the plan's answer.
+    // Owner, 20 Dec: the snack and dish offers are gone; what is in the way rides in the still-short fact, never as an ask.
     const asks = (arm.answer?.ask ?? []) as { id?: string; text?: string }[];
-    const shortWho = new Set(gaps.map((g) => g.who));
-    const due = holders.filter((p) => shortWho.has(p.id) && hh.routine.meals.filter((m) => !m.for?.length || m.for.includes(p.id)).length < 4);
-    const offer = asks.find((a) => a.id === "nutrition_ask");
-    if (due.length) add("snack offer made", !!offer && due.every((p) => String(offer.text ?? "").includes(names[p.id]) || (p.id === speaker && /\byou\b/i.test(String(offer.text ?? "")))), offer ? `"${offer.text}"` : "no offer");
+    add("no snack or dish offer", !asks.some((a) => a.id === "dish_offer" || /snack/i.test(String(a.text ?? ""))), asks.map((a) => a.id).join(", ") || "no ask");
     // Specific short-day reasons: the revise's reasons are never the same words for two days.
     const reasons = ansT.filter((a) => a.purpose === "revise").flatMap((a) => ((a.json as { meals?: { date?: string; held_short?: { who?: string; why?: string }[] }[] })?.meals ?? [])
       .flatMap((m) => (m.held_short ?? []).map((x) => ({ who: String(x.who ?? ""), date: String(m.date ?? (m as { id?: string }).id?.split("|")[0] ?? ""), why: String(x.why ?? "").trim() }))));

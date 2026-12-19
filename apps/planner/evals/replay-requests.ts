@@ -4,6 +4,9 @@ import { writeFileSync, mkdirSync } from "fs";
 import { join } from "path";
 import { boot } from "../server/testkit";
 import type { ModelRequest, ModelResult } from "../server/model";
+import { EVAL_MAX_ROUNDS } from "../server/core/loop";
+// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
+process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 const [dataDir, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 let n = 0;

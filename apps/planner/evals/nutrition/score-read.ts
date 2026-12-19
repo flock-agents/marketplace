@@ -140,8 +140,8 @@ export function scoreRead(h: NutritionHousehold, seed: TreeNode[], tree: TreeNod
       `needs: ${kept.map((x) => x.text).join(" | ") || "none"}; ask: ${ask?.text ?? "none"}; notes: ${JSON.stringify(turn?.answer?.notes ?? [])}`, "all");
   }
 
-  // Calls: a tell makes a read (and its verify), at most one numbers call; no plan, revise, score or suggest call.
-  const heavy = turns.flatMap((x) => x.purposes.filter((p) => /^(plan|revise|score|suggest|reasons)/.test(p)).map((p) => `line ${x.line + 1}: ${p}`));
+  // Calls: a tell makes a read (and its verify), at most one numbers call; no plan, revise, score or in_the_way call.
+  const heavy = turns.flatMap((x) => x.purposes.filter((p) => /^(plan|revise|score|in_the_way|reasons)/.test(p)).map((p) => `line ${x.line + 1}: ${p}`));
   const manyNumbers = turns.filter((x) => x.purposes.filter((p) => p.startsWith("numbers")).length > 1).map((x) => `line ${x.line + 1}`);
   add("tell-only calls", !heavy.length && !manyNumbers.length, [...heavy, ...manyNumbers.map((l) => `${l}: >1 numbers call`)].join("; ") || "read/verify/numbers only");
   return out;

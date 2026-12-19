@@ -55,7 +55,7 @@ async function runOnce(run: number) {
     const turn = async (text: string) => {
       const n0 = k.calls.length, l0 = k.logs.length;
       const told = await k.op("tell", { lines: [{ text, who: names.self }] });
-      const done = told?.plan_update ? await k.op("update_plan", { meals: told.plan_update.meals }) : null;
+      const done = told?.plan_update ? await k.op("update_plan", told.plan_update) : null;
       return { told, done, calls: k.calls.slice(n0), logs: k.logs.slice(l0) };
     };
     const wish = await turn(WISH);

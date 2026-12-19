@@ -11,6 +11,9 @@ import { commitSha, PROD_DECIDE, PROD_UPSTREAM, stubSearch } from "../lib/prod";
 import { fakeDecide, fakeJudge, fakePlannerModel } from "./fake";
 import { liveJudge, JUDGE_MODEL, type JudgeCall } from "./judge";
 import type { NutritionHousehold } from "./types";
+import { EVAL_MAX_ROUNDS } from "../../server/core/loop";
+// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
+process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 
 export const SHA = commitSha();
 export const decideRows: CallRow[] = [];
@@ -43,7 +46,7 @@ export const judgeFor = (fake: boolean): JudgeCall => (fake ? fakeJudge : liveJu
 export const modelsLine = (fake: boolean) => fake
   ? "FAKE models (no paid call: plumbing only, scores mean nothing)"
   : `models ${Object.entries(PROD_UPSTREAM).map(([k, v]) => `${k} ${v}`).join(", ")} (prod tiers); scorer decide ${PROD_DECIDE}; judge ${JUDGE_MODEL}`;
-export const runLine = (fake: boolean) => `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${modelsLine(fake)}; web search STUBBED (${searches.asked.length} searches answered with no results, suggest from the model's own knowledge)`;
+export const runLine = (fake: boolean) => `commit ${SHA.sha}${SHA.dirty ? " (uncommitted changes)" : ""}; ${modelsLine(fake)}; web search STUBBED (${searches.asked.length} searches answered with no results)`;
 export const spendLine = () => `spend $${(spend.cost + decideRows.reduce((a, r) => a + r.cost, 0)).toFixed(3)}: ${spend.calls} model/judge calls + ${decideRows.length} decisions`;
 
 export function save(out: string, lines: string[], json: unknown) {

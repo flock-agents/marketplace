@@ -10,7 +10,9 @@
 // Prod models, as the nutrition plan eval (nutrition/harness.ts). Costs real money unless --fake. Out:
 // evals/results/eat-lighter-<timestamp>/report.md + results.json.
 import { join } from "path";
-import { dayNumbers, plateNumbers, WISH_STEP } from "../server/core/nutrition";
+import { dayNumbers, plateNumbers } from "../server/core/nutrition";
+/** The eval's own bar for "lighter" (the app's 3% rule, nutrition.ts WISH_STEP, was removed on 20 Dec; the scorer judges it now). */
+const WISH_STEP = 0.03;
 import { numbersBook } from "../server/dishBook";
 import { addDays } from "../server/dates";
 import type { PlannedMeal, TreeNode } from "../server/core/types";
@@ -44,7 +46,7 @@ async function runOnce(run: number) {
     const before = kcalDays(), plansBefore = list();
     const n0 = k.calls.length;
     const told = await k.op("tell", { lines: [{ text: LINE.text, who: names[LINE.who] ?? LINE.who }] });
-    const done = told?.plan_update ? await k.op("update_plan", { meals: told.plan_update.meals }) : null;
+    const done = told?.plan_update ? await k.op("update_plan", told.plan_update) : null;
     const after = kcalDays(), plansAfter = list();
     const mean = (xs: { kcal: number }[]) => (xs.length ? Math.round(xs.reduce((a, x) => a + x.kcal, 0) / xs.length) : null);
     const mb = mean(before), ma = mean(after);

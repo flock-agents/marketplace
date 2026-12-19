@@ -29,7 +29,7 @@ import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
 import { varietyFindings } from "../server/core/findings";
-import { MAX_REVISE_ROUNDS } from "../server/core/loop";
+import { maxRounds } from "../server/core/loop";
 import { checkPlan, codeChecked } from "../server/core/check";
 import { tierOf } from "../server/core/tiers";
 
@@ -163,7 +163,7 @@ function summary(rows: CallRow[], steps: Step[], logs: string[]): string[] {
   return [
     `Total time: ${s(steps.reduce((a, x) => a + x.ms, 0))}; slowest step: ${s(Math.max(...steps.map((x) => x.ms)))}`,
     `Per purpose (count, avg, max): ${perPurpose.join("; ")}`,
-    `Loops: ${loops.length}; revise rounds per loop: ${rounds.join(", ") || "none"}; at the cap of ${MAX_REVISE_ROUNDS}: ${rounds.filter((n) => n >= MAX_REVISE_ROUNDS).length}`,
+    `Loops: ${loops.length}; revise rounds per loop: ${rounds.join(", ") || "none"}; at the cap of ${maxRounds()}: ${rounds.filter((n) => n >= maxRounds()).length}`,
     `Revise: kept ${count(/^loop: round \d+ kept/)}, answered but not better ${count(/not better, dropped/)}, no answer or cut off ${count(/^loop: revise failed/)}; score failed in a loop ${count(/^loop: score failed/)}`,
     `Biggest reply (thinking included): ${biggest ? `${biggest.out} tokens (${biggest.purpose}, think ${biggest.think})` : "none"}`,
     "", "Still failing at the last scoring:", ...(lastScores ? lastScores.split("\n").filter((l) => /FAIL|NOT MET/.test(l)).map((l) => `- ${l}`) : ["(no scoring)"]),

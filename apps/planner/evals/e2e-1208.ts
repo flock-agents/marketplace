@@ -13,6 +13,9 @@ import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
 type Kit = Awaited<ReturnType<typeof boot>>;
 const NOW = new Date("2026-12-08T12:00:00+05:30");
 import { PROD_UPSTREAM as UPSTREAM } from "./lib/prod";
+import { EVAL_MAX_ROUNDS } from "../server/core/loop";
+// The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
+process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
 /** The fixture's real names out, neutral ones in. */
 const NAMES: [RegExp, string][] = [[/Lata/g, "Meera"], [/Yash/g, "Aarav"], [/Manish/g, "Arun"], [/Appa/g, "Dad"]];
 const neutral = (f: FamilyFixture): FamilyFixture => {

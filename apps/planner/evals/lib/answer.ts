@@ -22,7 +22,7 @@ export function answerText(r: any): string {
 export async function tellTurn(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
-  const done = await k.op("update_plan", { meals: told.plan_update.meals });
+  const done = await k.op("update_plan", told.plan_update);
   const both = (f: string) => [...(done?.[f] ?? []), ...(told[f] ?? [])];
   return { ...told, view: done?.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
     changed: done?.changed ?? [], update: done };
