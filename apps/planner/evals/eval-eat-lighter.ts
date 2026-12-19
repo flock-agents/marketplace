@@ -56,7 +56,8 @@ async function runOnce(run: number) {
     const others = tree.filter((n) => n.kind === "person" && n.id !== WHO).map((n) => n.id);
     const othersChanged = plansAfter.flatMap((m) => others.filter((w) => plate(plansBefore, m, w) !== plate(plansAfter, m, w)).map((w) => `${m.date} ${m.meal} ${w}`));
     const hisChanged = plansAfter.filter((m) => plate(plansBefore, m, WHO) !== plate(plansAfter, m, WHO)).length;
-    const portions = plansAfter.flatMap((m) => (m.portions ?? []).filter((p) => p.who === WHO).map((p) => `${m.date} ${m.meal} ${p.dish} ${p.count}`));
+    // His portion changes as update_plan said them (changed[].portions, in plain words).
+    const portions: string[] = (done?.changed ?? []).flatMap((c: { date?: string; meal: string; portions?: string[] }) => (c.portions ?? []).filter((p) => p.startsWith(`${names[WHO]}:`)).map((p) => `${c.date ?? ""} ${c.meal} ${p}`));
     return { run, ok: planned?.ok === true, ms: Date.now() - t0, before, after, meanBefore: mb, meanAfter: ma, lighter, saidCouldNot,
       pass: (lighter || saidCouldNot) && !othersChanged.length, othersChanged, hisPlatesChanged: hisChanged, hisPortions: portions,
       saved: told?.saved ?? [], notes, owed: told?.plan_update?.meals?.length ?? 0, changed: done?.changed ?? [], updateOk: done?.ok ?? null,
