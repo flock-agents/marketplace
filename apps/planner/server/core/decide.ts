@@ -37,7 +37,8 @@ export const SCORER_SYSTEM = `You check a family's meal plan as a sensible perso
 one question: would this family object? Overlook minor issues (a taste nitpick, a slightly unusual combination, a small number off):
 fail an item only for what this family would really object to, or for a broken rule or target. Judge from this family's own data
 given below (their recent days, their words, code's numbers), never from a general idea of what a meal should be. Code's findings
-are facts to weigh, not verdicts: you decide whether each one makes its item fail. Give each item a quick, sensible verdict.
+are facts to weigh, not verdicts: you decide whether each one makes its item fail. Give each item a quick, sensible verdict. The
+rest of the plan, when listed, is no item: read it only for variety and for what the plan already has around the meals you judge.
 
 A meal item fails when:
 - a hard rule is broken on any plate;
@@ -215,7 +216,8 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
   if (i.change) {
     const wishes = allNeeds(h).flatMap((n) => { const t = baselineNote(h, n, i.plan, i.numbersOf).trim(); return t ? [`  - ${nameOf(h.tree, n.node)}, "${n.text}": ${t}`] : []; });
     const means = meansText(i, now);
-    items.push({ id: "ASK", kind: "ask", key: "ask", meals: [], fallback: changedKeys.length ? changedKeys : changeable, text: [
+    // A failing ask that names no meal falls back to the meals this run changed only; none changed, no meal (the loop plans again).
+    items.push({ id: "ASK", kind: "ask", key: "ask", meals: [], fallback: changedKeys, text: [
       `ASK: what the family asked now: "${i.change}"`,
       "  What changed against the plan before this request (code's):",
       ...(changedKeys.length ? changedKeys.map((k) => `  - ${dayLabel(k.slice(0, 10))} ${k.slice(11)}: ${i.changes![k]}`) : ["  - No meal changed."]),
@@ -277,9 +279,17 @@ export function familyText(i: ScoreInput): string {
   ].join("\n");
 }
 
+/** The plan's meals that are no meal item (a change run's meals it did not change, a fresh plan's meals already planned): the
+ *  scorer's context for variety and for what goes with what (I2, review 2), one line each. */
+export function restText(i: ScoreInput): string[] {
+  const scored = new Set(i.toScore.map(mealKey));
+  const rest = i.plan.filter((m) => !scored.has(mealKey(m))).sort((a, b) => a.date.localeCompare(b.date));
+  return rest.length ? ["The rest of the plan (no items here; for variety and what the plan already has):", ...rest.map((m) => `- ${dayLabel(m.date)} ${dishesLine(m).slice(11)}`), ""] : [];
+}
+
 export function scorerPrompt(i: ScoreInput, items: readonly ScoreItem[], again = false): { system: string; user: string; schema: object } {
   const ids = items.map((x) => x.id);
-  return { system: SCORER_SYSTEM, schema: SCORER_SCHEMA, user: [familyText(i), "Items to answer:", "", ...items.map((x) => `${x.text}\n`),
+  return { system: SCORER_SYSTEM, schema: SCORER_SCHEMA, user: [familyText(i), ...restText(i), "Items to answer:", "", ...items.map((x) => `${x.text}\n`),
     again ? `Your last answer gave no verdict for these ids: ${ids.join(", ")}. Answer each of them now, with its exact id.` : `Answer each of these ids exactly once: ${ids.join(", ")}.`].join("\n") };
 }
 

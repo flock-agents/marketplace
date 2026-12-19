@@ -1,10 +1,13 @@
 // What stands in the way of a target still short after the last round (owner, 20 Dec): one model call names the family's own
 // rules that keep a person's day short, each as one concrete plate change (a dish at a meal, or a portion); code works out the day
 // total each change would reach on the short days. The still-short fact carries them as choices; nothing changes until the family
-// picks one, and a pick is a normal request. Code only computes the numbers; which rule is in the way is the model's judgement.
+// picks one, and a pick is a normal request. Code only computes the numbers; which rule is in the way is the model's judgement. A
+// hard rule (an allergy, a diet, a doctor's limit) is never a choice (review 2 I8): the call is given only the soft needs and the
+// routine's words, and a change whose plate breaks a hard rule (check.ts checkPlan) is dropped.
 import type { Ask } from "./ask";
 import { norm } from "./catalog";
 import { needsText } from "./context";
+import { checkPlan } from "./check";
 import { readUnknownNumbers } from "./loop";
 import { dayNumbers, LABEL, plateNumbers, targetsText, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead } from "./nutrition";
 import { platesFor, presentAt } from "./presence";
@@ -56,8 +59,12 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     const p = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((x) => x.who === who);
     return p ? `  - ${m.date} ${m.meal}: ${p.dishes.join(", ") || "(nothing)"}` : "";
   }).filter(Boolean);
+  // Only what the family may trade (review 2 I8): soft needs and the routine's own words, never a hard rule.
+  const soft: Household = { ...h, tree: h.tree.map((n) => ({ ...n, needs: (n.needs ?? []).filter((x) => !x.hard) })) };
+  const words = [...h.routine.meals.filter((m) => m.usual?.trim()).map((m) => `- ${m.name}: ${m.usual!.trim()}`), ...(h.routine.words ?? []).map((w) => `- ${w}`)];
   const user = [
-    "The family's rules:", needsText(h), "",
+    "The family's rules:", needsText(soft), "",
+    ...(words.length ? ["Their routine, in their words:", ...words, ""] : []),
     `Meals of the day: ${h.routine.meals.map((m) => m.name).join(", ")}`, "",
     "Short:", ...[...groups.values()].flatMap((gs) => {
       const g = gs[0]!;
@@ -83,6 +90,10 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     const changed = i.plan.map((m) => (at(m) ? applied(m, h, x) : m));
     const hits = changed.filter(at);
     if (!hits.length) continue;
+    // A change whose plate breaks a rule code checks (a hard rule, a slot's list; a break the plan did not have) is never offered.
+    const was = new Set(checkPlan(i.plan.filter(at), h, { locked: new Set() }).map((p) => `${p.key}|${p.text}`));
+    const breaks = checkPlan(hits, h, { locked: new Set() }).filter((p) => !was.has(`${p.key}|${p.text}`));
+    if (breaks.length) { log(`in the way: "${x.rule}: ${x.dish}" dropped, its plate breaks a rule (${breaks.map((p) => p.text).join("; ")})`); continue; }
     const got = await readUnknownNumbers(ask, h, hits, book, numbersOf, log, i.facts ?? null);
     const hh = withMealPortions(h, changed, { numbersOf });
     const withRows = got.added.size ? { ...hh, tree: hh.tree.map((n) => (got.added.has(n.id) ? { ...n, portions: [...(n.portions ?? []), ...got.added.get(n.id)!] } : n)) } : hh;

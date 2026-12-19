@@ -27,6 +27,8 @@ const ids = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2}\
 /** Every meal it is asked to plan, made with these dishes for everyone at it. */
 const planned = (dishes: string[]) => (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: [],
   plates: ["self", "son", "husband", "father-in-law", "father"].map((who) => ({ who, dishes })) })) });
+/** Only the meal whose id starts so, made with these dishes for everyone at it. */
+const plannedAt = (start: string, dishes: string[]) => (req: ModelRequest) => ({ meals: planned(dishes)(req).meals.filter((m) => m.id.startsWith(start)) });
 /** The score: the son's need fails Saturday lunch once, then everything passes. */
 const failsLunchOnce = (id = "yash-likes-pasta") => {
   let n = 0;
@@ -49,22 +51,26 @@ const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
 
 describe("tell saves, update_plan re-plans", () => {
   it("a rule: tell saves it and hands over the change in their words; nothing is planned until update_plan, which re-plans once", async () => {
-    const model = fakeModel({ read: [rule("Yash likes pasta")], plan: [{ meals: [] }], revise: [planned(["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
+    // Review 2 I1 + I2: the first plan changes no meal, so the scorer's lunch (a meal this run did not change) is no meal to revise:
+    // the ask failing with no changed meal plans again, with the scorer's reason; that plan changes Saturday lunch.
+    const model = fakeModel({ read: [rule("Yash likes pasta")], plan: [{ meals: [] }, plannedAt(`${SAT}|Lunch`, ["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
     const k = await home(model);
     const before = dishes(k);
     const r = await tell(k, "Yash likes pasta");
     // What it kept waits for update_plan's answer (owner 18 Dec), so it is never acknowledged before the update.
     expect(r.kept).toBeUndefined();
-    expect(r.plan_update).toEqual({ change: "Yash likes pasta", meals: [] });
+    // Review 2 I6: what was kept and the needs saved travel inside plan_update (no state held between the two calls).
+    expect(r.plan_update).toEqual({ change: "Yash likes pasta", meals: [], needs: ["yash-likes-pasta"], kept: ["Yash likes pasta"] });
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
     // Only the read ran: no plan was made, nothing on the plan changed.
     expect(planning(model.purposes())).toEqual([]);
     expect(dishes(k)).toEqual(before);
     const done = await k.op("update_plan", r.plan_update);
     expect(done.ok).toBe(true);
-    // The plan call saw the change and every meal ahead; the scorer failed lunch; one revise fixed it.
+    // The plan call saw the change and every meal ahead; the scorer failed the ask; the plan again fixed it, told why.
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain('What the family asked now: "Yash likes pasta"');
-    expect(planning(model.purposes())).toEqual(["plan", "score", "revise", "score"]);
+    expect(planning(model.purposes())).toEqual(["plan", "score", "plan", "score"]);
+    expect(model.calls.filter((c) => c.purpose === "plan")[1].user).toContain("The last plan did not make this change. Why, as the plan's checker saw it: no pasta on Saturday lunch");
     expect(said(done)).not.toContain("Updated the plan:");
     expect(done.kept.facts).toHaveLength(1);
     expect(done.facts.changed).toMatchObject([{ day: "Saturday", meal: "Lunch", dishes: "Pasta, Moong dal" }]);
@@ -82,7 +88,7 @@ describe("tell saves, update_plan re-plans", () => {
     const k = await home(model);
     const before = dishes(k);
     const r = await tell(k, "change Saturday dinner to rajma");
-    expect(r.plan_update).toEqual({ change: null, meals: [{ date: SAT, meal: "Dinner", want: "rajma" }] });
+    expect(r.plan_update).toEqual({ change: null, meals: [{ date: SAT, meal: "Dinner", want: "rajma" }], kept: ["Saturday dinner: rajma, for this Saturday only"] });
     // The answer itself says to call update_plan, first, ahead of the focus.
     expect(r.next).toMatch(/planner_update_plan/);
     expect(Object.keys(r).indexOf("next")).toBeLessThan(Object.keys(r).indexOf("focus"));
@@ -135,6 +141,29 @@ describe("tell saves, update_plan re-plans", () => {
     expect(planning(model.purposes())).toEqual([]);
   });
 
+  // Review 2 C1: a hard rule saved now is checked once in code on the plan ahead; a plate breaking it forces the plan update, the
+  // family's own words as the change and the breaking meals named, whatever the read's replan said.
+  it("a hard rule the plan ahead breaks forces the update with their words, the breaking meal named, though the read said no re-plan", async () => {
+    const hard = { needs: { upsert: [{ node: "household", text: "no paneer", hard: true, scope: "plate", said: { quote: "no paneer for anyone from now on" } }] }, saved: ["No paneer."], replan: false };
+    const k = await home(fakeModel({ read: [hard] }));
+    const r = await tell(k, "no paneer for anyone from now on");
+    expect(r.plan_update).toMatchObject({ change: "no paneer for anyone from now on", meals: [{ date: SAT, meal: "Dinner" }], needs: ["no-paneer"] });
+  });
+
+  it("a replan with no change words: their own lines are the change", async () => {
+    const soft = { needs: { upsert: [{ node: "son", text: "more greens", hard: false, scope: "plate", said: { quote: "more greens for Yash" } }] }, saved: ["More greens for Yash."], replan: true };
+    const k = await home(fakeModel({ read: [soft] }));
+    const r = await tell(k, "more greens for Yash please");
+    expect(r.plan_update).toMatchObject({ change: "more greens for Yash please", meals: [] });
+  });
+
+  it("a hard rule the plan ahead already keeps forces nothing", async () => {
+    const hard = { needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, scope: "plate", said: { quote: "no mushrooms for anyone" } }] }, saved: ["No mushrooms."], replan: false };
+    const k = await home(fakeModel({ read: [hard] }));
+    const r = await tell(k, "no mushrooms for anyone");
+    expect(r.plan_update ?? null).toBeNull();
+  });
+
   it("a plan question answers from the plan as saved: nothing is re-planned behind it", async () => {
     const model = fakeModel({ read: [rule("Yash likes pasta"), question], plan: [planned(["Pasta", "Moong dal"])], score: [allPass([])], reply: [{ message: "Saturday lunch.", question: null }] });
     const k = await home(model);
@@ -155,6 +184,9 @@ describe("tell saves, update_plan re-plans", () => {
     expect(done).toMatchObject({ ok: false, facts: { failed: COULD_NOT_UPDATE } });
     expect(done.notes).toBeUndefined();
     expect(dishes(k)).toEqual(before);
+    // Review 2 I3: nothing retries a failed update (no owed record), so it never promises one: they ask again, as PLAN_NOT_READY.
+    expect(done.facts.failed).toContain("Ask me again in a few minutes");
+    expect(done.facts.failed).not.toMatch(/try again with your next message/i);
   });
 
   it("a rule already saved, said again: answered from the saved row as Already noted, never silence, no re-plan; a new rule says its saved line", async () => {

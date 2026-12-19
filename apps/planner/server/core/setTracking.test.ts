@@ -224,3 +224,27 @@ describe("set_tracking: one switch for the family", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+// Review 2 I9 + I5: the nutrition facts are each tracked person's whole-day totals for each date listed, every meal of that day
+// counted (a question about one meal still gives the day), and a leftovers meal makes the day partial, never a silent 0.
+describe("the nutrition facts are whole days", () => {
+  const question = (meal: string) => ({ touches: [], answered: [], saved: [], plan_question: `what's for ${meal.toLowerCase()} tomorrow?`, plan_meals: [{ date: "2026-12-03", meal }] });
+  it("a question about one meal gives the whole day's totals", async () => {
+    const { k } = await home(fakeModel({ read: [question("Lunch")] }), on(HOUSE_ALL), PLAN, true, true);
+    const r = await k.op("tell", { lines: [{ id: "q", text: "what's for lunch tomorrow?", who: "Ravi" }] });
+    expect(r.facts.meals.map((m: any) => m.meal)).toEqual(["Lunch"]);
+    // Ravi's adult rows: Phulka 2 and Dal 1 katori at each meal, 150 kcal each: 450 a meal, 900 for the day's two meals.
+    const ravi = r.facts.nutrition.find((x: any) => x.person === "Ravi" && x.date === "2026-12-03");
+    expect(ravi.kcal).toBe(900);
+    expect(ravi.partial).toBeUndefined();
+  });
+
+  it("a leftovers meal on that day makes the day partial", async () => {
+    const plan = PLAN.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? { ...m, status: "leftovers" as const, dishes: [], plates: [] } : m));
+    const { k } = await home(fakeModel({ read: [question("Lunch")] }), on(HOUSE_ALL), plan, true, true);
+    const r = await k.op("tell", { lines: [{ id: "q", text: "what's for lunch tomorrow?", who: "Ravi" }] });
+    const ravi = r.facts.nutrition.find((x: any) => x.person === "Ravi" && x.date === "2026-12-03");
+    expect(ravi.kcal).toBe(450);
+    expect(ravi.partial).toBe(true);
+  });
+});

@@ -187,7 +187,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const logs: string[] = [];
   let lastRead: Record<string, unknown> | null = null;
   const traced: ModelCall = async (req) => { const r = await model(req); if (req.purpose === "read" && r.ok) lastRead = r.json as Record<string, unknown>; return r; };
-  const k = await boot({ dataDir: dir, model: traced, now: () => o.now, household: async () => facts, log: (l) => logs.push(l), ...(o.scorer ? { scorer: o.scorer } : {}), ...(o.decide ? { decide: o.decide } : {}) });
+  const k = await boot({ dataDir: dir, model: traced, now: () => o.now, household: async () => facts, log: (l) => logs.push(l), ...(o.scorer ? { scorer: o.scorer } : {}) });
   const lines = conversation(name);
   const steps: Step[] = [];
   const accept = ACCEPT[name];

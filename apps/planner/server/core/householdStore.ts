@@ -65,18 +65,14 @@ export type SetupState = {
   /** When tracking was offered, once after the first plan's OK: never offered again, answered or not. */
   nutritionOffered?: string | null;
   /** The planner's own nutrition question (nutritionAsk.ts), open until the family's next reply, and every key it ever asked
-   *  ("number:<need id>", "snack:<person id>"): each is asked once. */
+   *  ("number:<need id>"; an older build's "snack:<person id>" too): each is asked once. */
   nutritionAsk?: NutritionAsk | null;
   nutritionAsked?: string[];
   /** The parts of it the family's last reply left unanswered, asked once more at that turn's answer (nutritionAsk.ts unanswered). */
-  nutritionLeft?: Pick<NutritionAsk, "number" | "snack"> | null;
-  /** An older build's offer of dishes found for a target (gone since 5.7.0-beta.6): closed by the family's next reply. */
-  dishOffer?: { dishes: string[]; at: string; line?: string } | null;
+  nutritionLeft?: Pick<NutritionAsk, "number"> | null;
   /** A correction that fit several dishes, asked which (keep.ts whichDishLine): the question, the family's words and the dishes
    *  it fit. Shown to the next read as one of the planner's own open questions; the family's next reply closes it. */
   whichDish?: { ask: string; quote: string; dishes: string[]; at: string } | null;
-  /** Every dish ever offered so (never offered twice). */
-  dishesOffered?: string[];
   /** Each target said to be short ("<person id>|<nutrient>|<min>|<max>", cycle.ts shortKey). */
   shortSaid?: string[];
   /** Each target said to be short, by the same key: the day it was said and what was said (its week and its range of day totals),

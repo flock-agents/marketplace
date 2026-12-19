@@ -61,7 +61,8 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "make wednesday lunch pasta", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toBeUndefined();
-    const done = seen(await k.op("update_plan", { meals: r.plan_update.meals }));
+    // Passed as it is (review 2 I6: what was kept rides inside plan_update).
+    const done = seen(await k.op("update_plan", r.plan_update));
     expect(done.message).toBeUndefined();
     expect(done.facts.changed).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Lunch", dishes: "Pasta" }]);
     expect(done.kept).toEqual({ facts: ["Wednesday lunch: pasta, for this Wednesday only"], plan: "changed" });

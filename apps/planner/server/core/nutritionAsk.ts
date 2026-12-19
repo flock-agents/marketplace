@@ -1,7 +1,8 @@
 // The planner's own nutrition question (owner, 17 Dec): one follow-up asking for a daily number for a wish saved without one, in
 // one short ask the Butler words; asked once a wish, never again after a no. It closes only when the reply answers it: left
 // unanswered, it is asked once more at the next answer, then never (owner AFK ruling, live run 8). The snack offer is gone (owner,
-// 20 Dec: what stands in the way of a target is said with the still-short fact instead); `snack` stays empty in stored asks.
+// 20 Dec: what stands in the way of a target is said with the still-short fact instead; an older home's open one is cleared by
+// upgrades.ts 5.7.13).
 //   - A number in the reply is a target as usual (the read); any firm target replaces the soft wish for the same nutrient. No
 //     number: it stays soft.
 //   - The planner never suggests a number.
@@ -16,10 +17,9 @@ import { andList } from "../messages";
 
 export const NUTRITION_ASK_ID = "nutrition_ask";
 /** The open question, kept until the family's next reply (householdStore SetupState.nutritionAsk). `number`: the wishes asked
- *  for a number; `snack`: the people offered a snack. */
-export type NutritionAsk = { text: string; at: string; number: { who: string; need: string; nutrients: Nutrient[] }[]; snack: string[];
-  /** The keys of the parts asked here a second time ("number:<need id>", "snack:<person id>"): closed by the next reply, whatever it
-   *  says (unanswered). */
+ *  for a number. */
+export type NutritionAsk = { text: string; at: string; number: { who: string; need: string; nutrients: Nutrient[] }[];
+  /** The keys of the parts asked here a second time ("number:<need id>"): closed by the next reply, whatever it says (unanswered). */
   again?: string[];
   /** An update_plan answer has carried it (cycle.ts withOpenAsk): never on another until the family's reply (review R4-5). */
   sent?: boolean };
@@ -74,19 +74,19 @@ export function targetReplacesWish(before: Household, after: Household): Househo
 
 /** The parts of the open question the reply left unanswered (owner AFK ruling, live run 8: the combined ask closed on any reply), to
  *  be asked once more at the next answer: a number part with no target set now for any of its nutrients and no "no number"
- *  (`noNumber`), a snack part with no yes or no. A part already asked a second time closes whatever the reply says. */
-export function unanswered(open: NutritionAsk | null | undefined, before: Household, after: Household, noNumber: boolean | null | undefined): Pick<NutritionAsk, "number" | "snack"> | null {
+ *  (`noNumber`). A part already asked a second time closes whatever the reply says. */
+export function unanswered(open: NutritionAsk | null | undefined, before: Household, after: Household, noNumber: boolean | null | undefined): Pick<NutritionAsk, "number"> | null {
   if (!open) return null;
   const again = new Set(open.again ?? []);
   const key = (n: TreeNode | undefined, k: Nutrient) => JSON.stringify((n?.targets ?? []).filter((t) => t.nutrient === k).map((t) => [t.min ?? null, t.max ?? null]));
   const number = noNumber === true ? [] : open.number.filter((e) => !again.has(`number:${e.need}`) && after.tree.find((n) => n.id === e.who)?.needs.some((x) => x.id === e.need)
     && !e.nutrients.some((k) => key(after.tree.find((n) => n.id === e.who), k) !== key(before.tree.find((n) => n.id === e.who), k)));
-  return number.length ? { number, snack: [] } : null;
+  return number.length ? { number } : null;
 }
 
 /** The question to ask this turn, if any, and the keys asked (kept so nothing is asked twice). */
 export function nutritionAskOf(before: Household, after: Household, asked: readonly string[], speaker: string | null, at: string,
-  facts: HouseholdFacts | null = null, left: Pick<NutritionAsk, "number" | "snack"> | null = null): { ask: AskFact; open: NutritionAsk; keys: string[] } | null {
+  facts: HouseholdFacts | null = null, left: Pick<NutritionAsk, "number"> | null = null): { ask: AskFact; open: NutritionAsk; keys: string[] } | null {
   const had = new Set(before.tree.flatMap((n) => n.needs.map((x) => x.id)));
   const name = (n: TreeNode) => (speaker && n.id === speaker ? "you" : n.name.trim() || n.id);
   const number: NutritionAsk["number"] = [];
@@ -117,6 +117,6 @@ export function nutritionAskOf(before: Household, after: Household, asked: reado
     return `${name(n) === "you" ? "Do you" : `Does ${name(n)}`} have a daily number in mind for ${andList(ks.map((k) => WORD[k]))}?`;
   });
   const text = parts.join(" ");
-  return { ask: { id: NUTRITION_ASK_ID, text }, open: { text, at, number, snack: [], ...(again.length ? { again } : {}) },
+  return { ask: { id: NUTRITION_ASK_ID, text }, open: { text, at, number, ...(again.length ? { again } : {}) },
     keys: number.map((e) => `number:${e.need}`).filter((x) => !again.includes(x)) };
 }

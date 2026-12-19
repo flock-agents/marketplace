@@ -257,9 +257,9 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
 
   it("is the next version after 5.7.4, and waits for the model: the sync steps never pass it", () => {
     expect(MODEL_UPGRADES.map((u) => u.version)).toEqual(["5.7.5", "5.7.6", "5.7.8"]);
-    // 5.7.7 (measures), 5.7.9 (a man's big bowl), 5.7.10 (one snack slot) and stage's two steps again (5.7.11, 5.7.12) come after
-    // them and run once they are done.
-    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9", "5.7.10", "5.7.11", "5.7.12"]);
+    // 5.7.7 (measures), 5.7.9 (a man's big bowl), 5.7.10 (one snack slot), stage's two steps again (5.7.11, 5.7.12) and the open
+    // offers cleared (5.7.13) come after them and run once they are done.
+    expect(UPGRADES.filter((u) => !olderThan(u.version, "5.7.5")).map((u) => u.version)).toEqual(["5.7.7", "5.7.9", "5.7.10", "5.7.11", "5.7.12", "5.7.13"]);
   });
 
   it("on Viru-like notes (a wife, a son aged four): one call; age and sex filled where missing; a kept age stays; stages follow", async () => {
@@ -608,7 +608,7 @@ describe("the 5.7.8 upgrade (measures the numbers read gives)", () => {
     await runModelUpgrades(k.kit.db, () => {}, ask, NOW, (l) => logged.push(l));
     // 5.7.9 runs right after it (no catalog big-bowl rows here).
     expect(logged).toEqual(['data 5.7.8 (measures the numbers read gives): {"numbers":2,"rows":3,"homes":1}', 'data 5.7.9 (a man\'s big bowl): {"rows":0,"cleared":0,"homes":0}',
-      'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
+      'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}', 'data 5.7.13 (open snack and dish offers cleared): {"offers":0,"homes":0}']);
     expect(k.rows("house")[0].data_version).toBe(LAST);
     // One call, for the two dishes no catalog and no family gave numbers for (the catalog's Milk and chai need none).
     expect(model.purposes()).toEqual(["numbers"]);
@@ -713,8 +713,8 @@ describe("the 5.7.9 upgrade (a man's big bowl)", () => {
     const k = await home();
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}', 'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
-    expect(k.rows("house")[0].data_version).toBe("5.7.12");
+    expect(logged).toEqual(['data 5.7.9 (a man\'s big bowl): {"rows":5,"cleared":1,"homes":1}', 'data 5.7.10 (one snack slot and portions on their step): {"slots":0,"rows":0,"homes":0}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}', 'data 5.7.13 (open snack and dish offers cleared): {"offers":0,"homes":0}']);
+    expect(k.rows("house")[0].data_version).toBe("5.7.13");
     expect(of(k, "viru")).toEqual([
       { dish: "Steamed rice", count: 1, by: "model", stage: "man" },
       // A row from before stages were kept: sized for the stage the person has now.
@@ -763,7 +763,7 @@ describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () =>
       { date: "2026-12-22", meal: "Snack for Anay", status: "cook", dishes: ["Banana"], plates: [{ who: "anay", dishes: ["Banana"] }] }] as never, "app");
     const logged: string[] = [];
     runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
-    expect(logged).toEqual(['data 5.7.10 (one snack slot and portions on their step): {"slots":1,"rows":2,"homes":1}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}']);
+    expect(logged).toEqual(['data 5.7.10 (one snack slot and portions on their step): {"slots":1,"rows":2,"homes":1}', 'data 5.7.11 (refill reminders kept for connected homes, for homes on a 5.7 beta): {"kept":0}', 'data 5.7.12 (the two daily messages, for homes on a 5.7 beta): {"own":0,"together":0,"note":0}', 'data 5.7.13 (open snack and dish offers cleared): {"offers":0,"homes":0}']);
     const after = k.planner.week.households.load().household;
     expect(after.routine.meals.map((m) => [m.name, m.time ?? null])).toEqual([["Breakfast", null], ["Lunch", null], ["Evening snack for Ekta", "17:00"], ["Snack", null], ["Snack for Anay", null], ["Dinner", null]]);
     // 0.9 of a big bowl against his usual 1: one step under (¾); 0.6: the nearest (½); 3.5 phulka is on its step.
@@ -771,9 +771,9 @@ describe("the 5.7.10 upgrade (one snack slot and portions on their step)", () =>
     expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
   });
 
-  it("is the last step", () => {
-    expect(UPGRADES.at(-1)!.version).toBe("5.7.12");
-    expect(LAST).toBe("5.7.12");
+  it("is the last step before 5.7.13", () => {
+    expect(UPGRADES.at(-2)!.version).toBe("5.7.12");
+    expect(LAST).toBe("5.7.13");
   });
 });
 
@@ -828,5 +828,42 @@ describe("the 5.7.11 and 5.7.12 upgrades", () => {
     asked.kit.sqlite.run(`UPDATE house SET data_version = '5.7.10'`);
     runUpgrades(asked.kit.db, () => {}, NOW, () => {});
     expect(asked.planner.week.households.load().setup.grocery?.refill).toBeUndefined();
+  });
+});
+
+// Review 2 M7 (b): the snack offer and the found-dishes offer are gone, so one a 5.7 beta left open is cleared: a "yes" to it would
+// do nothing. The number part of an open nutrition question stays.
+describe("the 5.7.13 upgrade (open snack and dish offers cleared)", () => {
+  it("clears an open dish offer and its record, and the snack part of an open nutrition question, keeping its number part", async () => {
+    const k = await boot({ now: () => NOW });
+    getHouse(k.kit.db);
+    const cur = k.planner.week.households.load();
+    const number = [{ who: "self", need: "self:protein", nutrients: ["protein_g"] }];
+    k.planner.week.households.save({ ...cur, setup: { ...cur.setup,
+      dishOffer: { dishes: ["Dish A"], at: NOW.toISOString() }, dishesOffered: ["Dish A"],
+      nutritionAsk: { text: "q", at: NOW.toISOString(), number, snack: ["son"] },
+      nutritionLeft: { number: [], snack: ["son"] } } as never }, "app");
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.7.12'`);
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.13 (open snack and dish offers cleared): {"offers":3,"homes":1}']);
+    const setup = k.planner.week.households.load().setup as Record<string, unknown>;
+    expect(setup.dishOffer).toBeUndefined();
+    expect(setup.dishesOffered).toBeUndefined();
+    expect(setup.nutritionAsk).toEqual({ text: "q", at: NOW.toISOString(), number });
+    expect(setup.nutritionLeft).toBeNull();
+    expect(k.rows("house")[0].data_version).toBe(DATA_VERSION);
+    expect(runUpgrades(k.kit.db, () => {}, NOW, () => {})).toEqual([]);
+  });
+
+  it("changes nothing on a home with no offer open", async () => {
+    const k = await boot({ now: () => NOW });
+    getHouse(k.kit.db);
+    const before = k.planner.week.households.load().setup;
+    k.kit.sqlite.run(`UPDATE house SET data_version = '5.7.12'`);
+    const logged: string[] = [];
+    runUpgrades(k.kit.db, () => {}, NOW, (l) => logged.push(l));
+    expect(logged).toEqual(['data 5.7.13 (open snack and dish offers cleared): {"offers":0,"homes":0}']);
+    expect(k.planner.week.households.load().setup).toEqual(before);
   });
 });

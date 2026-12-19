@@ -169,7 +169,8 @@ describe("a status that is not cooked comes from the family's words for that day
 
 describe("a read missing its non-essential fields is still a read", () => {
   it("touches, answered, saved and plan_ok default instead of dropping the family's message (family-b, 8 Dec)", async () => {
-    expect((READ_SCHEMA as { required?: string[] }).required ?? []).toEqual([]);
+    // Review 2 C1: only `replan` is required (the update is decided on it); every other field defaults.
+    expect((READ_SCHEMA as { required?: string[] }).required ?? []).toEqual(["replan"]);
     const k = await boot({ model: fakeModel({ read: [{ routine: { where: { upsert: [{ id: "son-breakfast", who: "son", meal: "Breakfast", weekdays: WEEKDAYS, where: "packed" }] } } }] }), now: () => NOW });
     const s = k.planner.week.households.load();
     k.planner.week.households.save({ ...s, household: { ...s.household, tree } }, "test");

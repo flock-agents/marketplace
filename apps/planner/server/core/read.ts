@@ -646,6 +646,8 @@ export const READ_SCHEMA = {
     setup_restart: { type: "boolean" },
     answers_ask: { type: "boolean", description: "The new lines reply to the assistant's question (a bare \"no\", \"nothing special\", \"ok\" too) or are about the household's meals, food or groceries; false only when they are wholly about something else." },
   },
+  // Review 2 C1: whether to re-plan is always answered, never left out (left out, it read as no).
+  required: ["replan"],
 };
 
 type RawRead = { nutrition?: unknown; tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];

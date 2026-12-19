@@ -96,7 +96,7 @@ const MEAL_RULES = `How a meal is planned:
   Never a weight or volume in a dish name ("Scrambled eggs", not "200 g scrambled eggs"; "Porridge", not "2 cups porridge"): how much someone
   eats is their portion, which the family says and code keeps. A dish of the family's own keeps the name they gave it, word for
   word, amount words included: the same dish under a shorter name is not another dish. A plate's note is only for an
-  instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
+  instruction that no dish on the plate says ("no rice", "less spicy"); it never restates or counts a dish that is
   on that plate. A change to how much someone eats is never a note: it is a portion row (the meal's portions), or no change.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
   also a meal nobody cooks (ordered in, eaten out, leftovers, skipped), with its status and no dishes.
@@ -206,6 +206,8 @@ export type PlanInput = {
   findings?: string[];
   /** The change the family asked for, in their words: the optional targets are the meals the plan may change for it. */
   change?: string;
+  /** Why the last plan did not make the change (the scorer's reason), for the plan call run again (loop.ts, I1 review 2). */
+  notMade?: string;
   /** Dishes' numbers, with the family's own dish names (`theirs`): each one's nutrient per 100 kcal for the targets, as text
    *  (owner, 17 Dec: code computes the density, the model judges). */
   numbersOf?: (dish: string) => DishNumbers | null;
@@ -360,6 +362,7 @@ function changeSection(i: PlanInput): string[] {
   if (!i.change) return [];
   const open = i.targets.filter((t) => t.optional);
   return [`What the family asked now: "${i.change}"`,
+    ...(i.notMade ? [`The last plan did not make this change. Why, as the plan's checker saw it: ${i.notMade}`] : []),
     LIKED_DISH_RULE, PORTION_RULE, "",
     ...(open.length ? ["Meals you may change for it:", ...open.map((t) => targetLine(i.household, t, false, true)), ""] : [])];
 }

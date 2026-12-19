@@ -48,9 +48,9 @@ describe("plates per person", () => {
     await k.op("plan", { from: "2026-12-03", days: 1 });
     // The plan and the scorer see who eats lunch: the adults only.
     expect(model.calls[0].user).toContain("- 2026-12-03|Lunch\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani");
+    // The plan scorer (testkit's default as in production; review 2 M8): who has each dish, and who is away.
     const score = model.calls[1].user;
-    expect(score).toContain("2026-12-03 Lunch:\n  - yogesh (Yogesh): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n  - kritika (Kritika): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n2026-12-03 Dinner:");
-    expect(score).not.toMatch(/2026-12-03 Lunch:\n(  - .*\n)*  - evani/);
+    expect(score).toContain("M1: Thu 3 Dec Lunch (2026-12-03 Lunch)\n  Dishes (who has each, with their portion):\n  - Missi roti: Yogesh, Kritika\n  - Bhindi sabzi: Yogesh, Kritika\n  Their wishes here: vegetarian, eggs are fine (everyone here); low oil, high protein (everyone here)\n  Not at this meal (eating away, by the family's own routine): Evani\n");
     expect(model.calls[2].purpose).toBe("revise");
     expect(model.calls[2].user).toContain("failed because: yogesh: missi roti is heavier");
     const lunch = k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!;
@@ -67,10 +67,10 @@ describe("plates per person", () => {
     const r = await k.op("plan", { from: "2026-12-03", days: 1 });
     expect(model.purposes()).toEqual(["plan", "score"]);
     expect(model.calls[0].system).toContain("missi roti or paratha for the child from the same dough");
-    expect(model.calls[1].system).toContain("variations from the same dough, batter, pan or pot in the same session add little");
+    // The scorer judges no cooking session (owner, 20 Dec: the cook question was dropped; review 2 M6); it reads who has each dish.
     const score = model.calls[1].user;
-    for (const line of ["  - yogesh (Yogesh): Phulka, Moong dal | needs:", "  - kritika (Kritika): Phulka, Moong dal | needs:",
-      "  - evani (Evani): Missi roti, Moong dal | needs: vegetarian, eggs are fine; a little extra ghee on her chapati"]) expect(score).toContain(line);
+    expect(score).toContain("M2: Thu 3 Dec Dinner (2026-12-03 Dinner)\n  Dishes (who has each, with their portion):\n  - Phulka: Yogesh, Kritika\n  - Moong dal: Yogesh, Kritika, Evani\n  - Missi roti: Evani\n");
+    expect(score).toContain("a little extra ghee on her chapati (Evani)");
     expect(said(r)).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
     expect(said(r)).not.toMatch(/plate|not for/i);
   });

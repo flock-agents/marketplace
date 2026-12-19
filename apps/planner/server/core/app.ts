@@ -7,7 +7,7 @@ import { setting, type Db, type Emit } from "../family";
 import { SETTINGS } from "../db/constants";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
-import type { Decide, ModelCall, WebSearch } from "../model";
+import type { ModelCall, WebSearch } from "../model";
 import { askWith } from "./ask";
 import { planScorer } from "./decide";
 import { llmScorer } from "./score";
@@ -31,8 +31,6 @@ const NEW_DISHES_DEFAULT = Number(SETTINGS.find((x) => x.key === "new_dishes_per
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
-  /** Flock's decision model (`platform.model.decide`): no longer scores (5.7.0-beta.8: the plan scorer is one text call); kept so a
-   *  caller that hands it in still builds. */ decide?: Decide;
   /** Flock's web search (model.ts sdkSearch), for an ingredient's values (ingredients.ts); unavailable without it. */ search?: WebSearch;
   /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
   log?: (line: string) => void;

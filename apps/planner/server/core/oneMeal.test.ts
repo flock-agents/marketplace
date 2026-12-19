@@ -71,7 +71,7 @@ describe("Manish's Saturday: no egg curry, no separate egg, steamed rice for dad
     const k = await familyB(model);
     const before = { bf: meal(k, SAT, "Breakfast"), dinner: meal(k, SAT, "Dinner") };
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(model.calls.find((c) => c.purpose === "score")!.user).toMatch(/code found: [^\n]*Egg curry/);
+    expect(model.calls.find((c) => c.purpose === "score")!.user).toMatch(/Code found: [^\n]*Egg curry/);
     expect(model.purposes()).toContain("revise");
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     expect(revise.user).toContain("Egg curry");

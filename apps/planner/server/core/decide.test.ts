@@ -232,6 +232,27 @@ describe("variety findings", () => {
   });
 });
 
+// Review 2 I1 + I2: a failing ask that names no meal falls back only to the meals the run changed (none: no meal, and the loop plans
+// again); the plan's meals that are no item reach the scorer as context only.
+describe("the ask's fallback and the rest of the plan", () => {
+  const plan = [...day("2026-12-03"), ...day("2026-12-04")];
+  it("a failing ask naming no meal falls back to the changed meals only; with none changed, to no meal", () => {
+    const none = scoreItems(input(plan, { change: "eat a bit lighter" }));
+    const v = readVerdicts({ items: [{ id: "ASK", fail: true, why: "nothing changed", change: "lighten a meal" }] }, none.items);
+    expect(v.get("ASK")).toMatchObject({ kind: "ask", ok: false, meals: [] });
+    const one = scoreItems(input(plan, { change: "eat a bit lighter", changes: { "2026-12-04 Dinner": "everyone: Stew A 1 bowl, was 1.5" } }));
+    expect(readVerdicts({ items: [{ id: "ASK", fail: true, why: "too small", change: "" }] }, one.items).get("ASK")!.meals).toEqual(["2026-12-04 Dinner"]);
+  });
+  it("the plan's meals that are no item are listed as context, never as items", async () => {
+    const users: string[] = [];
+    const ask = (async (_p: string, prompt: { user: string }) => { users.push(prompt.user); return { ok: true, json: answer()(prompt as ModelRequest) }; }) as never;
+    await planScorer(ask)(input(plan, { toScore: [plan[3]!], changeable: ["2026-12-04 Dinner"], change: "eat a bit lighter" }));
+    expect(users[0]).toContain("The rest of the plan (no items here; for variety and what the plan already has):");
+    expect(users[0]).toContain("- Thu 3 Dec Lunch: Bread, Side A");
+    expect(idsOf({ user: users[0]! })).toEqual(["M1", "ASK"]);
+  });
+});
+
 describe("whole-plan scoring", () => {
   it("every round is scored on the whole plan: the same meal items each round, the revised meal judged again with the rest", async () => {
     const lunch = meal("2026-12-03", "Lunch", ["Bread", "Side B"]);

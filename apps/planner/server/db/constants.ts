@@ -1,7 +1,7 @@
 // The app's fixed vocabulary and its one setting. No Drizzle or Bun import here: the pages read these too.
 
 /** The newest data upgrade (upgrades.ts). A household row made fresh starts at it: its data is already in that shape. */
-export const DATA_VERSION = "5.7.12";
+export const DATA_VERSION = "5.7.13";
 
 /** The meals of a day when the family has named none yet (the setup always asks about these three). */
 export const SLOTS = ["Breakfast", "Lunch", "Dinner"] as const;

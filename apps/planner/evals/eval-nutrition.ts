@@ -42,7 +42,6 @@ import { NUMBERS_LABELS } from "./lib/nutrition-labels";
 import { seedFamily, UPSTREAM, type Booted, type FamilyFixture } from "./live-families";
 import { commitSha, PROD_DECIDE, stubSearch } from "./lib/prod";
 import { answerMeals, dishesOf, distance, gapId } from "./lib/plan-answers";
-import { openRouterDecide } from "../scripts/replay-v5";
 import { EVAL_MAX_ROUNDS } from "../server/core/loop";
 // The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
 process.env.PLANNER_MAX_ROUNDS ??= String(EVAL_MAX_ROUNDS);
@@ -181,7 +180,7 @@ async function runScenario(f: FamilyFixture, s: Scenario, people: Person[], targ
   const calls: CallRow[] = [], answers: { purpose: string; json: unknown }[] = [], logs: string[] = [];
   try {
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), now: () => new Date(w.now), log: (l) => logs.push(l),
-      scorer: "decide", decide: openRouterDecide(PROD_DECIDE, decideRows), search: searches, household: async () => (f as { facts?: unknown }).facts ?? null,
+      scorer: "decide", search: searches, household: async () => (f as { facts?: unknown }).facts ?? null,
       model: model(calls, (req, json) => { if (req.purpose === "plan" || req.purpose === "revise") answers.push({ purpose: req.purpose, json }); }) });
     seedFamily(k, { ...f, tree: scenarioTree(f.tree, s, people, targetWho, w.now.slice(0, 10)) });
     const to = addDays(w.from, 6);

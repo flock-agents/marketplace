@@ -12,7 +12,6 @@ import { appModel, arg, spend } from "./lib/model";
 import { checkPlan } from "../server/core/check";
 import { targetOf as t } from "../server/core/shapes";
 import { loadFamily, seedFamily, type FamilyFixture } from "./live-families";
-import { openRouterDecide } from "../scripts/replay-v5";
 import type { CallRow } from "./lib/model";
 import { EVAL_MAX_ROUNDS } from "../server/core/loop";
 // The evals run four revise rounds (owner, 20 Dec); the app runs MAX_REVISE_ROUNDS.
@@ -66,8 +65,8 @@ async function runFamily(family: Rule["family"], upstream: { balanced: string; f
   const rules = RULES.filter((r) => r.family === family && (!process.env.PR_ONLY || process.env.PR_ONLY === family));
   try {
     const k = await boot({ dataDir: dir, dbFile: join(dir, "app.db"), model: appModel({ upstream: { ...upstream, "balanced-reasoning": upstream.reasoning ?? upstream.balanced, best: upstream.best ?? upstream.balanced }, prodTiers: true, onFail: (req, r) => console.log(`  [call failed] ${family} ${req.purpose}: ${r.code} ${String((r as any).message ?? "").slice(0, 400)}`) }), now: () => new Date(NOW),
-      // Scored as prod scores (tiers.ts SCORER "decide"): the decision model, on OpenRouter's decisions API here.
-      scorer: "decide", decide: openRouterDecide(DECIDE, decideRows) });
+      // Scored as prod scores (tiers.ts SCORER "decide"): the plan scorer, one text call (5.7.0-beta.8).
+      scorer: "decide" });
     seedFamily(k, withRules(loadFamily(family), rules));
     const ans: any = await k.op("plan", { week_start: WEEK.from });
     if (process.env.PR_DEBUG) console.log(family, JSON.stringify(ans).slice(0, 600));

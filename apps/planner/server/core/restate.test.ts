@@ -49,7 +49,9 @@ describe("a need said again changes nothing (round 4 D)", () => {
       needs: { upsert: [{ ...WISH, node: "wife", text: "Should have a bit more protein, too", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] },
       replan: true, change: "Ekta needs a bit more protein too" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Ekta needs a bit more protein too", who: "Viru" }] });
-    expect(r.plan_update).toEqual({ change: "Ekta needs a bit more protein too", meals: [] });
+    // Review 2 I6: what the update says about it travels inside plan_update (needs, kept).
+    expect(r.plan_update).toMatchObject({ change: "Ekta needs a bit more protein too", meals: [] });
+    expect(r.plan_update.needs).toHaveLength(1);
   });
 
   // Re-review R1: a degree word is what the need asks ("not too spicy" is not "not spicy"): a change.
@@ -58,7 +60,9 @@ describe("a need said again changes nothing (round 4 D)", () => {
       needs: { upsert: [{ ...WISH, node: "wife", text: "should not be too spicy", said: { quote: "not too spicy for Ekta", by: "Viru" } }], remove: [] },
       replan: true, change: "not too spicy for Ekta" }, "should not be spicy");
     const r = await k.op("tell", { lines: [{ id: "1", text: "not too spicy for Ekta", who: "Viru" }] });
-    expect(r.plan_update).toEqual({ change: "not too spicy for Ekta", meals: [] });
+    // Review 2 I6: what the update says about it travels inside plan_update (needs, kept).
+    expect(r.plan_update).toMatchObject({ change: "not too spicy for Ekta", meals: [] });
+    expect(r.plan_update.needs).toHaveLength(1);
   });
 
   it("a need that asks something else is a change", async () => {

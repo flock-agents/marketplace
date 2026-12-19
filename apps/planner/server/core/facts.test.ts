@@ -146,7 +146,7 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     expect(told.message ?? GROCERY_ASK).toBe(GROCERY_ASK);
     for (const gone of ["messages", "view"]) expect(told[gone]).toBeUndefined();
     // The handoff (owner, 20 Dec): the meal they named, with what they want there; what it kept waits for update_plan's answer.
-    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }] });
+    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }], kept: ["Saturday dinner: something lighter, for this Saturday only"] });
     expect(told.kept).toBeUndefined();
     const done = await k.op("update_plan", told.plan_update);
     for (const gone of ["message", "post_message", "say", "view", "view_how", "saved"]) expect(done[gone]).toBeUndefined();

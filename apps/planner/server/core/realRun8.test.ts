@@ -187,14 +187,18 @@ describe("E: a small fix stays small", () => {
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
-    expect(model.calls[2].user).toContain("Meals that may change:\n2026-12-08 Breakfast, 2026-12-08 Lunch");
+    // Only the two meals this run changed are items (review 2 I2); the rest of the plan goes as context, and nothing there changes.
+    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2.");
+    expect([...model.calls[2].user.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["2026-12-08 Breakfast", "2026-12-08 Lunch"]);
     expect(r.facts.changed).toHaveLength(2);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-07").map((m) => m.dishes.join(", "));
     expect(saved).toEqual(WEEK.filter((m) => m.date <= "2026-12-07").map((m) => m.dishes.join(", ")));
   });
 
   it("a meal that now breaks the stated need changes too (bread toast on another day)", async () => {
-    const touched = [meal("2026-12-08", "Breakfast", ["Masala omelette", "Chapati"])];
+    // Review 2 I2: a change run revises only the meals it changed. The plan call (which may change every meal ahead for the change)
+    // changes Saturday's breakfast too, still with bread toast; the scorer fails it and the revise fixes it.
+    const touched = [meal("2026-12-08", "Breakfast", ["Masala omelette", "Chapati"]), meal("2026-12-05", "Breakfast", ["Egg bhurji", "Bread toast", "Green chutney"])];
     const withToast = WEEK.map((m) => (m.date === "2026-12-05" && m.meal === "Breakfast" ? meal(m.date, m.meal, ["Egg bhurji", "Bread toast"]) : m));
     const fails = { ...allPass(after(touched), [...NEEDS]), needs: [...NEEDS.map((id) => ({ id, met: true, why: "", meals: [] })),
       { id: "no-bread-toast-chapati-with-the-omelette", met: false, why: "Saturday breakfast has bread toast", meals: ["2026-12-05 Breakfast"] }] };

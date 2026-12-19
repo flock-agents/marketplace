@@ -1,8 +1,8 @@
-// The LLM scorer of 5.6 (one call on the four criteria of that cycle), kept as the scorer the core's tests fake (PLANNER_SCORER=llm):
-// its answer is read into the plan scorer's items (decide.ts, 5.7.0-beta.8): one item per meal (a meal fails when any of its plates
-// fails, its plates' reasons together), variety, and each need; its cooking sessions are not read (owner, 20 Dec: the cook question
-// was dropped from the interview). This file also holds what every scorer shares: the scores' shape, the input, and how the loop
-// reads a scoring (failing items, the quality total for ties, the meals to change with their reasons).
+// The LLM scorer of 5.6 (one call on the criteria of that cycle), kept as the scorer some core tests fake (PLANNER_SCORER=llm): its
+// answer is read into the plan scorer's items (decide.ts, 5.7.0-beta.8): one item per meal (a meal fails when any of its plates
+// fails, its plates' reasons together), variety, and each need. It asks nothing about cooking sessions (owner, 20 Dec: the cook
+// question was dropped from the interview). This file also holds what every scorer shares: the scores' shape, the input, and how
+// the loop reads a scoring (failing items, the quality total for ties, the meals to change with their reasons).
 import type { Ask, Asked } from "./ask";
 import { dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
@@ -20,7 +20,7 @@ export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; ch
 export type Scores = { items: Verdict[] };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
-four things and return JSON. Judge only from the household and the plan given (the family's own words first); never assume more.
+three things and return JSON. Judge only from the household and the plan given (the family's own words first); never assume more.
 
 1. meals: for each meal under "Plates to score", the plate of every person eating it (listed with their plate and the needs that
    hold for them there). Judge each person on their own: is it a complete meal for them as this family eats it (their own words
@@ -41,13 +41,7 @@ four things and return JSON. Judge only from the household and the plan given (t
    "extra ghee on her chapati"), a prep step or a cooking tip is a minor issue: score the plate a little lower, never fail it for
    that alone. ${DESCRIBED_MEAL} ${PORTION_SANE} who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
    their needs; 0: not a meal for them), ok false when it fails, why.
-2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
-   dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi
-   roti or a paratha from the roti dough, a ghee roast dosa from the same batter, a less spicy portion set aside before the
-   tempering); a dish with its own separate preparation adds more. Judge it against the time the family said that cook has.
-   score 0 to 10 (10: fits easily; 0: cannot be done), ok, why naming what makes it too much, and meals: the meals it covers
-   that may change.
-3. variety: the whole plan with the recent meals. What the family said must come back comes as often as they said: never a fault,
+2. variety: the whole plan with the recent meals. What the family said must come back comes as often as they said: never a fault,
    and a required repeat that comes less often than said is a problem. Their everyday staple (the roti or rice they eat at every
    meal) is no repeat. Dishes named in a meal's usual words (the family's own words for what that meal is, such as
    a bread or rice) repeat on that meal by design: that is never a variety failure, however many days in a row, and only the
@@ -57,7 +51,7 @@ four things and return JSON. Judge only from the household and the plan given (t
    through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
    problem, and meals: the meals best changed, only from "Meals that may change" (of a repeat between a meal that may change and
    one that may not, name the one that may change).
-4. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
+3. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
    it is broken (for one not met, the meals best changed to meet it).
 
 Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Findings come
@@ -73,12 +67,11 @@ export const SCORE_SCHEMA = {
     meals: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" },
       plates: { type: "array", items: { type: "object", properties: { who: { type: "string" }, score: { type: "number" }, ok: { type: "boolean" }, why: { type: "string" } },
         required: ["who", "score", "ok", "why"] } } }, required: ["date", "meal", "plates"] } },
-    sessions: { type: "array", items: FINDING },
     variety: FINDING,
     needs: { type: "array", items: { type: "object", properties: { id: { type: "string" }, met: { type: "boolean" }, why: { type: "string" }, meals: KEYS },
       required: ["id", "met", "why", "meals"] } },
   },
-  required: ["meals", "sessions", "variety", "needs"],
+  required: ["meals", "variety", "needs"],
 };
 
 /** One of code's findings on a meal (loop.ts): `who` the person whose plate it is about, null for the meal as a whole. */
@@ -168,8 +161,7 @@ export const llmScorer = (ask: Ask): Scorer => (i) => scoreStep(ask, i);
 type LlmPlate = { who?: unknown; score?: unknown; ok?: unknown; why?: unknown };
 type LlmAnswer = { meals?: { date?: unknown; meal?: unknown; plates?: LlmPlate[] }[]; variety?: { score?: unknown; ok?: unknown; why?: unknown; meals?: unknown };
   needs?: { id?: unknown; met?: unknown; why?: unknown; meals?: unknown }[] };
-/** The 5.6 scorer's answer as items: a meal fails when any plate fails (its quality the plates' mean, 0 to 4); variety; each need.
- *  Its sessions are not read. */
+/** The 5.6 scorer's answer as items: a meal fails when any plate fails (its quality the plates' mean, 0 to 4); variety; each need. */
 export function llmItems(j: LlmAnswer): Scores {
   const items: Verdict[] = [];
   for (const m of Array.isArray(j.meals) ? j.meals : []) {

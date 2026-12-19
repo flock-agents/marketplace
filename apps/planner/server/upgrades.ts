@@ -400,6 +400,40 @@ function twoDailyMessagesOnce(tx: Db): Record<string, number> {
   return twoDailyMessages(tx);
 }
 
+/** Open snack and dish offers cleared (review 2 M7 b): the snack offer and the found-dishes offer are gone since 5.7.0-beta.6/8, so a
+ *  "yes" to one left open by a 5.7 beta would do nothing. Each goes: the dish offer and its record of dishes offered, the snack part
+ *  of an open nutrition question (the question itself kept for its number part, else closed), and the snack part of what the last
+ *  reply left unanswered. */
+function offersCleared(tx: Db, _today: string, changes: Change[]): Record<string, number> {
+  let homes = 0, offers = 0;
+  type Ask = { number?: unknown[]; snack?: unknown[] } & Record<string, unknown>;
+  for (const h of tx.select().from(planner_household).all()) {
+    let setup: Record<string, unknown>;
+    try { setup = JSON.parse(h.setup ?? "{}"); } catch { continue; }
+    if (!setup || typeof setup !== "object") continue;
+    let here = 0;
+    const next: Record<string, unknown> = { ...setup };
+    if (next.dishOffer) here++;
+    if ("dishOffer" in next) delete next.dishOffer;
+    if ("dishesOffered" in next) delete next.dishesOffered;
+    const noSnack = (a: unknown): Ask | null | undefined => {
+      if (!a || typeof a !== "object") return a as null | undefined;
+      const x = a as Ask;
+      if (!Array.isArray(x.snack)) return x;
+      if (x.snack.length) here++;
+      const { snack: _snack, ...rest } = x;
+      return Array.isArray(rest.number) && rest.number.length ? rest : null;
+    };
+    if ("nutritionAsk" in next) next.nutritionAsk = noSnack(next.nutritionAsk);
+    if ("nutritionLeft" in next) next.nutritionLeft = noSnack(next.nutritionLeft);
+    if (JSON.stringify(next) === JSON.stringify(setup)) continue;
+    tx.update(planner_household).set({ setup: JSON.stringify(next) }).where(eq(planner_household.id, h.id)).run();
+    changes.push(["planner_household", h.id, "update", "app"]);
+    homes++; offers += here;
+  }
+  return { offers, homes };
+}
+
 /** Every upgrade, oldest first. Add a new one at the end; never change one that has shipped. */
 export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple cart", run: simpleCart },
   { version: "5.6.1", name: "refill reminders kept for connected homes", run: refillKept },
@@ -417,7 +451,8 @@ export const UPGRADES: readonly Upgrade[] = [{ version: "5.6", name: "the simple
   // them in order. A home on a 5.7 beta is past those numbers already, so each runs once more here, guarded so a home that had
   // it changes nothing.
   { version: "5.7.11", name: "refill reminders kept for connected homes, for homes on a 5.7 beta", run: refillKeptOnce },
-  { version: "5.7.12", name: "the two daily messages, for homes on a 5.7 beta", run: twoDailyMessagesOnce }];
+  { version: "5.7.12", name: "the two daily messages, for homes on a 5.7 beta", run: twoDailyMessagesOnce },
+  { version: "5.7.13", name: "open snack and dish offers cleared", run: offersCleared }];
 
 /** An upgrade that needs a model call (it cannot run in the boot's commit): it runs after the boot (runModelUpgrades) and before a
  *  plan turn while it is due, and its version is set only when it is done; null from `run`: not done, tried again next time. The
