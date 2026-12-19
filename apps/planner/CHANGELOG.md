@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.7.0-beta.3
+
+The last fixes before the owner's test (live run 13).
+
+- A target the family's meals can't reach is said plainly (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): no bigger portion for a person with a target and no snack added without asking. The planner's answer carries one fact a person and target, never one a day: "Ekta's target of at least 80 g protein a day is not reachable with the family's current meals: 58–78 g a day, short on all 9 days" (or the days it misses, with the range on those days). The Butler says it once and never says a target moved up or closer.
+- Each short day's line now reaches the plan message, at the end of its own day: the message lists at most five days, and a plan of nine placed none (live run 13). A day past the message has no line; the one fact covers it.
+- A target never raises a portion, in the revise as in the plan (the revise could raise one): a raise it returns for someone with a target is dropped. An "at most" target may lower a portion a small step, and a person's own wish about how much they eat ("eat a bit lighter") moves their portion the asked way.
+- A revise round that is dropped no longer ends the re-plan early: when every failing meal was in dropped rounds, they are tried again, up to the last round. A revise or score call that fails is asked again once; two failures in a row keep the last plan.
+- The list of dishes rich in a nutrient is ranked by the numbers alone, and only dishes denser than the person's day (else than the catalog's middle) are listed: the family's own low dishes (a roti, a paratha) are no longer listed first as "rich in protein"; theirs are marked.
+- Dishes offered for a target keep what the family said about that person's meals: the search for them is given those words (live run 13 offered two heavy dishes for a dinner the family keeps light).
+- A family dish keeps its own name: a re-plan that writes it without its amount words ("Tomato soup" for the family's "One bowl tomato soup") gets the family's name back, and a planner dish with that bare name is never added beside it. The prompts say a family dish keeps its name word for word.
+- "Eat a bit lighter" with no number is judged steadily: while the person's day is where it was before the wish, it is never kept, whatever the scorer says, so their own plates are re-planned (their portions or a lighter dish of theirs); when nothing could be changed, the answer says so plainly. The scorer is shown their numbers before the wish and now.
+- A plan that could not be made is no longer promised ("on its way", live run 13: it never came): nothing retries it, so the answer says nothing was planned and the Butler asks them to send it again. The Sunday message says the same.
+
 ## 5.7.0-beta.2
 
 Plates and nutrition (v2): each person's day as plates you can change, and measures by the type of food.
