@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.7.0-beta.4
+
+Fixes from the owner's test (live run 14). A target gets its review rounds once, then the planner stops chasing it (owner, 19 Dec: "do the 4 rounds of review that we do today and then call it quits after that").
+
+- A re-plan changes only what the request is about: a like for one person, another person's wish or a dish change elsewhere no longer re-plans the week to chase someone's target, and no longer moves the portions of people the request is not about. The target is tried again on a new week's plan, or when the family asks about that person's own target or meals.
+- A target already said to be out of reach is not said again on later, unrelated answers; it is said once more only when the request is about that person (or on a new week's plan). The Butler says nothing about a target when the answer has no entry for it.
+- Portion trims for a person's own wish ("eat a bit lighter") stay when the plan changes for something else: a meal re-planned keeps a person's portion of a dish still on their plate, and a review round that would undo a wish the plan met is not kept.
+- When a requested dish could not be fitted ("Anay likes pasta"), the answer says plainly it was not done.
+- Dishes offered for a target go to a meal the family said nothing about for that person, before a meal whose dishes they described (a light dinner of "one roti with a sabzi" was offered a curry beside it).
+- One snack slot: a yes to the snack offer reuses a slot of that name the same reply saved for that person, instead of adding "Evening snack for Ekta" beside an empty "Evening snack". The add button reads "Add to Ekta's evening snack". Homes with the empty twin lose it on update (5.7.10).
+- On the Week page, removing a dish and adding another in one edit is a swap: the new dish goes only onto the plates that lost one.
+- A packed plate or a meal eaten away gets a dish only when it fits how that meal is packed and eaten.
+- A portion a review round changed sits on the measure's step (¾ big bowl, never "0.9", shown as 1); existing rows move to the step on update (5.7.10). A family dish named with its measure ("One bowl tomato soup") is read in that measure (a bowl is a katori).
+
 ## 5.7.0-beta.3
 
 The last fixes before the owner's test (live run 13).
