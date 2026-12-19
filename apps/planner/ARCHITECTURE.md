@@ -107,6 +107,9 @@ that fails is asked once more; a revise round still unscored is dropped, and a f
 warning (the run never fails for its scoring). Pass = no item fails. `score.ts` keeps the 5.6 LLM scorer for the tests' fakes
 (`PLANNER_SCORER=llm`), its answer read into the same items.
 
+Fix round 4 (5.7.0-beta.11): any failing ask plans again once; a tie goes to the round that fixed an item (`loop.ts keepCandidate`);
+a revise's variety and a target's send-back are worked out from the kept plan, a target carried while its days hold (`decide.ts targetFacts`).
+
 **The plan loop (`core/loop.ts planLoop`; review 2, fix round 3).** Plan, then code's numbers and findings, then the scorer, then at
 most `MAX_REVISE_ROUNDS` (2; the evals run 4) revise rounds on the failing meals in scope. Scope: a fresh plan's every meal it plans;
 a change run's named meals and the meals it changed, fixed after the first plan (a kept plan-again round adds its own). A meal whose

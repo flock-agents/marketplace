@@ -23,7 +23,7 @@
 // names (familyNames) and portions on their measure steps (onStep). Code never adds or takes off a dish.
 import type { Ask } from "./ask";
 import { mealLine, nameOf } from "./context";
-import { mealSig, targetDayLines } from "./decide";
+import { mealSig, targetDayLines, targetFacts } from "./decide";
 import { norm } from "./catalog";
 import { dayLabel, mondayOf } from "../dates";
 import { COUNT, dishKey } from "./shapes";
@@ -416,6 +416,13 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   };
   /** Every meal verdict this run, by the meal item's text (decide.ts mealSig): the same text keeps the same verdict (fix round 3). */
   const verdictBy = new Map<string, Verdict>();
+  /** Every target verdict this run, by its key and day numbers (fix round 4, ruling 6). */
+  const targetVerdictBy = new Map<string, Verdict>();
+  /** Each target on a plan from code's day numbers (decide.ts targetFacts): what it sends back, its distance, its days' signature. */
+  const factsOf = (current: PlannedMeal[], sc: ReadonlySet<string> = scope) => numbersBook ? targetFacts(hh(current), current, numbersOf, baseDays, changeable(current, sc), i.told) : new Map<string, { send: string[]; distance: number; sig: string }>();
+  /** The meals a plan changed against another, by key. */
+  const movedFrom = (was: readonly PlannedMeal[], now: readonly PlannedMeal[]): string[] =>
+    now.filter((m) => { const b = was.find((x) => mealKey(x) === mealKey(m)); return !b || mealLine(b) !== mealLine(m); }).map(mealKey);
   /** Meals a revise changed because another failing item named them, by key, with which items (fix round 3). */
   const askedBy = new Map<string, Set<string>>();
   /** What the kept plan's call left out, with why (fix round 3). */
@@ -423,16 +430,32 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
 
   // Every round is scored on the meals in scope (the same meals each round, so failing counts compare); the plan, variety and
   // target items read the whole plan.
-  const score = async (current: PlannedMeal[], sc: ReadonlySet<string> = scope, left: readonly { what: string; why: string }[] = leftOut) => {
+  const score = async (current: PlannedMeal[], sc: ReadonlySet<string> = scope, left: readonly { what: string; why: string }[] = leftOut,
+    round?: { base: PlannedMeal[]; kept: Scores }) => {
     trace.push("score");
     const changes = changesOf(current);
     const toScore = current.filter((m) => sc.has(mealKey(m)) && m.status !== "skip");
     const variety = varietyOf(current);
+    // A revise round's variety (fix round 4, ruling 3): only repeats with a meal this round changed are judged; the rest are the kept
+    // plan's, context, and a failing repeat the kept plan's verdict named, still there untouched, carries that verdict.
+    let findingsKept: string[] = [], varietyKnown: Verdict | undefined;
+    if (round) {
+      const moved = movedFrom(round.base, current);
+      const touches = (f: string) => moved.some((k) => f.includes(k));
+      findingsKept = variety.judged.filter((f) => !touches(f));
+      variety.judged = variety.judged.filter(touches);
+      const keptVariety = round.kept.items.find((x) => x.kind === "variety" && !x.ok);
+      if (keptVariety && findingsKept.some((f) => keptVariety.meals.some((k) => f.includes(k)))) varietyKnown = keptVariety;
+    }
+    // A target whose day numbers are unchanged since an earlier scoring keeps that verdict (ruling 6).
+    const facts = factsOf(current, sc);
+    const knownTargets = new Map([...facts].flatMap(([key, f]) => { const was = targetVerdictBy.get(`${key}|${f.sig}`); return was ? [[key, was] as const] : []; }));
     const by = Object.fromEntries([...askedBy].filter(([k]) => !!changes[k]).map(([k, v]) => [k, [...v].join(" and ")]));
     const input: ScoreInput = { household: hh(current), plan: current, history: i.history, toScore, changeable: changeable(current, sc), findings: variety.judged,
       notes: codeNotes(current), changes, ...(i.change ? { change: i.change } : {}), wants: Object.fromEntries(Object.entries(wants).filter(([k]) => mustPlan.has(k) || !!changes[k])), removed: removes,
       ...(numbersBook ? { numbersOf, baseDays } : {}), ...(i.told ? { told: i.told } : {}), dishes: theirNames,
-      ...(variety.before.length ? { findingsBefore: variety.before } : {}), ...(Object.keys(by).length ? { askedBy: by } : {}), ...(left.length ? { leftOut: [...left] } : {}) };
+      ...(variety.before.length ? { findingsBefore: variety.before } : {}), ...(Object.keys(by).length ? { askedBy: by } : {}), ...(left.length ? { leftOut: [...left] } : {}),
+      ...(findingsKept.length ? { findingsKept } : {}), ...(varietyKnown ? { varietyKnown } : {}), ...(knownTargets.size ? { knownTargets } : {}) };
     // A meal whose item reads as at an earlier scoring keeps that verdict, never asked again (fix round 3).
     const sigs = new Map(toScore.map((m) => [mealKey(m), mealSig(input, m)]));
     const known = new Map<string, Verdict>();
@@ -442,6 +465,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // Whatever the scorer gave for a carried meal, the earlier verdict holds; every meal verdict is kept by its item's text.
     const items = [...r.json.items.filter((x) => !(x.kind === "meal" && known.has(x.id))), ...known.values()];
     for (const x of items) if (x.kind === "meal" && sigs.has(x.id) && !known.has(x.id)) verdictBy.set(sigs.get(x.id)!, x);
+    for (const x of items) if (x.kind === "target" && facts.has(x.id) && !knownTargets.has(x.id)) targetVerdictBy.set(`${x.id}|${facts.get(x.id)!.sig}`, x);
+    if (knownTargets.size) log(`loop: ${knownTargets.size} target${knownTargets.size === 1 ? "" : "s"} with unchanged days keep that verdict: ${[...knownTargets.keys()].join(", ")}`);
     if (known.size) log(`loop: ${known.size} meal${known.size === 1 ? "" : "s"} unchanged since an earlier scoring keep that verdict: ${[...known.keys()].join(", ")}`);
     const json: Scores = { items };
     log(`scores (quality ${total(json).toFixed(2)}, ${failingCount(json)} failing):\n${scoresLog(json, i.household.tree)}`);
@@ -511,22 +536,34 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   /** An item's name for the revise's "tried before" lines. */
   const itemName = (x: Verdict) => x.kind === "meal" ? `${dayLabel(x.id.slice(0, 10))} ${x.id.slice(11)}` : x.kind === "ask" ? "the change asked"
     : x.kind === "target" ? `${nameOf(i.household.tree, x.who ?? "")}'s target (${x.id.slice(x.id.indexOf(":") + 1).replace(/_g$/, "")})` : x.kind;
+  /** The ask as a dropped round's scoring failed it (fix round 4, ruling 1): it still plans again. */
+  let droppedAsk: Verdict | undefined;
   for (let round = 1; round <= rounds; round++) {
+    // A failing target sends back every changeable meal that person eats on each day over the limit or noticeably lowered, from the
+    // kept plan this round (fix round 4, ruling 5); none found, the meals its verdict named.
+    const facts = factsOf(best);
+    const sent: Scores = { items: bestScores.items.map((x) => x.kind === "target" && !x.ok && facts.get(x.id)?.send.length ? { ...x, meals: facts.get(x.id)!.send } : x) };
     // The scorer's failing meals in scope that may change, with its reasons (score.ts failing): code adds none of its own.
-    const fails = [...failing(bestScores)].filter(([k]) => scope.has(k) && best.some((m) => mealKey(m) === k && mayChange(m)));
-    // The ask failing with no meal to change (none named, none changed: I1, review 2): the plan call again, with the meals it may
-    // change for the change and the scorer's reason, never a revise of every meal.
-    const askNoMeal = i.change && !plannedAgain ? bestScores.items.find((x) => x.kind === "ask" && !x.ok && !x.meals.length) : undefined;
+    const fails = [...failing(sent)].filter(([k]) => scope.has(k) && best.some((m) => mealKey(m) === k && mayChange(m)));
+    // The ask failing, now or in a dropped round, whether or not it named a meal (fix round 4, ruling 1; I1, review 2): the plan call
+    // again with the change, the scorer's reason, and every meal it may change; at most once a run.
+    const askNoMeal = i.change && !plannedAgain ? bestScores.items.find((x) => x.kind === "ask" && !x.ok) ?? droppedAsk : undefined;
     if (!fails.length && !askNoMeal) break;
+    if (askNoMeal && askNoMeal === droppedAsk) for (const k of askNoMeal.meals) {
+      const m = best.find((x) => mealKey(x) === k && mayChange(x));
+      if (m && !fails.some(([f]) => f === k)) fails.push([k, [`the change asked: ${reasonOf(askNoMeal)}`]]);
+    }
     // Each with the portions now of the tracked people who eat it (nutrition.ts portionLines), for a portion step (PORTION_RULE).
     const targets: Target[] = fails.map(([k, why]) => {
       const m = best.find((x) => mealKey(x) === k)!;
       const portions = numbersBook ? portionLines(m, hh(best), numbersOf) : [];
-      return { date: m.date, meal: m.meal, why, ...(portions.length ? { portions } : {}) };
+      // A meal only the ask named is one the plan-again may change, never one it must (fix round 4, ruling 1).
+      const onlyAsk = !!askNoMeal && why.every((w) => w.startsWith("the change asked: "));
+      return { date: m.date, meal: m.meal, why, ...(onlyAsk ? { optional: true } : {}), ...(portions.length ? { portions } : {}) };
     });
     if (askNoMeal) plannedAgain = true;
     // The meals sent back for an item other than the ask: a change there is that item's, never the ask's (fix round 3).
-    for (const x of bestScores.items) if (!x.ok && x.kind !== "ask") for (const k of x.meals) if (targets.some((t) => mealKey(t) === k)) askedBy.set(k, new Set([...(askedBy.get(k) ?? []), x.kind]));
+    for (const x of sent.items) if (!x.ok && x.kind !== "ask") for (const k of x.meals) if (targets.some((t) => mealKey(t) === k)) askedBy.set(k, new Set([...(askedBy.get(k) ?? []), x.kind]));
     const next = askNoMeal
       ? await plan([...targets, ...openOf(best, new Set(targets.map(mealKey)))], best, "plan", i.change, reasonOf(askNoMeal) || "the change asked was not made")
       : await plan(targets, best, "revise");
@@ -540,15 +577,17 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     await learnNumbers(candidate);
     // A plan-again round brings the meals it changed into scope (scored as meal items from now on, once kept).
     const candidateScope = askNoMeal ? scopeOf(candidate, scope) : scope;
-    const s = await score(candidate, candidateScope, candidateLeft);
+    const s = await score(candidate, candidateScope, candidateLeft, { base: best, kept: bestScores });
     // A round whose plan cannot be scored is dropped: the previous kept plan stays (fix round 2).
     if (!s.ok) { snap(round); log(`loop: round ${round} could not be scored (${s.code}): its plan dropped, the kept plan stays`); if (++failedCalls >= 2) { log("loop: two failed calls in a row, the last plan is kept"); break; } continue; }
     failedCalls = 0;
-    // The keep rule (owner, 20 Dec): fewer items the scorer fails (a failing meal once, then the ask, variety, each target); a tie,
-    // the higher quality. Nothing else ranks a round.
+    // The keep rule (owner, 20 Dec; fix round 4 ruling 4 on a tie): keepCandidate.
     const was = failingCount(bestScores), now = failingCount(s.json);
-    const better = now !== was ? now < was : total(s.json) > total(bestScores);
-    log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")}): failing ${was}→${now}, quality ${total(bestScores).toFixed(2)}→${total(s.json).toFixed(2)}`);
+    const ruleMeals = new Set(checkPlan(candidate, hh(candidate), { locked: i.locked, asked: askedNow, ...(has ? { has } : {}) }).map((p) => p.key));
+    const distOf = (f: ReturnType<typeof factsOf>) => new Map([...f].map(([k, x]) => [k, x.distance]));
+    const kept = keepCandidate(bestScores, s.json, { ruleMeals, ...(numbersBook ? { distance: { was: distOf(facts), now: distOf(factsOf(candidate, candidateScope)) } } : {}) });
+    const better = kept.keep;
+    log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")}): failing ${was}→${now}, quality ${total(bestScores).toFixed(2)}→${total(s.json).toFixed(2)}; ${kept.why}`);
     if (better) {
       next.json.newToFamily.forEach((d) => { if (!isOwn(d)) newToFamily.add(d); });
       best = candidate;
@@ -556,6 +595,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       scope = candidateScope;
       leftOut = candidateLeft;
     } else {
+      const lostAsk = s.json.items.find((x) => x.kind === "ask" && !x.ok);
+      if (lostAsk) droppedAsk = lostAsk;
       // What the dropped round changed and the items it made fail, with the scorer's reasons, for the next round (fix round 3).
       const tries = candidate.filter((m) => { const b = best.find((x) => mealKey(x) === mealKey(m)); return !b || mealLine(b) !== mealLine(m); });
       const failedBefore = new Set(bestScores.items.filter((x) => !x.ok).map((x) => `${x.kind}|${x.id}`));
@@ -592,6 +633,27 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const unmet = allNeeds(i.household).filter((n) => !!i.changedNeeds?.has(n.id) && (askFailed || failedNeeds.has(n.id))).map((n) => ({ id: n.id, who: n.node, text: n.text }));
   for (const u of unmet) log(`loop: changed need still not met after the last round: ${u.who} "${u.text}"`);
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, rounds: snapshots, portions, unmet, askFailed };
+}
+
+/** The keep rule (owner, 20 Dec): fewer items the scorer fails (a failing meal once, then the ask, variety, each target) wins. A tie
+ *  (fix round 4, ruling 4): the candidate when it fixed one of the kept plan's failing items and added no new failing rule (a meal
+ *  code finds a hard rule or slot list broken at: `ruleMeals`) or target item; else, with a target failing on both, the plan closer to
+ *  it (code's distance summed over days); else the higher quality; else the kept plan. */
+export function keepCandidate(was: Scores, now: Scores, o: { ruleMeals?: ReadonlySet<string>; distance?: { was: ReadonlyMap<string, number>; now: ReadonlyMap<string, number> } } = {}): { keep: boolean; why: string } {
+  const a = failingCount(was), b = failingCount(now);
+  if (a !== b) return { keep: b < a, why: b < a ? "fewer failing" : "more failing" };
+  const fk = (x: Verdict) => `${x.kind}|${x.id}`;
+  const wasF = new Set(was.items.filter((x) => !x.ok).map(fk)), nowF = now.items.filter((x) => !x.ok), nowK = new Set(nowF.map(fk));
+  const fixed = [...wasF].filter((k) => !nowK.has(k));
+  const added = nowF.filter((x) => !wasF.has(fk(x)) && (x.kind === "target" || (x.kind === "meal" && !!o.ruleMeals?.has(x.id))));
+  if (fixed.length && !added.length) return { keep: true, why: `a tie: it fixed ${fixed.join(", ")}` };
+  const both = nowF.filter((x) => x.kind === "target" && wasF.has(fk(x))).map((x) => x.id);
+  if (both.length && o.distance) {
+    const sum = (m: ReadonlyMap<string, number>) => both.reduce((s, k) => s + (m.get(k) ?? 0), 0);
+    const dw = sum(o.distance.was), dn = sum(o.distance.now);
+    if (Math.abs(dw - dn) >= 0.5) return { keep: dn < dw, why: `a tie: target distance ${Math.round(dw)}→${Math.round(dn)}` };
+  }
+  return { keep: total(now) > total(was), why: "a tie: by quality" };
 }
 
 /** How many items a scoring fails (score.ts failingCount): the keep rule's first measure (owner, 20 Dec). */

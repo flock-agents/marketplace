@@ -100,6 +100,12 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   known?: ReadonlyMap<string, Verdict>;
   /** A change run's variety findings already in the plan before the request: context, never a failure now (fix round 3). */
   findingsBefore?: readonly string[];
+  /** A revise round's variety findings among meals it did not change: the kept plan's, context (fix round 4, ruling 3). */
+  findingsKept?: readonly string[];
+  /** The kept plan's failing variety verdict, carried when a repeat it named is still there among unchanged meals (ruling 3). */
+  varietyKnown?: Verdict;
+  /** Target verdicts carried while that target's day numbers are unchanged since an earlier scoring, by key (ruling 6). */
+  knownTargets?: ReadonlyMap<string, Verdict>;
   /** Meals a revise changed because another failing item asked for it (variety, a target, the meal's own check), by key, with
    *  which: never charged to the ask (fix round 3). */
   askedBy?: Readonly<Record<string, string>>;

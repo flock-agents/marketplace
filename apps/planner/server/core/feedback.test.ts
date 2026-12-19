@@ -180,8 +180,9 @@ describe("M3: feedback", () => {
       touches: [{ date: "2026-12-04", meal: "Lunch", want: "bhindi instead of mixed veg" }], answered: [], saved: [], replan: true, change: "no paneer for anyone from now on, and bhindi instead of mixed veg on friday lunch" };
     const fails = { ...allPass(after, ["veg", "no-paneer"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "no-paneer", met: false, why: "Sunday dinner has paneer", meals: ["2026-12-06 Dinner"] }] };
-    const model = fakeModel({ read: [read], plan: [{ meals: [swap] }], score: [fails, allPass(after.map((m) => (m.date === "2026-12-06" && m.meal === "Dinner" ? fixed : m)), ["veg", "no-paneer"])],
-      revise: [{ meals: [fixed] }], reply: [{ message: "Done.", question: "" }] });
+    // Fix round 4 (ruling 1): the ask failing, a meal named or not, plans again (the meal it named one the plan may change).
+    const model = fakeModel({ read: [read], plan: [{ meals: [swap] }, { meals: [fixed] }], score: [fails, allPass(after.map((m) => (m.date === "2026-12-06" && m.meal === "Dinner" ? fixed : m)), ["veg", "no-paneer"])],
+      reply: [{ message: "Done.", question: "" }] });
     const k = await owner(model, THIS_WEEK);
     k.planner.week.plans.save(topped, "app");
     const r = await tellAndUpdate(k, { lines: [{ text: "no paneer for anyone from now on, and bhindi instead of mixed veg on friday lunch", who: "Yogesh" }] });
@@ -217,11 +218,12 @@ describe("M3: feedback", () => {
     const scoreFails = { ...allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "lunch-is-roti-and-one-sabzi-no-dal", met: false, why: "Thursday lunch still has moong dal", meals: ["2026-12-03 Lunch"] }] };
     const reviseThu = { meals: [meal("2026-12-03", "Lunch", ["Chapati", "Bhindi sabzi"])] };
-    const model = fakeModel({ read: [read], plan: [planWed], score: [scoreFails, allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"])], revise: [reviseThu],
+    // Fix round 4 (ruling 1): the ask failing, a meal named or not, plans again (the meal it named one the plan may change).
+    const model = fakeModel({ read: [read], plan: [planWed, reviseThu], score: [scoreFails, allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"])],
       reply: [{ message: "No more dal at lunch: just roti and one sabzi.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
     // The read sees the plan it is about.
     expect(model.calls[0].user).toContain("2026-12-03 Lunch: Chapati, Bhindi sabzi, Masoor dal");
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
@@ -235,7 +237,9 @@ describe("M3: feedback", () => {
     // Fix round 3: the plan's repeat was there before the request and this change made it no worse: context, no variety item.
     expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, ASK.");
     expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Moong dal");
-    expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: the change asked: Thursday lunch still has moong dal");
+    // Fix round 4 (ruling 1): the plan-again lists the meal the ask named among those it may change, with the scorer's reason.
+    expect(model.calls[3].user).toContain("The last plan did not make this change. Why, as the plan's checker saw it: Thursday lunch still has moong dal");
+    expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  failed because: the change asked: Thursday lunch still has moong dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     // After the first plan (owner 19 Dec): the changed lunches as facts, no message (everyone at them changed alike: no per-person line).

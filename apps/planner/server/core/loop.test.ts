@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { bareKey, failingItems, MAX_REVISE_ROUNDS, maxRounds, onStep, planLoop } from "./loop";
+import { bareKey, failingItems, keepCandidate, MAX_REVISE_ROUNDS, maxRounds, onStep, planLoop } from "./loop";
+import { portionHolders } from "./nutrition";
 import { PLAN_LAST, PLAN_SYSTEM } from "./plan";
 import type { Scorer, ScoreInput, Scores } from "./score";
 import type { Household, PlannedMeal } from "./types";
@@ -317,12 +318,13 @@ describe("the slim plan cycle", () => {
   });
 
   // Fix round 3 (eval 2: every revise round got the identical prompt, a re-roll that never learned why it was dropped).
-  it("a dropped round's meals and why it lost go to the next revise: two revise rounds never get the same prompt", async () => {
+  it("a dropped round's meals and why it lost go to the next round: two rounds never get the same prompt", async () => {
     const revises: string[] = [];
     let k = 0;
     const ask: Ask = async (purpose, prompt) => {
       k++;
-      if (purpose === "revise") revises.push(prompt.user);
+      // Fix round 4 (ruling 1): the ask a dropped round failed brings a plan-again next round, with the same lines.
+      if (k >= 2) revises.push(prompt.user);
       return { ok: true, json: { meals: ids(prompt.user).filter((id) => purpose === "revise" || id.startsWith("2026-12-16")).map((id) => ({ id, status: "cook", dishes: [`Try ${k}`], plates: [{ who: "household", dishes: [`Try ${k}`] }] })) } as any };
     };
     // Round 0 fails Wednesday; every revise round also fails the ask (worse): every revise round is dropped.
@@ -512,3 +514,86 @@ describe("an ask kept on the meal", () => {
   });
 });
 
+
+// Fix round 4 (controller's rulings, 20 Dec): the last dead ends of the plan loop.
+describe("fix round 4", () => {
+  const h = {
+    tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
+    routine: { meals: [{ name: "Lunch" }], where: [], cooks: [], words: [] },
+    weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
+  } as unknown as Household;
+  const meal = (date: string, dish: string): PlannedMeal => ({ date, meal: "Lunch", status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] });
+  const range = [meal("2026-12-15", "Rajma chawal"), meal("2026-12-16", "Dal rice"), meal("2026-12-17", "Aloo paratha")];
+  const base = { household: h, today: "2026-12-14", range, targets: [] as { date: string; meal: string }[], locked: new Set<string>(), history: [], dishNotes: [], newDishesPerWeek: 2, changedNeeds: null };
+  const v = (kind: string, id: string, ok: boolean, extra: object = {}) => ({ id, kind, ok, why: ok ? "fine" : `fails ${id}`, change: ok ? "" : `fix ${id}`, meals: [], quality: null, ...extra });
+  const q = (n: number) => v("meal", "quality", true, { quality: n });
+  const lunch = (date: string, dish: string) => ({ id: `${date}|Lunch`, status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] });
+
+  // Ruling 1: an ask failing runs the plan call again with the change and the scorer's reason, whether or not it named a meal.
+  it("an ask that fails naming a meal plans again (once), never a revise of only that meal", async () => {
+    const asked: { purpose: string; user: string }[] = [];
+    let n = 0;
+    const ask: Ask = async (purpose, prompt) => { asked.push({ purpose, user: prompt.user }); return { ok: true, json: { meals: [lunch(n++ === 0 ? "2026-12-15" : "2026-12-16", "Pasta")] } as any }; };
+    let s = 0;
+    const scorer: Scorer = async () => ({ ok: true, json: { items: s++ === 0 ? [v("ask", "ask", false, { why: "pasta at breakfast", change: "put pasta at a lunch or dinner", meals: ["2026-12-15 Lunch"] })] : [v("ask", "ask", true)] } as Scores });
+    const r = await planLoop(ask, scorer, { ...base, change: "Anay likes pasta" });
+    if (!r.ok) throw new Error("loop failed");
+    expect(asked.map((x) => x.purpose)).toEqual(["plan", "plan"]);
+    expect(asked[1]!.user).toContain("The last plan did not make this change. Why, as the plan's checker saw it: pasta at breakfast");
+    expect(asked[1]!.user).toContain("2026-12-17|Lunch");
+  });
+  it("an ask that failed in a dropped round still plans again next round, with that round's reason", async () => {
+    const asked: { purpose: string; user: string }[] = [];
+    const ask: Ask = async (purpose, prompt) => { asked.push({ purpose, user: prompt.user }); return { ok: true, json: { meals: [lunch("2026-12-16", `Dish ${asked.length}`)] } as any }; };
+    const rounds: Scores[] = [
+      { items: [v("ask", "ask", true), v("meal", "2026-12-16 Lunch", false, { meals: ["2026-12-16 Lunch"] })] } as Scores,
+      { items: [v("ask", "ask", false, { why: "the pasta was left out" }), v("meal", "2026-12-16 Lunch", false, { meals: ["2026-12-16 Lunch"] })] } as Scores,
+      { items: [v("ask", "ask", true)] } as Scores,
+    ];
+    let k = 0;
+    const r = await planLoop(ask, async () => ({ ok: true, json: rounds[Math.min(k++, 2)]! }), { ...base, change: "Anay likes pasta", maxRounds: 2 });
+    if (!r.ok) throw new Error("loop failed");
+    expect(asked.map((x) => x.purpose)).toEqual(["plan", "revise", "plan"]);
+    expect(asked[2]!.user).toContain("Why, as the plan's checker saw it: the pasta was left out");
+  });
+
+  // Ruling 2: every tracked person may get a portion row, not only those with a target or an amount wish.
+  it("every tracked person is a portion holder when tracking is on", () => {
+    const t = { tree: [{ id: "household", kind: "household", nutrition: { on: true } }, { id: "a", kind: "person", needs: [] }, { id: "b", kind: "person", needs: [], targets: [{ nutrient: "protein_g", min: 60 }] }] } as unknown as Household;
+    expect(portionHolders(t).map((p) => p.id)).toEqual(["a", "b"]);
+    expect(portionHolders({ tree: [{ ...t.tree[0]!, nutrition: { on: false } }, t.tree[1]!] } as unknown as Household)).toEqual([]);
+  });
+
+  // Ruling 3: a revise candidate's variety judges only repeats with a meal it changed; the kept plan's repeat it left carries.
+  it("a revise's variety judges only repeats with a meal it changed; a failing repeat left untouched carries its verdict", async () => {
+    const seen: ScoreInput[] = [];
+    let n = 0;
+    const ask: Ask = async (purpose) => ({ ok: true, json: { meals: purpose === "plan" ? [lunch("2026-12-15", "Dal"), lunch("2026-12-16", "Rice"), lunch("2026-12-17", "Dal")] : [lunch("2026-12-16", `Poha ${n++}`)] } as any });
+    const rounds: Scores[] = [
+      { items: [v("variety", "variety", false, { meals: ["2026-12-15 Lunch"] }), v("meal", "2026-12-16 Lunch", false, { meals: ["2026-12-16 Lunch"] })] } as Scores,
+      { items: [v("meal", "2026-12-16 Lunch", true)] } as Scores,
+    ];
+    let k = 0;
+    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: rounds[Math.min(k++, 1)]! }; },
+      { ...base, range: [], targets: range.map((m) => ({ date: m.date, meal: m.meal })), maxRounds: 1 });
+    if (!r.ok) throw new Error("loop failed");
+    expect(seen[0]!.findings.some((f) => f.startsWith("Dish Dal"))).toBe(true);
+    expect(seen[1]!.findings.some((f) => f.startsWith("Dish Dal"))).toBe(false);
+    expect(seen[1]!.findingsKept?.some((f) => f.startsWith("Dish Dal"))).toBe(true);
+    expect(seen[1]!.varietyKnown?.ok).toBe(false);
+  });
+
+  // Ruling 4: the keep rule's tie.
+  it("a tie keeps the candidate that fixed a kept failing item and added no new rule or target failure; else the closer target; else quality", () => {
+    const was = { items: [q(3), v("meal", "A", false)] } as Scores;
+    expect(keepCandidate(was, { items: [q(2), v("meal", "B", false)] } as Scores).keep).toBe(true);
+    expect(keepCandidate(was, { items: [q(2), v("meal", "B", false)] } as Scores, { ruleMeals: new Set(["B"]) }).keep).toBe(false);
+    expect(keepCandidate(was, { items: [q(2), v("target", "p:carbs_g", false)] } as Scores).keep).toBe(false);
+    const t = { items: [q(3), v("target", "p:carbs_g", false)] } as Scores, t2 = { items: [q(2), v("target", "p:carbs_g", false)] } as Scores;
+    expect(keepCandidate(t, t2, { distance: { was: new Map([["p:carbs_g", 30]]), now: new Map([["p:carbs_g", 16]]) } }).keep).toBe(true);
+    expect(keepCandidate(t, t2, { distance: { was: new Map([["p:carbs_g", 16]]), now: new Map([["p:carbs_g", 30]]) } }).keep).toBe(false);
+    expect(keepCandidate(t, t2).keep).toBe(false);
+    expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(3), v("meal", "A", false)] } as Scores).keep).toBe(true);
+    expect(keepCandidate({ items: [q(2), v("meal", "A", false), v("meal", "B", false)] } as Scores, { items: [q(1), v("meal", "A", false)] } as Scores).keep).toBe(true);
+  });
+});

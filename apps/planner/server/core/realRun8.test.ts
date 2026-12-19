@@ -205,13 +205,14 @@ describe("E: a small fix stays small", () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Breakfast", want: "chapati, no bread toast" }],
       needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast") }] }, answered: [], saved: [],
       replan: true, change: "we dont really do bread toast" }],
-      plan: [{ meals: touched }], score: [fails, allPass(after(touched), NEEDS)], revise: [{ meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], reply: [{ message: "No more bread toast.", question: "" }] });
+      // Fix round 4 (ruling 1): the ask failing on a meal plans again, that meal one it may change.
+      plan: [{ meals: touched }, { meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], score: [fails, allPass(after(touched), NEEDS)], reply: [{ message: "No more bread toast.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
     k.planner.week.plans.save(withToast, "app");
     await tellAndUpdate(k, { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
     expect(model.calls[3].user).toContain("- 2026-12-05|Breakfast");
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05").find((m) => m.meal === "Breakfast")!.dishes).toEqual(["Egg bhurji", "Phulka"]);
   });

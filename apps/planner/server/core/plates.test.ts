@@ -178,7 +178,8 @@ describe("a revise may change one person's portion (owner, 16 Dec: prompt guidan
     expect(flat).toContain("a dish name still never carries a count");
     expect(revise.user).toContain("  portions now (each in its dish's unit):\n    - yogesh (Yogesh, adult): Phulka 3 piece");
     const meal = (s: object) => (s as any).properties.meals.items.properties;
-    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(["yogesh"]);
+    // Fix round 4 (ruling 2): every tracked person may get a portion row.
+    expect(meal(revise.schema).portions.items.properties.who.enum).toEqual(["yogesh", "kritika", "evani"]);
     // Nobody with a target (or tracking off): a revise has no portions to answer.
     expect(meal(input("revise", HOME).schema).portions).toBeUndefined();
     expect(meal(plan.schema).portions).toBeUndefined();

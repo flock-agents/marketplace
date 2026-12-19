@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { fakeModel } from "./fakeModel.fixture";
-import { familyText, marginOf, planScorer, readVerdicts, scoreItems, SCORER_SCHEMA, SCORER_SYSTEM, targetChecks } from "./decide";
+import { familyText, marginOf, planScorer, readVerdicts, scoreItems, SCORER_SCHEMA, SCORER_SYSTEM, targetChecks, targetDistance, targetSendDays, type TargetCheck } from "./decide";
 import { staplesOf, varietyFindings } from "./findings";
 import { failing, failingCount } from "./score";
 import { PLAN_LAST, REVISE_LAST, planPrompt } from "./plan";
@@ -368,7 +368,7 @@ describe("fix round 3", () => {
   it("the rubric: a limit over by more than a little, a day lowered by about a tenth, a told minimum, targets in what to change, the light meal", () => {
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
     expect(s).toContain("about a tenth of the target");
-    expect(s).toContain("over a stated limit by more than a little");
+    expect(s).toContain("exceeded by more than about 5% on two or more days, or by more than about 10% on any one");
     expect(s).toContain("never takes a target holder's day further from their target or pushes a day over a limit");
     expect(s).toContain("a light meal is smaller and simpler");
     expect(s).not.toContain("may be left out when no meal fits it");
@@ -389,5 +389,48 @@ describe("fix round 3", () => {
     const v = some.items.find((x) => x.id === "VARIETY")!.text;
     expect(v).toContain("Already in the plan before this request (context, never a failure now):");
     expect(v).toContain("Dish Stew A comes 2 times");
+  });
+});
+
+// Fix round 4 (controller's rulings, 20 Dec): a target sends back the days over its limit or noticeably lowered; the tie-break's
+// distance; a target item carried while its days are unchanged; variety names only meals of the repeat it cites; the rubric.
+describe("fix round 4", () => {
+  const check = (t: { min?: number; max?: number }, days: [string, number | null, number | null][]): TargetCheck =>
+    ({ who: "ravi", target: { id: "t", nutrient: "carbs_g", ...t } as never, days: days.map(([date, before, now]) => ({ date, before, now })),
+      meanBefore: null, meanNow: null, worse: 0, drop: false, told: null });
+  it("a target sends back each day over its limit, or a day lowered by a tenth of the target or more", () => {
+    expect(targetSendDays(check({ max: 150 }, [["d1", 140, 165], ["d2", 120, 120], ["d3", 160, 151]]))).toEqual(["d1", "d3"]);
+    expect(targetSendDays(check({ min: 120 }, [["d1", 100, 80], ["d2", 100, 95], ["d3", null, 60]]))).toEqual(["d1"]);
+  });
+  it("a target's distance: over a limit or under a minimum, summed over the days", () => {
+    expect(targetDistance(check({ max: 150 }, [["d1", 140, 165], ["d2", 120, 120], ["d3", 160, 151]]))).toBe(16);
+    expect(targetDistance(check({ min: 100 }, [["d1", null, 80], ["d2", null, 110]]))).toBe(20);
+  });
+  const TRACKED = { ...HOME, tree: [{ ...HOME.tree[0], nutrition: { on: true } }, HOME.tree[1], { ...HOME.tree[2], targets: [{ id: "p", nutrient: "protein_g", min: 60, said: { quote: "60" } }] }] } as unknown as Household;
+  it("a target item whose days are unchanged keeps its verdict, never asked again", () => {
+    const plan = day("2026-12-15");
+    const was = { id: "ravi:protein_g", kind: "target" as const, ok: false, why: "short", change: "x", meals: [], quality: null, who: "ravi" };
+    const asked = scoreItems(input(plan, { household: TRACKED, numbersOf: () => null }));
+    expect(asked.items.some((x) => x.kind === "target")).toBe(true);
+    const carried = scoreItems(input(plan, { household: TRACKED, numbersOf: () => null, knownTargets: new Map([["ravi:protein_g", was]]) }));
+    expect(carried.items.some((x) => x.kind === "target")).toBe(false);
+    expect(carried.settled).toContainEqual(was);
+  });
+  it("the variety item names only meals in the repeat it cites that may change; a carried variety verdict is settled", () => {
+    const plan = [meal("2026-12-15", "Lunch", ["Dal"]), meal("2026-12-16", "Lunch", ["Rice"]), meal("2026-12-17", "Lunch", ["Dal"])];
+    const f = "Dish Dal comes 2 times in a week of the plan (2026-12-15 Lunch, 2026-12-17 Lunch); not in their recent days.";
+    const { items } = scoreItems(input(plan, { findings: [f], findingsKept: ["Dish Rice comes 2 times (2026-12-16 Lunch)."] }));
+    const v = items.find((x) => x.kind === "variety")!;
+    expect(v.text).toContain("Already in the kept plan, among meals this round did not change (context, never a failure now):");
+    const got = readVerdicts({ items: [{ id: "VARIETY", fail: true, why: "dal twice", change: "swap", meals: ["M2", "M1"] }] }, items);
+    expect(got.get("VARIETY")!.meals).toEqual(["2026-12-15 Lunch"]);
+    const kept = { id: "variety", kind: "variety" as const, ok: false, why: "dal", change: "x", meals: ["2026-12-15 Lunch"], quality: null };
+    const carried = scoreItems(input(plan, { findings: [f], varietyKnown: kept }));
+    expect(carried.items.some((x) => x.kind === "variety")).toBe(false);
+    expect(carried.settled).toContainEqual(kept);
+  });
+  it("the rubric judges pairing by how the family's own cuisine serves the dish, the same test for every cuisine", () => {
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("the same test for every cuisine: a gravy their cuisine eats with rice, served with bread, fails just as a dish eaten with bread fails served with plain rice");
   });
 });

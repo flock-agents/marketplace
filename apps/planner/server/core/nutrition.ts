@@ -214,10 +214,10 @@ export const portionNumbersText = (per: Numbers, count: number, ks: readonly Nut
  *  "Ekta needs more protein" put the dense dish on her plate alone). Read from the read's tags, never the words. */
 export const amountWish = (n: Pick<Need, "hard" | "nutrients" | "loseWeight" | "hungry">): boolean =>
   !n.hard && (!!n.loseWeight || !!n.hungry || (!!n.nutrients?.length && n.nutrients.every((k) => k === "kcal")));
-/** The tracked people a revise may change a portion for (plan.ts PORTION_RULE): those with a target, and those with a soft wish of
- *  their own about how much they eat (amountWish; owner: "make his meals lighter", round 14 fix 8). */
+/** The people a revise may change a portion for (plan.ts PORTION_RULE says when): every tracked person at the meal (fix round 4,
+ *  ruling 2; before, only those with a target or an amount wish, so a plate beside theirs could never move). */
 export const portionHolders = (h: Pick<Household, "tree">): TreeNode[] =>
-  trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && (!!n.targets?.length || (n.needs ?? []).some(amountWish))) : [];
+  trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person") : [];
 
 /** Each tracked person with a target at a meal, with their portion of each dish on their plate there, for the revise round
  *  (owner, 16 Dec): "- sourav (Sourav, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)". The life stage is the

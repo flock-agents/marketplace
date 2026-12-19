@@ -335,8 +335,11 @@ describe("a portion a revise changed at one meal (owner, 16 Dec)", () => {
     const h: Household = { ...h0, tree: h0.tree.map((n) => n.id === "mom" ? { ...n, portions: [{ dish: "Boiled eggs", count: 3, by: "model", stage: "man" }] }
       : n.id === "appa" ? { ...n, portions: [{ dish: "Boiled eggs", count: 1.5, by: "model", stage: "elder" }] } : n) };
     const m = meal("2026-12-15", "Breakfast", { dad: ["Boiled eggs", "Toor dal"], mom: ["Boiled eggs"], appa: ["Boiled eggs"] });
+    // Fix round 4 (ruling 2): every tracked person at the meal has a portion row too.
     expect(portionLines(m, h, numbersOf)).toEqual(["- dad (dad, woman): Boiled eggs 2 piece (≈ 140 kcal, 12 g protein; 8.6 g protein per 100 kcal; bigger eaters here have: mom 3), "
-      + "Toor dal 0.75 katori (≈ 113 kcal, 6.8 g protein; 6 g protein per 100 kcal)"]);
+      + "Toor dal 0.75 katori (≈ 113 kcal, 6.8 g protein; 6 g protein per 100 kcal)",
+      "- appa (appa, elder): Boiled eggs 1.5 piece (≈ 105 kcal; bigger eaters here have: dad 2, mom 3)",
+      "- mom (mom, man): Boiled eggs 3 piece (≈ 210 kcal)"]);
     // A count the family set for the bigger eater is theirs at this meal.
     const fam: Household = { ...h, tree: h.tree.map((n) => n.id === "mom" ? { ...n, portions: [{ dish: "Boiled eggs", count: 3, by: "model", stage: "man" }, { dish: "Boiled eggs", count: 4, by: "family" }] } : n) };
     expect(portionLines(m, fam, numbersOf)[0]).toContain("bigger eaters here have: mom 4)");
