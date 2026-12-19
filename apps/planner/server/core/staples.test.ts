@@ -15,7 +15,7 @@ describe("staples are expected repeats", () => {
     expect(SCORE_SYSTEM.replace(/\s+/g, " ")).toMatch(RULE);
   });
   it("the plan scorer: staples are never repeats, and the variety item lists them from their own recent days with each meal's usual words", () => {
-    expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("Their staples, eaten the way they always eat them, and repeats they asked for are never repeats.");
+    expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("Their staples, the bases and sides eaten alongside the main dish, and repeats they asked for are never repeats.");
     const history = ["2026-11-28", "2026-11-29", "2026-11-30"].map(dinner);
     const plan = ["2026-12-02", "2026-12-03", "2026-12-04"].map(dinner);
     const i = { household, plan, history, toScore: plan, changeable: [], findings: ["a finding"] };

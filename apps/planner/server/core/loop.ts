@@ -76,6 +76,9 @@ export type LoopInput = {
   /** The plan a target's days are compared with where the range has none (an eval's: the run's first plan as it was); else the
    *  first plan of this run. */
   baseline?: PlannedMeal[];
+  /** The plan as an earlier run made it (an eval's replay, evals/scorer-calib.ts): taken as the first plan with no plan call, each
+   *  meal that differs from the range kept as a plan answer is (portions on their steps, a note-only change dropped). */
+  planned?: PlannedMeal[];
 };
 /** `rounds`: the kept plan after each round, the first plan at 0 and revise round k at k (for the eval: stop after 2, 3 or 4).
  *  `unfixed`: code's findings still on the kept plan, logged only. */
@@ -422,7 +425,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     return { date: m.date, meal: m.meal, optional: true, ...(portions.length ? { portions } : {}) };
   }) : [];
   const first0 = [...i.targets.filter((t) => !i.locked.has(mealKey(t))), ...open];
-  if (first0.length) {
+  if (i.planned) best = merge(i.range, take(i.planned.filter((m) => startLine.get(mealKey(m)) !== mealLine(m)), i.range));
+  else if (first0.length) {
     const first = await plan(first0, i.range, "plan", i.change);
     if (!first.ok) return { ok: false, code: first.code, message: first.message, trace };
     // A plan step that planned none of the meals it had to is a failed step: nothing is scored, saved or said as planned.

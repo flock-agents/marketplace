@@ -48,6 +48,19 @@ describe("the slim plan cycle", () => {
     expect(r.plan.find((m) => m.date === "2026-12-17")).toEqual(range[2]);
   });
 
+  it("a plan already made (an eval's replay) is scored as the first plan with no plan call; a note-only change is dropped as a finding", async () => {
+    const seen: ScoreInput[] = [];
+    const asked: string[] = [];
+    const ask: Ask = async (p) => { asked.push(p); return { ok: false, code: "unavailable", message: "none" }; };
+    const noted = { ...range[1]!, plates: [{ who: "household", dishes: ["Dal rice"], note: "smaller" }] };
+    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: scores([]) }; }, { ...base, change: "a bit lighter", planned: [range[0]!, noted, range[2]!], maxRounds: 0 });
+    if (!r.ok) throw new Error("loop failed");
+    expect(asked).toEqual([]);
+    expect(r.trace).toEqual(["score"]);
+    expect(r.plan[1]!.plates[0]!.note).toBeUndefined();
+    expect((seen[0]!.notes ?? []).some((n) => n.key === "2026-12-16 Lunch" && /only the note "smaller"/.test(n.text))).toBe(true);
+  });
+
   it("a locked meal the model returns anyway is dropped and logged", async () => {
     const logs: string[] = [];
     // A must-plan meal on a locked day: the plan answers it, code drops it.

@@ -45,7 +45,9 @@ meal should be. Code's findings and numbers are facts it computed; you decide wh
 A meal item fails when:
 - a hard rule is broken on any plate (code's hard-rule findings are facts: a hard rule broken is a failure);
 - a person's plate goes against what that person, or the family for them, said (their needs and words are given with the plate),
-  or does not give what the family asked for that meal;
+  or does not give what the family asked for that meal. Their words describe the kind of meal they have, not a closed list: a
+  dish of the same kind and weight, or one their recent days show them eating at that meal, fits. A wish about a nutrient with no
+  number is met over their day and week, never at each meal: one meal low in it is no failure;
 - a person's plate misses a part this family always has at that meal: "always" is what their own recent days show at that meal
   for that person, nearly every day, never a general template; a meal the family described for someone (light, small, only one or
   two things) is complete as described;
@@ -61,9 +63,12 @@ numbers: a note on a plate changes no amount), when it is far bigger than their 
 when other people's food changed although cooking one meal for all did not need it. A like that names no meal may be left out when
 no meal fits it; that is no failure. A meal changed although nobody asked is judged as a meal like any other, not here.
 
-The variety item fails when a dish that is not a staple comes in the plan more often than this family has had it in any recent week
-(code gives both counts), or comes right after they just had it. Their staples, eaten the way they always eat them, and repeats
-they asked for are never repeats.
+The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
+family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show (code
+gives both counts and the meals), or when one meal's days fall into a short cycle of the same two or three meals, or when a dish
+comes right after they just had it. A dish spread over different meals of the week tires far less than one at the same meal; a
+dish coming once or twice more than in their recent days is the normal give of a week and no failure. Their staples, the bases
+and sides eaten alongside the main dish, and repeats they asked for are never repeats.
 
 A target item (one person's daily target) fails when their day went down because of this change: code gives the day totals before
 the change (for a new plan, its first version) and now, and whether the drop passes its margin; a drop within the margin is no
@@ -77,7 +82,7 @@ acceptable, 0 not a meal for them). Return JSON.`;
 
 export const SCORER_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
   id: { type: "string" }, why: { type: "string" }, fail: { type: "boolean" }, change: { type: "string" },
-  meals: { type: "array", items: { type: "string" } }, quality: { type: "number" } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
+  meals: { type: "array", items: { type: "string" } }, quality: { type: ["number", "null"] } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
 
 /** One item to judge: `id` code's (M1.. a meal, ASK, VARIETY, T1.. a target), `key` what the verdict is kept under (the meal's key,
  *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing plan or
@@ -164,6 +169,9 @@ function mealText(i: ScoreInput, m: PlannedMeal, id: string): string {
     if (aims) lines.push(`    Their targets: ${aims}`);
   }
   if (!present.length) lines.push("  - nobody eats at home at this meal");
+  // Who is away is said, so a person with no plate here is never read as a plate missing (calibration pass 1: a weekday lunch away).
+  const away = h.tree.filter((n) => n.kind !== "household" && !present.some((e) => e.who === n.id) && !h.tree.some((c) => c.parent === n.id));
+  if (away.length && present.length) lines.push(`  Not at this meal (eating away, by the family's own routine): ${away.map((n) => n.name).join(", ")}`);
   const changed = i.changes?.[key];
   if (changed) lines.push(`  What changed against the plan before this request: ${changed}`);
   const found = [...new Set((i.notes ?? []).filter((n) => n.key === key).map((n) => n.text))];

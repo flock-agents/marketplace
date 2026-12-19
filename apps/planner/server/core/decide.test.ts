@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { fakeModel } from "./fakeModel.fixture";
-import { marginOf, planScorer, readVerdicts, scoreItems, SCORER_SYSTEM, targetChecks } from "./decide";
+import { marginOf, planScorer, readVerdicts, scoreItems, SCORER_SCHEMA, SCORER_SYSTEM, targetChecks } from "./decide";
 import { staplesOf, varietyFindings } from "./findings";
 import { failing, failingCount } from "./score";
 import { PLAN_LAST, REVISE_LAST, planPrompt } from "./plan";
@@ -64,6 +64,23 @@ describe("the items", () => {
     const { items } = scoreItems(input(plan));
     expect(items.map((x) => x.id)).toEqual(["M1", "M2"]);
     expect(items[1]!.text).toContain("Leftovers: no dishes cooked; they eat what is left of the meal before (");
+  });
+});
+
+describe("who is away", () => {
+  it("a person away from a meal by the routine is named as not at it, so no plate is read as missing", () => {
+    const away = { ...HOME, routine: { ...HOME.routine, where: [{ id: "w", who: "ravi", meal: "Lunch", weekdays: ["Thu"], where: "out" }] } } as unknown as Household;
+    const plan = [meal("2026-12-03", "Lunch", ["Bread", "Side A"], ["asha"]), meal("2026-12-03", "Dinner", ["Base", "Stew A"])];
+    const { items } = scoreItems(input(plan, { household: away }));
+    expect(items[0]!.text).toContain("Not at this meal (eating away, by the family's own routine): Ravi");
+    expect(items[0]!.text).not.toContain("- Ravi");
+    expect(items[1]!.text).not.toContain("Not at this meal");
+  });
+});
+
+describe("the answer's shape", () => {
+  it("a null quality on a plan item fits the schema (calibration pass 4: a whole answer was refused for it)", () => {
+    expect(SCORER_SCHEMA.properties.items.items.properties.quality.type).toEqual(["number", "null"]);
   });
 });
 
