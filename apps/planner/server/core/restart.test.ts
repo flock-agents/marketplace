@@ -124,11 +124,11 @@ describe("start the setup again", () => {
     expect(step.ids).toContain("familyLunch");
   });
 
-  it("restartSetup keeps answered, questions, chat and read; clears the plan state; keeps only meal skips", () => {
-    const s = { ...emptySetup(), answered: ["cook"], read: ["a"], chat: [{ who: "Jaya", text: "hi" }], skipped: ["prepHabit", "familyDinner", "lunchWhere"], offer: "x", paused: true, doneAt: "d", ...FIRST_DONE };
+  it("restartSetup keeps answered, questions, chat and read; clears the plan state and the ask counts; keeps only meal skips", () => {
+    const s = { ...emptySetup(), answered: ["special"], read: ["a"], chat: [{ who: "Jaya", text: "hi" }], skipped: ["prepHabit", "familyDinner", "childName"], offer: "x", paused: true, doneAt: "d", asks: { special: { n: 1 } }, ...FIRST_DONE };
     const r = restartSetup(s, "2026-12-08T04:30:00Z");
     expect(r).toMatchObject({ review: "2026-12-08T04:30:00Z", firstPlan: null, feedbackAt: null, settledAt: null, offer: null, paused: false, doneAt: null,
-      skipped: ["familyDinner"], answered: ["cook"], read: ["a"], chat: s.chat });
+      skipped: ["familyDinner"], answered: ["special"], read: ["a"], chat: s.chat, asks: {} });
   });
 
   it("a plan made again after a restart replaces that week's rows, never doubling them", async () => {

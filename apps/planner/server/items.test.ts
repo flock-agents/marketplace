@@ -488,6 +488,7 @@ describe("set_item", () => {
 describe("the Pantry and the item page", () => {
   it("the Pantry lists each item with its cycle and status, never the app; its counts add up", async () => {
     const k = await start();
+    await k.op("set_refill_reminders", { on: true }); // Due by its cycle only with refill reminders on (refill.ts)
     await atta(k);                                                                            // runs out 25 Nov: in stock
     await buys(k, "toor dal", "monthly", "1 kg", ["2026-10-21", "2026-11-01", "2026-11-12"]); // runs out 23 Nov: due tomorrow
     await buys(k, "bhindi", "few_days", "500 g", ["2026-11-14", "2026-11-18"]);              // snoozed below

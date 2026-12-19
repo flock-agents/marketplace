@@ -29,13 +29,13 @@ describe("get_reminder and the shops' orders", () => {
   it("never asks the agent to read: a shop read within 12 hours is left; after that, get_reminder starts its read", async () => {
     const k = await start();
     expect(lists).toHaveLength(1);
-    const first = await k.op("get_reminder", { which: "evening" });
+    const first = await k.op("get_reminder", { which: "morning" });
     expect(first.read_orders_first).toBeUndefined();
     expect(first.messages).toBeDefined();
     await k.reads.idle();
     expect(lists).toHaveLength(1);
     t += ORDERS_FRESH_MS + 60_000;
-    expect((await k.op("get_reminder", { which: "evening" })).read_orders_first).toBeUndefined();
+    expect((await k.op("get_reminder", { which: "morning" })).read_orders_first).toBeUndefined();
     await k.reads.idle();
     expect(lists).toHaveLength(2);
   });
@@ -43,7 +43,7 @@ describe("get_reminder and the shops' orders", () => {
   it("off unless the app turns it on; the prompt never tells the agent to read orders", async () => {
     const k = await start(false);
     t += ORDERS_FRESH_MS + 60_000;
-    await k.op("get_reminder", { which: "evening" });
+    await k.op("get_reminder", { which: "morning" });
     await k.reads.idle();
     expect(lists).toHaveLength(1);
     expect(REMINDER_PROMPT("evening")).not.toContain("read_orders_first");

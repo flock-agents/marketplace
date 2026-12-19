@@ -31,10 +31,12 @@ const WEEK: PlannedMeal[] = [
   dinner("2026-12-13", ["Veg pulao", "Raita"]),
 ];
 
-async function family(model: ReturnType<typeof fakeModel>) {
+/** `beforeFirstPlan`: the same plan out with no first plan made (a quick plan during the setup questions), where the planner
+ *  still writes the message (owner 19 Dec: after the first plan the Butler answers from facts). */
+async function family(model: ReturnType<typeof fakeModel>, beforeFirstPlan = false) {
   const k = await boot({ model, now: NOW });
   const s = k.planner.week.households.load();
-  k.planner.week.households.save({ ...s, household: HOUSE as never, setup: { ...s.setup, firstPlan: { from: "2026-12-07", to: "2026-12-09" }, settledAt: "2026-12-08T05:00:00Z" } }, "test");
+  k.planner.week.households.save({ ...s, household: HOUSE as never, setup: { ...s.setup, ...(beforeFirstPlan ? {} : { firstPlan: { from: "2026-12-07", to: "2026-12-09" }, settledAt: "2026-12-08T05:00:00Z" }), answered: [...s.setup.answered, "apps"] } }, "test");
   k.planner.week.plans.save(WEEK, "app");
   return k;
 }
@@ -63,15 +65,24 @@ describe("'can we make it curd rice for Aarav for dinner' (Navi, Tuesday 15:00)"
     expect(saved(k, "2026-12-09").dishes).toEqual(["Tomato soup", "Phulka", "One ghee roti"]);
   });
 
-  it("shows only the changed dinner, not the whole week, and the words are given only that dinner", async () => {
+  it("shows only the changed dinner, not the whole week, and the words are given only that dinner (before the first plan)", async () => {
     const model = live(CURD);
-    const k = await family(model);
+    const k = await family(model, true);
     const r = await tellAndUpdate(k, { lines: [{ text: CURD, who: "Navi", relation: "spouse" }] });
-    expect(r.message).toStartWith("Saved for this Tuesday only.\n\nUpdated the plan:\n\n*Tuesday*\n• Dinner: Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav\n\nAarav gets curd rice at dinner tonight.");
+    expect(r.message).toStartWith("Updated the plan:\n\n*Tuesday*\n• Dinner: Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav\n\nAarav gets curd rice at dinner tonight.");
     for (const day of ["*Wednesday*", "*Thursday*", "*Sunday*"]) expect(r.message).not.toContain(day);
     const reply = model.calls.find((c) => c.purpose === "reply")!.user;
     expect(reply).toContain("The meals they will see (only these; your words are about these meals and no others):\n*Tuesday*\n• Dinner:");
     expect(reply).not.toContain("Rajma");
+  });
+
+  it("after the first plan: only the changed dinner, as a fact; no reply call", async () => {
+    const model = live(CURD);
+    const k = await family(model);
+    const r = await tellAndUpdate(k, { lines: [{ text: CURD, who: "Navi", relation: "spouse" }] });
+    expect(r.facts.changed).toEqual([{ date: "2026-12-08", day: "Tuesday", meal: "Dinner", dishes: "Moong dal khichdi, Bhindi sabzi, Curd, Curd rice for Aarav" }]);
+    expect(r.facts.meals).toBeUndefined();
+    expect(model.purposes()).not.toContain("reply");
   });
 
   it("a day or a span said keeps every meal the read gave", async () => {
@@ -101,22 +112,24 @@ describe("a change to most of the plan, or a change with 'show me the week', sho
     const model = fakeModel({ read: [{ touches: four, answered: [], saved: [] }], plan: [rewrite], score: [allPass([])], reply: [{ message: "Changed the dinners from Thursday.", question: "" }] });
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "no paneer, chole or rajma this week", who: "Jaya" }] });
-    // The whole plan, five days of it in the chat (owner, 10 Dec): Sunday, the sixth, is on the Week page.
-    for (const day of ["*Tuesday*", "*Wednesday*", "*Thursday*", "*Saturday*"]) expect(r.message).toContain(day);
-    expect(r.message).not.toContain("*Sunday*");
-    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
+    // After the first plan (owner 19 Dec): the whole plan is the subject, so the days ahead go as facts with the Week page link.
+    expect(r.facts.changed).toHaveLength(4);
+    expect(r.facts.meals.map((m: any) => m.day)).toEqual(["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+    expect(r.facts.week_link).toMatch(/#\/week/);
   });
 
   it("one dinner changed and 'send the week' asked: the whole plan", async () => {
     const model = fakeModel({ read: [{ touches: [four[0]], answered: [], saved: [], plan_question: "send the week" }], plan: [rewrite], score: [allPass([])], reply: [{ message: "Thursday is lauki now.", question: "" }] });
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "no rajma thursday, and send the week", who: "Jaya" }] });
-    for (const day of ["*Tuesday*", "*Thursday*", "*Saturday*"]) expect(r.message).toContain(day);
-    expect(r.message).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
+    expect(r.facts.changed.map((m: any) => m.day)).toEqual(["Thursday"]);
+    expect(r.facts.meals).toHaveLength(6);
+    expect(r.facts.week_link).toMatch(/#\/week/);
   });
 });
 
-describe("'whats dinner tomorrow': the words match the dinner shown", () => {
+// The reply's words for a question about the plan are written only before the first plan (owner 19 Dec): these run there.
+describe("'whats dinner tomorrow': the words match the dinner shown (before the first plan)", () => {
   const ask = (...messages: string[]) => fakeModel({
     read: [{ touches: [], answered: [], saved: [], plan_question: "what's dinner tomorrow", plan_meals: [{ date: "2026-12-09", meal: "Dinner" }] }],
     reply: messages.map((message) => ({ message, question: "" })) });
@@ -124,7 +137,7 @@ describe("'whats dinner tomorrow': the words match the dinner shown", () => {
 
   it("words naming Tuesday's dishes are asked again once, with why; the right words are sent", async () => {
     const model = ask(LIVE, "Tomorrow's dinner is tomato soup and phulka, with one ghee roti for Aarav.");
-    const k = await family(model);
+    const k = await family(model, true);
     const r = await tellAndUpdate(k, { lines: [{ text: "whats dinner tomorrow", who: "Navi" }] });
     expect(model.purposes()).toEqual(["read", "reply", "reply"]);
     expect(model.calls[2].user).toContain("Your last words were not used:\nThey named Moong dal khichdi, Bhindi sabzi and Curd, which are not in the meals they will see.");
@@ -135,7 +148,7 @@ describe("'whats dinner tomorrow': the words match the dinner shown", () => {
 
   it("words still naming another meal's dishes are built in code from the shown dinner", async () => {
     const model = ask(LIVE, LIVE);
-    const k = await family(model);
+    const k = await family(model, true);
     const r = await tellAndUpdate(k, { lines: [{ text: "whats dinner tomorrow", who: "Navi" }] });
     expect(r.message).toContain("Here is Wednesday dinner.");
     expect(r.message).not.toContain("khichdi");
@@ -143,7 +156,7 @@ describe("'whats dinner tomorrow': the words match the dinner shown", () => {
 
   it("words that name only the shown dinner are sent as they are, in one reply call", async () => {
     const model = ask("Tomato soup and phulka tomorrow, a ghee roti for Aarav.");
-    const k = await family(model);
+    const k = await family(model, true);
     const r = await tellAndUpdate(k, { lines: [{ text: "whats dinner tomorrow", who: "Navi" }] });
     expect(model.purposes()).toEqual(["read", "reply"]);
     expect(r.message).toContain("Tomato soup and phulka tomorrow");
@@ -154,7 +167,7 @@ describe("'whats dinner tomorrow': the words match the dinner shown", () => {
   });
 });
 
-describe("the Week page link goes only with the whole plan (owner, 8 Dec)", () => {
+describe("the Week page link goes only with the whole plan (owner, 8 Dec; after the first plan as facts, owner 19 Dec)", () => {
   const rewrite = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Lauki sabzi", "Phulka"], plates: EVERYONE.map((who) => ({ who, dishes: ["Lauki sabzi", "Phulka"] })) })) });
 
   it("a one-meal question ('what's for dinner tonight?'): no link", async () => {
@@ -162,8 +175,8 @@ describe("the Week page link goes only with the whole plan (owner, 8 Dec)", () =
       reply: [{ message: "Moong dal khichdi with bhindi sabzi and curd.", question: "" }] });
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "what's for dinner tonight?", who: "Navi" }] });
-    expect(r.message).toContain("*Tuesday*");
-    expect(r.message).not.toContain("Week page");
+    expect(r.facts.meals.map((m: any) => m.day)).toEqual(["Tuesday"]);
+    expect(r.facts.week_link).toBeUndefined();
   });
 
   it("a change of one meal: no link", async () => {
@@ -171,8 +184,8 @@ describe("the Week page link goes only with the whole plan (owner, 8 Dec)", () =
       plan: [rewrite], score: [allPass([])], reply: [{ message: "Thursday is lauki now.", question: "" }] });
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "no rajma on thursday", who: "Jaya" }] });
-    expect(r.message).toContain("Updated the plan:");
-    expect(r.message).not.toContain("Week page");
+    expect(r.facts.changed.map((m: any) => m.day)).toEqual(["Thursday"]);
+    expect(r.facts.week_link).toBeUndefined();
   });
 
   it("the whole plan shown ('send the week'): the link", async () => {
@@ -180,10 +193,9 @@ describe("the Week page link goes only with the whole plan (owner, 8 Dec)", () =
       reply: [{ message: "Here is the week.", question: "" }] });
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "send the week", who: "Jaya" }] });
-    for (const day of ["*Tuesday*", "*Saturday*"]) expect(r.message).toContain(day);
-    expect(r.message).not.toContain("*Sunday*");
-    expect(r.message).toContain("[Week page](/");
-    // A later whole-plan message keeps its link inline, and is one message.
+    expect(r.facts.meals.map((m: any) => m.day)).toEqual(["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+    expect(r.facts.week_link).toMatch(/^\//);
+    expect(r.message ?? null).toBeNull();
     expect((r as { messages?: unknown }).messages).toBeUndefined();
   });
 
@@ -248,7 +260,7 @@ describe("the pieces", () => {
 });
 
 describe("where the first plan starts (owner, 8 Dec: Jaya asked at 3 pm, lunch was already decided)", () => {
-  const ALL = ["whoCooks", "cook", "prepHabit", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
+  const ALL = ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently", "apps"];
   const asked = (req: ModelRequest) => ({ meals: ids(req).map((id) => ({ id, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
   async function first(at: string, meals: RoutineMeal[] = [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }]) {
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "Your week.", question: "" }] });
@@ -267,7 +279,7 @@ describe("where the first plan starts (owner, 8 Dec: Jaya asked at 3 pm, lunch w
     expect(targets).not.toContain("2026-12-08|Breakfast");
     expect(targets).not.toContain("2026-12-08|Lunch");
     expect(targets.at(-1)).toBe("2026-12-10|Dinner");
-    expect(k.planner.week.households.load().setup.firstPlan).toEqual({ from: "2026-12-08", to: "2026-12-10" });
+    expect(k.planner.week.households.load().setup.firstPlan).toMatchObject({ from: "2026-12-08", to: "2026-12-10" });
   });
 
   it("from 16:00: tomorrow, the whole day", async () => {

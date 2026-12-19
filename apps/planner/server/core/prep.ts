@@ -21,11 +21,20 @@ export const PREP_RULES: Record<PrepKind, { default: "home" | "buy" | "ask"; nig
 
 /** The family's habit for one prep item: made at home or bought ready, where it was heard and when. `item`: a word narrowing
  *  it ("chicken" for marinated chicken); none for the whole kind. */
-export type PrepHabit = { kind: PrepKind; item?: string | null; value: "home" | "buy"; from: "interview" | "chat" | "sunday"; quote?: string | null; at: string };
+/** `from`: where it was heard. "orders" and "request" are inferred, never said: a ready-made prep item in the home's order
+ *  history ("orders", items.ts) or one they asked to order or put on the cart ("request", cart.ts). "interview" is only on
+ *  habits kept before 18 Dec, when setup still asked a prep question. */
+export type PrepHabit = { kind: PrepKind; item?: string | null; value: "home" | "buy"; from: "interview" | "chat" | "sunday" | "reminder" | "orders" | "request"; quote?: string | null; at: string };
 
+/** A habit code inferred from what the home buys, not one the family said. */
+export const inferredHabit = (h: Pick<PrepHabit, "from">): boolean => h.from === "orders" || h.from === "request";
 const itemKey = (h: Pick<PrepHabit, "kind" | "item">) => `${h.kind}|${norm(h.item ?? "")}`;
-/** The habits with `h` in: the same kind and item answered again replaces the old answer (newest wins). */
-export const withHabit = (habits: readonly PrepHabit[], h: PrepHabit): PrepHabit[] => [...habits.filter((x) => itemKey(x) !== itemKey(h)), h];
+/** The habits with `h` in: the same kind and item answered again replaces the old answer (newest wins). What the family said
+ *  always wins over an inferred habit (owner, 17 Dec): an inferred one never replaces a said one of the same kind and item; a
+ *  said one replaces an inferred one; among inferred ones the newest wins. */
+export const withHabit = (habits: readonly PrepHabit[], h: PrepHabit): PrepHabit[] =>
+  inferredHabit(h) && habits.some((x) => itemKey(x) === itemKey(h) && !inferredHabit(x)) ? [...habits]
+    : [...habits.filter((x) => itemKey(x) !== itemKey(h)), h];
 /** A prep word as one of the kinds ("ferment", "batter", "soak_overnight"); null for anything else. */
 export const prepKindOf = (word: unknown): PrepKind | null => {
   const w = String(word ?? "").trim().toLowerCase().replace(/\s+/g, "_");
@@ -44,7 +53,10 @@ export function habitFor(habits: readonly PrepHabit[], prep: PrepAhead, dish: st
   const mine = habits.filter((h) => h.kind === kind);
   const named = mine.filter((h) => h.item && norm(h.item).split(" ").every((w) => words.has(w.replace(/s$/, ""))));
   const pick = (xs: PrepHabit[]) => [...xs].sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null;
-  return pick(named) ?? pick(mine.filter((h) => !h.item));
+  // What they said, whenever said, comes before anything inferred from their orders (owner, 17 Dec).
+  const said = (xs: PrepHabit[]) => xs.filter((h) => !inferredHabit(h)), guessed = (xs: PrepHabit[]) => xs.filter(inferredHabit);
+  const kindOnly = mine.filter((h) => !h.item);
+  return pick(said(named)) ?? pick(said(kindOnly)) ?? pick(guessed(named)) ?? pick(guessed(kindOnly));
 }
 /** Whether a dish's prep is done at home or bought: the family's habit, else the kind's default (an asked kind not answered is home). */
 export const prepMode = (habits: readonly PrepHabit[], prep: PrepAhead, dish: string): "home" | "buy" =>
@@ -86,6 +98,57 @@ export function prepTonightLine(dish: string, prep: PrepAhead, slot: string, dat
     case "marinate": return `Tonight: marinate the ${item} for ${when}${named}.`;
     case "set_curd": return `Tonight: set the curd for ${when}${named}.`;
   }
+}
+
+/** Tonight's home prep as one statement (owner, 17 Dec): the "Tonight: …" pieces joined with commas and "and" into one
+ *  sentence, each piece in its own words ("Tonight: soak the rajma for tomorrow's lunch and set the dosa batter to ferment for
+ *  tomorrow's breakfast."); a line that is not a "Tonight:" piece (the dough's "make it tomorrow morning, or tonight") stays its
+ *  own sentence after it. One piece: the line as it was. */
+export function tonightStatement(lines: readonly string[]): string[] {
+  const pieces = lines.filter((l) => l.startsWith("Tonight: ")).map((l) => l.slice("Tonight: ".length).replace(/\.$/, ""));
+  const rest = lines.filter((l) => !l.startsWith("Tonight: "));
+  if (pieces.length <= 1) return [...lines];
+  const joined = `${pieces.slice(0, -1).join(", ")} and ${pieces[pieces.length - 1]}`;
+  return [`Tonight: ${joined}.`, ...rest];
+}
+
+/** The kinds asked about (batter, sprouts) whose habit is only assumed: those among `preps` (the prep said tonight, or in the
+ *  Sunday line) with no habit for the dish from any source, said or inferred. */
+export function assumedKinds(preps: readonly { dish: string; prep: PrepAhead }[], habits: readonly PrepHabit[]): PrepKind[] {
+  const out = new Set<PrepKind>();
+  for (const x of preps) {
+    const k = KIND_OF_PREP[x.prep];
+    if (PREP_RULES[k].default === "ask" && !habitFor(habits, x.prep, x.dish)) out.add(k);
+  }
+  return (["batter", "sprout"] as PrepKind[]).filter((k) => out.has(k));
+}
+/** The line under the prep while its habit is only assumed (owner, 17 Dec), naming only those kinds; said every time until they
+ *  answer either way. Null with none. */
+export function prepClarifyLine(kinds: readonly PrepKind[]): string | null {
+  const words = kinds.map((k) => (k === "sprout" ? "sprouts" : k === "batter" ? "batter" : null)).filter((w): w is "sprouts" | "batter" => !!w);
+  if (!words.length) return null;
+  return words.length === 1 ? `If you buy ${words[0]} ready, tell me and I'll add ${words[0] === "sprouts" ? "them" : "it"} to the cart instead.`
+    : `If you buy ${words.join(" or ")} ready, tell me and I'll add them to the cart instead.`;
+}
+/** How the line under the prep starts: a reply after it about a habit was heard there. */
+export const PREP_CLARIFY_START = "If you buy ";
+
+/** A ready-made prep item in what the home buys (an order line's or a cart request's words), as the habit it shows: bought
+ *  batter (idli / dosa / uttapam / appam / dhokla batter, "idli dosa batter"), sprouts ("moong sprouts", "sprouted moong"),
+ *  marinated meat ("marinated chicken": item the meat), and canned or boiled legumes ("canned chole", "boiled chana", "rajma in brine": a soak, item the legume). Curd is already
+ *  bought by default: never inferred. Null for anything else (plain "moong dal" or "rajma" is the dry legume: soaked at home). */
+export function boughtPrepHabit(words: string): { kind: PrepKind; item: string | null } | null {
+  const w = ` ${norm(words)} `;
+  if (/ (idli|dosa|uttapam|appam|dhokla|paniyaram)s? (dosa )?batter /.test(w) || / batter (idli|dosa) /.test(w)) return { kind: "batter", item: null };
+  if (/ sprouts? /.test(w) || / sprouted /.test(w)) return /brussels/.test(w) ? null : { kind: "sprout", item: null };
+  const meat = / marinated (chicken|mutton|fish|prawns?|paneer|lamb|pork|beef) /.exec(w);
+  if (meat) return { kind: "marinate", item: meat[1].replace(/s$/, "") };
+  const legume = / (chole|chana|chickpeas?|rajma|kidney beans?|lobia) /.exec(w);
+  if (legume && / (canned|tinned|boiled|ready to (eat|cook)|in brine|cooked) /.test(w)) {
+    const l = legume[1].replace(/s$/, "");
+    return { kind: "soak", item: l === "chickpea" ? "chole" : l === "kidney bean" ? "rajma" : l };
+  }
+  return null;
 }
 
 /** What a bought prep is on the cart as (owner, 11 Dec: it joins the cart like any item the meal needs): "Idli dosa batter",
@@ -145,7 +208,8 @@ export function weekPrepLine(meals: readonly { date: string; dishes: readonly { 
 export const PREP_LINE_START = "Night-before prep:";
 
 const KIND_WORDS: Record<PrepKind, string> = { soak: "soaking", batter: "batter", sprout: "sprouts", dough: "dough", marinate: "marinated meat", set_curd: "curd" };
-/** The saved line for a habit, in code's words: "Saved: you buy batter ready.", "Saved: you make sprouts at home.". */
+/** The saved line for a habit, in code's words: "Saved: you buy batter ready.", "Saved: you make sprouts at home.". Logged
+ *  only since owner 18 Dec, never said in chat (cycle.ts SAVED_LINE). */
 export function prepHabitLine(kind: PrepKind, item: string | null, value: "home" | "buy"): string {
   const what = kind === "marinate" ? `marinated ${item ?? "meat"}` : kind === "soak" ? `${item ?? "beans"} soaked` : item ? `${item} ${KIND_WORDS[kind]}`.replace(/^(\w+) curd$/, "$1") : KIND_WORDS[kind];
   if (value === "buy" && kind === "soak") return `Saved: you use ${item ?? "beans"} ready, no soaking.`;

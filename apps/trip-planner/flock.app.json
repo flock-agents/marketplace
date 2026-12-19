@@ -5,7 +5,7 @@
   "family": { "shareReason": "so they can look at the plan too", "joinLine": "Ask me \"what's the plan\" or to change a day." },
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.13.1",
+  "version": "0.13.2-beta.1",
   "minFlockVersion": "0.34.0",
   "type": "fullstack",
   "access": "private",
@@ -61,7 +61,7 @@
     }
   ],
   "agentInterface": {
-    "offer": { "label": "Planning a family holiday", "order": 3 },
+    "offer": { "label": "Planning a family holiday", "order": 3, "tip": "Btw, tell me where and when your next trip is, and I'll line up travel and stay options." },
     "setup": {
       "status": "status",
       "skill": "trip-setup",

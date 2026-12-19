@@ -10,6 +10,7 @@ import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
+import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
 const guide = readFileSync(join(import.meta.dir, "..", "skills", "planner", "instructions.md"), "utf8");
@@ -33,15 +34,22 @@ const GONE = ["set_meal", "set_dish", "set_family_dishes", "set_slots", "set_hou
 
 describe("the routines start when the planner is ready", () => {
   it("each routine says what it starts with, and the manifest needs the Flock that starts them", () => {
-    const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned", "afternoon-reminder": "Starts once your first week of meals is planned",
-      "evening-reminder": "Starts once you connect a grocery app or plan your first week", "order-clock": "Starts with your first order" };
-    // Flock 0.32.0-beta.1 is the release with platform.jobs (the order and shop-read jobs) and agent-job.ended.
-    expect(manifest.minFlockVersion).toBe("0.32.0");
-    expect(manifest.version).toBe("5.6.1");
+    const said: Record<string, string> = { "weekly-plan": "Starts once your first week of meals is planned",
+      "evening-reminder": "Starts once you connect a grocery app or plan your first week", "evening-prep": "Starts once your first week of meals is planned",
+      "order-clock": "Starts with your first order" };
+    // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
+    // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
+    expect(manifest.minFlockVersion).toBe("0.34.4-beta.1");
+    expect(manifest.version).toBe("5.6.2-beta.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
     for (const r of manifest.routines) expect(r.startsWhen, r.id).toBe(said[r.id]);
+  });
+
+  it("each routine says how far Flock may move its time: the prep only within its evening window, the order clock never", () => {
+    const moves = Object.fromEntries(manifest.routines.map((r: { id: string; timeMoves?: unknown }) => [r.id, r.timeMoves]));
+    expect(moves).toEqual({ "weekly-plan": "free", "evening-reminder": "free", "evening-prep": { from: PREP_EARLIEST, to: PREP_LATEST }, "order-clock": "fixed" });
   });
 });
 
@@ -151,7 +159,7 @@ describe("the agent's interface", () => {
     const { joiner: _joiner, ...ownerSetup } = manifest.agentInterface.setup;
     expect(ownerSetup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "update_plan", "import_order_history", "set_shopping_apps", "set_reminder_time"] });
     // Open in setup (live replay 9 Dec): set_shopping_apps, so the apps named at the first question are saved and the connect
-    // offer follows; set_reminder_time, because the 7 pm reminder runs before the setup is done (a connected app, no plan yet)
+    // offer follows; set_reminder_time, because the morning message runs before the setup is done (a connected app, no plan yet)
     // and asks it: the reply "send it at 8" was refused (403 setup_tools).
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
@@ -170,7 +178,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.1");
+    expect(manifest.version).toBe("5.6.2-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -201,9 +209,11 @@ describe("the agent's interface", () => {
     }
     // Owner rules that stay: connectors first, past-week meals in detail, never brands or pack sizes, the final plan last.
     const ids = setup.map((q) => q.id);
-    // 30 Nov (owner): who does the cooking is asked first, before the hardest part of meals.
-    expect(ids.slice(0, 4)).toEqual(["whoCooks", "pain", "apps", "mainApp"]);
-    for (const id of ["familyBreakfast", "familyLunch", "familyDinner", "childMeals"]) expect(setup.find((q) => q.id === id)!.multi, id).toBe(true);
+    // 17 Dec (owner): who does the cooking is no longer asked; the hardest part of meals and the grocery apps lead the list.
+    // 17 Dec (owner): the main app is never asked (the first app named; the one ordered from most once orders are read).
+    // 18 Dec (owner): the batter and sprouts question is gone; the habit is learned from the 7 pm message or the orders.
+    expect(ids.slice(0, 3)).toEqual(["pain", "apps", "familyBreakfast"]);
+    for (const id of ["familyBreakfast", "familyLunch", "familyDinner"]) expect(setup.find((q) => q.id === id)!.multi, id).toBe(true);
     for (const q of setup) expect(q.ask ?? "", q.id).not.toMatch(/\b(brand|pack size)/i);
     const final = setup[setup.length - 1];
     expect([final.id, final.action, final.args]).toEqual(["final", "plan", {}]);
@@ -225,8 +235,8 @@ describe("the agent's interface", () => {
       expect(q.ask ?? "", q.id).not.toMatch(/[()]/);
       expect(Boolean(q.fallback), `${q.id} (${q.when ?? "always"}) fallback iff its ask has a value`).toBe(/\{\{\w+\}\}/.test(q.ask ?? ""));
     }
-    expect(setup.find((q) => q.id === "cook")!.reask).toBe("Which meals does your cook make, and on which days does she come?");
-    expect(setup.find((q) => q.id === "orderFindings")!.fallback).toBe("Is there anything your home buys every week that I should know about?");
+    // The refill question goes only when there is something to show (refill.ts): its fallback is the question alone.
+    expect(setup.find((q) => q.id === "orderFindings")!.fallback).toBe("Do you want me to remind you when things might be running out?");
   });
 
   // Lane B (2026-11-23): the cook's limits are not a setup question.
@@ -237,111 +247,52 @@ describe("the agent's interface", () => {
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
-    expect(askedIds()).toEqual(["whoCooks", "pain", "apps", "mainApp", "lunchWhere", "cook", "prepHabit", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
-    for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
+    // 17 Dec (owner): who cooks, the cook, her days off, who decides, who eats where and the children's food and box are not asked.
+    expect(askedIds()).toEqual(["pain", "apps", "familyBreakfast", "familyLunch", "familyDinner",
+      "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
+    for (const gone of ["whoCooks", "cook", "otherDays", "roles", "lunchWhere", "childSame", "childMeals", "people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn", "prepHabit"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
   });
 
   it("each fact is the contract's, each help names what it fills, and every meal question is read in their words", () => {
     const fills: Record<string, string[]> = {
-      lunchWhere: ["lunchWhere:text"], cook: ["cook:text"], prepHabit: ["prepHabit:text"], otherDays: ["otherDays:text"],
-      childSame: ["childSame:text", "childDiffers:list"], familyBreakfast: ["pastWeek.breakfast:text"], familyLunch: ["pastWeek.lunch:text"],
-      familyDinner: ["pastWeek.dinner:text"], childMeals: ["childMeals:text"], differently: ["differently:text"],
+      familyBreakfast: ["pastWeek.breakfast:text"], familyLunch: ["pastWeek.lunch:text"],
+      familyDinner: ["pastWeek.dinner:text"], differently: ["differently:text"],
     };
     for (const [id, f] of Object.entries(fills)) for (const q of setup.filter((x) => x.id === id)) {
       expect(q.fills, id).toEqual(f);
       expect(targets(q), `${id} writes nothing: tell does`).toEqual([]);
       expect(q.help ?? "", id).toContain("in their words");
     }
-    expect(first("childSame").help).toContain("person, meals");
     for (const id of ["familyBreakfast", "familyLunch", "familyDinner"]) expect(first(id).help, id).toContain("extra meal");
     for (const q of setup) expect(targets(q), `${q.id} writes no person`).not.toContain("set_person");
   });
 
-  it("childSame asks only with children; childMeals only when one differs", () => {
-    expect(first("childSame").when).toBe("household.children");
-    expect(first("childMeals").when).toBe("childDiffers");
-  });
 
   it("the approved wording, word for word", () => {
-    const ask = (id: string, when?: string) => setup.find((q) => q.id === id && q.when === when)!;
-    expect(first("lunchWhere").ask).toBe("{{lunchKnown}} Who carries lunch from home, and who eats out?");
-    // Owner, 11 Dec: the cook's days and meals only, no time; the prep question takes the cook's time's place.
-    expect(first("cook").ask).toBe("Which meals does {{cookName}} make, and on which days does she come?");
-    expect(first("prepHabit").ask).toBe("Some dishes need work the night before. Dosa batter and sprouts: do you make them at home or buy them ready?");
     expect(setup.some((q) => q.id === "cookTime")).toBe(false);
-    expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?");
-    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home? And do you ever eat out or order in? On set days, or now and then?");
-    expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
-    // Owner, exp.5: what they generally eat first, the last few days as examples.
-    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"]])
-      expect(first(id).ask).toBe(`What do you generally eat for ${meal}? Recall what you had in the last few days too.`);
-    // Dinner's one question carries ordering in and special days.
-    expect(first("familyDinner").ask).toBe("What do you generally eat for dinner, and any day you have something special? Recall what you had in the last few days too.");
-    // Round one's "who takes care of the cooking": never who orders the groceries (A1).
-    expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
+    // Owner, 17 Dec: what they usually eat, the last few days as examples, a voice note invited (asked as one question: setup.ts mealsAsk).
+    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]])
+      expect(first(id).ask).toBe(`What do you usually eat for ${meal}? Recall what you had in the last few days too. A voice note works best.`);
     for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
     // Allergies, fasts and the rest are "anything special", asked with the confirms after the four rounds (A1); nothing read back.
     expect(first("special").ask).toBe("Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?");
     for (const id of ["differently", "ownDish"]) expect(first(id).required, id).toBe("later");
-    expect(first("childMeals").ask).toBe("What's on the plate for {{children}} at those meals, and what goes in the box?");
     expect(first("differently").ask).toBe("Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?");
   });
 
-  it("the child questions read right for one child or several: no verb agrees with {{children}}", () => {
-    const texts = [first("childSame").ask, first("childSame").recall, first("childMeals").ask].map((t) => t ?? "");
-    expect(first("childSame").recall).toBe("You said: {{heard}}. Anything else about meals for {{children}}?");
-    for (const t of texts) {
-      expect(t).not.toMatch(/\b[Dd]oes \{\{children\}\}/);
-      expect(t).not.toMatch(/\{\{children\}\} eats/);
-      for (const names of ["Aditi and Ishaan", "Agastya"]) {
-        const filled = t.replace(/\{\{children\}\}/g, names).replace("{{heard}}", "idli");
-        expect(filled).not.toMatch(new RegExp(`[Dd]oes ${names}|${names} eats`));
-      }
-    }
-  });
 
-  it("otherDays gates only on facts that something fills: two variants, the cook's presence", () => {
-    const days = setup.filter((q) => q.id === "otherDays");
-    expect(days.map((q) => q.when)).toEqual(["household.help has cook", "household.people and !whoCooks"]);
-    for (const q of setup) expect(q.when ?? "", `${q.id} gates on cook.days, which nothing fills`).not.toMatch(/cook\.(days|visits|name)/);
-    expect(setup.some((q) => (q.fills ?? []).some((f) => f.startsWith("cook.")))).toBe(false);
-  });
 
-  // Flock asks the FIRST variant whose `when` holds (engine/spec.ts), so variant 2 catches every home without a cook.
-  it("for a household with only a maid, or no help, exactly the no-cook otherDays is asked; with a cook, the cook's", () => {
-    // The same reading of a `when` as Flock's engine/facts.ts: terms joined by " and "; name; !name; name has word.
-    const holds = (when: string, facts: Record<string, unknown>): boolean => when.split(/\s+and\s+/).every((raw) => {
-      const m = raw.trim().match(/^(!?)([\w.]+)(?:\s+has\s+(.+))?$/)!;
-      const v = facts[m[2]];
-      const ok = m[3] === undefined ? (Array.isArray(v) ? v.length > 0 : !!v)
-        : Array.isArray(v) && v.some((x) => (x && typeof x === "object" ? Object.values(x) : [x]).some((f) => String(f).toLowerCase() === m[3].toLowerCase()));
-      return m[1] ? !ok : ok;
-    });
-    const askedFor = (facts: Record<string, unknown>) => setup.filter((q) => q.id === "otherDays").find((q) => !q.when || holds(q.when, facts))?.ask;
-    const people = [{ name: "Ankita", relation: "self" }];
-    expect(askedFor({ "household.people": people, "household.help": [{ role: "maid" }] })).toStartWith("Who cooks at home");
-    expect(askedFor({ "household.people": people })).toStartWith("Who cooks at home");
-    expect(askedFor({ "household.people": people, "household.help": [{ role: "maid" }, { role: "cook", days: "Mon-Sat" }] })).toStartWith("On her days off");
-  });
 
-  it("a question that names the cook asks only when there is a cook", () => {
+  it("no setup question names the cook: who cooks and the cook's days are not asked (owner, 17 Dec)", () => {
     const namesCook = /\{\{cookName\}\}|\bcook\b|\b(she|her)\b/i;
-    for (const q of setup) {
-      if (!namesCook.test([q.ask, q.recall, q.reask, q.fallback].filter(Boolean).join(" "))) continue;
-      // Who does the cooking asks whether there is a cook: only when the facts name none.
-      if (q.id === "whoCooks") { expect(q.when).toBe("!household.help has cook"); continue; }
-      expect(q.when ?? "", `${q.id} names the cook`).toMatch(/(^|\band\s+)household\.help has cook\b/);
-    }
-    // The variant that does not name the cook is the one for a home with no help.
-    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.when).toBe("household.people and !whoCooks");
+    for (const q of setup) expect([q.ask, q.recall, q.reask, q.fallback].filter(Boolean).join(" "), q.id).not.toMatch(namesCook);
   });
 
   it("a recall carries what was heard and nothing else; {{children}} only where there are children", () => {
     const recalls = setup.filter((q) => q.recall !== undefined);
-    expect(recalls.map((q) => q.id)).toEqual(["lunchWhere", "cook", "otherDays", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "differently"]);
+    expect(recalls.map((q) => q.id)).toEqual(["familyBreakfast", "familyLunch", "familyDinner", "differently"]);
     for (const q of recalls) {
       const r = q.recall!;
       expect(r, q.id).toMatch(/\{\{heard\}\}/);
@@ -352,14 +303,12 @@ describe("the agent's interface", () => {
       }
       expect(r, q.id).not.toMatch(/[()\[\]]/);
     }
-    expect(first("prepHabit").recall).toBeUndefined();
   });
 
-  it("no meal question calls a child he, she or their, and each asks what they generally eat, the last few days too", () => {
-    for (const id of ["childSame", "childMeals"]) for (const q of setup.filter((x) => x.id === id))
-      for (const k of ["ask", "recall", "reask", "fallback"] as const) expect(q[k] ?? "", `${id}.${k}`).not.toMatch(/\b(he|she|his|her|him|their|they|them)\b/i);
+  it("each meal question asks what they usually eat, the last few days too, and invites a voice note", () => {
     for (const q of setup.filter((x) => /^family(Breakfast|Lunch|Dinner)$/.test(x.id))) {
-      expect(q.ask).toContain("generally eat");
+      expect(q.ask).toContain("usually eat");
+      expect(q.ask).toContain("A voice note works best.");
       expect(q.ask).toContain("last few days");
       for (const k of ["ask", "recall", "reask"] as const) expect(q[k] ?? "", `${q.id}.${k}`).not.toMatch(/something different/);
     }
@@ -405,8 +354,8 @@ describe("the agent's interface", () => {
 
   it("naming a grocery app only saves it: the skill, the guide and set_shopping_apps say connecting waits for the one offer", () => {
     const skill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
-    expect(skill).toContain("Naming the apps only saves them (`set_shopping_apps`): never start a sign-in because someone named an app.");
-    expect(skill).toContain("offer once to connect them");
+    // The planner's own grocery question is the one place naming the apps is the yes (owner, 17 Dec).
+    expect(skill).toContain("naming the apps is their yes, so sign each in. Apps named any other time only save them; connecting them is then offered once, when the focus says");
     expect(skill).toContain("pass their answer to `planner_tell`");
     expect(skill).toContain("On a yes, connect it at once, here in this chat, in that same turn: no second yes.");
     expect(skill).toContain("Never ask who orders the groceries.");
@@ -420,20 +369,23 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Never drop it, never swap it for a later topic.");
     expect(skill).toContain("Your own lines are only messages you really sent");
     expect(skill).not.toContain("message_sent");
-    expect(operations.find((o) => o.name === "tell")!.description).toContain("send its message first, word for word");
+    expect(operations.find((o) => o.name === "tell")!.description).toContain("A message (the first plan's answers before then, or the Meal Planner's own grocery question) is sent exactly as written, as its own message");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
-  it("the Butler sends every tell message as written, asks tell about the plan in any chat, and never reads the planner's data", () => {
+  it("the Butler sends every tell message as written, answers its facts in its own words, asks tell about the plan in any chat, and never reads the planner's data", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
     const g = guide.replace(/\s+/g, " ");
-    for (const text of [g, setupSkill]) {
-      expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
-    }
-    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
-    expect(g).toContain("(only the household read below is allowed), and never write a plan in your own words; operations are fine.");
+    expect(setupSkill).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
+    expect(g).toContain("Send it in that turn, exactly as written, as its own message (a line with only `---` between it and your words), even when the turn is about something else");
+    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
+    expect(g).toContain("(only the household read below is allowed); operations are fine.");
+    // Owner 19 Dec: after the first plan everything is dynamic: facts answered in the Butler's own words, as facts_say says.
+    for (const text of [g, setupSkill]) expect(text).toContain("`facts_say`");
+    expect(g).toContain("**Once the first plan is made, everything is yours to say:**");
+    expect(setupSkill).toContain("Their OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one.");
     expect(g).not.toContain("api/_data");
     expect(setupSkill).not.toMatch(/who else eats/i);
   });
@@ -488,7 +440,7 @@ describe("the agent's interface", () => {
   // copying an example cannot pass as having read the family. Tests may keep them; every model-facing string may not.
   it("no model-facing text names the test family or its lines", () => {
     const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, REPLY_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
-      REMINDER_PROMPT("afternoon"), REMINDER_PROMPT("evening")];
+      REMINDER_PROMPT("morning"), REMINDER_PROMPT("prep")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);
   });

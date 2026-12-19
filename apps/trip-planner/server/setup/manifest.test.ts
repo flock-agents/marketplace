@@ -38,7 +38,8 @@ describe("the trip's setup in the manifest", () => {
     }
   });
   it("offers \"Planning a family holiday\", third", () => {
-    expect(app.agentInterface.offer).toEqual({ label: "Planning a family holiday", order: 3 });
+    expect(app.agentInterface.offer).toEqual({ label: "Planning a family holiday", order: 3,
+      tip: "Btw, tell me where and when your next trip is, and I'll line up travel and stay options." });
   });
 });
 

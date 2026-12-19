@@ -1,7 +1,7 @@
 {
   "name": "planner",
-  "version": "5.6.1",
-  "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
+  "version": "5.6.2-beta.1",
+  "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
   "objects": [
     "grocery-bag"
   ],
@@ -82,19 +82,43 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "\"HH:MM\": when the afternoon reminder really runs, written by that routine"
+          "note": "retired in 5.6.1-beta.7 (the 15:00 message is gone): kept, never written"
         },
         "evening_time": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "\"HH:MM\": the same for the evening reminder"
+          "note": "retired in 5.6.1-beta.7: the 19:00 reminder's time, read once by the upgrade (upgrades.ts twoDailyMessages)"
+        },
+        "morning_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "\"HH:MM\": when the morning message (tomorrow's meals and cart) runs, written by that routine and set_reminder_time"
+        },
+        "prep_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "\"HH:MM\": the same for the evening prep message"
+        },
+        "prep_time_wanted": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "\"HH:MM\": the prep message's time the upgrade asks Flock for on the prep routine's next run; null = none"
+        },
+        "moved_note": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "the upgrade's one-time line: \"due\", then the morning message's key that carried it; null = never"
         },
         "time_asked_at": {
           "type": "string",
           "required": false,
           "nullable": true,
-          "note": "the evening reminder that carried \"Want a different time?\" (its date:which key): asked once, never again"
+          "note": "the morning message that carried \"Want a different time?\" (its date:which key): asked once, never again"
         },
         "cuisines": {
           "type": "string",

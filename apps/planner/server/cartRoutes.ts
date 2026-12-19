@@ -12,6 +12,7 @@ import { appOf, CART_STALE_MIN, isKnownApp, copiesEvening, LINE_SOURCES, SYNC_AS
   type GroceryApp, type LineSource } from "./db/constants";
 import { appLabel, getHouse, isObject, name, refuse, shoppingApps, words, writeRoutes, type Db, type Emit } from "./family";
 import { itemFor } from "./items";
+import { inferPrepHabit } from "./core/prepBook";
 import { productId } from "./products";
 import { dateOf } from "./meals";
 import { addDays, todayStr } from "./dates";
@@ -172,6 +173,9 @@ export function mountCartRoutes(hono: Hono<any>, db: Db, emit: Emit, deps: CartD
       return { body: { line, cart: cartView(db, orderById(db, ordering.id)!) } };
     }
     const line = run((tx, changes) => setLine(tx, { ...l, app }, by, { changes, at: now() }));
+    // Asked for by them ("order dosa batter", "add sprouts"), not put on by the plan or a refill: a ready-made prep item is that
+    // prep's habit "buy", silently (prepBook.ts inferPrepHabit; what the family said wins).
+    if (l.qty > 0 && (!l.source || l.source === "added")) inferPrepHabit(db, `${l.item} ${l.name_on_app ?? ""}`, "request", now().toISOString(), by);
     if (!agent) requestSync(app);
     return { body: { line, cart: cartView(db, cartOf(db, app, "open")!) } };
   });

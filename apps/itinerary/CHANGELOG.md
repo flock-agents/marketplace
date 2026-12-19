@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1-beta.1
+
+- No longer offered by the Butler as a family job: the menu offer (`agentInterface.offer`, "Planning a family holiday") is removed; Trip Planner owns that offer. Homes that have Itinerary keep it as it is. No other change.
+
 ## 1.2.0
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.

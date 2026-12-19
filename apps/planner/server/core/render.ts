@@ -2,7 +2,7 @@
 // someone as for them ("Ragi dosa for Grandpa", "Curd rice for Riya"). Plates, boxes and packing are internal and never shown;
 // nothing else internal is rendered either: no scores, ids, reasons or rules. The Week page reads the same view (dishesFor).
 import { dayName, weekdayOf } from "../dates";
-import { nameOf } from "./context";
+import { chatName } from "./names";
 import { ASSISTANT } from "./householdStore";
 import { mealRank } from "./slots";
 import type { Household, PlannedMeal, RoutineMeal, TreeNode } from "./types";
@@ -15,7 +15,8 @@ const andNames = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs
  *  names of those who do ("Missi roti for Evani"). Packed or not makes no difference to the family: a box is a plate. One view
  *  for the message and the Week page. */
 export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: string; for: string[] | null }[] {
-  const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
+  // A person with no name of their own is said as the owner says them ("your husband", "the kids"): names.ts chatName.
+  const name = (who: string) => chatName(tree, who);
   return dishesForIds(m).map((d) => ({ dish: d.dish, for: d.for ? d.for.map(name) : null }));
 }
 /** dishesFor by node id: null for the meal's own dish, else the ids of the plates it is on. */
@@ -38,14 +39,15 @@ function notedPlates(m: PlannedMeal, tree: readonly TreeNode[]): { text: string;
   const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
   const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
   return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => ({ ownDish: p.dishes.some((d) => !shared.has(d)),
-    text: `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}` }));
+    text: `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${chatName(tree, p.who)}` }));
 }
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
  *  for Evani, Lauki sabzi". Plates, boxes and packing never show. */
 export function mealText(m: PlannedMeal, tree: readonly TreeNode[], boxed?: (dish: string, who: string) => boolean): string {
   if (m.status !== "cook") return `${m.meal}: ${STATUS_WORDS[m.status]}`;
-  const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
+  // A person with no name of their own is said as the owner says them ("your husband", "the kids"): names.ts chatName.
+  const name = (who: string) => chatName(tree, who);
   // A dish made for someone that their own box that day already holds goes only on the box's line (`boxed`), never twice.
   const dishes = dishesForIds(m).flatMap((d) => {
     if (!d.for) return [d.dish];
@@ -124,6 +126,22 @@ export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[
     const boxed = (m: PlannedMeal) => (slots && !isBox(m.meal, slots) ? (dish: string, who: string) => !!boxes.get(who)?.has(low(dish)) : undefined);
     return [`*${dayName(weekdayOf(d))}*`, ...ordered.map((m) => `${MEAL_BULLET}${mealText(m, tree, boxed(m))}`)].join("\n");
   }).join("\n\n");
+}
+
+/** One meal as a fact for the Butler (owner 19 Dec: after the first plan the Butler answers in its own words): its date and
+ *  weekday, the meal, and its dishes as the chat would list them (a dish made for someone "for them", a box's dishes on the box). */
+export type MealFact = { date: string; day: string; meal: string; dishes: string };
+/** Meals as facts, in chat order (daysText's order and box rule), never text to send. */
+export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
+  const days = [...new Set(meals.map((m) => m.date))].sort();
+  return days.flatMap((d) => {
+    const day = meals.filter((m) => m.date === d);
+    const boxes = boxesOf(day, slots);
+    return inChatOrder(day, slots).map((m) => {
+      const line = mealText(m, tree, !isBox(m.meal, slots) ? (dish: string, who: string) => !!boxes.get(who)?.has(low(dish)) : undefined);
+      return { date: d, day: dayName(weekdayOf(d)), meal: m.meal, dishes: line.slice(m.meal.length + 2) };
+    });
+  });
 }
 
 /** Words that stand for the person who set the planner up, never their name ("self", "Me"). */

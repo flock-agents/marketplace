@@ -1,6 +1,7 @@
-// The rolling plan (owner, 11 Dec: "we need to have meals planned for next 7 days"): the 15:00 run plans each day from today
-// to six days ahead that has no meal, quietly, and never touches a day with meals; the Sunday run sends next week as saved. A
-// family onboarded Thu 3 Dec had a first week of 4 to 10 Dec and nothing after: the first 15:00 run on 11 Dec fills 11 to 17.
+// The rolling plan (owner, 11 Dec: "we need to have meals planned for next 7 days"): the morning message's run (9 am since 18
+// Dec, any time the family sets; the 15:00 run before) plans each day from today to six days ahead that has no meal, quietly,
+// and never touches a day with meals; the Sunday run sends next week as saved. A family onboarded Thu 3 Dec had a first week of
+// 4 to 10 Dec and nothing after: the first run on 11 Dec fills 11 to 17. The runs here are at 15:00 (a family that set it then).
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { fakeModel } from "./fakeModel.fixture";
@@ -12,7 +13,7 @@ import { weeklyPlan } from "../routines/weekly-plan";
 
 /** Fri 11 Dec 2026, 15:00 in India (the household's clock), whatever the server's zone. */
 const FRI_3PM = new Date("2026-12-11T09:30:00Z");
-const TODAY = "2026-12-11";
+const TODAY = "2026-12-11", TOMORROW = "2026-12-12";
 const SUN_11AM = new Date("2026-12-13T05:30:00Z");
 
 const HOUSEHOLD = {
@@ -148,16 +149,16 @@ describe("the routines on the real cycle", () => {
     wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; },
   });
 
-  it("love-horn at 15:00 on 11 Dec: the week is filled first, so tonight's reminder has a dinner to send", async () => {
+  it("love-horn at 15:00 on 11 Dec: the week is filled first, so the morning message has tomorrow's meals to send", async () => {
     const k = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), LOVE_HORN, days("2026-12-04", 7));
     routineEnv.week = k.planner.week;
     routineEnv.cycle = k.planner.cycle;
     const wakes: { message: string; data: any }[] = [];
-    await reminder(ctx(k, wakes) as never, "afternoon", FRI_3PM);
+    await reminder(ctx(k, wakes) as never, "morning", FRI_3PM);
     expect(k.dates()).toEqual(days("2026-12-04", 14));
-    expect(wakes.map((w) => w.data.which)).toEqual(["afternoon"]);
-    const r = await k.op("get_reminder", { which: "afternoon", date: TODAY });
-    expect(r.messages[0]).toContain(`Tonight's dinner: Phulka, Dinner sabzi of ${TODAY}`);
+    expect(wakes.map((w) => w.data.which)).toEqual(["morning"]);
+    const r = await k.op("get_reminder", { which: "morning", date: TOMORROW });
+    expect(r.messages[0]).toContain(`Dinner: Phulka, Dinner sabzi of ${TOMORROW}`);
   });
 
   it("Sunday sends next week as saved, with no new plan when every day of it has meals", async () => {
@@ -207,15 +208,15 @@ describe("the routines on the real cycle", () => {
     expect(wakes[0].data.message).toStartWith("Next week is planned:");
   });
 
-  it("the 15:00 run on a first plan nobody answered: the rest of the week is planned first, so the reminder has tonight's dinner", async () => {
+  it("the run on a first plan nobody answered: the rest of the week is planned first, so the morning message has tomorrow's meals", async () => {
     // Damini's case (prod, 15 Dec): a first plan Mon to Wed nobody answered left Thu to Sun empty until the setup week ended.
     const k = await home(fakeModel({ plan: [answer(everyday)], score: [PASS] }), { firstPlan: { from: "2026-12-09", to: "2026-12-10" } }, days("2026-12-09", 2));
     routineEnv.week = k.planner.week;
     routineEnv.cycle = k.planner.cycle;
     const wakes: { message: string; data: any }[] = [];
-    await reminder(ctx(k, wakes) as never, "afternoon", FRI_3PM);
+    await reminder(ctx(k, wakes) as never, "morning", FRI_3PM);
     expect(k.dates()).toEqual(days("2026-12-09", 9));
-    const r = await k.op("get_reminder", { which: "afternoon", date: TODAY });
-    expect(r.messages[0]).toContain(`Tonight's dinner: Phulka, Dinner sabzi of ${TODAY}`);
+    const r = await k.op("get_reminder", { which: "morning", date: TOMORROW });
+    expect(r.messages[0]).toContain(`Dinner: Phulka, Dinner sabzi of ${TOMORROW}`);
   });
 });

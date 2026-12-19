@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2-beta.1
+
+- The menu offer (`agentInterface.offer`) has a `tip`: the line Flock's guide says once, word for word, to offer this app ("Btw, planning a trip? Tell me where and when, and I'll line up travel and stay options that fit your family."). No other change.
+- The offer also has a `tipSolo` for someone who lives alone ("...stay options that fit you."); Flock says it instead of `tip` to them.
+
 ## 0.13.1
 
 - Needs Flock 0.34.0-beta.1 or later (`minFlockVersion`), the first build with the component library it uses; 0.34.0 left every 0.34.0 beta unable to use it. No other change.

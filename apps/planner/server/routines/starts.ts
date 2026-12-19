@@ -6,13 +6,14 @@ import { orders } from "../db/schema";
 import { findHouse, houseView, type Db } from "../family";
 import { householdStore } from "../core/householdStore";
 
-export const START_IDS = ["weekly-plan", "afternoon-reminder", "evening-reminder", "order-clock"] as const;
+export const START_IDS = ["weekly-plan", "evening-reminder", "evening-prep", "order-clock"] as const;
 export type StartId = (typeof START_IDS)[number];
 
 /** The first week is planned: the household's setup has a `firstPlan`. One definition, for the start rules and the handlers. */
 export const hasPlan = (db: Db): boolean => !!householdStore(db, () => {}).load().setup.firstPlan;
 
-/** What each routine waits for: the first week planned, a connected grocery app, the first order. */
+/** What each routine waits for: the first week planned, a connected grocery app, the first order. The morning message
+ *  (evening-reminder) starts with either of the first two; the prep message with the first plan. */
 export function wantedStarts({ db }: { db: Db }): Record<StartId, boolean> {
   const planned = hasPlan(db);
   // Read only: a start check runs as the kit mounts, before anyone used the app, and must not make the house row.
@@ -20,7 +21,7 @@ export function wantedStarts({ db }: { db: Db }): Record<StartId, boolean> {
   const connected = !!home && houseView(home).connected_apps.length > 0;
   // The first order, not the first open cart: "Starts with your first order" (an order row is open while it is the cart).
   const ordered = db.select({ id: orders.id }).from(orders).where(ne(orders.status, "open")).limit(1).all().length > 0;
-  return { "weekly-plan": planned, "afternoon-reminder": planned, "evening-reminder": connected || planned, "order-clock": ordered };
+  return { "weekly-plan": planned, "evening-reminder": connected || planned, "evening-prep": planned, "order-clock": ordered };
 }
 
 /** The rules mountKit's `starts` takes: one per routine id, each `(k: { db, sqlite }) => boolean`. */
