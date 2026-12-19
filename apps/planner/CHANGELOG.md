@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.7.0-beta.5
+
+Merged stage (5.6.2): its planner changes are in, on 5.7's answers. Open for the owner: how answers reach the family after the first plan (see ARCHITECTURE.md, "Merged with stage 5.6.2").
+
+- From stage: a short setup (two questions) that is done the moment the 3-day first plan goes; at most two questions a turn; a reply closes a question only when it answers it; the grocery question after the first plan (with the reply to their OK or a change, else on the next 9 am message), never before it, and no reoffer; two daily messages (9 am plan and cart, 7 pm prep only on a prep day); refill reminders off until the family says yes; unnamed people said as "your husband"; the prep statement and its clarify line, and no prep setup question; an opening ask is never quick-planned; minFlockVersion 0.35.0.
+- Kept from 5.7: tell, update_plan and plan answer facts beside one code-made `view`, sent unchanged; the grocery question goes in `ask` as worded, not as a posted `message`; `saved` lines stay. Stage's `facts_say`, `kept`/`kept_say` and `facts.meals` are not returned. The skills and tool descriptions carry both texts, marked, until the owner decides.
+- Upgrades: stage's 5.6.1 (refill reminders kept for connected homes) and 5.6.1.1 (two daily messages) run in order for a home from 5.6.x; a home on a 5.7 beta gets them once as 5.7.11 and 5.7.12, which change nothing on a home that had them. A new home gets no household row from the upgrades and starts at the newest version (5.7.12).
+- No em dashes in shipped text (stage's guard): the plan step's "what they say they have" lines and the Week page's "Adds 8 g protein" line use a comma.
+
 ## 5.7.0-beta.4
 
 Fixes from the owner's test (live run 14). A target gets its review rounds once, then the planner stops chasing it (owner, 19 Dec: "do the 4 rounds of review that we do today and then call it quits after that").
