@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.7.0-beta.9
+
+Fixes from the second code review.
+
+- A hard rule saved now is checked against the plan ahead straight away. A meal that breaks it is planned again, with the family's own words as the change, even when the read said no re-plan. A re-plan with no change words uses the family's own lines.
+- When the scorer says the change asked was not made and names no meal, the plan call runs again with the scorer's reason, instead of a revise of every meal. If it still cannot be done and no meal changed, the answer says it could not be fitted, never that the plan already fits.
+- A change only revises the meals that change touched. The scorer sees the rest of the plan for variety and context, but cannot rewrite those meals. A fresh plan still checks every meal.
+- A failed plan update now says "ask me again in a few minutes". It no longer promises a retry that nothing makes.
+- Plate notes stay, such as "no rice" or "less spicy". The examples no longer suggest a portion as a note, and the change summary says a note changes no amount.
+- A leftovers meal counts as a part day, never a silent 0, in every day total: the gaps, the nutrition facts, the days checked and the target notes.
+- What tell kept (needs saved, likes, what was kept) now travels inside `plan_update`. The planner holds nothing between tell and update_plan. The Butler passes `plan_update` exactly as it is, every field.
+- "What stands in the way" of a target only offers soft wishes and the routine's own words. It never offers a hard rule, and it drops any change whose plate would break one.
+- Nutrition facts are whole-day totals for each date listed, even when the question was about one meal.
+- A like that fits no meal is saved for the next plan, even when another meal changed for something else.
+- A meal the family named that cannot change (past, or set on the Week page) gets a fact saying why.
+- No answer carries an empty `message`.
+- "Redo the week" with every meal of it locked says nothing could be planned again.
+- Dead code removed: the old decision-model hook, the scorer's cooking-session question, and the dish offer and snack offer fields.
+- Upgrade 5.7.13 closes a dish offer or snack offer a 5.7 beta left open, so a "yes" to it no longer does nothing. Two older changes are left as they are, with no upgrade: a home from 5.6 or an earlier 5.7 beta with a plan update still owed loses it on its first save, so that re-plan never runs; and a home whose short targets were said before this record kept their wording is told each short target once more.
+- Tests now boot with the production scorer (the plan scorer). The fake model translates older answer shapes for it.
+
 ## 5.7.0-beta.8
 
 A new plan scorer, rebuilt from the rounds eval and the judge's verdicts (owner, 20 Dec: "teach the scorer on what is good").
