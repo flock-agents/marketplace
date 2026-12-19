@@ -40,9 +40,10 @@ export type PlanStore = {
    *  not stored is passed by). */
   saveAsked(asks: { date: string; meal: string; want: string }[], by: string): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
-  /** `keptOff(who)(dish)`: the family's rules keep the dish off that person's plate (check.ts keptOffPlate); none: nothing is. */
+  /** `keptOff(who)(dish)`: the family's rules keep the dish off that person's plate (check.ts keptOffPlate); none: nothing is.
+   *  `ownWords(who)`: that person said something of their own for this meal (check.ts ownNeedAt); none: nobody did. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string,
-    keptOff?: (who: string) => (dish: string) => boolean): void;
+    keptOff?: (who: string) => (dish: string) => boolean, ownWords?: (who: string) => boolean): void;
   /** Take the planned meals of these meals (names, any case) off the plan from `from` on: past days stay as history, and the
    *  family's own edits stay. Returns how many were removed. */
   removeMeals(meals: readonly string[], from: string, by: string): number;
@@ -50,22 +51,26 @@ export type PlanStore = {
 
 /** Each person's plate after the family's menu edit (live run 11 bug 1; re-review 6 R6-1), `before` and `now` the menus:
  *  - a dish taken off the menu leaves every plate;
- *  - a dish added goes onto the plates that held a dish taken off (a swap) or held every shared dish (the menu's dishes on two
- *    plates or more; the only plate's, when there is one); when no plate is either, onto every plate with dishes;
+ *  - a swap (a dish taken off and one added): the dish added goes onto the plates that held a dish taken off;
+ *  - a dish only added (owner, 19 Dec: "cook once"): onto every plate with dishes, but a plate of its person's own words for this
+ *    meal (`ownWords`: a need of theirs naming it) that shares no dish with another plate (live run 13: a soup-only dinner);
+ *  - when no plate takes it either way, onto every plate with dishes;
  *  - a plate the edit empties (it had dishes) takes the new menu's shared dishes (those on two of the other plates or more, the
  *    other plate's when there is one), else the whole menu: never left empty, which reads as a fast;
  *  - a plate with no dishes (someone fasting through it) stays so; a person's own dish still on the menu stays theirs;
  *  - never a dish the family's rules keep off that person's plate (`keptOff`, the plan's own check). */
-export function editPlates(old: readonly Plate[], before: readonly string[], now: readonly string[], keptOff: (who: string) => (dish: string) => boolean): Plate[] {
+export function editPlates(old: readonly Plate[], before: readonly string[], now: readonly string[], keptOff: (who: string) => (dish: string) => boolean,
+  ownWords: (who: string) => boolean = () => false): Plate[] {
   const key = (x: string) => x.trim().toLowerCase();
   const holds = (p: Plate, d: string) => p.dishes.some((x) => key(x) === key(d));
   const sharedOf = (plates: readonly Plate[], menu: readonly string[]) => menu.filter((d) => plates.filter((p) => holds(p, d)).length >= Math.min(2, plates.length));
   const gone = new Set(before.map(key).filter((x) => !now.some((y) => key(y) === x)));
   const added = now.filter((x) => !before.some((y) => key(y) === key(x)));
   const full = old.filter((p) => p.dishes.length);
-  const shared = full.length ? sharedOf(full, before) : [];
   const swap = (p: Plate) => p.dishes.some((x) => gone.has(key(x)));
-  const takes = (p: Plate) => swap(p) || (shared.length > 0 && shared.every((d) => holds(p, d)));
+  // A plate of its own: it shares no dish with another plate (one plate alone shares with nobody, and is not one).
+  const ownPlate = (p: Plate) => full.length > 1 && !p.dishes.some((d) => full.some((q) => q !== p && holds(q, d)));
+  const takes = (p: Plate) => (gone.size ? swap(p) : !(ownPlate(p) && ownWords(p.who)));
   const anyTakes = full.some(takes);
   const kept = old.map((p): Plate => {
     if (!p.dishes.length) return p;
@@ -163,7 +168,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         db.update(slot_days).set({ asked: JSON.stringify(list), updated_at: new Date().toISOString(), updated_by: by }).where(where).run();
       }
     },
-    saveEdit(e, by, keptOff) {
+    saveEdit(e, by, keptOff, ownWords) {
       db.transaction(() => {
         // Each person's plate follows the menu (live run 11 bug 1; re-review 6 R6-1): editPlates.
         const had = db.select().from(slot_days).where(and(eq(slot_days.date, e.date), eq(slot_days.slot, e.meal))).get();
@@ -171,7 +176,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
         if (had && e.dishes) {
           const before = db.select({ dish: slot_dishes.dish }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, had.id)).all().map((x) => x.dish);
           const old = json<Plate[]>(had.plates, []);
-          if (old.length) plates = JSON.stringify(editPlates(old, before, e.dishes.map((x) => x.dish), keptOff ?? (() => () => false)));
+          if (old.length) plates = JSON.stringify(editPlates(old, before, e.dishes.map((x) => x.dish), keptOff ?? (() => () => false), ownWords));
         }
         // Their own edit is the meal now: what they asked for it in chat before no longer holds.
         const dayId = upsertDay(e.date, e.meal, { edited: 1, asked: null, ...(e.skip !== undefined ? { skip: e.skip } : {}), ...(plates !== undefined ? { plates } : {}) }, by);

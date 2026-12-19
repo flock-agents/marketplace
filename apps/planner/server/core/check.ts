@@ -130,6 +130,12 @@ export const keptOffPlate = (h: Household, who: string, date: string, meal: stri
     && (o.own ? p.who === who && (holder(p.need)?.kind ?? "household") !== "household" : p.who === null || p.who === who));
 };
 
+/** Whether this person said something of their own for this meal: a need of theirs or a group's (never the household's) naming
+ *  the meal, holding on that date ("I mostly have soup for dinner"). The Week page's menu edit keeps a dish it only adds off a
+ *  plate of that person's own at this meal (owner, 19 Dec: cook once, "unless it breaks someone's rule"). Code reads no words. */
+export const ownNeedAt = (h: Household, who: string, date: string, meal: string): boolean =>
+  needsFor(h.tree, who, [], date, meal).some((n) => n.meals.length > 0 && (h.tree.find((x) => x.id === n.node)?.kind ?? "household") !== "household");
+
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY = "(mon|tue|wed|thu|fri|sat|sun)[a-z]*";
 /** Does a need's `days` (the family's words) hold on this weekday ("Tue" or "Tuesday"): true for no days or every day, true or

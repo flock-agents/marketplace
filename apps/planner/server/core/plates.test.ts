@@ -270,6 +270,56 @@ describe("a menu edit on the Week page keeps each person's plate in step (live r
   });
 });
 
+// Owner, 19 Dec ("share the paneer bhurji and cook once"): a dish the family adds on the Week page (nothing taken off) goes on every
+// plate at that meal but one whose person's rule keeps it off: their hard rule, or their own stated words for that meal on a plate
+// of their own (live run 13: Viru's soup dinner). A swap (a dish taken off, one added) reaches only the plates that had the dish
+// taken off.
+describe("a menu edit cooks once (owner, 19 Dec)", () => {
+  const person = (id: string, needs: object[] = []) => ({ id, kind: "person", name: id, parent: "household", about: [], needs, presence: { usuallyHome: true }, said: [] });
+  const SOUP = { id: "soup-dinner", text: "mostly has soup for dinner", meals: ["Dinner"], hard: false, scope: "range", said: { quote: "I mostly have soup for dinner" } };
+  const DAY = "2026-12-19";
+  const dinner = (k: Awaited<ReturnType<typeof boot>>, people: object[]) => {
+    const cur = k.planner.week.households.load();
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: [...cur.household.tree, ...people] as never } }, "test");
+    k.planner.week.plans.save([{ date: DAY, meal: "Dinner", status: "cook", dishes: ["Tomato soup", "Chapati", "Aloo paratha", "Paneer bhurji"],
+      plates: [{ who: "viru", dishes: ["Tomato soup"] }, { who: "ekta", dishes: ["Chapati", "Paneer bhurji"] }, { who: "anay", dishes: ["Aloo paratha", "Paneer bhurji"] }] }], "app");
+  };
+  const plates = (k: Awaited<ReturnType<typeof boot>>, meal = "Dinner") => Object.fromEntries(k.planner.week.plans.list(DAY, DAY).find((m) => m.meal === meal)!.plates.map((p) => [p.who, p.dishes]));
+
+  it("a dish added goes on every plate but the one its person's own words for that meal keep to their own dish", async () => {
+    const k = await boot({ now: NOW });
+    dinner(k, [person("viru", [SOUP]), person("ekta"), person("anay")]);
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Dinner", dishes: ["Tomato soup", "Chapati", "Aloo paratha", "Paneer bhurji", "Cucumber salad"].map((dish) => ({ dish })) });
+    expect(plates(k)).toEqual({ viru: ["Tomato soup"], ekta: ["Chapati", "Paneer bhurji", "Cucumber salad"], anay: ["Aloo paratha", "Paneer bhurji", "Cucumber salad"] });
+  });
+
+  it("with no words of their own for that meal, a plate that shares nothing still gets the dish added: the rule keeps it off, not the shared dishes", async () => {
+    const k = await boot({ now: NOW });
+    dinner(k, [person("viru"), person("ekta"), person("anay")]);
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Dinner", dishes: ["Tomato soup", "Chapati", "Aloo paratha", "Paneer bhurji", "Cucumber salad"].map((dish) => ({ dish })) });
+    expect(plates(k)).toEqual({ viru: ["Tomato soup", "Cucumber salad"], ekta: ["Chapati", "Paneer bhurji", "Cucumber salad"], anay: ["Aloo paratha", "Paneer bhurji", "Cucumber salad"] });
+  });
+
+  it("a dish added reaches a plate that left out one of the shared dishes; a hard rule still keeps it off", async () => {
+    const k = await boot({ now: NOW });
+    const cur = k.planner.week.households.load();
+    k.planner.week.households.save({ ...cur, household: { ...cur.household, tree: [...cur.household.tree, person("yogesh"), person("kritika"),
+      person("evani", [{ id: "no-paneer", text: "No paneer", meals: [], hard: true, said: { quote: "Evani can't have paneer" } }])] as never } }, "test");
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: ["Steamed rice", "Toor dal", "Beans sabzi", "Paneer bhurji"].map((dish) => ({ dish })) });
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Beans sabzi", "Paneer bhurji"], kritika: ["Steamed rice", "Toor dal", "Paneer bhurji"], evani: ["Steamed rice", "Toor dal", "Beans sabzi"] });
+  });
+
+  it("a swap reaches only the plates that had the dish taken off, also when another plate holds every shared dish", async () => {
+    const k = await boot({ now: NOW });
+    k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"],
+      plates: [{ who: "yogesh", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"] }, { who: "kritika", dishes: ["Steamed rice", "Toor dal"] }, { who: "evani", dishes: ["Steamed rice", "Toor dal"] }] }], "app");
+    await k.owner("POST", "/api/slot-days", { date: DAY, slot: "Lunch", dishes: ["Steamed rice", "Toor dal", "Rajma"].map((dish) => ({ dish })) });
+    expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Rajma"], kritika: ["Steamed rice", "Toor dal"], evani: ["Steamed rice", "Toor dal"] });
+  });
+});
+
 // Fix round 10 (live run 12, R9 item 4): a dish added with the Week page's desktop Edit was never sized for a tracked person
 // with no portion row of it ("not counted yet"). After a menu edit, each catalog dish on a tracked plate takes that person's
 // stage share of the catalog's portion (no model call), and a dish the catalog does not know is read in the plan's numbers read.
