@@ -12,6 +12,7 @@ The last fixes before the owner's test (live run 13).
 - Dishes offered for a target keep what the family said about that person's meals: the search for them is given those words (live run 13 offered two heavy dishes for a dinner the family keeps light).
 - A family dish keeps its own name: a re-plan that writes it without its amount words ("Tomato soup" for the family's "One bowl tomato soup") gets the family's name back, and a planner dish with that bare name is never added beside it. The prompts say a family dish keeps its name word for word.
 - "Eat a bit lighter" with no number is judged steadily: while the person's day is where it was before the wish, it is never kept, whatever the scorer says, so their own plates are re-planned (their portions or a lighter dish of theirs); when nothing could be changed, the answer says so plainly. The scorer is shown their numbers before the wish and now.
+- A wish with no number is always saved with what it is about: "wants to eat a bit lighter" was sometimes saved about nothing, so the others' plates were not held for it and it could not be judged.
 - A plan that could not be made is no longer promised ("on its way", live run 13: it never came): nothing retries it, so the answer says nothing was planned and the Butler asks them to send it again. The Sunday message says the same.
 
 ## 5.7.0-beta.2
