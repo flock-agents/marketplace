@@ -59,8 +59,8 @@ const wasRead = (l: ChatLine, read: readonly string[], seenIds: ReadonlySet<stri
 };
 
 /** What the family is told by the Sunday routine (routines/weekly-plan.ts, no chat turn) when nothing could be planned: never that
- *  it is planned. */
-export const PLAN_LATER = "Your plan is on its way.";
+ *  it is planned, nor that it is coming (round 14 fix 9: nothing retries it; live run 13's "on its way" never came). */
+export const PLAN_LATER = "Next week's plan could not be made just now. Ask me to plan next week and I'll try again.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
 /** How far back the plan's options look for when a dish was last had (longer than any option's usual gap). */
@@ -241,8 +241,9 @@ const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal,
 const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.edited || m.date < today).map(mealKey));
 /** A fact when update_plan could not re-plan (a model down): what is owed stays owed for the next try. */
 export const COULD_NOT_UPDATE = "The plan could not be updated just now; it is tried again with their next message.";
-/** A fact when a plan asked for could not be made (a model down): never that it is planned. */
-export const PLAN_NOT_READY = "The plan could not be made just now; it is on its way.";
+/** A fact when a plan asked for could not be made (a model down): never that it is planned, nor that it is coming (round 14 fix
+ *  9, live run 13: "It should be with you shortly", and nothing retried it). Nothing retries a failed plan: they ask again. */
+export const PLAN_NOT_READY = "The plan could not be made just now, so nothing was planned: say so plainly and ask them to send their request again in a few minutes. Never say it is coming, on its way or being put together.";
 /** A fact when a message was saved but the plan could not be checked against it (a model down): nothing in the plan changed. */
 export const PLAN_NOT_CHANGED = "What they said is saved, but the plan could not be checked against it just now: no meal changed.";
 /** The ids of the planner's own asks (facts.ts AskFact), beside DISH_OFFER_ID and WHICH_DISH_ID. */
@@ -508,7 +509,7 @@ export function cycle(d: CycleDeps) {
   };
   /** The gaps as still_short facts (facts.ts shortOf, people as the chat names them) and the one offer of found dishes not used
    *  (dishOffer), the offer saved so the family's next line can answer it and no dish is offered twice. */
-  const gapFacts = (h: Household, gaps: Gap[], found: FoundDish[], plan: PlannedMeal[], speaker: string | null = null): { short: Short[]; offer: AskFact | null } => {
+  const gapFacts = (h: Household, gaps: Gap[], found: FoundDish[], plan: PlannedMeal[], speaker: string | null = null, checked: ReadonlyMap<string, number> = new Map()): { short: Short[]; offer: AskFact | null } => {
     gaps = gaps.filter((g, n) => gaps.findIndex((x) => x.who === g.who && x.date === g.date && x.target.nutrient === g.target.nutrient) === n);
     if (!gaps.length) return { short: [], offer: null };
     const cur = d.households.load();
@@ -524,7 +525,7 @@ export function cycle(d: CycleDeps) {
     // The meals the family set on the Week page on those days: never planned over, said when a day is short (live run 11).
     const dates = gaps.map((g) => g.date).sort();
     const held = new Set(d.plans.list(dates[0]!, dates.at(-1)!).filter((m) => m.edited).map(mealKey));
-    return { short: shortOf(gaps, names, speaker, lastRun.why, held), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
+    return { short: shortOf(gaps, names, speaker, lastRun.why, held, checked), offer: offer ? { id: DISH_OFFER_ID, text: offer.line } : null };
   };
   /** The setup's first plan as it was sent (owner, 10 Dec), from its saved rows: its days in full under its title, no link. */
   const firstPlanAgain = (stored: Stored): { text: string; days: ReadonlySet<string> } | null => {
@@ -696,6 +697,19 @@ export function cycle(d: CycleDeps) {
    *  tracking, targets or portions changed), on any day ahead. */
   const gapsToSay = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string>, topic: ReadonlySet<string>): Gap[] =>
     gapsNow(h, plan).filter((g) => shownDays.has(g.date) || topic.has(g.who));
+  /** How many whole days of each tracked person with a target gapsToSay checks (the same days: shown, or any for a topic person;
+   *  null shownDays: every day), so a target short on all of them is said as not reachable (facts.ts shortFacts; owner, 19 Dec). */
+  const daysChecked = (h: Household, plan: PlannedMeal[], shownDays: ReadonlySet<string> | null, topic: ReadonlySet<string> = new Set()): Map<string, number> => {
+    const out = new Map<string, number>();
+    if (!d.numbers || !tracked(h).length) return out;
+    const book = d.numbers;
+    const aims = new Set(tracked(h).filter((p) => p.targets?.length).map((p) => p.id));
+    for (const x of dayNumbers(plateNumbers(plan, h, (k) => book.of(k)))) {
+      if (x.partial || !aims.has(x.who) || !(shownDays === null || shownDays.has(x.date) || topic.has(x.who))) continue;
+      out.set(x.who, (out.get(x.who) ?? 0) + 1);
+    }
+    return out;
+  };
 
   /** set_tracking { on, who? } (round 4 C; owner 16 Dec: one family-level switch): nutrition tracking on or off for the whole
    *  family: no read of the family's words, no plan, score or search, nothing owed. `who`: the sender, for "you" (else the person
@@ -727,7 +741,7 @@ export function cycle(d: CycleDeps) {
     household = await readPlanNumbers(household, plan);
     save(household);
     facts.view = await readBackOf(household, plan, speaker, names);
-    facts.still_short = shortOf(gapsNow(household, plan), names, speaker);
+    facts.still_short = shortOf(gapsNow(household, plan), names, speaker, [], new Set(), daysChecked(household, plan, null));
     return { ok: true, facts };
   }
 
@@ -849,7 +863,8 @@ export function cycle(d: CycleDeps) {
     const topic = new Set(owedWho.has("*") ? tracked(stored.household).map((p) => p.id) : [...owedWho, ...moved]);
     // The household as the run left it (the default portions it filled count).
     const now = d.households.load().household;
-    const gap = gapFacts(now, gapsToSay(now, all, new Set(shownDates(whole ? weekFrom(shown, today) : shown)), topic), lastRun.found, all, lastSpeaker(stored));
+    const shownDays = new Set(shownDates(whole ? weekFrom(shown, today) : shown));
+    const gap = gapFacts(now, gapsToSay(now, all, shownDays, topic), lastRun.found, all, lastSpeaker(stored), daysChecked(now, all, shownDays, topic));
     facts.still_short = gap.short;
     if (gap.offer) facts.ask.push(gap.offer);
     // Someone still short after the run: the light snack offer, once (owner, 17 Dec).
@@ -1598,7 +1613,7 @@ export function cycle(d: CycleDeps) {
     const nutritionOf = (n?: TreeNode) => JSON.stringify([n?.nutrition ?? null, n?.targets ?? [], (n?.portions ?? []).filter((r) => r.by === "family")]);
     const topic = new Set([...household.tree.filter((n) => nutritionOf(n) !== nutritionOf(known.tree.find((x) => x.id === n.id))).map((n) => n.id),
       ...(turnedOn ? tracked(household).map((n) => n.id) : [])]);
-    const gap = gapFacts(next.household, gapsToSay(next.household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker);
+    const gap = gapFacts(next.household, gapsToSay(next.household, plan, planShown?.days ?? new Set(), topic), lastRun.found, plan, speaker, daysChecked(next.household, plan, planShown?.days ?? new Set(), topic));
     if (gap.offer) asks.push(gap.offer);
     // The planner's own nutrition question (owner, 17 Dec): one follow-up for a number for a wish saved without one, and the offer of
     // a light snack; in one ask, each asked once.
@@ -1740,7 +1755,7 @@ export function cycle(d: CycleDeps) {
     if (firstNow) facts.ask.push({ id: FIRST_PLAN_ID, text: FIRST_PLAN_CLOSE });
     else {
       const plan = r.meals.length ? inOrder(stored, d.plans.list(r.from, r.to)) : [];
-      const gap = gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastRun.found, plan, lastSpeaker(stored));
+      const gap = gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastRun.found, plan, lastSpeaker(stored), daysChecked(stored.household, plan, r.shown.days));
       facts.still_short = gap.short;
       if (gap.offer) facts.ask.push(gap.offer);
       // Someone still short after the plan: the light snack offer, once (owner, 17 Dec).

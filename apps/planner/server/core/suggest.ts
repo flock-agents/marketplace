@@ -6,7 +6,7 @@
 // new-dish allowance. With no search on this Flock, or a failed one, the call answers from its own knowledge. Never a name, an
 // age, a health reason or any other personal detail in the search. At most one search a message (cycle.ts).
 import type { Ask } from "./ask";
-import { catalogDishNumbers, cuisinesOf, ingredientsOf, type CatalogNumbers } from "./catalog";
+import { catalogDishNumbers, ingredientsOf, type CatalogNumbers } from "./catalog";
 import { nodeStage, stagePortion } from "./stages";
 import { checkPlan, forbiddenBy, hardNeedBreakList } from "./check";
 import { KNOWN_FOODS, words } from "./contents";
@@ -30,6 +30,14 @@ function hardNeedsOf(h: Household, who: string): Need[] {
   const up = new Set<string>();
   for (let x: string | null | undefined = who, n = 0; x && n < 50; x = h.tree.find((t) => t.id === x)?.parent, n++) up.add(x);
   return allNeeds(h).filter((x) => x.hard && up.has(x.node));
+}
+
+/** What the family said about a person's meals among `meals` (their needs and their groups', soft or hard, naming the meal), as
+ *  "Dinner: light dinner": the words only, never a name or a quote (round 14 fix 6). */
+function mealWordsOf(h: Household, who: string, meals: readonly string[]): string[] {
+  const up = new Set<string>();
+  for (let x: string | null | undefined = who, n = 0; x && n < 50; x = h.tree.find((t) => t.id === x)?.parent, n++) up.add(x);
+  return [...new Set(allNeeds(h).filter((x) => up.has(x.node)).flatMap((x) => x.meals.filter((m) => meals.some((y) => lc(y).trim() === lc(m).trim())).map((m) => `${m}: ${x.text.trim()}`)))];
 }
 
 /** The one gap a message searches for: the person and nutrient furthest from their bound, by share of it. */
@@ -66,7 +74,9 @@ export const SUGGEST_SYSTEM = `You suggest real home dishes for a family's meal 
 cannot meet. Read the web search results (when there are any; else use your own knowledge) beside what the family eats, and answer 3 to
 5 real, well-known dishes that fit this family's food (their cuisine and diet, as their rules and words show; never a food their rules
 keep off) and move the day toward
-the target at the meal given. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure by the type of food: piece for countable items, katori 150 ml for dal,
+the target at the meal given. Each dish keeps what the family said about this person's meals (listed below): at a meal they want
+light, only a light dish, never a heavy main or a second main; when what they said about a meal leaves no room for a dish, suggest
+none for that meal. Never a dish they already have. For each: dish (its usual name), meal (one of the meals given), unit (one household measure by the type of food: piece for countable items, katori 150 ml for dal,
 sabzi, curd or soup, big bowl 300 ml for rice, biryani, noodles or pasta, glass 250 ml for milk, buttermilk, lassi or juice, cup
 200 ml for chai or coffee, tbsp, tsp), its numbers for ONE unit as plain estimates (${NUTRIENTS.join(", ")}: kcal, grams for the rest), and contains: its main
 ingredients, a word or two each.`;
@@ -104,6 +114,8 @@ export async function suggestDishes(ask: Ask, i: SuggestInput): Promise<FoundDis
     `What this family eats at these meals now: ${usual.join(", ") || "(nothing planned)"}.`,
     `Dishes they already have (never suggest these): ${i.familyDishes.join(", ") || "(none)"}.`,
     `Their rules for this person (judge diet from these): ${hardNeedsOf(i.household, i.gap.who).map((x) => x.text).join("; ") || "(none)"}.`,
+    // What the family said about this person's meals (round 14 fix 6, live run 13: two heavy dishes were offered for her light dinner).
+    `What the family said about this person's meals (keep these): ${mealWordsOf(i.household, i.gap.who, i.meals).join("; ") || "(nothing)"}.`,
     `Their own words about their food (judge cuisine from these): ${[...i.household.routine.meals.map((m) => m.usual ?? ""), ...i.household.routine.words].filter(Boolean).join("; ") || "(none)"}.`,
     "", results.length ? `Web search results:\n${results.map((r) => `- ${r.title}: ${r.snippet}`).join("\n")}` : "Web search results: none (use your own knowledge).",
   ].join("\n");
@@ -146,8 +158,8 @@ export const MIN_RICH_GRAMS = 3;
  *  choose from (owner, 16 Dec: the model chooses, never forced): at most two of a kind, none the family's rules keep off the
  *  person's plate (or anyone's when the family eats one meal), as the plan's own rule check reads them (check.ts checkPlan: a
  *  rule's shape, or its plain "no X" by the dish's name or the catalog's ingredients; the person's needs and the household's).
- *  Order (protein tune T4): the family's own dishes (`theirs`: their dish book, history and plan) first, then those of the regions
- *  they cook (code counts the catalog regions of their own dishes: the main ones), then the rest; each by density. `meal` and
+ *  Order (round 14 fix 5): by density alone, above a floor (the person's day's density, else the catalog's middle); the family's
+ *  own dishes (`theirs`: their dish book, history and plan) are marked as theirs. `meal` and
  *  the gap's date place the check. Each line as foundLine reads, with no meal: "- Chicken curry (per katori: 210 kcal, …)". */
 export function richDishes(h: Household, gap: Gap, meal: string, o: { theirs?: readonly string[] } = {}): string[] {
   const k = gap.target.nutrient;
@@ -166,21 +178,19 @@ export function richDishes(h: Household, gap: Gap, meal: string, o: { theirs?: r
     return !checkPlan([m], h, { locked: new Set(), has: (d) => (d === dish ? ingredientsOf(d) : null) })
       .some((p) => p.exclude && (p.who === null || who.includes(p.who)));
   };
-  // The family's own dishes, and the regions they cook: each own dish the catalog knows shares one vote among its regions; the main
-  // ones are those with at least half the top region's votes.
+  // Ranked by the computed density alone (round 14 fix 5, live run 13: the family's own Phulka and Methi paratha were listed first
+  // as "rich in protein", while curd, paneer and soya were left out): only dishes denser than the person's day (the nutrient per
+  // 100 kcal of their day, `gap.kcal` given), else than the catalog's middle, are listed; the family's own are marked, never first.
   const key = (d: string) => words(d).join(" ");
   const own = new Set((o.theirs ?? []).map(key));
-  const votes = new Map<string, number>();
-  for (const d of new Set(o.theirs ?? [])) { const c = cuisinesOf(d); for (const r of c) votes.set(r, (votes.get(r) ?? 0) + 1 / c.length); }
-  const top = Math.max(0, ...votes.values());
-  const main = new Set([...votes].filter(([, v]) => top > 0 && v >= top / 2).map(([r]) => r));
-  const tier = (d: string) => (own.has(key(d)) ? 0 : main.size && cuisinesOf(d).some((r) => main.has(r)) ? 1 : 2);
-  const rank = (a: { dish: string; numbers: CatalogNumbers }, b: { dish: string; numbers: CatalogNumbers }) => tier(a.dish) - tier(b.dish) || density(b) - density(a);
+  const all = catalogDishNumbers().filter((x) => x.numbers.per[k] > 0);
+  const floor = k === "kcal" ? null : gap.kcal && gap.kcal > 0 ? (gap.have / gap.kcal) * 100 : median(all.map(density));
+  const rank = (a: { numbers: CatalogNumbers }, b: { numbers: CatalogNumbers }) => density(b) - density(a);
   const perKind = new Map<string, number>();
   const out: string[] = [];
-  for (const x of catalogDishNumbers().sort(rank)) {
+  for (const x of all.sort(rank)) {
     if (out.length >= MAX_RICH) break;
-    if ((perKind.get(x.kind) ?? 0) >= 2 || x.numbers.per[k] <= 0) continue;
+    if ((perKind.get(x.kind) ?? 0) >= 2 || (floor !== null && density(x) <= floor)) continue;
     // Too little to move a day's target (protein tune, live eval: chutneys, dense only for being tiny, took two places): under
     // MIN_RICH_GRAMS of a grams nutrient at their portion (else per unit) is not listed.
     const count = portionOf(x.dish, x.numbers);
@@ -189,10 +199,12 @@ export function richDishes(h: Household, gap: Gap, meal: string, o: { theirs?: r
     perKind.set(x.kind, (perKind.get(x.kind) ?? 0) + 1);
     const dense = densityText(x.numbers.per, k);
     const theirs = count !== null && person ? `; ${person.name}'s portion ${count} ${x.numbers.unit}: ${portionNumbersText(x.numbers.per, count, [k])}` : "";
-    out.push(`- ${x.dish} (per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")}${theirs}${dense ? `; ${dense}` : ""})`);
+    out.push(`- ${x.dish} (${own.has(key(x.dish)) ? "the family's own dish; " : ""}per ${x.numbers.unit}: ${NUTRIENTS.map((n) => `${Math.round(x.numbers.per[n] * 10) / 10} ${LABEL[n]}`).join(", ")}${theirs}${dense ? `; ${dense}` : ""})`);
   }
   return out;
 }
+
+const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2) : 0; };
 
 /** A found dish as the revise round reads it: "- Moong chilla (Breakfast; per piece: 120 kcal, 8 g protein, 15 g carbs, 3 g fat, 2 g fibre)". */
 export const foundLine = (f: FoundDish): string =>

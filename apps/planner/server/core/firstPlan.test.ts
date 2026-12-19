@@ -10,6 +10,7 @@ import { dishContents, dishNumbers, keepReadNumbers, libraryNames } from "../dis
 import { library } from "../db/schema";
 import { PLAN_NOT_READY } from "./cycle";
 import { catalogNumbers } from "./catalog";
+import { weekdayLong } from "../dates";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -114,14 +115,16 @@ describe("M2: the first plan", () => {
     for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs"]) expect(said(r).toLowerCase()).not.toContain(internal);
   });
 
-  it("a revise round that scores no better is dropped; the next round tries the other failing meals; nothing left to try stops it", async () => {
+  // Round 14 fix 4: when every failing meal was in a dropped round, they are tried again (live run 13: a dropped round marked all
+  // meals tried and ended the loop at round 1); the loop ends at its last round, the first plan kept.
+  it("a revise round that scores no better is dropped; the next round tries the other failing meals; then all again, to the last round", async () => {
     const worse = { ...FAILS, meals: FAILS.meals.map((m) => ({ ...m, plates: m.plates.map((p) => ({ ...p, score: 1, ok: false })) })) };
     const model = fakeModel({ plan: [FIRST], score: [FAILS, worse], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     // Round 2 is asked for the meals the dropped round's scoring found failing that round 1 did not try (its answer misses
-    // them, so they are asked once more); it is no better either, and every failing meal has been tried.
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score"]);
+    // them, so they are asked once more); it is no better either; rounds 3 and 4 try every failing meal again.
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score", "revise", "revise", "score", "revise", "revise", "score"]);
     expect(model.calls[4].user).not.toContain("- 2026-12-02|Dinner");
     expect(model.calls[4].user).toContain("- 2026-12-03|Breakfast");
     const wedDinner = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Dinner")!;
@@ -174,6 +177,11 @@ describe("M2: the first plan", () => {
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r).toMatchObject({ ok: false, reason: "unavailable", view: null, notes: [PLAN_NOT_READY] });
     expect(k.rows("slot_days")).toHaveLength(0);
+    // Round 14 fix 9 (live run 13: "It should be with you shortly", and nothing ever sent it): nothing retries a failed plan, so
+    // the fact never promises one: it says nothing was planned and to ask again.
+    expect(PLAN_NOT_READY).toContain("nothing was planned");
+    expect(PLAN_NOT_READY).toContain("ask them to send their request again");
+    expect(PLAN_NOT_READY).not.toMatch(/it is on its way\.|shortly/);
   });
 });
 
@@ -509,10 +517,12 @@ describe("the nutrition offer and the read-back", () => {
       const { model, k, r } = await run();
       expect(model.purposes().filter((p) => p === "suggest")).toHaveLength(1);
       expect(said(r)).not.toContain("already fits");
-      // Round 4: the gap is data, one entry a person, nutrient and day, never "The plan already fits that.".
-      expect(r.still_short.length).toBeGreaterThan(0);
+      // Round 14 (owner, 19 Dec: "Let it say it's not possible"): one plain fact a person and target, never one a day, with the
+      // range of the short days; never "The plan already fits that.".
+      expect(r.still_short).toHaveLength(1);
       expect(r.still_short[0]).toMatchObject({ person: "Appa", what: "protein", aim: "at least 200 g" });
-      expect(r.still_short[0].have).toMatch(/^\d+ g$/);
+      expect(r.still_short[0].have).toMatch(/^\d+(–\d+)? g$/);
+      expect(r.still_short[0].fact).toContain("Appa's target of at least 200 g protein a day is not reachable with the family's current meals");
       expect(r.ask).toContainEqual({ id: "dish_offer", text: "Want me to add Moong chilla and Sprouts usal to Appa's breakfasts?" });
       // Kept in the book as suggestions, numbers cached: never the family's own dishes until they say yes.
       const rows = rowsOf(k).filter((x) => ["Moong chilla", "Sprouts usal"].includes(x.name));
@@ -540,7 +550,8 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ ...answers(), revise: [{ meals: rest }], suggest: [found] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(r.still_short.map((x: { person: string; day: string }) => `${x.person} ${x.day}`)).toEqual(["Appa Saturday", "Appa Sunday"]);
+      expect(r.still_short.map((x: { person: string; dates: string[] }) => `${x.person} ${x.dates.join(",")}`)).toEqual(["Appa 2026-12-05,2026-12-06"]);
+      expect(r.still_short[0].fact).toContain("short on both days");
       expect(r.ask).toContainEqual({ id: "dish_offer", text: "Want me to add Moong chilla and Sprouts usal to Appa's breakfasts?" });
       expect(r.view).not.toContain("Appa is");
     });
@@ -573,12 +584,12 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [aim, paneer], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED, dinner], plan: [dinner], numbers: [numbersFor], suggest: [found] });
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
-      expect(first.still_short.length).toBeGreaterThan(1);
+      expect(first.still_short[0].dates.length).toBeGreaterThan(1);
       const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "make Wednesday dinner something with paneer", who: "Lata" }] });
       // The open first plan is shown again in full (its three days): the gaps are those days' only.
       const shown = [...String(r.view).matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1]);
       expect(r.still_short.length).toBeGreaterThan(0);
-      for (const x of r.still_short) expect(shown).toContain(x.day);
+      for (const x of r.still_short) for (const d of x.dates) expect(shown).toContain(weekdayLong(d));
       expect(r.ask.some((a: { id: string }) => a.id === "dish_offer")).toBe(false);
     });
 
@@ -589,10 +600,10 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [aim, question], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], suggest: [found] });
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
-      expect(new Set(first.still_short.map((x: { date: string }) => x.date)).size).toBeGreaterThan(1);
+      expect(new Set(first.still_short.flatMap((x: { dates: string[] }) => x.dates)).size).toBeGreaterThan(1);
       const r = await tellAndUpdate(k, { lines: [{ id: "q", text: "what's for dinner on Thursday?", who: "Lata" }] });
       expect(r.still_short.length).toBeGreaterThan(0);
-      expect([...new Set(r.still_short.map((x: { date: string }) => x.date))]).toEqual(["2026-12-03"]);
+      expect([...new Set(r.still_short.flatMap((x: { dates: string[] }) => x.dates))]).toEqual(["2026-12-03"]);
     });
 
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {

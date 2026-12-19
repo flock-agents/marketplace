@@ -202,12 +202,23 @@ export const densityText = (per: Numbers, k: Nutrient): string => { const d = pe
 export const portionNumbersText = (per: Numbers, count: number, ks: readonly Nutrient[]): string =>
   `≈ ${[...new Set<Nutrient>(["kcal", ...ks])].map((k) => `${k === "kcal" ? Math.round(per.kcal * count) : one(per[k] * count)} ${LABEL[k]}`).join(", ")}`;
 
+/** A soft wish about the person's own amount: to lose weight, about hunger, or tagged with calories only ("eat a bit lighter",
+ *  "smaller portions"). Only such a wish (or a count) holds the other plates; a wish about any other nutrient ("more protein",
+ *  "less sugar"), numbered or not, holds none (owner, 19 Dec: "share the paneer bhurji and cook once"; live run 13: a no-number
+ *  "Ekta needs more protein" put the dense dish on her plate alone). Read from the read's tags, never the words. */
+export const amountWish = (n: Pick<Need, "hard" | "nutrients" | "loseWeight" | "hungry">): boolean =>
+  !n.hard && (!!n.loseWeight || !!n.hungry || (!!n.nutrients?.length && n.nutrients.every((k) => k === "kcal")));
+/** The tracked people a revise may change a portion for (plan.ts PORTION_RULE): those with a target, and those with a soft wish of
+ *  their own about how much they eat (amountWish; owner: "make his meals lighter", round 14 fix 8). */
+export const portionHolders = (h: Pick<Household, "tree">): TreeNode[] =>
+  trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && (!!n.targets?.length || (n.needs ?? []).some(amountWish))) : [];
+
 /** Each tracked person with a target at a meal, with their portion of each dish on their plate there, for the revise round
  *  (owner, 16 Dec): "- sourav (Sourav, adult): Boiled eggs 2 piece, Phulka 3 piece (set by the family)". The life stage is the
  *  one the numbers read sized their portions for. None: nobody with a target eats it, or nothing has numbers. */
 export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null): string[] {
   if (m.status !== "cook") return [];
-  const people = new Map(tracked(h).filter((p) => p.targets?.length).map((p) => [p.id, p]));
+  const people = new Map(portionHolders(h).map((p) => [p.id, p]));
   const plates = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree);
   // What bigger eaters at this meal have of a dish (targets2 open item 1): those whose stage has a larger share than the person's,
   // with their count of it here; code only computes, the model reads it beside the person's own (PORTION_RULE).
@@ -229,7 +240,7 @@ export function portionLines(m: PlannedMeal, h: Household, numbersOf: (dish: str
       && (forDish(r, dish) || ofKind(r, dish)));
     // Each dish's numbers at their portion and the targets' nutrients per 100 kcal (owner, 17 Dec: code gives the density, the
     // revise judges which dish to swap).
-    const ks = [...new Set((person.targets ?? []).map((t) => t.nutrient))];
+    const ks: Nutrient[] = person.targets?.length ? [...new Set(person.targets.map((t) => t.nutrient))] : ["kcal"];
     const parts = plate.dishes.flatMap((dish) => {
       const n = numbersOf(dish), count = n ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
       if (count === null) return [];
@@ -367,7 +378,8 @@ export function knownDays(h: Household, plan: PlannedMeal[], numbersOf: (dish: s
 
 /** A full day of a tracked person outside one of their targets: `meals` are the mealKeys of that day's home meals. */
 /** `byMeal`: the target's nutrient in each of the person's meals that day, by meal name (code's numbers, for the still-short facts). */
-export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[]; byMeal?: Record<string, number> };
+/** `kcal`: the day's calories (suggest.ts richDishes: dishes denser than the day now). */
+export type Gap = { who: string; date: string; target: NutritionTarget; have: number; meals: string[]; byMeal?: Record<string, number>; kcal?: number };
 
 /** Each full day's gap to its person's targets: below a `min`, above a `max`. A partial day (a dish with no numbers) has none. */
 export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]): Gap[] {
@@ -382,7 +394,7 @@ export function targetGaps(days: DayNumbers[], h: Household, plan: PlannedMeal[]
       const shown = Math.round(have);
       const low = t.min !== null && t.min !== undefined && shown < t.min;
       const high = t.max !== null && t.max !== undefined && shown > t.max;
-      if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals, byMeal: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, n[t.nutrient]])) });
+      if (low || high) out.push({ who: d.who, date: d.date, target: t, have, meals, byMeal: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, n[t.nutrient]])), kcal: d.numbers.kcal });
     }
   }
   return out;
@@ -416,7 +428,24 @@ export function needBaselines(before: Household, after: Household, plan: Planned
   });
   return changed ? { ...after, tree } : after;
 }
-/** How a soft nutrient wish is judged (owner, 15 Dec: the scorer's judgement, never code's). */
+/** How far a person's numbers a day must move from a wish's baseline before the plan counts as changed for it (round 14 fix 8):
+ *  less, on every nutrient the baseline keeps, and nothing on their plates moved yet. */
+export const WISH_STEP = 0.03;
+/** A soft nutrient wish whose person's numbers a day on `plan` are where they were before it (each baseline nutrient within
+ *  WISH_STEP of it): never kept, whatever a scorer says (live run 13: "eat a bit lighter" scored met on an unchanged plan, then
+ *  not met and met again with no plate of his changed). Code computes only that nothing moved, as the reason; which way it should
+ *  move stays the scorer's, on a plan that moved. null: no baseline, untracked, no numbers, or the numbers moved. */
+export function wishUnmoved(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string | null {
+  if (need.hard || !need.baseline || !numbersOf || !tracked(h).some((p) => p.id === need.node)) return null;
+  const ks = NUTRIENTS.filter((k) => typeof need.baseline![k] === "number" && need.baseline![k]! > 0);
+  const now = ks.length ? meanPerDay(h, need.node, plan, numbersOf, ks) : null;
+  if (!now || ks.some((k) => typeof now[k] !== "number" || Math.abs(now[k]! - need.baseline![k]!) >= WISH_STEP * need.baseline![k]!)) return null;
+  const say = (v: Partial<Record<Nutrient, number>>) => ks.map((k) => amount(v[k]!, k, true)).join(", ");
+  const name = h.tree.find((n) => n.id === need.node)?.name ?? need.node;
+  return `${name}'s day is about ${say(now)} on the plan now, as before this wish (${say(need.baseline)}): nothing on their plates has changed for it yet; change their own plates the asked way (their own portions or a lighter or richer dish of theirs).`;
+}
+/** How a soft nutrient wish is judged (owner, 15 Dec: the scorer's judgement, never code's; round 14 fix 8: an unchanged day is
+ *  never kept, wishUnmoved). */
 export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish.";
 /** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. */
 export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string {
@@ -452,7 +481,7 @@ export function nutritionFindings(plan: PlannedMeal[], h: Household, numbersOf: 
     .flatMap((g) => g.meals.map((key) => ({ key, text: `${key}: ${gapText(g, h, days)}. ${FIRM_LINE}`, who: g.who })));
 }
 /** How a target gap reads to the revise round. */
-export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink, a small portion step).";
+export const FIRM_LINE = "A target the family set: move this day toward it in small steps over its meals (a denser dish, a small side or drink; never a bigger portion).";
 
 const grams = (v: number) => String(Math.round(v * 10) / 10);
 /** A plate's numbers in one short run: "≈ 360 kcal · 16.5 g protein · 59 g carbs · 3.4 g fat · 8 g fibre". */

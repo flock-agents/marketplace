@@ -7,7 +7,7 @@ import { houseAppNames, isObject, namedApps, refuse, shoppingApps, writeRoutes, 
 import { GROCERY_ASKED, GROCERY_IN_ANSWER, joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import type { Cycle, MessageResult } from "./cycle";
-import type { AskFact, Facts, Short } from "./facts";
+import { shortFacts, type AskFact, type Facts, type Short } from "./facts";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
 import { dayNumbers, MEASURES, plateNumbers, tracked, type Measure, type NumbersBook, type Portion } from "./nutrition";
@@ -31,16 +31,17 @@ export const NOT_READ_SAY = "Say in a few words that you'll come back to this sh
 export const shortLine = (x: Short): string => `Still short for ${x.person}: ${x.what} ${x.have} of ${x.aim}.${x.why ? ` ${x.why}` : ""}`;
 /** Each short day's line at the end of its own day in the view (review R9-1, R9-4): sending fewer whole days keeps the lines in
  *  step, and the view stays the one message. Days are matched by date (re-review 11 R11-1: by weekday alone, next Monday's
- *  shortfall went under this Monday): `dates` are the view's shown days, in order, one per day header; when they do not line up
- *  with the view's headers, nothing is placed. Placed entries are marked `in_view` (the Butler never says them again); any other
- *  (a day the view does not show, no view, no dates) adds nothing: the Butler says it in its reply. */
+ *  shortfall went under this Monday): `dates` are the plan's shown days, in order; the view lists the first of them, one per day
+ *  header (render.ts MAX_CHAT_DAYS: live run 13, nine dates against five headers placed nothing). When the headers do not line up
+ *  with those first dates, nothing is placed. Placed entries are marked `in_view`; a day the view does not list (past its last
+ *  header, no view, no dates) gets no line: the one plain fact a person (facts.ts shortFacts) covers it. */
 export function withShortLines(view: string | null, short: readonly Short[], dates: readonly string[] = []): { view: string | null; short: (Short & { in_view?: true })[] } {
   if (!view || !short.length || !dates.length) return { view, short: [...short] };
   const parts = view.split("\n\n");
   const days = parts.map((p, i) => [p.split("\n")[0]!.trim(), i] as const).filter(([h]) => /^\*[A-Z][a-z]+day\*$/.test(h));
-  const lined = days.length === dates.length && days.every(([h], n) => h === `*${dayName(weekdayOf(dates[n]!))}*`);
+  const lined = days.length > 0 && days.length <= dates.length && days.every(([h], n) => h === `*${dayName(weekdayOf(dates[n]!))}*`);
   if (!lined) return { view, short: [...short] };
-  const at = new Map(dates.map((d, n) => [d, days[n]![1]]));
+  const at = new Map(dates.slice(0, days.length).map((d, n) => [d, days[n]![1]]));
   const out = short.map((x) => {
     const i = at.get(x.date);
     if (i === undefined) return { ...x };
@@ -209,7 +210,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** An answer's facts as the Butler reads them (facts.ts): `view` with `send_to` (only those people get it) when there is one. */
   /** `short`: the short days go into the view (fix round 9); never on set_tracking's portion read-back (turning tracking on only
    *  informs, owner 16 Dec). */
-  const factsBody = (f: Facts, household: unknown, short = true) => { const shown = short ? withShortLines(f.view, f.still_short, f.viewDates) : { view: f.view, short: f.still_short }, view = shown.view; return ({ saved: f.saved, changed: f.changed, still_short: shown.short, ask: f.ask, view,
+  /** still_short goes out as one plain fact a person and target (facts.ts shortFacts; owner, 19 Dec), never one a day. */
+  const factsBody = (f: Facts, household: unknown, short = true) => { const shown = short ? withShortLines(f.view, f.still_short, f.viewDates) : { view: f.view, short: f.still_short }, view = shown.view; return ({ saved: f.saved, changed: f.changed, still_short: shortFacts(shown.short), ask: f.ask, view,
     ...(f.notes.length ? { notes: f.notes } : {}), ...(f.planned ? { planned: f.planned } : {}), ...(f.sources ? { sources: f.sources } : {}),
     ...(view ? { send_to: sendTo(household, d.households.load().household), view_how: VIEW_HOW } : {}) }); };
 

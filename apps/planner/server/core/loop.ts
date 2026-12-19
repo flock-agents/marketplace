@@ -24,16 +24,17 @@ import { codeChecked, mealLine } from "./context";
 import { norm } from "./catalog";
 import { mondayOf, weekdayLong } from "../dates";
 import { COUNT, counted, dishKey, matches, shapeBody, targetWords } from "./shapes";
+import { MEASURES } from "./measures";
 export { dishKey };
 import { checkPlan, dishCount, forbiddenBy, hardNeedBreakList, isPairing, namedIn, pairingParts, type HardBreak, type Problem } from "./check";
 export { forbiddenBy, hardNeedBreakList, pairingParts, type HardBreak };
 import { readContents, type ContentsBook, type ContentsRead } from "./contents";
 import { perPerson, planStep, type Target } from "./plan";
 import { repeatedMeals, varietyFindings } from "./findings";
-import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type Scorer, type Scores } from "./score";
+import { failing, scoresLog, total, withoutCodeChecked, type MealScore, type NeedScore, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
-import { dayNumbers, nutritionFindings, plateNumbers, portionLines, portionsMissing, staleNumbers, targetGaps, tracked, trackingOf, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
+import { amountWish, dayNumbers, meanPerDay, nutritionFindings, wishUnmoved, plateNumbers, portionLines, servingsOf, portionsMissing, staleNumbers, targetGaps, tracked, trackingOf, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import { memoryStore } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
@@ -94,6 +95,26 @@ export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]
 
   /** Dishes found for a gap this run (suggest), used or not. */ found: FoundDish[] }
   | { ok: false; code: string; message: string; trace: string[] };
+
+/** A measure word before a dish (the app's measures, measures.ts MEASURES, and "bowl", the measure's old name: upgrades.ts 5.7.7),
+ *  singular or plural. */
+const MEASURE_LEAD = new RegExp(`^(?:${[...MEASURES, "bowl"].sort((a, b) => b.length - a.length).map((m) => m.replace(/ /g, "\\s+")).join("|")})(?:e?s)?\\s+(?:of\\s+)?`);
+/** A dish's key with its amount words off (round 14 fix 7): a count, a measure word, then "of" ("One bowl tomato soup", "2 cups
+ *  porridge", "A glass of milk" are "tomato soup", "porridge", "milk"), then as dishKey. */
+export const bareKey = (d: string): string => dishKey(norm(d).replace(COUNT, "").replace(MEASURE_LEAD, ""));
+/** A planned meal with each dish that is one of the family's own once the amount words are off given the family's own name, on
+ *  the meal, its plates, its portions and its prep (round 14 fix 7, live run 13: "Tomato soup" took the place of the family's
+ *  "One bowl tomato soup", since the prompts say a dish name carries no amount). `own`: the family's dishes by bareKey, only those
+ *  with one name for it; a dish that is a family dish by its own name stays as written. */
+export function familyNames(m: PlannedMeal, own: ReadonlyMap<string, string>, exact: ReadonlySet<string>): PlannedMeal {
+  if (m.status !== "cook" || !own.size) return m;
+  const to = (d: string): string => (exact.has(dishKey(d)) ? d : own.get(bareKey(d)) ?? d);
+  const dishes = [...new Set(m.dishes.map(to))];
+  if (dishes.length === m.dishes.length && dishes.every((d, n) => d === m.dishes[n]) && m.plates.every((p) => p.dishes.every((d) => to(d) === d))) return m;
+  return { ...m, dishes, plates: m.plates.map((p) => ({ ...p, dishes: [...new Set(p.dishes.map(to))] })),
+    ...(m.portions ? { portions: m.portions.map((p) => ({ ...p, dish: to(p.dish) })) } : {}),
+    ...(m.prep ? { prep: Object.fromEntries(Object.entries(m.prep).map(([d, v]) => [to(d), v])) } : {}) };
+}
 
 const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
   const byKey = new Map(planned.map((m) => [mealKey(m), m]));
@@ -406,7 +427,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       const h = hh(current);
       const who = tracked(h).find((p) => p.targets?.some((t) => t.min != null));
       const target = who?.targets?.find((t) => t.min != null);
-      const lines = who && target ? richDishes(h, { who: who.id, date: targets[0].date, target, have: 0, meals: [] }, targets[0].meal, { theirs: ownDishes() }) : [];
+      // Their day on the plan as it is, when it has whole days: the list's floor (round 14 fix 5).
+      const mean = who && target ? meanPerDay(h, who.id, current, numbersOf, ["kcal", target.nutrient]) : null;
+      const day = mean?.kcal ? { have: mean[target!.nutrient] ?? 0, kcal: mean.kcal } : { have: 0 };
+      const lines = who && target ? richDishes(h, { who: who.id, date: targets[0].date, target, meals: [], ...day }, targets[0].meal, { theirs: ownDishes() }) : [];
       if (target && lines.length) { rich = { nutrient: NUTRIENT_WORD[target.nutrient], lines }; log(`loop: ${lines.length} catalog dishes dense in ${rich.nutrient} shown to the plan`); }
     }
     if (purpose === "revise" && numbersBook) {
@@ -426,6 +450,24 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  saved new earlier: the plan step judges what is new (round 7 S8, no word matching in code). A dish in their dish book or
    *  history by name is theirs, whatever a round named. */
   const theirs = new Set([...(i.familyDishes ?? []), ...i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)])].map(dishKey));
+  /** The family's own dishes by their name with no amount words (round 14 fix 7): their dish book's names first (never a
+   *  planner-made one), then their history's; each only where one name of theirs has it. */
+  const ownByBare = (() => {
+    const byBare = (ds: readonly string[]) => {
+      const names = new Map<string, Set<string>>();
+      for (const d of ds) { const k = bareKey(d); if (k) names.set(k, new Set([...(names.get(k) ?? []), d.trim()])); }
+      return new Map([...names].filter(([, v]) => new Set([...v].map(dishKey)).size === 1).map(([k, v]) => [k, [...v][0]!]));
+    };
+    const book = byBare(i.familyDishes ?? []), past = byBare(i.history.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]));
+    return new Map([...past, ...book]);
+  })();
+  const ownExact = new Set([...ownByBare.values()].map(dishKey));
+  const ownNames = (m: PlannedMeal): PlannedMeal => {
+    const out = familyNames(m, ownByBare, ownExact);
+    if (out !== m) log(`loop: ${mealKey(m)}: ${[...new Set([...m.dishes].filter((d) => !out.dishes.includes(d)))].join(", ")} named as the family's own dish`);
+    return out;
+  };
+  const isOwn = (d: string) => ownByBare.has(bareKey(d));
   const isNewDish = (week: string) => {
     const isNew = new Set([...newToFamily, ...namedNew, ...found.map((f) => f.dish), ...(i.weekNew?.[week]?.inRange ?? [])].map(norm));
     return (d: string) => isNew.has(norm(d)) && !theirs.has(dishKey(d));
@@ -477,6 +519,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (!r.ok) return r;
     // Code checks the shaped hard needs (spec 5.3): the scorer's word on them never revises or ranks.
     r.json.needs = withoutCodeChecked(r.json.needs, i.household);
+    // A soft nutrient wish is never met while the person's day has not moved from before it (round 14 fix 8, wishUnmoved).
+    r.json.needs = unmovedWishes(r.json.needs, hh(current), current, numbersOf);
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);
     const scores = { ...r.json, meals };
@@ -491,7 +535,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     if (!first.ok) return { ok: false, code: first.code, message: first.message, trace };
     // A plan step that planned none of its meals is a failed step: nothing is scored, saved or said as planned.
     if (!first.json.meals.length) return { ok: false, code: "empty_plan", message: "the planner planned none of the meals asked", trace };
-    first.json.newToFamily.forEach((d) => { newToFamily.add(d); namedNew.add(d); });
+    first.json.meals = first.json.meals.map(ownNames);
+    first.json.newToFamily.forEach((d) => { if (!isOwn(d)) { newToFamily.add(d); namedNew.add(d); } });
     // A wish about one meal changes only what it asks: the plates of people it does not name stay as they were.
     const kept = first.json.meals.map((m) => {
       const t = i.targets.find((x) => mealKey(x) === mealKey(m));
@@ -611,6 +656,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   let droppedPlan: PlannedMeal[] = best;
   /** Every meal a revise round was asked to fix: its problems are said at the end when left. */
   const everTried = new Set<string>();
+  /** Model calls that failed in a row in the revise rounds. */
+  let failedCalls = 0;
 
   for (let round = 1; round <= MAX_REVISE_ROUNDS; round++) {
     // A target gap still left after a revise round: the family's own dishes did not meet it, so new ones are looked for once
@@ -627,14 +674,24 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
         }
       }
     }
-    const fails = new Map(revisable(bestScores));
-    // A dropped round's scoring may see failures on meals it did not change that the kept scoring missed: they are tried too.
-    if (dropped) for (const [k, why] of revisable(dropped, droppedPlan)) if (!fails.has(k)) fails.set(k, why);
+    const failsNow = () => {
+      const f = new Map(revisable(bestScores));
+      // A dropped round's scoring may see failures on meals it did not change that the kept scoring missed: they are tried too.
+      if (dropped) for (const [k, why] of revisable(dropped, droppedPlan)) if (!f.has(k)) f.set(k, why);
+      return f;
+    };
+    let fails = failsNow();
+    // Every failing meal was tried in rounds that were dropped (round 14 fix 4: one round sent all 21 meals, and the loop ended
+    // with rounds left): they are tried again, up to the last round.
+    if (!fails.size && tried.size) { tried.clear(); fails = failsNow(); if (fails.size) log(`loop: round ${round}: every failing meal was in a dropped round; tried again`); }
     if (!fails.size) break;
     const targets: Target[] = [...fails].map(([k, why]) => { const m = best.find((x) => mealKey(x) === k)!; return { date: m.date, meal: m.meal, why }; });
     const next = await plan(targets, best, "revise");
-    if (!next.ok) { log(`loop: revise failed (${next.code}), the last plan is kept`); break; }
-    next.json.newToFamily.forEach((d) => namedNew.add(d));
+    // A failed call is no round of tries (round 14 fix 4): nothing is marked tried and the next round asks again; two failed
+    // calls in a row end the loop, the last plan kept.
+    if (!next.ok) { if (++failedCalls >= 2) { log(`loop: revise failed (${next.code}) twice in a row, the last plan is kept`); break; } log(`loop: revise failed (${next.code}), asked again next round`); continue; }
+    next.json.newToFamily.forEach((d) => { if (!isOwn(d)) namedNew.add(d); });
+    next.json.meals = next.json.meals.map((m) => noTargetRaise(ownNames(m), hh(best), numbersOf, log));
     // A break code found on someone's plate revises that plate only (fix round 3, e2e: dad's no-eggs break on the pairing turn
     // swapped the family's Egg Satti Soru for Vegetable Satti Soru at every plate): at a meal with such a break, every other
     // plate stays as it was, but for the people the family's wish there names and the dishes they took off.
@@ -672,7 +729,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const candidate = merge(best, revised);
     await learnNumbers(candidate);
     const s = await score(candidate, targets);
-    if (!s.ok) { log(`loop: score failed (${s.code}), the last plan is kept`); break; }
+    if (!s.ok) { if (++failedCalls >= 2) { log(`loop: score failed (${s.code}) twice in a row, the last plan is kept`); break; } log(`loop: score failed (${s.code}), the round is asked again`); continue; }
+    failedCalls = 0;
     // Rank (owner, round 7): fewer hard rules broken (allergy, diet, faith, a "No X") first, whatever else; then fewer removed
     // dishes left on plates; then fewer firm target gaps and dishes over the new-dish allowance; then the smaller shortfall (live
     // run 8: a round that shrinks a firm gap with no new hard break is kept, before a re-check's count of failing meals); then
@@ -695,7 +753,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // What decided it, in rank order (protein tune: a round with every small step was dropped and nothing said why).
     if (!better) log(`loop: round ${round} compared: hard ${hardBefore}→${hardNow}, removed left ${had}→${left}, firm gaps and new dishes over the allowance ${firmCountBefore}→${firmCountNow}${tooNew(candidate).length ? ` (over the allowance: ${[...new Set(tooNew(candidate).flatMap((f) => f.ids.map((x) => x.split("|").pop())))].join(", ")})` : ""}, shortfall ${Math.round(shortBefore)}→${Math.round(shortNow)}${i.recheck ? `, meals failing on the change ${inScope[1]}→${inScope[0]}` : ""}, total ${totalBefore.toFixed(2)}→${totalNow.toFixed(2)}`);
     if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; droppedPlan = candidate; continue; }
-    next.json.newToFamily.forEach((d) => newToFamily.add(d));
+    next.json.newToFamily.forEach((d) => { if (!isOwn(d)) newToFamily.add(d); });
     best = candidate;
     bestScores = s.json;
     dropped = null;
@@ -738,6 +796,39 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, found, portions, unmet };
 }
 
+/** The scorer's needs with every soft nutrient wish whose person's day has not moved from its baseline (nutrition.ts wishUnmoved)
+ *  marked not met, with code's reason (round 14 fix 8: live run 13 scored "eat a bit lighter" met on an unchanged plan, then
+ *  flipped with no plate changed). The meals the scorer named stay; a wish it left out is added. Any other need is as scored. */
+export function unmovedWishes(needs: NeedScore[], h: Household, plan: PlannedMeal[], numbersOf: (dish: string) => DishNumbers | null): NeedScore[] {
+  const out = needs.map((r) => ({ ...r }));
+  for (const n of allNeeds(h)) {
+    const why = wishUnmoved(h, n, plan, numbersOf);
+    if (!why) continue;
+    const at = out.find((r) => r.id === n.id);
+    if (at) { at.met = false; at.why = why; } else out.push({ id: n.id, met: false, why, meals: [] });
+  }
+  return out;
+}
+
+/** A revise's portion changes as kept (owner, 19 Dec: "Keep it as it is", no bigger portions for a person with a target; plan.ts
+ *  PORTION_RULE): a change above that person's count now (`h`, the plan it revises) is dropped, and logged, unless they have a soft
+ *  wish about their own amount (amountWish: the model moves it the asked way). A count not known now cannot be checked: dropped. */
+export function noTargetRaise(m: PlannedMeal, h: Household, numbersOf: (dish: string) => DishNumbers | null, log: (l: string) => void = () => {}): PlannedMeal {
+  if (!m.portions?.length) return m;
+  const kept = m.portions.filter((p) => {
+    const person = h.tree.find((n) => n.id === p.who);
+    if (!person) return false;
+    if ((person.needs ?? []).some(amountWish)) return true;
+    const now = servingsOf(p.dish, numbersOf(p.dish), m.meal, person, person.needs ?? [], m.date);
+    if (now !== null && p.count <= now) return true;
+    log(`loop: ${mealKey(m)}: ${person.name}'s ${p.dish} ${now === null ? `set to ${p.count}` : `raised from ${now} to ${p.count}`} for a target, not kept: a target never raises a portion`);
+    return false;
+  });
+  if (kept.length === m.portions.length) return m;
+  const { portions: _p, ...rest } = m;
+  return kept.length ? { ...rest, portions: kept } : rest;
+}
+
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** What a household change is about (the generic re-check, owner 10 Dec): the planned meals it touches and the people whose
  *  plates it touches. A slot changed: that slot's meals. A where item: that meal on its weekdays. A stay or time away: its meals
@@ -750,8 +841,7 @@ const needContent = (n: TreeNode["needs"][number]) => { const { said: _s, baseli
  *  "smaller portions"). Only such a wish (or a count) holds the other plates; a wish about any other nutrient ("more protein",
  *  "less sugar"), numbered or not, holds none (owner, 19 Dec: "share the paneer bhurji and cook once"; live run 13: a no-number
  *  "Ekta needs more protein" put the dense dish on her plate alone). Read from the read's tags, never the words. */
-export const amountWish = (n: Pick<Need, "hard" | "nutrients" | "loseWeight" | "hungry">): boolean =>
-  !n.hard && (!!n.loseWeight || !!n.hungry || (!!n.nutrients?.length && n.nutrients.every((k) => k === "kcal")));
+export { amountWish };
 /** An owed entry as update_plan reads it (owner, 19 Dec): a person it holds stays held only while every need of theirs (or of a
  *  group they are in) it changed is an amount wish, in the household as it is now; entries saved before held for a nutrient wish
  *  too, and stop holding here. A count is no need, so its hold stays; a need gone from the household changes nothing. */

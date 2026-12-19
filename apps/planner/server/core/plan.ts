@@ -13,7 +13,7 @@ import { allNeeds, holdsFor, mealKey, type Household, type Need, type Plate, typ
 import { namedParents, speakerRelation } from "./keep";
 import { sayFill, shapeBody } from "./shapes";
 import { codeChecked } from "./check";
-import { addedLine, targetsText, tracked, trackingOf } from "./nutrition";
+import { addedLine, portionHolders, targetsText, tracked, trackingOf } from "./nutrition";
 
 /** A meal to plan: its date and name, the meal as it is now (feedback, revise), what the family wants there (feedback), and why
  *  the last round failed (revise). */
@@ -88,7 +88,8 @@ const MEAL_RULES = `How a meal is planned:
 - A dish name never carries a count ("Phulka", never "2 Phulka" or "Phulka 2"): how many someone has is their portion. The one
   exception is a dish a hard rule names with a count, written with that count ("2 plain parathas" for a rule of 2 plain parathas).
   Never a weight or volume in a dish name ("Scrambled eggs", not "200 g scrambled eggs"; "Porridge", not "2 cups porridge"): how much someone
-  eats is their portion, which the family says and code keeps. A plate's note is only for an
+  eats is their portion, which the family says and code keeps. A dish of the family's own keeps the name they gave it, word for
+  word, amount words included: the same dish under a shorter name is not another dish. A plate's note is only for an
   instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
   on that plate.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
@@ -111,15 +112,18 @@ own dishes first, and any real dish that fits them. When a meal comes with "fami
 
 ${MEAL_RULES}`;
 
-/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): guidance only,
- *  kept near the person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls) and
- *  never past what a bigger eater at the meal has, which "portions now" shows (targets2 open item 1). */
-export const PORTION_RULE = `A nutrition target a person is short of or over may also be met by that one person's portion of a dish
-on their plate at that meal: the meal's portions lists { who, dish, count }, the count in the dish's unit as given under "portions
-now", only for such a change; a dish name still never carries a count. A changed portion stays near that person's usual count of
-the dish under "portions now" (already sized for who they are): a small step up or down from it, never more than a bigger eater at
-that meal has of it (shown there); a gap bigger than that is met by a different dish or a small side rich in what is short, or stays
-short. A portion set by the family stays as it is.`;
+/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): kept near the
+ *  person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls) and never past what a
+ *  bigger eater at the meal has, which "portions now" shows (targets2 open item 1). Owner, 19 Dec ("Keep it as it is. Let it say
+ *  it's not possible."): a target never raises a portion, as the plan prompt says (live run 13: rice raised to the man's for her
+ *  protein); only an "at most" target lowers one, and a wish about one's own amount ("eat a bit lighter") moves it the asked way.
+ *  Code drops a raise for anyone without such a wish (loop.ts noTargetRaise). */
+export const PORTION_RULE = `A person's portion of a dish on their plate at that meal changes only for two reasons: a small step down
+for a nutrition target they are over (an "at most" target), or a small step the asked way for their own wish about how much they
+eat. A target they are short of is never met by a bigger portion: it is met by the dishes, or stays short. The meal's portions
+lists { who, dish, count }, the count in the dish's unit as given under "portions now", only for such a change; a dish name still
+never carries a count. A changed portion stays near that person's usual count of the dish under "portions now" (already sized for
+who they are), never more than a bigger eater at that meal has of it (shown there). A portion set by the family stays as it is.`;
 
 /** How a daily target is met over a person's day (owner, 17 Dec: "spreading a target is important", and a nutritionist's way: dense
  *  swaps, a small side or drink beside a meal they have, small raises, the light meal kept light, only the rest reported short; 16
@@ -135,8 +139,7 @@ show), for everyone at that meal (the meal is cooked once); then put a drink or 
 beside a meal they already eat, where the day is still short (a drink, a side or a snack is a small portion, never a meal's). Vary where the nutrient comes from across the day: vary what is added for the nutrient (the sides, drinks and
 snacks put on for it), never the family's usual dishes, which stay as they eat them; never the same side, drink or snack twice in
 one day for that person; at a meal the family wants light, swap a dish for a denser one
-rather than add a dish or a side; then, where portions may change, raise their portion of a dense dish (a
-raised portion stays a small step above their usual). A dish new to them counts against the week's new dishes, so these steps use
+rather than add a dish or a side. A portion is never raised for a target. A dish new to them counts against the week's new dishes, so these steps use
 their own dishes first. No main dish is added to a meal they want light. When a dish on their plate changes for another
 reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
 what still cannot be met after these steps stays short.`;
@@ -151,7 +154,7 @@ ${MEAL_RULES}
 ${PORTION_RULE}
 
 ${TARGET_HABIT_RULE} Every person with a target still short on that day after your fix: held_short on one of that day's meals you
-return gives who, and why in plain words for that day: only the one more change that would close it (a dish, a side or a portion
+return gives who, and why in plain words for that day: only the one more change that would close it (a dish or a side
 at a meal) and what the family said it would break, or that nothing they eat that day could; no numbers, sums or totals of the day:
 code adds them; never the same words for two days.`;
 
@@ -275,7 +278,7 @@ export const SAME_DAY_LINE = "Today's meals: no new dish that needs something do
 export const NEXT_DAY_LINE = "Tomorrow's meals: no new sprouts dish (sprouts salad, sprouts curry, usal): sprouts take two nights. A dish already on the meal stays.";
 
 /** A revise's portion changes on a meal (PORTION_RULE). */
-const PORTIONS = { type: "array", description: "Only to meet a nutrition target: one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
+const PORTIONS = { type: "array", description: "Only a small step down for a target they are over, or the asked way for their own wish about how much they eat (never raised for a target): one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
 /** A revise's people left short of a target at a meal, and why (TARGET_HABIT_RULE). */
@@ -287,8 +290,10 @@ export function planSchema(h: Pick<Household, "tree">, purpose: "plan" | "revise
   const ids = h.tree.map((n) => n.id);
   const meal = PLAN_SCHEMA.properties.meals.items;
   const holders = trackingOf(h)?.on ? h.tree.filter((n) => n.kind === "person" && n.targets?.length).map((n) => n.id) : [];
-  const portions = purpose === "revise" && holders.length ? { portions: { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: holders } } } },
-    held_short: { ...HELD_SHORT, items: { ...HELD_SHORT.items, properties: { ...HELD_SHORT.items.properties, who: { type: "string", enum: holders } } } } } : {};
+  // A portion may also move for a person's own amount wish (PORTION_RULE; round 14 fix 8); held_short is only for a target.
+  const sized = portionHolders(h).map((n) => n.id);
+  const portions: { portions?: object; held_short?: object } = purpose === "revise" && sized.length ? { portions: { ...PORTIONS, items: { ...PORTIONS.items, properties: { ...PORTIONS.items.properties, who: { type: "string", enum: sized } } } },
+    ...(holders.length ? { held_short: { ...HELD_SHORT, items: { ...HELD_SHORT.items, properties: { ...HELD_SHORT.items.properties, who: { type: "string", enum: holders } } } } } : {}) } : {};
   if (!ids.length && !portions.portions) return PLAN_SCHEMA;
   const plate = ids.length ? { ...PLATE, properties: { ...PLATE.properties, who: { ...PLATE.properties.who, enum: ids } } } : PLATE;
   return { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties, meals: { ...PLAN_SCHEMA.properties.meals, items: { ...meal, properties: { ...meal.properties, plates: { type: "array", items: plate }, ...portions } } } } };

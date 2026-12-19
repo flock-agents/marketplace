@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Ask } from "./ask";
-import { dishOffer, gapToSearch, MAX_RICH, richDishes, searchFor, suggestDishes, suggestSchema } from "./suggest";
-import { catalogDishNumbers, catalogNumbers, cuisinesOf, IDEAS_TEXT, kindOf } from "./catalog";
+import { dishOffer, gapToSearch, MAX_RICH, richDishes, searchFor, SUGGEST_SYSTEM, suggestDishes, suggestSchema } from "./suggest";
+import { catalogDishNumbers, catalogNumbers, IDEAS_TEXT, kindOf } from "./catalog";
 import type { Gap } from "./nutrition";
 import type { Household, PlannedMeal } from "./types";
 import { sdkSearch } from "../model";
@@ -86,6 +86,19 @@ describe("dishes found for a gap", () => {
     expect(JSON.stringify(suggestSchema(["Kavi's tiffin"]))).toContain(`"meal":{"type":"string","enum":["Kavi's tiffin"]}`);
     expect(a.seen[0].user).toContain("Their rules for this person (judge diet from these):");
   });
+  // Round 14 fix 6 (live run 13): "Paneer Tikka and Dal Makhani" were offered for her dinner, which the family keeps light. The
+  // suggest call is given what the family said about the person's meals and keeps it (the model judges).
+  it("what the family said about the person's meals reaches the suggest call, which keeps it; no name", async () => {
+    const light = { ...need("light", "light dinner", false), meals: ["Dinner"] };
+    const hh = house([node("p1", "Asha", [light, { ...need("oats", "oats in the morning", false), meals: ["Breakfast"] }])]);
+    const a = answer([{ ...row("Moong dal soup", ["moong dal"]), meal: "Dinner" }]);
+    await suggestDishes(a.ask, { household: hh, gap: gap("p1", "2026-12-16", 40), meals: ["Dinner"], plan, familyDishes: [] });
+    expect(a.seen[0].user).toContain("What the family said about this person's meals (keep these): Dinner: light dinner.");
+    expect(a.seen[0].user).not.toContain("oats");
+    expect(a.seen[0].user).not.toContain("Asha");
+    expect(SUGGEST_SYSTEM.replace(/\s+/g, " ")).toContain("Each dish keeps what the family said about this person's meals");
+    expect(SUGGEST_SYSTEM.replace(/\s+/g, " ")).toContain("at a meal they want light, only a light dish");
+  });
   it("no search on this Flock: the call answers from its own knowledge", async () => {
     const a = answer([row("Sprouts usal", ["moong sprouts"])]);
     const found = await suggestDishes(a.ask, { household: h, gap: gap("p1", "2026-12-16", 40), meals: ["Breakfast"], plan, familyDishes: [] });
@@ -123,7 +136,7 @@ describe("sdkSearch (model.ts): Flock's web search, optional", () => {
 });
 
 describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec)", () => {
-  const dishOf = (line: string) => /^- (.+) \(per /.exec(line)![1];
+  const dishOf = (line: string) => /^- (.+?) \((?:the family.s own dish; )?per /.exec(line)![1];
   const protein = (d: string) => catalogDishNumbers().find((x) => x.dish === d)!.numbers.per.protein_g;
   // Owner, 17 Dec: swap before adding: the options are ranked by density (the nutrient per 100 kcal), not by grams per portion, and
   // each says its numbers at that person's portion beside the density.
@@ -165,19 +178,21 @@ describe("catalog dishes rich in a short nutrient, for the revise (owner, 16 Dec
     expect(b.length).toBeGreaterThan(0);
     expect(b.filter((d) => ["prawn", "fish", "chicken", "egg", "mutton", "pork"].some((f) => (catalogDishNumbers().find((x) => x.dish === d)!.numbers.ingredients.map((i) => i.name).join(" ").toLowerCase()).includes(f)))).toEqual([]);
   });
-  it("the family's own dense dishes first, then their cuisine's, then other regions', each by density", () => {
+  // Round 14 fix 5 (live run 13): the family's own dishes were ranked first whatever their density, so Phulka and Methi paratha were
+  // "rich in protein" and curd, paneer and soya were left out. Ranked by code's density alone, above a floor: the person's day
+  // when known (only a denser dish moves it), else the catalog's middle; a dish of theirs is marked, never moved up.
+  it("ranked by density alone above a floor: a family dish below it is left out, one above it keeps its place and is marked theirs", () => {
     const veg = house([node("p1", "Asha", [need("n1", "No meat, fish, seafood or eggs")])]);
     const plain = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch").map(dishOf);
-    // One of theirs low on the plain list comes first.
     const own = plain[plain.length - 1];
-    const theirs = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch", { theirs: [own, "Idli", "Sambar", "Paruppu", "Rasam"] }).map(dishOf);
-    expect(theirs[0]).toBe(own);
-    // A family whose dishes are South Indian: a dish of the regions they cook is listed before one only of others.
-    const regions = (d: string) => cuisinesOf(d);
-    const rest = theirs.slice(1);
-    const south = rest.findIndex((d) => regions(d).some((c) => ["south", "tamil", "kerala", "karnataka", "andhra"].includes(c)));
-    const north = rest.findIndex((d) => !regions(d).some((c) => ["south", "tamil", "kerala", "karnataka", "andhra"].includes(c)));
-    if (south >= 0 && north >= 0) expect(south).toBeLessThan(north);
+    const lines = richDishes(veg, gap("p1", "2026-12-17", 30), "Lunch", { theirs: [own, "Phulka", "Methi paratha"] });
+    expect(lines.map(dishOf)).toEqual(plain);
+    expect(lines.at(-1)).toContain(`- ${own} (the family's own dish; per `);
+    expect(lines.map(dishOf)).not.toEqual(expect.arrayContaining(["Phulka", "Methi paratha"]));
+    // With the day known (30 g in 600 kcal: 5 g per 100 kcal), every dish listed is denser than the day.
+    const day = richDishes(veg, { ...gap("p1", "2026-12-17", 30), kcal: 600 }, "Lunch").map(dishOf);
+    expect(day.length).toBeGreaterThan(0);
+    for (const d of day) expect(density(d) * 100).toBeGreaterThan(5);
   });
   it("a person whose stage is known: each dish also at their portion (the catalog's for their stage)", () => {
     const woman = house([{ ...node("p1", "Asha"), sex: "woman", adult: true }]);

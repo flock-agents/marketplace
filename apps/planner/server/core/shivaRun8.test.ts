@@ -203,7 +203,8 @@ describe("can-do: failures left after the loop never become can't-do words (roun
     expect(factsOf(r)).not.toMatch(CANT);
   });
 
-  it("the Sunday routine's failed plan only says the plan is on its way", () => {
-    expect(PLAN_LATER).toBe("Your plan is on its way.");
+  // Round 14 fix 9 (live run 13): nothing retries a failed plan, so it is never promised: they are asked to ask again.
+  it("the Sunday routine's failed plan says it could not be made and asks them to ask again, never that it is on its way", () => {
+    expect(PLAN_LATER).toBe("Next week's plan could not be made just now. Ask me to plan next week and I'll try again.");
   });
 });

@@ -90,7 +90,9 @@ describe("set_tracking: one switch for the family", () => {
     const { k } = await home(fakeModel({}), house);
     const r = await k.op("set_tracking", { on: true });
     // Ravi and Meera eat the same 42 g of protein a day and are never listed: they stated nothing.
-    expect(r.still_short.map((s: { person: string; what: string }) => [s.person, s.what])).toEqual([["Kabir", "protein"], ["Kabir", "protein"]]);
+    // Round 14: one fact a person and target, its two short days in it.
+    expect(r.still_short.map((s: { person: string; what: string; days: number }) => [s.person, s.what, s.days])).toEqual([["Kabir", "protein", 2]]);
+    expect(r.still_short[0].fact).toContain("Kabir's target of at least 60 g protein a day is not reachable with the family's current meals");
   });
 
   it("off: only saved; portions and targets kept; no model call", async () => {

@@ -5,7 +5,7 @@
 import type { Ask, Asked } from "./ask";
 import { CHECKED_BY_CODE, codeChecked, dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
-import { addedNote, DESCRIBED_MEAL, familyWordsAt, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
+import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, NUMBERS_INFO_ONLY, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DishNumbers } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -107,6 +107,13 @@ export function platesText(h: Household, m: PlannedMeal, numbersOf?: (dish: stri
   })].join("\n");
 }
 
+/** Each soft nutrient wish's numbers, before it and on the plan now (nutrition.ts baselineNote), for the needs checklist: the
+ *  LLM scorer saw none (round 14 fix 8, live run 13: "eat a bit lighter" judged met on an unchanged plan). None: nothing. */
+function wishNumbers(i: ScoreInput): string[] {
+  const lines = allNeeds(i.household).flatMap((n) => { const t = baselineNote(i.household, n, i.plan, i.numbersOf).trim(); return t ? [`- ${n.id}: ${t}`] : []; });
+  return lines.length ? ["Numbers for the wishes about a nutrient (code's, per day):", ...lines, ""] : [];
+}
+
 export function scorePrompt(i: ScoreInput): { system: string; user: string; schema: object } {
   const user = [
     "Household (the needs are in the checklist below):", planningText(i.household, { needs: false }), "",
@@ -114,6 +121,7 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Recent meals (history):", dishesText(i.history), "",
     "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m, i.numbersOf) + wantText(i.wants?.[mealKey(m)], i.removed?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
+    ...wishNumbers(i),
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
     ...findingsSection(i.findings),
   ].join("\n");

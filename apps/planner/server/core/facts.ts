@@ -21,7 +21,15 @@ export type PortionChanged = { date: string; meal: string; text: string };
  *  nutrient in plain words; `have` and `aim` with their unit ("58 g", "at least 75 g"). */
 export type Short = { person: string; what: string; day: string; date: string; have: string; aim: string;
   /** Why it stays short, as the revise said (live run 6: meeting it would break what the family said, such as a light dinner). */
-  why?: string };
+  why?: string;
+  /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
+   *  possible": short on every one of them is said as not reachable with the current meals). */
+  of?: number };
+/** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
+ *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
+ *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once. The days' own lines are inside
+ *  the view (routes.ts withShortLines). */
+export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string };
 /** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
  *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */
 export type AskFact = { id: string; text: string; options?: string[]; exact?: true };
@@ -107,7 +115,9 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
   /** The revise's reasons a person was left short, by person id and date (PlannedMeal.heldShort). */
   why: readonly { who: string; date: string; why: string }[] = [],
   /** The meals the family set themselves (Week page edits, by meal key): never planned over, so a short day says so (live run 11). */
-  held: ReadonlySet<string> = new Set()): Short[] {
+  held: ReadonlySet<string> = new Set(),
+  /** How many whole days each person (by id) was checked on (Short.of). */
+  checked: ReadonlyMap<string, number> = new Map()): Short[] {
   const seen = new Set<string>();
   // A reason given word for word for an earlier day of the same person is said once, on its first day (owner, 17 Dec: a short
   // day's reason is that day's own, never the same line repeated).
@@ -129,9 +139,35 @@ export function shortOf(gaps: readonly Gap[], tree: readonly TreeNode[], speaker
     const because = [by, own.map((w) => cap(/[.!?]$/.test(w) ? w : `${w}.`)).join(" "), left].filter(Boolean).join(" ");
     out.push({ person: speaker && speaker === g.who ? "you" : tree.find((n) => n.id === g.who)?.name?.trim() || g.who, what: NUTRIENT_WORD[g.target.nutrient] ?? g.target.nutrient,
       day: weekdayLong(g.date), date: g.date, have: amount(g.have, kcal), aim: low ? `at least ${amount(g.target.min!, kcal)}` : `at most ${amount(g.target.max ?? g.have, kcal)}`,
-      ...(because ? { why: because } : {}) });
+      ...(because ? { why: because } : {}), ...(checked.has(g.who) ? { of: checked.get(g.who)! } : {}) });
   }
   return out;
+}
+
+const NUM = /\d+(?:\.\d+)?/;
+const numOf = (s: string): number => Number(NUM.exec(s)?.[0] ?? NaN);
+/** The short days as one plain fact a person and target (owner, 19 Dec: the target is not reachable with the current meals, with
+ *  their actual range; live run 13: the Butler said "a couple of days" for all 9, and "nudged up" when it fell). Code's words and
+ *  numbers only: all the days checked short is "not reachable with the current meals"; some of them names those days. */
+export function shortFacts(short: readonly Short[]): ShortFact[] {
+  const groups = new Map<string, Short[]>();
+  for (const x of short) { const k = `${x.person}|${x.what}|${x.aim}`; groups.set(k, [...(groups.get(k) ?? []), x]); }
+  return [...groups.values()].map((xs) => {
+    const s = [...xs].sort((a, b) => a.date.localeCompare(b.date));
+    const first = s[0]!, unit = first.have.replace(NUM, "").trim();
+    const ns = s.map((x) => numOf(x.have)).filter((n) => Number.isFinite(n));
+    const lo = Math.min(...ns), hi = Math.max(...ns);
+    const have = !ns.length ? first.have : lo === hi ? `${lo} ${unit}` : `${lo}–${hi} ${unit}`;
+    const of = s.every((x) => typeof x.of === "number") ? Math.max(...s.map((x) => x.of!)) : undefined;
+    const you = first.person === "you";
+    const kcal = unit === "kcal";
+    const target = `${you ? "Your" : `${first.person}'s`} target of ${first.aim}${kcal ? "" : ` ${first.what}`} a day`;
+    const all = of !== undefined && s.length >= of;
+    const fact = all
+      ? `${target} is not reachable with the family's current meals: ${have} a day, ${s.length === 1 ? "short on the one day checked" : s.length === 2 ? "short on both days" : `short on all ${s.length} days`}.`
+      : `${target} is not reachable on ${of !== undefined ? `${s.length} of ${of} days` : s.length === 1 ? "one day" : `${s.length} days`} with the family's current meals (${andList(s.map((x) => x.day))}): ${have} ${s.length === 1 ? "that day" : "on those days"}.`;
+    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact };
+  });
 }
 
 const said = (id: string, speaker: string | null, tree: readonly TreeNode[]) => (speaker === id ? "you" : tree.find((n) => n.id === id)?.name?.trim() || id);

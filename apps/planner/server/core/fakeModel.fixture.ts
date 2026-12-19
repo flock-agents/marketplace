@@ -53,8 +53,9 @@ export const allPass = (meals: { date: string; meal: string; plates: { who: stri
  *  what the family is told: the view, then what was saved, the notes, what is still short and the asks, each on its own. */
 export function said(a: any): string {
   if (!a) return "";
-  const short = (a.still_short ?? []).map((s: { person: string; what: string; day: string; have: string; aim: string }) =>
-    `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
+  // still_short is one plain fact a person and target (facts.ts shortFacts, round 14); an older per-day entry reads as before.
+  const short = (a.still_short ?? []).map((s: { person: string; what: string; day?: string; have: string; aim: string; fact?: string }) =>
+    s.fact ?? `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
   return [a.view, ...(a.saved ?? []), ...(a.notes ?? []), ...short, ...(a.ask ?? []).map((x: { text: string }) => x.text), a.sources]
     .filter(Boolean).join("\n\n");
 }
