@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.7.0-beta.11
+
+The last dead ends in the plan loop, from the third rounds eval and its judges.
+
+- When the change asked fails, the plan call runs again with the change and the checker's reason, once in a run, whether or not the checker named a meal. The meals it named are among the ones the plan may change. A change that failed in a dropped round counts too.
+- Anyone whose numbers are tracked can have their portion changed at a meal that may change, not only people with a target or a wish about how much they eat.
+- In a revise, variety only fails repeats that involve a meal the revise changed. Repeats among meals it left alone belong to the kept plan and keep its verdict. Variety only sends back meals of the repeat it names.
+- When two rounds fail the same number of checks, the new round is kept if it fixed one of the old round's failing checks and added no new failing rule or target. If a target fails in both, the round closer to the target is kept. Otherwise the better score wins, then the old plan.
+- A failing target sends back every meal that may change on each day over the limit, or lowered noticeably, worked out again from the kept plan each round.
+- A target keeps its verdict while its day numbers do not change, like an unchanged meal does.
+- The checker judges a pairing by how the family's own cuisine serves that dish, the same way for every cuisine. A stated limit fails when it is passed by more than about 5% on two or more days, or about 10% on any day. Less than that is minor.
+
 ## 5.7.0-beta.10
 
 Fixes to the planner and the revise loop, from the second rounds eval and its judges.
