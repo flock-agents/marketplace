@@ -563,9 +563,9 @@ const FILL = { type: ["object", "null"], description: "What a box or slot holds:
 // days: a list the model may write for the string is read as its items (edits.ts).
 const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string", description: "The need in the family's words. Never a number a nutrition target holds: that number is the target's only." }, meals: STRS_N, days: { type: ["string", "array", "null"], items: S_ },
   from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS_N, shape: SHAPE, said: SAID,
-  nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] } },
+  nutrients: { type: "array", items: { type: "string", enum: [...NUTRIENTS] }, description: "On a soft wish, always given: the nutrients it is about, [] when none. A wish about how much the person eats is about kcal." },
   lose_weight: { type: "boolean", description: "A soft wish to lose weight, in any words." }, hungry: { type: "boolean", description: "A soft wish about being hungry (between meals, by a meal)." } },
-  required: ["node", "text", "hard", "scope"] };
+  required: ["node", "text", "hard", "scope", "nutrients"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
   why: { type: "string" } }, required: ["bar", "way", "why"] };
 const S = { type: "string" };

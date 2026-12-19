@@ -342,3 +342,13 @@ describe("nutrition said of oneself: the read's node, else dropped", () => {
     expect(JSON.stringify(READ_SCHEMA)).toContain('"track":{"type":["boolean","null"]');
   });
 });
+
+// Round 14 (eat-lighter eval): "Viru wants to eat a bit lighter" was saved with no nutrients on 3 of 9 reads, so his plates were
+// not held and the wish had no baseline to be judged against. Every need now answers its nutrients ([] when none).
+describe("a need always answers its nutrients", () => {
+  it("nutrients is required on a need, [] when none", () => {
+    const need = (READ_SCHEMA as any).properties.needs.properties.upsert.items;
+    expect(need.required).toContain("nutrients");
+    expect(need.properties.nutrients.description).toContain("[] when none");
+  });
+});
