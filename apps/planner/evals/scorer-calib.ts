@@ -4,6 +4,9 @@
 // scorer). Reports plan-level agreement and failing-meal precision and recall against the judge.
 //
 //   bun evals/scorer-calib.ts --labels <labels.json> --tapes <dir> --set tuning|heldout|all --out <dir> [--only <id,id>] [--n 6]
+//     [--tier balanced|balanced-reasoning] (the tier the score calls go to; default tiers.ts's) [--fake]
+// A plan whose scoring failed twice (the loop then keeps it unscored) counts as ERROR, out of the numbers. Latency: each plan's
+// scoring, retries included.
 //
 // The tape gives the household as the loop saw it, the plan, the range before a change, the scoring's portions and each dish's
 // numbers; the history is the eval household's fixture. The OpenRouter key is read by lib/model.ts from the environment.
@@ -18,6 +21,7 @@ import { planLoop } from "../server/core/loop";
 import { failingCount, type Scores } from "../server/core/score";
 import { mealKey, type Household, type PlannedMeal } from "../server/core/types";
 import type { DishNumbers, Nutrient, NumbersBook } from "../server/core/nutrition";
+import type { ModelRequest } from "../server/model";
 
 type Label = { id: string; family: string; run: number; tape: string; loop: number; snap: number; judge: "PASS" | "FAIL"; failing_meals: string[];
   failing_items: { kind: string; why: string }[]; heldout: boolean };
@@ -77,7 +81,8 @@ async function main() {
   const rows: CallRow[] = [];
   // --fake: every item passes, no paid call (the plumbing only); each scorer prompt is kept beside the results.
   const prompts: Record<string, string> = {};
-  const live = appModel({ upstream: PROD_UPSTREAM, prodTiers: true, sink: rows });
+  const tier = arg("tier") as ModelRequest["tier"] | undefined;
+  const live = appModel({ upstream: PROD_UPSTREAM, prodTiers: true, sink: rows, ...(tier ? { retier: (req: ModelRequest) => (req.purpose === "score" ? { ...req, tier } : req) } : {}) });
   const ask = askWith(async (req) => {
     prompts[`${Object.keys(prompts).length}`] = `${req.system}\n\n${req.user}`;
     if (!flag("fake")) return live(req);
@@ -88,12 +93,15 @@ async function main() {
   const results = await pool(pick, Number(arg("n") ?? 6), async (l) => {
     const mine: string[] = [];
     const log = (s: string) => mine.push(s);
-    const s = await scoreOne(l, arg("tapes")!, planScorer(ask, log), log).catch((e) => { log(`error: ${e instanceof Error ? e.stack : String(e)}`); return null; });
+    const t0 = Date.now();
+    const s0 = await scoreOne(l, arg("tapes")!, planScorer(ask, log), log).catch((e) => { log(`error: ${e instanceof Error ? e.stack : String(e)}`); return null; });
+    const ms = Date.now() - t0;
+    const s = mine.some((x) => x.includes("the first plan could not be scored")) ? null : s0;
     logs.push(`== ${l.id}\n${mine.join("\n")}`);
-    if (!s) return { id: l.id, judge: l.judge, scorer: "ERROR" as const, failing: [], judgeMeals: l.failing_meals, scorerMeals: [] as string[] };
+    if (!s) return { id: l.id, judge: l.judge, scorer: "ERROR" as const, failing: [], judgeMeals: l.failing_meals, scorerMeals: [] as string[], ms };
     const failing = s.items.filter((x) => !x.ok).map((x) => ({ kind: x.kind, id: x.id, who: x.who ?? null, why: x.why, change: x.change, meals: x.meals }));
     const scorerMeals = s.items.filter((x) => x.kind === "meal" && !x.ok).map((x) => x.id);
-    return { id: l.id, judge: l.judge, scorer: failingCount(s) ? "FAIL" as const : "PASS" as const, failing, judgeMeals: l.failing_meals, scorerMeals, judgeItems: l.failing_items };
+    return { id: l.id, judge: l.judge, scorer: failingCount(s) ? "FAIL" as const : "PASS" as const, failing, judgeMeals: l.failing_meals, scorerMeals, judgeItems: l.failing_items, ms };
   });
   const ok = results.filter((r) => r.scorer !== "ERROR");
   const agree = ok.filter((r) => r.scorer === r.judge).length;
@@ -102,12 +110,16 @@ async function main() {
   const cost = rows.reduce((a, r) => a + r.cost, 0);
   const summary = { set, n: pick.length, scored: ok.length, agreement: ok.length ? agree / ok.length : 0, agreeCount: agree,
     mealPrecision: said ? hit / said : null, mealRecall: wanted ? hit / wanted : null, mealHits: hit, scorerMeals: said, judgeMeals: wanted,
-    calls: rows.length, cost, spend: spend.cost };
+    calls: rows.length, cost, spend: spend.cost, tier: tier ?? "tiers.ts", p50ms: pct(results.map((r) => r.ms), 0.5), maxms: Math.max(...results.map((r) => r.ms)),
+    promptChars: Math.round(Object.values(prompts).reduce((a, p) => a + p.length, 0) / Math.max(1, Object.keys(prompts).length)) };
   writeFileSync(join(out, "results.json"), JSON.stringify({ summary, results }, null, 1));
   writeFileSync(join(out, "log.txt"), logs.join("\n\n"));
   writeFileSync(join(out, "prompts.json"), JSON.stringify(prompts, null, 1));
   console.log(JSON.stringify(summary));
   for (const r of results) console.log(`${r.id}: judge ${r.judge}, scorer ${r.scorer}${r.failing.length ? ` (${r.failing.map((f) => `${f.kind}${f.kind === "meal" ? ` ${f.id}` : ""}`).join(", ")})` : ""}`);
 }
+
+/** The q-th share of the values, by rank (the median at 0.5). */
+const pct = (xs: number[], q: number) => { const v = [...xs].sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, Math.floor(q * v.length))]! : 0; };
 
 if (import.meta.main) await main();

@@ -87,12 +87,16 @@ the app stores, estimates, builds the carts and runs the clock.
 
 **The plan scorer (`core/decide.ts`, 5.7.0-beta.8).** One question behind every item: would this family object? Code builds the
 items with its own ids (`M1..` one per meal the run may change, `ASK` for a change, `VARIETY` when code found a repeat, `T1..` one
-per person's target) and one call on the score tier answers them all: pass or fail, the reason and what to change, by id. An id
+per person's target) and one call on the score tier (balanced-reasoning since fix round 2) answers them all: pass or fail, the reason and what to change, by id. An id
 left out is asked once more, then passes with a logged warning; an answer under an unknown id is dropped. The rubric is principles
-only (`SCORER_SYSTEM`); the family's own data carries the rest: their recent 14 days, saved dishes, words per meal, each plate with
-its portions and needs, code's findings and "what changed" against the plan before the request. A target item gets code's day
-totals before and now and code's margin (`marginOf`: protein 4 g a mean day or 10 g on one day; other nutrients the same share
-of their target). Pass = no item fails; the loop keeps the round with fewer failing items, then the higher mean meal quality
+only (`SCORER_SYSTEM`); the family's own data carries the rest, said once: the people, hard rules, words per meal and targets,
+their recent 14 days, each meal's dishes once with who has each and their portion, the wishes that hold there in their own words,
+code's findings (facts to weigh, not verdicts) and "what changed" against the plan before the request. A target item gets code's
+day totals before and now and code's margin (`marginOf`: a mean a day over the plan's days 5% of the target further from it; no
+single-day rule); being short alone never fails. Variety findings leave out staples: the family's recent staples at that meal, a
+dish the meal's own words name, and a catalog base or side (`findings.ts stapleTest`). A scoring call that fails is asked once
+more; a revise round still unscored is dropped, and a first plan still unscored is kept with a logged warning (the run never fails
+for its scoring). Pass = no item fails; the loop keeps the round with fewer failing items, then the higher mean meal quality
 (0 to 4, ties only), and every round is scored on the whole plan. `score.ts` keeps the 5.6 LLM scorer for the tests' fakes
 (`PLANNER_SCORER=llm`), its answer read into the same items.
 

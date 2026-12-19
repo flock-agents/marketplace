@@ -150,7 +150,10 @@ describe("D: repeats are found by code and judged by the model", () => {
     expect(f).toContain("Dish Aloo gobi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-04 Lunch); no recent days known.");
     // 5.7.0-beta.8: no main-ingredient findings; a dish's repeat says twice in one day and back-to-back days.
     expect(f.some((x) => x.startsWith("Main ingredient"))).toBe(false);
-    expect(f.find((x) => x.startsWith("Dish Chapati"))).toContain("; twice in one day, on back-to-back days)");
+    // Fix round 2: a catalog base (chapati) is a staple, never a finding.
+    expect(f.some((x) => x.startsWith("Dish Chapati"))).toBe(false);
+    const twice = varietyFindings([meal("2026-12-02", "Lunch", ["Stew X"]), meal("2026-12-02", "Dinner", ["Stew X"]), meal("2026-12-03", "Lunch", ["Stew X"])]);
+    expect(twice[0]).toContain("; twice in one day, on back-to-back days)");
     // Findings are facts only: no verdict words.
     expect(f.join(" ")).not.toMatch(/too|should|must|fail|avoid/i);
   });
@@ -164,8 +167,8 @@ describe("D: repeats are found by code and judged by the model", () => {
     const [plan, score] = [model.calls[1].user, model.calls[2].user];
     expect(plan).toContain(FINDINGS_NOTE);
     expect(plan).toContain("Dish Aloo methi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-08 Lunch)");
-    expect(score).toContain(FINDINGS_NOTE);
-    expect(score).toContain("Dish Coconut chutney comes 2 times");
+    // What is left after the change repeats only a side and the omelette their breakfast words name: no finding (fix round 2).
+    expect(score).not.toContain("Dish Coconut chutney");
     expect(score).not.toContain("Dish Aloo methi");
     expect(SCORE_SYSTEM).toContain('"plain phulka or chapati" is broken by a missi roti');
     expect(SCORE_SYSTEM).toContain("automatic observations (a rule a dish breaks, a target's day totals, a repeat), never verdicts");

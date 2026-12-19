@@ -48,6 +48,24 @@ describe("the slim plan cycle", () => {
     expect(r.plan.find((m) => m.date === "2026-12-17")).toEqual(range[2]);
   });
 
+  it("a first plan that cannot be scored is kept unscored with a warning, never failing the run; a revise round that cannot be scored is dropped", async () => {
+    const logs: string[] = [];
+    const ask: Ask = async () => ({ ok: true, json: { meals: [{ id: "2026-12-16|Lunch", status: "cook", dishes: ["Paneer bhurji"], plates: [{ who: "household", dishes: ["Paneer bhurji"] }] }] } as any });
+    const down: Scorer = async () => ({ ok: false, code: "invalid_output", message: "no JSON" });
+    const r = await planLoop(ask, down, { ...base, change: "we like paneer bhurji" }, (l) => logs.push(l));
+    if (!r.ok) throw new Error("loop failed");
+    expect(r.changed.map((m) => m.dishes[0])).toEqual(["Paneer bhurji"]);
+    expect(r.scores.items).toEqual([]);
+    expect(logs.some((l) => /WARNING the first plan could not be scored \(invalid_output\)/.test(l))).toBe(true);
+    // Round 0 fails one meal; the revise round's scoring fails: its plan is dropped, round 0's stays.
+    let n = 0;
+    const once: Scorer = async () => (n++ === 0 ? { ok: true, json: scores(["2026-12-16 Lunch"]) } : { ok: false, code: "unavailable", message: "cap" });
+    const kept = await planLoop(ask, once, { ...base, change: "we like paneer bhurji", maxRounds: 1 }, (l) => logs.push(l));
+    if (!kept.ok) throw new Error("loop failed");
+    expect(kept.rounds[1]).toEqual(kept.rounds[0]);
+    expect(logs.some((l) => /round 1 could not be scored \(unavailable\): its plan dropped/.test(l))).toBe(true);
+  });
+
   it("a plan already made (an eval's replay) is scored as the first plan with no plan call; a note-only change is dropped as a finding", async () => {
     const seen: ScoreInput[] = [];
     const asked: string[] = [];

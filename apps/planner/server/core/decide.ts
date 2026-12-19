@@ -2,58 +2,54 @@
 // behind every item: would this family object? Code builds the items and gives each an id; one model call answers every item, each
 // with pass or fail, the reason and what to change in the same answer, keyed by that id (never by a name the model writes). An id it
 // leaves out is asked once more; still missing, the item passes, with a warning in the log. Minor issues are overlooked.
-//   - Each meal (one item a meal, naming whose plate fails): a hard rule broken (code's findings are facts), and each plate against
-//     what that person said, the parts this family always has at that meal (their own recent days), how their cuisine pairs dishes,
+//   - Each meal (one item a meal, naming whose plate fails): a hard rule broken, and each plate against what that person said, the
+//     parts this family always has at that meal (their own recent days), a main dish with a base their cuisine does not eat it with,
 //     and their usual portion. An empty or leftovers meal is judged too. A quality of 0 to 4 per meal only breaks ties.
 //   - The plan: the ask (a change run only: not made, far bigger than their words, or others' food changed when sharing did not need
-//     it) and variety (code's findings: a dish, not a staple, more often than in any recent week of theirs).
-//   - Each person with a target: their day went down because of this change (code's before and now, with its margin), or a target
-//     already told out of reach is chased with oversized or odd plates. Being short is no failure.
-// The rubric is principles grounded in the family's own data code passes in (their recent days, saved dishes, words, code's numbers
-// and findings): no word lists, dish names or example meals. Pass = no item fails; the loop keeps the round with fewer failing items,
-// then the higher quality.
+//     it) and variety (code's findings: a dish, not a staple, more often than in any recent week of theirs; judged at the same meal).
+//   - Each person with a target: this request lowered their mean day past code's margin (5% of the target, against the plan before
+//     the request, or for a new plan its first version), or a target already told out of reach is chased with oversized or odd
+//     plates. Being short alone is never a failure.
+// The rubric is principles grounded in the family's own data code passes in (their recent days, words, code's numbers and findings,
+// which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; the loop keeps the round
+// with fewer failing items, then the higher quality. A call that fails is asked once more (fix round 2, 21 Dec).
 import { dayLabel } from "../dates";
+import { STOP_CODES } from "../model";
 import type { Ask, Asked } from "./ask";
 import { dishesLine, nameOf } from "./context";
 import { staplesText } from "./findings";
-import { addedNote, baselineNote, dayNumbers, familyWordsAt, LABEL, plateNumbers, plateNumbersNote, portionChangeNote, servingsOf, targetsText, tracked, type DayNumbers, type Nutrient, type NutritionTarget } from "./nutrition";
+import { addedNote, baselineNote, dayNumbers, LABEL, plateNumbers, portionChangeNote, servingsOf, targetsText, tracked, type DayNumbers, type Nutrient, type NutritionTarget } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import type { Scorer, ScoreInput, Scores, Verdict } from "./score";
 import { allNeeds, holdsFor, mealKey, scopeOf, type Household, type PlannedMeal } from "./types";
 
 /** How many recent days the scorer is shown before the plan: the family's own days are what "always" and "usual" mean. */
 export const RECENT_DAYS = 14;
-/** The most saved dishes listed. */
-const DISHES_SHOWN = 120;
 
-/** Code's margin for a target's day going down (owner, 20 Dec): for protein a mean drop of 4 g a day, or 10 g on one day; for any
- *  other nutrient the same shares of its target (4 and 10 of an 80 g aim). */
-export const PROTEIN_MARGIN = { mean: 4, day: 10 } as const;
-export const MARGIN_SHARE = { mean: 4 / 80, day: 10 / 80 } as const;
-export function marginOf(t: Pick<NutritionTarget, "nutrient" | "min" | "max">): { mean: number; day: number } {
-  if (t.nutrient === "protein_g") return { ...PROTEIN_MARGIN };
-  const aim = (t.min ?? t.max ?? 0) || 0;
-  return { mean: aim * MARGIN_SHARE.mean, day: aim * MARGIN_SHARE.day };
+/** Code's margin for a target's day going down (fix round 2, 21 Dec): the mean a day over the plan's days moved at least 5% of the
+ *  target further from it (a minimum's or else a maximum's number). No single-day rule. */
+export const MARGIN_SHARE = 0.05;
+export function marginOf(t: Pick<NutritionTarget, "nutrient" | "min" | "max">): { mean: number } {
+  return { mean: ((t.min ?? t.max ?? 0) || 0) * MARGIN_SHARE };
 }
 
 export const SCORER_SYSTEM = `You check a family's meal plan as a sensible person who cooks for this family would. Behind every item is
 one question: would this family object? Overlook minor issues (a taste nitpick, a slightly unusual combination, a small number off):
 fail an item only for what this family would really object to, or for a broken rule or target. Judge from this family's own data
-given below (their recent days, their saved dishes, their words, code's numbers and findings), never from a general idea of what a
-meal should be. Code's findings and numbers are facts it computed; you decide whether each one makes the item fail.
+given below (their recent days, their words, code's numbers), never from a general idea of what a meal should be. Code's findings
+are facts to weigh, not verdicts: you decide whether each one makes its item fail. Give each item a quick, sensible verdict.
 
 A meal item fails when:
-- a hard rule is broken on any plate (code's hard-rule findings are facts: a hard rule broken is a failure);
-- a person's plate goes against what that person, or the family for them, said (their needs and words are given with the plate),
-  or does not give what the family asked for that meal. Their words describe the kind of meal they have, not a closed list: a
-  dish of the same kind and weight, or one their recent days show them eating at that meal, fits. A wish about a nutrient with no
-  number is met over their day and week, never at each meal: one meal low in it is no failure;
+- a hard rule is broken on any plate;
+- a person's plate goes against what that person, or the family for them, said, or does not give what the family asked for that
+  meal. Their words describe the kind of meal they have, not a closed list: a dish of the same kind and weight, or one their recent
+  days show them eating at that meal, fits. A wish about a nutrient with no number is met over their day and week, never at each
+  meal: one meal low in it is no failure;
 - a person's plate misses a part this family always has at that meal: "always" is what their own recent days show at that meal
   for that person, nearly every day, never a general template; a meal the family described for someone (light, small, only one or
   two things) is complete as described;
-- the dishes on a plate do not go together the way this family's cuisine serves them: in their cuisine each dish is eaten with a
-  certain kind of staple or base, and a dish put with a base it is not eaten with fails, as does a plate whose parts people of
-  this cuisine would not serve together;
+- a main dish is served with a base it is not eaten with in this family's cuisine. Only a main dish and its base are judged here:
+  accompaniments, condiments and side dishes never fail a plate's pairing;
 - a portion is far from that person's usual (their usual is given; a small step is fine);
 - an empty or leftovers meal leaves someone without a real meal they would eat then.
 Name whose plate fails and why. It is one item for the whole meal: never answer per person.
@@ -64,16 +60,16 @@ when other people's food changed although cooking one meal for all did not need 
 no meal fits it; that is no failure. A meal changed although nobody asked is judged as a meal like any other, not here.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
-family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show (code
-gives both counts and the meals), or when one meal's days fall into a short cycle of the same two or three meals, or when a dish
-comes right after they just had it. A dish spread over different meals of the week tires far less than one at the same meal; a
-dish coming once or twice more than in their recent days is the normal give of a week and no failure. Their staples, the bases
-and sides eaten alongside the main dish, and repeats they asked for are never repeats.
+family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or
+when one meal's days fall into a short cycle of the same two or three meals, or when a dish comes right after they just had it. A
+dish spread over different meals of the week tires far less than one at the same meal; a dish coming once or twice more than in
+their recent days is the normal give of a week and no failure. Their staples, the bases and sides eaten alongside the main dish,
+and repeats they asked for are never repeats.
 
-A target item (one person's daily target) fails when their day went down because of this change: code gives the day totals before
-the change (for a new plan, its first version) and now, and whether the drop passes its margin; a drop within the margin is no
-failure. It also fails when a target the family was already told is out of reach is chased with oversized portions or odd plates.
-Being short is no failure when the family has been told the target is not reachable.
+A target item (one person's daily target) fails only when this request lowered their day: code gives their mean a day over the
+plan's days before this request (for a new plan, its first version) and now, and whether the drop passes its margin; a drop within
+the margin is no failure. It also fails when a target the family was told is out of reach is chased with oversized portions or odd
+plates. Being short of a target alone is never a failure.
 
 Answer every item id exactly once: why (one or two plain sentences: what is wrong and whose, or why it is fine), fail (true or
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
@@ -97,10 +93,10 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 const offAim = (t: Pick<NutritionTarget, "min" | "max">, v: number) => (t.min != null ? Math.max(0, t.min - v) : 0) + (t.max != null ? Math.max(0, v - t.max) : 0);
 
 export type TargetCheck = { who: string; target: NutritionTarget; days: { date: string; before: number | null; now: number | null }[];
-  meanBefore: number | null; meanNow: number | null; worse: number; worst: { date: string; by: number } | null; drop: boolean; told: string | null };
+  meanBefore: number | null; meanNow: number | null; worse: number; drop: boolean; told: string | null };
 
 /** Each tracked person's targets on the plan now against the days before (code's numbers only; full days only): how far each day
- *  moved away from the aim, the mean of that over the days both have, the worst day, and whether it passes the margin. */
+ *  moved away from the aim, the mean of that over the days both have, and whether it passes the margin (the mean only). */
 export function targetChecks(h: Household, now: readonly DayNumbers[], before: readonly DayNumbers[], told?: ScoreInput["told"]): TargetCheck[] {
   return tracked(h).flatMap((p) => (p.targets ?? []).map((t) => {
     const full = (ds: readonly DayNumbers[]) => new Map(ds.filter((d) => d.who === p.id && !d.partial).map((d) => [d.date, d.numbers[t.nutrient]]));
@@ -110,11 +106,10 @@ export function targetChecks(h: Household, now: readonly DayNumbers[], before: r
     const paired = days.filter((d) => d.before !== null && d.now !== null);
     const moved = paired.map((d) => ({ date: d.date, by: offAim(t, d.now!) - offAim(t, d.before!) }));
     const worse = moved.length ? moved.reduce((s, x) => s + x.by, 0) / moved.length : 0;
-    const worst = moved.length ? moved.reduce((m, x) => (x.by > m.by ? x : m)) : null;
     const m = marginOf(t);
     const mean = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x !== null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
-    return { who: p.id, target: t, days, meanBefore: mean(paired.map((d) => d.before)), meanNow: mean(paired.map((d) => d.now)), worse, worst,
-      drop: moved.length > 0 && (worse >= m.mean - 1e-9 || (worst?.by ?? 0) >= m.day - 1e-9), told: told?.(p.id, t.nutrient) ?? null };
+    return { who: p.id, target: t, days, meanBefore: mean(paired.map((d) => d.before)), meanNow: mean(paired.map((d) => d.now)), worse,
+      drop: moved.length > 0 && worse >= m.mean - 1e-9, told: told?.(p.id, t.nutrient) ?? null };
   }));
 }
 
@@ -126,49 +121,58 @@ function mealBefore(i: ScoreInput, m: PlannedMeal): PlannedMeal | undefined {
   return [...i.history, ...i.plan].filter((x) => x.status === "cook" && rank(x) < here).sort((a, b) => rank(b).localeCompare(rank(a)))[0];
 }
 
-/** One person's plate at a meal: each dish with their portion (in its measure), the plate's note, a portion changed here with their
- *  usual, what the family added, the plate's numbers (for someone with a target or a nutrient wish). */
-function plateLine(i: ScoreInput, m: PlannedMeal, who: string, dishes: string[], note?: string, packed?: boolean): string {
-  const h = i.household, person = h.tree.find((n) => n.id === who);
-  const parts = dishes.map((d) => {
-    const n = i.numbersOf?.(d) ?? null;
-    const c = person ? servingsOf(d, n, m.meal, person, person.needs ?? [], m.date) : null;
-    return c === null ? d : `${d} ${fmt(c)}${n ? ` ${n.unit}` : ""}`;
-  });
-  return `${nameOf(h.tree, who)}${packed ? " (packed)" : ""}: ${parts.join(", ") || "(nothing)"}${note ? ` [note: ${note}]` : ""}${portionChangeNote(m, h, who, i.numbersOf)}${addedNote(m, h, who)}${plateNumbersNote(m, h, who, i.numbersOf)}`;
+/** A person's portion of a dish at a meal, in its measure ("3 piece"); "" when none is known. */
+function portionOf(i: ScoreInput, m: PlannedMeal, who: string, dish: string): string {
+  const person = i.household.tree.find((n) => n.id === who);
+  const n = i.numbersOf?.(dish) ?? null;
+  const c = person ? servingsOf(dish, n, m.meal, person, person.needs ?? [], m.date) : null;
+  return c === null ? "" : ` ${fmt(c)}${n ? ` ${n.unit}` : ""}`;
 }
 
-/** A meal item's text: the meal, what the family has at it in their words, what they asked there, each person's plate with their
- *  needs and words, what changed against the plan before the request, and code's findings on it. */
+/** Things said once for a group of people: "text (Dev, Kavya)", or "(everyone here)" when it is all of them. */
+function grouped(by: Map<string, string[]>, everyone: number): string {
+  return [...by].map(([text, names]) => `${text} (${names.length === everyone && everyone > 1 ? "everyone here" : names.join(", ")})`).join("; ");
+}
+
+/** A meal item's text (fix round 2: each dish once, with who has it and their portion; needs and the family's words once): the
+ *  meal, what they asked there, the dishes, what is particular to a plate (a note, packed, a portion changed, an extra the family
+ *  added, no plate), who is away, what changed against the plan before the request, and code's findings on it. Hard rules, the
+ *  family's words for each meal and each person's targets are in the family text, said once. */
 function mealText(i: ScoreInput, m: PlannedMeal, id: string): string {
   const h = i.household, key = mealKey(m);
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals);
   const plates = platesFor(m, present, h.tree);
-  const usual = h.routine.meals.find((s) => same(s.name, m.meal))?.usual?.trim();
   const want = i.wants?.[key], removed = i.removed?.[key] ?? [];
   const lines = [`${id}: ${dayLabel(m.date)} ${m.meal} (${key})`];
-  if (usual) lines.push(`  What this family has at ${m.meal}, in their words: ${usual}`);
   if (want) lines.push(`  The family asked for this meal: "${want}" (for this meal it beats their standing wishes, never a hard rule)`);
   if (removed.length) lines.push(`  Taken off this meal by the family: ${removed.join(", ")}`);
   if (m.status === "leftovers") {
     const prev = mealBefore(i, m);
     lines.push(`  Leftovers: no dishes cooked; they eat what is left of the meal before${prev ? ` (${dishesLine(prev)})` : ""}.`);
   } else if (m.status !== "cook") lines.push(`  ${m.status.replace("_", " ")}: no dishes cooked at home.`);
-  lines.push("  Plates:");
+  if (!present.length) lines.push("  Nobody eats at home at this meal.");
+  const name = (who: string) => nameOf(h.tree, who);
+  if (m.status === "cook" && present.length) {
+    const dishes: string[] = [];
+    for (const e of present) for (const d of plates.find((x) => x.who === e.who)?.dishes ?? []) if (!dishes.some((x) => same(x, d))) dishes.push(d);
+    lines.push("  Dishes (who has each, with their portion):");
+    for (const d of dishes) {
+      const who = present.filter((e) => (plates.find((x) => x.who === e.who)?.dishes ?? []).some((x) => same(x, d)));
+      lines.push(`  - ${d}: ${who.map((e) => `${name(e.who)}${portionOf(i, m, e.who, d)}`).join(", ")}`);
+    }
+  }
+  // Each wish once, with whose it is: a soft need that holds on their plate here (hard rules are in the family text).
+  const needs = new Map<string, string[]>();
   for (const e of present) {
     const p = plates.find((x) => x.who === e.who);
     const own = needsFor(h.tree, e.who, present, m.date, m.meal);
-    const needs = own.filter((x) => scopeOf(x) === "range" || holdsFor(x, p?.dishes ?? []));
-    const words = familyWordsAt(own, m.meal);
-    const aims = i.numbersOf ? targetsText(h, e.who) : "";
-    const plate = m.status === "cook" ? (p?.dishes.length ? plateLine(i, m, e.who, p.dishes, p.note ?? undefined, p.packed) : `${nameOf(h.tree, e.who)}: no plate at this meal`)
-      : `${nameOf(h.tree, e.who)}: ${m.status === "leftovers" ? "leftovers" : m.status.replace("_", " ")}`;
-    lines.push(`  - ${plate}`);
-    if (needs.length) lines.push(`    Their needs here: ${needs.map((x) => `${x.text}${x.hard ? " (hard rule)" : ""}`).join("; ")}`);
-    if (words.length) lines.push(`    The family's own words about their ${m.meal}: ${words.map((w) => `"${w}"`).join("; ")}`);
-    if (aims) lines.push(`    Their targets: ${aims}`);
+    const said = own.filter((n) => !n.hard && (scopeOf(n) === "range" || holdsFor(n, p?.dishes ?? []))).map((n) => n.text.trim());
+    for (const w of new Set(said.filter(Boolean))) needs.set(w, [...(needs.get(w) ?? []), name(e.who)]);
+    const particular = m.status !== "cook" ? "" : !p?.dishes.length ? " no plate at this meal"
+      : `${p.packed ? " packed" : ""}${p.note ? ` [note: ${p.note}]` : ""}${portionChangeNote(m, h, e.who, i.numbersOf)}${addedNote(m, h, e.who)}`;
+    if (particular.trim()) lines.push(`  ${name(e.who)}:${particular}`);
   }
-  if (!present.length) lines.push("  - nobody eats at home at this meal");
+  if (needs.size) lines.push(`  Their wishes here: ${grouped(needs, present.length)}`);
   // Who is away is said, so a person with no plate here is never read as a plate missing (calibration pass 1: a weekday lunch away).
   const away = h.tree.filter((n) => n.kind !== "household" && !present.some((e) => e.who === n.id) && !h.tree.some((c) => c.parent === n.id));
   if (away.length && present.length) lines.push(`  Not at this meal (eating away, by the family's own routine): ${away.map((n) => n.name).join(", ")}`);
@@ -244,7 +248,7 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
     items.push({ id, kind: "target", key: `${c.who}:${k}`, who: c.who, meals: [], fallback: theirs, text: [
       `${id}: ${name}: ${aim} a day.${c.told ? ` The family was told on ${dayLabel(c.told)} that this target is not reachable with their meals.` : ""}`,
       `  ${LABEL[k].replace(/^g /, "")} a day, before this change → now: ${daysText || "no full day counted"}${c.meanBefore !== null && c.meanNow !== null ? `; mean ${fmt(c.meanBefore)} → ${fmt(c.meanNow)}` : ""}.`,
-      `  Code's margin for a drop: a mean of ${fmt(m.mean)} ${unit} a day, or ${fmt(m.day)} ${unit} on one day. By it: ${c.drop ? `a drop (a mean of ${fmt(c.worse)} ${unit} a day further from the aim${c.worst && c.worst.by > 0 ? `; ${dayLabel(c.worst.date)} ${fmt(c.worst.by)} ${unit}` : ""})` : "no drop"}.`,
+      `  Code's margin for a drop: a mean of ${fmt(m.mean)} ${unit} a day further from the target (5% of it). By it: ${c.drop ? `a drop (a mean of ${fmt(c.worse)} ${unit} a day further from it)` : "no drop"}.`,
       ...(sized.length ? [`  Portions changed for them at a meal: ${sized.join("; ")}`] : []),
     ].join("\n") });
   });
@@ -253,7 +257,8 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
 
 const dateBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
-/** What every item reads: the family (people, hard rules, their words for each meal), their saved dishes and their recent days. */
+/** What every item reads, said once: the family (people, hard rules, their words for each meal, each tracked person's targets) and
+ *  their recent days (fix round 2: no saved-dish list; the recent days show what they eat). */
 export function familyText(i: ScoreInput): string {
   const h = i.household;
   const people = h.tree.filter((n) => n.kind === "person").map((n) => `- ${n.name}${n.about?.length ? ` (${n.about.join("; ")})` : ""}`);
@@ -261,12 +266,12 @@ export function familyText(i: ScoreInput): string {
   const slots = h.routine.meals.filter((m) => m.usual?.trim()).map((m) => `- ${m.name}: ${m.usual!.trim()}`);
   const first = [...i.plan.map((m) => m.date)].sort()[0] ?? "";
   const recent = i.history.filter((m) => !first || (m.date < first && m.date >= dateBefore(first, RECENT_DAYS))).sort((a, b) => a.date.localeCompare(b.date));
-  const dishes = [...new Set((i.dishes ?? []).map((d) => d.trim()).filter(Boolean))].slice(0, DISHES_SHOWN);
+  const aims = i.numbersOf ? tracked(h).flatMap((p) => { const t = targetsText(h, p.id); return t ? [`- ${p.name}: ${t}`] : []; }) : [];
   return [
     "The family:", ...people, "",
     ...(hard.length ? ["Hard rules:", ...hard, ""] : []),
     ...(slots.length ? ["Their meals, in their words:", ...slots, ...(h.routine.words ?? []).map((w) => `- ${w}`), ""] : []),
-    ...(dishes.length ? ["Their saved dishes:", dishes.join(", "), ""] : []),
+    ...(aims.length ? ["Their daily targets:", ...aims, ""] : []),
     "Their recent days (what they ate):", ...(recent.length ? recent.map((m) => `- ${dayLabel(m.date)} ${dishesLine(m).slice(11)}`) : ["- (none)"]), "",
     ...(i.change ? [`What the family asked now: "${i.change}"`, ""] : []),
   ].join("\n");
@@ -308,7 +313,12 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
     const { items, settled } = scoreItems(i);
     const got = new Map<string, Verdict>();
     if (items.length) {
-      const r = await ask<Raw>("score", scorerPrompt(i, items));
+      // A call that fails (no JSON, the answer cap reached) is asked once more (fix round 2); a stop (credits, budget) is not.
+      let r = await ask<Raw>("score", scorerPrompt(i, items));
+      if (!r.ok && !(STOP_CODES as readonly string[]).includes(r.code)) {
+        log(`decide: the scorer did not answer (${r.code}): ${r.message}; asked once more`);
+        r = await ask<Raw>("score", scorerPrompt(i, items));
+      }
       if (!r.ok) { log(`decide: the scorer did not answer (${r.code}): ${r.message}`); return { ok: false, code: r.code, message: `The plan could not be scored: ${r.message}` }; }
       for (const [k, v] of readVerdicts(r.json, items, log)) got.set(k, v);
       const missing = items.filter((x) => !got.has(x.id));

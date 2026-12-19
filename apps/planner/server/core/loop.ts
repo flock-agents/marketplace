@@ -378,7 +378,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     return Object.fromEntries(changedIn(current).filter((m) => was.has(mealKey(m)) && !i.locked.has(mealKey(m)))
       .map((m) => [mealKey(m), whatChanged(was.get(mealKey(m))!, m, hWas, hNow, numbersBook ? numbersOf : undefined) || "only how it is written changed"]));
   };
-  const findings = (current: PlannedMeal[]) => varietyFindings(current, i.history);
+  const findings = (current: PlannedMeal[]) => varietyFindings(current, i.history, i.household.routine.meals);
   const changeable = (current: PlannedMeal[]) => current.filter(mayChange).map(mealKey);
   /** Tracked people's days the targets are judged against (decide.ts): the range's days before this change, else the first plan's. */
   let baseDays: DayNumbers[] = [];
@@ -446,9 +446,11 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const snapshots: PlannedMeal[][] = [best];
   const snap = (k: number) => { snapshots[k] = best; log(`loop: round ${k} kept plan: ${JSON.stringify(changedIn(best))}`); };
   snap(0);
+  // A first plan that cannot be scored (the scorer asked twice: decide.ts) is kept unscored, with a warning: the run never fails for
+  // its scoring (fix round 2, 21 Dec). With nothing failing, no revise round runs.
   const scored = await score(best);
-  if (!scored.ok) return { ok: false, code: scored.code, message: scored.message, trace };
-  let bestScores = scored.json;
+  if (!scored.ok) log(`loop: WARNING the first plan could not be scored (${scored.code}): kept unscored`);
+  let bestScores: Scores = scored.ok ? scored.json : { items: [] };
 
   /** Model calls that failed in a row in the revise rounds. */
   let failedCalls = 0;
@@ -469,7 +471,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const candidate = merge(best, take(next.json.meals, best));
     await learnNumbers(candidate);
     const s = await score(candidate);
-    if (!s.ok) { snap(round); if (++failedCalls >= 2) { log(`loop: score failed (${s.code}) twice in a row, the last plan is kept`); break; } log(`loop: score failed (${s.code}), the round is asked again`); continue; }
+    // A round whose plan cannot be scored is dropped: the previous kept plan stays (fix round 2).
+    if (!s.ok) { snap(round); log(`loop: round ${round} could not be scored (${s.code}): its plan dropped, the kept plan stays`); if (++failedCalls >= 2) { log("loop: two failed calls in a row, the last plan is kept"); break; } continue; }
     failedCalls = 0;
     // The keep rule (owner, 20 Dec): fewer items the scorer fails (a failing meal once, then the ask, variety, each target); a tie,
     // the higher quality. Nothing else ranks a round.

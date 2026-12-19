@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { fakeModel } from "./fakeModel.fixture";
-import { marginOf, planScorer, readVerdicts, scoreItems, SCORER_SCHEMA, SCORER_SYSTEM, targetChecks } from "./decide";
+import { familyText, marginOf, planScorer, readVerdicts, scoreItems, SCORER_SCHEMA, SCORER_SYSTEM, targetChecks } from "./decide";
 import { staplesOf, varietyFindings } from "./findings";
 import { failing, failingCount } from "./score";
 import { PLAN_LAST, REVISE_LAST, planPrompt } from "./plan";
@@ -50,11 +50,15 @@ describe("the items", () => {
     expect(changed.items.find((x) => x.id === "ASK")!.text).toContain("Stew A 1 bowl, was 1.5");
     expect(changed.items.find((x) => x.id === "M2")!.text).toContain("What changed against the plan before this request: everyone: Stew A 1 bowl, was 1.5");
     for (const x of changed.items) expect(["meal", "ask", "variety", "target"]).toContain(x.kind);
-    // A meal item holds every plate of the meal.
+    // A meal item holds every plate of the meal, each dish once with who has it (fix round 2: the plan's dishes said once); a wish
+    // once with whose it is; hard rules once, in the family text, never per plate.
     const m1 = changed.items[0]!.text;
-    expect(m1).toContain("- Asha: Bread, Side A");
-    expect(m1).toContain("- Ravi: Bread, Side A");
-    expect(m1).toContain("Their needs here: vegetarian (hard rule); low oil");
+    expect(m1).toContain("- Bread: Asha, Ravi");
+    expect(m1).toContain("- Side A: Asha, Ravi");
+    expect(m1).toContain("Their wishes here: low oil (Asha)");
+    expect(m1).not.toContain("vegetarian");
+    expect(familyText(input(plan))).toContain("Hard rules:\n- Household: vegetarian");
+    expect(familyText(input(plan))).not.toContain("saved dishes");
     // The rubric asks nothing about cooking sessions or effort.
     expect(SCORER_SYSTEM.toLowerCase()).not.toMatch(/session|cook once|effort/);
   });
@@ -81,6 +85,26 @@ describe("who is away", () => {
 describe("the answer's shape", () => {
   it("a null quality on a plan item fits the schema (calibration pass 4: a whole answer was refused for it)", () => {
     expect(SCORER_SCHEMA.properties.items.items.properties.quality.type).toEqual(["number", "null"]);
+  });
+});
+
+describe("a failed scoring call", () => {
+  it("is asked once more; failing again, the scoring fails (the loop keeps the plan before); a stop is never asked again", async () => {
+    const plan = day("2026-12-03");
+    const calls: string[] = [];
+    const flaky = (fails: number, code = "invalid_output") => (async (purpose: string, prompt: { user: string }) => {
+      calls.push(purpose);
+      return calls.length <= fails ? { ok: false, code, message: "no JSON" } : { ok: true, json: answer({ M2: "no base" })(prompt as ModelRequest) };
+    }) as never;
+    const r = await planScorer(flaky(1))(input(plan));
+    expect(calls).toEqual(["score", "score"]);
+    expect(r.ok && failingCount(r.json)).toBe(1);
+    calls.length = 0;
+    expect((await planScorer(flaky(2))(input(plan))).ok).toBe(false);
+    expect(calls).toHaveLength(2);
+    calls.length = 0;
+    expect((await planScorer(flaky(1, "out_of_credits"))(input(plan))).ok).toBe(false);
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -128,15 +152,18 @@ describe("the target item", () => {
   const target = { id: "t1", nutrient: "protein_g" as const, min: 80, said: { quote: "80 g protein" } };
   const H = { ...HOME, tree: HOME.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n.id === "asha" ? { ...n, targets: [target], portions: ["Bread", "Side A"].map((dish) => ({ dish, count: 1, unit: "katori", by: "model" })) } : n)) } as unknown as Household;
 
-  it("a drop past code's margin (a mean of 4 g a day, or 10 g on one day) is a drop; less is not", () => {
-    expect(marginOf(target)).toEqual({ mean: 4, day: 10 });
-    expect(marginOf({ nutrient: "fibre_g", min: 32 })).toEqual({ mean: 1.6, day: 4 });
+  it("a drop past code's margin (a mean a day of 5% of the target; no single-day rule) is a drop; less is not", () => {
+    expect(marginOf(target)).toEqual({ mean: 4 });
+    expect(marginOf({ nutrient: "fibre_g", min: 32 })).toEqual({ mean: 1.6 });
+    expect(marginOf({ nutrient: "kcal", max: 1600 })).toEqual({ mean: 80 });
     const before = [dayOf("asha", "2026-12-03", 70), dayOf("asha", "2026-12-04", 70)];
     const by = (a: number, b: number) => targetChecks(H, [dayOf("asha", "2026-12-03", a), dayOf("asha", "2026-12-04", b)], before)[0]!;
     expect(by(67, 67).drop).toBe(false);
     expect(by(66, 66).drop).toBe(true);
+    // One bad day alone counts only through the mean.
     expect(by(60, 70).drop).toBe(true);
     expect(by(61, 72).drop).toBe(false);
+    expect(by(59, 77).drop).toBe(false);
     // A day over the minimum moving down but staying over is no drop: distance from the aim.
     expect(targetChecks(H, [dayOf("asha", "2026-12-03", 85)], [dayOf("asha", "2026-12-03", 100)])[0]!.drop).toBe(false);
   });
@@ -187,6 +214,18 @@ describe("variety findings", () => {
     expect(varietyFindings(more, history)).toEqual(["Dish Stew B comes 4 times in a week of the plan (2026-12-02 Dinner, 2026-12-03 Dinner, 2026-12-04 Dinner, 2026-12-05 Dinner; on back-to-back days); in their recent days at most 3 times in a week."]);
   });
 
+  it("a dish the meal's own words name, or a base or side by the catalog's kind, is a staple: never in a finding (fix round 2)", () => {
+    const week = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+    const named = week.map((d) => hist(d, ["Stew G"]));
+    expect(varietyFindings(named, history)).toHaveLength(1);
+    expect(varietyFindings(named, history, [{ name: "Dinner", usual: "stew g with a side" }])).toEqual([]);
+    // A word inside another word names nothing.
+    expect(varietyFindings(named, history, [{ name: "Dinner", usual: "stew gx" }])).toHaveLength(1);
+    // The catalog's base kinds (their part of a meal is "staple"), by the catalog's data.
+    expect(varietyFindings(week.map((d) => hist(d, ["Steamed rice"])), history)).toEqual([]);
+    expect(varietyFindings(week.map((d) => hist(d, ["Coconut chutney"])), history)).toEqual([]);
+  });
+
   it("history is read only for a dish right after they just had it", () => {
     const plan = [hist("2026-12-01", ["Base", "Stew B"]), hist("2026-12-02", ["Base", "Stew F"])];
     expect(varietyFindings(plan, history)).toEqual(["Dish Stew B on 2026-12-01 Dinner comes right after they had it on 2026-11-30 Dinner."]);
@@ -205,7 +244,7 @@ describe("whole-plan scoring", () => {
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score"]);
     const scores = model.calls.filter((c) => c.purpose === "score");
     expect(scores.map(idsOf)).toEqual([["M1", "M2"], ["M1", "M2"]]);
-    expect(scores[1]!.user).toContain("- Asha: Bread, Side B");
+    expect(scores[1]!.user).toContain("- Side B: Asha");
     expect(scores[1]!.user).toContain("M2: ");
     // Revise gets the failing item's reason and what to change.
     expect(model.calls[2]!.user).toContain("Asha's side is fried What to change: fix M1");

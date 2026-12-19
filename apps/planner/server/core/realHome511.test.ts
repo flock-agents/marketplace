@@ -42,7 +42,11 @@ function plateQuestions(h: Household) {
   const plates: Record<string, string> = {};
   for (const item of scoreItems(i).items.filter((x) => x.kind === "meal")) {
     const mealName = /^M\d+: \w+ \d+ \w+ (\w+)/.exec(item.text)![1]!;
-    for (const block of item.text.split("\n  - ").slice(1)) plates[`${/^(\w+)/.exec(block)![1]} ${mealName}`] = block;
+    // Fix round 2: each wish once, with whose it is ("text (Yogesh, Kritika)" or "(everyone here)"); a person's plate is their dishes.
+    const names = [...new Set([...item.text.matchAll(/^  - [^:]+: (.+)$/gm)].flatMap((x) => x[1]!.split(", ").map((y) => y.split(" ")[0]!)))];
+    for (const n of names) plates[`${n} ${mealName}`] = "";
+    const wishes = /^  Their wishes here: (.+)$/m.exec(item.text)?.[1] ?? "";
+    for (const w of wishes.matchAll(/(.+?) \(([^()]+)\)(?:; |$)/g)) for (const n of w[2] === "everyone here" ? names : w[2]!.split(", ")) plates[`${n} ${mealName}`] += `${w[1]}; `;
   }
   return { plates, family: familyText(i) };
 }

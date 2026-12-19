@@ -3,10 +3,11 @@
 // history and the staples, so variety failed in every scoring): only the plan's own days are counted; a staple (a dish the family
 // has at that meal on most of their recent days) is never counted at that meal; each dish that comes more often in a week of the
 // plan than in any recent week of theirs is one line, with both counts; the history is otherwise only read to see a dish that
-// comes right after they just had it.
+// comes right after they just had it. Fix round 2 (21 Dec): a dish is a staple too when the family's own words for that meal name
+// it, or when the catalog's kind for it is a base or a side (its part of a meal is "staple" or "side"); none appears in a finding.
 import { addDays } from "../dates";
-import { norm } from "./catalog";
-import { mealKey, type PlannedMeal } from "./types";
+import { catalogNamesOf, kindNamed, kindOf, kindPartOf, norm } from "./catalog";
+import { mealKey, type PlannedMeal, type RoutineMeal } from "./types";
 
 /** How the prompts introduce findings. */
 export const FINDINGS_NOTE = "Findings (automatic observations from code, not rules; they may be wrong or may not matter):";
@@ -33,6 +34,25 @@ export function staplesOf(history: readonly PlannedMeal[]): Map<string, Set<stri
   return out;
 }
 
+/** A base by the catalog: the kind it is of (its item's kind, or the kind a bare kind name names) is a meal's staple part. */
+export const isBase = (dish: string): boolean => { const k = kindOf(dish) ?? kindNamed(dish); return !!k && kindPartOf(k) === "staple"; };
+/** A side by the catalog (its kind's part of a meal is "side"): eaten alongside the main dish, never a repeat (the rubric's own rule,
+ *  so code's findings do not list what the scorer must then set aside). */
+export const isSide = (dish: string): boolean => { const k = kindOf(dish) ?? kindNamed(dish); return !!k && kindPartOf(k) === "side"; };
+
+/** Whether the family's own words for a meal name this dish (by its name or a catalog name of it, as whole words). */
+export function namedInUsual(dish: string, usual: string | null | undefined): boolean {
+  const words = ` ${norm(usual ?? "")} `;
+  return words.trim().length > 0 && [dish, ...catalogNamesOf(dish)].map(norm).some((n) => !!n && words.includes(` ${n} `));
+}
+
+/** The staple test the variety findings use: the history's staples at that meal, a dish the meal's own words name, a base, a side. */
+export function stapleTest(history: readonly PlannedMeal[], routine: readonly RoutineMeal[] = []): (dish: string, meal: string) => boolean {
+  const staples = staplesOf(history);
+  const usual = (meal: string) => routine.find((s) => slotOf(s.name) === slotOf(meal))?.usual;
+  return (dish, meal) => !!staples.get(slotOf(meal))?.has(norm(dish)) || isBase(dish) || isSide(dish) || namedInUsual(dish, usual(meal));
+}
+
 /** The staples as one line a meal, in the dishes' own names, for the prompts: "<Meal>: <dish>, <dish>". */
 export function staplesText(history: readonly PlannedMeal[]): string[] {
   const staples = staplesOf(history);
@@ -48,12 +68,11 @@ const weekOf = (date: string, from: string): number => Math.floor((Date.parse(`$
 /** The variety findings of a plan: for each dish not a staple at its meal, the most times it comes in a week of the plan against
  *  the most times the family had it in a week of their recent days (weeks counted back from the plan's first day), one line when
  *  the plan's is higher and at least 2; and a dish on the plan's first day that they had the day before at the same meal. */
-export function varietyFindings(plan: readonly PlannedMeal[], history: readonly PlannedMeal[] = []): string[] {
+export function varietyFindings(plan: readonly PlannedMeal[], history: readonly PlannedMeal[] = [], routine: readonly RoutineMeal[] = []): string[] {
   const meals = cooked(plan).sort((a, b) => a.date.localeCompare(b.date));
   if (!meals.length) return [];
   const first = meals[0].date;
-  const staples = staplesOf(history);
-  const staple = (dish: string, meal: string) => !!staples.get(slotOf(meal))?.has(norm(dish));
+  const staple = stapleTest(history, routine);
   const past = cooked(history).filter((m) => m.date < first);
   type Seen = { label: string; keys: string[]; weeks: Map<number, number> };
   const count = (ms: readonly PlannedMeal[]) => {
