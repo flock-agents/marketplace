@@ -53,7 +53,7 @@ describe("the first real run's plan", () => {
     const k = await boot({ model, now: NOW });
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "plan"]);
-    expect(r).toMatchObject({ ok: false, reason: "empty_plan", view: null, notes: [PLAN_NOT_READY] });
+    expect(r).toMatchObject({ ok: false, reason: "empty_plan", facts: { failed: PLAN_NOT_READY } });
     expect(JSON.stringify(r)).not.toContain("is planned");
     expect(k.rows("slot_days")).toHaveLength(0);
   });

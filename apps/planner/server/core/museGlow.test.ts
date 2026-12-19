@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
-import { changedNeedIds } from "./cycle";
+import { changedNeedIds, restPlanned } from "./cycle";
 import type { Household, PlannedMeal } from "./types";
 import { GROCERY_ASK } from "./grocery";
 import { FIRST_PLAN_CLOSE } from "./keep";
@@ -78,9 +78,9 @@ describe("approval, more days, one answer", () => {
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(0);
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("family wants: something lighter");
-    expect(said(r)).toStartWith("Friday to Sunday is planned.");
-    // The swap is a change: the first plan's close goes with it, then the grocery question (stage 5.6.2).
-    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
+    // The swap is a change: the first plan's close goes with it, then the grocery question (5.6.1-beta.6).
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.message).toBe(GROCERY_ASK);
   });
 
   it("plan_range fills gaps only; the days asked go as facts with the Week page link", async () => {
@@ -96,12 +96,11 @@ describe("approval, more days, one answer", () => {
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-05").map((m) => m.dishes.join())).toEqual(before.map(() => "Phulka,Aloo methi"));
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
     expect(model.purposes().filter((p) => p === "reply")).toHaveLength(0);
-    expect(said(r)).not.toContain("Planned till the 12th.");
-    // The message is the whole plan from today: the days already planned and the new ones.
-    expect(said(r)).toContain("Aloo methi");
-    // Ten days planned; the chat lists five (owner, 10 Dec), the rest are on the Week page.
-    expect((said(r).match(/Dinner:/g) ?? []).length).toBe(5);
-    expect(said(r)).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
+    expect(JSON.stringify(r.facts)).not.toContain("Planned till the 12th.");
+    // The days asked, the ones already planned and the new ones, as facts, and the Week page link.
+    expect(r.facts.meals.map((m: any) => m.date)).toEqual(["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]);
+    expect(r.facts.week_link).toMatch(/#\/week/);
+    expect(r.message ?? null).toBeNull();
   });
 
   it("a plan_range alone: the days asked, as facts", async () => {
@@ -111,9 +110,8 @@ describe("approval, more days, one answer", () => {
     const k = await settled(model, []);
     k.planner.week.plans.save(old, "app");
     const r = await k.op("tell", { lines: [{ text: "plan Sunday and Monday too", who: "Manish" }] });
-    expect(said(r)).toContain("Old khichdi");
-    expect(said(r)).toContain("Aloo methi");
-    expect(said(r)).not.toContain("Added two days.");
+    expect(r.facts.meals.map((m: any) => `${m.date} ${m.dishes}`)).toEqual(["2026-12-06 Phulka, Aloo methi", "2026-12-07 Phulka, Aloo methi"]);
+    expect(JSON.stringify(r)).not.toContain("Added two days.");
   });
 
   it("a touch change and a range in one turn: one answer, the touched meal stays touched", async () => {
@@ -128,9 +126,10 @@ describe("approval, more days, one answer", () => {
     expect(model.purposes().filter((p) => p === "plan")).toHaveLength(2);
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-08")).toHaveLength(2);
-    expect(said(r)).toContain("Light khichdi");
-    expect(said(r)).not.toContain("Lighter Saturday, and two more days.");
-    expect(JSON.stringify(r)).toContain("Light khichdi");
+    expect(r.facts.changed).toContainEqual({ date: "2026-12-05", day: "Saturday", meal: "Dinner", dishes: "Light khichdi" });
+    // The days planned in this turn, as facts.
+    expect(r.facts.meals.map((m: any) => m.date)).toEqual(expect.arrayContaining(["2026-12-07", "2026-12-08"]));
+    expect(JSON.stringify(r)).not.toContain("Lighter Saturday, and two more days.");
   });
 
   it("a touch and a range: the touch applies and the range does not overwrite it", async () => {
@@ -143,7 +142,7 @@ describe("approval, more days, one answer", () => {
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
     expect(model.purposes().filter((p) => p === "reply")).toHaveLength(0);
-    expect(said(r)).toContain("Light khichdi");
+    expect(r.facts.changed).toContainEqual({ date: "2026-12-05", day: "Saturday", meal: "Dinner", dishes: "Light khichdi" });
   });
 
   it("approval and a range in one turn: one answer", async () => {
@@ -154,8 +153,9 @@ describe("approval, more days, one answer", () => {
     const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
     const r = await k.op("tell", { lines: [{ text: "looks good, and plan till Saturday", who: "Manish" }] });
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(6);
-    expect(said(r)).not.toContain("All planned.");
-    expect(said(r)).toContain("Aloo methi");
+    expect(r.facts.notes).toContain(restPlanned("2026-12-07", "2026-12-10"));
+    expect(r.facts.meals.map((m: any) => m.date)).toContain("2026-12-12");
+    expect(JSON.stringify(r)).not.toContain("All planned.");
   });
 
   it("a question about the plan and a range: the meals for the answer and the rest of the week, in one answer", async () => {

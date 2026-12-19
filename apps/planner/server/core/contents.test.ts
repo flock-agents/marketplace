@@ -240,7 +240,8 @@ describe("the read keeps a family's words about a dish's contents", () => {
     k.planner.week.households.save({ ...s, household: H, setup: { ...s.setup, doneAt: "2026-12-01T09:00:00.000Z" } }, "test");
     k.planner.week.plans.save([lunch({ appa: ["Steamed rice"], me: ["Satti Soru"] })], "test");
     const r = await k.op("tell", { lines: [{ who: "Manish", text: "satti soru has egg in it" }] });
-    expect(String(r.body?.message ?? said(r))).toContain("Saved: Satti Soru has egg in it.");
+    expect(r.kept).toEqual({ facts: ["Satti Soru has egg in it"], plan: null });
+    expect(said(r)).not.toContain("Saved");
     const row = rowsOf(k.kit.db, "satti soru")[0];
     expect(JSON.parse(row.contains_read)).toMatchObject({ from: "family", quote: "satti soru has egg in it", by: "Manish" });
     expect(model.purposes()).not.toContain("plan");

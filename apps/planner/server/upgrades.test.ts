@@ -440,8 +440,9 @@ describe("the 5.7.5 upgrade: who is who from the notes", () => {
     k.planner.week.plans.save([{ date: TOMORROW, meal: "Lunch", status: "cook", dishes: ["Besan chilla"], plates: [{ who: "household", dishes: ["Besan chilla"] }] }], "app");
     const r = await k.op("set_tracking", { on: true });
     expect(model.purposes()).toEqual(["people"]);
-    expect(r.view).toBe("I have assumed man portion sizes for Viru, woman for Ekta, child for Anay, and elder for Kamla, correct me if I am wrong.\nTomorrow:\nLunch:\n"
-      + "Viru: Besan chilla 3\nEkta: Besan chilla 2\nAnay: Besan chilla 1½\nKamla: Besan chilla 2");
+    // After the first plan the read-back is facts (5.7.0-beta.7): the stage words as a note; each plate stays on the Week page.
+    expect(r.facts.notes).toContain("I have assumed man portion sizes for Viru, woman for Ekta, child for Anay, and elder for Kamla, correct me if I am wrong.");
+    expect(r.facts.nutrition.map((x: any) => x.person)).toEqual(["Viru", "Ekta", "Anay", "Kamla"]);
   });
 });
 

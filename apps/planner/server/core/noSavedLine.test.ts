@@ -41,12 +41,13 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
   });
 
   it("a need with a plan ahead: tell notes nothing (the update is owed); update_plan's answer carries it, and that the plan fits", async () => {
-    const k = await settled({ ...nothing, needs: { upsert: [NEED] } }, true);
+    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and plan_update ({ change, meals }) is passed as it is.
+    const k = await settled({ ...nothing, needs: { upsert: [NEED] }, replan: true, change: "we don't eat onion" }, true, { plan: [{ meals: [] }] });
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "we don't eat onion", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toBeUndefined();
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    const done = seen(await k.op("update_plan", { meals: r.plan_update.meals }));
+    const done = seen(await k.op("update_plan", r.plan_update));
     expect(done.message).toBeUndefined();
     expect(done.kept).toEqual({ facts: ["no onion"], plan: "already fits" });
     expect(done.kept_say).toBe(keptSay("facts"));

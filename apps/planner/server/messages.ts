@@ -186,7 +186,7 @@ export const NUTRITION_OFFER = "Want me to track protein, carbs and calories for
 
 /** A dish on a read-back plate: its portion in its unit; null when none yet. */
 export type ReadBackDish = { dish: string; count: number | null; unit: string };
-/** The family's portions read-back when tracking turns on (owner, 16 Dec: one message for the house), the answer's `view`, sent
+/** The family's portions read-back when tracking turns on (owner, 16 Dec: one message for the house), its text, sent
  *  unchanged: "I have assumed adult portion sizes for you and Asha, and child for Kabir, correct me if I am wrong." (people by
  *  their stage word in order, anyone with none first and without one; "you" for the sender), then one day's meals, each with one
  *  line a person ("Kabir: Aloo paratha 1 · Curd ½ katori"). `day`: "Tomorrow", or the weekday of the next planned day. A dish with

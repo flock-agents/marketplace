@@ -16,7 +16,7 @@ import { routines } from "../routines";
 import { routineEnv } from "../routines/ctx";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { UPDATE_PLAN_NEXT } from "./routes";
+import { UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_THEN } from "./routes";
 import { allPass, fakeModel, said } from "./fakeModel.fixture";
 
 const NOW = new Date("2026-12-01T10:00:00");
@@ -101,13 +101,13 @@ describe("the grocery question with the reply to the first plan's OK", () => {
     expect(read.focus).toContain(AFTER_PLAN_FOCUS);
     expect(k.planner.week.households.load().setup).toMatchObject({ doneAt: at.toISOString(), toldAt: null });
     const yes = await k.op("tell", { lines: [{ id: `${at.getTime() + 60_000}-a`, text: "ok", who: "Owner" }] });
-    // Merged into 5.7.0-beta.5 (5.7's answer shape; stage posts the question as `message` with facts, owner to decide): the rest of
-    // the week in the `view` with the Week page link, then the grocery question as the answer's last `ask`, as worded.
+    // After the first plan (owner 19 Dec; 5.7.0-beta.7): the rest of the week and the Week page link as facts; the grocery
+    // question alone in `message`, posted as written.
     expect(yes.messages).toBeUndefined();
-    expect(yes.post_message).toBeUndefined();
-    expect(yes.view).toMatch(/#\/week/);
-    expect(yes.ask.at(-1)).toEqual({ id: "grocery_apps", text: GROCERY_ASK, exact: true });
-    expect(said(yes)).toEndWith(GROCERY_ASK);
+    expect(yes.message).toBe(GROCERY_ASK);
+    expect(yes.post_message).toBe(true);
+    expect(yes.facts.notes.some((n: string) => n.startsWith("The rest of the week is planned"))).toBe(true);
+    expect(yes.facts.week_link).toMatch(/#\/week/);
     expect(yes.then_send).toBeUndefined();
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
     const after = await k.op("status");
@@ -148,7 +148,7 @@ describe("the grocery question with the reply to a change to the first plan", ()
       setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
     expect((await k.op("plan", {})).ok).toBe(true);
     const r = await k.op("tell", { lines: [{ id: `${at.getTime() + 60_000}-a`, text: "make khichdi tonight", who: "Owner" }] });
-    // 5.7's answer shape (see above): the grocery question once, last, in `ask`.
+    // Stage's answers (see above): the grocery question once, alone in `message`.
     expect(said(r)).toEndWith(GROCERY_ASK);
     expect(said(r).split(GROCERY_ASK)).toHaveLength(2);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
@@ -335,8 +335,8 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
     expect((await k.op("status")).done).toBe(true);
     expect(k.planner.week.households.load().setup.doneAt).toBeTruthy();
     const yes = await k.op("tell", { lines: [{ id: `${at2.getTime() + 60_000}-a`, text: "ok", who: "Owner" }] });
-    expect(yes.ask.at(-1)).toEqual({ id: "grocery_apps", text: GROCERY_ASK, exact: true });
-    expect(yes.view).toMatch(/#\/week/);
+    expect(yes.message).toBe(GROCERY_ASK);
+    expect(yes.facts.week_link).toMatch(/#\/week/);
     expect(yes.done).toBe(true);
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
   });
@@ -360,7 +360,7 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
 
 // Merged into 5.7.0-beta.5: stage's UPDATE_PLAN_NEXT_THEN (the grocery question as tell's own `message`, posted by Flock) is not in
 // 5.7's answers; the question goes in tell's `ask` as worded, and update_plan's `next` is the same either way. Owner to decide.
-describe("tell owes a plan update and holds the grocery question (17 Dec fix, in 5.7's answer shape)", () => {
+describe("tell owes a plan update and holds the grocery question (routes.ts UPDATE_PLAN_NEXT_THEN, 17 Dec fix)", () => {
   // Family-b (a plan out for Saturday 12 Dec), as just past its first plan: OK'd, its week behind it, the grocery question due.
   const NOW_B = new Date("2026-12-08T12:00:00+05:30");
   const fixture = () => JSON.parse(readFileSync(join(import.meta.dir, "../../evals/families/family-b.json"), "utf8"));
@@ -374,13 +374,14 @@ describe("tell owes a plan update and holds the grocery question (17 Dec fix, in
     return k;
   }
 
-  it("next tells the Butler to call update_plan; the grocery question rides in this answer's `ask`, as worded", async () => {
+  it("next tells the Butler to answer from update_plan's facts and send this answer's own message (the grocery question) as written", async () => {
     const k = await home();
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
     expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
-    expect(r.ask).toContainEqual({ id: "grocery_apps", text: GROCERY_ASK, exact: true });
-    expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    expect(r.post_message).toBeUndefined();
+    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.next).toBe(UPDATE_PLAN_NEXT_THEN);
+    expect(UPDATE_PLAN_NEXT_THEN).toContain("This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message");
+    expect(r.post_message).toBe(true);
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
   });
 
@@ -388,7 +389,7 @@ describe("tell owes a plan update and holds the grocery question (17 Dec fix, in
     const k = await home({ askedAt: "2026-12-08T05:00:00.000Z" });
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
     expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
-    expect(r.ask.map((a: { id: string }) => a.id)).not.toContain("grocery_apps");
+    expect(r.message).toBeUndefined();
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
   });
 });

@@ -1,11 +1,11 @@
-// What a chat turn's answer says (round 4, owner 15 Dec: the planner no longer writes the chat reply): plain facts the Butler words
-// in its own voice, and one code-made template view of the plan (or of a person's portions) that it sends unchanged. Everything
-// here is built from saved rows in code; no model call writes any of it.
-import { weekdayLong } from "../dates";
+// What a chat turn's answer says, built from saved rows in code (no model call writes any of it). After the first plan (owner 19 Dec:
+// "After the first plan is made, everything is dynamic") the Butler is given plain facts and answers in its own words (PlanFacts);
+// before it, the plan's text (`view`) is the planner's own message, sent as written (routes.ts).
+import { dayName, weekdayLong, weekdayOf } from "../dates";
 import { amountText, andList } from "../messages";
-import { dishesFor, mealText } from "./render";
+import { dishesFor, mealText, type MealFact } from "./render";
 import { platesFor, presentAt } from "./presence";
-import { trackingOf, type Gap } from "./nutrition";
+import { trackingOf, type DayNumbers, type Gap } from "./nutrition";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 /** A meal this turn changed: its day, the meal, and its dishes before and after ("Vegetable pulao for <name>" for a dish of one
@@ -26,13 +26,14 @@ export type Short = { person: string; what: string; day: string; date: string; h
    *  possible": short on every one of them is said as not reachable with the current meals). */
   of?: number;
   /** What stands in the way (inTheWay.ts; owner, 20 Dec): the family's rules, each as a plate change with the day total code
-   *  computed it would reach. Said once in the fact as choices; nothing changes until the family picks one. */
+   *  computed it would reach. Said once as choices (facts_say); nothing changes until the family picks one. */
   options?: string[] };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:
- *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once. The days' own lines are inside
- *  the view (routes.ts withShortLines). */
-export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string };
+ *  of how many checked (when known), `dates` the short days; `fact`: the one plain line said once; `in_the_way`: when the last
+ *  round left it short, the family's own rules as the changes that would lift it, each with the day total it would reach (said
+ *  once as choices: routes.ts factsSay). */
+export type ShortFact = { person: string; what: string; aim: string; have: string; days: number; of?: number; dates: string[]; fact: string; in_the_way?: string[] };
 /** An open question for the family, as data the Butler asks in its own words. `options`: the two answers of a this-time-or-every-
  *  week choice. `exact`: its words are matched when it comes back (the grocery question), so it is asked as worded. */
 export type AskFact = { id: string; text: string; options?: string[]; exact?: true };
@@ -47,7 +48,51 @@ export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Shor
   /** Days planned this turn (the rest of the setup week, days they asked for): their first and last date. */
   planned?: { from: string; to: string };
   /** Who said each rule the plan follows, for "why is this in the plan?" (context.ts sourcesText). */
-  sources?: string };
+  sources?: string;
+  /** After the first plan (PlanFacts): the meals a question is about, or the days ahead when the whole plan is the subject; the
+   *  Week page link with them; the saved rules as numbered; why nothing could be done; each tracked person's day totals for
+   *  `meals`; what this message kept (never before the first plan, never while update_plan is owed: its answer carries it). */
+  meals?: MealFact[]; week_link?: string; rules?: string[]; failed?: string; nutrition?: DayTotal[]; kept?: Kept;
+  /** What the read understood, in its own words, when code worded nothing it kept: for the Butler only, never read back. */
+  said?: string[] };
+
+/** What a message kept, for the Butler to answer in its own words (owner 18 Dec: "Planner should send to Butler and Butler can
+ *  use its judgement to answer in its own words for these preferences"): `facts`, each thing kept in plain words with its scope
+ *  where it has one; `plan`, whether the plan ahead was checked and already fits it, was changed, or is not touched by it (null).
+ *  Facts, never a line to send. */
+export type Kept = { facts: string[]; plan: "already fits" | "changed" | null };
+
+/** One tracked person's day total for the meals an answer lists (`meals`), as the Week page rounds them: kcal to the nearest 10,
+ *  grams whole. `partial`: a dish there has no numbers yet, so the total is low. */
+export type DayTotal = { person: string; date: string; day: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fibre_g: number; partial?: true };
+
+/** The day totals of `days` (nutrition.ts dayNumbers over the meals listed), by date, then in the household's order; people as the
+ *  chat names them (`tree`: render.ts namedTree). */
+export function dayTotals(days: readonly DayNumbers[], tree: readonly TreeNode[]): DayTotal[] {
+  const rank = (who: string) => { const i = tree.findIndex((n) => n.id === who); return i < 0 ? tree.length : i; };
+  // A day with nothing counted yet (its numbers call failed) gives no totals: never a silent 0.
+  const counted = days.filter((x) => !x.partial || Object.values(x.numbers).some((v) => v > 0));
+  return [...counted].sort((a, b) => a.date.localeCompare(b.date) || rank(a.who) - rank(b.who)).map((x) => ({
+    person: tree.find((n) => n.id === x.who)?.name?.trim() || x.who, date: x.date, day: dayName(weekdayOf(x.date)),
+    kcal: Math.round(x.numbers.kcal / 10) * 10, protein_g: Math.round(x.numbers.protein_g), carbs_g: Math.round(x.numbers.carbs_g),
+    fat_g: Math.round(x.numbers.fat_g), fibre_g: Math.round(x.numbers.fibre_g), ...(x.partial ? { partial: true as const } : {}) }));
+}
+
+/** A meal an answer changed, as a fact (render.ts MealFact): its dishes now, and, when the change was about them, each person's
+ *  portion changed there (`portions`) and each person whose own plate changed (`people`). */
+export type ChangedFact = MealFact & { portions?: string[]; people?: string[] };
+/** What an answer after the first plan tells the Butler, as facts, never text to send (owner 19 Dec): `changed`, the meals a change
+ *  made; `meals`, the meals a question is about, or the days ahead when the whole plan is the subject; `rules`, the saved rules
+ *  as numbered, when asked; `notes`, short fact lines (the plan already fits, an option added, the rest of the week planned, the
+ *  first plan's close); `failed`, why nothing could be done; `sources`, who said each rule the plan follows; `week_link`, the Week
+ *  page, when the whole plan or the rest of the week is the subject; `nutrition`, each tracked person's day totals for `meals`;
+ *  `still_short`, a target still missed, only when new or asked about. */
+export type PlanFacts = { changed?: ChangedFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string;
+  nutrition?: DayTotal[]; still_short?: ShortFact[] };
+export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
+/** A changed meal as a fact: its dishes after the change (a meal with none now: "nothing planned"). */
+export const changedFact = (c: ChangedMeal): ChangedFact => ({ date: c.date, day: c.day, meal: c.meal, dishes: c.to.length ? c.to.join(", ") : "nothing planned",
+  ...(c.portions?.length ? { portions: c.portions } : {}), ...(c.people?.length ? { people: c.people } : {}) });
 
 export const noFacts = (): Facts => ({ saved: [], changed: [], still_short: [], ask: [], view: null, notes: [] });
 
@@ -84,13 +129,18 @@ function platesChanged(was: PlannedMeal | undefined, now: PlannedMeal | undefine
     if (!m || m.status !== "cook") return [];
     return platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((p) => p.who === who)?.dishes ?? [];
   };
-  return h.tree.filter((n) => n.kind === "person").flatMap((n) => {
+  const people = h.tree.filter((n) => n.kind === "person");
+  const moved = people.flatMap((n) => {
     const a = plate(was, n.id), b = plate(now, n.id);
     const added = b.filter((d) => !a.includes(d)), dropped = a.filter((d) => !b.includes(d));
     if (!added.length && !dropped.length) return [];
     const name = names.find((x) => x.id === n.id)?.name || n.name;
-    return [`${name}: ${[added.length ? `added ${added.join(", ")}` : "", dropped.length ? `dropped ${dropped.join(", ")}` : ""].filter(Boolean).join("; ")}`];
+    return [{ name, what: [added.length ? `added ${added.join(", ")}` : "", dropped.length ? `dropped ${dropped.join(", ")}` : ""].filter(Boolean).join("; ") }];
   });
+  // Everyone eating it changed the same way: the meal's dishes say it all, no line a person (5.7.0-beta.7).
+  const eating = people.filter((n) => plate(was, n.id).length || plate(now, n.id).length).length;
+  if (moved.length === eating && new Set(moved.map((x) => x.what)).size === 1) return [];
+  return moved.map((x) => `${x.name}: ${x.what}`);
 }
 
 /** The changed meals with each portion change said on its meal (owner, 16 Dec: the Butler can say it); a meal whose dishes stayed
@@ -170,8 +220,8 @@ export function shortFacts(short: readonly Short[]): ShortFact[] {
       ? `${target} is not reachable with the family's current meals: ${have} a day, ${s.length === 1 ? "short on the one day checked" : s.length === 2 ? "short on both days" : `short on all ${s.length} days`}.`
       : `${target} is not reachable on ${of !== undefined ? `${s.length} of ${of} days` : s.length === 1 ? "one day" : `${s.length} days`} with the family's current meals (${andList(s.map((x) => x.day))}): ${have} ${s.length === 1 ? "that day" : "on those days"}.`;
     const options = [...new Set(s.flatMap((x) => x.options ?? []))];
-    const way = options.length ? ` What is in the way, each of the family's own rules as the change that would lift it: ${options.join("; ")}. Say these once as choices; nothing changes until they pick one.` : "";
-    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact: fact + way };
+    return { person: first.person, what: first.what, aim: first.aim, have, days: s.length, ...(of !== undefined ? { of } : {}), dates: s.map((x) => x.date), fact,
+      ...(options.length ? { in_the_way: options } : {}) };
   });
 }
 

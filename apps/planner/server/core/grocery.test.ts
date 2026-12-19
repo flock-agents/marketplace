@@ -113,10 +113,13 @@ describe("the grocery question never replaces the reply (Task 9 fix round 1, fam
     const r = await k.op("tell", { lines: [{ text: "the kadhi was too sour, make it less sour", who: "Jaya", relation: "self" }] });
     // Saved, and owed (5.4.0-exp.2): no grocery question before the first plan (5.6.1-beta.6); update_plan then checks the plan
     // ahead against the saved need, and it already fits it (the generic path, owner 10 Dec).
-    expect(factsOf(r)).toBe("Saved: less sour kadhi.");
+    // What it kept is for the Butler only before the first plan (`saved`), never a "Saved" line (owner 18 Dec).
+    expect(factsOf(r)).toBe("less sour kadhi");
     expect(r.plan_update).not.toBeNull();
-    // Nothing had to change: no canned "already fits" sentence (round 4), nothing changed, no view.
-    expect(await k.op("update_plan", r.plan_update)).toMatchObject({ ok: true, changed: [], view: null });
+    // Nothing had to change: no canned "already fits" sentence (round 4), nothing changed, no message.
+    const done = await k.op("update_plan", r.plan_update);
+    expect(done.ok).toBe(true);
+    expect(done.message ?? "").toBe("");
   });
 });
 

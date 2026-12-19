@@ -15,7 +15,7 @@ import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel, scoreFound, tellAndUpdate, said } from "./fakeModel.fixture";
 import { applyChanges } from "./edits";
-import { ONE_MEAL_LABEL, ONE_MEAL_OFF_LINE, ONE_MEAL_ON_LINE, ONE_MEAL_REMOVED_LINE, savedRules } from "./keep";
+import { keptFacts, ONE_MEAL_LABEL, ONE_MEAL_OFF_LINE, ONE_MEAL_ON_LINE, ONE_MEAL_REMOVED_LINE, savedRules } from "./keep";
 import { hardNeedBreaks } from "./loop";
 import { planPrompt } from "./plan";
 import { READ_SCHEMA, READ_SYSTEM, readStep } from "./read";
@@ -102,7 +102,7 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(h.routine.oneMeal?.said.by).toBe("Lata");
     expect(allNeedTexts(h)).toEqual(before);
-    expect(said(r)).toContain(ONE_MEAL_ON_LINE);
+    expect(r.kept.facts).toEqual(keptFacts(ONE_MEAL_ON_LINE));
     expect(said(r)).not.toContain(ONE_MEAL_OFF_LINE);
   });
   it("the read writes it as a household need too (the same words): code keeps it once, on the routine", async () => {
@@ -115,7 +115,7 @@ describe("\"we all eat the same food, don't make a separate dish for anyone\"", 
     expect(h.routine.oneMeal?.said.quote).toBe(ONE);
     expect(allNeedTexts(h)).toEqual(before);
     expect(h.routine.words).not.toContain(ONE);
-    expect(said(r)).toContain(ONE_MEAL_ON_LINE);
+    expect(r.kept.facts).toEqual(keptFacts(ONE_MEAL_ON_LINE));
     expect(said(r)).not.toContain("Saved: everyone eats");
   });
   it("a quote that is not the family's words gives way to their line", async () => {
@@ -139,7 +139,7 @@ describe("\"a separate dish for dad is fine\"", () => {
     const k = await familyB(m, true);
     const r: any = await tellAndUpdate(k, { lines: [{ text: BACK, who: "Manish", relation: "husband" }] });
     expect(household(k).routine.oneMeal ?? null).toBeNull();
-    expect(said(r)).toContain(ONE_MEAL_OFF_LINE);
+    expect(r.kept.facts).toEqual(keptFacts(ONE_MEAL_OFF_LINE));
   });
   it("with nothing saved: nothing changes, nothing is said", async () => {
     const m = model([{ ...nothing, one_meal: { on: false, quote: BACK, by: "Manish" } }]);

@@ -35,10 +35,10 @@ describe("a need said again changes nothing (round 4 D)", () => {
       needs: { upsert: [{ ...WISH, node: "wife", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] }, replan: true, change: "Ekta needs a bit more protein too" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Ekta needs a bit more protein too", who: "Viru" }] });
     expect(r.plan_update).toBeNull();
-    expect(r.saved).toEqual([]);
-    expect(r.notes).toEqual(["Already noted: should have more protein."]);
-    expect(r.changed).toEqual([]);
-    expect(r.view).toBeNull();
+    // After the first plan (5.7.0-beta.7, stage's answers): facts, nothing kept or changed.
+    expect(r.kept).toBeUndefined();
+    expect(r.facts.notes).toEqual(["Already noted: should have more protein."]);
+    expect(r.facts.changed).toBeUndefined();
     expect(model.purposes()).toEqual(["read"]);
   });
 
@@ -83,6 +83,6 @@ describe("a need said again changes nothing (round 4 D)", () => {
     const r = await k.op("tell", { lines: [{ id: "1", text: "Stop tracking nutrition for now.", who: "Viru" }] });
     expect(r.plan_update).toBeNull();
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.saved).toContain("Tracking off for the family.");
+    expect(r.facts.notes).toContain("Tracking off for the family.");
   });
 });

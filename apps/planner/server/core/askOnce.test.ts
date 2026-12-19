@@ -30,7 +30,6 @@ describe("ask once", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "make Saturday dinner lighter", who: "Shiva" }] });
     // After the first plan setup is done (stage 5.6.2, owner 17 Dec): the read's question is the answer's `confirm`, and its first ask.
     expect(r.confirm).toEqual([Q]);
-    expect(r.ask[0]).toEqual({ id: "confirm", text: Q });
     expect(model.purposes()).not.toContain("reply");
     expect(k.planner.week.households.load().setup.questions.filter((x) => x.text === Q)).toHaveLength(1);
   });

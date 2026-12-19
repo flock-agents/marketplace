@@ -48,7 +48,8 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     noText(told);
     expect(told.next).toBe(UPDATE_PLAN_NEXT);
     expect(UPDATE_PLAN_NEXT).not.toContain("word for word");
-    expect(told.plan_update.meals).toEqual([{ date: "2026-12-03", meal: "Dinner" }]);
+    // 5.7 (the slim cycle, owner 20 Dec): plan_update is { change, meals } and each named meal keeps what was asked there.
+    expect(told.plan_update.meals.map(({ date, meal }: any) => ({ date, meal }))).toEqual([{ date: "2026-12-03", meal: "Dinner" }]);
     const done = await k.op("update_plan", { meals: told.plan_update.meals });
     expect(done.ok).toBe(true);
     noText(done);
@@ -68,12 +69,14 @@ describe("a change after the first plan: facts, never the plan sent", () => {
   });
 
   it("a rule the plan already fits: no message, the fit as a fact", async () => {
-    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [] }],
-      score: [allPass(WEEK)] });
+    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and plan_update ({ change, meals }) is passed as it is;
+    // the plan changes no meal for it.
+    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [],
+      replan: true, change: "nobody eats mushrooms" }], plan: [{ meals: [] }], score: [allPass(WEEK)] });
     const k = await home(model);
     const told = await k.op("tell", { lines: [{ text: "nobody eats mushrooms", who: "Riya" }] });
     noText(told);
-    const done = told.plan_update ? await k.op("update_plan", { meals: told.plan_update.meals }) : told;
+    const done = told.plan_update ? await k.op("update_plan", told.plan_update) : told;
     noText(done);
     expect(model.purposes()).not.toContain("reply");
     // Either tell (nothing owed) or update_plan carries that the plan fits, as a fact, never a line to send.
@@ -177,7 +180,9 @@ describe("a plan asked for after the first plan: facts", () => {
     expect(r.confirm).toEqual([]);
   });
 
-  it("a clash question from the reply goes as `confirm`, never inside a message", async () => {
+  // 5.7 has no reply writer (round 4, owner 15 Dec): no plan's question comes from a reply call. The planner's own questions after
+  // the first plan go as `confirm` (nutritionAsk.test.ts).
+  it.skip("a clash question from the reply goes as `confirm`, never inside a message", async () => {
     const more = ["2026-12-05"].flatMap((d) => [meal(d, "Breakfast", ["Upma"]), meal(d, "Lunch", ["Chapati", "Bhindi"]), meal(d, "Dinner", ["Chapati", "Dal"])]);
     const q = "When the cook has one hour, should the light dish come first?";
     const k = await home(fakeModel({ plan: [{ meals: more }], score: [allPass(more)], reply: [{ message: "Here you go.", question: q }] }));

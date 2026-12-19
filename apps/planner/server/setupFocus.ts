@@ -20,7 +20,7 @@ export const HOW_TO_ASK = [
 
 /** A plan asked for before the questions are done never ends the setup (owner, 7 Dec: a "what should we make today?" was
  *  planned and the rest of the questions were never asked). */
-export const PLAN_DURING_SETUP = "Setup ends only when this focus says so: you ask the Meal Planner's questions, and planning never takes their place. The ask that opened this setup (help with meals, a week's plan, the veggies or groceries to order, a child's food, in any words) is not such an ask: it is answered by asking the next question, never by a plan. When they ask for a plan or for today's meals later, before setup ends, call planner_plan { from, days } for just the days they asked for: its `view` answers them and its `ask` asks whether to go on with the questions. Send the view as it is and ask that, then wait for their answer.";
+export const PLAN_DURING_SETUP = "Setup ends only when this focus says so: you ask the Meal Planner's questions, and planning never takes their place. The ask that opened this setup (help with meals, a week's plan, the veggies or groceries to order, a child's food, in any words) is not such an ask: it is answered by asking the next question, never by a plan. When they ask for a plan or for today's meals later, before setup ends, call planner_plan { from, days } for just the days they asked for: its message answers them and asks whether to go on with the questions. Send it as it is, then wait for their answer.";
 
 /** After a quick plan with the offer to go on: nothing is asked until they answer it. */
 export const OFFERED = "The plan you sent them asks whether to go on with the setup questions. Ask nothing more until they answer: pass their reply to planner_tell { lines } and do what its focus says. Setup is not finished: never say it is.";
@@ -28,14 +28,14 @@ export const OFFERED = "The plan you sent them asks whether to go on with the se
 /** They said not now to the questions: none is asked, nothing is offered by you. */
 export const PAUSED = [
   "The setup questions are paused: they said not now. Ask none of them, and never offer them yourself. Help with what they ask; food and plan messages still go to planner_tell { lines }.",
-  "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its `ask` offers the questions again: send its `view` as it is and ask that. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
+  "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its message offers the questions again; send it as it is. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
   "Setup is not finished: never say it is.",
 ].join("\n");
 
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
   "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
-  "When planner_tell answers with a `view`, send it as it is, as its own message; ask its `ask` in your words; then do what its focus says (it carries the next step).",
+  "When planner_tell answers with a message, send that message first, word for word; then do what its focus says (it carries the next step).",
   "Grocery apps they name now are only saved; connecting them is offered in its own step.",
   PLAN_DURING_SETUP,
 ].join("\n");
@@ -67,10 +67,6 @@ export function connectRules(interview = false, offered = false): string {
 /** What their answer to the planner's grocery question does: the apps they name are the yes (no other offer, and the main app is
  *  never asked: it is the first they named, and becomes the one they order from most once their orders are read). */
 export const GROCERY_ANSWER = "When they answer, first save the apps they name with set_shopping_apps { main: the first app they named, fallback: the second or null, connected: [] }, then pass the reply to planner_tell. Naming them is their yes: sign each in now, one at a time, as below. A no, or no app, goes to planner_tell, and nothing more is said about groceries.";
-
-/** The grocery question in a tell's own answer (its `ask`, grocery_apps; round 4: the planner no longer posts it): the Butler asks it
- *  in this turn, as worded; from then on it was asked (GROCERY_ASKED). */
-export const GROCERY_IN_ANSWER = "Ask the grocery_apps question in this answer's `ask` now, in this turn, word for word, as its own message (a line with only --- between it and your words); it is kept as asked, so never ask it again after this, never remind them of it, and ask nothing else about grocery apps. " + GROCERY_ANSWER;
 
 /** The grocery question is the Meal Planner's own message (owner, 8 Dec: left to the Butler, it was never asked), in its words:
  *  the Butler never asks it too, so the family gets one question, not two. Until a tell shows it went, every status read says to
@@ -131,7 +127,7 @@ function connectOwnPart(step: Extract<Step, { do: "connect_own" }>, interview = 
   ].join("\n");
 }
 
-export const SEND_PLAN_RULE = "send its `view` as it is, only to the people in send_to, then ask its `ask` (whether the plan looks right) in one short line of your own, and nothing else";
+export const SEND_PLAN_RULE = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
 
 /** Each planner_ tool is one of the app's operations, also reachable by its route when the tool is not there (a run where
  *  planner_plan was missing ended with no plan and the family told it was all set). */
@@ -172,7 +168,7 @@ function confirmPart(asks: OpenAsk[]): string {
  *  tell answers facts, never plan text (owner 19 Dec: "After the first plan is made, everything is dynamic"). */
 export const AFTER_PLAN_FOCUS = [
   "The first plan is with them and setup is complete: there is nothing to ask, and nothing to remind them of. Its message already asked whether it looks right.",
-  "When they answer the plan (an OK, or what to change) or say anything about food or the plan, pass it to planner_tell { lines } and answer from its facts in your own words, as its facts_say says (a `view` is sent exactly as given, copied, never retyped): on an OK its facts say the rest of the week is planned and give the Week page link; say so and send the link, never the days one by one. Never call planner_plan for the rest of the week.",
+  "When they answer the plan (an OK, or what to change) or say anything about food or the plan, pass it to planner_tell { lines } and answer from its facts in your own words, as its facts_say says: on an OK its facts say the rest of the week is planned and give the Week page link; say so and send the link, never the days one by one. Never call planner_plan for the rest of the week.",
   "Anything else is ordinary chat: help with it as you always do.",
 ].join("\n");
 

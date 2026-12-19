@@ -156,10 +156,8 @@ describe("no failure when the removed dish is not there", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday dinner", who: "Manish", relation: "husband" }] });
     expect(removedStill([meal(k, SAT, "Dinner")!], [{ date: SAT, meal: "Dinner", remove: ["Egg curry"] }])).toEqual([]);
     expect(model.purposes()).not.toContain("revise");
-    // Saturday is shown in full (owner, 10 Dec): its lunch's own egg curry is listed; the dinner and the facts claim none.
-    const message = String(r.view);
-    expect(message).toContain("• Dinner: Phulka, Paneer bhurji\n");
-    expect(message.slice(message.indexOf("• Dinner:"))).not.toMatch(/egg curry/i);
+    // Saturday as facts (stage's answers, owner 20 Dec): its lunch's own egg curry is listed; the dinner and the facts claim none.
+    expect(r.facts.meals.find((m: any) => m.meal === "Dinner").dishes).toBe("Phulka, Paneer bhurji");
     expect(said(r)).not.toMatch(/still on Saturday dinner/i);
   });
 });
@@ -195,7 +193,7 @@ describe("the honest facts reach the Butler when nothing changed", () => {
     const r: any = await tellAndUpdate(k, { lines: [{ text: "no egg curry on saturday lunch", who: "Manish", relation: "husband" }] });
     const message = said(r);
     expect(onAnyPlate(meal(k, SAT, "Lunch"), /egg curry/i).length).toBeGreaterThan(0);
-    expect(r?.body?.changed ?? r?.changed).toEqual([]);
+    expect(r.facts?.changed).toBeUndefined();
     expect(message).toContain("Egg curry is still on Saturday lunch: it could not be taken off this time.");
     expect(message).not.toContain("Removed the egg curry.");
   });

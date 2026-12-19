@@ -71,18 +71,13 @@ describe("A: after a change with a question about the whole plan, the days ahead
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
-    expect(r.view).toStartWith("*Wednesday*");
-    // The first five days in order; the rest are on the Week page (owner, 10 Dec: at most five days in the chat).
-    const order = dayOrder(factsOf(r));
-    const shown = order.slice(0, 5), rest = order.slice(5);
-    expect(shown.every((n, i) => n >= 0 && (i === 0 || n > shown[i - 1]))).toBe(true);
-    expect(rest.every((n) => n === -1)).toBe(true);
-    expect(factsOf(r)).toMatch(/\n\n[A-Z][a-z]+day( (and|to) [A-Z][a-z]+day)? (is|are) on the Week page\./);
-    expect(factsOf(r)).toContain("*Friday*\n• Breakfast: Plain omelette, Chapati\n• Lunch: Chapati, Cabbage sabzi\n• Dinner: Phulka, Palak paneer");
-    expect(factsOf(r)).toContain("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Aloo matar");
-    // That dinner is past the fifth day: on the Week page, not in the chat.
-    expect(factsOf(r)).not.toContain("Dinner: Steamed rice, Drumstick sambar, Curd");
-    expect(r.changed).toHaveLength(1);
+    expect(String(r.message ?? "")).not.toContain("Updated the plan:");
+    expect(r.facts.changed).toEqual([{ date: "2026-12-02", day: "Wednesday", meal: "Dinner", dishes: "Phulka, Aloo matar" }]);
+    const lines = r.facts.meals.map((m: any) => `${m.day} ${m.meal}: ${m.dishes}`);
+    expect(lines).toContain("Friday Dinner: Phulka, Palak paneer");
+    expect(lines).toContain("Wednesday Dinner: Phulka, Aloo matar");
+    expect(r.facts.week_link).toMatch(/#\/week/);
+    expect(JSON.stringify(r.facts)).not.toContain("there all along");
   });
 });
 
@@ -95,11 +90,13 @@ describe("C: the answer works from what was saved (round 4: no reply call, the B
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.view).toContain("*Friday*");
-    expect(r.view).toContain("*Saturday*\n• Breakfast: Egg bhurji, Phulka\n• Lunch: Chapati, Turai sabzi\n• Dinner: Onion uttapam, Coconut chutney");
+    const lines = r.facts.meals.map((m: any) => `${m.day} ${m.meal}: ${m.dishes}`);
+    expect(lines).toEqual(expect.arrayContaining(["Saturday Breakfast: Egg bhurji, Phulka", "Saturday Lunch: Chapati, Turai sabzi", "Saturday Dinner: Onion uttapam, Coconut chutney"]));
+    expect(r.facts.week_link).toMatch(/#\/week/);
     // Nothing changed or saved: no claim of either, and the read's own lines are not passed on as saved.
-    expect(r.changed).toEqual([]);
-    expect(r.saved).toEqual([]);
+    expect(r.facts.changed).toBeUndefined();
+    expect(r.saved).toBeUndefined();
+    expect(r.confirm).toEqual([]);
     expect(factsOf(r)).not.toContain("Here's the whole week");
     expect(factsOf(r)).not.toContain("Updated the plan");
   });
@@ -120,11 +117,9 @@ describe("C: the answer works from what was saved (round 4: no reply call, the B
       plan: [{ meals: [touched] }], score: [allPass(after([touched]), NEEDS)], reply: [{ message: "Every meal is in. Wednesday dinner now has plain phulka.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(r.changed).toEqual([{ day: "Wednesday", date: "2026-12-02", meal: "Dinner", from: expect.any(Array), to: ["Phulka", "Matar paneer"], people: expect.any(Array) }]);
-    // The changed day in full (owner, 10 Dec): every meal of Wednesday, no other day.
-    expect(r.view).toStartWith("*Wednesday*\n• Breakfast: Masala omelette, Chapati\n• Lunch: Chapati, Beans sabzi\n• Dinner: Phulka, Matar paneer");
-    expect(r.saved).toEqual(["Saved for this Wednesday only."]);
-    expect(factsOf(r)).not.toContain("*Friday*");
+    expect(r.facts.changed).toEqual([{ date: "2026-12-02", day: "Wednesday", meal: "Dinner", dishes: "Phulka, Matar paneer" }]);
+    expect(r.facts.meals).toBeUndefined();
+    expect(JSON.stringify(r.facts)).not.toContain("Every meal is in");
   });
 });
 
@@ -138,8 +133,8 @@ describe("B: standing needs are never notes", () => {
       plan: [{ meals: touched }], score: [allPass(after(touched), NEEDS)], reply: [{ message: "Changed.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(factsOf(r)).toContain("Breakfast: Masala omelette, Chapati\n");
-    expect(factsOf(r)).not.toContain("less oil");
+    expect(r.facts.changed.map((m: any) => `${m.meal}: ${m.dishes}`)).toContain("Breakfast: Masala omelette, Chapati");
+    expect(JSON.stringify(r.facts)).not.toContain("less oil");
   });
 });
 
@@ -189,7 +184,7 @@ describe("E: a small fix stays small", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(model.calls[2].user).toContain("Meals that may change:\n2026-12-08 Breakfast, 2026-12-08 Lunch");
-    expect(r.changed).toHaveLength(2);
+    expect(r.facts.changed).toHaveLength(2);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-07").map((m) => m.dishes.join(", "));
     expect(saved).toEqual(WEEK.filter((m) => m.date <= "2026-12-07").map((m) => m.dishes.join(", ")));
   });

@@ -1,14 +1,15 @@
 // Round 4 (owner, 15 Dec): the planner no longer writes the chat reply. A chat turn's answer is facts the Butler words in its own
-// voice, and one code-made view it sends unchanged (facts.ts).
+// voice (facts.ts); since 5.7.0-beta.7 (stage's answers, owner 20 Dec) there is no code-made view after the first plan.
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "../testkit";
 import { allFail, allPass, fakeModel } from "./fakeModel.fixture";
 import { changedMeals, nutritionSaved, shortOf } from "./facts";
-import { shortLine, VIEW_HOW, withShortLines } from "./routes";
+import { factsSay, shortLine, withShortLines } from "./routes";
 import { shortFacts } from "./facts";
 import { weekdayLong } from "../dates";
+import { GROCERY_ASK } from "./grocery";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const person = (id: string, name: string, extra: object = {}): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra } as never);
@@ -57,21 +58,18 @@ describe("facts in code's words", () => {
     // And the Butler says only what the facts list (it said "Made Viru's portions a touch lighter" with no such fact).
     const { readFileSync } = await import("fs");
     const skill = readFileSync(new URL("../../skills/planner/instructions.md", import.meta.url), "utf8");
-    expect(skill).toContain("saying only what they list: a change, a portion or a person they do not name did not happen");
+    expect(skill).toContain("Say only what they list: a change, a portion or a person they do not name did not happen");
     expect(skill).toContain("`people`: each person whose own plate changed there");
   });
 
-  // Live run 8 bug 9: the Butler retyped the view and wrote "906 g" for "906 kcal". Flock does not post the view (owner, round 4:
-  // the Butler sends it); the skills and the tool text say to copy it exactly, never retype it.
-  it("the skills and tool text: the view is copied exactly, character for character, never retyped", async () => {
+  // Live run 8 bug 9: the Butler retyped the view and wrote "906 g" for "906 kcal". Since 5.7.0-beta.7 (stage's answers, owner 20
+  // Dec) there is no view to copy: numbers come as facts and the Butler gives them only as given.
+  it("the skills and tool text: no view to copy; numbers only as the facts give them", async () => {
     const { readFileSync } = await import("fs");
     const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
-    expect(read("../../skills/planner/instructions.md")).toContain("exactly as given, character for character");
-    expect(read("../../skills/planner/instructions.md")).toContain("never retype or reformat it");
-    expect(read("../../skills/planner-setup/instructions.md")).toContain("copied character for character and never retyped");
-    const app = read("../../flock.app.json");
-    expect(app).not.toMatch(/view unchanged|send it unchanged|a view unchanged/);
-    expect(app.match(/never retyped/g)?.length).toBe(5);
+    for (const p of ["../../skills/planner/instructions.md", "../../skills/planner-setup/instructions.md", "../../flock.app.json"]) expect(read(p)).not.toMatch(/never retyped|`view`/);
+    expect(read("../../skills/planner/instructions.md").replace(/\s+/g, " ")).toContain("Dish names and numbers only from this answer");
+    expect(factsSay(false, { numbers: true })).toContain("give a number only as given there, never one of your own");
   });
 
   it("shortOf: one entry a person, nutrient and day; \"you\" for the sender; amounts with their unit, the aim as at least / at most", () => {
@@ -132,7 +130,7 @@ describe("facts in code's words", () => {
 });
 
 describe("tell's answer is facts, never a message (round 4)", () => {
-  it("a change: saved, changed, view; no message, post_message or instructions; no reply call", async () => {
+  it("a change: kept and changed as facts; no message, view, post_message or instructions; no reply call", async () => {
     const NOW = () => new Date("2026-12-02T10:00:00");
     const DATES = ["2026-12-04", "2026-12-05", "2026-12-06"];
     const dinner = (date: string, dishes = ["Phulka", "Aloo methi"]) => meal(date, "Dinner", dishes);
@@ -144,22 +142,18 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-11-24", to: "2026-11-26" }, settledAt: "2026-11-25T10:00:00.000Z" } }, "test");
     k.planner.week.plans.save(DATES.map((d) => dinner(d)), "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Saturday dinner lighter", who: "Shiva" }] });
-    for (const gone of ["message", "messages", "post_message", "instructions"]) expect(told[gone]).toBeUndefined();
-    // The handoff (owner, 20 Dec): the meal they named, with what they want there and the line update_plan says.
-    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter", said: "Saved for this Saturday only." }] });
+    // After the first plan the only message is the planner's own grocery question, when due (stage's answers, owner 20 Dec).
+    expect(told.message ?? GROCERY_ASK).toBe(GROCERY_ASK);
+    for (const gone of ["messages", "view"]) expect(told[gone]).toBeUndefined();
+    // The handoff (owner, 20 Dec): the meal they named, with what they want there; what it kept waits for update_plan's answer.
+    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }] });
+    expect(told.kept).toBeUndefined();
     const done = await k.op("update_plan", told.plan_update);
-    for (const gone of ["message", "post_message", "say"]) expect(done[gone]).toBeUndefined();
-    expect(done).toMatchObject({ ok: true, saved: ["Saved for this Saturday only."], still_short: [], ask: [],
-      changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", from: ["Phulka", "Aloo methi"], to: ["Moong dal khichdi"] }] });
-    expect(done.view).toContain("*Saturday*\n• Dinner: Moong dal khichdi");
-    expect(done.view).not.toMatch(/Updated the plan|already fits/);
+    for (const gone of ["message", "post_message", "say", "view", "view_how", "saved"]) expect(done[gone]).toBeUndefined();
+    expect(done).toMatchObject({ ok: true, kept: { facts: ["Saturday dinner: something lighter, for this Saturday only"], plan: "changed" },
+      facts: { changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", dishes: "Moong dal khichdi" }] } });
+    expect(done.facts_say).toBe(factsSay(false));
     expect(done.send_to).toBeDefined();
-    // Live run 11 (t6 view never sent; t2 "924 kcal" retyped as "924 g kcal"): an answer with a view says, beside it, to send it
-    // as its own message, copied. The tell before it, with no view, says nothing of one.
-    expect(done.view_how).toBe(VIEW_HOW);
-    expect(VIEW_HOW).toMatch(/own message/);
-    expect(VIEW_HOW).toMatch(/copy it/);
-    expect(told.view_how).toBeUndefined();
     expect(model.purposes()).not.toContain("reply");
   });
 });
@@ -194,8 +188,8 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     expect(revise.user).toContain("- appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal), Boiled eggs 3 piece (≈ 210 kcal)");
     expect(revise.system.replace(/\s+/g, " ")).toContain("A target they are short of is never met by a bigger portion");
     // Said in plain words on its meal, the dishes the same; the target still missed is said (140 + 140 kcal over 200).
-    expect(done.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", from: dishes, to: dishes, portions: ["Appa: 2 boiled eggs (usually 3 boiled eggs)"] }]);
-    expect(done.still_short).toMatchObject([{ person: "Appa", what: "calories", dates: ["2026-12-04"], have: "280 kcal", aim: "at most 200 kcal" }]);
+    expect(done.facts.changed).toEqual([{ day: "Friday", date: "2026-12-04", meal: "Dinner", dishes: dishes.join(", "), portions: ["Appa: 2 boiled eggs (usually 3 boiled eggs)"] }]);
+    expect(done.facts.still_short).toMatchObject([{ person: "Appa", what: "calories", dates: ["2026-12-04"], have: "280 kcal", aim: "at most 200 kcal" }]);
     // Kept as Appa's model row for that meal only; the family's count and the usual row stay.
     const rows = () => k.planner.week.households.load().household.tree.find((n) => n.id === "appa")!.portions!;
     expect(rows()).toEqual([{ dish: "Phulka", count: 2, by: "family" }, { dish: "Boiled eggs", count: 3, by: "model" }, { dish: "Boiled eggs", meal: "Dinner", date: "2026-12-04", count: 2, unit: "piece", by: "model" }]);
@@ -285,10 +279,11 @@ describe("a target that pulls against what the family said", () => {
     const items = (revise.schema as any).properties.meals.items.properties;
     expect(items.held_short.items.properties.who.enum).toEqual(["appa"]);
     // Code's numbers for the day first (live run 8 bug 4), then the revise's reason.
-    expect(done.still_short).toMatchObject([{ person: "Appa", what: "protein", dates: ["2026-12-04"], aim: "at least 60 g" }]);
-    expect(done.view).toContain("Still short for Appa: protein 23 g of at least 60 g. Protein by meal: Dinner 23 g; 37 g to go. His dinner stays light, as the family said.");
+    // 5.7.0-beta.7: no view after the first plan, so no per-day Still short line; the target is one fact. (The revise's reason
+    // went in the view's line; open question in the report whether the fact should carry it.)
+    expect(done.facts.still_short).toMatchObject([{ person: "Appa", what: "protein", dates: ["2026-12-04"], aim: "at least 60 g" }]);
     // Owner, 20 Dec: no snack offer; what is in the way is said with the still-short fact instead.
-    expect(done.ask.find((a: { id: string }) => a.id === "nutrition_ask")).toBeUndefined();
+    expect(done.confirm ?? []).toEqual([]);
     expect(k.planner.week.households.load().setup.nutritionAsked ?? []).toEqual([]);
   });
 });
@@ -346,7 +341,7 @@ describe("the short days are in the view's own days", () => {
     expect(skill).toContain("one entry a person and target");
     expect(skill).toContain("say its `fact` once");
     expect(skill).toContain("never say a target moved up, closer or improved");
-    expect(skill).toContain("its Still short lines go with it");
+    expect(skill).not.toContain("Still short lines");
     expect(skill).not.toContain("`in_view`");
   });
 });

@@ -66,13 +66,14 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     expect(dinner(k, "2026-12-04")).toEqual(["Airfryer veg pasta"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Aloo gobi"]);
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
-    expect(r.post_message).toBeUndefined();
-    expect(said(r)).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Poha\n");
-    expect(said(r)).toContain("*Friday*\n• Breakfast: Poha\n• Lunch: Rice, Masoor dal\n• Dinner: Airfryer veg pasta");
-    expect(said(r)).toContain(`Saved for dinner: ${FANCY}.`);
-    // Stage 5.6.2: a change to the open first plan brings the grocery question after its close (firstPlan.changed).
-    expect(said(r)).toEndWith(`\n\n${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
-    expect(said(r)).not.toContain("Week page");
+    // After the first plan (stage's answers, owner 20 Dec): the change, what was kept and the first plan's close as facts; the
+    // grocery question alone in `message` (firstPlan.changed).
+    expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Airfryer veg pasta" }]);
+    expect(r.kept.facts).toEqual([`dinner: ${FANCY}`]);
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.post_message).toBe(true);
+    expect(r.facts.week_link).toBeUndefined();
     expect(said(r)).not.toContain("Updated the plan:");
     expect(r.then ?? null).toBeNull();
     expect(r.messages).toBeUndefined();
@@ -102,7 +103,8 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     const model = fakeModel({ read: [read], plan: [{ meals: [] }], score: [allPass(WEEK, ["veg"])] });
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: quote, who: "Yogesh" }] });
-    expect(said(r).match(/Saved/g)).toHaveLength(1);
+    expect(said(r)).not.toMatch(/Saved/);
+    expect(r.kept.facts).toHaveLength(1);
   });
 
   it("the same change when the plan already fits it: the plan changes nothing, no revise, no reply; the saved line and the first plan's ask, no view", async () => {
@@ -110,9 +112,9 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     const k = await home(model);
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
-    expect(said(r)).toBe(`Saved for dinner: ${FANCY}.\n\n${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
-    expect(r.view).toBeNull();
-    expect(r.post_message).toBeUndefined();
+    expect(said(r)).toBe(`dinner: ${FANCY}\n\n${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
+    expect(r.kept.plan).toBe("already fits");
+    expect(r.facts.changed).toBeUndefined();
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
   });
 
@@ -139,9 +141,7 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     expect(model.calls[1].user).not.toContain("- 2026-12-02|Dinner");
     expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
     expect(dinner(k, "2026-12-03")).toEqual(["Paneer kathi roll"]);
-    expect(r.changed.map((c: { date: string }) => c.date)).toEqual(["2026-12-03"]);
-    expect(said(r)).toContain("*Thursday*\n• Breakfast: Upma\n• Lunch: Rice, Moong dal\n• Dinner: Paneer kathi roll");
-    expect(said(r)).not.toContain("*Friday*");
+    expect(r.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Paneer kathi roll" }]);
     expect(said(r)).not.toContain(FIRST_PLAN_CLOSE);
   });
 
@@ -205,16 +205,16 @@ describe("update_plan with a target still missed", () => {
   }
 
   // No meal changed: nothing shown, and no shortfall said for days not shown (the smallest reading of "said once"; report Q).
-  it("nothing changed: no view and no shortfall, never an \"already fits\" line", async () => {
+  it("nothing changed: no changed meals and no shortfall, the fit as a fact", async () => {
     const model = fakeModel({ read: [like("Likes less oil")], plan: [{ meals: [] }], score: [allPass(week, ["veg"])], numbers: [numbers] });
     const k = await family(model);
     const told = await k.op("tell", { lines: [{ text: "dad likes less oil", who: "Yogesh" }] });
     expect(told.plan_update).toEqual({ change: "dad likes less oil", meals: [] });
     const r = await k.op("update_plan", told.plan_update);
-    expect(r.changed).toEqual([]);
-    expect(r.view).toBeNull();
-    expect(said(r)).not.toContain("already fits");
-    expect(r.still_short).toEqual([]);
+    expect(r.facts.changed).toBeUndefined();
+    // Stage's answers (owner 20 Dec): that the plan already fits is a fact for the Butler (PLAN_FITS), never a line to send.
+    expect(r.message).toBeUndefined();
+    expect(r.facts.still_short).toBeUndefined();
   });
 
   it("the target reaches the plan call as the family's firm numbers, and the scorer as a finding on her plates with the day totals before", async () => {
@@ -237,15 +237,15 @@ describe("update_plan with a target still missed", () => {
     const model = fakeModel({ read: [like("Likes pasta"), like("Likes rolls"), ask], plan: [{ meals: [pasta] }, { meals: [] }], score: [allPass(after, ["veg"])], numbers: [numbers] });
     const k = await family(model);
     const r1 = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
-    expect(r1.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
+    expect(r1.facts.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
     expect(k.planner.week.households.load().setup.shortSaid).toEqual(["mom|protein_g|200|"]);
     expect(Object.keys(k.planner.week.households.load().setup.shortSaidAs ?? {})).toEqual(["mom|protein_g|200|"]);
     const r2 = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update);
-    expect(r2.still_short).toEqual([]);
+    expect(r2.facts?.still_short).toBeUndefined();
     // Said before, the next plan call is told so: never chased, never lowered.
     expect(model.calls.filter((c) => c.purpose === "plan")[1]!.user).toContain("told");
     const r3 = await k.op("tell", { lines: [{ text: "is mom getting enough protein?", who: "Yogesh" }] });
-    expect(r3.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
+    expect(r3.facts.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
   });
 
   it("what is in the way: the family's rule as a plate change, with the day total code works out, in the fact", async () => {
@@ -254,9 +254,11 @@ describe("update_plan with a target still missed", () => {
     const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers], in_the_way: [way] });
     const k = await family(model);
     const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
-    const mom = r.still_short.find((x: { person: string }) => x.person === "Mom");
-    expect(mom.fact).toMatch(/What is in the way, each of the family's own rules as the change that would lift it: no eggs at breakfast: Boiled eggs at Breakfast \(about \d+(–\d+)? g protein a day\)/);
-    expect(mom.fact).toContain("nothing changes until they pick one");
+    const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
+    expect(mom.in_the_way[0]).toMatch(/^no eggs at breakfast: Boiled eggs at Breakfast \(about \d+(–\d+)? g protein a day\)$/);
+    // Saying them as choices is facts_say's (owner 20 Dec), never the fact's.
+    expect(mom.fact).not.toContain("nothing changes until they pick one");
+    expect(r.facts_say).toContain("say these once as choices; nothing changes until they pick one");
     // Nothing on the plan changed for it.
     expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").some((m) => m.dishes.includes("Boiled eggs"))).toBe(false);
   });

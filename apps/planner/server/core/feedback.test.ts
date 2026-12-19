@@ -7,7 +7,9 @@ import { allPass, conversation, fakeModel, tellAndUpdate, familyLines, said } fr
 import type { PlannedMeal } from "./types";
 import { NOT_READ_SAY } from "./routes";
 import { GROCERY_ASK } from "./grocery";
-import { CHAT_PLAN_DAYS, changedDates, WEEK_PAGE_NOTE, weekFrom, wholeDays, WORDS_SEEN_MS } from "./cycle";
+import { CHAT_PLAN_DAYS, changedDates, PLAN_FITS, restPlanned, weekFrom, wholeDays, WORDS_SEEN_MS } from "./cycle";
+import { factsSay } from "./routes";
+import { FIRST_PLAN_CLOSE } from "./keep";
 import { messageText, REST_ON_WEEK_PAGE } from "./render";
 import { FIRST_PLAN_CLOSE } from "./keep";
 
@@ -61,18 +63,16 @@ describe("M3: feedback", () => {
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
-    expect(r.view).toStartWith("Saturday to Tuesday is planned.");
-    expect(said(r)).not.toContain("Here is the rest of the week.");
-    expect(r.planned).toEqual({ from: "2026-12-05", to: "2026-12-08" });
-    // Groceries come after the plan (stage 5.6.2, owner 17 Dec): the grocery question is this answer's last ask.
-    expect(said(r)).toEndWith(GROCERY_ASK);
-    // Nothing for Flock to post: the Butler sends the view (round 4).
-    expect(r.post_message).toBeUndefined();
-    expect(r.message).toBeUndefined();
+    // 5.7.0-beta.7 (stage's answers, owner 20 Dec): the rest of the week as a fact with the Week page link, never its days.
+    expect(r.facts.notes).toContain(restPlanned("2026-12-05", "2026-12-08"));
+    expect(r.facts.week_link).toMatch(/^\/\S*#\/week\?week=2026-11-30$/);
+    expect(r.facts.meals).toBeUndefined();
+    expect(JSON.stringify(r.facts)).not.toContain("Here is the rest of the week.");
+    // The grocery question goes with the reply, alone in `message`, posted as written (owner, 17 Dec).
+    expect(r.message).toBe(GROCERY_ASK);
     expect(r.messages).toBeUndefined();
-    // The Week page link ends the view, and a note says what the page is (owner, 10 Dec).
-    expect(r.view).toMatch(/\n\n\[Week page\]\(\/\S*\)$/);
-    expect(r.notes).toContain(WEEK_PAGE_NOTE);
+    expect(r.post_message).toBe(true);
+    expect(r.facts_say).toBe(factsSay(true));
   });
 
   // Owner, 10 Dec: a change to the first plan is no OK. The change is made and the first plan's days are shown again in full,
@@ -87,18 +87,16 @@ describe("M3: feedback", () => {
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(0);
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
-    // The first plan again, as it was sent: its title, every day in full, no reply words or question, no link, the close last.
-    expect(said(r)).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n• Breakfast: Masala omelette, Toast\n");
-    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(said(r)).toContain(day);
-    expect(said(r)).toContain("*Friday*\n• Breakfast: Uttapam, Coconut chutney\n• Lunch: Chapati, Mixed veg sabzi\n• Dinner: Moong dal khichdi");
-    expect(said(r)).not.toContain("Friday is lighter.");
-    expect(said(r)).not.toContain("Anything else?");
-    expect(said(r)).not.toContain("Week page");
-    // A change to the first plan brings the grocery question after the close (stage 5.6.2: firstPlan.changed).
-    expect(said(r)).toEndWith(GROCERY_ASK);
-    expect(r.ask.map((a: { id: string }) => a.id)).toEqual(["first_plan", "grocery_apps"]);
-    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
-    expect(r.view).not.toContain(FIRST_PLAN_CLOSE);
+    // After the first plan (owner 19 Dec): what changed and the first plan's close, as facts; no reply words or question, no link.
+    expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(JSON.stringify(r.facts)).not.toContain("Friday is lighter.");
+    expect(JSON.stringify(r)).not.toContain("Anything else?");
+    expect(r.facts.week_link).toBeUndefined();
+    // 5.6.1-beta.6: the grocery question goes with it, once; alone in `message` (5.6.1-beta.8).
+    expect(r.message).toBe(GROCERY_ASK);
+    expect(r.messages).toBeUndefined();
+    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeTruthy();
   });
 
   it("their OK after a change plans the rest of the week, told as a fact with the Week page link", async () => {
@@ -112,8 +110,9 @@ describe("M3: feedback", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "ok", who: "Yogesh" }] });
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
-    expect(r.view).toContain("[Week page](");
-    expect(r.notes).toContain(WEEK_PAGE_NOTE);
+    expect(r.facts.notes).toContain(restPlanned("2026-12-05", "2026-12-08"));
+    expect(r.facts.week_link).toMatch(/#\/week/);
+    expect(r.messages).toBeUndefined();
   });
 
   // Owner, 15 Dec: the rolling top-up plans the days after the first plan before the family answers it. Their OK plans
@@ -128,12 +127,11 @@ describe("M3: feedback", () => {
     expect(model.purposes()).toEqual(["read"]);
     expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
-    // No canned "here's the rest of the week" (round 4): the view is the days, the reply the Butler's.
-    expect(r.view).toStartWith("Saturday to Tuesday is planned.\n\n*Saturday*\n• Breakfast: Poha\n");
-    expect(r.view).toContain("*Tuesday*");
-    expect(r.view).not.toContain("*Friday*");
-    expect(r.view).toContain("[Week page](");
-    expect(r.notes).toContain(WEEK_PAGE_NOTE);
+    // The rest of the week as a fact (its days never listed), the Week page link, then the grocery question (owner, 17 Dec).
+    expect(r.facts.notes).toEqual([restPlanned("2026-12-05", "2026-12-08")]);
+    expect(r.facts.week_link).toMatch(/#\/week/);
+    expect(r.facts.meals).toBeUndefined();
+    expect(r.message).toBe(GROCERY_ASK);
   });
 
   it("a change on the first plan while the top-up has planned the rest: the change with the first plan's close; the rest untouched", async () => {
@@ -146,8 +144,9 @@ describe("M3: feedback", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "make friday dinner lighter", who: "Yogesh" }] });
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Dinner")!.dishes).toEqual(["Moong dal khichdi"]);
     expect(JSON.stringify(k.planner.week.plans.list("2026-12-05", "2026-12-08"))).toBe(before);
-    expect(said(r)).toStartWith("Wednesday to Friday is planned.\n\n*Wednesday*\n");
-    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
+    expect(r.facts.changed).toEqual([{ date: "2026-12-04", day: "Friday", meal: "Dinner", dishes: "Moong dal khichdi" }]);
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.message).toBe(GROCERY_ASK);
     expect(r.messages ?? null).toBeNull();
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
   });
@@ -165,7 +164,9 @@ describe("M3: feedback", () => {
     k.planner.week.plans.save(TOPPED, "app");
     const r = await tellAndUpdate(k, { lines: [{ text: "we don't eat rajma", who: "Yogesh" }] });
     expect(k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Chole"]);
-    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
+    expect(r.facts.changed).toContainEqual({ date: "2026-12-06", day: "Sunday", meal: "Lunch", dishes: "Chapati, Chole" });
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.message).toBe(GROCERY_ASK);
   });
 
   it("one message that swaps a first-plan dish and saves a lasting hard need: a top-up day that breaks the need is re-planned too", async () => {
@@ -186,8 +187,9 @@ describe("M3: feedback", () => {
     const dinner = k.planner.week.plans.list("2026-12-06", "2026-12-06").find((m) => m.meal === "Dinner")!;
     expect(dinner.dishes.some((x) => /paneer/i.test(x))).toBe(false);
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi"]);
-    // Still the open first plan: shown again with its close.
-    expect(said(r)).toEndWith(`${FIRST_PLAN_CLOSE}\n\n${GROCERY_ASK}`);
+    // Still the open first plan: its close goes with the facts.
+    expect(r.facts.notes).toContain(FIRST_PLAN_CLOSE);
+    expect(r.message).toBe(GROCERY_ASK);
   });
 
   it("feedback alone (no OK) never plans the rest of the week on a later turn", async () => {
@@ -228,15 +230,11 @@ describe("M3: feedback", () => {
     expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: Thursday lunch still has masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
-    // Round 4: what changed is data (day, meal, from, to); the Butler words it. No canned "Updated the plan:" and no reply words.
-    expect(r.changed).toEqual([
-      { day: "Wednesday", date: "2026-12-02", meal: "Lunch", from: ["Chapati", "Aloo gobi", "Moong dal", "Steamed rice"], to: ["Chapati", "Aloo gobi"],
-        people: ["Yogesh: dropped Moong dal, Steamed rice", "Kritika: dropped Moong dal, Steamed rice"] },
-      { day: "Thursday", date: "2026-12-03", meal: "Lunch", from: ["Chapati", "Bhindi sabzi", "Masoor dal"], to: ["Chapati", "Bhindi sabzi"],
-        people: ["Yogesh: dropped Masoor dal", "Kritika: dropped Masoor dal"] }]);
-    expect(said(r)).not.toContain("Updated the plan:");
+    // After the first plan (owner 19 Dec): the changed lunches as facts, no message (everyone at them changed alike: no per-person line).
+    expect(r.update.message).toBeUndefined();
+    expect(r.facts.changed.map((m: any) => `${m.day} ${m.meal}: ${m.dishes}`)).toEqual(["Wednesday Lunch: Chapati, Aloo gobi", "Thursday Lunch: Chapati, Bhindi sabzi"]);
     expect(said(r)).not.toContain("No more dal at lunch");
-    expect(r.view).not.toContain("Masoor dal");
+    expect(JSON.stringify(r.facts)).not.toContain("Masoor dal");
   });
 
   it("the parents' stay: the model's own dates are kept, the plan's meals in that stay are touched; the Parents' meat plate is replaced", async () => {
@@ -268,8 +266,12 @@ describe("M3: feedback", () => {
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     // What was saved is a fact, worded from the saved need (Task 9 fix round 1); no reply call. The plan ahead was checked against
     // it and nothing had to change: no canned "already fits" sentence (round 4), nothing changed and no view.
-    expect(r.update).toMatchObject({ ok: true, changed: [], view: null, still_short: [] });
-    expect(said(r)).toBe("Saved: no mushrooms.");
+    // No line of the planner's own (owner 18 Dec): tell says nothing, update_plan's answer carries what was kept and that the
+    // plan fits, for the Butler's own words.
+    expect(r.update.message).toBeUndefined();
+    expect(r.kept).toEqual({ facts: ["no mushrooms"], plan: "already fits" });
+    expect(r.facts.notes).toEqual([PLAN_FITS]);
+    expect(String(r.kept_say)).toContain("never the word \"saved\"");
   });
 
   it("the family's own edit from the Week page is never planned over; a repeat on an untouched meal never rewrites it", async () => {
@@ -383,10 +385,10 @@ describe("why is this in the plan (owner, 7 Dec, Esha)", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: "Why are u giving extra ghee to Evani?", who: "Kritika" }] });
     // Round 4: answered with a `sources` fact, where each rule came from and who said it; the Butler words it. No reply call.
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.sources).toContain("a little extra ghee on her chapati (Evani): Yogesh said \"extra ghee on her chapati\"");
-    expect(said(r)).not.toContain(answer);
-    expect(r.view).toBeNull();
-    expect(said(r)).not.toContain("Masala omelette");
+    expect(r.facts.sources).toContain("a little extra ghee on her chapati (Evani): Yogesh said \"extra ghee on her chapati\"");
+    expect(r.facts.meals).toBeUndefined();
+    expect(JSON.stringify(r)).not.toContain(answer);
+    expect(r.messages).toBeUndefined();
   });
 });
 
@@ -400,28 +402,26 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "Butler, what's for dinner tomorrow?", who: "Kritika" }] });
     expect(model.purposes()).toEqual(["read"]);
-    expect(said(r)).toContain("*Wednesday*\n• Dinner: Chapati, Lauki sabzi, Toor dal");
-    expect(said(r)).not.toContain("Tomorrow's dinner is chapati, lauki sabzi and toor dal.");
-    expect(said(r)).not.toContain("Masala omelette");
-    expect(said(r)).not.toContain("*Thursday*");
-    expect(said(r)).not.toContain("Updated the plan");
-    expect(r.changed).toEqual([]);
+    // After the first plan (owner 19 Dec): the meal as data for the Butler's own answer, no reply call, no message.
+    expect(r.message ?? "").toBe("");
+    expect(r.facts.meals).toEqual([{ date: "2026-12-02", day: "Wednesday", meal: "Dinner", dishes: "Chapati, Lauki sabzi, Toor dal" }]);
+    expect(r.facts.week_link).toBeUndefined();
   });
 
   it("'what's on Thursday?': each of that day's meals, no other day", async () => {
     const model = ask(["Breakfast", "Lunch", "Dinner"].map((meal) => ({ date: "2026-12-03", meal })), "what's on Thursday");
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "what's on Thursday?", who: "Kritika" }] });
-    expect(said(r)).toContain("*Thursday*\n• Breakfast: Egg bhurji, Toast\n• Lunch: Chapati, Bhindi sabzi, Masoor dal\n• Dinner: Chapati, Cabbage sabzi, Dal fry");
-    expect(said(r)).not.toContain("*Wednesday*");
-    expect(said(r)).not.toContain("*Friday*");
+    expect(r.facts.meals.map((m: any) => `${m.day} ${m.meal}: ${m.dishes}`)).toEqual(["Thursday Breakfast: Egg bhurji, Toast",
+      "Thursday Lunch: Chapati, Bhindi sabzi, Masoor dal", "Thursday Dinner: Chapati, Cabbage sabzi, Dal fry"]);
   });
 
   it("'show me the week' (no meals named) still shows the whole plan", async () => {
     const model = ask(undefined, "show the week's plan");
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "show me the week", who: "Kritika" }] });
-    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(said(r)).toContain(day);
+    expect([...new Set(r.facts.meals.map((m: any) => m.day))]).toEqual(["Wednesday", "Thursday", "Friday"]);
+    expect(r.facts.week_link).toMatch(/#\/week/);
   });
 
   // Owner, 10 Dec: "Show me the full plan" got nothing from the planner; it is the planner's own view, nothing re-planned: the
@@ -433,10 +433,8 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     k.planner.week.plans.save(more, "app");
     const r = await tellAndUpdate(k, { lines: [{ text: "Show me the full plan", who: "Kritika" }] });
     expect(model.purposes()).toEqual(["read"]);
-    const days = [...said(r).matchAll(/^\*(\w+)\*$/gm)].map((x: RegExpMatchArray) => x[1]);
-    expect(days).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
-    expect(said(r)).toContain(REST_ON_WEEK_PAGE);
-    expect(said(r)).toMatch(/\[Week page\]\(\S+\)/);
+    expect([...new Set(r.facts.meals.map((m: any) => m.day))]).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"]);
+    expect(r.facts.week_link).toMatch(/#\/week/);
   });
 
   it("the read is told that asking to see the plan is a question about it, never a range to plan or sharing", async () => {
@@ -469,7 +467,7 @@ describe("a question about the plan shows only the meals it is about (owner, 7 D
     const model = ask([{ date: "2026-12-20", meal: "Dinner" }]);
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "what's for dinner on the 20th?", who: "Kritika" }] });
-    for (const day of ["*Wednesday*", "*Thursday*", "*Friday*"]) expect(said(r)).toContain(day);
+    expect([...new Set(r.facts.meals.map((m: any) => m.day))]).toEqual(["Wednesday", "Thursday", "Friday"]);
   });
 
   it("the read is asked for the meals a question is about", async () => {
@@ -491,7 +489,7 @@ describe("askedMeals", () => {
 });
 
 describe("tell answers facts, never a message for Flock to post (round 4: the reply is the Butler's, with or without Flock #679)", () => {
-  it("an answer with a view sets no post_message and no message; the setup focus is kept beside it", async () => {
+  it("an answer with facts sets no post_message and no message; the setup focus is kept beside it", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: false, plan_question: "what's for dinner tomorrow", plan_meals: [{ date: "2026-12-02", meal: "Dinner" }] }],
       reply: [{ message: "Tomorrow's dinner is chapati, lauki sabzi and toor dal.", question: "" }] });
     const k = await owner(model);
@@ -499,12 +497,12 @@ describe("tell answers facts, never a message for Flock to post (round 4: the re
     expect(r.post_message).toBeUndefined();
     expect(r.message).toBeUndefined();
     expect(r.instructions).toBeUndefined();
-    expect(r.view).toContain("• Dinner: Chapati, Lauki sabzi, Toor dal");
+    expect(r.facts.meals).toEqual([{ date: "2026-12-02", day: "Wednesday", meal: "Dinner", dishes: "Chapati, Lauki sabzi, Toor dal" }]);
     expect(r.send_to).toBeDefined();
     expect(typeof r.focus).toBe("string");
   });
 
-  it("an answer with nothing to show has no view and asks nothing to be posted", async () => {
+  it("an answer with nothing to show has no facts and asks nothing to be posted", async () => {
     const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }] });
     const k = await owner(model);
     // The grocery question already went, and so did the offer of tracking (it is the OK turn's message otherwise).

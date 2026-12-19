@@ -78,24 +78,33 @@ export const allFail = (meals: { date: string; meal: string; plates: { who: stri
  *  what the family is told: the view, then what was saved, the notes, what is still short and the asks, each on its own. */
 export function said(a: any): string {
   if (!a) return "";
+  const f = a.facts ?? {};
   // still_short is one plain fact a person and target (facts.ts shortFacts, round 14); an older per-day entry reads as before.
-  const short = (a.still_short ?? []).map((s: { person: string; what: string; day?: string; have: string; aim: string; fact?: string }) =>
-    s.fact ?? `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`);
-  return [a.view, ...(a.saved ?? []), ...(a.notes ?? []), ...short, ...(a.ask ?? []).map((x: { text: string }) => x.text), a.sources]
-    .filter(Boolean).join("\n\n");
+  const short = (f.still_short ?? a.still_short ?? []).map((s: { person: string; what: string; day?: string; have: string; aim: string; fact?: string; in_the_way?: string[] }) =>
+    [s.fact ?? `${s.person === "you" ? "You are" : `${s.person} is`} short of ${s.what} on ${s.day}: ${s.have}, aim ${s.aim}.`, ...(s.in_the_way ?? [])].join("\n"));
+  // 5.7.0-beta.7 (stage's answers, owner 20 Dec): the plan's text is the message (before the first plan), what was kept is `kept`,
+  // the planner's own questions are `confirm` (after it) or in the message, the rest is `facts`.
+  // After the first plan the only message is the planner's own question (SEND_ASK), asked after the answer, as its ask was.
+  const own = typeof a.instructions === "string" && a.instructions.startsWith("Send message to the family exactly as written");
+  // The meals it changed or lists, one line each ("Tuesday Dinner: Phulka, Dal"), as the Butler reads them.
+  const meals = [...(f.changed ?? []), ...(f.meals ?? [])].map((m: { day: string; meal: string; dishes: string }) => `${m.day} ${m.meal}: ${m.dishes}`);
+  return [own ? null : a.message, ...meals, ...(a.saved ?? []), ...(a.kept?.facts ?? []), ...(f.rules ?? []), ...(f.notes ?? []), ...short, ...(a.confirm ?? []), f.failed, f.sources ?? a.sources,
+    own ? a.message : null].filter(Boolean).join("\n\n");
 }
 
 /** tell, then update_plan with tell's plan_update as it is when it answered one, as the Butler does in one turn (owner, 10 Dec): one
- *  answer, both answers' facts together (update_plan's first) and update_plan's view when it has one. For the tests written
+ *  answer, both answers' facts together (update_plan's first) and update_plan's message when it has one. For the tests written
  *  before tell stopped re-planning for a saved change. */
 export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
   const done = await k.op("update_plan", told.plan_update);
   if (!done?.ok) return { ...told, update: done };
-  const both = (f: string) => [...(done[f] ?? []), ...(told[f] ?? [])];
-  return { ...told, view: done.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
-    changed: done.changed, update: done };
+  // What was kept travels with update_plan's answer when one was owed (owner 18 Dec): the joined answer carries it.
+  const facts = done.facts || told.facts ? joinFacts(done.facts, told.facts) : undefined;
+  const confirm = [...(done.confirm ?? []), ...(told.confirm ?? [])];
+  return { ...told, message: [done.message, told.message].filter(Boolean).join("\n\n") || undefined, update: done, confirm,
+    ...(done.kept ? { kept: done.kept, kept_say: done.kept_say } : {}), ...(facts ? { facts, facts_say: done.facts_say ?? told.facts_say } : {}) };
 }
 
 /** What a numbers call asked (numbers.ts readBatch): the dishes, and the tracked people with the dishes to give a portion of. */
@@ -134,10 +143,8 @@ export const numbersAnswer = (row: (dish: string) => object, count: (dish: strin
 /** What an answer tells, as one text for a test to read (stage's 5.6.2 tests, merged): its `message` when it has one, then its
  *  facts as `said` reads them (the view, what was saved, the notes, what is still short and the asks). */
 export function told(r: any): string {
-  return [r?.message, said(r)].filter((x) => typeof x === "string" && x).join("\n");
+  return said(r);
 }
-
-/** Two answers' facts as one: lists joined (the first's first), a single value the first's when it has one. */
 export function joinFacts(a: Record<string, unknown> = {}, b: Record<string, unknown> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = { ...b };
   for (const [k, v] of Object.entries(a)) out[k] = Array.isArray(v) && Array.isArray(b[k]) ? [...v, ...(b[k] as unknown[])] : v ?? b[k];

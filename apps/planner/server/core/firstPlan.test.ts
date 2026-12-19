@@ -10,6 +10,7 @@ import { library } from "../db/schema";
 import { PLAN_NOT_READY } from "./cycle";
 import { catalogNumbers } from "./catalog";
 import { weekdayLong } from "../dates";
+import { keptFacts } from "./keep";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const FROM = "2026-12-02"; // Wednesday
@@ -76,12 +77,11 @@ describe("M2: the first plan", () => {
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(r.ok).toBe(true);
-    // Round 4: the plan is a view the Butler sends unchanged (the Butler retyping it dropped the first day's header, owner 10 Dec);
-    // nothing for Flock to post.
-    expect(r.post_message).toBeUndefined();
-    expect(r.view).toMatch(/is planned\.\n\n\*[A-Z][a-z]+day\*\n• /);
-    // A plan asked for during the setup questions: the ask is to go on with them.
-    expect(r.ask.map((a: { id: string }) => a.id)).toEqual(["setup_offer"]);
+    // Flock posts the plan word for word (owner, 10 Dec; stage's answers, 20 Dec): the Butler retyping it dropped the first day's header.
+    expect(r.post_message).toBe(true);
+    expect(r.message).toMatch(/is planned\.\n\n\*[A-Z][a-z]+day\*\n• /);
+    // A plan asked for during the setup questions: the ask to go on with them closes the message.
+    expect(r.message).toEndWith("Shall I continue with them?");
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
@@ -172,7 +172,7 @@ describe("M2: the first plan", () => {
     const model = fakeModel({});
     const k = await setup(model);
     const r = await k.op("plan", { from: "2026-12-02", days: 3 });
-    expect(r).toMatchObject({ ok: false, reason: "unavailable", view: null, notes: [PLAN_NOT_READY] });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable", facts: { failed: PLAN_NOT_READY } });
     expect(k.rows("slot_days")).toHaveLength(0);
     // Round 14 fix 9 (live run 13: "It should be with you shortly", and nothing ever sent it): nothing retries a failed plan, so
     // the fact never promises one: it says nothing was planned and to ask again.
@@ -290,7 +290,11 @@ describe("the nutrition offer and the read-back", () => {
     + `Lunch:\nYou: ${LUNCH_ADULT}\nLata: ${LUNCH_ADULT}\nAppa: ${LUNCH_ADULT}\nYash: Steamed rice ½ big bowl · Drumstick sambar ½ katori · Beans poriyal ½ katori · Curd ¼ katori\n`
     + "Dinner:\nYou: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nLata: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nAppa: Phulka 3 · Dal 1 katori · Bhindi sabzi 1 katori\nYash: Phulka 1½ · Dal ½ katori · Bhindi sabzi ½ katori";
   // The read-back asks for the correction itself: no separate question.
-  const noPortionsAsk = (r: { ask?: { id: string }[] }) => expect((r.ask ?? []).some((a) => a.id === "portions")).toBe(false);
+  const noPortionsAsk = (r: { confirm?: string[] }) => expect(r.confirm ?? []).toEqual([]);
+  /** After the first plan the read-back is facts (5.7.0-beta.7): whose portions were assumed, as a note; each plate stays on the
+   *  Week page. */
+  const assumed = (r: { facts?: { notes?: string[] } }) => (r.facts?.notes ?? []).filter((n) => n.startsWith("I have assumed"));
+  const READ_BACK_LINE = READ_BACK.split("\n")[0];
   const rest = ["2026-12-05", "2026-12-06"].flatMap((d) => day(d, ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]));
   const OK = { touches: [], answered: [], saved: [], plan_ok: true };
   const TRACK = { touches: [], answered: [], saved: [], nutrition: { track: true } };
@@ -321,8 +325,8 @@ describe("the nutrition offer and the read-back", () => {
     const model = fakeModel({ read: [OK], ...answers() });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "ok1", text: "OK", who: "Manish" }] });
-    expect(r.ask).toContainEqual({ id: "nutrition_offer", text: OFFER });
-    expect(r.view).toContain("[Week page](");
+    expect(r.confirm).toContain(OFFER);
+    expect(r.facts.week_link).toMatch(/#\/week/);
     const setup = k.planner.week.households.load().setup;
     expect(setup.nutritionOffered).toBeTruthy();
     expect(setup.questions.some((q) => q.text === OFFER)).toBe(true);
@@ -347,9 +351,11 @@ describe("the nutrition offer and the read-back", () => {
     const before = JSON.stringify(k.planner.week.plans.list("2026-12-02", "2026-12-08"));
     const r = await tellAndUpdate(k, { lines: [{ id: "yes", text: "yes, track Appa", who: "Manish" }] });
     expect(said(r)).not.toContain("already fits");
-    expect(r.view).toBe(READ_BACK);
+    expect(assumed(r)).toEqual([READ_BACK_LINE]);
+    expect(JSON.stringify(r.facts)).not.toContain("Idli 2");
+    expect(r.facts.nutrition.map((x: { person: string }) => x.person)).toEqual(["Manish", "Lata", "Appa", "Yash"]);
     noPortionsAsk(r);
-    expect(r.saved).toContain("Tracking on for the family.");
+    expect(r.facts.notes).toContain("Tracking on for the family.");
     // One numbers call brings the numbers and everyone's portions (round 6 fix I1).
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
     const tree = k.planner.week.households.load().household.tree;
@@ -367,7 +373,7 @@ describe("the nutrition offer and the read-back", () => {
       { dish: "Phulka", count: 2, unit: "piece", by: "family" }, { dish: "Dal", count: 1.5, unit: "katori", by: "family" }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.view).toContain("\nAppa: Phulka 2 · Dal 1½ katoris · Bhindi sabzi 1 katori");
+    expect(r.facts.nutrition.some((x: { person: string }) => x.person === "Appa")).toBe(true);
     const asked = numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.find((p) => p.id === "appa")!.dishes.map((d) => d.dish);
     expect(asked).not.toContain("Phulka");
     expect(asked).not.toContain("Dal");
@@ -389,18 +395,17 @@ describe("the nutrition offer and the read-back", () => {
     const r = await k.op("tell", { lines: [{ id: "t", text: "Please track nutrition for our family.", who: "Manish" }] });
     expect(r.plan_update ?? null).toBeNull();
     expect(model.purposes()).not.toContain("plan");
-    expect(r.view).toMatch(/^I have assumed .*portion sizes for you.*correct me if I am wrong\.\nTomorrow:/);
-    expect(r.view).not.toContain("not counted");
+    expect(assumed(r)).toHaveLength(1);
+    expect(assumed(r)[0]).toMatch(/^I have assumed .*portion sizes for you.*correct me if I am wrong\.$/);
+    expect(r.facts.nutrition.some((x: { partial?: boolean }) => x.partial)).toBe(false);
   });
 
   it("the read-back speaks to the speaker: \"you\" for the person talking, anyone else by name (owner, 15 Dec); one for the house", async () => {
     const model = fakeModel({ read: [TRACK], ...answers() });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track me and Appa", who: "Lata" }] });
-    const lines = (said(r) as string).split("\n").filter((l) => l.startsWith("I have assumed"));
-    expect(lines).toEqual(["I have assumed adult portion sizes for Manish and you, elder for Appa, and child for Yash, correct me if I am wrong."]);
+    expect(assumed(r)).toEqual(["I have assumed adult portion sizes for Manish and you, elder for Appa, and child for Yash, correct me if I am wrong."]);
     expect(said(r)).not.toContain("for Lata");
-    expect(said(r)).toContain("\nYou: Idli 2 · Coconut chutney 2 tbsp\n");
     // One numbers call for everyone, their portions with it.
     expect(model.purposes().filter((p) => p === "numbers")).toHaveLength(1);
     expect(numbersAsked(model.calls.find((c) => c.purpose === "numbers")!).people.map((p) => p.id)).toEqual(["manish", "lata", "appa", "yash"]);
@@ -498,6 +503,7 @@ describe("the nutrition offer and the read-back", () => {
   // them the family's own.
   // Owner, 20 Dec: said once with what is in the way (inTheWay.ts); no dish search or offer.
   describe("a target still missed after the last round", () => {
+    const short = (r: { facts?: { still_short?: any[] } }) => r.facts?.still_short ?? [];
     const aim = { touches: [], answered: [], saved: [], nutrition: { targets: { upsert: [{ node: "appa", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }] } },
       replan: true, change: "Appa needs 200 g protein a day" };
     const run = async () => {
@@ -512,21 +518,21 @@ describe("the nutrition offer and the read-back", () => {
       expect(said(r)).not.toContain("already fits");
       // Round 14 (owner, 19 Dec: "Let it say it's not possible"): one plain fact a person and target, never one a day, with the
       // range of the short days; never "The plan already fits that.".
-      expect(r.still_short).toHaveLength(1);
-      expect(r.still_short[0]).toMatchObject({ person: "Appa", what: "protein", aim: "at least 200 g" });
-      expect(r.still_short[0].have).toMatch(/^\d+(–\d+)? g$/);
-      expect(r.still_short[0].fact).toContain("Appa's target of at least 200 g protein a day is not reachable with the family's current meals");
-      expect(r.ask.some((a: { id: string }) => a.id === "dish_offer")).toBe(false);
+      expect(short(r)).toHaveLength(1);
+      expect(short(r)[0]).toMatchObject({ person: "Appa", what: "protein", aim: "at least 200 g" });
+      expect(short(r)[0].have).toMatch(/^\d+(–\d+)? g$/);
+      expect(short(r)[0].fact).toContain("Appa's target of at least 200 g protein a day is not reachable with the family's current meals");
+      expect(JSON.stringify(r)).not.toContain("dish_offer");
     });
 
     it("a planned range answers the gap beside the plan", async () => {
       const model = fakeModel({ ...answers(), revise: [{ meals: rest }] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(r.still_short.map((x: { person: string; dates: string[] }) => `${x.person} ${x.dates.join(",")}`)).toEqual(["Appa 2026-12-05,2026-12-06"]);
-      expect(r.still_short[0].fact).toContain("short on both days");
-      expect(r.ask.some((a: { id: string }) => a.id === "dish_offer")).toBe(false);
-      expect(r.view).not.toContain("Appa is");
+      expect(short(r).map((x: { person: string; dates: string[] }) => `${x.person} ${x.dates.join(",")}`)).toEqual(["Appa 2026-12-05,2026-12-06"]);
+      expect(short(r)[0].fact).toContain("short on both days");
+      expect(JSON.stringify(r)).not.toContain("dish_offer");
+      expect(JSON.stringify(r.facts ?? {})).not.toContain("Appa is");
     });
 
     it("the gap in a plan message says \"you\" to the person who spoke last (owner, 15 Dec)", async () => {
@@ -534,7 +540,7 @@ describe("the nutrition offer and the read-back", () => {
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "I need 200 g protein" } }]);
       await tellAndUpdate(k, { lines: [{ id: "a", text: "hello", who: "Appa" }] });
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(r.still_short[0]).toMatchObject({ person: "you", what: "protein" });
+      expect(short(r)[0]).toMatchObject({ person: "you", what: "protein" });
     });
 
     it("a plan message long after anyone spoke names the person, never \"you\" (review M2)", async () => {
@@ -544,8 +550,8 @@ describe("the nutrition offer and the read-back", () => {
       const w = k.planner.week.households, cur = w.load();
       w.save({ ...cur, setup: { ...cur.setup, chat: cur.setup.chat.map((l) => ({ ...l, at: "2026-11-01T08:00:00.000Z" })) } }, "test");
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(r.still_short[0]).toMatchObject({ person: "Appa", what: "protein" });
-      expect(r.still_short.some((x: { person: string }) => x.person === "you")).toBe(false);
+      expect(short(r)[0]).toMatchObject({ person: "Appa", what: "protein" });
+      expect(short(r).some((x: { person: string }) => x.person === "you")).toBe(false);
     });
 
     // Round 4 (brief: still_short only when it bears on this turn, a plan changed or shown among them): a re-plan for something
@@ -557,16 +563,16 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [aim, paneer], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED, dinner], plan: [{ meals: [] }, dinner], numbers: [numbersFor] });
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
-      expect(first.still_short[0].dates.length).toBeGreaterThan(1);
+      expect(short(first)[0].dates.length).toBeGreaterThan(1);
       expect(k.planner.week.households.load().setup.shortSaid).toEqual(["appa|protein_g|200|"]);
       // As if never said (a home from before round 15): the shown days' gaps only.
       const cur = k.planner.week.households.load();
       k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: [], shortSaidAs: {} } }, "test");
       const r = await tellAndUpdate(k, { lines: [{ id: "b", text: "make Wednesday dinner something with paneer", who: "Lata" }] });
       // The open first plan is shown again in full (its three days): the gaps are those days' only.
-      const shown = [...String(r.view).matchAll(/^\*(\w+)\*$/gm)].map((x) => x[1]);
-      expect(r.still_short.length).toBeGreaterThan(0);
-      for (const x of r.still_short) for (const d of x.dates) expect(shown).toContain(weekdayLong(d));
+      const shown = [...(r.facts.changed ?? []), ...(r.facts.meals ?? [])].map((m: { day: string }) => m.day);
+      expect(short(r).length).toBeGreaterThan(0);
+      for (const x of short(r)) for (const d of x.dates) expect(shown).toContain(weekdayLong(d));
     });
 
     // Review I1 (round 8): still_short covers the days the answer's plan shows, never every day ahead: a one-meal question shows
@@ -576,25 +582,25 @@ describe("the nutrition offer and the read-back", () => {
       const model = fakeModel({ read: [aim, question], plan: [{ meals: [] }], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor] });
       const k = await tracked(model);
       const first = await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] });
-      expect(new Set(first.still_short.flatMap((x: { dates: string[] }) => x.dates)).size).toBeGreaterThan(1);
+      expect(new Set(short(first).flatMap((x: { dates: string[] }) => x.dates)).size).toBeGreaterThan(1);
       // Said already (round 15): a question about a meal that does not name him does not say it again.
       const again = await tellAndUpdate(k, { lines: [{ id: "q0", text: "what's for dinner on Thursday?", who: "Lata" }] });
-      expect(again.still_short).toEqual([]);
+      expect(short(again)).toEqual([]);
       // Never said: that meal's day only.
       const cur = k.planner.week.households.load();
       k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: [], shortSaidAs: {} } }, "test");
       const r = await tellAndUpdate(k, { lines: [{ id: "q", text: "what's for dinner on Thursday?", who: "Lata" }] });
-      expect(r.still_short.length).toBeGreaterThan(0);
-      expect([...new Set(r.still_short.flatMap((x: { dates: string[] }) => x.dates))]).toEqual(["2026-12-03"]);
+      expect(short(r).length).toBeGreaterThan(0);
+      expect([...new Set(short(r).flatMap((x: { dates: string[] }) => x.dates))]).toEqual(["2026-12-03"]);
     });
 
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {
       const model = fakeModel({ read: [aim], plan: [{ meals: [] }], score: [allPass(FIRST.meals, NEEDS)], revise: [REVISED], numbers: [numbersFor], reply: [REPLY] });
       const k = await tracked(model);
-      expect((await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] })).still_short.length).toBeGreaterThan(0);
+      expect(short(await tellAndUpdate(k, { lines: [{ id: "a", text: "Appa needs 200 g protein a day", who: "Manish" }] })).length).toBeGreaterThan(0);
       // A later change about Lata names a meal; it already fits.
       const r = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-03", meal: "Dinner" }] });
-      expect(r.still_short).toEqual([]);
+      expect(short(r)).toEqual([]);
     });
   });
 
@@ -616,7 +622,8 @@ describe("the nutrition offer and the read-back", () => {
       const asked = model.calls.filter((c) => c.purpose === "numbers");
       expect(asked).toHaveLength(1);
       expect(asked[0].user).toContain('- Drumstick sambar: "our sambar has paneer in it"');
-      expect(said(r)).toContain("Saved: Drumstick sambar has paneer in it.");
+      // What was kept is a fact for the Butler's own words, never a "Saved" line (owner, 18 Dec; stage's answers).
+      expect(r.kept.facts).toEqual(keptFacts("Saved: Drumstick sambar has paneer in it."));
     });
 
     it("a numbers entry the read marks not stated is estimated again, never merged from the read's guess (round 7 S3)", async () => {
@@ -644,7 +651,8 @@ describe("the nutrition offer and the read-back", () => {
       const k = await withPlan(model);
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our dal goes well with roti, and Appa wants more dal on Sundays", who: "Manish" }] });
       // Round 4: `saved` is only what was stored, worded in code; the read's own lines are not passed on when nothing was kept.
-      expect(r.saved).toEqual([]);
+      expect(r.saved ?? []).toEqual([]);
+      expect(r.kept).toBeUndefined();
       expect(said(r)).toContain("I couldn't tell what's in Dal from that, so nothing is changed.");
       expect(said(r).toLowerCase()).not.toContain("noted");
       expect(dishContents(k.kit.db, "Dal")?.from ?? null).not.toBe("family");
@@ -667,7 +675,8 @@ describe("the nutrition offer and the read-back", () => {
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our rice has ghee in it", who: "Manish" }] });
       expect(said(r)).toMatch(/^Which rice do you mean: .+\? Nothing is changed until you say\.$/m);
       for (const d of ["Steamed rice", "Lemon rice", "Curd rice"]) { expect(said(r)).toContain(d); expect(dishContents(k.kit.db, d)?.from ?? null).not.toBe("family"); }
-      expect(r.saved).toEqual([]);
+      expect(r.saved ?? []).toEqual([]);
+      expect(r.kept).toBeUndefined();
       expect(model.purposes()).not.toContain("numbers");
       expect(said(r).toLowerCase()).not.toContain("noted");
     });
@@ -696,6 +705,7 @@ describe("the nutrition offer and the read-back", () => {
         const k = await tracked(model);
         const r = await tellAndUpdate(k, { lines: [{ id: "c", text: `our upma has peas, and ${line}`, who: "Manish" }] });
         expect(said(r)).toContain("I couldn't find upma in your plan or your dishes, so nothing is changed.");
+        // The read's own line, for the Butler only (as on stage); nothing kept by code.
         expect(r.saved).toEqual([line]);
       });
     }
@@ -705,7 +715,8 @@ describe("the nutrition offer and the read-back", () => {
       const k = await tracked(model);
       const r = await tellAndUpdate(k, { lines: [{ id: "c", text: "our upma has peas", who: "Manish" }] });
       expect(said(r)).toContain("I couldn't find upma in your plan or your dishes, so nothing is changed.");
-      expect(r.saved).toEqual([]);
+      expect(r.saved ?? []).toEqual([]);
+      expect(r.kept).toBeUndefined();
       expect(dishContents(k.kit.db, "upma")?.from ?? null).not.toBe("family");
     });
   });
@@ -721,9 +732,9 @@ describe("the nutrition offer and the read-back", () => {
     const k = await withPlan(model);
     const first = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
     // Nobody has a portion yet: nobody is said to have one assumed (live run 5); each dish says not counted yet.
+    // After the first plan the plates stay on the Week page (where each dish says not counted yet): no day totals are given.
     expect(said(first)).not.toContain("I have assumed");
-    expect(said(first)).toContain("You: Phulka (not counted yet)");
-    expect(said(first)).toContain("\nAppa: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)");
+    expect(first.facts.nutrition).toBeUndefined();
     expect(portionsAsked).toBe(2);
     // Owner, 20 Dec: turning tracking on re-plans nothing; the next plan run asks again.
     const second = await k.op("plan", { from: "2026-12-05", days: 2 });
@@ -738,7 +749,9 @@ describe("the nutrition offer and the read-back", () => {
     const model = fakeModel({ read: [TRACK], plan: [{ meals: rest }], score: [allPass([...FIRST.meals, ...rest], NEEDS)], reply: [REPLY] });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(r.view).toContain("Dinner:\nYou: Phulka (not counted yet) · Dal (not counted yet) · Bhindi sabzi (not counted yet)\nLata: Phulka (not counted yet)");
+    // The plates (each dish not counted yet) stay on the Week page; no totals are given for them.
+    expect(r.facts.nutrition).toBeUndefined();
+    expect(assumed(r)).toEqual([]);
     noPortionsAsk(r);
   });
 
@@ -746,6 +759,6 @@ describe("the nutrition offer and the read-back", () => {
     const model = fakeModel({ read: [TRACK], numbers: [numbersFor] });
     const k = await withPlan(model);
     const r = await tellAndUpdate(k, { lines: [{ id: "t", text: "track Appa", who: "Manish" }] });
-    expect(said(r)).toContain(READ_BACK);
+    expect(assumed(r)).toEqual([READ_BACK_LINE]);
   });
 });

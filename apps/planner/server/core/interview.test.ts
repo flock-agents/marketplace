@@ -244,7 +244,7 @@ describe("a skipped meal (owner, 7 Dec, Esha)", () => {
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal)).toContain("Breakfast");
     const r = await tellAndUpdate(k, { lines: [{ text: "Leave breakfast, decide later. Plan lunch and dinner", who: "Esha" }] });
     expect(setup(k).skipped).toContain("familyBreakfast");
-    expect(r.view).toContain("*Monday*");
+    expect(r.message).toContain("*Monday*");
     expect(said(r)).not.toMatch(/breakfast/i);
     expect(plans.list("2026-12-07", "2026-12-31").some((m) => m.meal === "Breakfast")).toBe(false);
     expect(plans.list("2026-12-07", "2026-12-07").map((m) => m.meal).sort()).toEqual(["Dinner", "Lunch"]);
