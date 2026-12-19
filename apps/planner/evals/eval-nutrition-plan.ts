@@ -177,7 +177,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
       // The person as still_short names them: "you" when the app knows them as the speaker, else their name.
       const isThem = (p?: string) => p === names[light.who] || (light.who === speaker && p === "you");
       const lineFor = (date: string) => view.split("\n\n").find((part) => part.startsWith(`*${({ Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" } as Record<string, string>)[weekdayOf(date)]}*`))
-        ?.split("\n").find((l) => l.startsWith(`Still short for ${light.who === speaker ? "you" : names[light.who]}:`));
+        ?.split("\n").find((l) => l.startsWith(`Still short for ${names[light.who]}:`) || (light.who === speaker && l.startsWith("Still short for you:")));
       const viewDays = view.split("\n\n").filter((part) => /^\*[A-Z][a-z]+day\*/.test(part)).length;
       const shown = [...new Set(arm.plan.map((m) => m.date))].sort().slice(0, viewDays);
       const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && (x.dates ?? []).includes(g.date)) || (shown.includes(g.date) && !lineFor(g.date)));
@@ -294,7 +294,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
         days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g),
           // Each meal's calories and protein, so a light meal's size is read afterwards.
           meals: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, { kcal: Math.round(n.kcal), protein_g: Math.round(n.protein_g) }])) })),
-        stillShort: arm.answer?.still_short ?? [], readBack, loop: arm.logs,
+        stillShort: arm.answer?.still_short ?? [], view: arm.answer?.view ?? null, readBack, loop: arm.logs,
         // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
         mealPortions: arm.household.tree.flatMap((n) => (n.portions ?? []).filter((p) => p.date).map((p) => ({ who: n.id, date: p.date, meal: p.meal, dish: p.dish, count: p.count, unit: p.unit ?? null }))) },
       plans: { baseline: base.plan, tracked: arm.plan }, ...(DUMP ? { prompts } : {}) };
