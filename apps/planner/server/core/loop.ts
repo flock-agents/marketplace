@@ -477,7 +477,9 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const targets: Target[] = fails.map(([k, why]) => {
       const m = best.find((x) => mealKey(x) === k)!;
       const portions = numbersBook ? portionLines(m, hh(best), numbersOf) : [];
-      return { date: m.date, meal: m.meal, why, ...(portions.length ? { portions } : {}) };
+      // What it was before this request, when this run changed it: the revise may put it back (owner, after eval 6).
+      const before = startLine.get(k);
+      return { date: m.date, meal: m.meal, why, ...(portions.length ? { portions } : {}), ...(before && before !== mealLine(m) ? { before } : {}) };
     });
     const next = await plan(targets, best, "revise");
     // Two failed calls in a row end the loop, the last plan kept.

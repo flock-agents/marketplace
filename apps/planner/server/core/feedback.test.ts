@@ -238,6 +238,8 @@ describe("M3: feedback", () => {
     // The revise gets the meal the ask named, with the scorer's reason.
     expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Moong dal");
     expect(model.calls[3].user).toContain("the change asked: Thursday lunch still has moong dal");
+    // Follow-up 3: the revise sees what the lunch was before the request, so it may put it back.
+    expect(model.calls[3].user).toContain("  before this request: Chapati, Bhindi sabzi, Masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     // After the first plan (owner 19 Dec): the changed lunches as facts, no message (everyone at them changed alike: no per-person line).

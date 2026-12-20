@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.16
+
+- When a review round fixes a meal the change touched, it now sees what that meal was before the request and may put it back exactly as it was. What the family asked is then kept for a later plan instead of being forced in as a new dish nobody asked for.
+
 ## 5.7.0-beta.15
 
 - A review round that fails as many checks as the plan it would replace is kept only when its meals score strictly higher overall. Fewer failing checks still wins; more never does.

@@ -285,6 +285,15 @@ describe("the planner prompt's principles (fix round 3)", () => {
     expect(all).toContain("say in left_out which rule or target that is");
     expect(JSON.stringify(p.schema)).toContain("left_out");
   });
+  // Follow-up 3 (owner, after eval 6: the revise could only swap a meal for a new unasked dish): a meal this run changed shows what it
+  // was before the request, and the revise may put it back as it was, with the ask in left_out.
+  it("a revise may put a meal back as it was before the request, the ask in left_out", () => {
+    const r = planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["two bases"], now: meal("2026-12-03", "Dinner", ["Base", "Stew B"]),
+      before: "2026-12-03 Dinner: Base, Stew A" }] } as never, "revise");
+    expect(r.user).toContain("  now: Base, Stew B");
+    expect(r.user).toContain("  before this request: Base, Stew A");
+    expect(r.system.replace(/\s+/g, " ")).toContain("A meal to fix that shows what it was before this request may also be put back exactly as it was then, when that answers what failed better than any new dish: what the family asked then goes in left_out with why (it waits for a later plan), never into a new dish nobody asked for.");
+  });
   it("a revise is told why the last dropped try lost, as plain lines", () => {
     const r = planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["too heavy"] }], dropped: ["- Thu 3 Dec Dinner: still heavy"] } as never, "revise");
     expect(r.user).toContain("Your last try at these meals was dropped");

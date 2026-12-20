@@ -20,6 +20,8 @@ import { addedLine, densityText, LABEL, per100kcal, portionHolders, targetsText,
 /** A meal to plan: its date and name, the meal as it is now (feedback, revise), what the family wants there (feedback), and why
  *  the last round failed (revise). */
 export type Target = { date: string; meal: string; now?: PlannedMeal | null; want?: string | null; why?: string[];
+  /** For a revise: the meal as it was before this request (its plan line), when this run changed it. */
+  before?: string;
   /** A meal the plan may change for the family's change but need not: returned only when it changes (never asked again). */
   optional?: boolean;
   /** The dishes the family asked to take off this meal: on no plate of it. */
@@ -170,7 +172,9 @@ chase it (no change to any meal for it), and do not lower it (no change that tak
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
 now, who eats it, the needs that hold there, why it failed, what to change and the findings that name it. Return only those meals,
 planned again so they no longer fail, each as a whole meal. The rest of the plan is listed by its dishes only, so you can keep
-variety. Return JSON.
+variety. A meal to fix that shows what it was before this request may also be put back exactly as it was then, when that answers
+what failed better than any new dish: what the family asked then goes in left_out with why (it waits for a later plan), never into
+a new dish nobody asked for. Return JSON.
 
 ${MEAL_RULES}
 
@@ -245,7 +249,8 @@ function routineAt(h: Household, meal: string): string {
 /** `portions`: a revise's, and a change's meals (a change about how much someone eats is a portion row). */
 function targetLine(h: Household, t: Target, focused: boolean, portions = focused): string {
   const key = mealKey(t);
-  return [`- ${targetId(t)}`, t.now ? `  now: ${mealLine(t.now).slice(key.length + 1).trim()}` : null, `  ${eatersText(h, t.date, t.meal)}`,
+  return [`- ${targetId(t)}`, t.now ? `  now: ${mealLine(t.now).slice(key.length + 1).trim()}` : null,
+    t.before ? `  before this request: ${t.before.slice(key.length + 1).trim()}` : null, `  ${eatersText(h, t.date, t.meal)}`,
     focused ? `  needs here: ${needsAt(h, t.date, t.meal).map((x) => x.id).join(", ") || "none"}` : null,
     portions && t.portions?.length ? `  portions now (each in its dish's unit):\n${t.portions.map((l) => `    ${l}`).join("\n")}` : null,
     t.want ? `  family wants: ${t.want} (for this meal, what they asked beats their standing needs, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate; the needs hold at every other meal)` : null, t.remove?.length ? `  taken off every plate of this meal: ${t.remove.join(", ")}` : null,
