@@ -395,7 +395,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   words do not settle whether it is this time or every week. A meal named with no day, or days and dates they name, is "this_time". Only a "from_now" touch also saves a need; any other touch saves none.
   Words that tie what goes with a dish to the dish ("since the X already has potato in it") are written in needs, as what goes
   with that dish (with its when), only when they say it holds always, every time the dish is made. A need's quote is the family's own words, never yours.
-  Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
+  Change, don't add, for lasting words only (a one-time ask leaves every saved need as it is): when the lines are about
+  something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
   never a second need for the same people, meal and days. A lasting change replaces: when new words change what a person eats at
   a meal that a saved need fixes (a set dish, a count, "only X"), that need no longer holds as it was: upsert its id with the

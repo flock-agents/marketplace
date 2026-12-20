@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.30
+
+- A one-time ask no longer changes a saved need; only lasting words (every day, always, daily, from now on) change what a saved need says.
+
 ## 5.7.0-beta.29
 
 - A dish the family asks for is no longer read as a nutrition wish (a lasting "more protein" style need), whatever it is rich in.
