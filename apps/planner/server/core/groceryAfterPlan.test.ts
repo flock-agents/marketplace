@@ -377,7 +377,8 @@ describe("tell owes a plan update and holds the grocery question (routes.ts UPDA
   it("next tells the Butler to answer from update_plan's facts and send this answer's own message (the grocery question) as written", async () => {
     const k = await home();
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
+    // Owner, 21 Dec: plan_update only says a change is needed; the Butler writes the change and its meals.
+    expect(r.plan_update).toEqual({ kept: ["Saturday dinner: rajma, for this Saturday only"] });
     expect(r.message).toBe(GROCERY_ASK);
     expect(r.next).toBe(UPDATE_PLAN_NEXT_THEN);
     expect(UPDATE_PLAN_NEXT_THEN).toContain("This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message");
@@ -388,7 +389,8 @@ describe("tell owes a plan update and holds the grocery question (routes.ts UPDA
   it("with no message of its own (the grocery question already asked): update_plan alone", async () => {
     const k = await home({ askedAt: "2026-12-08T05:00:00.000Z" });
     const r = await k.op("tell", { lines: [{ id: `${NOW_B.getTime() + 1000}-x`, text: "change Saturday dinner to rajma", who: "Lata" }] });
-    expect(r.plan_update?.meals.map((m: { date: string; meal: string }) => [m.date, m.meal])).toEqual([["2026-12-12", "Dinner"]]);
+    // Owner, 21 Dec: plan_update only says a change is needed; the Butler writes the change and its meals.
+    expect(r.plan_update).toEqual({ kept: ["Saturday dinner: rajma, for this Saturday only"] });
     expect(r.message).toBeUndefined();
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
   });

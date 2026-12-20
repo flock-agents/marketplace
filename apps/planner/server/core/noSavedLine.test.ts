@@ -41,13 +41,13 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
   });
 
   it("a need with a plan ahead: tell notes nothing (the update is owed); update_plan's answer carries it, and that the plan fits", async () => {
-    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and plan_update ({ change, meals }) is passed as it is.
+    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan; the Butler writes the change (owner, 21 Dec).
     const k = await settled({ ...nothing, needs: { upsert: [NEED] }, replan: true, change: "we don't eat onion" }, true, { plan: [{ meals: [] }] });
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "we don't eat onion", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toBeUndefined();
     expect(r.next).toBe(UPDATE_PLAN_NEXT);
-    const done = seen(await k.op("update_plan", r.plan_update));
+    const done = seen(await k.op("update_plan", { change: "We don't eat onion", ...r.plan_update }));
     expect(done.message).toBeUndefined();
     expect(done.kept).toEqual({ facts: ["no onion"], plan: "already fits" });
     expect(done.kept_say).toBe(keptSay("facts"));
@@ -61,8 +61,8 @@ describe("no fixed acknowledgement: what was kept goes to the Butler as facts (o
     const r = seen(await k.op("tell", { lines: [{ id: "a", text: "make wednesday lunch pasta", who: "Asha" }] }));
     expect(r.message).toBeUndefined();
     expect(r.kept).toBeUndefined();
-    // Passed as it is (review 2 I6: what was kept rides inside plan_update).
-    const done = seen(await k.op("update_plan", r.plan_update));
+    // What was kept rides inside plan_update (review 2 I6); the Butler writes the change and its meal (owner, 21 Dec).
+    const done = seen(await k.op("update_plan", { change: null, meals: [{ date: "2026-12-09", meal: "Lunch", want: "pasta" }], ...r.plan_update }));
     expect(done.message).toBeUndefined();
     expect(done.facts.changed).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Lunch", dishes: "Pasta" }]);
     expect(done.kept).toEqual({ facts: ["Wednesday lunch: pasta, for this Wednesday only"], plan: "changed" });

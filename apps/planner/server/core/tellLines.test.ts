@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { tellLines } from "./routes";
+import { tellLines, UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_AS_WRITTEN, UPDATE_PLAN_NEXT_THEN, UPDATE_PLAN_NEXT_THEN_AS_WRITTEN, WRITE_CHANGE } from "./routes";
 import { ASSISTANT } from "./householdStore";
 
 describe("tell's lines", () => {
@@ -30,24 +30,29 @@ describe("tell's lines", () => {
     expect(READ_SYSTEM.replace(/\s+/g, " ")).not.toContain("A short reply to choices");
   });
 
-  test("the Butler writes the whole change for update_plan; tell's plan_update is a hint, never copied (owner, 20 Dec)", () => {
+  test("the Butler writes the whole change for update_plan; tell's plan_update only says one is needed, with none of its words (owner, 21 Dec)", () => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
     const ops = m.agentInterface.operations as { name: string; description: string; use: string; input: { properties: Record<string, { description: string }> } }[];
     const tell = ops.find((o) => o.name === "tell")!, up = ops.find((o) => o.name === "update_plan")!;
     const guide = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8").replace(/\s+/g, " ");
+    const setup = readFileSync(join(import.meta.dir, "../../skills/planner-setup/instructions.md"), "utf8").replace(/\s+/g, " ");
     const said = "who it is for, which meals, what it adds or what it replaces, in the family's words where you can";
     expect(up.description).toContain(`You write the whole change yourself, from what the family said and what you said just before: ${said}.`);
-    expect(up.description).toContain("tell's plan_update says a change is needed and hints at it; it is never text to copy.");
+    expect(up.description).toContain("tell's plan_update only says a change is needed; it carries no words of it.");
     expect(up.use).toContain("with the whole change written by you");
-    expect(up.input.properties.change.description).toContain(`The whole change, written by you: ${said}.`);
-    expect(up.input.properties.meals.description).toBe("The meals the change is about. tell's plan_update.meals is a hint.");
-    expect(tell.description).toContain("a sign that the plan needs a change, never text to copy (call update_plan next and write the whole change yourself");
-    expect(m.agentInterface.instructions).toContain("then call update_plan next in the same turn, writing the whole change yourself: who, which meals, what it replaces, in their words;");
-    expect(guide).toContain(`Write the whole change yourself, from what the family said and what you said just before: ${said};`);
-    expect(guide).toContain("tell's `change` and `meals` are a hint, never text to copy; its `needs`, `likes`, `kept` and `targets` go as tell gave them.");
-    for (const text of [tell.description, up.description, up.use, m.agentInterface.instructions, guide]) {
+    expect(up.input.properties.change.description).toBe(`The whole change, written by you: ${said}.`);
+    expect(up.input.properties.meals.description).toBe("The meals the change is about.");
+    expect(tell.description).toContain("else only that the plan needs a change, with what update_plan needs from this message (needs, likes, kept, targets) and no words of the change (call update_plan next and write the whole change yourself");
+    expect(m.agentInterface.instructions).toContain("tell answers plan_update: null, or that the plan must change; then call update_plan next in that turn, writing the whole change yourself: who, which meals, what it replaces, in their words;");
+    expect(guide).toContain("`planner_tell` answers `plan_update`: null, or only that the plan needs a change (it carries no words of the change).");
+    expect(guide).toContain(`Write the whole change yourself, from what the family said and what you said just before: ${said}; \`meals\`: the meals it is about. Its \`needs\`, \`likes\`, \`kept\` and \`targets\` go as tell gave them.`);
+    expect(setup).toContain("`planner_tell` answers `plan_update`: null, or only that the plan needs a change.");
+    expect(WRITE_CHANGE).toBe("plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), and pass plan_update's own fields as they are");
+    for (const next of [UPDATE_PLAN_NEXT, UPDATE_PLAN_NEXT_THEN, UPDATE_PLAN_NEXT_AS_WRITTEN, UPDATE_PLAN_NEXT_THEN_AS_WRITTEN]) expect(next).toStartWith(`Call planner_update_plan now (${WRITE_CHANGE})`);
+    for (const text of [tell.description, up.description, up.use, up.input.properties.change.description, m.agentInterface.instructions, guide, setup, UPDATE_PLAN_NEXT]) {
       expect(text).not.toContain("exactly as it is");
       expect(text).not.toContain("every field");
+      expect(text).not.toContain("hint");
     }
   });
 

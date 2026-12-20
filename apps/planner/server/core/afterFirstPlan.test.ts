@@ -48,9 +48,9 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     noText(told);
     expect(told.next).toBe(UPDATE_PLAN_NEXT);
     expect(UPDATE_PLAN_NEXT).not.toContain("word for word");
-    // 5.7 (the slim cycle, owner 20 Dec): plan_update is { change, meals } and each named meal keeps what was asked there.
-    expect(told.plan_update.meals.map(({ date, meal }: any) => ({ date, meal }))).toEqual([{ date: "2026-12-03", meal: "Dinner" }]);
-    const done = await k.op("update_plan", told.plan_update);
+    // Owner, 21 Dec: plan_update only says a change is needed, with no change words or meals; the Butler writes the change.
+    expect(told.plan_update).toEqual({ kept: ["Thursday dinner: curd rice, for this Thursday only"] });
+    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice" }], ...told.plan_update });
     expect(done.ok).toBe(true);
     noText(done);
     expect(done.facts.changed).toEqual([{ date: "2026-12-03", day: "Thursday", meal: "Dinner", dishes: "Curd rice" }]);
@@ -69,14 +69,14 @@ describe("a change after the first plan: facts, never the plan sent", () => {
   });
 
   it("a rule the plan already fits: no message, the fit as a fact", async () => {
-    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and plan_update ({ change, meals }) is passed as it is;
-    // the plan changes no meal for it.
+    // 5.7 (the slim cycle, owner 20 Dec): the read says whether to re-plan, and the Butler writes the change (owner, 21 Dec); the
+    // plan changes no meal for it.
     const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [],
       replan: true, change: "nobody eats mushrooms" }], plan: [{ meals: [] }], score: [allPass(WEEK)] });
     const k = await home(model);
     const told = await k.op("tell", { lines: [{ text: "nobody eats mushrooms", who: "Riya" }] });
     noText(told);
-    const done = told.plan_update ? await k.op("update_plan", told.plan_update) : told;
+    const done = told.plan_update ? await k.op("update_plan", { change: "nobody eats mushrooms", ...told.plan_update }) : told;
     noText(done);
     expect(model.purposes()).not.toContain("reply");
     // Either tell (nothing owed) or update_plan carries that the plan fits, as a fact, never a line to send.
@@ -88,7 +88,7 @@ describe("a change after the first plan: facts, never the plan sent", () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-03", meal: "Dinner", want: "curd rice", keep: "this_time" }], answered: [], saved: [] }] });
     const k = await home(model);
     const told = await k.op("tell", { lines: [{ text: "make thursday dinner curd rice", who: "Riya" }] });
-    const done = await k.op("update_plan", told.plan_update);
+    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }], ...told.plan_update });
     expect(done.ok).toBe(false);
     expect(done.say).toBeUndefined();
     expect(done.facts.failed).toMatch(/couldn't update the plan/);
@@ -210,7 +210,7 @@ describe("before the first plan: as before", () => {
     const told = await k.op("tell", { lines: [{ text: "make thursday dinner curd rice", who: "Riya" }] });
     expect(told.facts).toBeUndefined();
     expect(told.next).toBe(UPDATE_PLAN_NEXT_AS_WRITTEN);
-    const done = await k.op("update_plan", told.plan_update);
+    const done = await k.op("update_plan", { change: "Curd rice at Thursday's dinner", meals: [{ date: "2026-12-03", meal: "Dinner" }], ...told.plan_update });
     expect(done.facts).toBeUndefined();
     expect(String(done.message)).toStartWith("Updated the plan:");
   });

@@ -145,10 +145,11 @@ describe("tell's answer is facts, never a message (round 4)", () => {
     // After the first plan the only message is the planner's own grocery question, when due (stage's answers, owner 20 Dec).
     expect(told.message ?? GROCERY_ASK).toBe(GROCERY_ASK);
     for (const gone of ["messages", "view"]) expect(told[gone]).toBeUndefined();
-    // The handoff (owner, 20 Dec): the meal they named, with what they want there; what it kept waits for update_plan's answer.
-    expect(told.plan_update).toEqual({ change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }], kept: ["Saturday dinner: something lighter, for this Saturday only"] });
+    // The handoff (owner, 21 Dec): only that a change is needed, no change words or meals (the Butler writes them); what it kept
+    // waits for update_plan's answer.
+    expect(told.plan_update).toEqual({ kept: ["Saturday dinner: something lighter, for this Saturday only"] });
     expect(told.kept).toBeUndefined();
-    const done = await k.op("update_plan", told.plan_update);
+    const done = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }], ...told.plan_update });
     for (const gone of ["message", "post_message", "say", "view", "view_how", "saved"]) expect(done[gone]).toBeUndefined();
     expect(done).toMatchObject({ ok: true, kept: { facts: ["Saturday dinner: something lighter, for this Saturday only"], plan: "changed" },
       facts: { changed: [{ day: "Saturday", date: "2026-12-05", meal: "Dinner", dishes: "Moong dal khichdi" }] } });
@@ -180,7 +181,7 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     setFamilyNumbers(k.kit.db, { dish: "Boiled eggs", meal: "Dinner", numbers: per(70, 6), unit: "piece" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter for Appa", who: "Shiva" }] });
-    const done = await k.op("update_plan", told.plan_update);
+    const done = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter for Appa" }], ...told.plan_update });
     expect(model.purposes()).toContain("revise");
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
@@ -231,7 +232,7 @@ describe("a target that pulls against what the family said", () => {
     setFamilyNumbers(k.kit.db, { dish: "Paneer bhurji", meal: "Dinner", numbers: per(150, 18), unit: "katori" }, "test");
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const told = await k.op("tell", { lines: [{ id: "1", text: "make Friday dinner lighter for Appa", who: "Shiva" }] });
-    const done = await k.op("update_plan", told.plan_update);
+    const done = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-04", meal: "Dinner", want: "something lighter for Appa" }], ...told.plan_update });
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     const flat = (t: string) => t.replace(/\s+/g, " ");
     for (const text of [flat(revise.system), flat(targetsSection(HOUSE as never).join(" "))]) {

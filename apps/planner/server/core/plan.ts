@@ -30,8 +30,11 @@ export type Target = { date: string; meal: string; now?: PlannedMeal | null; wan
   options?: string[];
   /** For a revise: the portions now of the people with a target who eat this meal (nutrition.ts portionLines). */
   portions?: string[] };
-/** `leftOut`: what the plan left out of the change, with which rule or target every meal it could go in would break (fix round 3). */
-export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[]; leftOut?: { what: string; why: string }[] };
+/** What a plan left out (fix round 3), with why: which rule or target it would break. For a target left short (owner, 21 Dec: the
+ *  planner names what blocks it), the change it would make if the family's rule allowed it: `who` and the target's `nutrient`, the
+ *  dish (`what`), the `meal`, the `days`, and the dish it replaces (`instead`; null: beside what they have); `why` is that rule. */
+export type LeftOut = { what: string; why: string; who?: string; nutrient?: string; meal?: string; days?: string[]; instead?: string | null };
+export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[]; leftOut?: LeftOut[] };
 
 /** How a meal is planned: shared by the plan and the revise prompts. */
 const MEAL_RULES = `How a meal is planned:
@@ -158,7 +161,10 @@ one day for that person; at a meal the family wants light, swap a dish for a den
 rather than add a dish or a side. A portion is never raised for a target. A dish new to them counts against the week's new dishes, so these steps use
 their own dishes first. No main dish is added to a meal they want light. When a dish on their plate changes for another
 reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
-what still cannot be met after these steps stays short.`;
+what still cannot be met after these steps stays short. When a person's target stays short because one of the family's own rules (a
+need, how they eat a meal, what they said about a dish) keeps out the change that would close it, put that change in left_out as you
+would make it if they allowed it: who, the target's nutrient, why (that rule, in their words), the dish, the meal, the days it goes
+in, and the dish on their plate it replaces (none when it goes beside what they have). A hard rule is never one of these.`;
 
 /** Where a dish the family likes goes when they name no meal for it (owner, 20 Dec): a meal or two this week, for everyone (cooked
  *  once), where it costs anyone's target least; when no meal fits, it waits for the next plan. */
@@ -208,8 +214,11 @@ export const PLAN_SCHEMA = {
         dish: { type: "string" }, preps: { type: "array", items: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] } } }, required: ["dish", "preps"] } } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
-    left_out: { type: "array", description: "Only for a change the family asked: a dish or wish of it you placed on no meal, and why: which of their rules or targets every meal it could go in would break. None: empty.",
-      items: { type: "object", properties: { what: { type: "string" }, why: { type: "string" } }, required: ["what", "why"] } },
+    left_out: { type: "array", description: "A dish or wish of a change the family asked that you placed on no meal, and why: which of their rules or targets every meal it could go in would break. Also, for a target still short, the change one of their rules keeps out (the target rule). None: empty.",
+      items: { type: "object", properties: { what: { type: "string", description: "The dish or wish left out; for a target still short, the dish that would close it." }, why: { type: "string", description: "The family's rule or target it would break, in their words." },
+        who: { type: "string", description: "Only for a target still short: the person's id." }, nutrient: { type: "string", description: "Only for a target still short: the target's nutrient." },
+        meal: { type: "string", description: "Only for a target still short: the meal the dish goes in, by its name." }, days: { type: "array", items: { type: "string" }, description: "Only for a target still short: the dates (YYYY-MM-DD) it goes in." },
+        instead: { type: ["string", "null"], description: "Only for a target still short: the dish on their plate it replaces; null when it goes beside what they have." } }, required: ["what", "why"] } },
   },
   required: ["meals"],
 };
@@ -434,10 +443,13 @@ const prepOf = (m: RawMeal, dishes: readonly string[]): Record<string, PrepAhead
   }
   return Object.keys(out).length ? out : undefined;
 };
-type RawPlan = { meals?: RawMeal[]; new_to_family?: string[]; left_out?: { what?: unknown; why?: unknown }[] };
-/** What the plan left out, each with its reason (fix round 3). */
-const leftOutOf = (r: RawPlan): { what: string; why: string }[] =>
-  (Array.isArray(r.left_out) ? r.left_out : []).flatMap((x) => (str(x?.what) && str(x?.why) ? [{ what: str(x.what), why: str(x.why) }] : []));
+type RawPlan = { meals?: RawMeal[]; new_to_family?: string[]; left_out?: { what?: unknown; why?: unknown; who?: unknown; nutrient?: unknown; meal?: unknown; days?: unknown; instead?: unknown }[] };
+/** What the plan left out, each with its reason (fix round 3), and for a target still short the change in its fields. */
+const leftOutOf = (r: RawPlan): LeftOut[] => (Array.isArray(r.left_out) ? r.left_out : []).flatMap((x) => {
+  if (!str(x?.what) || !str(x?.why)) return [];
+  const days = Array.isArray(x.days) ? x.days.map(str).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+  return [{ what: str(x.what), why: str(x.why), ...(str(x.who) ? { who: str(x.who), nutrient: str(x.nutrient), meal: str(x.meal), days, instead: str(x.instead) || null } : {}) }];
+});
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const STATUSES = new Set(["cook", "eat_out", "order_in", "leftovers", "skip"]);

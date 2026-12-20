@@ -18,7 +18,7 @@ export const ROUTES: Record<string, Route> = {
   // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
   tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
   plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
-  // Re-plans for the change tell handed over (tell's plan_update as it is: { change, meals }): core/cycle.ts updatePlan.
+  // Re-plans for the change the Butler writes ({ change, meals }, with tell's plan_update fields): core/cycle.ts updatePlan.
   update_plan: (p) => ({ method: "POST", path: "/api/update-plan", body: p }),
   // Nutrition tracking on or off for the whole family (round 4: no read, no plan; turned on, portions are assumed and read back):
   // core/cycle.ts setTracking.

@@ -776,7 +776,8 @@ describe("Task 9 fix round 2", () => {
     const tueDinner = { date: TUE, meal: "Dinner", status: "cook", dishes: ["Phulka", "Paneer butter masala"], plates: [], cook: "the cook", note: null };
     k.planner.week.plans.save([...fixture().plans, tueDinner] as any, "fixture");
     const satLunch = JSON.stringify(k.planner.week.plans.list(SAT, SAT).find((x: any) => x.meal === "Lunch")?.dishes);
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MIXED, who: "Manish", relation: "husband" }] });
+    // The Butler writes the change (owner, 21 Dec): tonight's dinner only, the option being no change to Saturday's lunch.
+    const r: any = await tellAndUpdate(k, { lines: [{ text: MIXED, who: "Manish", relation: "husband" }] }, { meals: [{ date: TUE, meal: "Dinner", want: "no paneer", remove: ["Paneer butter masala"] }] });
     expect(factsOf(r)).toContain("Added to your Saturday lunch options.");
     // tell's own words say it is saved (owner, 10 Dec); update_plan's message, joined before them, shows what tonight became.
     expect(factsOf(r)).toContain("Tuesday dinner: no paneer, no Paneer butter masala, for this Tuesday only");

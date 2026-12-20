@@ -12,6 +12,9 @@ import { SCORER_SYSTEM } from "./decide";
 export type Answer = unknown | ((req: ModelRequest) => unknown);
 export type Fake = ModelCall & { calls: ModelRequest[]; purposes: () => string[]; unlisted: ModelRequest[] };
 
+/** The last read answer's change words and touches: what the stand-in Butler of tellAndUpdate writes for update_plan (owner, 21 Dec:
+ *  plan_update carries no words of the change; the Butler writes who, which meals and what it replaces from the chat). */
+let lastRead: { change?: string | null; replan?: boolean; touches?: { date: string; meal: string; want?: string; remove?: string[]; keep?: string }[] } = {};
 export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
   const calls: ModelRequest[] = [];
   const unlisted: ModelRequest[] = [];
@@ -22,8 +25,6 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
     // of `calls` like contents, so a test about the plan's steps sees only those.
     if (req.purpose === "ingredients" && !answers.ingredients) { unlisted.push(req); return { ok: true, json: ingredientsAnswer(req), model: "fake" }; }
     if (req.purpose === "ingredient_web" && !answers.ingredient_web) { unlisted.push(req); return { ok: true, json: { foods: [] }, model: "fake" }; }
-    // What stands in the way of a target still short (inTheWay.ts): read only for a test that gives it answers, like contents.
-    if (req.purpose === "in_the_way" && !answers.in_the_way) { unlisted.push(req); return { ok: false, code: "unavailable", message: "no fake answer for in_the_way" }; }
     calls.push(req);
     const list = answers[req.purpose ?? ""];
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
@@ -31,6 +32,7 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
     used[req.purpose!] = n + 1;
     const a = list[Math.min(n, list.length - 1)];
     const json = typeof a === "function" ? (a as (r: ModelRequest) => unknown)(req) : a;
+    if (req.purpose === "read") lastRead = (json ?? {}) as typeof lastRead;
     return { ok: true, json: req.purpose === "score" ? asPlanScorer(req, json) : json, model: "fake" };
   }) as Fake;
   call.calls = calls;
@@ -139,13 +141,20 @@ export function said(a: any): string {
     own ? a.message : null].filter(Boolean).join("\n\n");
 }
 
-/** tell, then update_plan with tell's plan_update as it is when it answered one, as the Butler does in one turn (owner, 10 Dec): one
- *  answer, both answers' facts together (update_plan's first) and update_plan's message when it has one. For the tests written
- *  before tell stopped re-planning for a saved change. */
-export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
+/** tell, then update_plan when it answered a plan_update, as the Butler does in one turn (owner, 10 Dec): the Butler writes the
+ *  change (owner, 21 Dec: plan_update carries none of its words), here what the read understood (the meals it touched, and its
+ *  change, else the family's own lines, when it re-plans or names no meal) unless `write` gives it, with plan_update's fields as
+ *  they are. One answer, both answers' facts together (update_plan's first) and update_plan's message when it has one. For the
+ *  tests written before tell stopped re-planning for a saved change. */
+export async function tellAndUpdate(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object, write?: { change?: string | null; meals?: object[] }): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
-  const done = await k.op("update_plan", told.plan_update);
+  const p = payload as { lines?: { text: string; who?: string; from?: string }[]; butler?: string };
+  const lines = (p.lines ?? []).filter((l) => !l.from && l.who !== (p.butler ?? "Butler")).map((l) => l.text);
+  const meals = (lastRead.touches ?? []).filter((t) => t.keep !== "option").map(({ date, meal, want, remove }) => ({ date, meal, ...(want ? { want } : {}), ...(remove?.length ? { remove } : {}) }));
+  // As tell's plan_update gave them before (owner, 21 Dec): with the meals named and no re-plan, no change words.
+  const change = meals.length && !lastRead.replan ? null : lastRead.change || lines.join("\n") || null;
+  const done = await k.op("update_plan", { change, meals, ...write, ...told.plan_update });
   if (!done?.ok) return { ...told, update: done };
   // What was kept travels with update_plan's answer when one was owed (owner 18 Dec): the joined answer carries it.
   const facts = done.facts || told.facts ? joinFacts(done.facts, told.facts) : undefined;

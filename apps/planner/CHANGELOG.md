@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.7.0-beta.22
+
+- The Meal Planner's reading of a message now only says whether the plan needs a change; it no longer suggests the change's words or meals. The Butler writes the whole change itself. Meals a newly saved hard rule breaks are still planned again.
+- When a daily target stays short, the planner itself now says which of the family's rules is in the way and the change it would make if allowed: who, which meals on which days, the dish, and what it replaces. These are offered as choices with the day totals they would reach; the separate model call that wrote them is gone. A plain question about the numbers gives the numbers and the shortfall only, with no new choices.
+
 ## 5.7.0-beta.21
 
 - The Butler now writes the whole change itself when it asks the Meal Planner to update the plan: who it is for, which meals, and what it adds or replaces, in the family's words where it can. What the Meal Planner's reading of the message suggests is only a hint, no longer passed on word for word.

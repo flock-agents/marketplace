@@ -166,8 +166,9 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     // Wednesday's dinner is the family's own edit: never planned over.
     k.planner.week.plans.saveEdit({ date: "2026-12-02", meal: "Dinner", dishes: [{ dish: "Roti" }, { dish: "Bhindi sabzi" }] }, "Yogesh");
     const told = await k.op("tell", { lines: [{ text: LINE, who: "Yogesh" }] });
-    expect(told.plan_update).toEqual({ change: LINE, meals: [], kept: [`dinner: ${FANCY}`] });
-    const r = await k.op("update_plan", told.plan_update);
+    // Owner, 21 Dec: plan_update says a change is needed, with none of its words; the Butler writes the change.
+    expect(told.plan_update).toEqual({ kept: [`dinner: ${FANCY}`] });
+    const r = await k.op("update_plan", { change: LINE, ...told.plan_update });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(model.calls[1].user).toContain(`What the family asked now: "${LINE}"`);
     expect(model.calls[1].user).not.toContain("- 2026-12-02|Dinner");
@@ -231,8 +232,8 @@ describe("a change naming one meal", () => {
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     k.planner.week.plans.saveEdit({ date: "2026-12-03", meal: "Dinner", dishes: edited.map((dish) => ({ dish })) }, "family");
     const told = await k.op("tell", { lines: [{ text: "Change Thursday dinner.", who: "Yogesh" }, { text: "You pick.", who: "Yogesh" }] });
-    expect(told.plan_update.meals.map(({ date, meal }: { date: string; meal: string }) => `${date} ${meal}`)).toEqual(["2026-12-03 Dinner"]);
-    const r = await k.op("update_plan", told.plan_update);
+    expect(told.plan_update).toEqual({ kept: ["Thursday dinner: the assistant picks a new dinner, for this Thursday only"] });
+    const r = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-03", meal: "Dinner", want: "the assistant picks a new dinner" }], ...told.plan_update });
     expect(r.ok).toBe(true);
     expect(r.facts.notes ?? []).not.toContain(namedLeftOut({ date: "2026-12-03", meal: "Dinner" }, "edited"));
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
@@ -290,8 +291,8 @@ describe("update_plan with a target still missed", () => {
     const k = await family(model);
     const told = await k.op("tell", { lines: [{ text: "dad likes less oil", who: "Yogesh" }] });
     // Review 2 I6: the needs saved and what was kept travel inside plan_update.
-    expect(told.plan_update).toEqual({ change: "dad likes less oil", meals: [], needs: ["likes-less-oil"], kept: ["Dad: likes less oil"] });
-    const r = await k.op("update_plan", told.plan_update);
+    expect(told.plan_update).toEqual({ needs: ["likes-less-oil"], kept: ["Dad: likes less oil"] });
+    const r = await k.op("update_plan", { change: "Dad likes less oil", ...told.plan_update });
     expect(r.facts.changed).toBeUndefined();
     // Stage's answers (owner 20 Dec): that the plan already fits is a fact for the Butler (PLAN_FITS), never a line to send.
     expect(r.message).toBeUndefined();
@@ -303,7 +304,7 @@ describe("update_plan with a target still missed", () => {
     const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
     const told = await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] });
-    await k.op("update_plan", told.plan_update);
+    await k.op("update_plan", { change: "Dad likes pasta", ...told.plan_update });
     const plan = model.calls.find((c) => c.purpose === "plan")!;
     expect(plan.user).toContain("Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions):");
     const score = model.calls.find((c) => c.purpose === "score")!;
@@ -317,11 +318,11 @@ describe("update_plan with a target still missed", () => {
     const ask = { touches: [], answered: [], saved: [], plan_question: "is mom getting enough protein?", plan_meals: [] };
     const model = fakeModel({ read: [like("Likes pasta"), like("Likes rolls"), ask], plan: [{ meals: [pasta] }, { meals: [] }], score: [allPass(after, ["veg"])], numbers: [numbers] });
     const k = await family(model);
-    const r1 = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
+    const r1 = await k.op("update_plan", { change: "dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     expect(r1.facts.still_short.some((x: { person: string }) => x.person === "Mom")).toBe(true);
     expect(k.planner.week.households.load().setup.shortSaid).toEqual(["mom|protein_g|200|"]);
     expect(Object.keys(k.planner.week.households.load().setup.shortSaidAs ?? {})).toEqual(["mom|protein_g|200|"]);
-    const r2 = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update);
+    const r2 = await k.op("update_plan", { change: "dad likes rolls", ...(await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update });
     expect(r2.facts?.still_short).toBeUndefined();
     // Said before, the next plan call is told so: never chased, never lowered.
     expect(model.calls.filter((c) => c.purpose === "plan")[1]!.user).toContain("told");
@@ -340,7 +341,7 @@ describe("update_plan with a target still missed", () => {
     const cur = k.planner.week.households.load();
     // Said before (as an earlier answer left it) over 6 to 7 Dec: Sunday, then Monday of the next week, at 10 to 20 g a day.
     k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: ["mom|protein_g|200|"], shortSaidAs: { "mom|protein_g|200|": { on: "2026-12-01", sig: "2026-12-06..2026-12-07|10-20" } } } }, "test");
-    const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update);
+    const r = await k.op("update_plan", { change: "dad likes rolls", ...(await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update });
     expect(r.facts.changed.map((m: { date: string }) => m.date)).toEqual(["2026-12-07"]);
     expect(r.facts?.still_short).toBeUndefined();
   });
@@ -356,7 +357,7 @@ describe("update_plan with a target still missed", () => {
       k.planner.week.plans.save(span, "app");
       const cur = k.planner.week.households.load();
       k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: ["mom|protein_g|200|"], shortSaidAs: { "mom|protein_g|200|": { on: "2026-12-01", sig } } } }, "test");
-      return k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update);
+      return k.op("update_plan", { change: "dad likes rolls", ...(await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update });
     };
     // Said at 0 to 1 g a day: every day now is higher, closer to the 200 g minimum: nothing new.
     expect((await run("2026-12-06..2026-12-07|0-1")).facts?.still_short).toBeUndefined();
@@ -373,26 +374,51 @@ describe("update_plan with a target still missed", () => {
     const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
     const model = fakeModel({ read: [like("Likes pasta"), q], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
-    await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
+    await k.op("update_plan", { change: "dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     const r = await k.op("tell", { lines: [{ text: "how much protein did mom get on Wednesday?", who: "Yogesh" }] });
     expect(READ_SYSTEM).toContain("A question about someone's numbers on a day");
     const mom = r.facts.nutrition.find((x: { person?: string; who?: string }) => (x.person ?? x.who) === "Mom");
     expect(mom.date).toBe("2026-12-02");
   });
 
-  it("what is in the way: the family's rule as a plate change, with the day total code works out, in the fact", async () => {
-    const way = { items: [{ who: "mom", nutrient: "protein_g", rule: "no eggs at breakfast", meal: "Breakfast", dish: "Boiled eggs", instead: null, count: null }] };
+  // Owner, 21 Dec: the planner's last round names what blocks a target still short, in its left_out (the family's rule, and the
+  // change it would make if allowed: who, the meal, the days, the dish, what it replaces); code works out the day totals and drops
+  // none but a plate breaking a rule. No model call words them.
+  const blocked = (x: object) => ({ what: "Paneer tikka", why: "dinner kept light", who: "mom", nutrient: "protein_g", meal: "Dinner", days: ["2026-12-02", "2026-12-04"], instead: null, ...x });
+  it("what is in the way: the planner's own change, with who, the meal, the days, the dish and what it replaces, and the day total code works out", async () => {
     const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
-    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers], in_the_way: [way] });
+    // The third names a day whose plate has the dish already (Thursday's Aloo gobi): that day is no day of the choice.
+    const ways = [blocked({}), blocked({ what: "Rajma", why: "lunch is rice and dal", meal: "Lunch", days: ["2026-12-03"], instead: "Moong dal" }),
+      blocked({ what: "Aloo gobi", why: "dinner kept light.", days: ["2026-12-02", "2026-12-03"] })];
+    const ask = { touches: [], answered: [], saved: [], plan_question: "is mom getting enough protein?", plan_meals: [] };
+    const model = fakeModel({ read: [like("Likes pasta"), ask], plan: [{ meals: [pasta], left_out: ways }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
-    const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
+    const r = await k.op("update_plan", { change: "Dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
-    expect(mom.in_the_way[0]).toMatch(/^no eggs at breakfast: Boiled eggs at Breakfast \(about \d+(–\d+)? g protein a day\)$/);
+    expect(mom.in_the_way).toHaveLength(3);
+    expect(mom.in_the_way[0]).toMatch(/^dinner kept light: Paneer tikka for Mom at Dinner on Wed 2 and Fri 4, added beside what they have \(about \d+(–\d+)? g protein a day\)$/);
+    expect(mom.in_the_way[1]).toMatch(/^lunch is rice and dal: Rajma for Mom at Lunch on Thu 3, in place of Moong dal \(about \d+(–\d+)? g protein a day\)$/);
+    expect(mom.in_the_way[2]).toMatch(/^dinner kept light: Aloo gobi for Mom at Dinner on Wed 2, added beside what they have \(about \d+(–\d+)? g protein a day\)$/);
+    expect(model.purposes()).not.toContain("in_the_way");
     // Saying them as choices is facts_say's (owner 20 Dec), never the fact's.
     expect(mom.fact).not.toContain("nothing changes until they pick one");
-    expect(r.facts_say).toContain("say these once as choices; nothing changes until they pick one");
+    expect(r.facts_say).toContain("say these once as choices, with those as given; nothing changes until they pick one");
     // Nothing on the plan changed for it.
-    expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").some((m) => m.dishes.includes("Boiled eggs"))).toBe(false);
+    expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").some((m) => m.dishes.includes("Paneer tikka"))).toBe(false);
+    // A plain question about her numbers after it (no plan run) says the shortfall and offers no fresh choices.
+    const q = await k.op("tell", { lines: [{ text: "is mom getting enough protein?", who: "Yogesh" }] });
+    expect(q.plan_update ?? null).toBeNull();
+    const again = q.facts.still_short.find((x: { person: string }) => x.person === "Mom");
+    expect(again.fact).toStartWith("Mom's target of at least 200 g protein a day is not reachable");
+    expect(again.in_the_way).toBeUndefined();
+  });
+
+  it("the plan and revise prompts ask for the blocker in left_out, in plain words; the schema carries its fields", async () => {
+    const { PLAN_SCHEMA, REVISE_SYSTEM, TARGET_HABIT_RULE } = await import("./plan");
+    const flat = (t: string) => t.replace(/\s+/g, " ");
+    expect(flat(TARGET_HABIT_RULE)).toContain("When a person's target stays short because one of the family's own rules (a need, how they eat a meal, what they said about a dish) keeps out the change that would close it, put that change in left_out as you would make it if they allowed it: who, the target's nutrient, why (that rule, in their words), the dish, the meal, the days it goes in, and the dish on their plate it replaces (none when it goes beside what they have). A hard rule is never one of these.");
+    expect(flat(REVISE_SYSTEM)).toContain(flat(TARGET_HABIT_RULE));
+    expect(Object.keys(PLAN_SCHEMA.properties.left_out.items.properties)).toEqual(["what", "why", "who", "nutrient", "meal", "days", "instead"]);
   });
 
   // Live 16 bugs 3 and 4 (prompt text): with no choices the Butler says the plan can't reach it and offers nothing; a yes to an offer
@@ -405,61 +431,44 @@ describe("update_plan with a target still missed", () => {
     expect(s).toContain("A planned meal they only ask to change, naming no dish and no reason: a touch with keep \"this_time\" and nothing in \"question\".");
   });
 
-  // Removal round (live 16 bug 3: "80 g a day" brought back no choices, three runs out of three): the call is shown each short
-  // person as "id (name)" and each nutrient by its key, and an answer naming the person or the nutrient in words was dropped as
-  // no match. The schema now lists the ids and keys it may answer, and a name or a nutrient's word is read as the same.
-  it("what is in the way answered with the person's name and the nutrient's word is still named; the schema lists ids and keys", async () => {
-    const way = { items: [{ who: "Mom", nutrient: "protein", rule: "no eggs at breakfast", meal: "Breakfast", dish: "Boiled eggs", instead: null, count: null }] };
+  // The planner naming the person or the nutrient in words (live 16 bug 3: such answers were dropped as no match) is still named.
+  it("what is in the way given with the person's name and the nutrient's word is still named", async () => {
     const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
-    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers], in_the_way: [way] });
+    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta], left_out: [blocked({ who: "Mom", nutrient: "protein" })] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
-    const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
+    const r = await k.op("update_plan", { change: "Dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
-    expect(mom.in_the_way[0]).toMatch(/^no eggs at breakfast: Boiled eggs at Breakfast/);
-    const schema = JSON.stringify(model.calls.find((c) => c.purpose === "in_the_way")!.schema);
-    expect(schema).toContain('"enum":["mom"]');
-    expect(schema).toContain('"enum":["protein_g"]');
+    expect(mom.in_the_way[0]).toMatch(/^dinner kept light: Paneer tikka for Mom at Dinner/);
   });
 
   // Fix round 5 (live 15 t4): "80 g a day" was saved with no re-plan and no choices ("in the way: nothing named"). A new or changed
   // number target goes to the planner like a new like; still short after the rounds, the answer says it once, new, with what is in
   // the way, even when no meal changed; tell itself says nothing of it (the update's answer does).
-  it("a changed number target re-plans, and still short after it, the update's answer says it with the choices", async () => {
-    const way = { items: [{ who: "mom", nutrient: "protein_g", rule: "dinner kept light", meal: "Dinner", dish: "Paneer tikka", instead: null, count: null }] };
+  it("a changed number target re-plans, and still short after it, the update's answer says it with the planner's choices", async () => {
     const read = { touches: [], answered: [], saved: ["Mom's protein target: at least 250 g a day."], replan: false,
       nutrition: { targets: { upsert: [{ node: "mom", nutrient: "protein_g", min: 250, said: { quote: "250 g a day" } }] } } };
-    const model = fakeModel({ read: [read], plan: [{ meals: [] }], score: [allPass(week, ["veg"])], numbers: [numbers], in_the_way: [way] });
+    const model = fakeModel({ read: [read], plan: [{ meals: [], left_out: [blocked({ days: [] })] }], score: [allPass(week, ["veg"])], numbers: [numbers] });
     const k = await family(model);
     const told = await k.op("tell", { lines: [{ text: "250 g a day", who: "Yogesh" }] });
     expect(told.plan_update?.targets).toEqual(["mom"]);
-    expect(told.plan_update?.change).toContain("250");
+    expect(told.plan_update?.change).toBeUndefined();
     expect(told.facts?.still_short ?? []).toEqual([]);
-    expect(model.calls.filter((c) => c.purpose === "in_the_way")).toHaveLength(0);
-    const r = await k.op("update_plan", told.plan_update);
+    const r = await k.op("update_plan", { change: "Mom: at least 250 g protein a day", ...told.plan_update });
     expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
     const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
-    expect(mom.in_the_way[0]).toContain("dinner kept light: Paneer tikka at Dinner");
-    // The call is given her share of the family's portions too, so it always has something the family set to offer.
-    expect(model.calls.find((c) => c.purpose === "in_the_way")!.system).not.toContain("none when nothing");
+    // No days given: the short days.
+    expect(mom.in_the_way[0]).toStartWith("dinner kept light: Paneer tikka for Mom at Dinner on Wed 2, Thu 3 and Fri 4, added beside what they have");
   });
 
-  // Review 2 I8: a hard rule is never a choice. The call is given only the soft needs and the routine's words, and a change whose
-  // plate breaks a hard rule code checks is dropped.
-  it("what is in the way never offers a hard rule: the call sees no hard rule, and a change breaking one is dropped", async () => {
-    const way = { items: [
-      { who: "mom", nutrient: "protein_g", rule: "dinner is roti sabzi", meal: "Dinner", dish: "Paneer tikka", instead: null, count: null },
-      { who: "mom", nutrient: "protein_g", rule: "dinner is roti sabzi", meal: "Dinner", dish: "Sprouts salad", instead: null, count: null }] };
+  // Review 2 I8: a hard rule is never a choice: a change whose plate breaks a hard rule code checks is dropped.
+  it("what is in the way never offers a hard rule: a change breaking one is dropped", async () => {
     const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
-    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers], in_the_way: [way] });
+    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta], left_out: [blocked({}), blocked({ what: "Sprouts salad" })] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers] });
     const k = await family(model);
     const stored = k.planner.week.households.load();
     const tree = stored.household.tree.map((n) => (n.id === "mom" ? { ...n, needs: [{ id: "no-paneer", text: "no paneer", meals: [], hard: true, said: { quote: "no paneer for mom" } }] } : n));
     k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
-    const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
-    const call = model.calls.find((c) => c.purpose === "in_the_way")!.user;
-    expect(call).not.toContain("no paneer");
-    expect(call).not.toContain("vegetarian");
-    expect(call).toContain("Their routine, in their words:\n- Breakfast: poha or upma\n- Lunch: rice and dal\n- Dinner: roti sabzi");
+    const r = await k.op("update_plan", { change: "Dad likes pasta", ...(await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update });
     const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
     expect(mom.in_the_way).toHaveLength(1);
     expect(mom.in_the_way[0]).toContain("Sprouts salad");
@@ -485,7 +494,7 @@ describe("update_plan with a soft wish the scorer ties to no meal", () => {
     kit.planner.week.households.save({ ...stored, household: { ...stored.household, tree: [...stored.household.tree, person("dad", "Dad"), person("mom", "Mom")] } as never }, "test");
     const told = await kit.op("tell", { lines: [{ text: "dad wants to eat a bit lighter", who: "Yogesh" }] });
     expect(told.plan_update).toBeTruthy();
-    const r = await kit.op("update_plan", told.plan_update);
+    const r = await kit.op("update_plan", { change: "Dad wants to eat a bit lighter", ...told.plan_update });
     expect(said(r)).toContain(`Dad's "Eat a bit lighter" is not met by the plan yet`);
   });
 });
@@ -516,8 +525,9 @@ describe("a new like re-plans", () => {
     const model = fakeModel({ read: [read], plan: [{ meals: [fixed] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-02" && m.meal === "Dinner" ? fixed : m)), ["veg"])] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const told = await k.op("tell", { lines: [{ text: "we like a new dish, and no bhindi from now on", who: "Yogesh" }] });
-    expect(told.plan_update.meals).toEqual([{ date: "2026-12-02", meal: "Dinner" }]);
-    const r = await k.op("update_plan", told.plan_update);
+    // Owner, 21 Dec: plan_update names no meal; update_plan finds the meal the hard rule breaks from the needs it saved.
+    expect(told.plan_update.meals).toBeUndefined();
+    const r = await k.op("update_plan", { change: "We like a new dish, and no bhindi from now on", ...told.plan_update });
     expect(r.facts.changed.map((m: any) => `${m.date} ${m.meal}`)).toEqual(["2026-12-02 Dinner"]);
     expect(r.facts.next_plan).toEqual(["Household: likes a new dish"]);
   });
@@ -538,7 +548,7 @@ describe("a new like re-plans", () => {
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const told = await k.op("tell", { lines: [{ text: "we like a new dish", who: "Yogesh" }] });
     expect(told.plan_update).toBeTruthy();
-    const r = await k.op("update_plan", told.plan_update);
+    const r = await k.op("update_plan", { change: "We like a new dish", ...told.plan_update });
     expect(r.facts.next_plan).toEqual(["Household: likes a new dish"]);
     expect(r.facts.notes ?? []).not.toContain(expect.stringContaining("already fits"));
     expect(r.facts_say).toContain("`next_plan` is a like no meal this week fits: say plainly it is saved for the next plan");

@@ -23,7 +23,7 @@ export { dishKey };
 import { checkPlan, forbiddenBy, hardNeedBreakList, isPairing, pairingParts, type HardBreak } from "./check";
 export { forbiddenBy, hardNeedBreakList, pairingParts, type HardBreak };
 import { readContents, type ContentsBook, type ContentsRead } from "./contents";
-import { planStep, type Target } from "./plan";
+import { planStep, type LeftOut, type Target } from "./plan";
 import { failing, failingCount, scoresLog, total, type Note, type ScoreInput, type Scorer, type Scores, type Verdict } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal } from "./types";
@@ -86,7 +86,8 @@ export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]
   /** The needs this message changed that the last scoring still finds not met, with the node each is about (fix round 10). */
   unmet?: { id: string; who: string; text: string }[];
   /** The scorer's ask item fails on the plan kept: the change asked was not made. */
-  askFailed?: boolean }
+  askFailed?: boolean;
+  /** What the kept round left out (plan.ts LeftOut), with what it says blocks a target still short. */ leftOut?: LeftOut[] }
   | { ok: false; code: string; message: string; trace: string[] };
 
 /** A measure word before a dish (the app's measures, measures.ts MEASURES, and "bowl", the measure's old name: upgrades.ts 5.7.7),
@@ -390,11 +391,11 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const movedFrom = (was: readonly PlannedMeal[], now: readonly PlannedMeal[]): Set<string> =>
     new Set(now.filter((m) => { const b = was.find((x) => mealKey(x) === mealKey(m)); return !b || mealLine(b) !== mealLine(m); }).map(mealKey));
   /** What the kept plan's call left out, with why. */
-  let leftOut: { what: string; why: string }[] = [];
+  let leftOut: LeftOut[] = [];
 
   // Every round is scored on the meals in scope. A revise round asks only about the meals it changed: each unchanged meal keeps the
   // kept plan's verdict (`known`; ruling I2: score only what changed).
-  const score = async (current: PlannedMeal[], left: readonly { what: string; why: string }[] = leftOut, kept?: { base: PlannedMeal[]; scores: Scores }) => {
+  const score = async (current: PlannedMeal[], left: readonly LeftOut[] = leftOut, kept?: { base: PlannedMeal[]; scores: Scores }) => {
     trace.push("score");
     const changes = changesOf(current);
     const toScore = current.filter((m) => scope.has(mealKey(m)) && m.status !== "skip");
@@ -529,7 +530,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const failedNeeds = new Set(bestScores.items.filter((x) => x.kind === "need" && !x.ok).map((x) => x.id));
   const unmet = allNeeds(i.household).filter((n) => !!i.changedNeeds?.has(n.id) && (askFailed || failedNeeds.has(n.id))).map((n) => ({ id: n.id, who: n.node, text: n.text }));
   for (const u of unmet) log(`loop: changed need still not met after the last round: ${u.who} "${u.text}"`);
-  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, rounds: snapshots, portions, unmet, askFailed };
+  return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, rounds: snapshots, portions, unmet, askFailed, leftOut };
 }
 
 /** The keep rule (owner, after eval 5): a candidate wins when the scorer fails fewer items (a failing meal once, then the ask,

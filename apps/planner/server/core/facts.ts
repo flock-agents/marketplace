@@ -25,8 +25,8 @@ export type Short = { person: string; what: string; day: string; date: string; h
   /** How many whole days of this person's the answer checked against the target, when known (owner, 19 Dec: "let it say it's not
    *  possible": short on every one of them is said as not reachable with the current meals). */
   of?: number;
-  /** What stands in the way (inTheWay.ts; owner, 20 Dec): the family's rules, each as a plate change with the day total code
-   *  computed it would reach. Said once as choices (facts_say); nothing changes until the family picks one. */
+  /** What stands in the way (inTheWay.ts; owner, 21 Dec): the changes the planner's last round said the family's rules keep out
+   *  (who, meal, days, dish, what it replaces), each with the day total code computed it would reach. Said once as choices (facts_say); nothing changes until the family picks one. */
   options?: string[] };
 /** A target still missed, as the Butler reads it (owner, 19 Dec: "Keep it as it is. Let it say it's not possible."): one entry a
  *  person and target, never one a day. `have`: their range on the short days ("58–78 g"); `days`: how many days are short, `of`:

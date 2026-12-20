@@ -53,15 +53,17 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 
 /** How the Butler sends a plan's message (before the first plan). */
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
+/** What the Butler writes for update_plan (owner, 21 Dec): plan_update only says a change is needed and carries none of its words. */
+export const WRITE_CHANGE = "plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), and pass plan_update's own fields as they are";
 /** In tell's answer when a plan update is owed (plan_update): the instruction itself, ahead of the focus, which may say something
  *  else. After the first plan (owner 19 Dec) update_plan answers facts, which the Butler answers in its own words. */
-export const UPDATE_PLAN_NEXT = "Call planner_update_plan now, writing the whole change yourself (who, which meals, what it replaces, in the family's words where you can; plan_update is a hint, not text to copy), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says (`ok: false`: as its `facts_say` says too). Say nothing before it.";
+export const UPDATE_PLAN_NEXT = "Call planner_update_plan now (" + WRITE_CHANGE + "), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says (`ok: false`: as its `facts_say` says too). Say nothing before it.";
 /** With a message of tell's own (the grocery question held for this reply): it goes too, as written (journey 17 Dec: the Butler
  *  sent only "The plan already fits that." and the grocery question, kept as asked, never went). */
-export const UPDATE_PLAN_NEXT_THEN = "Call planner_update_plan now, writing the whole change yourself (who, which meals, what it replaces, in the family's words where you can; plan_update is a hint, not text to copy), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says. This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message. Say nothing before update_plan answers.";
+export const UPDATE_PLAN_NEXT_THEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says. This answer's own `message` is the Meal Planner's own question: it goes too, exactly as written, as its own message. Say nothing before update_plan answers.";
 /** Before the first plan (a quick plan out during the setup questions), update_plan's message is still sent as written. */
-export const UPDATE_PLAN_NEXT_AS_WRITTEN = "Call planner_update_plan now, writing the whole change yourself (who, which meals, what it replaces, in the family's words where you can; plan_update is a hint, not text to copy), then send its message word for word. Say nothing before it.";
-export const UPDATE_PLAN_NEXT_THEN_AS_WRITTEN = "Call planner_update_plan now, writing the whole change yourself (who, which meals, what it replaces, in the family's words where you can; plan_update is a hint, not text to copy), then send its message word for word; then send this answer's own `message` too, word for word, as its own message after it. Say nothing of your own before them.";
+export const UPDATE_PLAN_NEXT_AS_WRITTEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), then send its message word for word. Say nothing before it.";
+export const UPDATE_PLAN_NEXT_THEN_AS_WRITTEN = "Call planner_update_plan now (" + WRITE_CHANGE + "), then send its message word for word; then send this answer's own `message` too, word for word, as its own message after it. Say nothing of your own before them.";
 /** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and the
  *  changes that would lift it. */
 export type FactsExtra = { numbers?: boolean; short?: boolean; choices?: boolean; nextPlan?: boolean };
@@ -84,7 +86,7 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." +
     // Live 16 bug 3: with no choices given, the Butler made up a yes/no offer and then claimed what its "ok" did.
     " With no `in_the_way`, say this plan can't reach it and offer nothing: no change, dish or yes/no offer of your own." : "") +
-  (extra.choices ? " Its `in_the_way` are the family's own rules as the changes that would lift it: say these once as choices; nothing changes until they pick one." : "") +
+  (extra.choices ? " Its `in_the_way` are the changes the family's own rules keep out that would lift it, each with who, the meal and days, the dish and what it replaces: say these once as choices, with those as given; nothing changes until they pick one." : "") +
   (extra.nextPlan ? " `next_plan` is a like no meal this week fits: say plainly it is saved for the next plan, never that it is in this plan." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */
@@ -294,7 +296,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
         // What this message kept, as facts the Butler answers in its own words: with update_plan owed it comes with its answer.
         ...(r.facts.kept ? { kept: r.facts.kept, kept_say: keptSay("facts") } : {}),
         ...(hasFacts(facts) ? { facts, facts_say: factsSay(!!ask, factsExtra(facts)), send_to: to() } : {}),
-        // What tell hands update_plan (the change in their words and the meals they named), passed as it is; null when nothing.
+        // That the plan needs a change (the Butler writes it for update_plan), with what update_plan's code needs; null when nothing.
         plan_update: r.planUpdate ?? null, confirm, ...choice,
         ...(ask ? { message: ask, post_message: true, send_to: to(), instructions: SEND_ASK } : {}), ...focus } };
     }
@@ -467,8 +469,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // never the first plan, and its ask offers to go on with the questions. Once they are all asked, the first plan is
   // FIRST_PLAN_DAYS (owner, 10 Dec: 3 days), also when fewer days are asked for, and any later day they asked for: the days
   // already planned are kept. The rest of the setup week follows by tell once they OK it.
-  // update_plan { change?, meals?, needs?, likes?, kept? } (tell's plan_update, as it is): re-plans for the change in the family's
-  // words, with the meals they named (cycle.ts updatePlan). After the first plan it answers facts { ok, facts, facts_say, send_to, kept?, kept_say?,
+  // update_plan { change?, meals?, needs?, likes?, kept?, targets? }: re-plans for the change the Butler writes, with the meals it is
+  // about, and tell's plan_update fields as they are (cycle.ts updatePlan). After the first plan it answers facts { ok, facts, facts_say, send_to, kept?, kept_say?,
   // confirm } (or { ok: false, facts: { failed }, facts_say }); before it { ok, message } (sent word for word) or { ok: false, say }.
   // { ok: true, nothing_owed: true } when there is nothing to plan.
   write("/api/update-plan", async (b) => {

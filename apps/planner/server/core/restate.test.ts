@@ -43,14 +43,15 @@ describe("a need said again changes nothing (round 4 D)", () => {
   });
 
   // Round 7 C2: code compares a need's text as saved (no English softener list); the read sends a restated need back word for
-  // word (the case above). Reworded, it is a change: re-planned when the read says so, with the change in their words.
-  it("the same soft need sent back reworded is a change: the plan update carries their words", async () => {
+  // word (the case above). Reworded, it is a change: re-planned when the read says so (owner, 21 Dec: plan_update carries none of
+  // its words; the Butler writes the change).
+  it("the same soft need sent back reworded is a change: a plan update is owed, with the need it saved", async () => {
     const { k } = await home({ touches: [], answered: [], saved: ["Ekta should have a bit more protein too."],
       needs: { upsert: [{ ...WISH, node: "wife", text: "Should have a bit more protein, too", said: { quote: "Ekta needs a bit more protein too", by: "Viru" } }], remove: [] },
       replan: true, change: "Ekta needs a bit more protein too" });
     const r = await k.op("tell", { lines: [{ id: "1", text: "Ekta needs a bit more protein too", who: "Viru" }] });
     // Review 2 I6: what the update says about it travels inside plan_update (needs, kept).
-    expect(r.plan_update).toMatchObject({ change: "Ekta needs a bit more protein too", meals: [] });
+    expect(r.plan_update.change).toBeUndefined();
     expect(r.plan_update.needs).toHaveLength(1);
   });
 
@@ -61,7 +62,7 @@ describe("a need said again changes nothing (round 4 D)", () => {
       replan: true, change: "not too spicy for Ekta" }, "should not be spicy");
     const r = await k.op("tell", { lines: [{ id: "1", text: "not too spicy for Ekta", who: "Viru" }] });
     // Review 2 I6: what the update says about it travels inside plan_update (needs, kept).
-    expect(r.plan_update).toMatchObject({ change: "not too spicy for Ekta", meals: [] });
+    expect(r.plan_update.change).toBeUndefined();
     expect(r.plan_update.needs).toHaveLength(1);
   });
 
