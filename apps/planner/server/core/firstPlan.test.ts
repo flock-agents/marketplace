@@ -471,11 +471,11 @@ describe("the nutrition offer and the read-back", () => {
     // His meals are checked again on the change, whatever its level: the scorer judges his target over the whole plan (the plan
     // scorer, testkit's default as in production; review 2 M8). A meal the plan call left alone is no meal to revise (review 2 I2).
     const target = (m: ReturnType<typeof fakeModel>) => m.calls.find((c) => c.purpose === "score")!.user;
-    expect(target(soft)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
+    expect(target(soft)).toContain("T1: Appa: at most 150 g carbs a day (their words: \"Appa: at most 150 g carbs\").\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
     const hard = fakeModel({ read: [aim("firm")], plan: [{ meals: [] }], score: [failAppa(FIRST.meals)], revise: [REVISED], numbers: [numbersFor] });
     const k2 = await tracked(hard);
     await tellAndUpdate(k2, { lines: [{ id: "f", text: "Doctor says Appa must keep carbs under 150 g", who: "Manish" }] });
-    expect(target(hard)).toContain("T1: Appa: at most 150 g carbs a day.\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
+    expect(target(hard)).toContain("T1: Appa: at most 150 g carbs a day (their words: \"Appa: at most 150 g carbs\").\n  carbs a day, code's numbers, before this request → now: Wed 2 Dec 163 → 163 (13 over the limit, 8%);");
   });
 
   describe("the family's numbers for a dish (final review I3)", () => {

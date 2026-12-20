@@ -67,7 +67,8 @@ function asPlanScorer(req: ModelRequest, json: unknown): unknown {
       const m = (j.meals ?? []).find((x) => `${x.date} ${x.meal}` === key);
       const plates = m?.plates ?? [], bad = plates.filter((p) => p.ok === false);
       const quality = plates.length ? (plates.reduce((a, p) => a + (typeof p.score === "number" ? p.score : 0), 0) / plates.length) * 0.4 : 3;
-      return bad.length ? { id, fail: true, why: bad.map((p) => `${p.who}: ${p.why ?? ""}`).join(" "), change: "", quality } : { id, fail: false, why: "fine", change: "", quality };
+      // A failing meal sits below the bar (decide.ts QUALITY_BAR; fix round 6, ruling 6), as the rubric asks.
+      return bad.length ? { id, fail: true, why: bad.map((p) => `${p.who}: ${p.why ?? ""}`).join(" "), change: "", quality: Math.min(quality, 1.5) } : { id, fail: false, why: "fine", change: "", quality: Math.max(quality, 2) };
     }
     if (id === "VARIETY") return j.variety?.ok === false ? { id, fail: true, why: j.variety.why ?? "", change: "", meals: j.variety.meals ?? [] } : { id, fail: false, why: "varied", change: "" };
     if (id === "ASK") {

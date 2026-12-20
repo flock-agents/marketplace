@@ -53,6 +53,8 @@ const MEAL_RULES = `How a meal is planned:
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
+- A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and
+  takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.
 - A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
   size, never a full meal with the new dish stacked on top.
 - Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.

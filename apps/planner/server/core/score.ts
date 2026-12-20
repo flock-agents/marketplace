@@ -16,7 +16,9 @@ export type ItemKind = "meal" | "ask" | "variety" | "target" | "need";
 /** One item's verdict, keyed by the id code gave it (a meal's key, "ask", "variety", a target's person and nutrient, a need's id):
  *  `ok` false when it fails, `why` and what to `change` from the same answer, `meals` the meals to change when it fails (a meal item
  *  its own), `quality` 0 to 4 for a meal (ties only), `who` the person a target item is about. */
-export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string };
+export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string;
+  /** A target item's meals the scorer itself named (fix round 6, ruling 5), before any fallback: code sends them back too. */
+  named?: string[] };
 export type Scores = { items: Verdict[] };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
@@ -98,6 +100,9 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   /** Meals whose item is unchanged since an earlier scoring this run (fix round 3: dishes, portions and context the same), by key,
    *  with that verdict: carried as it was, never asked again. */
   known?: ReadonlyMap<string, Verdict>;
+  /** A new plan (a first or week plan: no change asked, no meal asked for): its variety is always asked, over the whole week, any
+   *  meal that may change open to it (fix round 6, ruling 3). Not given: a plan with no change. */
+  fresh?: boolean;
   /** A change run's variety findings already in the plan before the request: context, never a failure now (fix round 3). */
   findingsBefore?: readonly string[];
   /** A revise round's variety findings among meals it did not change: the kept plan's, context (fix round 4, ruling 3). */

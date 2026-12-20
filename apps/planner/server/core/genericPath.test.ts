@@ -139,15 +139,15 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
   });
 
   // Review 2 M2: a meal they named that update_plan leaves out (set on the Week page, past) is said, with why.
-  it("a named meal set on the Week page is left out and said so, never as changed", async () => {
-    const model = fakeModel({ plan: [{ meals: [] }], score: [allPass(WEEK, ["veg"])] });
+  // Fix round 6, ruling 8: a meal the family names overrides its Week-page edit lock (review 2 M2's "left out" was for this lock).
+  it("a named meal set on the Week page is planned as asked, never left out for its edit", async () => {
+    const pasta = meal("2026-12-02", "Dinner", ["Roti", "Pasta"]);
+    const model = fakeModel({ plan: [{ meals: [pasta] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-02" && m.meal === "Dinner" ? pasta : m)), ["veg"])] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     k.planner.week.plans.saveEdit({ date: "2026-12-02", meal: "Dinner", dishes: [{ dish: "Roti" }, { dish: "Bhindi sabzi" }] }, "Yogesh");
     const r = await k.op("update_plan", { change: null, meals: [{ date: "2026-12-02", meal: "Dinner", want: "pasta" }] });
-    expect(r.facts.notes).toContain(namedLeftOut({ date: "2026-12-02", meal: "Dinner" }, "edited"));
-    expect(r.facts.notes).toContain("Wednesday dinner was not changed: it was set on the Week page, so it stays as the family set it.");
-    expect(r.facts.changed).toBeUndefined();
-    expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Bhindi sabzi"]);
+    expect(r.facts.notes ?? []).not.toContain(namedLeftOut({ date: "2026-12-02", meal: "Dinner" }, "edited"));
+    expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Pasta"]);
   });
 
   it("a change the read says not to re-plan for: saved, nothing planned or scored", async () => {
@@ -223,15 +223,34 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
 // names a meal by weekday and meal, sent with no meals, plans that meal.
 describe("a change naming one meal", () => {
   const pick = { touches: [{ date: "2026-12-03", meal: "Dinner", want: "the assistant picks a new dinner", remove: [], keep: "this_time" }], answered: [], saved: [] };
-  it("a meal set on the Week page is named, and update_plan says it stays as the family set it, planning nothing", async () => {
-    const model = fakeModel({ read: [pick] });
+  // Fix round 6, ruling 8: a meal the family names in chat overrides its Week-page edit lock; an unnamed re-plan still keeps it.
+  it("a meal set on the Week page and named in chat is changed; a re-plan that does not name it keeps it as the family set it", async () => {
+    const changed = meal("2026-12-03", "Dinner", ["Roti", "Paneer bhurji"]);
+    const edited = ["Roti", "Aloo gobi", "Kachumber salad"];
+    const model = fakeModel({ read: [pick], plan: [{ meals: [changed] }], score: [allPass(WEEK.map((m) => (m.date === "2026-12-03" && m.meal === "Dinner" ? changed : m)), ["veg"])] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
-    k.planner.week.plans.saveEdit({ date: "2026-12-03", meal: "Dinner", dishes: [{ dish: "Roti" }, { dish: "Aloo gobi" }, { dish: "Kachumber salad" }] }, "family");
-    const told = await k.op("tell", { lines: [{ text: "You pick.", who: "Yogesh" }] });
+    k.planner.week.plans.saveEdit({ date: "2026-12-03", meal: "Dinner", dishes: edited.map((dish) => ({ dish })) }, "family");
+    const told = await k.op("tell", { lines: [{ text: "Change Thursday dinner.", who: "Yogesh" }, { text: "You pick.", who: "Yogesh" }] });
     expect(told.plan_update.meals.map(({ date, meal }: { date: string; meal: string }) => `${date} ${meal}`)).toEqual(["2026-12-03 Dinner"]);
     const r = await k.op("update_plan", told.plan_update);
-    expect(r.facts.notes).toContain(namedLeftOut({ date: "2026-12-03", meal: "Dinner" }, "edited"));
-    expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(0);
+    expect(r.ok).toBe(true);
+    expect(r.facts.notes ?? []).not.toContain(namedLeftOut({ date: "2026-12-03", meal: "Dinner" }, "edited"));
+    expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
+    expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain("2026-12-03|Dinner");
+    expect(dinner(k, "2026-12-03")).toEqual(["Roti", "Paneer bhurji"]);
+  });
+
+  it("an unnamed re-plan keeps a meal set on the Week page: it is never listed for the plan, and code drops it if returned", async () => {
+    const wed = meal("2026-12-02", "Dinner", ["Roti", "Paneer bhurji"]), thu = meal("2026-12-03", "Dinner", ["Roti", "Palak paneer"]);
+    const after = WEEK.map((m) => (m.date === "2026-12-02" && m.meal === "Dinner" ? wed : m));
+    const model = fakeModel({ plan: [{ meals: [wed, thu] }], score: [allPass(after, ["veg"])] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    const edited = ["Roti", "Aloo gobi", "Kachumber salad"];
+    k.planner.week.plans.saveEdit({ date: "2026-12-03", meal: "Dinner", dishes: edited.map((dish) => ({ dish })) }, "family");
+    const r = await k.op("update_plan", { change: "we like paneer at dinner", meals: [] });
+    expect(r.ok).toBe(true);
+    expect(model.calls.find((c) => c.purpose === "plan")!.user).not.toContain("2026-12-03|Dinner");
+    expect(dinner(k, "2026-12-03")).toEqual(edited);
   });
 
   it("update_plan with no meals but a change naming Thursday dinner plans that dinner", async () => {

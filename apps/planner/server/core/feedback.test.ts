@@ -286,17 +286,20 @@ describe("M3: feedback", () => {
     expect(String(r.kept_say)).toContain("never the word \"saved\"");
   });
 
-  it("the family's own edit from the Week page is never planned over; a repeat on an untouched meal never rewrites it", async () => {
+  // Fix round 6, ruling 8: a meal the family names in chat overrides its Week-page edit; an unnamed meal's repeat is never rewritten.
+  it("the family's own edit from the Week page changes when they name it in chat; a repeat on an untouched meal never rewrites it", async () => {
+    const light = meal("2026-12-04", "Lunch", ["Moong dal khichdi"]);
+    const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Lunch" ? light : m));
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Lunch", want: "something lighter" }], answered: [], saved: [] }],
-      score: [{ ...allPass(WEEK), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-04 Lunch", "2026-12-03 Lunch"] } }, allPass(WEEK)],
-      plan: [{ meals: [] }], revise: [{ meals: [meal("2026-12-03", "Lunch", ["Chapati", "Tinda sabzi"])] }], reply: [{ message: "", question: "" }] });
+      score: [{ ...allPass(after), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-04 Lunch", "2026-12-03 Lunch"] } }, allPass(after)],
+      plan: [{ meals: [light] }], revise: [{ meals: [meal("2026-12-03", "Lunch", ["Chapati", "Tinda sabzi"])] }], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     await k.owner("POST", "/api/slot-days", { date: "2026-12-04", slot: "Lunch", dishes: [{ dish: "Rajma chawal" }] });
     await tellAndUpdate(k, { lines: [{ text: "friday lunch lighter", who: "Yogesh" }] });
-    // The family's edit is locked: not asked of the planner, not revised; Thursday's lunch was not named, so its repeat stays.
-    // A touch of a locked meal owes nothing (owed.ts): no update_plan, no plan call.
-    expect(model.purposes()).toEqual(["read"]);
-    expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Rajma chawal"]);
+    // The named lunch is planned even though the family set it on the Week page; Thursday's lunch was not named, so its repeat stays.
+    expect(model.calls.filter((c) => c.purpose === "plan")).toHaveLength(1);
+    expect(model.calls.filter((c) => c.purpose === "revise")).toHaveLength(0);
+    expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Moong dal khichdi"]);
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi", "Masoor dal"]);
   });
 

@@ -564,8 +564,9 @@ describe("fix round 4", () => {
     expect(portionHolders({ tree: [{ ...t.tree[0]!, nutrition: { on: false } }, t.tree[1]!] } as unknown as Household)).toEqual([]);
   });
 
-  // Ruling 3: a revise candidate's variety judges only repeats with a meal it changed; the kept plan's repeat it left carries.
-  it("a revise's variety judges only repeats with a meal it changed; a failing repeat left untouched carries its verdict", async () => {
+  // Ruling 3 (fix round 6: change runs only): a revise candidate's variety judges only repeats with a meal it changed; the kept
+  // plan's repeat it left carries.
+  const repeatRun = async (extra: object) => {
     const seen: ScoreInput[] = [];
     let n = 0;
     const ask: Ask = async (purpose) => ({ ok: true, json: { meals: purpose === "plan" ? [lunch("2026-12-15", "Dal"), lunch("2026-12-16", "Rice"), lunch("2026-12-17", "Dal")] : [lunch("2026-12-16", `Poha ${n++}`)] } as any });
@@ -574,13 +575,23 @@ describe("fix round 4", () => {
       { items: [v("meal", "2026-12-16 Lunch", true)] } as Scores,
     ];
     let k = 0;
-    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: rounds[Math.min(k++, 1)]! }; },
-      { ...base, range: [], targets: range.map((m) => ({ date: m.date, meal: m.meal })), maxRounds: 1 });
+    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: rounds[Math.min(k++, 1)]! }; }, { ...base, maxRounds: 1, ...extra });
     if (!r.ok) throw new Error("loop failed");
+    return seen;
+  };
+  it("a change run's revise judges only repeats with a meal it changed; a failing repeat left untouched carries its verdict", async () => {
+    const seen = await repeatRun({ change: "we like dal" });
     expect(seen[0]!.findings.some((f) => f.startsWith("Dish Dal"))).toBe(true);
     expect(seen[1]!.findings.some((f) => f.startsWith("Dish Dal"))).toBe(false);
     expect(seen[1]!.findingsKept?.some((f) => f.startsWith("Dish Dal"))).toBe(true);
     expect(seen[1]!.varietyKnown?.ok).toBe(false);
+  });
+  // Fix round 6, ruling 3: a fresh plan's revise is judged over the whole week, every repeat asked again.
+  it("a fresh plan's revise judges variety over the whole week: no kept-plan context, no carried verdict", async () => {
+    const seen = await repeatRun({ range: [], targets: range.map((m) => ({ date: m.date, meal: m.meal })) });
+    expect(seen[1]!.findings.some((f) => f.startsWith("Dish Dal"))).toBe(true);
+    expect(seen[1]!.findingsKept).toBeUndefined();
+    expect(seen[1]!.varietyKnown).toBeUndefined();
   });
 
   // Ruling 4: the keep rule's tie.

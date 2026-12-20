@@ -295,6 +295,9 @@ export type RangeResult = { ok: true; from: string; to: string; facts: Facts; tr
 
 const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook, note: m.note });
 const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.edited || m.date < today).map(mealKey));
+/** The meals a family's naming in chat never unlocks: past ones (fix round 6, ruling 8: a meal they name overrides its Week-page
+ *  edit lock; the edit lock exists to stop unasked changes). */
+const pastOf = (meals: readonly StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.date < today).map(mealKey));
 /** update_plan could not re-plan (a model down): `failed` after the first plan, `say` before it. Nothing changed, and nothing retries
  *  it (review 2 I3: no promise of a retry): they ask again, as PLAN_NOT_READY says. */
 export const COULD_NOT_UPDATE = "I couldn't update the plan just now, so nothing in it changed. Ask me again in a few minutes.";
@@ -744,8 +747,9 @@ export function cycle(d: CycleDeps) {
     const today = d.today();
     const targets = withOptions(o.targets, o.range);
     const named = new Set(targets.map(mealKey));
-    const past = lockedOf(o.range, today);
-    const locked = o.change ? new Set([...lockedSoon(o.range, today, d.time?.(), o.stored.household.routine.meals)].filter((k) => past.has(k) || !named.has(k))) : past;
+    // A meal the family named is never held by its Week-page edit (fix round 6, ruling 8); a past one always is.
+    const past = pastOf(o.range, today);
+    const locked = new Set([...(o.change ? lockedSoon(o.range, today, d.time?.(), o.stored.household.routine.meals) : lockedOf(o.range, today))].filter((k) => past.has(k) || !named.has(k)));
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets, ...(o.change ? { change: o.change } : {}),
       locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
@@ -940,7 +944,8 @@ export function cycle(d: CycleDeps) {
     if (!ahead.length) { d.log("update_plan: no plan ahead, nothing to update"); return nothing(); }
     const stored = d.households.load();
     const keys = new Set(ahead.map(mealKey));
-    const locked = lockedOf(ahead, today);
+    // A meal named in chat overrides its Week-page edit (fix round 6, ruling 8): only a past one is left out.
+    const locked = pastOf(ahead, today);
     // No meal handed over, but the change names one by its weekday and meal (fix round 5, live 15 t9b: "Change Tuesday dinner;
     // Viru said 'You pick.'" came with meals []): that meal is the one named.
     const asked = u.meals.length ? u.meals : change ? mealsNamedIn(change, ahead) : [];
@@ -955,11 +960,11 @@ export function cycle(d: CycleDeps) {
     // A meal they named that is left out is said, with why (review 2 M2): never left to read as changed.
     for (const t of leftOut) {
       const row = ahead.find((m) => mealKey(m) === mealKey(t));
-      facts.notes.push(namedLeftOut(t, !row ? "not planned" : row.edited ? "edited" : "past"));
+      facts.notes.push(namedLeftOut(t, !row ? "not planned" : "past"));
     }
     // Failing, nothing changed: why, as a fact after the first plan (`failed`), as its `say` before it (as on stage).
     const failed = (code: string): UpdatePlanResult => { d.log(`update_plan failed (${code})`); return { ok: false, facts: { ...noFacts(), failed: COULD_NOT_UPDATE }, dynamic }; };
-    // Every meal they named is left out (set on the Week page, past) and nothing else rides with the change: nothing to plan, the
+    // Every meal they named is left out (past, or not planned ahead) and nothing else rides with the change: nothing to plan, the
     // notes say why (a run over the rest of the week would change meals nobody asked about).
     if (asked.length && !named.length && !changedNeeds && !u.likes?.length && !u.targets?.length) {
       d.log("update_plan: every meal named is left out, nothing planned");
@@ -1525,7 +1530,7 @@ export function cycle(d: CycleDeps) {
       const locked = lockedOf(ahead, today);
       const familyLines = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.text);
       // A meal set on the Week page is still named (fix round 5, live 15 t9: "Change Tuesday dinner" on an edited dinner went as
-      // no meal at all, and the run planned nothing): update_plan leaves it out and says why (namedLeftOut).
+      // no meal at all, and the run planned nothing), and update_plan changes it (fix round 6, ruling 8).
       const inRange = r.touches.filter((t) => t.keep !== "option" && ahead.some((m) => mealKey(m) === mealKey(t) && (!locked.has(mealKey(t)) || m.edited)));
       owedTouches = groundedRemovals(familyLines, oneMealTouches(familyLines, inRange));
       // An owed one-time meal change (owner 18 Dec, as on stage): no line of its own; update_plan's answer gives the Butler what was
@@ -1600,8 +1605,9 @@ export function cycle(d: CycleDeps) {
           shownMeals = whole ? listedFacts(next, weekFrom(all, today), d.link(mondayOf(today))) : listedFacts(next, shown);
         }
       } else {
-        const locked = lockedOf(ahead, today);
-        const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
+        const locked = lockedOf(ahead, today), past = pastOf(ahead, today);
+        // A meal they name is changed even when set on the Week page (fix round 6, ruling 8); never a past one.
+        const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !past.has(mealKey(t));
         // A one-meal ask ("curd rice for Aarav for dinner", no day said) changes that one meal: the next one ahead.
         const familyLines = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.text);
         const asRead = oneMealTouches(familyLines, r.touches.filter(inRange));

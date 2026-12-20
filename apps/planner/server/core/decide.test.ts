@@ -37,13 +37,13 @@ const answer = (fail: Record<string, string> = {}) => (req: ModelRequest) => ({ 
   ? { id, fail: true, why: fail[id], change: `fix ${id}`, quality: 1 } : { id, fail: false, why: "fine", change: "", quality: 3 }) });
 
 describe("the items", () => {
-  it("one item a meal; no plate, cooking-session or unasked item; the ask only for a change; variety only when code found something", () => {
+  it("one item a meal; no plate, cooking-session or unasked item; the ask only for a change; variety always on a new plan", () => {
     const plan = [...day("2026-12-03"), ...day("2026-12-04")];
     const plain = scoreItems(input(plan));
-    expect(plain.items.map((x) => x.id)).toEqual(["M1", "M2", "M3", "M4"]);
-    expect(plain.items.every((x) => x.kind === "meal")).toBe(true);
-    // Variety settles as a pass with nothing to judge.
-    expect(plain.settled).toMatchObject([{ kind: "variety", ok: true }]);
+    expect(plain.items.map((x) => x.id)).toEqual(["M1", "M2", "M3", "M4", "VARIETY"]);
+    expect(plain.items.filter((x) => x.kind === "meal")).toHaveLength(4);
+    // A new plan's variety is always asked (fix round 6, ruling 3), never settled by code.
+    expect(plain.settled).toEqual([]);
     // A change with one meal changed: the ask item names it; still one item a meal, never a per-meal "unasked" item.
     const changed = scoreItems(input(plan, { change: "something lighter at dinner", changes: { "2026-12-03 Dinner": "everyone: Stew A 1 bowl, was 1.5" }, findings: ["Dish Stew A comes 2 times in a week of the plan (2026-12-03 Dinner, 2026-12-04 Dinner)"] }));
     expect(changed.items.map((x) => x.id)).toEqual(["M1", "M2", "M3", "M4", "ASK", "VARIETY"]);
@@ -66,7 +66,7 @@ describe("the items", () => {
   it("an empty or leftovers meal is an item too", () => {
     const plan = [meal("2026-12-03", "Lunch", ["Bread", "Side A"]), { ...meal("2026-12-03", "Dinner", []), status: "leftovers" as const, dishes: [], plates: [] }];
     const { items } = scoreItems(input(plan));
-    expect(items.map((x) => x.id)).toEqual(["M1", "M2"]);
+    expect(items.map((x) => x.id)).toEqual(["M1", "M2", "VARIETY"]);
     expect(items[1]!.text).toContain("Leftovers: no dishes cooked; they eat what is left of the meal before (");
   });
 });
@@ -130,8 +130,8 @@ describe("verdicts keyed by code's ids", () => {
     const { askWith } = await import("./ask");
     const r = await planScorer(askWith(model), (l) => log.push(l))(input(plan));
     expect(model.purposes()).toEqual(["score", "score"]);
-    expect(idsOf(model.calls[1]!)).toEqual(["M2"]);
-    expect(model.calls[1]!.user).toContain("Your last answer gave no verdict for these ids: M2.");
+    expect(idsOf(model.calls[1]!)).toEqual(["M2", "VARIETY"]);
+    expect(model.calls[1]!.user).toContain("Your last answer gave no verdict for these ids: M2, VARIETY.");
     expect(r.ok && r.json.items.filter((x) => x.kind === "meal").map((x) => x.ok)).toEqual([true, true]);
     expect(log.join("\n")).toContain("WARNING no verdict for M2");
   });
@@ -183,7 +183,7 @@ describe("the target item", () => {
 
   it("their day went down because of this change: the item says so and fails, naming the meals to change", async () => {
     const { item, r } = await scored(45, null);
-    expect(item.text).toContain("T1: Asha: at least 80 g protein a day.");
+    expect(item.text).toContain('T1: Asha: at least 80 g protein a day (their words: "80 g protein").');
     expect(item.text).toContain("By it: a drop");
     const t = r.ok ? r.json.items.find((x) => x.kind === "target")! : null;
     expect(t).toMatchObject({ ok: false, who: "asha", meals: ["2026-12-03 Lunch"] });
@@ -266,7 +266,7 @@ describe("whole-plan scoring", () => {
     expect(r.ok).not.toBe(false);
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score"]);
     const scores = model.calls.filter((c) => c.purpose === "score");
-    expect(scores.map(idsOf)).toEqual([["M1", "M2"], ["M1"]]);
+    expect(scores.map(idsOf)).toEqual([["M1", "M2", "VARIETY"], ["M1", "VARIETY"]]);
     expect(scores[1]!.user).toContain("- Side B: Asha");
     // The dinner, unchanged, is context in the second scoring, its verdict carried.
     expect(scores[1]!.user).not.toContain("M2: ");
@@ -327,7 +327,7 @@ describe("fix round 3", () => {
     const carried = { id: "2026-12-03 Dinner", kind: "meal" as const, ok: false, why: "earlier", change: "x", meals: ["2026-12-03 Dinner"], quality: 1 };
     const i = input(plan, { known: new Map([["2026-12-03 Dinner", carried]]) });
     const { items, settled } = scoreItems(i);
-    expect(items.map((x) => x.id)).toEqual(["M1", "M3", "M4"]);
+    expect(items.map((x) => x.id)).toEqual(["M1", "M3", "M4", "VARIETY"]);
     expect(settled.find((x) => x.id === "2026-12-03 Dinner")).toEqual(carried);
     const users: string[] = [];
     const ask = (async (_p: string, prompt: { user: string }) => { users.push(prompt.user); return { ok: true, json: answer()(prompt as ModelRequest) }; }) as never;
@@ -419,7 +419,7 @@ describe("fix round 4", () => {
   it("the variety item names only meals in the repeat it cites that may change; a carried variety verdict is settled", () => {
     const plan = [meal("2026-12-15", "Lunch", ["Dal"]), meal("2026-12-16", "Lunch", ["Rice"]), meal("2026-12-17", "Lunch", ["Dal"])];
     const f = "Dish Dal comes 2 times in a week of the plan (2026-12-15 Lunch, 2026-12-17 Lunch); not in their recent days.";
-    const { items } = scoreItems(input(plan, { findings: [f], findingsKept: ["Dish Rice comes 2 times (2026-12-16 Lunch)."] }));
+    const { items } = scoreItems(input(plan, { change: "we like dal", findings: [f], findingsKept: ["Dish Rice comes 2 times (2026-12-16 Lunch)."] }));
     const v = items.find((x) => x.kind === "variety")!;
     expect(v.text).toContain("Already in the kept plan, among meals this round did not change (context, never a failure now):");
     const got = readVerdicts({ items: [{ id: "VARIETY", fail: true, why: "dal twice", change: "swap", meals: ["M2", "M1"] }] }, items);
@@ -432,5 +432,93 @@ describe("fix round 4", () => {
   it("the rubric judges pairing by how the family's own cuisine serves the dish, the same test for every cuisine", () => {
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
     expect(s).toContain("the same test for every cuisine: a gravy their cuisine eats with rice, served with bread, fails just as a dish eaten with bread fails served with plain rice");
+  });
+});
+
+describe("fix round 6", () => {
+  const per: Record<string, number> = { Bread: 300, "Side A": 400, "Side B": 900 };
+  const numbersOf = (dish: string): DishNumbers | null => (dish in per ? { unit: "katori", per: { ...ZERO, kcal: per[dish]! }, from: "model" } as unknown as DishNumbers : null);
+  const kcalDay = (who: string, date: string, kcal: number): DayNumbers => ({ who, date, numbers: { ...ZERO, kcal }, meals: {}, partial: false });
+  const tracked = (asha: object) => ({ ...HOME, tree: HOME.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } }
+    : n.id === "asha" ? { ...n, portions: Object.keys(per).map((dish) => ({ dish, count: 1, unit: "katori", by: "model" })), ...asha } : n)) } as unknown as Household);
+
+  // Ruling 1: the wish line compares each day against the plan before the change, never only the week's mean.
+  it("a nutrient wish is shown day by day against the plan before this change, and undoing it on one day is an objection", () => {
+    const wish = { id: "lighter", text: "eat a bit lighter", meals: [], hard: false, scope: "range", said: { quote: "eat a bit lighter" }, nutrients: ["kcal"], baseline: { kcal: 1400 } };
+    const H = tracked({ needs: [wish] });
+    const plan = [meal("2026-12-03", "Lunch", ["Bread", "Side A"]), meal("2026-12-04", "Lunch", ["Bread", "Side B"])];
+    const { items } = scoreItems({ ...input(plan), household: H, numbersOf, baseDays: [kcalDay("asha", "2026-12-03", 700), kcalDay("asha", "2026-12-04", 600)], change: "Ravi likes pasta" });
+    const ask = items.find((x) => x.id === "ASK")!.text;
+    expect(ask).toContain("day by day, before this change → now: Thu 3 Dec 700 → 700; Fri 4 Dec 600 → 1200");
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("A wish about a nutrient is judged day by day against the plan before this change: a change that undoes most of what the wish gained on any day is an objection, even when the week's mean still looks kept.");
+  });
+
+  // Ruling 3: a fresh plan's variety is always asked, over the whole week, with the week as a grid; any changeable meal may be named.
+  it("a fresh plan always asks variety (never settled by code), shows the week as a day-by-slot grid, and lets the scorer name any meal that may change", () => {
+    const plan = [...day("2026-12-03"), ...day("2026-12-04")];
+    const fresh = scoreItems(input(plan));
+    const v = fresh.items.find((x) => x.kind === "variety")!;
+    expect(v).toBeDefined();
+    expect(fresh.settled.some((x) => x.kind === "variety")).toBe(false);
+    expect(v.text).toContain("The week, day by day (each meal's dishes):");
+    expect(v.text).toContain("- Thu 3 Dec: Lunch: Bread, Side A | Dinner: Base, Stew A");
+    expect(v.allowed).toEqual(plan.map((m) => `${m.date} ${m.meal}`));
+    const got = readVerdicts({ items: [{ id: "VARIETY", fail: true, why: "stew every night", change: "swap", meals: ["M2", "2026-12-04 Dinner"] }] }, fresh.items);
+    expect(got.get("VARIETY")!.meals).toEqual(["2026-12-03 Dinner", "2026-12-04 Dinner"]);
+    // A change run with nothing found still settles variety as a pass (the changed-meals-only rule stands).
+    const change = scoreItems(input(plan, { change: "less oil" }));
+    expect(change.items.some((x) => x.kind === "variety")).toBe(false);
+    expect(change.settled).toContainEqual(expect.objectContaining({ kind: "variety", ok: true }));
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("On a new plan the whole week is judged in every round");
+  });
+
+  // Ruling 4: a maximum's lower day is never a miss; an "around" target counts days far under as well as far over.
+  it("the target rubric: a lower day on a maximum is never a miss; an around target counts days far under too; the item gives the family's words", () => {
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("For an \"at most\" target only days over the limit count: a day under it, or lower than before, is never a miss.");
+    expect(s).toContain("For a target the family aims at (their words say about or around a number, or it has both a least and a most), days far under count as well as days far over, on the same scale.");
+    const H = tracked({ targets: [{ id: "k", nutrient: "kcal", max: 1800, said: { quote: "around 1800 calories" } }] });
+    const plan = [meal("2026-12-03", "Lunch", ["Bread", "Side A"])];
+    const t = scoreItems({ ...input(plan), household: H, numbersOf, baseDays: [] }).items.find((x) => x.kind === "target")!;
+    expect(t.text).toContain('T1: Asha: at most 1800 kcal a day (their words: "around 1800 calories").');
+  });
+
+  // Ruling 5: a target's what-to-change names only meals code sends back; code sends back the changeable meals it names too.
+  it("a target item lists the meals code sends back; the scorer may add only that person's changeable meals, and code sends those too", async () => {
+    const { sendBack } = await import("./decide");
+    const H = tracked({ targets: [{ id: "k", nutrient: "kcal", max: 600, said: { quote: "at most 600 calories" } }] });
+    const plan = [meal("2026-12-03", "Lunch", ["Bread", "Side A"]), meal("2026-12-04", "Lunch", ["Bread", "Side A"]), meal("2026-12-04", "Dinner", ["Bread"], ["ravi"])];
+    const { items } = scoreItems({ ...input(plan), changeable: ["2026-12-03 Lunch", "2026-12-04 Lunch"], household: H, numbersOf, baseDays: [] });
+    const t = items.find((x) => x.kind === "target")!;
+    expect(t.text).toContain("Meals code sends back if this fails: Thu 3 Dec Lunch (2026-12-03 Lunch), Fri 4 Dec Lunch (2026-12-04 Lunch). What to change names only these meals, or others you list under meals from: 2026-12-03 Lunch, 2026-12-04 Lunch.");
+    expect(t.allowed).toEqual(["2026-12-03 Lunch", "2026-12-04 Lunch"]);
+    const got = readVerdicts({ items: [{ id: t.id, fail: true, why: "over", change: "lighter lunch", meals: ["2026-12-04 Lunch", "2026-12-04 Dinner"] }] }, items).get(t.id)!;
+    expect(got.meals).toEqual(["2026-12-04 Lunch"]);
+    expect(got.named).toEqual(["2026-12-04 Lunch"]);
+    expect(sendBack(got, ["2026-12-03 Lunch"])).toEqual(["2026-12-03 Lunch", "2026-12-04 Lunch"]);
+    expect(sendBack({ ...got, named: [] }, ["2026-12-03 Lunch"])).toEqual(["2026-12-03 Lunch"]);
+    expect(sendBack(got, [])).toEqual(["2026-12-04 Lunch"]);
+  });
+
+  // Ruling 6: a meal at the bar (2 of 4) passes; below it fails; the rubric and the schema say the same.
+  it("a meal's pass follows its quality against the bar: 2 or more passes, below 2 fails", () => {
+    const plan = day("2026-12-03");
+    const { items } = scoreItems(input(plan));
+    const got = readVerdicts({ items: [{ id: "M1", fail: true, why: "a bit plain", change: "x", quality: 2 }, { id: "M2", fail: false, why: "fine", change: "", quality: 1 }] }, items);
+    expect(got.get("M1")).toMatchObject({ ok: true, quality: 2, change: "" });
+    expect(got.get("M2")).toMatchObject({ ok: false, quality: 1 });
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("2 is the bar: a meal at 2 or more passes (fail false), below 2 fails (fail true)");
+    expect((SCORER_SCHEMA.properties.items.items.properties.quality as { description?: string }).description).toContain("2 or more passes, below 2 fails");
+  });
+
+  // Ruling 2: a dish added for one person's like goes where the family eats that kind of dish and replaces one of the same role.
+  it("the rubric and the plan prompt place a like by the family's own meal pattern, replacing a dish of the same role", () => {
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("a dish added for one person's like is at a meal where this family does not eat that kind of dish (their own days and words for that meal show what they eat there), or sits on a plate beside a dish of the same role (two bases, two mains) instead of replacing one;");
+    const p = planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never, "plan").system.replace(/\s+/g, " ");
+    expect(p).toContain("A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.");
   });
 });

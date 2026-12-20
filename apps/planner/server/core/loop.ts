@@ -23,7 +23,7 @@
 // names (familyNames) and portions on their measure steps (onStep). Code never adds or takes off a dish.
 import type { Ask } from "./ask";
 import { mealLine, nameOf } from "./context";
-import { mealSig, targetDayLines, targetFacts } from "./decide";
+import { mealSig, sendBack, targetDayLines, targetFacts } from "./decide";
 import { norm } from "./catalog";
 import { dayLabel, mondayOf } from "../dates";
 import { COUNT, dishKey } from "./shapes";
@@ -265,6 +265,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
    *  run changed; the rest of the plan goes to the scorer as context only. Set after the first plan and fixed for the run, so rounds
    *  compare; a plan-again round (an ask that failed with no meal to change) adds the meals it changed once it is kept. */
   let scope = new Set<string>();
+  /** A new plan (a first or week plan): no change, and no meal the family asked for (fix round 6, ruling 3). */
+  const fresh = !i.change && !i.targets.some((t) => !!t.want?.trim() || !!t.remove?.length);
   const scopeOf = (current: readonly PlannedMeal[], base: ReadonlySet<string> = new Set()): Set<string> => new Set([...base, ...(i.change
     ? [...mustPlan, ...changedIn(current).filter((m) => !i.locked.has(mealKey(m))).map(mealKey)]
     : current.filter(mayChange).map(mealKey))]);
@@ -436,10 +438,11 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const changes = changesOf(current);
     const toScore = current.filter((m) => sc.has(mealKey(m)) && m.status !== "skip");
     const variety = varietyOf(current);
-    // A revise round's variety (fix round 4, ruling 3): only repeats with a meal this round changed are judged; the rest are the kept
-    // plan's, context, and a failing repeat the kept plan's verdict named, still there untouched, carries that verdict.
+    // A change run's revise round (fix round 4, ruling 3): only repeats with a meal this round changed are judged; the rest are the
+    // kept plan's, context, and a failing repeat the kept plan's verdict named, still there untouched, carries that verdict. A new
+    // plan's revise is judged over the whole week, every round (fix round 6, ruling 3).
     let findingsKept: string[] = [], varietyKnown: Verdict | undefined;
-    if (round) {
+    if (round && !fresh) {
       const moved = movedFrom(round.base, current);
       const touches = (f: string) => moved.some((k) => f.includes(k));
       findingsKept = variety.judged.filter((f) => !touches(f));
@@ -451,7 +454,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     const facts = factsOf(current, sc);
     const knownTargets = new Map([...facts].flatMap(([key, f]) => { const was = targetVerdictBy.get(`${key}|${f.sig}`); return was ? [[key, was] as const] : []; }));
     const by = Object.fromEntries([...askedBy].filter(([k]) => !!changes[k]).map(([k, v]) => [k, [...v].join(" and ")]));
-    const input: ScoreInput = { household: hh(current), plan: current, history: i.history, toScore, changeable: changeable(current, sc), findings: variety.judged,
+    const input: ScoreInput = { household: hh(current), plan: current, history: i.history, toScore, changeable: changeable(current, sc), findings: variety.judged, fresh,
       notes: codeNotes(current), changes, ...(i.change ? { change: i.change } : {}), wants: Object.fromEntries(Object.entries(wants).filter(([k]) => mustPlan.has(k) || !!changes[k])), removed: removes,
       ...(numbersBook ? { numbersOf, baseDays } : {}), ...(i.told ? { told: i.told } : {}), dishes: theirNames,
       ...(variety.before.length ? { findingsBefore: variety.before } : {}), ...(Object.keys(by).length ? { askedBy: by } : {}), ...(left.length ? { leftOut: [...left] } : {}),
@@ -542,7 +545,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
     // A failing target sends back every changeable meal that person eats on each day over the limit or noticeably lowered, from the
     // kept plan this round (fix round 4, ruling 5); none found, the meals its verdict named.
     const facts = factsOf(best);
-    const sent: Scores = { items: bestScores.items.map((x) => x.kind === "target" && !x.ok && facts.get(x.id)?.send.length ? { ...x, meals: facts.get(x.id)!.send } : x) };
+    // The changeable meals the scorer named for it go back too (fix round 6, ruling 5: its what to change names only these).
+    const sent: Scores = { items: bestScores.items.map((x) => x.kind === "target" && !x.ok && facts.get(x.id)?.send.length ? { ...x, meals: sendBack(x, facts.get(x.id)!.send) } : x) };
     // The scorer's failing meals in scope that may change, with its reasons (score.ts failing): code adds none of its own.
     const fails = [...failing(sent)].filter(([k]) => scope.has(k) && best.some((m) => mealKey(m) === k && mayChange(m)));
     // The ask failing, now or in a dropped round, whether or not it named a meal (fix round 4, ruling 1; I1, review 2): the plan call
