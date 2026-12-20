@@ -441,7 +441,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** A plan's answer. After the first plan (`dynamic`, owner 19 Dec) its meals and the Week page link as facts, its questions as
    *  `confirm`; before it, the plan's text, posted by Flock as written (post_message, owner 10 Dec: the Butler retyping it dropped a
    *  day's header line). Failing, why, as a fact (nothing retries it). */
-  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null; dynamic?: boolean }) => {
+  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null; dynamic?: boolean; replan?: boolean }) => {
     const household = await d.household().catch(() => null);
     const r = await d.cycle.planRange(from, days, opts);
     if (!r.ok) return { ok: false, reason: r.code, ...factsBody(opts?.dynamic ? planFactsOf(r.facts) : preFactsOf(r.facts), household) };
@@ -461,7 +461,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= PLAN_DAYS_MAX ? v : refuse(`days must be a whole number from 1 to ${PLAN_DAYS_MAX}`);
   };
 
-  // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
+  // plan { from?, days? } or { week_start?, replan? }: a whole week from its Monday, or some days; with neither, the setup's plan
   // (FIRST_PLAN_DAYS from its first day: firstPlanStart), whose days already planned are kept as they are.
   // While the setup questions are not done, a plan is a quick answer to what they asked (QUICK_PLAN_DAYS with no days given),
   // never the first plan, and its ask offers to go on with the questions. Once they are all asked, the first plan is
@@ -553,8 +553,11 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     }
     // After the first plan (owner 19 Dec) a plan asked for is answered as facts (its meals, the Week page link), never as text.
     const dynamic = afterFirstPlan(stored.setup) && !quick;
-    // A week or some days: only the days not planned yet, from the first open one; all planned, those days as they are (removal
-    // round, live 16: "plan next week" re-planned days already planned and replaced a family dish).
+    // "Redo the week" (stage's way, owner 20 Dec: { week_start, replan: true }) plans the week again: every meal of it not locked
+    // (past, edited on the page, today's too close to cook), days already planned too.
+    if (b.week_start !== undefined && b.replan === true) return { body: await range(from, days, { quick, dynamic, replan: true }) };
+    // A week or some days: only the days not planned yet, from the first open one; all planned, those days as they are (live 16:
+    // "plan next week" went down the replan path and re-planned days already planned).
     const planned = new Set(plannedDates());
     const open = datesFrom(from, days).filter((x) => !planned.has(x));
     if (!open.length) {

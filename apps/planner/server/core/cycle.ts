@@ -278,6 +278,8 @@ export const afterFirstPlan = (setup: Pick<Stored["setup"], "firstPlan" | "doneA
 export const PLAN_FITS = "The plan already fits that.";
 /** The fact when the scorer found the change asked not made and no meal changed (review 2 I7): never PLAN_FITS. */
 export const NOT_FITTED = "What they asked could not be fitted into the plan, so it was not done: no meal changed. Say so plainly.";
+/** The fact when "redo the week" finds every meal of those days locked (review 2 M5): nothing was planned again. */
+export const NOTHING_REPLANNED = "Nothing could be planned again: every meal of those days is past, set on the Week page, or too close to cook. No meal changed.";
 /** The fact for a meal the family named that update_plan left out (review 2 M2): why, so it is never said as changed. */
 export const namedLeftOut = (m: { date: string; meal: string }, why: "past" | "edited" | "not planned"): string =>
   `${weekdayLong(m.date)} ${m.meal.toLowerCase()} was not changed: ${why === "edited" ? "it was set on the Week page, so it stays as the family set it" : why === "past" ? "it is past" : "it is not planned yet, so it is planned with its day"}.`;
@@ -741,7 +743,9 @@ export function cycle(d: CycleDeps) {
     /** The change the family asked for, in their words (owner, 20 Dec): every unlocked meal of the range may change for it, and
      *  the plan returns only those it changes. Its locked meals are lockedSoon's (today's too close to cook too), a meal they
      *  named excepted. */
-    change?: string | null }) {
+    change?: string | null;
+    /** Meals of the range no round may change (a week planned again: lockedSoon's), beside the ones already locked. */
+    hold?: ReadonlySet<string> }) {
     const today = d.today();
     const targets = withOptions(o.targets, o.range);
     const named = new Set(targets.map(mealKey));
@@ -749,7 +753,7 @@ export function cycle(d: CycleDeps) {
     const past = pastOf(o.range, today);
     const locked = new Set([...(o.change ? lockedSoon(o.range, today, d.time?.(), o.stored.household.routine.meals) : lockedOf(o.range, today))].filter((k) => past.has(k) || !named.has(k)));
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets, ...(o.change ? { change: o.change } : {}),
-      locked, history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
+      locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds,
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
       told: toldOf(o.stored.household),
       ...(o.quiet ? {} : { weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
@@ -1937,13 +1941,15 @@ export function cycle(d: CycleDeps) {
 
   /** Plan `days` days from `from`: every meal of the routine on each date, the family's own edits kept. `fillOnly`: only the
    *  slot-days with no saved plan. The reply's words come back too, for a turn that joins steps into one message. */
-  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean } = {}): Promise<{ ok: true; from: string; to: string; shown: { text: string; days: ReadonlySet<string> }; meals: PlannedMeal[]; list: PlannedMeal[]; trace: string[] } | { ok: false; code: string; trace: string[] }> {
+  async function rangeRun(from: string, days: number, opts: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; noLink?: boolean; quiet?: boolean; replan?: boolean } = {}): Promise<{ ok: true; from: string; to: string; shown: { text: string; days: ReadonlySet<string> }; meals: PlannedMeal[]; list: PlannedMeal[]; trace: string[] } | { ok: false; code: string; trace: string[] }> {
     const trace: string[] = [];
     const stored = d.households.load();
     const to = addDays(from, days - 1);
     const range = d.plans.list(from, to);
     const today = d.today();
-    const locked = lockedOf(range, today);
+    // A week planned again (plan { week_start, replan }: "redo the week") keeps what is locked: past meals, those edited on the page,
+    // and today's too close to cook (lockedSoon); no round may change them.
+    const locked = opts.replan ? lockedSoon(range, today, d.time?.(), stored.household.routine.meals) : lockedOf(range, today);
     // The slot-days of the range: the ones the family eats out, orders in or skips are saved as that; the rest are planned.
     const savedKeys = new Set(range.map(mealKey));
     // A meal whose setup question they skipped ("leave breakfast, plan lunch and dinner") is not planned until they ask for it.
@@ -1952,11 +1958,14 @@ export function cycle(d: CycleDeps) {
     const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)) && !(opts.fillOnly && savedKeys.has(mealKey(t)))
       && !skippedMeals.has(t.meal.trim().toLowerCase()) && !(opts.fromMinute != null && t.date === from && mealMinutes(stored.household.routine.meals, t.meal) < opts.fromMinute));
     if (opts.fillOnly && !all.length) return { ok: false, code: "nothing_to_fill", trace };
+    // "Redo the week" with every meal locked (review 2 M5): nothing to plan again, never answered as planned.
+    if (opts.replan && !all.length) return { ok: false, code: "nothing_to_replan", trace };
     const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
     if (off.length) d.plans.save(off, "app");
     const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
+    const hold = opts.replan ? locked : undefined;
     const done = await planRun({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, trace, changedNeeds: null,
-      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}) });
+      shown: () => inOrder(stored, d.plans.list(from, to)), ...(opts.quiet ? { quiet: true } : {}), ...(hold ? { hold } : {}) });
     // The view is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, trace };
@@ -1991,14 +2000,14 @@ export function cycle(d: CycleDeps) {
   /** Plan some days (plan's answer: the view and the facts beside it). `first`: the setup's first plan (kept as setup.firstPlan),
    *  with the ask to OK it. `quick`: asked for during the setup questions: with the ask to go on with them (SETUP_OFFER).
    *  `fromMinute`: the first day only from the meals eaten at or after it. */
-  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; dynamic?: boolean }): Promise<RangeResult> {
+  async function planRange(from: string, days: number, opts?: { fillOnly?: boolean; first?: boolean; quick?: boolean; fromMinute?: number | null; dynamic?: boolean; replan?: boolean }): Promise<RangeResult> {
     lastRun = { portions: [] };
     const firstNow = !!opts?.first && !d.households.load().setup.firstPlan;
     const r = await rangeRun(from, days, opts);
     if (!r.ok) {
       // A first plan whose days were all planned already (a quick plan before it covered them) is still the first plan.
       if (opts?.first && r.code === "nothing_to_fill") markFirst(from, addDays(from, days - 1));
-      return { ok: false, code: r.code, facts: { ...noFacts(), ...(r.code === "nothing_to_fill" ? {} : { failed: PLAN_NOT_READY }) }, trace: r.trace };
+      return { ok: false, code: r.code, facts: { ...noFacts(), ...(r.code === "nothing_to_fill" ? {} : r.code === "nothing_to_replan" ? { notes: [NOTHING_REPLANNED] } : { failed: PLAN_NOT_READY }) }, trace: r.trace };
     }
     const stored = d.households.load();
     const facts: Facts = { ...noFacts(), view: r.shown.text, viewDates: [...r.shown.days].sort(), planned: { from: r.from, to: r.to } };

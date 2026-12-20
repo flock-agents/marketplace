@@ -10,7 +10,7 @@ import type { ModelRequest } from "../model";
 import { routineEnv } from "../routines/ctx";
 import { reminder } from "../routines/reminders";
 import { weeklyPlan } from "../routines/weekly-plan";
-import { PLAN_NOT_READY } from "./cycle";
+import { NOTHING_REPLANNED, PLAN_NOT_READY } from "./cycle";
 
 /** Fri 11 Dec 2026, 15:00 in India (the household's clock), whatever the server's zone. */
 const FRI_3PM = new Date("2026-12-11T09:30:00Z");
@@ -223,9 +223,9 @@ describe("the routines on the real cycle", () => {
 });
 
 // Live run 6: "Plan next week." re-planned Mon to Wed, which the setup had already planned. Owner, 16 Dec: plan only the days not
-// planned yet. Removal round (live 16 bug 1): `{ week_start }` too fills only the days nobody has planned yet; changing planned
-// meals is a change the family asks for (tell).
-describe("plan { from, days } and { week_start } plan only the days not planned yet", () => {
+// planned yet. Owner, 20 Dec (stage's way): "redo the week" re-plans the week, keeping its locked meals. Live 16 bug 1: "plan next
+// week" went down that path; `{ week_start }` alone fills only the days with no plan, `{ week_start, replan: true }` is the redo.
+describe("plan { from, days } and { week_start } plan only the days not planned yet; { week_start, replan: true } re-plans the week", () => {
   it("next week with Mon to Wed planned: { from, days } asks only for Thu to Sun, Mon to Wed stay as they were", async () => {
     const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
     const k = await home(model, LOVE_HORN, days("2026-12-14", 3), SUN_11AM);
@@ -259,6 +259,23 @@ describe("plan { from, days } and { week_start } plan only the days not planned 
     expect(k.planner.week.plans.list("2026-12-07", "2026-12-13").every((m) => m.dishes.includes("Old dish"))).toBe(true);
   });
 
+  it("{ week_start, replan: true } with Mon to Wed planned: the whole week is asked for again (redo the week)", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-14", 3), SUN_11AM);
+    const r = await k.op("plan", { week_start: "2026-12-14", replan: true });
+    expect(r.ok).toBe(true);
+    expect([...new Set(askedIds(model.calls.find((c) => c.purpose === "plan")!).map((x) => x.date))]).toEqual(days("2026-12-14", 7));
+    expect(k.dates()).toEqual(days("2026-12-14", 7));
+  });
+
+  it("{ week_start, replan: true } keeps the locked meals: past days and today's lunch, too close to cook, are never asked for again", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-12-07", 7), SUN_11AM);
+    await k.op("plan", { week_start: "2026-12-07", replan: true });
+    expect(askedIds(model.calls.find((c) => c.purpose === "plan")!)).toEqual([{ date: "2026-12-13", meal: "Dinner" }]);
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-13").filter((m) => m.dishes.includes("Old dish")).length).toBe(13);
+  });
+
   // Review 2 M4: an answer never carries an empty `message` (the Butler would send nothing, or say something of its own).
   it("before the first plan, days all planned already: no message at all, never an empty one", async () => {
     const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
@@ -269,6 +286,19 @@ describe("plan { from, days } and { week_start } plan only the days not planned 
     const none = await k.op("update_plan", {});
     expect(none).toMatchObject({ ok: true, nothing_owed: true });
     expect("message" in none).toBe(false);
+  });
+
+  // Review 2 M5: "redo the week" with every meal of it locked plans nothing, and says so: never answered as planned, never as a
+  // plan that failed.
+  it("{ week_start, replan: true } with every meal locked: nothing planned again, no model call, said plainly", async () => {
+    const model = fakeModel({ plan: [answer(everyday)], score: [PASS] });
+    const k = await home(model, LOVE_HORN, days("2026-11-30", 7), SUN_11AM);
+    const r = await k.op("plan", { week_start: "2026-11-30", replan: true });
+    expect(r).toMatchObject({ ok: false, reason: "nothing_to_replan" });
+    expect(JSON.stringify(r)).toContain(NOTHING_REPLANNED);
+    expect(JSON.stringify(r)).not.toContain(PLAN_NOT_READY);
+    expect(model.calls).toHaveLength(0);
+    expect(k.planner.week.plans.list("2026-11-30", "2026-12-06").every((m) => m.dishes.includes("Old dish"))).toBe(true);
   });
 
   it("some days with a gap in the middle: only the gap; every day planned already: nothing planned, no model call", async () => {

@@ -532,7 +532,7 @@
       },
       {
         "name": "plan",
-        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan the days not planned yet (all planned: already_planned, with those days as facts); week_start plans the days of that week not planned yet (\"plan next week\"); meals already planned are changed only through tell, like any change (\"redo the week\"). The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, send_to, instructions } for the setup's first plan and any plan before it (send message word for word, only to the people in send_to) or { ok: false, facts: { failed }, facts_say }. Once the first plan is made it answers { ok, from, to, facts: { meals, week_link, nutrition? }, facts_say, send_to, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday, replan?: true }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan the days not planned yet (all planned: already_planned, with those days as facts); week_start plans the days of that week not planned yet (\"plan next week\"); week_start with replan: true, only when the family asks to redo or re-plan days already planned (\"redo the week\"), plans the whole week again, keeping the meals that are locked (past, edited on the page, too close to cook). The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, send_to, instructions } for the setup's first plan and any plan before it (send message word for word, only to the people in send_to) or { ok: false, facts: { failed }, facts_say }. Once the first plan is made it answers { ok, from, to, facts: { meals, week_link, nutrition? }, facts_say, send_to, confirm } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says, and ask its confirm.",
         "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
@@ -550,6 +550,10 @@
             "week_start": {
               "type": "string",
               "description": "A week's Monday, YYYY-MM-DD"
+            },
+            "replan": {
+              "type": "boolean",
+              "description": "With week_start, only when the family asks to redo or re-plan days already planned (\"redo the week\"): plans the week again, keeping its locked meals. Never for \"plan next week\"."
             }
           },
           "additionalProperties": false
