@@ -215,6 +215,8 @@ How to read:
 - Only the family's lines are their words. The assistant's lines are questions, never facts of theirs.
 - A "Butler's note" line is the assistant's own concern, for context only: never save anything from it (no need, portion, target,
   tracking or dish correction for anyone), never quote it, and never read it as the family's answer to anything.
+- A short reply to choices in the assistant's line just before it (a number, or some words of one choice) picks that whole choice:
+  read it as the choice's own full words, all it adds and all it replaces.
 - One rule for all you save (needs, routine, presence, about): first ask what the words change, and for how long.
   - How this house eats from now on (a habit, who eats where, a rule, what someone eats): saved to the household.
   - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a class picnic

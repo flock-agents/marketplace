@@ -19,6 +19,17 @@ describe("tell's lines", () => {
     expect(p.system).toContain("A \"Butler's note\" line is the assistant's own concern, for context only: never save anything from it");
   });
 
+  test("the Butler passes its own last message whole, choices included, and the read takes a short reply as the whole choice (live 17 t5)", async () => {
+    const { READ_SYSTEM } = await import("./read");
+    const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
+    const tell = m.agentInterface.operations.find((o: { name: string }) => o.name === "tell");
+    const guide = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8").replace(/\s+/g, " ");
+    expect(tell.description).toContain("your own last message before them too, whole and exactly as they saw it, any choices in it included, who: your name;");
+    expect(tell.description).not.toContain("your own question before them too");
+    expect(guide).toContain("Several messages in a row go in one call, with your own last message before them, whole and exactly as they saw it, any choices in it included (who: your name).");
+    expect(READ_SYSTEM.replace(/\s+/g, " ")).toContain("A short reply to choices in the assistant's line just before it (a number, or some words of one choice) picks that whole choice: read it as the choice's own full words, all it adds and all it replaces.");
+  });
+
   test("Flock's chat alone is read, its Butler lines as the assistant's", () => {
     const lines = tellLines({ chat: [{ id: "a1", who: "Butler", text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }] });
     expect(lines).toEqual([{ id: "a1", who: ASSISTANT, text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }]);

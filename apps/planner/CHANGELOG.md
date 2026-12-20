@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.18
+
+- When the family picks one of the choices the Butler showed (by its number or a few of its words), the Butler now passes its whole message on with their answer, so the Meal Planner reads the full choice they picked, including what it replaces.
+
 ## 5.7.0-beta.17
 
 - When the family picks a dish in place of another, the new dish now replaces that one on the plate. The old dish comes off; the new one is no longer added on top of it.
