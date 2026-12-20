@@ -10,6 +10,7 @@ Fixes from the fourth rounds eval and its judges.
 - Daily targets: for an "at most" target, a day under the limit or lower than before is never a miss. For a target the family aims at ("about 1800 calories"), days far under count as well as days far over. The checker sees the family's own words for each target.
 - A failing target's "what to change" names only meals that are sent back for fixing, and the meals the checker names for a target are sent back along with the days over the limit.
 - A meal scored at the bar (2 of 4) passes; below 2 fails. Before, some meals at 2 were marked failing.
+- The checker's own pass or fail for a meal always decides. The checker is told a meal fails only below 2, and a broken hard rule always fails at 0. If its score and its pass or fail disagree, its pass or fail is kept and a warning is logged.
 - A meal set on the Week page can now be changed by naming it in chat ("Change Tuesday dinner"). A re-plan that does not name it still leaves it as the family set it. Past meals stay as they are.
 
 ## 5.7.0-beta.12

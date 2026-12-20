@@ -30,7 +30,8 @@ import { allNeeds, holdsFor, mealKey, scopeOf, type Household, type PlannedMeal 
 
 /** How many recent days the scorer is shown before the plan: the family's own days are what "always" and "usual" mean. */
 export const RECENT_DAYS = 14;
-/** A meal's quality at or above this passes (0 to 4; fix round 6, ruling 6: the bar the rubric states). */
+/** The bar the rubric states for a meal's quality (0 to 4; fix round 6, ruling 6): a meal fails only below it. The fail flag decides;
+ *  a quality on the other side of the bar is only logged. */
 export const QUALITY_BAR = 2;
 
 /** Code's margin for a target's day going down (fix round 2, 21 Dec): the mean a day over the plan's days moved at least 5% of the
@@ -107,13 +108,13 @@ What to change, for any failing item, never takes a target holder's day further 
 Answer every item id exactly once: why (one or two plain sentences: what is wrong and whose, or why it is fine), fail (true or
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
 or target item: the ids of the meals to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
-acceptable, 0 not a meal for them; 2 is the bar: a meal at 2 or more passes (fail false), below 2 fails (fail true); a broken hard
-rule is 0). Return JSON.`;
+acceptable, 0 not a meal for them; 2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no
+fail; a broken hard rule is always fail with quality 0). Return JSON.`;
 
 export const SCORER_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
   id: { type: "string" }, why: { type: "string" }, fail: { type: "boolean" }, change: { type: "string" },
   meals: { type: "array", items: { type: "string" } },
-  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: 2 or more passes, below 2 fails (fail matches it). Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
+  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2; a broken hard rule is fail with 0. Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
 
 /** One item to judge: `id` code's (M1.. a meal, ASK, VARIETY, T1.. a target), `key` what the verdict is kept under (the meal's key,
  *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing plan or
@@ -455,9 +456,9 @@ export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: str
     if (!it) { if (str(a?.id)) log(`decide: an answer under an unknown id ${JSON.stringify(str(a?.id))} dropped`); continue; }
     if (typeof a?.fail !== "boolean" || out.has(it.id)) continue;
     const q = typeof a.quality === "number" && Number.isFinite(a.quality) ? Math.max(0, Math.min(4, a.quality)) : null;
-    // A meal's pass follows its quality against the bar (fix round 6, ruling 6): 2 or more passes, below 2 fails.
-    const ok = it.kind === "meal" && q !== null ? q >= QUALITY_BAR : !a.fail;
-    if (it.kind === "meal" && q !== null && ok === a.fail) log(`decide: ${it.id} answered fail ${a.fail} at quality ${q}: read by the bar as ${ok ? "a pass" : "a fail"}`);
+    // The model's fail flag decides (fix round 6, ruling 6 follow-up): a quality that disagrees with it never overrides it, logged.
+    const ok = !a.fail;
+    if (it.kind === "meal" && q !== null && (q >= QUALITY_BAR) !== ok) log(`decide: WARNING ${it.id} answered fail ${a.fail} at quality ${q} (the bar is ${QUALITY_BAR}): the fail flag is kept`);
     const raw = (Array.isArray(a.meals) ? a.meals : []).map((x) => str(x));
     const named = it.allowed
       ? raw.map((x) => mealOf.get(x.toLowerCase()) ?? it.allowed!.find((k) => k.toLowerCase() === x.toLowerCase())).filter((x): x is string => !!x && it.allowed!.includes(x))

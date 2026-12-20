@@ -502,16 +502,19 @@ describe("fix round 6", () => {
     expect(sendBack(got, [])).toEqual(["2026-12-04 Lunch"]);
   });
 
-  // Ruling 6: a meal at the bar (2 of 4) passes; below it fails; the rubric and the schema say the same.
-  it("a meal's pass follows its quality against the bar: 2 or more passes, below 2 fails", () => {
+  // Ruling 6 (and its follow-up): the rubric says a meal fails only below the bar (2 of 4) and a broken hard rule is fail at 0; the
+  // model's fail flag decides, and a quality that disagrees is only logged.
+  it("the fail flag decides: a meal flagged fail at quality 2 stays fail, one passed at 1 stays a pass, each logged", () => {
     const plan = day("2026-12-03");
     const { items } = scoreItems(input(plan));
-    const got = readVerdicts({ items: [{ id: "M1", fail: true, why: "a bit plain", change: "x", quality: 2 }, { id: "M2", fail: false, why: "fine", change: "", quality: 1 }] }, items);
-    expect(got.get("M1")).toMatchObject({ ok: true, quality: 2, change: "" });
-    expect(got.get("M2")).toMatchObject({ ok: false, quality: 1 });
+    const log: string[] = [];
+    const got = readVerdicts({ items: [{ id: "M1", fail: true, why: "a bit plain", change: "x", quality: 2 }, { id: "M2", fail: false, why: "fine", change: "", quality: 1 }] }, items, (l) => log.push(l));
+    expect(got.get("M1")).toMatchObject({ ok: false, quality: 2, change: "x" });
+    expect(got.get("M2")).toMatchObject({ ok: true, quality: 1 });
+    expect(log.filter((l) => l.includes("WARNING") && l.includes("the fail flag is kept"))).toHaveLength(2);
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
-    expect(s).toContain("2 is the bar: a meal at 2 or more passes (fail false), below 2 fails (fail true)");
-    expect((SCORER_SCHEMA.properties.items.items.properties.quality as { description?: string }).description).toContain("2 or more passes, below 2 fails");
+    expect(s).toContain("2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no fail; a broken hard rule is always fail with quality 0");
+    expect((SCORER_SCHEMA.properties.items.items.properties.quality as { description?: string }).description).toContain("a meal fails only below 2; a broken hard rule is fail with 0");
   });
 
   // Ruling 2: a dish added for one person's like goes where the family eats that kind of dish and replaces one of the same role.
