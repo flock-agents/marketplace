@@ -13,7 +13,7 @@
 // The rubric is principles grounded in the family's own data code passes in (their recent days, words, code's numbers and findings,
 // which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; the loop keeps a round
 // only when it fails fewer items. A call that fails is asked once more (fix round 2, 21 Dec).
-import { dayLabel } from "../dates";
+import { dayLabel, weekdayOf } from "../dates";
 import { STOP_CODES } from "../model";
 import type { Ask, Asked } from "./ask";
 import { dishesLine, nameOf } from "./context";
@@ -233,6 +233,19 @@ export function weekGrid(i: Pick<ScoreInput, "household" | "plan">): string[] {
   return dates.map((date) => `- ${dayLabel(date)}: ${i.plan.filter((m) => m.date === date).sort((a, b) => rank(a) - rank(b)).map((m) => dishesLine(m).slice(11)).join(" | ")}`);
 }
 
+/** Each dish at the same meal more than once in the plan's own days, as plain facts for the variety item (follow-up 2, owner after
+ *  eval 5): "Stew: 4 dinners (Thu, Sat, Mon, Wed)". Only a count: no staples, no history, no verdict. */
+export function repeatLines(plan: readonly PlannedMeal[]): string[] {
+  const seen = new Map<string, { dish: string; meal: string; dates: string[] }>();
+  for (const m of [...plan].sort((a, b) => a.date.localeCompare(b.date))) for (const dish of new Set(m.dishes)) {
+    const k = `${m.meal.trim().toLowerCase()}|${dish.trim().toLowerCase()}`;
+    const e = seen.get(k) ?? { dish, meal: m.meal.trim().toLowerCase(), dates: [] };
+    e.dates.push(m.date); seen.set(k, e);
+  }
+  const plural = (w: string) => (/(s|x|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
+  return [...seen.values()].filter((e) => e.dates.length > 1).map((e) => `  - ${e.dish}: ${e.dates.length} ${plural(e.meal)} (${e.dates.map(weekdayOf).join(", ")})`);
+}
+
 /** Every item for a plan, with code's ids, and the meals settled without asking (a revise round's unchanged meals, `known`). */
 export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdict[] } {
   const h = i.household, items: ScoreItem[] = [], settled: Verdict[] = [];
@@ -264,8 +277,10 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
   }
   // Variety is always the scorer's to judge, from the plan's days (printed once) against their recent days.
   const often = allNeeds(h).filter((x) => scopeOf(x) === "range").map((x) => `${nameOf(h.tree, x.node)}: ${x.text}`);
+  const repeats = repeatLines(i.plan);
   items.push({ id: "VARIETY", kind: "variety", key: "variety", meals: [], fallback: [], text: [
     "VARIETY: the dishes across the plan's days (the plan above) against their recent days",
+    ...(repeats.length ? ["  Code's count, from the plan's days only (facts, not verdicts): a dish at the same meal more than once:", ...repeats] : []),
     ...(often.length ? [`  What they said about how often things come: ${often.join("; ")}`] : []),
   ].join("\n") });
   if (i.numbersOf) targetChecks(h, now, i.baseDays ?? [], i.told).forEach((c, n) => {

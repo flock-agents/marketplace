@@ -191,10 +191,14 @@ describe("the slim plan cycle", () => {
       expect(logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
       expect(r.plan.find((m) => m.date === "2026-12-17")).toEqual(range[2]);
     });
-    it("a tie on failing items keeps the kept plan, whatever the total", async () => {
+    it("a tie on failing items: kept only with a strictly higher quality total", async () => {
       const up = await go([[["2026-12-16 Lunch"], 5], [["2026-12-16 Lunch"], 9]]);
-      expect(up.logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
-      expect(up.r.plan.find((m) => m.date === "2026-12-16")!.dishes).toEqual(["plan 0"]);
+      expect(up.logs.some((l) => /round 1 kept \(.*failing 1→1, quality 0\.50→0\.90/.test(l))).toBe(true);
+      const down = await go([[["2026-12-16 Lunch"], 9], [["2026-12-16 Lunch"], 5]]);
+      expect(down.logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
+      expect(down.r.plan.find((m) => m.date === "2026-12-16")!.dishes).toEqual(["plan 0"]);
+      const same = await go([[["2026-12-16 Lunch"], 5], [["2026-12-16 Lunch"], 5]]);
+      expect(same.logs.some((l) => /round 1 not better, dropped/.test(l))).toBe(true);
     });
     it("failingItems counts each failing item once: a meal, the ask, variety, a target", () => {
       const v = (kind: string, ok: boolean) => ({ id: kind, kind, ok, why: "", change: "", meals: [], quality: null });
@@ -480,12 +484,13 @@ describe("fix round 4", () => {
     expect(portionHolders({ tree: [{ ...t.tree[0]!, nutrition: { on: false } }, t.tree[1]!] } as unknown as Household)).toEqual([]);
   });
 
-  // Removal round (live 16 bug 2: failing 2→2, quality 1.00→0.25 was kept as "a tie: it fixed variety"): one rule, fewer failing
-  // items wins; otherwise the current best stays, whatever the quality or which items fail.
-  it("a candidate wins only with fewer failing items: a tie keeps the current best, whatever its quality", () => {
+  // Follow-up 2 (owner, after eval 5; live 16 bug 2: failing 2→2, quality 1.00→0.25 was kept as "a tie: it fixed variety"): fewer
+  // failing items wins; an equal count wins only with a strictly higher quality total; otherwise the current best stays.
+  it("fewer failing items wins; a tie wins only with a strictly higher quality total; more failing never wins", () => {
     const was = { items: [q(4), v("variety", "variety", false), v("ask", "ask", false)] } as Scores;
     expect(keepCandidate(was, { items: [q(1), v("meal", "B", false), v("ask", "ask", false)] } as Scores)).toBe(false);
-    expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(3), v("meal", "A", false)] } as Scores)).toBe(false);
+    expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(3), v("meal", "A", false)] } as Scores)).toBe(true);
+    expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(2), v("meal", "A", false)] } as Scores)).toBe(false);
     expect(keepCandidate({ items: [q(2), v("meal", "A", false), v("meal", "B", false)] } as Scores, { items: [q(1), v("meal", "A", false)] } as Scores)).toBe(true);
     expect(keepCandidate({ items: [q(2), v("meal", "A", false)] } as Scores, { items: [q(4), v("meal", "A", false), v("meal", "B", false)] } as Scores)).toBe(false);
   });

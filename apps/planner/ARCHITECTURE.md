@@ -97,7 +97,7 @@ day in code's numbers against the target or limit (`targetDayText`), with before
 target itself); it fails for a day over a stated limit by more
 than a little, a day this request took about a tenth of the target further away, or a target told out of reach chased with odd
 plates; being short of a told minimum never fails. Variety is the scorer's own judgement (5.7.0-beta.14): the plan is printed once,
-day by day, with the family's recent days, and code counts no repeats; in a change run only a repeat a changed meal brought or
+day by day, with the family's recent days, and code adds only a plain count of each dish at the same meal more than once in the plan (`decide.ts repeatLines`, 5.7.0-beta.15); in a change run only a repeat a changed meal brought or
 made worse may fail, and a variety item may name only meal items (anything else it names is ignored). A like left out passes only
 on the planner's own reason, a rule or target every meal it could go in would break (`left_out`). A meal carried from an earlier
 scoring (`known`) is no item: its verdict is settled as it was and the meal is read in the printed plan as context. A scoring call
@@ -109,7 +109,7 @@ warning (the run never fails for its scoring). Pass = no item fails. `score.ts` 
 **The plan loop (`core/loop.ts planLoop`; review 2, fix round 3).** Plan, then code's numbers and findings, then the scorer, then at
 most `MAX_REVISE_ROUNDS` (2; the evals run 4) revise rounds on the failing meals in scope. Scope: a fresh plan's every meal it
 plans; a change run's named meals and the meals it changed. In a revise round a meal the round left exactly as it was keeps the
-kept plan's verdict and is not asked again. A round is kept only when it fails fewer items (no tie rule). The next revise is told,
+kept plan's verdict and is not asked again. A round is kept when it fails fewer items, or as many with a strictly higher quality total (5.7.0-beta.15). The next revise is told,
 as plain lines, the failing items of the round just dropped with the scorer's reasons. A failing ask with no meal in scope ends the
 run as not done (`NOT_FITTED`); nothing plans again. A target or variety miss on meals a change run did not change is only
 reported (still_short, what's in the way).

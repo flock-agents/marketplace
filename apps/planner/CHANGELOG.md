@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.7.0-beta.15
+
+- A review round that fails as many checks as the plan it would replace is kept only when its meals score strictly higher overall. Fewer failing checks still wins; more never does.
+- The variety check now gets a plain count from the plan's own days: each dish that comes at the same meal more than once, with its days ("Stew: 4 dinners (Thu, Sat, Mon, Wed)"). The checker still judges variety itself.
+
 ## 5.7.0-beta.14
 
 Took out the checking machinery added in the last few fix rounds. The checker's instructions now carry those rules.

@@ -197,6 +197,18 @@ describe("variety, the scorer's own", () => {
       expect(settled.some((x) => x.kind === "variety")).toBe(false);
     }
   });
+  // Follow-up 2 (owner, after eval 5): code lists, from the plan's own days only, each dish at the same meal more than once, as
+  // plain facts in the variety item. No staples, no history, no verdict: variety is still always asked.
+  it("lists a dish at the same meal more than once with its days; a dish once lists nothing", () => {
+    const dates = ["2026-12-03", "2026-12-05", "2026-12-07", "2026-12-09"];
+    const p = dates.flatMap((d, n) => [meal(d, "Dinner", ["Stew A", `Side ${n}`]), meal(d, "Lunch", [`Dish ${n}`])]);
+    const v = scoreItems(input(p)).items.find((x) => x.kind === "variety")!;
+    expect(v.text).toContain("- Stew A: 4 dinners (Thu, Sat, Mon, Wed)");
+    expect(v.text).not.toMatch(/Side \d:|Dish \d:/);
+    const once = scoreItems(input(dates.map((d, n) => meal(d, "Dinner", [`Stew ${n}`])))).items.find((x) => x.kind === "variety")!;
+    expect(once.text).not.toContain(" dinners (");
+    expect(scoreItems(input(p)).settled.some((x) => x.kind === "variety")).toBe(false);
+  });
   it("names only meal items: a meal that is no item is ignored, and none named sends nothing back", () => {
     const { items } = scoreItems(input(plan, { toScore: plan.slice(2), changeable: plan.slice(2).map((m) => `${m.date} ${m.meal}`) }));
     const got = readVerdicts({ items: [{ id: "VARIETY", fail: true, why: "stew every night", change: "swap", meals: ["M2", "2026-12-03 Dinner"] }] }, items);

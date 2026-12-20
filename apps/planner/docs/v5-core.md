@@ -212,7 +212,7 @@ no longer used. Steps 3 and 4 above describe the older loop; today's (`core/loop
 - No plan-again (5.7.0-beta.14): an ask that fails with no meal in scope leaves the run not done; the facts say NOT_FITTED.
 - Revise learning: a meal a round left exactly as it was keeps its verdict; the next revise is told the failing items of the round
   just dropped, with the scorer's reasons, as plain lines.
-- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept only when it fails fewer items.
+- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept when it fails fewer items, or as many with a strictly higher quality total.
 
 The read writes each need as what the family means, with common sense (`read.ts NEED_RULES`): for whom, only the meals and
 situations it is about, a dish preference only when that dish is in the meal (its words say so and `when` lists the dish words;

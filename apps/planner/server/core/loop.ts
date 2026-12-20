@@ -530,9 +530,11 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   return { ok: true, plan: best, changed, scores: bestScores, newToFamily: newSaved, trace, unfixed, rounds: snapshots, portions, unmet, askFailed };
 }
 
-/** The keep rule (owner, 20 Dec): a candidate wins only when the scorer fails fewer items (a failing meal once, then the ask,
- *  variety, each target) than on the kept plan; otherwise the kept plan stays. */
-export const keepCandidate = (was: Scores, now: Scores): boolean => failingCount(now) < failingCount(was);
+/** The keep rule (owner, after eval 5): a candidate wins when the scorer fails fewer items (a failing meal once, then the ask,
+ *  variety, each target) than on the kept plan, or as many with a strictly higher quality total (score.ts total); otherwise the
+ *  kept plan stays. */
+export const keepCandidate = (was: Scores, now: Scores): boolean =>
+  failingCount(now) < failingCount(was) || (failingCount(now) === failingCount(was) && total(now) > total(was));
 
 /** How many items a scoring fails (score.ts failingCount): the keep rule's first measure (owner, 20 Dec). */
 export const failingItems = (s: Scores): number => failingCount(s);

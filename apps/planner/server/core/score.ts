@@ -189,7 +189,7 @@ export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>>
  *  first measure (owner, 20 Dec). */
 export const failingCount = (s: Scores): number => s.items.filter((x) => !x.ok).length;
 
-/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4), for the log only: never what keeps a round. No meal with a
+/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): the keep rule's tie-break on an equal failing count. No meal with a
  *  quality: 1. */
 export function total(s: Scores): number {
   const q = s.items.filter((x) => x.kind === "meal" && x.quality !== null).map((x) => x.quality! / 4);
