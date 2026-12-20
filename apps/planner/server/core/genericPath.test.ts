@@ -123,15 +123,15 @@ describe("the generic path: a household change re-plans the plan ahead", () => {
     expect(dinner(k, "2026-12-04")).toEqual(["Roti", "Matar masala"]);
   });
 
-  // Review 2 I7: the scorer found the change not made and no meal changed (after planning again for it): said as not done, never
-  // as fitting already.
+  // Review 2 I7: the scorer found the change not made and no meal changed: said as not done, never as fitting already. Removal
+  // round: no plan-again for it.
   it("the change could not be fitted and no meal changed: said as not done, never as fitting already", async () => {
     const notMade = { ...allPass(WEEK, ["veg"]), needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "fancy", met: false, why: "no dinner is fancy", meals: [] }] };
     const model = fakeModel({ read: [READ], plan: [{ meals: [] }], score: [notMade] });
     const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
     const r = await tellAndUpdate(k, { lines: [{ text: LINE, who: "Yogesh" }] });
-    // Planned again for it once (fix round 3: at most once a run), never a revise of every meal; then said as not done.
-    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
+    // Never planned again, never a revise of every meal; said as not done.
+    expect(model.purposes()).toEqual(["read", "plan", "score"]);
     expect(r.facts.notes).toContain(NOT_FITTED);
     expect(r.facts.notes).not.toContain(PLAN_FITS);
     expect(r.kept?.plan ?? null).not.toBe("already fits");
@@ -345,6 +345,25 @@ describe("update_plan with a target still missed", () => {
     expect(r.facts?.still_short).toBeUndefined();
   });
 
+  // Live 16 bug 5 (t9b): a shortfall said at 35 to 47 g was said again when a day moved up to 48 g, closer to the minimum. For an
+  // "at least" target only a new low is new; for an "at most" target only a new high.
+  it("a day moving closer to a minimum, past the range said, does not repeat the shortfall; a new low does", async () => {
+    const span = [two("2026-12-06", "Lunch", ["Rice", "Toor dal"]), two("2026-12-07", "Lunch", ["Rice", "Moong dal"])];
+    const changed = two("2026-12-07", "Lunch", ["Rice", "Masoor dal"]);
+    const run = async (sig: string) => {
+      const model = fakeModel({ read: [like("Likes rolls")], plan: [{ meals: [changed] }], score: [allPass([span[0]!, changed], ["veg"])], numbers: [numbers] });
+      const k = await family(model);
+      k.planner.week.plans.save(span, "app");
+      const cur = k.planner.week.households.load();
+      k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: ["mom|protein_g|200|"], shortSaidAs: { "mom|protein_g|200|": { on: "2026-12-01", sig } } } }, "test");
+      return k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes rolls", who: "Yogesh" }] })).plan_update);
+    };
+    // Said at 0 to 1 g a day: every day now is higher, closer to the 200 g minimum: nothing new.
+    expect((await run("2026-12-06..2026-12-07|0-1")).facts?.still_short).toBeUndefined();
+    // Said at 150 to 160 g a day: the days now are lower, further from it: said again.
+    expect((await run("2026-12-06..2026-12-07|150-160")).facts?.still_short?.length).toBe(1);
+  });
+
   // Fix round 5 (live 15 t10): "how much protein did Ekta get today" read as no plan question, and four tell calls returned no
   // numbers. The read is told it is a plan question about that day's meals; its answer carries her whole-day numbers.
   it("a question about someone's numbers on a day answers that day's whole-day numbers", async () => {
@@ -374,6 +393,32 @@ describe("update_plan with a target still missed", () => {
     expect(r.facts_say).toContain("say these once as choices; nothing changes until they pick one");
     // Nothing on the plan changed for it.
     expect(k.planner.week.plans.list("2026-12-02", "2026-12-04").some((m) => m.dishes.includes("Boiled eggs"))).toBe(false);
+  });
+
+  // Live 16 bugs 3 and 4 (prompt text): with no choices the Butler says the plan can't reach it and offers nothing; a yes to an offer
+  // of its own saves nothing; a meal asked changed with no dish named is the planner's pick, never a "what instead" question.
+  it("the words for no choices, a yes to nothing on offer, and a meal changed with no dish named", async () => {
+    const { factsSay } = await import("./routes");
+    expect(factsSay(false, { short: true })).toContain("With no `in_the_way`, say this plan can't reach it and offer nothing");
+    const s = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("A yes to something the assistant offered on its own (no choice the planner gave, no question in the plan's own words) saves nothing and touches no meal");
+    expect(s).toContain("A planned meal they only ask to change, naming no dish and no reason: a touch with keep \"this_time\" and nothing in \"question\".");
+  });
+
+  // Removal round (live 16 bug 3: "80 g a day" brought back no choices, three runs out of three): the call is shown each short
+  // person as "id (name)" and each nutrient by its key, and an answer naming the person or the nutrient in words was dropped as
+  // no match. The schema now lists the ids and keys it may answer, and a name or a nutrient's word is read as the same.
+  it("what is in the way answered with the person's name and the nutrient's word is still named; the schema lists ids and keys", async () => {
+    const way = { items: [{ who: "Mom", nutrient: "protein", rule: "no eggs at breakfast", meal: "Breakfast", dish: "Boiled eggs", instead: null, count: null }] };
+    const pasta = two(week[0]!.date, week[0]!.meal, ["Pasta"]);
+    const model = fakeModel({ read: [like("Likes pasta")], plan: [{ meals: [pasta] }], score: [allPass(week.map((m, i) => (i === 0 ? pasta : m)), ["veg"])], numbers: [numbers], in_the_way: [way] });
+    const k = await family(model);
+    const r = await k.op("update_plan", (await k.op("tell", { lines: [{ text: "dad likes pasta", who: "Yogesh" }] })).plan_update);
+    const mom = r.facts.still_short.find((x: { person: string }) => x.person === "Mom");
+    expect(mom.in_the_way[0]).toMatch(/^no eggs at breakfast: Boiled eggs at Breakfast/);
+    const schema = JSON.stringify(model.calls.find((c) => c.purpose === "in_the_way")!.schema);
+    expect(schema).toContain('"enum":["mom"]');
+    expect(schema).toContain('"enum":["protein_g"]');
   });
 
   // Fix round 5 (live 15 t4): "80 g a day" was saved with no re-plan and no choices ("in the way: nothing named"). A new or changed

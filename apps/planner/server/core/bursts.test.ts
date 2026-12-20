@@ -51,9 +51,8 @@ const planning = (purposes: string[]) => purposes.filter((p) => p !== "read");
 
 describe("tell saves, update_plan re-plans", () => {
   it("a rule: tell saves it and hands over the change in their words; nothing is planned until update_plan, which re-plans once", async () => {
-    // Review 2 I1 + I2: the first plan changes no meal, so the scorer's lunch (a meal this run did not change) is no meal to revise:
-    // the ask failing with no changed meal plans again, with the scorer's reason; that plan changes Saturday lunch.
-    const model = fakeModel({ read: [rule("Yash likes pasta")], plan: [{ meals: [] }, plannedAt(`${SAT}|Lunch`, ["Pasta", "Moong dal"])], score: [failsLunchOnce()] });
+    // The plan call sees the change and every meal ahead; it changes Saturday lunch, and the scorer passes it.
+    const model = fakeModel({ read: [rule("Yash likes pasta")], plan: [plannedAt(`${SAT}|Lunch`, ["Pasta", "Moong dal"])], score: [allPass([])] });
     const k = await home(model);
     const before = dishes(k);
     const r = await tell(k, "Yash likes pasta");
@@ -67,10 +66,9 @@ describe("tell saves, update_plan re-plans", () => {
     expect(dishes(k)).toEqual(before);
     const done = await k.op("update_plan", r.plan_update);
     expect(done.ok).toBe(true);
-    // The plan call saw the change and every meal ahead; the scorer failed the ask; the plan again fixed it, told why.
+    // The plan call saw the change and every meal ahead; one plan, one scoring (removal round: no plan-again).
     expect(model.calls.find((c) => c.purpose === "plan")!.user).toContain('What the family asked now: "Yash likes pasta"');
-    expect(planning(model.purposes())).toEqual(["plan", "score", "plan", "score"]);
-    expect(model.calls.filter((c) => c.purpose === "plan")[1].user).toContain("The last plan did not make this change. Why, as the plan's checker saw it: no pasta on Saturday lunch");
+    expect(planning(model.purposes())).toEqual(["plan", "score"]);
     expect(said(done)).not.toContain("Updated the plan:");
     expect(done.kept.facts).toHaveLength(1);
     expect(done.facts.changed).toMatchObject([{ day: "Saturday", meal: "Lunch", dishes: "Pasta, Moong dal" }]);

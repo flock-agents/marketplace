@@ -446,20 +446,14 @@ export function needBaselines(before: Household, after: Household, plan: Planned
 }
 /** How a soft nutrient wish is judged (owner, 15 Dec; 20 Dec: the scorer's judgement, never code's, on the numbers before and
  *  after, baselineNote). */
-export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish, on each day as well as over the week.";
-/** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. With
- *  `days` (fix round 6, ruling 1: never the week's mean alone), each full day both have, before this change → now: a change that
- *  undoes the wish on one day shows on that day. */
-export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null,
-  days?: { before: readonly DayNumbers[]; now: readonly DayNumbers[] }): string {
+export const WISH_MET = "A wish about a nutrient with no number is kept when this person's numbers moved the asked way from before the wish.";
+/** For a scorer's need question: the person's numbers before the wish and on the plan now. "" without a baseline or numbers. */
+export function baselineNote(h: Household, need: Need & { node: string }, plan: PlannedMeal[], numbersOf?: (dish: string) => DishNumbers | null): string {
   if (!need.baseline || !numbersOf || !tracked(h).some((p) => p.id === need.node)) return "";
   const ks = NUTRIENTS.filter((k) => typeof need.baseline![k] === "number");
   const now = meanPerDay(h, need.node, plan, numbersOf, ks);
   const say = (v: Partial<Record<Nutrient, number>>) => ks.filter((k) => typeof v[k] === "number").map((k) => amount(v[k]!, k, true)).join(", ");
-  const was = new Map((days?.before ?? []).filter((d) => d.who === need.node && !d.partial).map((d) => [d.date, d]));
-  const paired = (days?.now ?? []).filter((d) => d.who === need.node && !d.partial && was.has(d.date)).sort((a, b) => a.date.localeCompare(b.date));
-  const byDay = paired.length ? ks.map((k) => ` ${LABEL[k].replace(/^g /, "")} day by day, before this change → now: ${paired.map((d) => `${dayLabel(d.date)} ${Math.round(was.get(d.date)!.numbers[k])} → ${Math.round(d.numbers[k])}`).join("; ")}.`).join("") : "";
-  return now ? ` Their numbers a day before this wish: about ${say(need.baseline)}; on the plan now: about ${say(now)}.${byDay} ${WISH_MET}` : "";
+  return now ? ` Their numbers a day before this wish: about ${say(need.baseline)}; on the plan now: about ${say(now)}. ${WISH_MET}` : "";
 }
 
 export const LABEL: Record<Nutrient, string> = { kcal: "kcal", protein_g: "g protein", carbs_g: "g carbs", fat_g: "g fat", fibre_g: "g fibre" };

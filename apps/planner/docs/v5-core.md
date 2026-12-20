@@ -209,12 +209,10 @@ no longer used. Steps 3 and 4 above describe the older loop; today's (`core/loop
 - Scope per run: a fresh plan's every meal it plans; a change run's named meals and the meals it changed. Only scope meals are
   meal items or go to revise; the rest of the plan is the scorer's context. A target or variety miss on meals a change run did
   not change is only reported (still_short, what's in the way).
-- Plan-again: an ask that fails naming no meal runs the plan call again with the scorer's reason (`notMade`), at most once a run;
-  still not made with no meal changed, the facts say NOT_FITTED.
-- Revise learning: a meal unchanged since an earlier scoring keeps that verdict; a dropped round's meals and the items it made
-  fail, with the scorer's reasons, go into the next revise or plan-again prompt; each target holder's days go into every plan and
-  revise prompt with the rule that a fix never lowers a day or pushes one over a limit.
-- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept when it fails fewer items, a tie on the higher meal quality.
+- No plan-again (5.7.0-beta.14): an ask that fails with no meal in scope leaves the run not done; the facts say NOT_FITTED.
+- Revise learning: a meal a round left exactly as it was keeps its verdict; the next revise is told the failing items of the round
+  just dropped, with the scorer's reasons, as plain lines.
+- At most `MAX_REVISE_ROUNDS` (2) revise rounds; a round is kept only when it fails fewer items.
 
 The read writes each need as what the family means, with common sense (`read.ts NEED_RULES`): for whom, only the meals and
 situations it is about, a dish preference only when that dish is in the meal (its words say so and `when` lists the dish words;

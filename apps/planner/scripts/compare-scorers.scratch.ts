@@ -5,7 +5,6 @@ import { appModel, type CallRow } from "../evals/lib/model";
 import { askWith } from "../server/core/ask";
 import { llmScorer, scoresLog, total, type Scores } from "../server/core/score";
 import { decisionScorer } from "../server/core/decide";
-import { varietyFindings } from "../server/core/findings";
 import { mealKey, type PlannedMeal } from "../server/core/types";
 import type { ScorerKind } from "../server/core/tiers";
 
@@ -29,7 +28,7 @@ const report = await replay("owner-exp25", { model, rows, now: new Date("2026-12
     if (!compare) return;
     const household = k.planner.week.households.load().household;
     const plan: PlannedMeal[] = k.planner.week.plans.list("2000-01-01", "2100-01-01").map((m) => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook, note: m.note }));
-    const input = { household, plan, history: [], toScore: plan.filter((m) => m.status === "cook"), changeable: plan.map(mealKey), findings: varietyFindings(plan) };
+    const input = { household, plan, history: [], toScore: plan.filter((m) => m.status === "cook"), changeable: plan.map(mealKey) };
     for (const [name, s] of [["llm", llmScorer(askWith(model))], ["decide", decisionScorer(decide, askWith(model), (l) => summary.push(`  ${l}`))]] as const) {
       const before = rows.length, t0 = Date.now();
       const r = await s(input);

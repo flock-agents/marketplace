@@ -39,7 +39,6 @@ async function scoreOne(l: Label, tapes: string, score: ReturnType<typeof planSc
   const start = ev[0]!;
   const snaps = ev.filter((e) => e.ev === "snap");
   const plan = snaps.find((e) => e.k === l.snap)!.plan as PlannedMeal[];
-  const round0 = snaps.find((e) => e.k === 0)!.plan as PlannedMeal[];
   const scorings = ev.filter((e) => e.ev === "score-start");
   // The scoring of this very plan: its portions; every scoring of the loop: each dish's numbers.
   const mine = scorings.find((e) => same(plain(e.plan), plain(plan))) ?? scorings[0]!;
@@ -69,7 +68,7 @@ async function scoreOne(l: Label, tapes: string, score: ReturnType<typeof planSc
   const r = await planLoop(none as never, score, {
     household, today: fixture.now.slice(0, 10), range, targets: start.targets ?? [], change: start.change ?? null, locked: new Set(start.locked ?? []),
     history, dishNotes: [], newDishesPerWeek: 2, changedNeeds: null, numbers, told: (who, k) => toldOn.get(`${who}|${k}`) ?? null,
-    maxRounds: 0, planned: plan, ...(range.length ? {} : { baseline: round0 }),
+    maxRounds: 0, planned: plan,
   }, log);
   if (!r.ok) { log(`${l.id}: the loop failed (${r.code}): ${r.message}`); return null; }
   return r.scores;

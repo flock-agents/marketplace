@@ -29,12 +29,14 @@ these holds the day down, so name one to three changes a person and target, the 
 the plate the family's own; a rule marked hard (an allergy, a diet, a doctor's limit) is never listed here and never broken. Only
 dishes this family eats or plainly could. Never numbers of the day: code adds them. Return JSON.`;
 
-const SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
-  who: { type: "string" }, nutrient: { type: "string" }, rule: { type: "string", description: "The family's rule in the way, in their words." },
+/** The answer's shape; who and nutrient list the short people's ids and the short nutrients' keys (live 16 bug 3: an answer naming
+ *  the person or the nutrient in words matched no short target and every item was dropped). */
+const schemaFor = (who: string[], nutrients: string[]) => ({ type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
+  who: { type: "string", enum: who, description: "The person's id, as listed under Short." }, nutrient: { type: "string", enum: nutrients, description: "The nutrient's key, as listed under Short." }, rule: { type: "string", description: "The family's rule in the way, in their words." },
   meal: { type: "string", description: "The meal of the day, by its name as listed." }, dish: { type: "string" },
   instead: { type: ["string", "null"], description: "The dish on their plate it replaces; null to add it beside, or for a portion." },
   count: { type: ["number", "null"], description: "Their portion of the dish in its unit, for a portion change; null otherwise." } },
-  required: ["who", "nutrient", "rule", "meal", "dish"] } } }, required: ["items"] };
+  required: ["who", "nutrient", "rule", "meal", "dish"] } } }, required: ["items"] });
 
 /** The change on one meal: the dish onto the person's plate (in place of `instead`), or their portion of it. */
 function applied(m: PlannedMeal, h: Household, x: WayItem): PlannedMeal {
@@ -86,11 +88,18 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
         ...shareLines(g.who), ...plates(g.who, gs.map((x) => x.date))];
     }),
   ].join("\n");
-  const r = await ask<{ items?: Partial<WayItem>[] }>("in_the_way", { system: IN_THE_WAY_SYSTEM, user, schema: SCHEMA });
+  const shortWho = [...new Set(i.gaps.map((g) => g.who))], shortKeys = [...new Set(i.gaps.map((g) => g.target.nutrient as string))];
+  const r = await ask<{ items?: Partial<WayItem>[] }>("in_the_way", { system: IN_THE_WAY_SYSTEM, user, schema: schemaFor(shortWho, shortKeys) });
   if (!r.ok) { log(`in the way: not read (${r.code})`); return out; }
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-  const items: WayItem[] = (Array.isArray(r.json.items) ? r.json.items : []).flatMap((x) => (str(x?.who) && str(x?.nutrient) && str(x?.rule) && str(x?.meal) && str(x?.dish) && groups.has(`${str(x.who)}|${str(x.nutrient)}`)
-    ? [{ who: str(x.who), nutrient: str(x.nutrient), rule: str(x.rule), meal: str(x.meal), dish: str(x.dish), instead: str(x.instead) || null, count: typeof x.count === "number" && x.count > 0 ? x.count : null }] : []));
+  // A person named by id, by name or as listed ("wife (Ekta)"); a nutrient by its key or its word ("protein" for protein_g).
+  const whoOf = (v: string) => shortWho.find((id) => [id, name(id), `${id} (${name(id)})`].some((x) => x.toLowerCase() === v.toLowerCase())) ?? "";
+  const keyOf = (v: string) => shortKeys.find((k) => k === v || k.split("_")[0] === v.toLowerCase() || LABEL[k as Gap["target"]["nutrient"]] === v.toLowerCase()) ?? "";
+  const raw = Array.isArray(r.json.items) ? r.json.items : [];
+  const items: WayItem[] = raw.flatMap((x) => { const who = whoOf(str(x?.who)), nutrient = keyOf(str(x?.nutrient));
+    return who && nutrient && str(x?.rule) && str(x?.meal) && str(x?.dish) && groups.has(`${who}|${nutrient}`)
+      ? [{ who, nutrient, rule: str(x.rule), meal: str(x.meal), dish: str(x.dish), instead: str(x.instead) || null, count: typeof x.count === "number" && x.count > 0 ? x.count : null }] : []; });
+  if (items.length < raw.length) log(`in the way: ${raw.length - items.length} of ${raw.length} answers dropped, no short person and target or a field empty (${JSON.stringify(raw).slice(0, 400)})`);
   // Numbers held for this call only: a dish named here reaches the dish book only when a plan puts it on a plate.
   const held = new Map<string, NumbersRead>();
   const book: NumbersBook = { of: (d) => { const x = held.get(norm(d)); return x ? { unit: x.unit, per: x.per, from: "model" } : i.numbers.of(d); }, keep: (read) => { for (const x of read) held.set(norm(x.dish), x); },
@@ -103,7 +112,7 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     const at = (m: PlannedMeal) => dates.includes(m.date) && m.meal.trim().toLowerCase() === x.meal.trim().toLowerCase() && m.status === "cook";
     const changed = i.plan.map((m) => (at(m) ? applied(m, h, x) : m));
     const hits = changed.filter(at);
-    if (!hits.length) continue;
+    if (!hits.length) { log(`in the way: "${x.rule}: ${x.dish}" dropped, no ${x.meal} on the short days`); continue; }
     // A change whose plate breaks a rule code checks (a hard rule, a slot's list; a break the plan did not have) is never offered.
     const was = new Set(checkPlan(i.plan.filter(at), h, { locked: new Set() }).map((p) => `${p.key}|${p.text}`));
     const breaks = checkPlan(hits, h, { locked: new Set() }).filter((p) => !was.has(`${p.key}|${p.text}`));

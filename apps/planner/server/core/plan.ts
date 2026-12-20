@@ -108,8 +108,8 @@ const MEAL_RULES = `How a meal is planned:
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
   also a meal nobody cooks (ordered in, eaten out, leftovers, skipped), with its status and no dishes.
 - A meal listed with what it is now: change only what the family wants there or what failed, and keep the rest.
-- Findings, when given, are automatic observations from code (repeats across the plan), not rules; they may be wrong or not
-  matter. Use them to keep the meals you plan from repeating what is already there.
+- Findings, when given, are automatic observations from code (a rule a dish breaks, a person's day off their target), not
+  rules; they may be wrong or not matter.
 - new_to_family: the dishes you planned that this family has not mentioned or had before.
 - prep_ahead: for each meal, every dish of it that needs work done ahead, with which: soak (rajma, chole, chana soaked overnight),
   batter (idli or dosa batter fermented overnight), sprout (moong or matki sprouted over two nights), dough (bhatura or kulcha dough
@@ -164,9 +164,6 @@ everyone at that meal (it is cooked once), at the meal where it costs any person
 of that meal. Leave it out only when every meal it could go in would break one of their rules or a target, and then say in
 left_out which rule or target that is.`;
 /** A target the family was already told is not reachable with their meals (owner, 20 Dec): neither chased nor lowered. */
-/** A fix and a target (fix round 3: the revise is told each target holder's days, so a variety or plate fix never spends them). */
-export const TARGET_GUARD = `A change never takes a target holder's day further from their target, and never pushes a day over a limit: when a
-dish on their plate changes, change it to one as dense in that nutrient (for a limit, no heavier in it), by the numbers given.`;
 export const RESTING_TARGET_RULE = `A target marked "told not reachable": the family already knows their meals cannot reach it. Do not
 chase it (no change to any meal for it), and do not lower it (no change that takes that person's day further from it).`;
 
@@ -215,28 +212,19 @@ export const PLAN_SCHEMA = {
 export type PlanInput = {
   household: Household; today: string; targets: Target[]; fixed: PlannedMeal[]; history: PlannedMeal[];
   dishNotes: string[]; newDishesPerWeek: number;
-  /** Code's automatic observations about the plan as it is (repeats, and its findings on each meal). */
+  /** Code's automatic observations about the plan as it is (its findings on each meal). */
   findings?: string[];
   /** The change the family asked for, in their words: the optional targets are the meals the plan may change for it. */
   change?: string;
-  /** Why the last plan did not make the change (the scorer's reason), for the plan call run again (loop.ts, I1 review 2). */
-  notMade?: string;
   /** Dishes' numbers, with the family's own dish names (`theirs`): each one's nutrient per 100 kcal for the targets, as text
    *  (owner, 17 Dec: code computes the density, the model judges). */
   numbersOf?: (dish: string) => DishNumbers | null;
   theirs?: readonly string[];
   /** When the family was told a person's target is not reachable with their meals, else null (RESTING_TARGET_RULE). */
   told?: (who: string, nutrient: Nutrient) => string | null;
-  /** Each target holder's days on the plan now, one line a target (decide.ts targetDayLines; fix round 3, TARGET_GUARD). */
-  targetDays?: string[];
-  /** The rounds tried before and dropped this run, one line each: what they changed and why they lost (fix round 3). */
-  tried?: string[];
+  /** For a revise: why the last try at these meals was dropped (its failing items, with the checker's why), one line each. */
+  dropped?: string[];
 };
-
-/** The target holders' days and the rule a fix keeps them by; nothing when none. */
-const targetDaysSection = (i: PlanInput): string[] => (i.targetDays?.length ? ["Each person with a target, day by day on the plan now (code's numbers):", ...i.targetDays, TARGET_GUARD, ""] : []);
-/** The rounds tried and dropped, so a round never tries the same again; nothing when none. */
-const triedSection = (i: PlanInput): string[] => (i.tried?.length ? ["Tried before and dropped (each came out worse than the plan kept; find another way, never the same again):", ...i.tried, ""] : []);
 
 /** A target's id, as the prompt names it and the answer gives it back. */
 export const targetId = (t: Pick<Target, "date" | "meal">): string => `${t.date}|${t.meal}`;
@@ -384,7 +372,6 @@ function changeSection(i: PlanInput): string[] {
   if (!i.change) return [];
   const open = i.targets.filter((t) => t.optional);
   return [`What the family asked now: "${i.change}"`,
-    ...(i.notMade ? [`The last plan did not make this change. Why, as the plan's checker saw it: ${i.notMade}`] : []),
     LIKED_DISH_RULE, PORTION_RULE, "",
     ...(open.length ? ["Meals you may change for it:", ...open.map((t) => targetLine(i.household, t, false, true)), ""] : [])];
 }
@@ -397,8 +384,7 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     `Today: ${i.today}.`, "", ...sameDay,
     "Meals to fix:", ...i.targets.map((t) => targetLine(i.household, t, true)), "",
     ...reviseContext(i),
-    ...targetDaysSection(i),
-    ...triedSection(i),
+    ...(i.dropped?.length ? ["Your last try at these meals was dropped: it was no better than the plan kept. Still failing in it (the checker's why); fix these another way:", ...i.dropped, ""] : []),
     "The rest of the plan (dishes only, for variety):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
     REVISE_LAST,
@@ -415,8 +401,6 @@ export function planPrompt(i: PlanInput, purpose: "plan" | "revise" = "plan"): {
     "Other meals in this range (dishes only):", dishesText(i.fixed), "",
     "Recent meals (dishes only):", dishesText(i.history), "",
     ...findingsSection(i.findings ?? []),
-    ...targetDaysSection(i),
-    ...triedSection(i),
     ...(i.dishNotes.length ? ["What the family said about dishes before:", ...i.dishNotes, ""] : []),
     "Dish ideas (optional, by kind):", IDEAS_TEXT, "",
     PLAN_LAST,

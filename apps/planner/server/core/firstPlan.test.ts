@@ -123,10 +123,10 @@ describe("M2: the first plan", () => {
     const k = await setup(model);
     await k.op("plan", { from: "2026-12-02", days: 3 });
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "score"]);
-    // Fix round 3: the second revise is told the round dropped before it (what it changed, why it lost): never the same prompt.
+    // The second revise is told why the dropped round lost (its failing items, the checker's why): never the same prompt.
     expect(model.calls[4].user).not.toBe(model.calls[2].user);
-    expect(model.calls[4].user).toContain("Tried before and dropped");
-    expect(model.calls[2].user).not.toContain("Tried before and dropped");
+    expect(model.calls[4].user).toContain("Your last try at these meals was dropped");
+    expect(model.calls[2].user).not.toContain("Your last try at these meals was dropped");
     const wedDinner = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Dinner")!;
     expect(wedDinner.dishes).toEqual(["Phulka", "Dal", "Bhindi sabzi"]);
   });

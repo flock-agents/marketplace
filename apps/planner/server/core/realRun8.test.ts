@@ -5,7 +5,6 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, conversation, fakeModel, familyLines, tellAndUpdate, said as factsOf } from "./fakeModel.fixture";
-import { FINDINGS_NOTE, varietyFindings } from "./findings";
 import { PLAN_SYSTEM } from "./plan";
 import { SCORE_SYSTEM } from "./score";
 import type { PlannedMeal } from "./types";
@@ -138,40 +137,19 @@ describe("B: standing needs are never notes", () => {
   });
 });
 
-describe("D: repeats are found by code and judged by the model", () => {
-  it("the first plan's repeats come as neutral findings: bhindi, aloo gobi and moong dal twice, against their recent weeks; back-to-back days", () => {
-    const first = [
-      meal("2026-12-02", "Lunch", ["Chapati", "Bhindi sabzi"]), meal("2026-12-02", "Dinner", ["Chapati", "Aloo gobi", "Moong dal"]),
-      meal("2026-12-03", "Lunch", ["Chapati", "Aloo methi"]), meal("2026-12-04", "Lunch", ["Chapati", "Aloo gobi"]), meal("2026-12-04", "Dinner", ["Chapati", "Bhindi sabzi", "Moong dal"]),
-    ];
-    const f = varietyFindings(first);
-    expect(f).toContain("Dish Bhindi sabzi comes 2 times in a week of the plan (2026-12-02 Lunch, 2026-12-04 Dinner); no recent days known.");
-    expect(f).toContain("Dish Moong dal comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-04 Dinner); no recent days known.");
-    expect(f).toContain("Dish Aloo gobi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-04 Lunch); no recent days known.");
-    // 5.7.0-beta.8: no main-ingredient findings; a dish's repeat says twice in one day and back-to-back days.
-    expect(f.some((x) => x.startsWith("Main ingredient"))).toBe(false);
-    // Fix round 2: a catalog base (chapati) is a staple, never a finding.
-    expect(f.some((x) => x.startsWith("Dish Chapati"))).toBe(false);
-    const twice = varietyFindings([meal("2026-12-02", "Lunch", ["Stew X"]), meal("2026-12-02", "Dinner", ["Stew X"]), meal("2026-12-03", "Lunch", ["Stew X"])]);
-    expect(twice[0]).toContain("; twice in one day, on back-to-back days)");
-    // Findings are facts only: no verdict words.
-    expect(f.join(" ")).not.toMatch(/too|should|must|fail|avoid/i);
-  });
-
-  it("the scorer and the planner get the findings, marked as automatic observations that may be wrong; the scorer checks every stated need", async () => {
+// Removal round: repeats are the scorer's to judge from the plan's days; code counts none and lists none.
+describe("D: repeats are judged by the model, never counted by code", () => {
+  it("neither the planner nor the scorer gets a repeat counted by code; the scorer checks every stated need", async () => {
     const touched = [meal("2026-12-08", "Lunch", ["Phulka", "Beetroot sabzi"])];
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Lunch", want: "not aloo methi again" }], answered: [], saved: [] }],
       plan: [{ meals: touched }], score: [allPass(after(touched), NEEDS)], reply: [{ message: "Changed.", question: "" }] });
     const k = await owner(model);
     await tellAndUpdate(k, { lines: [{ text: "aloo methi is twice", who: "Yogesh" }] });
     const [plan, score] = [model.calls[1].user, model.calls[2].user];
-    expect(plan).toContain(FINDINGS_NOTE);
-    expect(plan).toContain("Dish Aloo methi comes 2 times in a week of the plan (2026-12-02 Dinner, 2026-12-08 Lunch)");
-    // What is left after the change repeats only a side and the omelette their breakfast words name: no finding (fix round 2).
-    expect(score).not.toContain("Dish Coconut chutney");
-    expect(score).not.toContain("Dish Aloo methi");
+    expect(plan).not.toMatch(/Dish \w[\w ]* comes \d+ times/);
+    expect(score).not.toMatch(/Dish \w[\w ]* comes \d+ times/);
     expect(SCORE_SYSTEM).toContain('"plain phulka or chapati" is broken by a missi roti');
-    expect(SCORE_SYSTEM).toContain("automatic observations (a rule a dish breaks, a target's day totals, a repeat), never verdicts");
+    expect(SCORE_SYSTEM).toContain("automatic observations (a rule a dish breaks, a target's day totals), never verdicts");
   });
 });
 
@@ -188,7 +166,7 @@ describe("E: a small fix stays small", () => {
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
     expect(model.purposes()).toEqual(["read", "plan", "score"]);
     // Only the two meals this run changed are items (review 2 I2); the rest of the plan goes as context, and nothing there changes.
-    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2.");
+    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, VARIETY.");
     expect([...model.calls[2].user.matchAll(/^M\d+: .* \((\d{4}-\d{2}-\d{2} \w+)\)$/gm)].map((x) => x[1])).toEqual(["2026-12-08 Breakfast", "2026-12-08 Lunch"]);
     expect(r.facts.changed).toHaveLength(2);
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-07").map((m) => m.dishes.join(", "));
@@ -197,7 +175,8 @@ describe("E: a small fix stays small", () => {
 
   it("a meal that now breaks the stated need changes too (bread toast on another day)", async () => {
     // Review 2 I2: a change run revises only the meals it changed. The plan call (which may change every meal ahead for the change)
-    // changes Saturday's breakfast too, still with bread toast; the scorer fails it and the revise fixes it.
+    // changes Saturday's breakfast too, still with bread toast; the scorer fails it and the revise fixes it (removal round: never a
+    // plan-again).
     const touched = [meal("2026-12-08", "Breakfast", ["Masala omelette", "Chapati"]), meal("2026-12-05", "Breakfast", ["Egg bhurji", "Bread toast", "Green chutney"])];
     const withToast = WEEK.map((m) => (m.date === "2026-12-05" && m.meal === "Breakfast" ? meal(m.date, m.meal, ["Egg bhurji", "Bread toast"]) : m));
     const fails = { ...allPass(after(touched), [...NEEDS]), needs: [...NEEDS.map((id) => ({ id, met: true, why: "", meals: [] })),
@@ -205,14 +184,13 @@ describe("E: a small fix stays small", () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-08", meal: "Breakfast", want: "chapati, no bread toast" }],
       needs: { upsert: [{ node: "household", text: "no bread toast; chapati with the omelette", meals: ["Breakfast"], hard: false, said: said("we dont really do bread toast") }] }, answered: [], saved: [],
       replan: true, change: "we dont really do bread toast" }],
-      // Fix round 4 (ruling 1): the ask failing on a meal plans again, that meal one it may change.
-      plan: [{ meals: touched }, { meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], score: [fails, allPass(after(touched), NEEDS)], reply: [{ message: "No more bread toast.", question: "" }] });
+      plan: [{ meals: touched }], revise: [{ meals: [meal("2026-12-05", "Breakfast", ["Egg bhurji", "Phulka"])] }], score: [fails, allPass(after(touched), NEEDS)], reply: [{ message: "No more bread toast.", question: "" }] });
     const k = await boot({ model, now: NOW });
     const stored = k.planner.week.households.load();
     k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: "2026-12-02", to: "2026-12-04" } } }, "test");
     k.planner.week.plans.save(withToast, "app");
     await tellAndUpdate(k, { lines: [{ text: "we dont really do bread toast, just chapati with the omelette", who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score"]);
     expect(model.calls[3].user).toContain("- 2026-12-05|Breakfast");
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05").find((m) => m.meal === "Breakfast")!.dishes).toEqual(["Egg bhurji", "Phulka"]);
   });

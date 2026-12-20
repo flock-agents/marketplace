@@ -81,7 +81,9 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   // Fix round 5 (live 15 t8, t10, t11: a shortfall said before was said again).
   " A target someone falls short of that was said before and is not in `still_short` now is never said again." +
   (extra.numbers ? " `nutrition` is each tracked person's whole-day totals for each date in `meals` (every meal of that day): give a number only as given there, never one of your own." : "") +
-  (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
+  (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." +
+    // Live 16 bug 3: with no choices given, the Butler made up a yes/no offer and then claimed what its "ok" did.
+    " With no `in_the_way`, say this plan can't reach it and offer nothing: no change, dish or yes/no offer of your own." : "") +
   (extra.choices ? " Its `in_the_way` are the family's own rules as the changes that would lift it: say these once as choices; nothing changes until they pick one." : "") +
   (extra.nextPlan ? " `next_plan` is a like no meal this week fits: say plainly it is saved for the next plan, never that it is in this plan." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
@@ -439,7 +441,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   /** A plan's answer. After the first plan (`dynamic`, owner 19 Dec) its meals and the Week page link as facts, its questions as
    *  `confirm`; before it, the plan's text, posted by Flock as written (post_message, owner 10 Dec: the Butler retyping it dropped a
    *  day's header line). Failing, why, as a fact (nothing retries it). */
-  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null; dynamic?: boolean; replan?: boolean }) => {
+  const range = async (from: string, days: number, opts?: { first?: boolean; quick?: boolean; fillOnly?: boolean; fromMinute?: number | null; dynamic?: boolean }) => {
     const household = await d.household().catch(() => null);
     const r = await d.cycle.planRange(from, days, opts);
     if (!r.ok) return { ok: false, reason: r.code, ...factsBody(opts?.dynamic ? planFactsOf(r.facts) : preFactsOf(r.facts), household) };
@@ -551,10 +553,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     }
     // After the first plan (owner 19 Dec) a plan asked for is answered as facts (its meals, the Week page link), never as text.
     const dynamic = afterFirstPlan(stored.setup) && !quick;
-    // A week asked for ("plan next week", "redo the week": stage's way, owner 20 Dec) is planned again: every meal of it not locked
-    // (past, edited on the page, today's too close to cook) is planned, days already planned too.
-    if (b.week_start !== undefined) return { body: await range(from, days, { quick, dynamic, replan: true }) };
-    // Some days: only the days not planned yet, from the first open one; all planned, those days as they are.
+    // A week or some days: only the days not planned yet, from the first open one; all planned, those days as they are (removal
+    // round, live 16: "plan next week" re-planned days already planned and replaced a family dish).
     const planned = new Set(plannedDates());
     const open = datesFrom(from, days).filter((x) => !planned.has(x));
     if (!open.length) {

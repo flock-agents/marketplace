@@ -28,7 +28,6 @@ import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
-import { varietyFindings } from "../server/core/findings";
 import { maxRounds } from "../server/core/loop";
 import { checkPlan, codeChecked } from "../server/core/check";
 import { tierOf } from "../server/core/tiers";
@@ -247,7 +246,6 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
   // Plates that break a hard shape (code-checked needs only; fills and the scorer's needs are not counted). The bar is zero.
   const broken = hardShapeBreaks(meals, h);
-  const repeats = varietyFindings(meals).filter((f) => f.startsWith("Dish "));
   const checks = accept ? await acceptance(accept, steps, lines, h, model) : [];
   rmSync(dir, { recursive: true, force: true });
   return [
@@ -258,7 +256,6 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     noPlan === null ? `hard shapes broken on plates: ${broken.length}` : `no plan made: ${noPlan}`,
     ...broken.map((p) => `- ${p.text}`),
     `Notes shown: ${notes.length ? notes.join("; ") : "none"}`,
-    `Dish repeats in the saved plan (findings): ${repeats.length ? repeats.join(" ") : "none"}`, "",
     ...(checks.length ? ["## Acceptance checks", "", ...checks.map((c) => `- ${c}`), ""] : []),
     ...summary(rows, steps, logs), "",
     "## Steps", "",

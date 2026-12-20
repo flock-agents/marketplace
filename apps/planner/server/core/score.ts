@@ -2,10 +2,9 @@
 // answer is read into the plan scorer's items (decide.ts, 5.7.0-beta.8): one item per meal (a meal fails when any of its plates
 // fails, its plates' reasons together), variety, and each need. It asks nothing about cooking sessions (owner, 20 Dec: the cook
 // question was dropped from the interview). This file also holds what every scorer shares: the scores' shape, the input, and how
-// the loop reads a scoring (failing items, the quality total for ties, the meals to change with their reasons).
+// the loop reads a scoring (failing items, the quality total for the log, the meals to change with their reasons).
 import type { Ask, Asked } from "./ask";
 import { dishesText, nameOf, needsText, planningText } from "./context";
-import { findingsSection } from "./findings";
 import { addedNote, baselineNote, DESCRIBED_MEAL, familyWordsAt, PORTION_SANE, plateNumbersNote, portionChangeNote, targetsText, type DayNumbers, type DishNumbers, type Nutrient } from "./nutrition";
 import { lineage, needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal } from "./types";
@@ -15,10 +14,8 @@ import { allNeeds, mealKey, type Household, type PlannedMeal } from "./types";
 export type ItemKind = "meal" | "ask" | "variety" | "target" | "need";
 /** One item's verdict, keyed by the id code gave it (a meal's key, "ask", "variety", a target's person and nutrient, a need's id):
  *  `ok` false when it fails, `why` and what to `change` from the same answer, `meals` the meals to change when it fails (a meal item
- *  its own), `quality` 0 to 4 for a meal (ties only), `who` the person a target item is about. */
-export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string;
-  /** A target item's meals the scorer itself named (fix round 6, ruling 5), before any fallback: code sends them back too. */
-  named?: string[] };
+ *  its own), `quality` 0 to 4 for a meal (logged), `who` the person a target item is about. */
+export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string };
 export type Scores = { items: Verdict[] };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
@@ -49,15 +46,15 @@ three things and return JSON. Judge only from the household and the plan given (
    a bread or rice) repeat on that meal by design: that is never a variety failure, however many days in a row, and only the
    other dishes are judged for repeats. Everything else varies: no dish or main vegetable again too soon (a sabzi or a dal twice in three days is
    too soon), never at two meals of one day, never on back-to-back days, no main food twice in a day, no dish they swapped out
-   coming back. A dish the family keeps for a set day ("Friday is khichdi night") comes on that day, not on others. Go
-   through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
+   coming back. A dish the family keeps for a set day ("Friday is khichdi night") comes on that day, not on others. score 0 to
+   10, ok, why naming each repeat that is a
    problem, and meals: the meals best changed, only from "Meals that may change" (of a repeat between a meal that may change and
    one that may not, name the one that may change).
 3. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
    it is broken (for one not met, the meals best changed to meet it).
 
 Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Findings come
-from code: automatic observations (a rule a dish breaks, a target's day totals, a repeat), never verdicts: you decide whether each
+from code: automatic observations (a rule a dish breaks, a target's day totals), never verdicts: you decide whether each
 one fails the plate or meal it names. A meal shown with how it was before this change fails the plate of anyone whose plate changed
 in a way nobody asked for (what the family asked, and what that meal's findings need, count as asked).`;
 
@@ -79,10 +76,10 @@ export const SCORE_SCHEMA = {
 /** One of code's findings on a meal (loop.ts): `who` the person whose plate it is about, null for the meal as a whole. */
 export type Note = { key: string; who: string | null; text: string };
 /** `toScore`: the meals judged, every round the same (the meals in the run's scope); `changeable`: the meals a failure may name
- *  for change; `findings`: code's variety findings across the plan's days; `notes`: code's findings on each meal (a hard rule, a
+ *  for change; `notes`: code's findings on each meal (a hard rule, a
  *  dish taken off still there, new dishes past the allowance); `changes`: each changed meal's "what changed" line against the plan
  *  before the request, portions included, by key; `change`: what the family asked, in their words. */
-export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[];
+export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[];
   notes?: readonly Note[]; changes?: Readonly<Record<string, string>>; change?: string;
   /** What the family asked for at a meal, by its key ("2026-12-05 Breakfast"): their word for that meal outranks the usual. */
   wants?: Record<string, string>;
@@ -97,23 +94,8 @@ export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: P
   told?: (who: string, nutrient: Nutrient) => string | null;
   /** The family's own saved dishes (the dish book's). */
   dishes?: readonly string[];
-  /** Meals whose item is unchanged since an earlier scoring this run (fix round 3: dishes, portions and context the same), by key,
-   *  with that verdict: carried as it was, never asked again. */
+  /** A revise round's meals it left as they were, by key, with the kept plan's verdict: carried, never asked again. */
   known?: ReadonlyMap<string, Verdict>;
-  /** A new plan (a first or week plan: no change asked, no meal asked for): its variety is always asked, over the whole week, any
-   *  meal that may change open to it (fix round 6, ruling 3). Not given: a plan with no change. */
-  fresh?: boolean;
-  /** A change run's variety findings already in the plan before the request: context, never a failure now (fix round 3). */
-  findingsBefore?: readonly string[];
-  /** A revise round's variety findings among meals it did not change: the kept plan's, context (fix round 4, ruling 3). */
-  findingsKept?: readonly string[];
-  /** The kept plan's failing variety verdict, carried when a repeat it named is still there among unchanged meals (ruling 3). */
-  varietyKnown?: Verdict;
-  /** Target verdicts carried while that target's day numbers are unchanged since an earlier scoring, by key (ruling 6). */
-  knownTargets?: ReadonlyMap<string, Verdict>;
-  /** Meals a revise changed because another failing item asked for it (variety, a target, the meal's own check), by key, with
-   *  which: never charged to the ask (fix round 3). */
-  askedBy?: Readonly<Record<string, string>>;
   /** What the planner left out of the change, with its reason (fix round 3: a like left out only for a rule or target). */
   leftOut?: readonly { what: string; why: string }[] };
 
@@ -164,7 +146,6 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Needs checklist:", needsText(i.household), "",
     ...wishNumbers(i),
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
-    ...findingsSection(i.findings),
   ].join("\n");
   return { system: SCORE_SYSTEM, user, schema: SCORE_SCHEMA };
 }
@@ -208,8 +189,8 @@ export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>>
  *  first measure (owner, 20 Dec). */
 export const failingCount = (s: Scores): number => s.items.filter((x) => !x.ok).length;
 
-/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4): only to break a tie between rounds with as many failing items.
- *  No meal with a quality: 1. */
+/** The meals' quality, 0 to 1 (the mean of each meal's 0 to 4), for the log only: never what keeps a round. No meal with a
+ *  quality: 1. */
 export function total(s: Scores): number {
   const q = s.items.filter((x) => x.kind === "meal" && x.quality !== null).map((x) => x.quality! / 4);
   return q.length ? q.reduce((a, b) => a + b, 0) / q.length : 1;

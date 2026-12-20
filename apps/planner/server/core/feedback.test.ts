@@ -218,12 +218,11 @@ describe("M3: feedback", () => {
     const scoreFails = { ...allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"]),
       needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "lunch-is-roti-and-one-sabzi-no-dal", met: false, why: "Thursday lunch still has moong dal", meals: ["2026-12-03 Lunch"] }] };
     const reviseThu = { meals: [meal("2026-12-03", "Lunch", ["Chapati", "Bhindi sabzi"])] };
-    // Fix round 4 (ruling 1): the ask failing, a meal named or not, plans again (the meal it named one the plan may change).
-    const model = fakeModel({ read: [read], plan: [planWed, reviseThu], score: [scoreFails, allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"])],
+    const model = fakeModel({ read: [read], plan: [planWed], revise: [reviseThu], score: [scoreFails, allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"])],
       reply: [{ message: "No more dal at lunch: just roti and one sabzi.", question: "" }] });
     const k = await owner(model);
     const r = await tellAndUpdate(k, { lines: [{ text: words, who: "Yogesh" }] });
-    expect(model.purposes()).toEqual(["read", "plan", "score", "plan", "score"]);
+    expect(model.purposes()).toEqual(["read", "plan", "score", "revise", "score"]);
     // The read sees the plan it is about.
     expect(model.calls[0].user).toContain("2026-12-03 Lunch: Chapati, Bhindi sabzi, Masoor dal");
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
@@ -232,14 +231,13 @@ describe("M3: feedback", () => {
     // The touched meal is planned from what it is now: only what the family wants changes.
     expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  now: Chapati, Aloo gobi, Moong dal, Steamed rice | plates: household: Chapati, Aloo gobi, Moong dal, Steamed rice\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
     // The scorer sees the whole plan: the meals this run did not change as context only (review 2 I2), no items.
-    expect(model.calls[2].user).toContain("The rest of the plan (no items here; for variety and what the plan already has):\n");
-    expect(model.calls[2].user).toContain("- Fri 4 Dec Dinner: Chapati, Palak paneer");
-    // Fix round 3: the plan's repeat was there before the request and this change made it no worse: context, no variety item.
-    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, ASK.");
+    expect(model.calls[2].user).toContain("The plan, day by day (each meal's dishes):\n");
+    expect(model.calls[2].user).toMatch(/- Fri 4 Dec: .*Dinner: Chapati, Palak paneer/);
+    // Variety is always the scorer's item (removal round): it judges the repeats from the plan's days.
+    expect(model.calls[2].user).toContain("Answer each of these ids exactly once: M1, M2, ASK, VARIETY.");
+    // The revise gets the meal the ask named, with the scorer's reason.
     expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Moong dal");
-    // Fix round 4 (ruling 1): the plan-again lists the meal the ask named among those it may change, with the scorer's reason.
-    expect(model.calls[3].user).toContain("The last plan did not make this change. Why, as the plan's checker saw it: Thursday lunch still has moong dal");
-    expect(model.calls[3].user).toContain("  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani\n  failed because: the change asked: Thursday lunch still has moong dal");
+    expect(model.calls[3].user).toContain("the change asked: Thursday lunch still has moong dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     // After the first plan (owner 19 Dec): the changed lunches as facts, no message (everyone at them changed alike: no per-person line).
@@ -291,7 +289,8 @@ describe("M3: feedback", () => {
     const light = meal("2026-12-04", "Lunch", ["Moong dal khichdi"]);
     const after = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Lunch" ? light : m));
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Lunch", want: "something lighter" }], answered: [], saved: [] }],
-      score: [{ ...allPass(after), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-04 Lunch", "2026-12-03 Lunch"] } }, allPass(after)],
+      // The variety the scorer fails names Thursday's lunch, no item of this run: ignored, nothing sent back (removal round).
+      score: [{ ...allPass(after), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-03 Lunch"] } }, allPass(after)],
       plan: [{ meals: [light] }], revise: [{ meals: [meal("2026-12-03", "Lunch", ["Chapati", "Tinda sabzi"])] }], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     await k.owner("POST", "/api/slot-days", { date: "2026-12-04", slot: "Lunch", dishes: [{ dish: "Rajma chawal" }] });

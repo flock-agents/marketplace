@@ -224,6 +224,8 @@ How to read:
   - Nothing about what or where anyone eats ("dentist at 4", "PTM tomorrow", a meeting): nothing at all, not even an about line.
   - Words that do not settle whether it is lasting or one occasion: do not choose. On a planned meal it is a touch with keep
     "unclear" (and its need written, as below); otherwise ask it in "question" (this time only, or every week).
+  - A planned meal they only ask to change, naming no dish and no reason: a touch with keep "this_time" and nothing in
+    "question". The planner picks what it becomes, so never ask what instead or for how long.
   Read the meaning, not the words: "on Friday" for a one-off event is one occasion; "Fridays" or "every Friday" is lasting.
   A condition ("only when", "unless", "except", "otherwise") belongs to the words it qualifies: "X only when Y" limits X, so it
   is a rule about X, never about the dishes around X. A box is a meal of its own: a rule about what goes in it names the box.
@@ -240,6 +242,8 @@ How to read:
   it goes in said.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
+- A yes to something the assistant offered on its own (no choice the planner gave, no question in the plan's own words) saves
+  nothing and touches no meal: no change, no touch, nothing in saved.
 - Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("swimming lessons Tuesday at 6"), sharing
   the plan with someone else and "what can you do" are not about food: they change nothing (no changes, no touches, no question) and plan_ok
   stays false. A person's school, daycare, office or age still goes in their about; a school app, its address and class times

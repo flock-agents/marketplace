@@ -4,25 +4,19 @@
 // leaves out is asked once more; still missing, the item passes, with a warning in the log. Minor issues are overlooked.
 //   - Each meal (one item a meal, naming whose plate fails): a hard rule broken, and each plate against what that person said, the
 //     parts this family always has at that meal (their own recent days), a main dish with a base their cuisine does not eat it with,
-//     and their usual portion. An empty or leftovers meal is judged too. A quality of 0 to 4 per meal only breaks ties.
+//     and their usual portion. An empty or leftovers meal is judged too. A quality of 0 to 4 per meal, logged; the fail flag decides.
 //   - The plan: the ask (a change run only: not made, far bigger than their words, or others' food changed when sharing did not need
-//     it; a change another item asked for is never charged to it; a like left out passes only on the planner's reason, a rule or a
-//     target every fitting meal would break) and variety (code's findings: a dish, not a staple, more often than in any recent week
-//     of theirs; in a change run only the repeats it brought or made worse, the rest context; a new plan always asks it, over
-//     the whole week with the week as a grid, fix round 6).
-//   - Each person with a target, day by day (fix round 3): a stated limit exceeded by more than about 5% on 2+ days or about 10% on one (fix round 4), a day this request took
-//     about a tenth of the target further from it (against the plan before the request, or a new plan's first version; a new plan's
-//     first version is judged against the target itself), a target told out of reach chased with odd plates. Code's 5% mean rule is
-//     one more fact.
-//   - A meal unchanged since an earlier scoring this run keeps that verdict (`known`, fix round 3): never asked again.
+//     it; a like left out passes only on the planner's reason) and variety (the plan's days, printed once, against their recent
+//     days: the scorer judges it itself; it may name only meal items, so only meals in the run's scope).
+//   - Each person with a target, from code's day numbers (before this request → now on a change).
+//   - A meal a revise round left as it was keeps its verdict (`known`): never asked again.
 // The rubric is principles grounded in the family's own data code passes in (their recent days, words, code's numbers and findings,
-// which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; the loop keeps the round
-// with fewer failing items, then the higher quality. A call that fails is asked once more (fix round 2, 21 Dec).
+// which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; the loop keeps a round
+// only when it fails fewer items. A call that fails is asked once more (fix round 2, 21 Dec).
 import { dayLabel } from "../dates";
 import { STOP_CODES } from "../model";
 import type { Ask, Asked } from "./ask";
 import { dishesLine, nameOf } from "./context";
-import { staplesText } from "./findings";
 import { addedNote, baselineNote, dayNumbers, LABEL, plateNumbers, portionChangeNote, servingsOf, targetsText, tracked, type DayNumbers, type Nutrient, type NutritionTarget } from "./nutrition";
 import { needsFor, platesFor, presentAt } from "./presence";
 import type { Scorer, ScoreInput, Scores, Verdict } from "./score";
@@ -34,28 +28,22 @@ export const RECENT_DAYS = 14;
  *  a quality on the other side of the bar is only logged. */
 export const QUALITY_BAR = 2;
 
-/** Code's margin for a target's day going down (fix round 2, 21 Dec): the mean a day over the plan's days moved at least 5% of the
- *  target further from it (a minimum's or else a maximum's number). No single-day rule. */
-export const MARGIN_SHARE = 0.05;
-export function marginOf(t: Pick<NutritionTarget, "nutrient" | "min" | "max">): { mean: number } {
-  return { mean: ((t.min ?? t.max ?? 0) || 0) * MARGIN_SHARE };
-}
-
 export const SCORER_SYSTEM = `You check a family's meal plan as a sensible person who cooks for this family would. Behind every item is
 one question: would this family object? Overlook minor issues (a taste nitpick, a slightly unusual combination, a small number off):
 fail an item only for what this family would really object to, or for a broken rule or target. Judge from this family's own data
 given below (their recent days, their words, code's numbers), never from a general idea of what a meal should be. Code's findings
 are facts to weigh, not verdicts: you decide whether each one makes its item fail. Give each item a quick, sensible verdict. The
-rest of the plan, when listed, is no item: read it only for variety and for what the plan already has around the meals you judge.
+plan is printed once, day by day: a meal with no item below is context, read only for variety and for what the plan already has
+around the meals you judge.
 
 A meal item fails when:
 - a hard rule is broken on any plate;
 - a person's plate goes against what that person, or the family for them, said, or does not give what the family asked for that
   meal. Their words describe the kind of meal they have, not a closed list: a dish of the same kind and weight, or one their recent
   days show them eating at that meal, fits. A wish about a nutrient with no number is met over their day and week, never at each
-  meal: one meal low in it is no failure. A wish about a nutrient is judged day by day against the plan before this change: a
-  change that undoes most of what the wish gained on any day is an objection, even when the week's mean still looks kept. A wish
-  for a light meal: a light meal is smaller and simpler, still a complete meal of
+  meal: one meal low in it is no failure. A wish about a nutrient is judged against the plan before this change: a change that
+  undoes most of what the wish gained is an objection. A wish for a light meal: a light meal is smaller and simpler, still a
+  complete meal of
   the family's usual kind; a simple plate of their own staple with a lentil dish, as they make it, is no failure by itself;
 - a person's plate misses a part this family always has at that meal: "always" is what their own recent days show at that meal
   for that person, nearly every day, never a general template; a meal the family described for someone (light, small, only one or
@@ -74,8 +62,7 @@ Name whose plate fails and why. It is one item for the whole meal: never answer 
 
 The ask item (only when the family asked for a change now) fails when the change was not made (judge by code's "what changed" and
 numbers: a note on a plate changes no amount), when it is far bigger than their words imply (small words ask for a small change), or
-when other people's food changed although cooking one meal for all did not need it. A change marked as asked for by another item
-(variety, a target, a meal's own check) is never charged to the ask. A dish they like, naming no meal, that is on no meal fails the
+when other people's food changed although cooking one meal for all did not need it. A dish they like, naming no meal, that is on no meal fails the
 ask, unless the planner left it out with a reason naming the rule or target that every meal it could go in would break, and that
 reason holds for this family's meals. A meal changed although nobody asked is judged as a meal like any other, not here.
 
@@ -84,30 +71,28 @@ family would tire of it: at that meal on about every other day of the week or mo
 when one meal's days fall into a short cycle of the same two or three meals, or when a dish comes right after they just had it. A
 dish spread over different meals of the week tires far less than one at the same meal; a dish coming once or twice more than in
 their recent days is the normal give of a week and no failure. Their staples, the bases and sides eaten alongside the main dish,
-and repeats they asked for are never repeats. Read the week's grid for a cycle as well as for counts: a meal whose days run
-through the same two or three dishes in turn is a cycle even when no one dish comes often. On a new plan the whole week is judged
-in every round, the repeats code lists and any you see in the grid, and meals names every meal of a failing repeat that may
-change. In a change run only a repeat this change brought or made worse can fail; the ones listed as already in the plan before
-the request are context.
+and repeats they asked for are never repeats. Read the plan's days for a cycle as well as for counts: a meal whose days run
+through the same two or three dishes in turn is a cycle even when no one dish comes often. Count against their recent days, the
+same way. In a change run only a repeat that a meal this change changed brought or made worse can fail (each changed meal says
+what changed); repeats among the meals it did not change were there before and are context. A failing variety item names under
+meals only meal items (their M ids) of the repeat; it never names a meal that has no item.
 
 A target item (one person's daily target, with the family's own words for it) is judged day by day from code's numbers. For an
 "at most" target only days over the limit count: a day under it, or lower than before, is never a miss. It fails when the limit
 is exceeded by more than about 5% on two or more days, or by more than about 10% on any one day; less than that is minor and
 passes. For a target the family aims at (their words say about or around a number, or it has both a least and a most), days far
-under count as well as days far over, on the same scale. Any target fails when this request took a day noticeably further from
-it, about a tenth of the target or more (against the plan before this request, or for a new plan its first version), or when a
-target the family was told is out of reach is chased with oversized portions or odd plates. On a new plan's first version each day
-is judged against the target itself. Being short of a minimum is no failure by itself, and never when the family was told it is out
-of reach; a day far below that person's other days, with nothing in it dense in that nutrient that they eat, is. Code's mean rule
-(the days' mean moving 5% of the target further from it) is one more fact to weigh, not the verdict. A failing target's what to
-change names only the meals its item says code sends back, or meals you list under meals from the ones it allows.
+under count as well as days far over, on the same scale. On a change, any target fails when this request took a day noticeably
+further from it, about a tenth of the target or more (code gives each day before this request → now), or when a target the family
+was told is out of reach is chased with oversized portions or odd plates. On a new plan each day is judged against the target
+itself. Being short of a minimum is no failure by itself, and never when the family was told it is out of reach; a day far below
+that person's other days, with nothing in it dense in that nutrient that they eat, is.
 
-What to change, for any failing item, never takes a target holder's day further from their target or pushes a day over a limit
-(their days are given): name a swap as dense in that nutrient, or for a limit no heavier in it.
+What to change, for any failing item, never takes a target holder's day further from their target or pushes a day over a limit:
+name a swap as dense in that nutrient, or for a limit no heavier in it.
 
 Answer every item id exactly once: why (one or two plain sentences: what is wrong and whose, or why it is fine), fail (true or
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
-or target item: the ids of the meals to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
+or target item: the ids of the meal items to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
 acceptable, 0 not a meal for them; 2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no
 fail; a broken hard rule is always fail with quality 0). Return JSON.`;
 
@@ -117,11 +102,9 @@ export const SCORER_SCHEMA = { type: "object", properties: { items: { type: "arr
   quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2; a broken hard rule is fail with 0. Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
 
 /** One item to judge: `id` code's (M1.. a meal, ASK, VARIETY, T1.. a target), `key` what the verdict is kept under (the meal's key,
- *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing plan or
- *  target item names none. */
-export type ScoreItem = { id: string; kind: Verdict["kind"]; key: string; text: string; meals: string[]; fallback: string[]; who?: string;
-  /** The only meals a failing item may name (fix round 4: variety, the meals of the repeats it cites that may change). */
-  allowed?: string[] };
+ *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing ask or
+ *  target item names none (variety has none: a meal it does not name is never sent back). */
+export type ScoreItem = { id: string; kind: Verdict["kind"]; key: string; text: string; meals: string[]; fallback: string[]; who?: string };
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 const r0 = (n: number) => Math.round(n);
@@ -130,86 +113,27 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** A target's distance from its aim on a day: under a minimum, over a maximum. */
 const offAim = (t: Pick<NutritionTarget, "min" | "max">, v: number) => (t.min != null ? Math.max(0, t.min - v) : 0) + (t.max != null ? Math.max(0, v - t.max) : 0);
 
-export type TargetCheck = { who: string; target: NutritionTarget; days: { date: string; before: number | null; now: number | null }[];
-  meanBefore: number | null; meanNow: number | null; worse: number; drop: boolean; told: string | null };
+export type TargetCheck = { who: string; target: NutritionTarget; days: { date: string; before: number | null; now: number | null }[]; told: string | null };
 
-/** Each tracked person's targets on the plan now against the days before (code's numbers only; full days only): how far each day
- *  moved away from the aim, the mean of that over the days both have, and whether it passes the margin (the mean only). */
+/** Each tracked person's targets on the plan now, day by day, with the days before (code's numbers only; full days only). */
 export function targetChecks(h: Household, now: readonly DayNumbers[], before: readonly DayNumbers[], told?: ScoreInput["told"]): TargetCheck[] {
   return tracked(h).flatMap((p) => (p.targets ?? []).map((t) => {
     const full = (ds: readonly DayNumbers[]) => new Map(ds.filter((d) => d.who === p.id && !d.partial).map((d) => [d.date, d.numbers[t.nutrient]]));
     const a = full(before), b = full(now);
     const dates = [...new Set([...b.keys(), ...a.keys()])].sort();
-    const days = dates.map((date) => ({ date, before: a.get(date) ?? null, now: b.get(date) ?? null }));
-    const paired = days.filter((d) => d.before !== null && d.now !== null);
-    const moved = paired.map((d) => ({ date: d.date, by: offAim(t, d.now!) - offAim(t, d.before!) }));
-    const worse = moved.length ? moved.reduce((s, x) => s + x.by, 0) / moved.length : 0;
-    const m = marginOf(t);
-    const mean = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x !== null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
-    return { who: p.id, target: t, days, meanBefore: mean(paired.map((d) => d.before)), meanNow: mean(paired.map((d) => d.now)), worse,
-      drop: moved.length > 0 && worse >= m.mean - 1e-9, told: told?.(p.id, t.nutrient) ?? null };
+    return { who: p.id, target: t, days: dates.map((date) => ({ date, before: a.get(date) ?? null, now: b.get(date) ?? null })), told: told?.(p.id, t.nutrient) ?? null };
   }));
 }
 
-/** The days a failing target item sends back (fix round 4, ruling 5): each day over a limit, and each day this plan took a tenth of
- *  the target or more further from it. */
-export function targetSendDays(c: TargetCheck): string[] {
-  const tenth = ((c.target.min ?? c.target.max ?? 0) || 0) / 10;
-  const over = (d: TargetCheck["days"][number]) => c.target.max != null && d.now !== null && d.now > c.target.max;
-  const lowered = (d: TargetCheck["days"][number]) => tenth > 0 && d.now !== null && d.before !== null && offAim(c.target, d.now) - offAim(c.target, d.before) >= tenth - 1e-9;
-  return c.days.filter((d) => over(d) || lowered(d)).map((d) => d.date);
-}
-
-/** How far a target is from its aim over the plan (fix round 4, ruling 4): over a limit or under a minimum, summed over the days. */
-export const targetDistance = (c: TargetCheck): number => c.days.reduce((sum, d) => sum + (d.now === null ? 0 : offAim(c.target, d.now)), 0);
-
-/** Each target on a plan, by its verdict key ("<who>:<nutrient>"), from code's day numbers (fix round 4): `send`, the changeable
- *  meals that person eats on the days it sends back (ruling 5, from this plan, every round); `distance` (ruling 4); `sig`, its days
- *  as numbers, the same while they are unchanged (ruling 6). */
-export function targetFacts(h: Household, plan: readonly PlannedMeal[], numbersOf: NonNullable<ScoreInput["numbersOf"]>, baseDays: readonly DayNumbers[],
-  changeable: readonly string[], told?: ScoreInput["told"]): Map<string, { send: string[]; distance: number; sig: string }> {
-  const now = dayNumbers(plateNumbers([...plan], h, numbersOf, { leftovers: true }));
-  return new Map(targetChecks(h, now, baseDays, told).map((c) => {
-    const days = new Set(targetSendDays(c));
-    const send = changeable.filter((key) => {
-      if (!days.has(key.slice(0, 10))) return false;
-      const meal = plan.find((x) => mealKey(x) === key);
-      return !!meal && presentAt(h.tree, h.routine.where, meal.date, meal.meal, h.routine.meals).some((e) => e.who === c.who);
-    });
-    const r1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
-    return [`${c.who}:${c.target.nutrient}`, { send, distance: targetDistance(c), sig: JSON.stringify(c.days.map((d) => [d.date, r1(d.before), r1(d.now)])) }];
-  }));
-}
-
-const unitOf = (k: Nutrient) => (k === "kcal" ? "kcal" : "g");
-
-/** One day of a target in code's numbers (fix round 3): the value now against the target ("165 (15 over the limit, 10%)", "45 (35
- *  short)", "within", "met"), and with `before` the value before and how far the day moved ("60 → 45 (35 short; 15 further from the
- *  target than before)"). */
+/** One day of a target in code's numbers: the value now against the target ("165 (15 over the limit, 10%)", "45 (35 short)",
+ *  "within", "met"), with `before` the value before first ("60 → 45 (35 short)"). */
 export function targetDayText(t: Pick<NutritionTarget, "min" | "max">, d: { date: string; before: number | null; now: number | null }, before: boolean): string {
   if (d.now === null) return `${dayLabel(d.date)} not counted`;
-  const now = r0(d.now), parts: string[] = [];
+  const parts: string[] = [];
   if (t.max != null && d.now > t.max) parts.push(`${r0(d.now - t.max)} over the limit, ${Math.round(((d.now - t.max) / t.max) * 100)}%`);
   if (t.min != null && d.now < t.min) parts.push(`${r0(t.min - d.now)} short`);
   if (!parts.length) parts.push(t.max != null ? "within" : "met");
-  const was = before && d.before !== null ? r0(d.before) : null;
-  if (was !== null && d.before !== null) {
-    const moved = offAim(t, d.now) - offAim(t, d.before);
-    if (Math.abs(moved) >= 0.5) parts[parts.length - 1] += `; ${r0(Math.abs(moved))} ${moved > 0 ? "further from" : "closer to"} the target than before`;
-  }
-  return `${dayLabel(d.date)} ${was !== null ? `${was} → ` : ""}${now} (${parts.join("; ")})`;
-}
-
-/** Each target holder's days in code's numbers, one line a target, for the planner (fix round 3: a revise is told them, so a fix
- *  never lowers a day or pushes one over a limit): the days now against the target, with `before` the days before this request. */
-export function targetDayLines(h: Household, now: readonly DayNumbers[], before?: readonly DayNumbers[] | null, told?: ScoreInput["told"]): string[] {
-  return targetChecks(h, now, before ?? [], told).flatMap((c) => {
-    const k = c.target.nutrient;
-    const days = c.days.filter((d) => d.now !== null);
-    if (!days.length) return [];
-    const aim = [c.target.min != null ? `at least ${c.target.min} ${LABEL[k]}` : "", c.target.max != null ? `at most ${c.target.max} ${LABEL[k]}` : ""].filter(Boolean).join(", ");
-    return [`- ${nameOf(h.tree, c.who)}, ${aim} a day${c.told ? " (told not reachable)" : ""}${before?.length ? ", before this request → now" : ""}: ${days.map((d) => targetDayText(c.target, d, !!before?.length)).join("; ")}`];
-  });
+  return `${dayLabel(d.date)} ${before && d.before !== null ? `${r0(d.before)} → ` : ""}${r0(d.now)} (${parts.join("; ")})`;
 }
 
 /** The meal before a leftovers meal (the plan's or the history's), for what it stands for. */
@@ -282,10 +206,6 @@ function mealText(i: ScoreInput, m: PlannedMeal, id: string): string {
   return lines.join("\n");
 }
 
-/** A meal item as the scorer would read it (fix round 3): the same text means the same dishes, portions and context, so the loop
- *  carries an earlier verdict for it (ScoreInput.known). */
-export const mealSig = (i: ScoreInput, m: PlannedMeal): string => mealText(i, m, "M");
-
 /** Each tracked person's mean a day, before and now, of calories and their targets' nutrients (full days both have): the ask's. */
 function meansText(i: ScoreInput, now: readonly DayNumbers[]): string[] {
   if (!i.numbersOf || !i.baseDays?.length) return [];
@@ -304,17 +224,16 @@ function meansText(i: ScoreInput, now: readonly DayNumbers[]): string[] {
   });
 }
 
-/** The plan's week as a grid (fix round 6, ruling 3: a cycle shows, not only counts): one line a day, each meal's dishes in the
- *  family's meal order. */
+/** The plan, printed once for every item: one line a day, each meal's dishes in the family's meal order (variety reads it for
+ *  cycles and counts; the meals with no item are context). */
 export function weekGrid(i: Pick<ScoreInput, "household" | "plan">): string[] {
   const order = i.household.routine.meals.map((s) => s.name.trim().toLowerCase());
   const rank = (m: PlannedMeal) => { const n = order.indexOf(m.meal.trim().toLowerCase()); return n < 0 ? 99 : n; };
   const dates = [...new Set(i.plan.map((m) => m.date))].sort();
-  return dates.map((date) => `  - ${dayLabel(date)}: ${i.plan.filter((m) => m.date === date).sort((a, b) => rank(a) - rank(b))
-    .map((m) => `${m.meal}: ${m.status === "cook" ? m.dishes.join(", ") || "(no dishes)" : m.status.replace("_", " ")}`).join(" | ")}`);
+  return dates.map((date) => `- ${dayLabel(date)}: ${i.plan.filter((m) => m.date === date).sort((a, b) => rank(a) - rank(b)).map((m) => dishesLine(m).slice(11)).join(" | ")}`);
 }
 
-/** Every item for a plan, with code's ids, and the items settled without asking (variety on a change run when code found nothing). */
+/** Every item for a plan, with code's ids, and the meals settled without asking (a revise round's unchanged meals, `known`). */
 export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdict[] } {
   const h = i.household, items: ScoreItem[] = [], settled: Verdict[] = [];
   const order = h.routine.meals.map((s) => s.name.trim().toLowerCase());
@@ -331,51 +250,30 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
   const changedKeys = Object.keys(i.changes ?? {}).filter((k) => changeable.includes(k)).sort();
   const now = i.numbersOf ? dayNumbers(plateNumbers(i.plan, h, i.numbersOf, { leftovers: true })) : [];
   if (i.change) {
-    // Each wish day by day against the plan before this change, never the week's mean alone (fix round 6, ruling 1).
-    const wishes = allNeeds(h).flatMap((n) => { const t = baselineNote(h, n, i.plan, i.numbersOf, { before: i.baseDays ?? [], now }).trim(); return t ? [`  - ${nameOf(h.tree, n.node)}, "${n.text}": ${t}`] : []; });
+    const wishes = allNeeds(h).flatMap((n) => { const t = baselineNote(h, n, i.plan, i.numbersOf).trim(); return t ? [`  - ${nameOf(h.tree, n.node)}, "${n.text}": ${t}`] : []; });
     const means = meansText(i, now);
-    // A failing ask that names no meal falls back to the meals this run changed only; none changed, no meal (the loop plans again).
+    // A failing ask that names no meal falls back to the meals this run changed only; none changed, nothing goes back.
     items.push({ id: "ASK", kind: "ask", key: "ask", meals: [], fallback: changedKeys, text: [
       `ASK: what the family asked now: "${i.change}"`,
       "  What changed against the plan before this request (code's):",
-      ...(changedKeys.length ? changedKeys.map((k) => `  - ${dayLabel(k.slice(0, 10))} ${k.slice(11)}: ${i.changes![k]}${i.askedBy?.[k] ? ` (changed because the check's ${i.askedBy[k]} item asked for it, not for the ask)` : ""}`) : ["  - No meal changed."]),
+      ...(changedKeys.length ? changedKeys.map((k) => `  - ${dayLabel(k.slice(0, 10))} ${k.slice(11)}: ${i.changes![k]}`) : ["  - No meal changed."]),
       ...(i.leftOut ?? []).map((x) => `  The planner left out ${x.what}: ${x.why}`),
       ...(means.length ? ["  Each tracked person's day, before → now:", ...means] : []),
       ...(wishes.length ? ["  Their wishes about a nutrient:", ...wishes] : []),
     ].join("\n") });
   }
-  // A new plan (no change) always asks variety over the whole week, never settled by code, and any meal that may change may be
-  // named (fix round 6, ruling 3); a change run asks only when code found a repeat, naming only the meals of the repeats it cites.
-  const fresh = i.fresh ?? !i.change;
-  if (i.varietyKnown) settled.push(i.varietyKnown);
-  else if (i.findings.length || fresh) {
-    const staples = staplesText(i.history);
-    const often = allNeeds(h).filter((x) => scopeOf(x) === "range").map((x) => `${nameOf(h.tree, x.node)}: ${x.text}`);
-    // Only the meals of the repeats it cites that may change (fix round 4, ruling 3).
-    const cited = changeable.filter((k) => i.findings.some((f) => f.includes(k)));
-    items.push({ id: "VARIETY", kind: "variety", key: "variety", meals: [], fallback: cited, allowed: fresh ? changeable : cited, text: [
-      "VARIETY: the dishes across the plan's days",
-      ...(staples.length ? [`  Their staples (what they have at that meal on most of their recent days; never a repeat there): ${staples.join("; ")}`] : []),
-      ...(often.length ? [`  What they said about how often things come: ${often.join("; ")}`] : []),
-      "  The week, day by day (each meal's dishes):", ...weekGrid(i),
-      "  Code found:", ...(i.findings.length ? i.findings.map((f) => `  - ${f}`) : ["  - No dish comes more often than in their recent weeks."]),
-      ...(i.findingsBefore?.length ? ["  Already in the plan before this request (context, never a failure now):", ...i.findingsBefore.map((f) => `  - ${f}`)] : []),
-      ...(i.findingsKept?.length ? ["  Already in the kept plan, among meals this round did not change (context, never a failure now):", ...i.findingsKept.map((f) => `  - ${f}`)] : []),
-    ].join("\n") });
-  } else settled.push({ id: "variety", kind: "variety", ok: true, why: "No dish comes more often than in their recent weeks.", change: "", meals: [], quality: null });
+  // Variety is always the scorer's to judge, from the plan's days (printed once) against their recent days.
+  const often = allNeeds(h).filter((x) => scopeOf(x) === "range").map((x) => `${nameOf(h.tree, x.node)}: ${x.text}`);
+  items.push({ id: "VARIETY", kind: "variety", key: "variety", meals: [], fallback: [], text: [
+    "VARIETY: the dishes across the plan's days (the plan above) against their recent days",
+    ...(often.length ? [`  What they said about how often things come: ${often.join("; ")}`] : []),
+  ].join("\n") });
   if (i.numbersOf) targetChecks(h, now, i.baseDays ?? [], i.told).forEach((c, n) => {
-    // A target whose days are unchanged since an earlier scoring keeps that verdict (fix round 4, ruling 6).
-    const carried = i.knownTargets?.get(`${c.who}:${c.target.nutrient}`);
-    if (carried) { settled.push(carried); return; }
-    const name = nameOf(h.tree, c.who), k = c.target.nutrient, unit = unitOf(k);
+    const name = nameOf(h.tree, c.who), k = c.target.nutrient;
     const aim = c.target.min != null && c.target.min === c.target.max ? `around ${c.target.min} ${LABEL[k]}`
       : [c.target.min != null ? `at least ${c.target.min} ${LABEL[k]}` : "", c.target.max != null ? `at most ${c.target.max} ${LABEL[k]}` : ""].filter(Boolean).join(", ");
-    const m = marginOf(c.target);
-    // Before → now only on a change, or when the plan moved from its first version (fix round 3: a new plan's first version is
-    // judged against the target itself, never against itself).
-    const paired = c.days.filter((d) => d.before !== null && d.now !== null);
-    const showBefore = !!i.change || paired.some((d) => Math.abs(d.before! - d.now!) >= 0.5);
-    const daysText = c.days.map((d) => targetDayText(c.target, d, showBefore)).join("; ");
+    // Before → now on a change; a new plan is judged against the target itself.
+    const daysText = c.days.map((d) => targetDayText(c.target, d, !!i.change)).join("; ");
     const over = (d: (typeof c.days)[number]) => c.target.max != null && d.now !== null && d.now > c.target.max;
     const further = (d: (typeof c.days)[number]) => d.before !== null && d.now !== null && offAim(c.target, d.now) > offAim(c.target, d.before) + 1e-9;
     const off = (d: (typeof c.days)[number]) => d.now !== null && offAim(c.target, d.now) > 0;
@@ -388,18 +286,11 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[]; settled: Verdic
     const theirs = mine.filter((key) => on.has(key.slice(0, 10)));
     const sized = meals.flatMap((meal) => { const t = portionChangeNote(meal, h, c.who, i.numbersOf); return t ? [`${dayLabel(meal.date)} ${meal.meal}${t}`] : []; });
     const id = `T${n + 1}`;
-    // The meals code sends back when it fails (fix round 6, ruling 5): its days over a limit or lowered by a tenth (loop.ts), plus
-    // any of that person's meals that may change the scorer names; what to change names only those.
-    const sendDays = new Set(targetSendDays(c));
-    const send = mine.filter((key) => sendDays.has(key.slice(0, 10)));
     const quote = c.target.said?.quote?.trim();
-    items.push({ id, kind: "target", key: `${c.who}:${k}`, who: c.who, meals: [], fallback: theirs.length ? theirs : mine, allowed: mine, text: [
+    items.push({ id, kind: "target", key: `${c.who}:${k}`, who: c.who, meals: [], fallback: theirs.length ? theirs : mine, text: [
       `${id}: ${name}: ${aim} a day${quote ? ` (their words: "${quote}")` : ""}.${c.told ? ` The family was told on ${dayLabel(c.told)} that this target is not reachable with their meals.` : ""}`,
-      `  ${LABEL[k].replace(/^g /, "")} a day, code's numbers${showBefore ? ", before this request → now" : ""}: ${daysText || "no full day counted"}.`,
-      `  A tenth of the target: ${fmt(((c.target.min ?? c.target.max ?? 0) || 0) / 10)} ${unit}.`,
-      ...(showBefore ? [`  Code's mean rule: mean ${c.meanBefore !== null && c.meanNow !== null ? `${fmt(c.meanBefore)} → ${fmt(c.meanNow)}` : "not known"}; a drop is a mean of ${fmt(m.mean)} ${unit} a day further from the target (5% of it). By it: ${c.drop ? `a drop (a mean of ${fmt(c.worse)} ${unit} a day further from it)` : "no drop"}.`] : []),
+      `  ${LABEL[k].replace(/^g /, "")} a day, code's numbers${i.change ? ", before this request → now" : ""}: ${daysText || "no full day counted"}.`,
       ...(sized.length ? [`  Portions changed for them at a meal: ${sized.join("; ")}`] : []),
-      ...(mine.length ? [`  Meals code sends back if this fails: ${send.map((key) => `${dayLabel(key.slice(0, 10))} ${key.slice(11)} (${key})`).join(", ") || "none"}. What to change names only these meals, or others you list under meals from: ${mine.join(", ")}.`] : []),
     ].join("\n") });
   });
   return { items, settled };
@@ -427,18 +318,9 @@ export function familyText(i: ScoreInput): string {
   ].join("\n");
 }
 
-/** The plan's meals that are no meal item (a change run's meals it did not change, a fresh plan's meals already planned): the
- *  scorer's context for variety and for what goes with what (I2, review 2), one line each. */
-export function restText(i: ScoreInput): string[] {
-  // A meal carried from an earlier scoring is no item either: read as context.
-  const scored = new Set(i.toScore.map(mealKey).filter((k) => !i.known?.has(k)));
-  const rest = i.plan.filter((m) => !scored.has(mealKey(m))).sort((a, b) => a.date.localeCompare(b.date));
-  return rest.length ? ["The rest of the plan (no items here; for variety and what the plan already has):", ...rest.map((m) => `- ${dayLabel(m.date)} ${dishesLine(m).slice(11)}`), ""] : [];
-}
-
 export function scorerPrompt(i: ScoreInput, items: readonly ScoreItem[], again = false): { system: string; user: string; schema: object } {
   const ids = items.map((x) => x.id);
-  return { system: SCORER_SYSTEM, schema: SCORER_SCHEMA, user: [familyText(i), ...restText(i), "Items to answer:", "", ...items.map((x) => `${x.text}\n`),
+  return { system: SCORER_SYSTEM, schema: SCORER_SCHEMA, user: [familyText(i), "The plan, day by day (each meal's dishes):", ...weekGrid(i), "", "Items to answer:", "", ...items.map((x) => `${x.text}\n`),
     again ? `Your last answer gave no verdict for these ids: ${ids.join(", ")}. Answer each of them now, with its exact id.` : `Answer each of these ids exactly once: ${ids.join(", ")}.`].join("\n") };
 }
 
@@ -446,7 +328,8 @@ type Raw = { items?: { id?: unknown; why?: unknown; fail?: unknown; change?: unk
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** The verdicts an answer gives, by item id (trimmed, any case); an answer under an id that is no item's is dropped, and one with no
- *  yes-or-no is no answer. A plan or target item's meals are item ids (or meal keys) of scored meals; none, its fallback. */
+ *  yes-or-no is no answer. A plan or target item's meals are meal items' ids (or keys); a meal that is no item is ignored, never
+ *  sent back; none named, its fallback (variety has none). */
 export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: string) => void = () => {}): Map<string, Verdict> {
   const byId = new Map(items.map((x) => [x.id.toLowerCase(), x]));
   const mealOf = new Map(items.filter((x) => x.kind === "meal").flatMap((x) => [[x.id.toLowerCase(), x.key], [x.key.toLowerCase(), x.key]] as const));
@@ -459,21 +342,13 @@ export function readVerdicts(raw: Raw, items: readonly ScoreItem[], log: (l: str
     // The model's fail flag decides (fix round 6, ruling 6 follow-up): a quality that disagrees with it never overrides it, logged.
     const ok = !a.fail;
     if (it.kind === "meal" && q !== null && (q >= QUALITY_BAR) !== ok) log(`decide: WARNING ${it.id} answered fail ${a.fail} at quality ${q} (the bar is ${QUALITY_BAR}): the fail flag is kept`);
-    const raw = (Array.isArray(a.meals) ? a.meals : []).map((x) => str(x));
-    const named = it.allowed
-      ? raw.map((x) => mealOf.get(x.toLowerCase()) ?? it.allowed!.find((k) => k.toLowerCase() === x.toLowerCase())).filter((x): x is string => !!x && it.allowed!.includes(x))
-      : raw.map((x) => mealOf.get(x.toLowerCase())).filter((x): x is string => !!x);
+    const named = (Array.isArray(a.meals) ? a.meals : []).map((x) => mealOf.get(str(x).toLowerCase())).filter((x): x is string => !!x);
     out.set(it.id, { id: it.key, kind: it.kind, ok, why: str(a.why), change: ok ? "" : str(a.change),
       meals: ok ? [] : it.kind === "meal" ? it.meals : [...new Set(named.length ? named : it.fallback)],
-      quality: it.kind === "meal" ? q : null, ...(it.who ? { who: it.who } : {}), ...(it.kind === "target" && !ok ? { named: [...new Set(named)] } : {}) });
+      quality: it.kind === "meal" ? q : null, ...(it.who ? { who: it.who } : {}) });
   }
   return out;
 }
-
-/** The meals a failing target sends back (fix round 6, ruling 5): code's days over a limit or lowered (`send`, loop.ts), with the
- *  changeable meals the scorer named for it; code found none, the meals its verdict gives. */
-export const sendBack = (v: Pick<Verdict, "meals" | "named">, send: readonly string[]): string[] =>
-  send.length ? [...new Set([...send, ...(v.named ?? [])])] : v.meals;
 
 /** The plan scorer: one call for every item, once more for the ids it left out; an item still unanswered passes, logged. */
 export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Scorer {
