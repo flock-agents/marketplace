@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.21
+
+- The Butler now writes the whole change itself when it asks the Meal Planner to update the plan: who it is for, which meals, and what it adds or replaces, in the family's words where it can. What the Meal Planner's reading of the message suggests is only a hint, no longer passed on word for word.
+
 ## 5.7.0-beta.20
 
 - The Meal Planner now works out which planned meals a request is about (just one meal, one day, one person's plates, or every meal with that dish) from what the family said and what the Butler said just before, and a dish asked for instead of another is a swap, never both. The narrower rules added in beta.19 are gone.

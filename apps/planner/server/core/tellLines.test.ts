@@ -30,6 +30,27 @@ describe("tell's lines", () => {
     expect(READ_SYSTEM.replace(/\s+/g, " ")).not.toContain("A short reply to choices");
   });
 
+  test("the Butler writes the whole change for update_plan; tell's plan_update is a hint, never copied (owner, 20 Dec)", () => {
+    const m = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.json"), "utf8"));
+    const ops = m.agentInterface.operations as { name: string; description: string; use: string; input: { properties: Record<string, { description: string }> } }[];
+    const tell = ops.find((o) => o.name === "tell")!, up = ops.find((o) => o.name === "update_plan")!;
+    const guide = readFileSync(join(import.meta.dir, "../../skills/planner/instructions.md"), "utf8").replace(/\s+/g, " ");
+    const said = "who it is for, which meals, what it adds or what it replaces, in the family's words where you can";
+    expect(up.description).toContain(`You write the whole change yourself, from what the family said and what you said just before: ${said}.`);
+    expect(up.description).toContain("tell's plan_update says a change is needed and hints at it; it is never text to copy.");
+    expect(up.use).toContain("with the whole change written by you");
+    expect(up.input.properties.change.description).toContain(`The whole change, written by you: ${said}.`);
+    expect(up.input.properties.meals.description).toBe("The meals the change is about. tell's plan_update.meals is a hint.");
+    expect(tell.description).toContain("a sign that the plan needs a change, never text to copy (call update_plan next and write the whole change yourself");
+    expect(m.agentInterface.instructions).toContain("then call update_plan next in the same turn, writing the whole change yourself: who, which meals, what it replaces, in their words;");
+    expect(guide).toContain(`Write the whole change yourself, from what the family said and what you said just before: ${said};`);
+    expect(guide).toContain("tell's `change` and `meals` are a hint, never text to copy; its `needs`, `likes`, `kept` and `targets` go as tell gave them.");
+    for (const text of [tell.description, up.description, up.use, m.agentInterface.instructions, guide]) {
+      expect(text).not.toContain("exactly as it is");
+      expect(text).not.toContain("every field");
+    }
+  });
+
   test("Flock's chat alone is read, its Butler lines as the assistant's", () => {
     const lines = tellLines({ chat: [{ id: "a1", who: "Butler", text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }] });
     expect(lines).toEqual([{ id: "a1", who: ASSISTANT, text: "What do you eat for lunch?" }, { id: "a2", who: "Ravi", text: "roti sabzi" }]);
