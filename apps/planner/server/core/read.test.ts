@@ -111,11 +111,12 @@ describe("need rules", () => {
     expect(said).not.toContain("A lasting swap of one dish");
     expect(said).toContain("or a complaint points at what those meals hold. A complaint");
   });
-  // Owner, 21 Dec (beta.24): every day, always or daily has to be said; otherwise a dish asked for at a meal is wanted on a couple
-  // of those meals in the week (live 22 t5 and the beta.23 replay: a plain "X for her at dinner" touched every dinner).
-  it("a dish asked for at a meal touches every such meal only when they say every day, always or daily; else a couple", () => {
+  // Owner, 21 Dec (beta.25): every day, always or daily has to be said; only then a dish asked for at a meal touches every such
+  // meal and is lasting. Otherwise the next such meal only, this time, nothing saved (live 22 t5 and the beta.23 replay: a plain
+  // "X for her at dinner" touched every dinner).
+  it("a dish asked for at a meal touches every such meal, lasting, only when they say every day, always or daily; else the next one", () => {
     const said = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(said).toContain("list each planned meal it names or falls on. A dish asked for at a meal goes on every such meal only when they say every day, always or daily: then it touches each of them. Without those words they want it on a couple of those meals this week, never on every one: it touches two or three of them, spread apart, and its need, if any, holds only on those.");
+    expect(said).toContain("list each planned meal it names or falls on. A dish asked for at a meal goes on every such meal, and is a lasting need of that meal, only when they say every day, always or daily: then it touches each of them, from now on. Without those words it is for the next such meal only (below): one touch, this time only, and no need is saved for it.");
     expect(said).toContain("else tomorrow's. That is one touch.");
   });
   it("asks one question on a clash, and saves neither part", () => {

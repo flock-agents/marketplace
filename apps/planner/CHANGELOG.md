@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.25
+
+- A dish asked for at a meal without saying every day, always or daily is for the next such meal only, one meal, and nothing lasting is saved for it. With those words it goes on every such meal and is saved. This replaces beta.24's "a couple of meals" in the reading, the planner and the check. A daily number target is unchanged: its choices stay varied dishes over the short days, and a picked choice lands where it says.
+
 ## 5.7.0-beta.24
 
 - A dish the family asks for goes on every such meal only when they say every day, always or daily. Otherwise it goes on the meals they named, or on a couple of meals in the week. This now holds from the first reading of their message, not only in the planner and the check.

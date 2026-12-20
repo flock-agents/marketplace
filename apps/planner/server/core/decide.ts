@@ -65,10 +65,9 @@ numbers: a note on a plate changes no amount), when it is far bigger than their 
 when other people's food changed although cooking one meal for all did not need it. A dish they like, naming no meal, that is on no meal fails the
 ask, unless the planner left it out with a reason naming the rule or target that every meal it could go in would break, and that
 reason holds for this family's meals. A dish they ask to add belongs on every meal it fits only when they said every day, always or
-daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs on the meals they named, or a couple
-of meals meets it: never fail the ask because it is not on every meal it could go on, as the family wants variety. When the ask
-fails because meals the request named were left out, list those left-out meals under meals, not only the meals that changed, so
-they can be fixed. A meal changed although nobody asked is judged as a meal like any other, not here.
+daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs only on the meals the request
+named: never fail the ask because it is not on every meal it could go on. When the ask fails because meals the request named
+were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed. A meal changed although nobody asked is judged as a meal like any other, not here.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
 family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or

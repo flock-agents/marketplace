@@ -451,12 +451,12 @@ describe("fix round 6", () => {
     expect(p).toContain("A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.");
   });
   // Owner, 21 Dec (beta.24): every day, always or daily has to be said; only then a dish they ask for goes on every meal it fits.
-  // Otherwise the meals they named, or a couple of meals (variety); the ask item fails the spread only when they said it.
-  it("a dish asked for goes on every meal only when they say every day, always or daily; else the meals named or a couple", () => {
+  // Otherwise only the meals the request names (beta.25: the next such meal); the ask item fails the spread only when they said it.
+  it("a dish asked for goes on every meal only when they say every day, always or daily; else only the meals named", () => {
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
-    expect(s).toContain("A dish they ask to add belongs on every meal it fits only when they said every day, always or daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs on the meals they named, or a couple of meals meets it: never fail the ask because it is not on every meal it could go on, as the family wants variety. When the ask fails because meals the request named were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed.");
+    expect(s).toContain("A dish they ask to add belongs on every meal it fits only when they said every day, always or daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs only on the meals the request named: never fail the ask because it is not on every meal it could go on. When the ask fails because meals the request named were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed.");
     expect(s).not.toContain("daily target is short: judge it against those days");
     const p = planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never, "plan").system.replace(/\s+/g, " ");
-    expect(p).toContain("A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise it goes on the meals they named, or on a couple of meals where it fits, spread for variety, never on every one.");
+    expect(p).toContain("A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise it goes only on the meals the request names, never on every meal it could go on.");
   });
 });

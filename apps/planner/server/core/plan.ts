@@ -59,7 +59,7 @@ const MEAL_RULES = `How a meal is planned:
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
 - A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise
-  it goes on the meals they named, or on a couple of meals where it fits, spread for variety, never on every one.
+  it goes only on the meals the request names, never on every meal it could go on.
 - A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and
   takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.
 - A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
