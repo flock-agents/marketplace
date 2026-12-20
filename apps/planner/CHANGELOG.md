@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.7.0-beta.24
+
+- A dish the family asks for goes on every such meal only when they say every day, always or daily. Otherwise it goes on the meals they named, or on a couple of meals in the week. This now holds from the first reading of their message, not only in the planner and the check.
+- The choices offered for a target still short are varied dishes spread over the short days, never one dish on every meal. A pick of a choice is written in the choice's own words, every day only when the choice says so. The check no longer holds a target's pick to every short day.
+
 ## 5.7.0-beta.23
 
 - A dish the family asks to add, not to reach a daily target and without saying they want it every time, now goes on a couple of meals in the plan, as variety allows, not on every meal. The check no longer fails such a change for not being on every meal; it does only when the family asked for it every time.

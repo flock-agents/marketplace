@@ -58,9 +58,8 @@ const MEAL_RULES = `How a meal is planned:
   (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
 - A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
   breaks, gets a separate dish of their own on their plate instead.
-- A dish the family asks to add or bring in, not to reach a person's daily target and without saying they want it every time,
-  goes on a couple of meals in the plan where it fits, as variety allows, not on every meal it could go on: the family wants
-  variety. It goes on every such meal only when they say they want it every time.
+- A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise
+  it goes on the meals they named, or on a couple of meals where it fits, spread for variety, never on every one.
 - A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and
   takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.
 - A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
@@ -167,9 +166,9 @@ reason (variety, a repeat), it changes to one as dense in the nutrient. Never ma
 what still cannot be met after these steps stays short. When a person's target stays short because one of the family's own rules (a
 need, how they eat a meal, what they said about a dish) keeps out the change that would close it, put that change in left_out as you
 would make it if they allowed it: who, the target's nutrient, why (that rule, in their words), the dish, the meal, the days it goes
-in, and the dish on their plate it replaces (none when it goes beside what they have). A daily target is meant to be met every day,
-so the days are every day it stays short; for variety these may be a few such changes, each its own dish on some of those days, so
-no one dish comes every day. A hard rule is never one of these.`;
+in, and the dish on their plate it replaces (none when it goes beside what they have). Offer changes a family would accept: varied
+dishes spread over the days it stays short, each on some of those days, never one dish on every meal. A change really meant for
+every day has every day it stays short as its days. A hard rule is never one of these.`;
 
 /** Where a dish the family likes goes when they name no meal for it (owner, 20 Dec): a meal or two this week, for everyone (cooked
  *  once), where it costs anyone's target least; when no meal fits, it waits for the next plan. */
@@ -222,7 +221,7 @@ export const PLAN_SCHEMA = {
     left_out: { type: "array", description: "A dish or wish of a change the family asked that you placed on no meal, and why: which of their rules or targets every meal it could go in would break. Also, for a target still short, the change one of their rules keeps out (the target rule). None: empty.",
       items: { type: "object", properties: { what: { type: "string", description: "The dish or wish left out; for a target still short, the dish that would close it." }, why: { type: "string", description: "The family's rule or target it would break, in their words." },
         who: { type: "string", description: "Only for a target still short: the person's id." }, nutrient: { type: "string", description: "Only for a target still short: the target's nutrient." },
-        meal: { type: "string", description: "Only for a target still short: the meal the dish goes in, by its name." }, days: { type: "array", items: { type: "string" }, description: "Only for a target still short: the dates (YYYY-MM-DD) it goes in: the days the target stays short (a daily target is met every day)." },
+        meal: { type: "string", description: "Only for a target still short: the meal the dish goes in, by its name." }, days: { type: "array", items: { type: "string" }, description: "Only for a target still short: the dates (YYYY-MM-DD) it goes in." },
         instead: { type: ["string", "null"], description: "Only for a target still short: the dish on their plate it replaces; null when it goes beside what they have." } }, required: ["what", "why"] } },
   },
   required: ["meals"],

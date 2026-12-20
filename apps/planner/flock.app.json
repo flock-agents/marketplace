@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.7.0-beta.23",
+  "version": "5.7.0-beta.24",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -567,7 +567,7 @@
         "input": {
           "type": "object",
           "properties": {
-            "change": { "type": ["string", "null"], "description": "The whole change, written by you: who it is for, which meals, what it adds or what it replaces, in the family's words where you can." },
+            "change": { "type": ["string", "null"], "description": "The whole change, written by you: who it is for, which meals, what it adds or what it replaces, in the family's words where you can. When they pick one of the choices you gave, it keeps that choice's own words (the dish, who, the meal, the days, what it replaces); when the choice says every day, the change says every day." },
             "meals": {
               "type": "array",
               "description": "The meals the change is about.",

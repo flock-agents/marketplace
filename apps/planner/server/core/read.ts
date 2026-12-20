@@ -454,8 +454,10 @@ Planned meals: when meals are planned (listed below), say in "touches" which pla
 one day, one person's plates, or every meal that has the dish, from what they said and what the assistant said just before.
 "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new stay or fast:
-list each planned meal it names or falls on. A rule, a like or a nutrition wish that names no meal is no touch: it goes in
-"change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to know
+list each planned meal it names or falls on. A dish asked for at a meal goes on every such meal only when they say every day,
+always or daily: then it touches each of them. Without those words they want it on a couple of those meals this week, never on
+every one: it touches two or three of them, spread apart, and its need, if any, holds only on those. A rule, a like or a
+nutrition wish that names no meal is no touch: it goes in "change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to know
 what is planned ("what's on Friday?") changes nothing.
 "replan": true when what the new lines say should change any planned meal (a change asked at a meal, or a new or changed rule,
 like, dislike, nutrition wish or target, stay or fast that bears on the meals planned); false when no planned meal needs to change
@@ -464,8 +466,8 @@ family's own words, with any meal they named; otherwise null.
 A wish about a meal named with no day ("can we make it curd rice for him for dinner", "make lunch lighter") is about the next
 one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
 against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
-other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"), or a complaint
-points at what those meals hold.
+other days only when they name those days or a span ("this week", "Tuesday and Wednesday"), or a complaint points at what those
+meals hold.
 A complaint about what the plan they were shown holds asks for a change, also when it comes as a question ("why is there X?") or
 names no day. It is not about the next meal only: it touches each planned meal, on every day planned, that holds the dish or the
 repeat they object to. Each touch's want says, in their words, what to drop or bring back, and the dishes they object to are a removal: in

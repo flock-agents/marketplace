@@ -40,7 +40,9 @@ describe("tell's lines", () => {
     expect(up.description).toContain(`You write the whole change yourself, from what the family said and what you said just before: ${said}.`);
     expect(up.description).toContain("tell's plan_update only says a change is needed; it carries no words of it.");
     expect(up.use).toContain("with the whole change written by you");
-    expect(up.input.properties.change.description).toBe(`The whole change, written by you: ${said}.`);
+    // Owner, 21 Dec (beta.24): a pick of a choice keeps the choice's own words; every day only when the choice says every day.
+    expect(up.input.properties.change.description).toBe(`The whole change, written by you: ${said}. When they pick one of the choices you gave, it keeps that choice's own words (the dish, who, the meal, the days, what it replaces); when the choice says every day, the change says every day.`);
+    expect(guide).toContain("are said once as choices, and a pick of one is written in update_plan's `change` in that choice's own words, every day only when the choice says every day;");
     expect(up.input.properties.meals.description).toBe("The meals the change is about.");
     expect(tell.description).toContain("else only that the plan needs a change, with what update_plan needs from this message (needs, likes, kept, targets) and no words of the change (call update_plan next and write the whole change yourself");
     expect(m.agentInterface.instructions).toContain("tell answers plan_update: null, or that the plan must change; then call update_plan next in that turn, writing the whole change yourself: who, which meals, what it replaces, in their words;");

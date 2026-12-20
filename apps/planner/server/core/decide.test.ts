@@ -450,13 +450,13 @@ describe("fix round 6", () => {
     const p = planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never, "plan").system.replace(/\s+/g, " ");
     expect(p).toContain("A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.");
   });
-  // Owner, 21 Dec: unless the family says every time, a dish they ask to add (not for a daily target) goes on a couple of meals
-  // (variety); the ask item never fails it for not being on every meal, only when they said every time. A change for a daily
-  // target is meant for each short day.
-  it("a dish asked to add, not for a target and not every time, is met by a couple of meals; a target's change by each short day", () => {
+  // Owner, 21 Dec (beta.24): every day, always or daily has to be said; only then a dish they ask for goes on every meal it fits.
+  // Otherwise the meals they named, or a couple of meals (variety); the ask item fails the spread only when they said it.
+  it("a dish asked for goes on every meal only when they say every day, always or daily; else the meals named or a couple", () => {
     const s = SCORER_SYSTEM.replace(/\s+/g, " ");
-    expect(s).toContain("A dish they ask to add, not to reach a person's daily target and without saying they want it every time, is met by a couple of meals in the plan: never fail the ask because it is not on every meal it could go on, as the family wants variety. Fail it for that only when they said they want it every time and the plan leaves it off some of those meals. A change made to reach a person's daily target (such as a pick of a choice offered for that target) is meant for each day that target is short: judge it against those days. When the ask fails because meals the request named, or short days of the target it was for, were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed.");
+    expect(s).toContain("A dish they ask to add belongs on every meal it fits only when they said every day, always or daily: then fail the ask when the plan leaves it off some of those meals. Otherwise it belongs on the meals they named, or a couple of meals meets it: never fail the ask because it is not on every meal it could go on, as the family wants variety. When the ask fails because meals the request named were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed.");
+    expect(s).not.toContain("daily target is short: judge it against those days");
     const p = planPrompt({ household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 } as never, "plan").system.replace(/\s+/g, " ");
-    expect(p).toContain("A dish the family asks to add or bring in, not to reach a person's daily target and without saying they want it every time, goes on a couple of meals in the plan where it fits, as variety allows, not on every meal it could go on: the family wants variety. It goes on every such meal only when they say they want it every time.");
+    expect(p).toContain("A dish the family asks to add or bring in goes on every meal it fits only when they say every day, always or daily. Otherwise it goes on the meals they named, or on a couple of meals where it fits, spread for variety, never on every one.");
   });
 });
