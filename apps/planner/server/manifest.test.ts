@@ -39,7 +39,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.7.0-beta.11");
+    expect(manifest.version).toBe("5.7.0-beta.12");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -177,7 +177,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.7.0-beta.11");
+    expect(manifest.version).toBe("5.7.0-beta.12");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -565,5 +565,17 @@ describe("the shops' orders are the planner's to read (shopReads.ts)", () => {
   });
   it("a setup question never rides on a reply about other work", () => {
     expect(setup).toContain("Never add a setup question to a reply about other work; ask it on its own once that work is done.");
+  });
+});
+
+// Fix round 5 (live 15 t9): "Change Tuesday dinner" was answered "what would you like instead?". A change naming no dish goes
+// straight to tell, and the Meal Planner picks; update_plan takes plan_update.targets as tell gives it.
+describe("a change naming no dish", () => {
+  it("the skill sends it straight to tell, never asking what instead; update_plan takes targets", () => {
+    expect(guide.replace(/\s+/g, " ")).toContain("A change that names no dish (\"change Tuesday dinner\", \"something else for lunch\") goes to `planner_tell` straight away");
+    expect(guide).toContain("Never ask them what they want instead.");
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
+    const op = JSON.stringify(manifest).includes("tell's plan_update.targets, as it is.");
+    expect(op).toBe(true);
   });
 });

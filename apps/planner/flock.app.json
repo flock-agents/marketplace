@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.7.0-beta.11",
+  "version": "5.7.0-beta.12",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -558,7 +558,7 @@
       },
       {
         "name": "update_plan",
-        "description": "Re-plans for what the family's last message changed (tell's plan_update, passed exactly as it is, every field). { change?: the change in their words, meals?: the meals they named, [{ date: YYYY-MM-DD, meal, want?, remove? }], needs?, likes?, kept?: as tell gave them }: the planner decides which meals change. Once the first plan is made it answers { ok, facts: { changed?, meals?, notes?, week_link?, nutrition?, still_short? }, facts_say, send_to, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message } (send message word for word) or { ok: false, say }.",
+        "description": "Re-plans for what the family's last message changed (tell's plan_update, passed exactly as it is, every field). { change?: the change in their words, meals?: the meals they named, [{ date: YYYY-MM-DD, meal, want?, remove? }], needs?, likes?, kept?, targets?: as tell gave them }: the planner decides which meals change. Once the first plan is made it answers { ok, facts: { changed?, meals?, notes?, week_link?, nutrition?, still_short? }, facts_say, send_to, kept?, kept_say? } (or { ok: false, facts: { failed }, facts_say }): answer in your own words as facts_say says (a small change can be one line); kept: what the family's message kept and whether the plan already fits it or was changed, acknowledged in the same reply as kept_say says. Before it (a quick plan during the setup questions) it answers { ok, message } (send message word for word) or { ok: false, say }.",
         "use": "tell answered a plan_update; call it next with it exactly as it is, every field, as soon as tell finishes.",
         "input": {
           "type": "object",
@@ -590,7 +590,8 @@
                 "additionalProperties": false
               }
             },
-            "kept": { "type": "array", "items": { "type": "string" }, "description": "tell's plan_update.kept, as it is." }
+            "kept": { "type": "array", "items": { "type": "string" }, "description": "tell's plan_update.kept, as it is." },
+            "targets": { "type": "array", "items": { "type": "string" }, "description": "tell's plan_update.targets, as it is." }
           },
           "additionalProperties": false
         },

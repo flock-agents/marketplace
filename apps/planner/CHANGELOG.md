@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.7.0-beta.12
+
+Fixes from live run 15.
+
+- A new or changed daily number target ("80 g a day") now re-plans, like a new like. The plan spreads it over the day within the family's rules and never raises a portion for it. If the target is still short after the review rounds, the answer says so once and lists what is in the way as choices. Nothing changes until the family picks one.
+- What is in the way now always has something to offer: it also sees each person's share of the family's portions and the portions the family set for them, as well as their wishes and how each meal usually goes.
+- "Change Tuesday dinner" on a dinner set on the Week page now passes that dinner on, and the answer says it stays as the family set it. Before, it went as no meal at all and nothing changed. An update that comes with no meals but whose words name a weekday and a meal plans that meal.
+- The Butler no longer asks "what instead" when a change names no dish. It sends the change straight on and the Meal Planner picks.
+- In the meal editor, taking a dish off and adding one in the same edit is a swap: the added dish goes only onto the plates that had the removed dish. A plate whose only dish was removed now gets just the added dish, not every other dish of the meal. Undoing it the same way puts that person's dish back.
+- A shortfall already said is not said again when a later answer shows a day inside the weeks already said. The Butler is told not to repeat a shortfall said before.
+- A meal's facts list each person's plate when the plates differ, with shared dishes marked as shared. The Butler answers for everyone eating unless asked about one person.
+- A question about someone's numbers on a day ("how much protein did Ekta get today") is read as a question about that day's meals, so the answer carries that day's whole-day numbers.
+
 ## 5.7.0-beta.11
 
 The last dead ends in the plan loop, from the third rounds eval and its judges.
