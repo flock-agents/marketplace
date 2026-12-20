@@ -37,14 +37,6 @@ export function keepLine(k: { keep: Keep | undefined; weekday: string; meal: str
   return k.saved ? `Saved for this ${k.weekday} only.` : `Changed this ${k.weekday} only.`;
 }
 
-export function choiceFor(_t: Pick<Touch, "date" | "meal">, weekday: string): PendingChoice["options"] {
-  return [`Just this ${weekday}`, `Every ${weekday}`];
-}
-export const choiceQuestion = (weekday: string) => `Just this ${weekday}, or every ${weekday}?`;
-/** The question and its two options for what goes with a dish: "Just this Saturday, or every time Egg Satti Soru is made?". */
-export const pairingChoice = (weekday: string, dish: string): { question: string; options: [string, string] } =>
-  ({ question: `Just this ${weekday}, or every time ${dish} is made?`, options: [`Just this ${weekday}`, "Every time"] });
-
 /** Their reply to a pending choice: "always" only when a family line starts with the "Every …" option (a button, or the words
  *  typed); any other reply leaves the change as this time only. */
 export function settleChoice(c: PendingChoice, fresh: readonly ChatLine[], _read: ReadResult): "always" | "once" {
@@ -73,29 +65,6 @@ export function pairsAt(n: NeedUpsert, t: { meal: string; dishes?: readonly stri
   const meals = Array.isArray(n.meals) ? n.meals : [];
   if (meals.length && !meals.some((m) => String(m).trim().toLowerCase() === t.meal.trim().toLowerCase())) return null;
   return t.dishes.find((d) => holdsFor({ when }, [d])) ?? null;
-}
-
-/** The needs a touch that is not "from now on" must not save: each need upsert at that touch's meal and weekday comes off the
- *  changes. `held`: the first one taken off for an unclear touch, with that touch and its weekday (asked about, saved on "Every").
- *  What goes with a dish on that meal (pairsAt; `dishes`: the planned meal's) is a standing need of the dish, not of the day: at a
- *  this-time or unclear touch it is never saved unasked, and is held and asked about ("every time <dish> is made"), `dish` named. */
-export function holdBack(changes: Changes, touches: readonly (Touch & { weekday: string; dishes?: readonly string[] })[]): { changes: Changes; dropped: NeedUpsert[]; held: { need: NeedUpsert; touch: Touch; weekday: string; dish?: string } | null } {
-  const upsert = changes.needs?.upsert ?? [];
-  const dropped: NeedUpsert[] = [];
-  let held: { need: NeedUpsert; touch: Touch; weekday: string; dish?: string } | null = null;
-  const kept = upsert.filter((n) => {
-    // A hard need (a fast, an allergy, a diet) is never held back: it is said for its own sake, not as this meal's wish.
-    if (n.hard === true) return true;
-    const kind = (x: Touch) => x.keep ?? "this_time";
-    const p = touches.map((x) => ({ x, dish: kind(x) === "this_time" || kind(x) === "unclear" ? pairsAt(n, x) : null })).find((y) => y.dish);
-    const t = p?.x ?? touches.find((x) => kind(x) !== "from_now" && needAt(n, x.weekday, x.meal));
-    if (!t) return true;
-    dropped.push(n);
-    if ((p || t.keep === "unclear") && !held) held = { need: n, touch: t, weekday: t.weekday, ...(p?.dish ? { dish: p.dish } : {}) };
-    return false;
-  });
-  if (!dropped.length) return { changes, dropped, held: null };
-  return { changes: { ...changes, needs: { ...changes.needs, upsert: kept } }, dropped, held };
 }
 
 /** The one weekday a need's days name ("Fridays": Friday), or null when they name none or several. */

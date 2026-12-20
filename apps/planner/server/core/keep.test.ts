@@ -8,7 +8,7 @@ import { join } from "path";
 import { boot } from "../testkit";
 import type { ModelRequest } from "../model";
 import { allPass, fakeModel, tellAndUpdate, told, said as factsOf } from "./fakeModel.fixture";
-import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, choiceFor, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice, speakerId } from "./keep";
+import { changedSlotLines, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, keepLine, recapText, savedLine, pairingLine, savedRules, savedRulesText, settleChoice, speakerId } from "./keep";
 import { READ_SCHEMA } from "./read";
 import { library } from "../db/schema";
 import { addOption, listOptions } from "../dishBook";
@@ -53,9 +53,9 @@ describe("keep.ts", () => {
     expect(keepLine({ keep: "from_now", weekday: "Friday", meal: "Lunch" })).toBe("Saved: every Friday from now on.");
     expect(keepLine({ keep: "option", weekday: "Saturday", meal: "Lunch" })).toBe("Added to your Saturday lunch options.");
   });
-  it("choiceFor gives the two buttons; settleChoice matches a button, anything else is once", () => {
-    const options = choiceFor({ ...RICE_TOUCH, keep: "unclear" }, "Saturday");
-    expect(options).toEqual(["Just this Saturday", "Every Saturday"]);
+  // A choice asked before beta.26 (code no longer asks one) is still settled by its reply.
+  it("settleChoice matches a button, anything else is once", () => {
+    const options: [string, string] = ["Just this Saturday", "Every Saturday"];
     const c = { question: "Just this Saturday, or every Saturday?", options, need: DAD_NEED, asked: "2026-12-08T06:30:00.000Z" };
     const r = {} as any;
     expect(settleChoice(c, [{ who: "Manish", text: "Every Saturday" }], r)).toBe("always");
@@ -78,14 +78,6 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     expect(r.kept.facts.filter((f: string) => f.endsWith("for this Saturday only"))).toHaveLength(1);
   });
 
-  it("the model saves a need for a this_time touch (the live failure): code drops it, nothing standing saved", async () => {
-    const m = model([readOf("this_time", [DAD_NEED])]);
-    const k = await familyB(m, tuesday());
-    const before = JSON.stringify(k.planner.week.households.load().household.tree.map((n) => n.needs));
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(JSON.stringify(k.planner.week.households.load().household.tree.map((n) => n.needs))).toBe(before);
-    expect(factsOf(r)).not.toContain("from now on");
-  });
 
   it("\"Fridays are always rolls\" is from now on: the need is saved, no saved line", async () => {
     const need = { node: "household", text: "Fridays are always rolls", meals: ["Lunch"], days: "Fridays", hard: false };
@@ -96,33 +88,7 @@ describe("Manish's Saturday: this time, from now on, or asked", () => {
     expect(told(r)).not.toMatch(/Saved/); expect(r.kept.facts).toContain("fridays are always rolls, every Friday from now on");
   });
 
-  it("unclear asks with two options; the meal changes now; \"Every Saturday\" saves the need", async () => {
-    const m = model([readOf("unclear", [DAD_NEED]), nothing]);
-    const k = await familyB(m, tuesday());
-    const before = needsOf(k, "father-in-law").length;
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(m.purposes()).toContain("plan");
-    const lunch = k.planner.week.plans.list(SAT, SAT).find((x) => x.meal === "Lunch")!;
-    expect(lunch.plates.find((p) => p.who === "father-in-law")!.dishes).toContain("Steamed rice");
-    expect(needsOf(k, "father-in-law").length).toBe(before);
-    expect(k.planner.week.households.load().setup.choice?.options).toEqual(["Just this Saturday", "Every Saturday"]);
-    expect(r.question).toBe("Just this Saturday, or every Saturday?");
-    expect(r.options).toEqual(["Just this Saturday", "Every Saturday"]);
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every Saturday", who: "Manish", relation: "husband" }] });
-    expect(needsOf(k, "father-in-law").some((n) => /steamed rice/i.test(n.text))).toBe(true);
-    expect(k.planner.week.households.load().setup.choice ?? null).toBeNull();
-    expect(factsOf(r2)).toContain("my father-in-law: steamed rice for father on Saturdays, every Saturday from now on");
-  });
 
-  it("unclear, then a reply that is no choice: this time only, nothing saved", async () => {
-    const m = model([readOf("unclear", [DAD_NEED]), { ...nothing, plan_question: "what's for dinner" }]);
-    const k = await familyB(m, tuesday());
-    const before = needsOf(k, "father-in-law").length;
-    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    await tellAndUpdate(k, { lines: [{ text: "ok what's for dinner", who: "Manish", relation: "husband" }] });
-    expect(needsOf(k, "father-in-law").length).toBe(before);
-    expect(k.planner.week.households.load().setup.choice ?? null).toBeNull();
-  });
 
   it("the choice answered after the Saturday passed: the need is saved, past rows are not planned again", async () => {
     const clock = tuesday();
@@ -152,30 +118,12 @@ describe("a standing need saved with no touch is still said", () => {
 });
 
 describe("fix round 1", () => {
-  it("a this-time touch never holds back a hard Saturday need on another person (mum's fast)", async () => {
-    const fast = { node: "self", text: "fasts on Saturdays till evening", meals: ["Breakfast", "Lunch"], days: "Saturdays", hard: true };
-    const m = model([readOf("this_time", [DAD_NEED, fast])]);
-    const k = await familyB(m, tuesday());
-    await tellAndUpdate(k, { lines: [{ text: "just rice for dad this Saturday, and mum fasts on Saturdays", who: "Manish", relation: "husband" }] });
-    expect(needsOf(k, "self").some((n) => /fast/i.test(n.text) && n.hard)).toBe(true);
-    expect(needsOf(k, "father-in-law").some((n) => /steamed rice/i.test(n.text))).toBe(false);
-  });
   it("a need for every meal (meals []) is not taken for a this-time touch's meal", async () => {
     const all = { node: "son", text: "no sugar on Saturdays", meals: [], days: "Saturdays", hard: false };
     const m = model([readOf("this_time", [all])]);
     const k = await familyB(m, tuesday());
     await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
     expect(needsOf(k, "son").some((n) => /no sugar/i.test(n.text))).toBe(true);
-  });
-  it("an unclear ask whose plan fails still sends the question with its options; confirm does not repeat it", async () => {
-    const m = fakeModel({ read: [readOf("unclear", [DAD_NEED])] });
-    const k = await familyB(m, tuesday());
-    await k.planner.week.households.save({ ...k.planner.week.households.load(), setup: { ...k.planner.week.households.load().setup, doneAt: "2026-12-07T00:00:00Z" } }, "test");
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(k.planner.week.households.load().setup.choice?.options).toEqual(["Just this Saturday", "Every Saturday"]);
-    expect(r.question).toBe("Just this Saturday, or every Saturday?");
-    expect(r.options).toEqual(["Just this Saturday", "Every Saturday"]);
-    expect(r.confirm).toEqual([]);
   });
   it("the saved line is worded from the saved need's weekday, not the touch's", async () => {
     const need = { node: "household", text: "Fridays are always rolls", meals: ["Lunch"], days: "Fridays", hard: false };
@@ -344,29 +292,7 @@ describe("what goes with a dish travels with it", () => {
     hard: false, scope: "plate", when: ["satti soru"], said: { quote: "since the satti soru already has egg in it", by: "Manish" } };
   const pairings = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => (n.when ?? []).some((w) => /satti soru/i.test(w)));
 
-  it("the pairing is saved with the dish: asked first, saved on \"Every time\", worded from the tree", async () => {
-    const m = model([readOf("unclear", [PAIRING]), nothing]);
-    const k = await familyB(m, tuesday());
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(pairings(k)).toEqual([]);
-    expect(r.question).toBe("Just this Saturday, or every time Egg Satti Soru is made?");
-    expect(r.options).toEqual(["Just this Saturday", "Every time"]);
-    expect(factsOf(r)).not.toContain("Changed this Saturday only.");
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Manish", relation: "husband" }] });
-    expect(pairings(k).map((n) => n.text)).toEqual([PAIRING.text]);
-    expect(k.planner.week.households.load().setup.choice ?? null).toBeNull();
-    expect(factsOf(r2)).toContain("whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad");
-  });
 
-  it("a pairing read with a this-time touch is never saved silently: it is asked", async () => {
-    const m = model([readOf("this_time", [PAIRING]), { ...nothing, plan_question: "what's for dinner" }]);
-    const k = await familyB(m, tuesday());
-    const r: any = await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(pairings(k)).toEqual([]);
-    expect(r.options).toEqual(["Just this Saturday", "Every time"]);
-    await tellAndUpdate(k, { lines: [{ text: "ok what's for dinner", who: "Manish", relation: "husband" }] });
-    expect(pairings(k)).toEqual([]);
-  });
 
   it("a quote that is the Butler's paraphrase is replaced with the family line's shortest span naming the dish", async () => {
     const said = { quote: "Satti Soru already contains egg, so skip the egg curry", by: "Manish" };
@@ -565,26 +491,7 @@ describe("fix round 1", () => {
     expect(logs.some((l) => l.includes('"nani" is no one in the household'))).toBe(true);
   });
 
-  it("the pairing line words a person as whoever said it meant them, not as whoever answered", async () => {
-    const pairing = { node: "household", text: "When there is Egg Satti Soru, no egg curry or boiled eggs, and steamed rice for father-in-law", meals: ["Lunch"],
-      hard: false, scope: "plate", when: ["satti soru"], said: { quote: "since the satti soru already has egg in it", by: "Manish" } };
-    const m = model([readOf("unclear", [pairing]), nothing]);
-    const k = await familyB(m, tuesday());
-    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    const r: any = await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Lata" }] });
-    expect(factsOf(r)).toContain("whenever Egg Satti Soru is made, no egg curry or boiled eggs, and steamed rice for dad");
-  });
 
-  it("a pairing choice has no weekday of its own, and a read that writes it again saves it once", async () => {
-    const pairing = { node: "household", text: PAIRING.text, meals: ["Lunch"], hard: false, scope: "plate", when: ["satti soru"], said: { quote: PAIRING.said.quote, by: "Manish" } };
-    const again = { ...pairing, text: "When there is Egg Satti Soru, no egg curry or boiled eggs, steamed rice for Appa", when: ["Egg Satti Soru"] };
-    const m = model([readOf("unclear", [pairing]), { ...nothing, needs: { upsert: [again] } }]);
-    const k = await familyB(m, tuesday());
-    await tellAndUpdate(k, { lines: [{ text: MANISH, who: "Manish", relation: "husband" }] });
-    expect(k.planner.week.households.load().setup.choice?.dish).toBe("Egg Satti Soru");
-    await tellAndUpdate(k, { lines: [{ text: "Every time", who: "Manish", relation: "husband" }] });
-    expect(needsOf(k, "household").filter((n) => (n.when ?? []).some((w) => /satti soru/i.test(w))).length).toBe(1);
-  });
 });
 
 // Task 9, fix round 1: the e2e of 8 Dec, from the family's words.
@@ -603,26 +510,7 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     expect(pairing).toMatch(/now and then on a day[\s\S]*is an option \(the read's "options"\), never a need/);
   });
 
-  it("the voice note, \"Just this Friday\": kept for that Friday only, and the Butler is given that scope", async () => {
-    const m = withReads([voiceRead("this_time", [GOURD, PANEER]), nothing]);
-    const k = await familyB(m, tuesday());
-    const r: any = await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    expect(r.question).toBe("Just this Friday, or every Friday?");
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "Just this Friday", who: "Manish", relation: "husband" }] });
-    expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
-    expect(factsOf(r2)).toBe("paneer for dinner on Fridays, for this Friday only");
-  });
 
-  it("a pending Friday choice answered by an unrelated line is this time only, even when the check writes every Friday again", async () => {
-    const m = withReads([voiceRead("this_time", [GOURD, PANEER]), nothing]);
-    const k = await familyB(m, tuesday());
-    await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "also four eggs for me at lunch", who: "Manish", relation: "husband" }] });
-    expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
-    // Settled "this time" by an unrelated line: kept for that Friday, and no line (fix round 2 ruling).
-    expect(factsOf(r2)).not.toContain("for this Friday only");
-    expect(factsOf(r2)).not.toContain("every Friday from now on");
-  });
 
   it("the voice note read as from now on: both facts for the Butler, the every-Friday one and the dislike", async () => {
     const m = withReads([voiceRead("from_now", [GOURD, PANEER])]);
@@ -652,33 +540,6 @@ describe("Task 9 fix round 1: every saved thing is said, the check keeps the rea
     const k = await familyB(m, tuesday());
     const r: any = await tellAndUpdate(k, { lines: [{ text: "forget the healthy meals thing for me", who: "Lata" }] });
     expect(factsOf(r)).toContain("Removed: Keep her meals healthy.");
-  });
-
-  describe("the pairing turn: asked once, \"Every time\" saves it, never both lines", () => {
-    const LINE = "since the satti soru already has egg in it, no egg curry or boiled eggs, and steamed rice for dad";
-    const PAIR = { node: "household", text: "When there is Egg Satti Soru, no egg curry or boiled eggs, and steamed rice for dad", meals: ["Lunch"],
-      hard: false, scope: "plate", when: ["satti soru"], said: { quote: "since the satti soru already has egg in it", by: "Manish" } };
-    const pairingsOf = (k: Awaited<ReturnType<typeof familyB>>) => needsOf(k, "household").filter((n) => (n.when ?? []).some((w) => /satti soru/i.test(w)));
-
-    it("\"Just this Saturday\" saves nothing standing and says no whenever line", async () => {
-      const m = withReads([readOf("this_time", [PAIR]), nothing]);
-      const k = await familyB(m, tuesday());
-      await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
-      const r2: any = await tellAndUpdate(k, { lines: [{ text: "Just this Saturday", who: "Manish", relation: "husband" }] });
-      expect(pairingsOf(k)).toEqual([]);
-      expect(factsOf(r2)).not.toContain("whenever");
-    });
-
-    it("a pairing saved at once (said for every time) never comes with \"Changed this Saturday only.\"", async () => {
-      // A this-time touch for the rice, and the pending choice answered "Every time" in the same message.
-      const m = withReads([readOf("this_time", [PAIR]), readOf("this_time")]);
-      const k = await familyB(m, tuesday());
-      await tellAndUpdate(k, { lines: [{ text: LINE, who: "Manish", relation: "husband" }] });
-      const r2: any = await tellAndUpdate(k, { lines: [{ text: "Every time, and steamed rice for dad this saturday", who: "Manish", relation: "husband" }] });
-      expect(pairingsOf(k)).toHaveLength(1);
-      expect(factsOf(r2)).toContain("whenever Egg Satti Soru is made");
-      expect(factsOf(r2)).not.toContain("Changed this Saturday only.");
-    });
   });
 
   it("\"my dad has lunch at home\" on the old tree (father \"my dad\" and father-in-law): one home lunch, where his is saved", async () => {
@@ -738,18 +599,6 @@ describe("Task 9 fix round 2", () => {
     expect(factsOf(r)).not.toMatch(/rasam|Wednesday/i);
   });
 
-  it("a Friday choice settled by an unrelated line keeps it that Friday and says nothing; \"Just this Friday\" gives the Butler that scope", async () => {
-    const read = { touches: [{ ...FRIDAY_TOUCH, keep: "this_time" }], answered: [], saved: [], needs: { upsert: [PANEER] } };
-    const k = await familyB(withReads([read, nothing]), tuesday());
-    await tellAndUpdate(k, { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    const r2: any = await tellAndUpdate(k, { lines: [{ text: "what time is the cook coming", who: "Manish", relation: "husband" }] });
-    expect(fridayNeeds(k).map((n) => [n.from, n.to])).toEqual([[FRI, FRI]]);
-    expect(factsOf(r2)).not.toContain("for this Friday only");
-    const k2 = await familyB(withReads([read, nothing]), tuesday());
-    await k2.op("tell", { lines: [{ text: VOICE, who: "Manish", relation: "husband" }] });
-    const r3: any = await k2.op("tell", { lines: [{ text: "Just this Friday", who: "Manish", relation: "husband" }] });
-    expect(factsOf(r3)).toBe("paneer for dinner on Fridays, for this Friday only");
-  });
 
   it("\"Add this rice for Saturday lunch option\" is the option line only: no meal changes, no Changed line", async () => {
     const ADD = "Add this rice for Saturday lunch option";

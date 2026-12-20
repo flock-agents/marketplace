@@ -116,8 +116,14 @@ describe("need rules", () => {
   // "X for her at dinner" touched every dinner).
   it("a dish asked for at a meal touches every such meal, lasting, only when they say every day, always or daily; else the next one", () => {
     const said = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(said).toContain("list each planned meal it names or falls on. A dish asked for at a meal goes on every such meal, and is a lasting need of that meal, only when they say every day, always or daily: then it touches each of them, from now on. Without those words it is for the next such meal only (below): one touch, this time only, and no need is saved for it.");
+    expect(said).toContain("list each planned meal it names or falls on. A dish asked for at a meal, with no day named, is for the next such meal only (below): one touch, this time only, and nothing lasting is saved, unless they say every day, always or daily: then it touches each such meal, from now on, and is a lasting need of that meal.");
     expect(said).toContain("else tomorrow's. That is one touch.");
+    // beta.26 (owner: code checks only explicit hard rules; whether a change is lasting is the read's): no line says code holds a
+    // need back or asks about it, and only a from-now-on touch saves one.
+    expect(said).toContain('Only a "from_now" touch also saves a need; any other touch saves none.');
+    expect(said).toContain('a touch with keep "unclear", and nothing lasting is saved;');
+    expect(said).not.toContain("code holds it back");
+    expect(said).not.toContain("code asks whether it holds");
   });
   it("asks one question on a clash, and saves neither part", () => {
     expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");

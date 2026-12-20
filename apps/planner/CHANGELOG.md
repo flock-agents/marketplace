@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.26
+
+- Whether a change is lasting is now only the Meal Planner's reading of the family's words: code no longer holds back a rule it read, and no longer asks "Just this Saturday, or every Saturday?" (or "every time the dish is made?") by itself. A lasting rule is saved only when the family says so (every day, always, daily, never, from now on); a plain ask changes this week's meal and saves nothing. The reading's own lines that told it to write a rule for code to hold back and ask about are reworded.
+
 ## 5.7.0-beta.25
 
 - A dish asked for at a meal without saying every day, always or daily is for the next such meal only, one meal, and nothing lasting is saved for it. With those words it goes on every such meal and is saved. This replaces beta.24's "a couple of meals" in the reading, the planner and the check. A daily number target is unchanged: its choices stay varied dishes over the short days, and a picked choice lands where it says.

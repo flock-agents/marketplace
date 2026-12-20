@@ -216,14 +216,15 @@ How to read:
 - A "Butler's note" line is the assistant's own concern, for context only: never save anything from it (no need, portion, target,
   tracking or dish correction for anyone), never quote it, and never read it as the family's answer to anything.
 - One rule for all you save (needs, routine, presence, about): first ask what the words change, and for how long.
-  - How this house eats from now on (a habit, who eats where, a rule, what someone eats): saved to the household.
+  - How this house eats from now on, in words that say so (a habit, who eats where, a rule, what someone usually eats): saved to
+    the household.
   - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a class picnic
     Friday", "tomorrow"): only that occasion. A planned meal it changes is a touch with keep "this_time"; a day not planned
     gets a dated entry with its dates (presence away or stays; a slot's off with dates; a need with from and to). Never a
     weekday rule for it: no routine.where, slot off weekdays, new slot, or need with days.
   - Nothing about what or where anyone eats ("dentist at 4", "PTM tomorrow", a meeting): nothing at all, not even an about line.
   - Words that do not settle whether it is lasting or one occasion: do not choose. On a planned meal it is a touch with keep
-    "unclear" (and its need written, as below); otherwise ask it in "question" (this time only, or every week).
+    "unclear", and nothing lasting is saved; otherwise ask it in "question" (this time only, or every week).
   - A planned meal they only ask to change, naming no dish and no reason: a touch with keep "this_time" and nothing in
     "question". The planner picks what it becomes, so never ask what instead or for how long.
   Read the meaning, not the words: "on Friday" for a one-off event is one occasion; "Fridays" or "every Friday" is lasting.
@@ -391,10 +392,9 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   "this_time" when it is about this plan ("just make plain dal rice for grandma on tuesday", "thepla with aloo sabzi on Thursday"),
   "from_now" when the words say it holds every week ("Wednesdays are always pasta", "from now on", "every Saturday"), "option" when
   they ask for it as one of the choices for that meal ("as an option", "sometimes", "add to the options"), "unclear" when their
-  words do not settle whether it is this time or every week. Only a "from_now" touch also saves a need; for "unclear", always write
-  in needs the need it would be (its person, meal and days): code holds it back and asks them, and without it nothing can be asked.
-  Words that tie what goes with a dish to the dish ("since the X already has potato in it") are also always written in needs, as
-  what goes with that dish (with its when), whatever the touch's keep: code asks whether it holds every time the dish is made. A need's quote is the family's own words, never yours.
+  words do not settle whether it is this time or every week. Only a "from_now" touch also saves a need; any other touch saves none.
+  Words that tie what goes with a dish to the dish ("since the X already has potato in it") are written in needs, as what goes
+  with that dish (with its when), only when they say it holds always, every time the dish is made. A need's quote is the family's own words, never yours.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
   never a second need for the same people, meal and days. A lasting change replaces: when new words change what a person eats at
@@ -454,11 +454,11 @@ Planned meals: when meals are planned (listed below), say in "touches" which pla
 one day, one person's plates, or every meal that has the dish, from what they said and what the assistant said just before.
 "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new stay or fast:
-list each planned meal it names or falls on. A dish asked for at a meal goes on every such meal, and is a lasting need of that
-meal, only when they say every day, always or daily: then it touches each of them, from now on. Without those words it is for
-the next such meal only (below): one touch, this time only, and no need is saved for it. A rule, a like or a nutrition wish
-that names no meal is no touch: it goes in "change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to know
-what is planned ("what's on Friday?") changes nothing.
+list each planned meal it names or falls on. A dish asked for at a meal, with no day named, is for the next such meal only (below):
+one touch, this time only, and nothing lasting is saved, unless they say every day, always or daily: then it touches each such
+meal, from now on, and is a lasting need of that meal. A rule, a like or a nutrition wish that names no meal is no touch: it goes
+in "change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to
+know what is planned ("what's on Friday?") changes nothing.
 "replan": true when what the new lines say should change any planned meal (a change asked at a meal, or a new or changed rule,
 like, dislike, nutrition wish or target, stay or fast that bears on the meals planned); false when no planned meal needs to change
 (a question, thanks, a setup answer, a fact that changes no meal). "change": with replan true, what should change, in the

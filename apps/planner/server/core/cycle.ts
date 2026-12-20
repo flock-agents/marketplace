@@ -13,7 +13,7 @@ import { restaged } from "./stages";
 import type { IngredientGrams } from "./ingredients";
 import { platesFor, presentAt } from "./presence";
 import { keepWhatWasSaid } from "./guard";
-import { askedAsOption, choiceFor, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
+import { askedAsOption, contentsLine, noDishLine, notReadLine, speakerId, whichDishLine, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, groupSaved, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { dishKey, plainDislike, planLoop, readUnknownNumbers, type LoopResult } from "./loop";
@@ -1153,23 +1153,15 @@ export function cycle(d: CycleDeps) {
       && (!o.weekdays.length || o.weekdays.some((w) => longDay(w) && longDay(w) === longDay(weekdayOf(t.date)))));
     const asRead0 = asRead00.touches.some(atOption) ? { ...asRead00, touches: asRead00.touches.filter((t) => !atOption(t)) } : asRead00;
     if (asRead0 !== asRead00) d.log("a touch at an option's own meal dropped: the line adds an option there");
-    // This time, from now on, or asked (keep.ts): a need at the meal and weekday of a touch that is not "from now on" is never
-    // saved; an unclear one is held back and asked about. A pending choice is settled by this reply: "Every …" saves its need.
-    // "This time" on a meal not planned yet changes nothing now: a need there could be either, so it is asked (fix round 1,
-    // "can we do paneer on Friday dinner" with only Saturday planned was saved as every Friday by the check).
-    const keepTouches = asRead0.touches.map((t) => {
-      const at = ahead.find((m) => looseKey(m) === looseKey(t));
-      return { ...t, weekday: weekdayLong(t.date), dishes: at?.dishes ?? [], ...(!at && (t.keep ?? "this_time") === "this_time" ? { keep: "unclear" as const } : {}) };
-    });
-    const held = holdBack(asRead0.changes, keepTouches);
-    if (held.dropped.length) d.log(`standing needs held back for this-time touches: ${held.dropped.map((n) => n.text).join("; ")}`);
+    // Whether a change is lasting is the read's to say (owner, 21 Dec: code checks only explicit hard rules, never guesses lasting
+    // or one-time), so code holds back no need. A pending choice from before is settled by this reply: "Every …" saves its need.
     const pending = stored.setup.choice ?? null;
     const settled = pending && fresh.some((l) => l.who !== ASSISTANT) ? settleChoice(pending, fresh, asRead0) : null;
     // A weekday choice's day is in its "Every <weekday>" option; what goes with a dish has none (asked "every time").
     const pendingDay = pending && !pending.dish ? pending.options[1].replace(/^every\s+/i, "") : "";
     const pendingMeal = pending && Array.isArray(pending.need.meals) && pending.need.meals.length ? String(pending.need.meals[0]) : "";
     // An option goes on the dish list, never a need (keep.ts dropOptionNeeds): the read's and its check's alike.
-    const unneeded = dropOptionNeeds(held.changes, options);
+    const unneeded = dropOptionNeeds(asRead0.changes, options);
     if (unneeded.dropped.length) d.log(`needs for options dropped: ${unneeded.dropped.map((n) => n.text).join("; ")}`);
     let changes = unneeded.changes;
     // "Every …" saves the held need, unless this message's read already writes it: the same weekday need, or the same pairing.
@@ -1261,14 +1253,7 @@ export function cycle(d: CycleDeps) {
     if (turnedOn) household = await readPlanNumbers(household, ahead.map(asPlanned));
     // The one read-back for the house: the person speaking is "you" (owner, 15 Dec); anyone else by name.
     const readBack = turnedOn ? await readBackOf(household, ahead.map(asPlanned), speakerId(household.tree, theirs), view({ ...stored, household }).tree) : null;
-    const asked1 = held.held;
-    // What goes with a dish is asked as "every time <dish> is made"; anything else as "every <weekday>". A meal not planned
-    // when asked keeps its date, so "Just this <weekday>" holds on that day.
-    const choice: PendingChoice | null = asked1
-      ? { ...(asked1.dish ? { ...pairingChoice(asked1.weekday, asked1.dish), dish: asked1.dish } : { question: choiceQuestion(asked1.weekday), options: choiceFor(asked1.touch, asked1.weekday),
-          ...(ahead.some((m) => looseKey(m) === looseKey(asked1.touch)) ? {} : { date: asked1.touch.date }) }),
-        need: asked1.need, asked: new Date().toISOString() }
-      : settled ? null : pending;
+    const choice: PendingChoice | null = settled ? null : pending;
     const now = new Date().toISOString();
     // A handed-out question closes only on a reply that answers it (answersAsk): lines about something else leave it open.
     const answering = answersAsk(r);
@@ -1534,7 +1519,7 @@ export function cycle(d: CycleDeps) {
       // asked there and its scope ("for this Tuesday only"), as `kept`. A meal that follows a lasting rule is said by that rule's
       // own fact, and a meal whose standing need is asked about says nothing until they answer.
       for (const t of owedTouches) {
-        if ((asked1 && mealKey(asked1.touch) === mealKey(t)) || ((t.keep ?? "this_time") !== "this_time" && t.keep !== "unclear")) continue;
+        if ((t.keep ?? "this_time") !== "this_time" && t.keep !== "unclear") continue;
         const weekday = weekdayLong(t.date);
         const what = [t.want?.trim(), ...(t.remove ?? []).map((x) => `no ${x}`)].filter(Boolean).join(", ");
         owedFacts.push(`${weekday} ${t.meal.toLowerCase()}${what ? `: ${what}` : " changed"}, for this ${weekday} only`);
@@ -1663,9 +1648,7 @@ export function cycle(d: CycleDeps) {
         else if (r.planQuestion && r.planMeals.length) shownMeals = listedFacts(next, askedMeals(after, r.planMeals));
         for (const t of touches) {
           const weekday = weekdayLong(t.date);
-          // A touch whose standing need is asked about (held: unclear, or what goes with its dish) says nothing until they answer.
-          const askedHere = !!asked1 && mealKey(asked1.touch) === mealKey(t);
-          const keep = askedHere ? "unclear" : t.keep === "unclear" ? "this_time" : t.keep ?? "this_time";
+          const keep = t.keep === "unclear" ? "this_time" : t.keep ?? "this_time";
           // "Changed this Saturday only" only when the meal changed. "Saved: every …" is worded below from the needs saved; an
           // option is worded where it is saved (Task 7), an unclear one is asked about instead.
           const line = keep === "this_time" ? (done.changed.some((m) => mealKey(m) === mealKey(t)) ? keepLine({ keep, weekday, meal: t.meal }) : "")
