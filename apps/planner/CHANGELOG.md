@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.7.0-beta.13
+
+Fixes from the fourth rounds eval and its judges.
+
+- A wish about a nutrient ("eat a bit lighter") is now checked day by day against the plan before the change, not only by the week's average. A change that undoes most of the wish on one day is an objection, even if the week's average still looks fine.
+- A dish added for one person's like goes at a meal where the family eats that kind of dish, and takes the place of a dish of the same kind on the plate. Two bases (or two mains) stacked on one plate is an objection. A dish one person likes is still made for everyone unless someone strongly dislikes it. The planner is told the same.
+- On a new plan, variety is always checked by the checker, never passed by code, and over the whole week in every review round. The checker sees the week as a grid of days and meals, so a cycle of the same two or three meals shows, and any meal of a repeat it names may be changed. Changes to an existing plan still check only the repeats the change brought.
+- Daily targets: for an "at most" target, a day under the limit or lower than before is never a miss. For a target the family aims at ("about 1800 calories"), days far under count as well as days far over. The checker sees the family's own words for each target.
+- A failing target's "what to change" names only meals that are sent back for fixing, and the meals the checker names for a target are sent back along with the days over the limit.
+- A meal scored at the bar (2 of 4) passes; below 2 fails. Before, some meals at 2 were marked failing.
+- A meal set on the Week page can now be changed by naming it in chat ("Change Tuesday dinner"). A re-plan that does not name it still leaves it as the family set it. Past meals stay as they are.
+
 ## 5.7.0-beta.12
 
 Fixes from live run 15.
