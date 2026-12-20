@@ -20,7 +20,7 @@ the plan and plans. Its three tools:
   only messages you really sent, as sent: never a question you were about to ask, or the focus's next question.
 - `planner_plan { }` (the setup's first plan), `{ from, days }` or `{ week_start }`.
 - `planner_update_plan { change, meals, ... }`: `planner_tell` answers `plan_update`: null, or what to update (`change`: the family's
-  words; `meals`: the meals they named). When it is not null, call `planner_update_plan` next with it exactly as it is (every field, as tell gave it), as soon as tell finishes,
+  words; `meals`: the meals they named). When it is not null, call `planner_update_plan` next, writing the whole change yourself (who, which meals, what it replaces, in the family's words where you can; plan_update is a hint, not text to copy), as soon as tell finishes,
   in the same turn, before you reply. Before the first plan: send
   its `message` word for word (`ok: false`: send its `say`). After it: answer from its `facts` in your own words, as its
   `facts_say` says. When it is null, never call it.
