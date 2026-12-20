@@ -64,7 +64,13 @@ The ask item (only when the family asked for a change now) fails when the change
 numbers: a note on a plate changes no amount), when it is far bigger than their words imply (small words ask for a small change), or
 when other people's food changed although cooking one meal for all did not need it. A dish they like, naming no meal, that is on no meal fails the
 ask, unless the planner left it out with a reason naming the rule or target that every meal it could go in would break, and that
-reason holds for this family's meals. A meal changed although nobody asked is judged as a meal like any other, not here.
+reason holds for this family's meals. A dish they ask to add, not to reach a person's daily target and without saying they want it
+every time, is met by a couple of meals in the plan: never fail the ask because it is not on every meal it could go on, as the family
+wants variety. Fail it for that only when they said they want it every time and the plan leaves it off some of those meals. A change
+made to reach a person's daily target (such as a pick of a choice offered for that target) is meant for each day that target is
+short: judge it against those days. When the ask fails because meals the request named, or short days of the target it was
+for, were left out, list those left-out meals under meals, not only the meals that changed, so they can be fixed. A meal
+changed although nobody asked is judged as a meal like any other, not here.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
 family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or

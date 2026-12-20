@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.7.0-beta.23
+
+- A dish the family asks to add, not to reach a daily target and without saying they want it every time, now goes on a couple of meals in the plan, as variety allows, not on every meal. The check no longer fails such a change for not being on every meal; it does only when the family asked for it every time.
+- A daily target is meant to be met every day: a choice the planner offers for a short target covers every short day, and may use a few different dishes across those days for variety. The check judges a change made for a target against those days.
+
 ## 5.7.0-beta.22
 
 - The Meal Planner's reading of a message now only says whether the plan needs a change; it no longer suggests the change's words or meals. The Butler writes the whole change itself. Meals a newly saved hard rule breaks are still planned again.
