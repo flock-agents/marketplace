@@ -495,22 +495,6 @@ export function stillOnLines(after: readonly PlannedMeal[], removed: readonly { 
   return out;
 }
 
-/** Words that set a day or a span ("tomorrow", "Friday", "every day", "this week"): a line with none names a meal with no day. */
-const DAY_OR_SPAN = /\b(today|tonight|tomorrow|tmrw|tomorow|tommorow|yesterday|day after|mon(day)?|tue(s|sday)?|wed(nesday)?|thu(r|rs|rsday)?|fri(day)?|sat(urday)?|sun(day)?|weekends?|weekdays?|week|weeks|every|everyday|daily|always|each|all|both|days|till|until|rest|from now|next|later|\d{1,2}(st|nd|rd|th))\b/i;
-
-/** A one-meal ask changes one meal (owner, 8 Dec: "can we make it curd rice for Aarav for dinner", said on a Tuesday, changed
- *  Tuesday's and Wednesday's dinner). When the read's touches are all the same meal on several days and the family's lines
- *  name no day and no span, only the first of them, the next one ahead, is changed. Plumbing: the dates stay the read's.
- *  A complaint about a dish the plan holds keeps them all (owner, 15 Dec: "so many pancakes!" on two planned breakfasts changed
- *  only the first): every touch removes a dish the family's own lines name (groundedRemovals). */
-export function oneMealTouches(lines: readonly string[], touches: Touch[]): Touch[] {
-  if (touches.length < 2) return touches;
-  const meal = touches[0].meal.trim().toLowerCase();
-  if (touches.some((t) => t.meal.trim().toLowerCase() !== meal) || lines.some((l) => DAY_OR_SPAN.test(l))) return touches;
-  if (groundedRemovals(lines, touches).every((t) => t.remove?.length)) return touches;
-  return [[...touches].sort((a, b) => a.date.localeCompare(b.date))[0]];
-}
-
 /** The planner's own open questions the next read must see to read a bare answer ("the moong one"): the which-dish question and
  *  the number question, as open questions with their own ids (owner, 15 Dec; the nutrition offer's pattern). */
 export const WHICH_DISH_ID = "which_dish";
@@ -1534,7 +1518,7 @@ export function cycle(d: CycleDeps) {
       // A meal set on the Week page is still named (fix round 5, live 15 t9: "Change Tuesday dinner" on an edited dinner went as
       // no meal at all, and the run planned nothing), and update_plan changes it (fix round 6, ruling 8).
       const inRange = r.touches.filter((t) => t.keep !== "option" && ahead.some((m) => mealKey(m) === mealKey(t) && (!locked.has(mealKey(t)) || m.edited)));
-      owedTouches = groundedRemovals(familyLines, oneMealTouches(familyLines, inRange));
+      owedTouches = groundedRemovals(familyLines, inRange);
       // An owed one-time meal change (owner 18 Dec, as on stage): no line of its own; update_plan's answer gives the Butler what was
       // asked there and its scope ("for this Tuesday only"), as `kept`. A meal that follows a lasting rule is said by that rule's
       // own fact, and a meal whose standing need is asked about says nothing until they answer.
@@ -1610,13 +1594,11 @@ export function cycle(d: CycleDeps) {
         const locked = lockedOf(ahead, today), past = pastOf(ahead, today);
         // A meal they name is changed even when set on the Week page (fix round 6, ruling 8); never a past one.
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !past.has(mealKey(t));
-        // A one-meal ask ("curd rice for Aarav for dinner", no day said) changes that one meal: the next one ahead.
         const familyLines = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.text);
-        const asRead = oneMealTouches(familyLines, r.touches.filter(inRange));
+        const asRead = r.touches.filter(inRange);
         // A removal is only what their own words take off.
         const touches = groundedRemovals(familyLines, asRead);
         touches.forEach((t, n) => { const gone = (asRead[n].remove ?? []).filter((x) => !(t.remove ?? []).includes(x)); if (gone.length) d.log(`removals not in their words dropped at ${mealKey(t)}: ${gone.join(", ")}`); });
-        if (touches.length < r.touches.filter(inRange).length) d.log(`one meal asked: only ${mealKey(touches[0])} is changed`);
         // An option touch is no ask for this meal: the option is on the dish list, and the meal is planned again only to bring a
         // due option in that it does not have yet (withOptions); its words are never kept as an ask there.
         const asks0 = touches.filter((t) => t.keep !== "option");

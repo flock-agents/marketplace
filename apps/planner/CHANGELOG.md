@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.19
+
+- When the family picks a choice that puts one dish in place of another, the Meal Planner now changes every planned meal where that person has the replaced dish, not just one, and a saved rule that holds the dish changes only that dish, keeping the rest of the family's words.
+
 ## 5.7.0-beta.18
 
 - When the family picks one of the choices the Butler showed (by its number or a few of its words), the Butler now passes its whole message on with their answer, so the Meal Planner reads the full choice they picked, including what it replaces.
