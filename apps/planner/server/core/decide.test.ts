@@ -294,6 +294,17 @@ describe("the planner prompt's principles (fix round 3)", () => {
     expect(r.user).toContain("  before this request: Base, Stew A");
     expect(r.system.replace(/\s+/g, " ")).toContain("A meal to fix that shows what it was before this request may also be put back exactly as it was then, when that answers what failed better than any new dish: what the family asked then goes in left_out with why (it waits for a later plan), never into a new dish nobody asked for.");
   });
+  // Live 17 t5 (owner, prompt only): a picked "X in place of Y" added X on top and kept Y. Both the change and the revise prompts
+  // say a dish asked in place of another replaces it; the emphasized line stays last.
+  it("a dish asked in place of another replaces it, in the change and the revise prompts", () => {
+    const line = "A dish asked for in place of another replaces that dish on each plate it was on: the other dish comes off those plates, and the asked dish is never added beside it.";
+    const p = planPrompt({ ...base, change: "X at Dinner in place of Y" } as never, "plan");
+    const r = planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["two mains"] }] } as never, "revise");
+    expect(p.system.replace(/\s+/g, " ")).toContain(line);
+    expect(r.system.replace(/\s+/g, " ")).toContain(line);
+    expect(p.user.trim().endsWith(PLAN_LAST)).toBe(true);
+    expect(r.user.trim().endsWith(REVISE_LAST)).toBe(true);
+  });
   it("a revise is told why the last dropped try lost, as plain lines", () => {
     const r = planPrompt({ ...base, targets: [{ date: "2026-12-03", meal: "Dinner", why: ["too heavy"] }], dropped: ["- Thu 3 Dec Dinner: still heavy"] } as never, "revise");
     expect(r.user).toContain("Your last try at these meals was dropped");

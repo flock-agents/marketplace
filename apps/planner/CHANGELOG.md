@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.17
+
+- When the family picks a dish in place of another, the new dish now replaces that one on the plate. The old dish comes off; the new one is no longer added on top of it.
+
 ## 5.7.0-beta.16
 
 - When a review round fixes a meal the change touched, it now sees what that meal was before the request and may put it back exactly as it was. What the family asked is then kept for a later plan instead of being forced in as a new dish nobody asked for.
