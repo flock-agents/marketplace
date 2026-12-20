@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.20
+
+- The Meal Planner now works out which planned meals a request is about (just one meal, one day, one person's plates, or every meal with that dish) from what the family said and what the Butler said just before, and a dish asked for instead of another is a swap, never both. The narrower rules added in beta.19 are gone.
+
 ## 5.7.0-beta.19
 
 - When the family picks a choice that puts one dish in place of another, the Meal Planner now changes every planned meal where that person has the replaced dish, not just one, and a saved rule that holds the dish changes only that dish, keeping the rest of the family's words.

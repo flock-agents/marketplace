@@ -103,11 +103,13 @@ describe("need rules", () => {
     expect(feedback()).toContain("the later words win");
     expect(feedback()).toContain("A one-time change (\"just this Saturday\") leaves the lasting need as it is.");
   });
-  it("a picked choice that puts one dish in place of another touches every meal with the old dish, and changes only that dish in a saved need (live 18 t5)", () => {
+  // Owner, 20 Dec: the read says which planned meals a request is about, in plain words; no per-case rules (live 18 t5 lines gone).
+  it("says which planned meals a request is about, from what they said and the assistant's line just before", () => {
     const said = READ_SYSTEM.replace(/\s+/g, " ");
-    expect(said).toContain("A pick of a choice the assistant gave that puts one dish in place of another is never left to the planner: it marks every planned meal from today on where that person has the replaced dish, one touch each, its want saying the new dish in place of the old.");
-    expect(said).toContain("or a complaint points at what those meals hold, or a pick of the assistant's choice puts one dish in place of another (above).");
-    expect(said).toContain("A lasting swap of one dish (their own, or a pick of a choice the assistant gave that puts one dish in place of another) that bears on a saved need changes only that dish inside it: upsert that need's id with the new dish in place of the old in its text, the rest of the family's words as they were, and its quote unchanged.");
+    expect(said).toContain("say in \"touches\" which planned meals this request is about: just one meal, one day, one person's plates, or every meal that has the dish, from what they said and what the assistant said just before.");
+    expect(said).not.toContain("never left to the planner");
+    expect(said).not.toContain("A lasting swap of one dish");
+    expect(said).toContain("or a complaint points at what those meals hold. A complaint");
   });
   it("asks one question on a clash, and saves neither part", () => {
     expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");

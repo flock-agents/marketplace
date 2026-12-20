@@ -215,8 +215,6 @@ How to read:
 - Only the family's lines are their words. The assistant's lines are questions, never facts of theirs.
 - A "Butler's note" line is the assistant's own concern, for context only: never save anything from it (no need, portion, target,
   tracking or dish correction for anyone), never quote it, and never read it as the family's answer to anything.
-- A short reply to choices in the assistant's line just before it (a number, or some words of one choice) picks that whole choice:
-  read it as the choice's own full words, all it adds and all it replaces.
 - One rule for all you save (needs, routine, presence, about): first ask what the words change, and for how long.
   - How this house eats from now on (a habit, who eats where, a rule, what someone eats): saved to the household.
   - One occasion (an event or a day they point at: "office dinner on Friday", "Dad is travelling Fri to Sun", "a class picnic
@@ -399,10 +397,7 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   what goes with that dish (with its when), whatever the touch's keep: code asks whether it holds every time the dish is made. A need's quote is the family's own words, never yours.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
-  never a second need for the same people, meal and days. A lasting swap of one dish (their own, or a pick of a choice the assistant
-  gave that puts one dish in place of another) that bears on a saved need changes only that dish inside it: upsert that need's
-  id with the new dish in place of the old in its text, the rest of the family's words as they were, and its quote unchanged.
-  A lasting change replaces: when new words change what a person eats at
+  never a second need for the same people, meal and days. A lasting change replaces: when new words change what a person eats at
   a meal that a saved need fixes (a set dish, a count, "only X"), that need no longer holds as it was: upsert its id with the
   rule as it now stands, or remove it, never a second need beside it. Words like "will also eat what we make", "has the family's food
   now", "unless ..., then ..." make that fixed meal the family's meal with an exception: the need's text becomes the exception
@@ -455,12 +450,12 @@ Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
 in "question" and leave that part out.
 
-Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
+Planned meals: when meals are planned (listed below), say in "touches" which planned meals this request is about: just one meal,
+one day, one person's plates, or every meal that has the dish, from what they said and what the assistant said just before.
+"touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new stay or fast:
 list each planned meal it names or falls on. A rule, a like or a nutrition wish that names no meal is no touch: it goes in
-"change", and the planner decides which meals it changes. A pick of a choice the assistant gave that puts one dish in place of
-another is never left to the planner: it marks every planned meal from today on where that person has the replaced dish, one
-touch each, its want saying the new dish in place of the old. A meal only asked about is no touch: a question that only wants to know
+"change", and the planner decides which meals it changes. A meal only asked about is no touch: a question that only wants to know
 what is planned ("what's on Friday?") changes nothing.
 "replan": true when what the new lines say should change any planned meal (a change asked at a meal, or a new or changed rule,
 like, dislike, nutrition wish or target, stay or fast that bears on the meals planned); false when no planned meal needs to change
@@ -470,7 +465,7 @@ A wish about a meal named with no day ("can we make it curd rice for him for din
 one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00,
 against the time now), else tomorrow's. That is one touch. List only the meals the new lines ask to change: the same meal on
 other days only when they name those days or a span ("every dinner", "this week", "Tuesday and Wednesday"), or a complaint
-points at what those meals hold, or a pick of the assistant's choice puts one dish in place of another (above).
+points at what those meals hold.
 A complaint about what the plan they were shown holds asks for a change, also when it comes as a question ("why is there X?") or
 names no day. It is not about the next meal only: it touches each planned meal, on every day planned, that holds the dish or the
 repeat they object to. Each touch's want says, in their words, what to drop or bring back, and the dishes they object to are a removal: in
