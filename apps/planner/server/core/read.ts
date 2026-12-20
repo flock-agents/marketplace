@@ -476,7 +476,9 @@ grandmother; no fish curry, no fried papad"). A removal they give a reason for i
 their question in a few plain words. Asking to see, be sent or be shown the plan as it stands, whole or for the week ("show me
 the plan", "what's the plan?"), is a plan_question with plan_meals empty: it is about the plan they have, so nothing is planned
 for it (plan_range stays null), and it is no sharing of the plan with someone else. It is answered from the plan they are sent, so it never goes in "question": check the
-planned meals listed below and never ask back what they show.
+planned meals listed below and never ask back what they show. A question about someone's numbers on a day (how much protein
+they get today, how many calories someone had on Friday, whether they reach their target) is a plan_question too, with
+plan_meals every meal of that day (today when they name no day): code answers it with that day's whole-day numbers.
 "cannot": what the new lines ask the Meal Planner to give or do that it does not have, each in a few plain words. The Meal
 Planner plans the meals, keeps their food rules, tracks calories, protein, carbs, fat and fibre for the family when asked (see
 nutrition), and handles the grocery carts, orders, pantry, recipes and reminders. A wish for nutrition numbers is never this:

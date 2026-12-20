@@ -320,6 +320,22 @@ describe("a menu edit cooks once (owner, 19 Dec)", () => {
     expect(plates(k, "Lunch")).toEqual({ yogesh: ["Steamed rice", "Toor dal", "Beans sabzi", "Paneer bhurji"], kritika: ["Steamed rice", "Toor dal", "Paneer bhurji"], evani: ["Steamed rice", "Toor dal", "Beans sabzi"] });
   });
 
+  // Fix round 5 (live 15 editD): remove-then-add in one meal-editor session on a plate whose only dish was removed gave her every
+  // other dish of the meal (the remove refilled the emptied plate, the add went on top). The add takes the refill's place; undoing
+  // it the same way gives her own dish back, nobody else's plate touched.
+  it("remove-then-add in one session on a one-dish plate: only the added dish, and undo puts hers back", async () => {
+    const k = await boot({ now: NOW });
+    k.planner.week.plans.save([{ date: DAY, meal: "Dinner", status: "cook", dishes: ["Pumpkin soup", "Lemon rice", "Cucumber salad"],
+      plates: [{ who: "viru", dishes: ["Pumpkin soup"] }, { who: "ekta", dishes: ["Cucumber salad"] }, { who: "anay", dishes: ["Lemon rice"] }] }], "app");
+    const save = (dishes: string[], edit: string) => k.owner("POST", "/api/slot-days", { date: DAY, slot: "Dinner", edit, dishes: dishes.map((dish) => ({ dish })) });
+    await save(["Pumpkin soup", "Lemon rice"], "e1");
+    await save(["Pumpkin soup", "Lemon rice", "Kachumber salad"], "e1");
+    expect(plates(k)).toEqual({ viru: ["Pumpkin soup"], ekta: ["Kachumber salad"], anay: ["Lemon rice"] });
+    await save(["Pumpkin soup", "Lemon rice"], "e2");
+    await save(["Pumpkin soup", "Lemon rice", "Cucumber salad"], "e2");
+    expect(plates(k)).toEqual({ viru: ["Pumpkin soup"], ekta: ["Cucumber salad"], anay: ["Lemon rice"] });
+  });
+
   it("a swap reaches only the plates that had the dish taken off, also when another plate holds every shared dish", async () => {
     const k = await boot({ now: NOW });
     k.planner.week.plans.save([{ date: DAY, meal: "Lunch", status: "cook", dishes: ["Steamed rice", "Toor dal", "Beans sabzi"],

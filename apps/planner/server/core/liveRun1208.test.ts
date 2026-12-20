@@ -146,7 +146,9 @@ describe("'whats dinner tomorrow': only the dinner asked about is shown", () => 
     const k = await family(model);
     const r = await tellAndUpdate(k, { lines: [{ text: "whats dinner tomorrow", who: "Navi" }] });
     expect(model.purposes()).toEqual(["read"]);
-    expect(r.facts.meals).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Dinner", dishes: "Tomato soup, Phulka, One ghee roti for Aarav" }]);
+    // Fix round 5 (live 15 t11): each person's plate, shared dishes marked, when the plates differ.
+    expect(r.facts.meals).toEqual([{ date: "2026-12-09", day: "Wednesday", meal: "Dinner", dishes: "Tomato soup, Phulka, One ghee roti for Aarav",
+      plates: ["Jaya: Tomato soup (shared), Phulka (shared)", "Navi: Tomato soup (shared), Phulka (shared)", "Aarav: Tomato soup (shared), One ghee roti"] }]);
     expect(said(r)).not.toContain("khichdi");
     expect(r.facts.changed).toBeUndefined();
   });

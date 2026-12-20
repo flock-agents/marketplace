@@ -11,6 +11,7 @@ import { checkPlan } from "./check";
 import { readUnknownNumbers } from "./loop";
 import { dayNumbers, LABEL, plateNumbers, targetsText, withMealPortions, type DishNumbers, type Gap, type NumbersBook, type NumbersRead } from "./nutrition";
 import { platesFor, presentAt } from "./presence";
+import { nodeStage, STAGE_SHARE } from "./stages";
 import type { Household, PlannedMeal } from "./types";
 import type { HouseholdFacts } from "./setup";
 
@@ -21,9 +22,12 @@ export type WayItem = { who: string; nutrient: string; rule: string; meal: strin
 export const IN_THE_WAY_SYSTEM = `A family's meal plan leaves someone short of a daily nutrition target. Name what is in the way:
 each of the family's own current rules (their needs, their routine, what they said about a meal or a dish) that keeps that
 person's day from reaching it, as one concrete change to their plate that would lift it: a dish at a meal (a dish to add, or one to
-put in place of a dish on their plate), or their portion of a dish already on their plate (count in the dish's unit). Only rules
-the family set and only dishes this family eats or plainly could; at most three changes a person and target; none when nothing
-they set is in the way. Never numbers of the day: code adds them. Return JSON.`;
+put in place of a dish on their plate), or their portion of a dish already on their plate (count in the dish's unit). What is in
+the way is always among what the family set: their wishes and rules below, how each meal usually goes in their routine (a meal
+kept light, what it usually is), and each person's share of the family's portions. A target still short means at least one of
+these holds the day down, so name one to three changes a person and target, the ones that would lift the day most while keeping
+the plate the family's own; a rule marked hard (an allergy, a diet, a doctor's limit) is never listed here and never broken. Only
+dishes this family eats or plainly could. Never numbers of the day: code adds them. Return JSON.`;
 
 const SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
   who: { type: "string" }, nutrient: { type: "string" }, rule: { type: "string", description: "The family's rule in the way, in their words." },
@@ -59,6 +63,16 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     const p = platesFor(m, presentAt(h.tree, h.routine.where, m.date, m.meal, h.routine.meals), h.tree).find((x) => x.who === who);
     return p ? `  - ${m.date} ${m.meal}: ${p.dishes.join(", ") || "(nothing)"}` : "";
   }).filter(Boolean);
+  // Their share of the family's portions (fix round 5, live 15 t4: with only the soft needs and the routine's words the call named
+  // nothing): the share their life stage gives, and the portions the family set for them, as one more thing they set.
+  const shareLines = (who: string): string[] => {
+    const n = h.tree.find((x) => x.id === who);
+    const stage = n ? nodeStage(n) : null;
+    const share = stage && stage !== "infant" ? STAGE_SHARE[stage] : null;
+    const own = (n?.portions ?? []).filter((p) => p.by === "family" && p.dish);
+    return [...(share !== null ? [`  their portions: about ${Math.round(share * 100)}% of a grown man's (${stage})`] : []),
+      ...(own.length ? [`  portions the family set for them: ${own.map((p) => `${p.dish} ${p.count}`).join(", ")}`] : [])];
+  };
   // Only what the family may trade (review 2 I8): soft needs and the routine's own words, never a hard rule.
   const soft: Household = { ...h, tree: h.tree.map((n) => ({ ...n, needs: (n.needs ?? []).filter((x) => !x.hard) })) };
   const words = [...h.routine.meals.filter((m) => m.usual?.trim()).map((m) => `- ${m.name}: ${m.usual!.trim()}`), ...(h.routine.words ?? []).map((w) => `- ${w}`)];
@@ -69,7 +83,7 @@ export async function inTheWay(ask: Ask, i: { household: Household; plan: Planne
     "Short:", ...[...groups.values()].flatMap((gs) => {
       const g = gs[0]!;
       return [`- ${g.who} (${name(g.who)}), ${g.target.nutrient}: ${targetsText(h, g.who)}; short on ${gs.map((x) => `${x.date} (${round(x.have, g.target.nutrient === "kcal")} ${LABEL[g.target.nutrient]})`).join(", ")}`,
-        ...plates(g.who, gs.map((x) => x.date))];
+        ...shareLines(g.who), ...plates(g.who, gs.map((x) => x.date))];
     }),
   ].join("\n");
   const r = await ask<{ items?: Partial<WayItem>[] }>("in_the_way", { system: IN_THE_WAY_SYSTEM, user, schema: SCHEMA });

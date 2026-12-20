@@ -163,7 +163,10 @@ export function nutritionLines(h: Household, names: readonly TreeNode[], numbers
 
 /** One meal as a fact for the Butler (owner 19 Dec: after the first plan the Butler answers in its own words): its date and
  *  weekday, the meal, and its dishes as the chat would list them (a dish made for someone "for them", a box's dishes on the box). */
-export type MealFact = { date: string; day: string; meal: string; dishes: string };
+export type MealFact = { date: string; day: string; meal: string; dishes: string;
+  /** Each person's plate when the plates differ (fix round 5, live 15 t11: "Paneer pulao" on two of three plates read as one
+   *  person's): "Anay: Paneer pulao (shared)", every person eating the meal, a dish on more than one plate marked shared. */
+  plates?: string[] };
 /** Meals as facts, in chat order (daysText's order and box rule), never text to send. */
 export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode[], slots: readonly RoutineMeal[]): MealFact[] {
   const days = [...new Set(meals.map((m) => m.date))].sort();
@@ -172,9 +175,20 @@ export function mealFacts(meals: readonly PlannedMeal[], tree: readonly TreeNode
     const boxes = boxesOf(day, slots);
     return inChatOrder(day, slots).map((m) => {
       const line = mealText(m, tree, !isBox(m.meal, slots) ? (dish: string, who: string) => !!boxes.get(who)?.has(low(dish)) : undefined);
-      return { date: d, day: dayName(weekdayOf(d)), meal: m.meal, dishes: line.slice(m.meal.length + 2) };
+      return { date: d, day: dayName(weekdayOf(d)), meal: m.meal, dishes: line.slice(m.meal.length + 2), ...platesFact(m, tree) };
     });
   });
+}
+
+/** A meal's plates as facts, when they differ: each person with a dish, their dishes in the meal's order, a dish on more than one
+ *  plate marked "(shared)". Plates all alike, or one plate: none (the dishes say it). */
+function platesFact(m: PlannedMeal, tree: readonly TreeNode[]): { plates?: string[] } {
+  const plates = m.plates.filter((p) => p.dishes.length && p.who !== "household");
+  if (plates.length < 2) return {};
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  if (plates.every((p) => same(p.dishes, plates[0]!.dishes))) return {};
+  const on = (dish: string) => plates.filter((p) => p.dishes.includes(dish)).length;
+  return { plates: plates.map((p) => `${chatName(tree, p.who)}: ${p.dishes.map((x) => (on(x) > 1 ? `${x} (shared)` : x)).join(", ")}`) };
 }
 
 /** Words that stand for the person who set the planner up, never their name ("self", "Me"). */

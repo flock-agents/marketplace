@@ -87,7 +87,7 @@ export const flag = (v: unknown, what: string): boolean => (typeof v === "boolea
 
 export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
   /** The meal editor's open sessions, by "<date>|<meal>": the session's id and the people whose plates lost a dish in it. */
-  const editSessions = new Map<string, { edit: string; lost: ReadonlySet<string> }>();
+  const editSessions = new Map<string, { edit: string; lost: ReadonlySet<string>; refilled: ReadonlyMap<string, readonly string[]> }>();
   // The Week page's read: one week, by its Monday.
   hono.get("/api/weeks/:week_start", (c) => {
     const weekStart = c.req.param("week_start");
@@ -117,13 +117,16 @@ export function mountMealRoutes(hono: Hono<any>, db: Db, d: WeekDeps) {
     // session's next add.
     const edit = typeof b.edit === "string" && b.edit.trim() ? b.edit.trim().slice(0, 80) : null, at = `${date}|${meal.toLowerCase()}`;
     const session = edit ? editSessions.get(at) : undefined;
-    const swapTo = session && session.edit === edit ? session.lost : new Set<string>();
+    const same = !!session && session.edit === edit;
+    const swapTo = same ? session!.lost : new Set<string>();
     const done = d.plans.saveEdit({ date, meal, ...(dishes ? { dishes } : {}), ...(skip !== undefined ? { skip } : {}) }, by, (who) => keptOffPlate(h, who, date, meal, ingredientsOf, { own: true }),
-      (who) => ownNeedAt(h, who, date, meal), swapTo);
+      (who) => ownNeedAt(h, who, date, meal), swapTo, same ? session!.refilled : new Map());
     if (edit && dishes) {
-      const lost = new Set([...(session && session.edit === edit ? session.lost : []), ...(done?.lost ?? [])]);
+      const lost = new Set([...(same ? session!.lost : []), ...(done?.lost ?? [])]);
+      // The refills still standing: an add that took a refill's place ends it (fix round 5).
+      const refilled = new Map([...(same ? session!.refilled : new Map<string, readonly string[]>()), ...(done?.refilled ?? new Map())]);
       editSessions.delete(at);
-      if (lost.size) editSessions.set(at, { edit, lost });
+      if (lost.size) editSessions.set(at, { edit, lost, refilled });
       while (editSessions.size > 50) editSessions.delete(editSessions.keys().next().value!);
     }
     // Its dishes sized for every tracked plate they land on (fix round 10): queued, the edit answers at once.

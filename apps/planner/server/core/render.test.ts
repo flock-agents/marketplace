@@ -1,8 +1,9 @@
 // How a meal reads to the family: its dishes, and what is made especially for someone. Plates are internal: never listed, never
 // "X's plate", never "(not for X and Y)"; a packed copy the same as the meal is not repeated.
 import { describe, expect, it } from "bun:test";
-import { addedShown, daysText, linkLast, MAX_CHAT_DAYS, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
+import { addedShown, daysText, linkLast, MAX_CHAT_DAYS, mealFacts, mealText, messageText, nutritionLines, ownerName, planDaysText, REST_ON_WEEK_PAGE } from "./render";
 import type { DishNumbers } from "./nutrition";
+import { factsSay } from "./routes";
 import type { Household, PlannedMeal, TreeNode } from "./types";
 
 const node = (id: string, name: string): TreeNode => ({ id, kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome: true }, said: [] });
@@ -245,5 +246,28 @@ describe("nutrition lines in the plan message", () => {
     const h = house();
     expect(daysText(plan, h.tree, undefined, lines(h, plan))).toBe(daysText(plan, h.tree));
     expect(messageText({ title: "t", meals: plan, tree: h.tree, nutrition: lines(h, plan) })).toBe(messageText({ title: "t", meals: plan, tree: h.tree }));
+  });
+});
+
+// Fix round 5 (live 15 t11): "what's for dinner" called a dish on two of three plates one person's and left the boy out. A meal's
+// facts list every person's plate when the plates differ, a dish on more than one plate marked shared; facts_say answers for
+// everyone eating unless they asked about one person.
+describe("mealFacts plates", () => {
+  const person = (id: string, name: string) => ({ id, kind: "person", name, parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true } }) as unknown as TreeNode;
+  const tree = [person("viru", "Viru"), person("ekta", "Ekta"), person("anay", "Anay")];
+  const slots = [{ name: "Dinner" }] as never;
+  it("each person's plate, shared dishes marked, when the plates differ", () => {
+    const m: PlannedMeal = { date: "2026-12-20", meal: "Dinner", status: "cook", dishes: ["Tomato soup", "Paneer pulao", "Cucumber salad"],
+      plates: [{ who: "viru", dishes: ["Tomato soup"] }, { who: "ekta", dishes: ["Paneer pulao", "Cucumber salad"] }, { who: "anay", dishes: ["Paneer pulao"] }] };
+    expect(mealFacts([m], tree, slots)[0]!.plates).toEqual(["Viru: Tomato soup", "Ekta: Paneer pulao (shared), Cucumber salad", "Anay: Paneer pulao (shared)"]);
+  });
+  it("no plates when every plate is alike", () => {
+    const m: PlannedMeal = { date: "2026-12-20", meal: "Dinner", status: "cook", dishes: ["Rice", "Dal"],
+      plates: [{ who: "viru", dishes: ["Rice", "Dal"] }, { who: "ekta", dishes: ["Rice", "Dal"] }] };
+    expect(mealFacts([m], tree, slots)[0]!.plates).toBeUndefined();
+  });
+  it("facts_say answers for everyone eating, and never repeats a shortfall said before", () => {
+    expect(factsSay(false)).toContain("answer for everyone eating it unless they asked about one person");
+    expect(factsSay(false)).toContain("was said before and is not in `still_short` now is never said again");
   });
 });

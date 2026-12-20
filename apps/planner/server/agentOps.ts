@@ -67,7 +67,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?:
   status: { fields: ["person"] },
   joiner_apps: { fields: ["apps", "connect_offered"] },
   plan: { fields: ["from", "days", "week_start"] },
-  update_plan: { fields: ["change", "meals", "needs", "likes", "kept"] },
+  update_plan: { fields: ["change", "meals", "needs", "likes", "kept", "targets"] },
   set_tracking: { fields: ["on", "who"], need: ["on"] },
   // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
   tell: { fields: ["lines", "butler"], flock: ["chat"] },

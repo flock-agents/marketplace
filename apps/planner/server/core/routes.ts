@@ -76,6 +76,10 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   "Answer in your own words; short is fine (a small change can be one line saying it is done). Keep dish names, days and rule numbers exactly as given here. " +
   "List meals only as far as it helps or they asked; don't send the whole plan unless they asked to see it. " +
   "When the whole plan or the rest of the week is the subject (`week_link` is given), send the Week page link as [Week page](week_link). Only to the people in send_to." +
+  // Fix round 5 (live 15 t11: a shared dish said as one person's, the boy left out).
+  " A meal's `plates` is each person eating it and what is on their plate (a dish marked shared is on more than one plate, never one person's own): answer for everyone eating it unless they asked about one person." +
+  // Fix round 5 (live 15 t8, t10, t11: a shortfall said before was said again).
+  " A target someone falls short of that was said before and is not in `still_short` now is never said again." +
   (extra.numbers ? " `nutrition` is each tracked person's whole-day totals for each date in `meals` (every meal of that day): give a number only as given there, never one of your own." : "") +
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
   (extra.choices ? " Its `in_the_way` are the family's own rules as the changes that would lift it: say these once as choices; nothing changes until they pick one." : "") +
@@ -466,7 +470,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // confirm } (or { ok: false, facts: { failed }, facts_say }); before it { ok, message } (sent word for word) or { ok: false, say }.
   // { ok: true, nothing_owed: true } when there is nothing to plan.
   write("/api/update-plan", async (b) => {
-    const body = (b ?? {}) as { meals?: unknown; change?: unknown; needs?: unknown; likes?: unknown; kept?: unknown };
+    const body = (b ?? {}) as { meals?: unknown; change?: unknown; needs?: unknown; likes?: unknown; kept?: unknown; targets?: unknown };
     const raw = body.meals;
     if (raw !== undefined && raw !== null && !Array.isArray(raw)) refuse("meals must be a list of { date, meal }");
     if (body.change !== undefined && body.change !== null && typeof body.change !== "string") refuse("change must be the family's words");
@@ -483,7 +487,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       const l = (x ?? {}) as { id?: unknown; who?: unknown; text?: unknown };
       return str(l.id) && str(l.who) && str(l.text) ? [{ id: str(l.id), who: str(l.who), text: str(l.text) }] : [];
     }) : [];
-    const r = await d.cycle.updatePlan({ change: typeof body.change === "string" ? body.change : null, meals, needs: words(body.needs), likes, kept: words(body.kept) });
+    const r = await d.cycle.updatePlan({ change: typeof body.change === "string" ? body.change : null, meals, needs: words(body.needs), likes, kept: words(body.kept), targets: words(body.targets) });
     const household = await d.household().catch(() => null);
     const nothing = r.ok && r.nothing_owed ? { nothing_owed: true } : {};
     if (r.dynamic) {
