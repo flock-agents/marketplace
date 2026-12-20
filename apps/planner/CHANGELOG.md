@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.27
+
+- The Meal Planner's reading of which planned meals a message changes is now one ordered list: a meal named with no day is the next one only; days or a span they name are those meals; every day, always or daily is each such meal, lasting; a stay or fast is each meal it falls on; a complaint is each meal that holds it. The old text said this three times with hooks that sent a plain "X at dinner" to every dinner.
+
 ## 5.7.0-beta.26
 
 - Whether a change is lasting is now only the Meal Planner's reading of the family's words: code no longer holds back a rule it read, and no longer asks "Just this Saturday, or every Saturday?" (or "every time the dish is made?") by itself. A lasting rule is saved only when the family says so (every day, always, daily, never, from now on); a plain ask changes this week's meal and saves nothing. The reading's own lines that told it to write a rule for code to hold back and ask about are reworded.

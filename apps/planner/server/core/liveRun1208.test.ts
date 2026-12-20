@@ -106,8 +106,9 @@ describe("'can we make it curd rice for Aarav for dinner' (Navi, Tuesday 15:00)"
     const k = await family(model);
     await tellAndUpdate(k, { lines: [{ text: CURD, who: "Navi" }] });
     expect(model.calls[0].user).toContain("Today: 2026-12-08, now 15:00");
-    expect(READ_SYSTEM).toContain("is about the next\none of that meal still ahead: today's when it has not been eaten yet");
-    expect(READ_SYSTEM).toContain("else tomorrow's. That is one touch.");
+    const said = READ_SYSTEM.replace(/\s+/g, " ");
+    expect(said).toContain("only the next one of that meal still ahead: today's when it has not been eaten yet");
+    expect(said).toContain("else tomorrow's. One touch, this time only, and nothing lasting is saved.");
     expect(READ_SYSTEM).toContain("never a dish or a change for someone they did not name");
   });
 });
