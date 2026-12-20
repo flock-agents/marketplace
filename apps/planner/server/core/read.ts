@@ -425,7 +425,7 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   reason or condition said with the number (why they want it, a health condition, who advised it) is that target's reason: it
   stays in the target's quote, with the number, and is never a need of its own nor a need's nutrients: "she has a fatty liver,
   keep her fat below 45 g a day" is the one target, its quote the whole sentence, and no needs upsert. Words with no number ("more protein", "less carbs", "lighter dinners") are
-  a need on the person, as before, never a target; its nutrients lists the ones it is about, in any words ("less sugar" is
+  a need on the person, as before, never a target; a dish they ask for is never such a wish, whatever it is rich in; its nutrients lists the ones it is about, in any words ("less sugar" is
   carbs_g, "lighter dinners" is kcal), [] when none; lose_weight: true for a wish to lose weight (its nutrients kcal), hungry: true
   for a wish about being hungry (between meals, before a meal). A number given later for such a wish is a target as above. "Don't give X" or "no X" for a person, even with a reason ("don't give
   <person> X to build up their strength"), is a hard need "No X" on that person, its own need, never folded into a soft wish. A target restated for the same person and nutrient replaces the old one;

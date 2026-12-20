@@ -277,7 +277,7 @@ describe("nutrition in the read", () => {
     expect(t).toContain("is that target's reason: it stays in the target's quote, with the number, and is never a need of its own nor a need's nutrients: \"she has a fatty liver, keep her fat below 45 g a day\" is the one target, its quote the whole sentence, and no needs upsert.");
     expect(t).not.toContain("is the need \"Fatty liver\"");
     expect(JSON.stringify(READ_SCHEMA)).toContain("Never a number a nutrition target holds: that number is the target's only.");
-    expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; its nutrients lists the ones it is about");
+    expect(t).toContain("Words with no number (\"more protein\", \"less carbs\", \"lighter dinners\") are a need on the person, as before, never a target; a dish they ask for is never such a wish, whatever it is rich in; its nutrients lists the ones it is about");
     expect(t).not.toContain("guidance");
     expect(JSON.stringify(READ_SCHEMA)).not.toContain("guidance");
   });

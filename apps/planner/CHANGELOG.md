@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.29
+
+- A dish the family asks for is no longer read as a nutrition wish (a lasting "more protein" style need), whatever it is rich in.
+
 ## 5.7.0-beta.28
 
 - A dish asked for at a meal is no longer read as that person's usual dish (a lasting rule): a usual dish needs words that say it is usual. A meal named with no day, or days and dates the family names (even every day planned), changes those meals this time only; only the words every day, always or daily make it lasting.
