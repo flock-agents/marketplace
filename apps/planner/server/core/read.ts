@@ -399,7 +399,7 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   what goes with that dish (with its when), whatever the touch's keep: code asks whether it holds every time the dish is made. A need's quote is the family's own words, never yours.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
-  never a second need for the same people, meal and days. A swap of one dish (their own, or a pick of a choice the assistant
+  never a second need for the same people, meal and days. A lasting swap of one dish (their own, or a pick of a choice the assistant
   gave that puts one dish in place of another) that bears on a saved need changes only that dish inside it: upsert that need's
   id with the new dish in place of the old in its text, the rest of the family's words as they were, and its quote unchanged.
   A lasting change replaces: when new words change what a person eats at

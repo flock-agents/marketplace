@@ -107,7 +107,7 @@ describe("need rules", () => {
     const said = READ_SYSTEM.replace(/\s+/g, " ");
     expect(said).toContain("A pick of a choice the assistant gave that puts one dish in place of another is never left to the planner: it marks every planned meal from today on where that person has the replaced dish, one touch each, its want saying the new dish in place of the old.");
     expect(said).toContain("or a complaint points at what those meals hold, or a pick of the assistant's choice puts one dish in place of another (above).");
-    expect(said).toContain("A swap of one dish (their own, or a pick of a choice the assistant gave that puts one dish in place of another) that bears on a saved need changes only that dish inside it: upsert that need's id with the new dish in place of the old in its text, the rest of the family's words as they were, and its quote unchanged.");
+    expect(said).toContain("A lasting swap of one dish (their own, or a pick of a choice the assistant gave that puts one dish in place of another) that bears on a saved need changes only that dish inside it: upsert that need's id with the new dish in place of the old in its text, the rest of the family's words as they were, and its quote unchanged.");
   });
   it("asks one question on a clash, and saves neither part", () => {
     expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");
