@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.7.0-beta.14
+
+Took out the checking machinery added in the last few fix rounds. The checker's instructions now carry those rules.
+
+- Took out code's repeat counting: the repeat lists, the staple test, the variety verdicts carried between rounds, the list of meals variety may name, and the extra whole-week variety round on a new plan. The checker now sees the plan once, day by day, with the family's recent days, and judges variety itself. A repeat it blames on a meal outside this run is ignored.
+- Took out the tie rule and the quality tie-break: a review round is kept only when it has fewer failing checks than the plan it would replace.
+- Took out the target add-ons: carried target verdicts, the days code sent back for a target, the rule limiting what a target may ask to change, and the per-day wish line. A target still shows each day's numbers (before and now on a change), and the checker judges it.
+- Took out planning again when the change asked for was not made. A failing ask that names a meal in this run sends that meal back like any other check; one that names none ends the run as not done.
+- The next review round is told, in plain text, which checks failed in the round just dropped, with the checker's reasons. A meal keeps its verdict only when the round left it exactly as it was.
+- "Plan next week" now fills only the days with no plan yet. To change meals already planned ("redo the week"), the family asks for the change.
+- What is in the way of a target: the answer may now name the person or the nutrient in words. Before, every answer that did was dropped, so the family never got the choices. The question also lists the ids and nutrients it may answer. When there are no choices, the Butler says the plan can't reach the target and offers nothing of its own. A "yes" to an offer the Butler made up saves nothing.
+- "Change Tuesday dinner" is the planner's pick: it no longer comes back asking what instead or for how long.
+- A shortfall already said is not said again when a day moves closer to the target. Only a new low on an "at least" target, or a new high on an "at most" one, is new.
+
 ## 5.7.0-beta.13
 
 Fixes from the fourth rounds eval and its judges.
