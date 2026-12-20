@@ -121,8 +121,11 @@ describe("need rules", () => {
   it("a dish asked for at a meal touches every such meal, lasting, only when they say every day, always or daily; else the next one", () => {
     const said = READ_SYSTEM.replace(/\s+/g, " ");
     expect(said).toContain("- A meal named with no day (\"for dinner\", \"at lunch\"), to add a dish, swap one or change it: only the next one of that meal still ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00, against the time now), else tomorrow's. One touch, this time only, and nothing lasting is saved.");
-    expect(said).toContain("- Days or a span they name (\"Tuesday and Wednesday\", \"this week\"): those meals only, this time only.");
-    expect(said).toContain("- Every day, always or daily: each such meal, from now on, and it is a lasting need of that meal.");
+    expect(said).toContain("- Days, dates or a span they name (\"Tuesday and Wednesday\", \"this week\"), even every day planned: those meals only, this time only.");
+    expect(said).toContain("- The words every day, always or daily: each such meal, from now on, and it is a lasting need of that meal.");
+    // beta.28: a dish asked for at a meal is never taken for a person's usual dish, and named meals, days or dates are this time.
+    expect(said).toContain("A person's usual dish at a meal, in words that say it is usual (\"my mother mostly has oats in the morning\"), is a need of that person at that meal: their own dish, beside the family's. A dish asked for at a meal is a touch, never this.");
+    expect(said).toContain('A meal named with no day, or days and dates they name, is "this_time".');
     expect(said).toContain("- A stay or a fast: each planned meal it falls on.");
     // beta.26 (owner: code checks only explicit hard rules; whether a change is lasting is the read's): no line says code holds a
     // need back or asks about it, and only a from-now-on touch saves one.

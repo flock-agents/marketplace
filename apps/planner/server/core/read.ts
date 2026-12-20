@@ -371,8 +371,8 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   how a dish is made for them); "range" for a need judged across days: how often something comes, repeats and variety ("rice
   about once a week", "dosa weekly", "not the same sabzi again so soon", "pasta once a week"). A dish they keep for a set day ("Friday is khichdi night",
   "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
-  on that day and not on others. A person's usual dish at a meal ("my mother mostly has oats in the morning") is a need of that
-  person at that meal: their own dish, beside the family's. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
+  on that day and not on others. A person's usual dish at a meal, in words that say it is usual ("my mother mostly has oats in the
+  morning"), is a need of that person at that meal: their own dish, beside the family's. A dish asked for at a meal is a touch, never this. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
   what they eat. A need said of two or more named people ("me and my wife try to keep it low oil") is on each of them. A person's exception is
   theirs only ("we're veg, fish is fine for our son": the household is
   veg, the son's need says he eats fish). What a visitor eats is theirs: "my parents don't eat eggs" is a need of the Parents.
@@ -392,7 +392,7 @@ ${NEED_RULES}${NEED_EXAMPLES}  scope: "plate" for a need judged on one person's 
   "this_time" when it is about this plan ("just make plain dal rice for grandma on tuesday", "thepla with aloo sabzi on Thursday"),
   "from_now" when the words say it holds every week ("Wednesdays are always pasta", "from now on", "every Saturday"), "option" when
   they ask for it as one of the choices for that meal ("as an option", "sometimes", "add to the options"), "unclear" when their
-  words do not settle whether it is this time or every week. Only a "from_now" touch also saves a need; any other touch saves none.
+  words do not settle whether it is this time or every week. A meal named with no day, or days and dates they name, is "this_time". Only a "from_now" touch also saves a need; any other touch saves none.
   Words that tie what goes with a dish to the dish ("since the X already has potato in it") are written in needs, as what goes
   with that dish (with its when), only when they say it holds always, every time the dish is made. A need's quote is the family's own words, never yours.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
@@ -455,8 +455,8 @@ change, each { date, meal, want }: what the family wants at that meal now, in pl
 - A meal named with no day ("for dinner", "at lunch"), to add a dish, swap one or change it: only the next one of that meal still
   ahead: today's when it has not been eaten yet (its time, else Breakfast 09:00, Lunch 13:00, Dinner 20:00, against the time now),
   else tomorrow's. One touch, this time only, and nothing lasting is saved.
-- Days or a span they name ("Tuesday and Wednesday", "this week"): those meals only, this time only.
-- Every day, always or daily: each such meal, from now on, and it is a lasting need of that meal.
+- Days, dates or a span they name ("Tuesday and Wednesday", "this week"), even every day planned: those meals only, this time only.
+- The words every day, always or daily: each such meal, from now on, and it is a lasting need of that meal.
 - A stay or a fast: each planned meal it falls on.
 - A complaint about what the plan holds: each meal that holds it (below).
 A short reply to the assistant is about the meals the assistant's message just before named. A rule, a like or a nutrition wish

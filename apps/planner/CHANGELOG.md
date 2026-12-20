@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.7.0-beta.28
+
+- A dish asked for at a meal is no longer read as that person's usual dish (a lasting rule): a usual dish needs words that say it is usual. A meal named with no day, or days and dates the family names (even every day planned), changes those meals this time only; only the words every day, always or daily make it lasting.
+
 ## 5.7.0-beta.27
 
 - The Meal Planner's reading of which planned meals a message changes is now one ordered list: a meal named with no day is the next one only; days or a span they name are those meals; every day, always or daily is each such meal, lasting; a stay or fast is each meal it falls on; a complaint is each meal that holds it. The old text said this three times with hooks that sent a plain "X at dinner" to every dinner.
