@@ -139,8 +139,10 @@ describe("stopping", () => {
     const proc = Bun.spawn(["bun", server], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "", MCP_DATA_DIR: dataDir }, cwd: tmpdir() });
     proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`);
     await new Response(proc.stdout).body!.getReader().read();
+    const started = Date.now();
     proc.kill("SIGTERM");
     expect(await proc.exited).toBe(0);
+    expect(Date.now() - started).toBeLessThan(STOPPED_WITHOUT_WAITING_MS);
   });
 });
 
