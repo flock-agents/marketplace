@@ -62,16 +62,16 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       const closes = SETUP_SAVES.has(name) || name === "apply_setup";
       const wasDone = closes ? (await peek())?.done === true : true;
       const res = await call(c);
-      // The app's own refusal is its `say` line: passed on word for word.
+      // The app's own refusal is its `say` line: what the agent has to fix, or to ask.
       if (res.status >= 400) return { error: typeof res.body === "object" && res.body ? (res.body.say ?? res.body.reason ?? res.body.error ?? "refused") : String(res.body), code: "APP_REFUSED", status: res.status, detail: res.body };
       // A save while the setup is open answers with the setup as it stands after it (Task 6 sim): the turn's setup-focus
       // block was read before the save, and a booking just added changes what is still needed.
       if (closes && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
         const st = await peek(SETUP_SAVES.has(name));
-        // The save that closed the setup (batch live 35895 f): a line to send at once; the intro comes with status later.
+        // The save that closed the setup (batch live 35895 f) carries the facts to tell the family.
         if (st?.done && !wasDone) {
           const closing = await call({ method: "GET", path: "/api/setup/closing" }).catch(() => null);
-          if (closing?.status === 200 && closing.body && typeof closing.body === "object") return { ...res.body, ...(closing.body as Record<string, unknown>) };
+          if (closing?.status === 200 && closing.body && typeof closing.body === "object") return { ...res.body, setup_closed: closing.body };
         }
         if (st && !st.done && st.focus && SETUP_SAVES.has(name)) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):\n${st.focus}` };
       }

@@ -15,17 +15,17 @@ export const KEYS = ["where", "when", "who", "from", "stay", "fare", "musts", "s
 export type Key = typeof KEYS[number];
 export type ItemState = "known" | "confirmed" | "skipped";
 
-/** Each key's question and how a known answer is asked back ({{heard}} is what was saved), word for word from the spec. */
-export const QUESTIONS: { key: Key; question: string; askBack: string }[] = [
-  { key: "where", question: "Where would you like to go?", askBack: "Going to {{heard}}. Right?" },
-  { key: "when", question: "When would you like to go, and for how many nights?", askBack: "{{heard}}. Right?" },
-  { key: "who", question: "Who's going? If children are coming, how old are they?", askBack: "Going: {{heard}}. Anyone else?" },
-  { key: "from", question: "Where will you leave from, and do you prefer flights or trains?", askBack: "From {{heard}}. Right?" },
-  { key: "stay", question: "What kind of place do you like (hotel, homestay, Airbnb, resort), and about how much a night?", askBack: "{{heard}}, like last time?" },
-  { key: "fare", question: "About how much per person for the flights?", askBack: "Up to {{heard}} each. Right?" },
-  { key: "musts", question: "Anything you must have, like kid-friendly, a pool, breakfast or free cancellation? Anything you want to do there?", askBack: "{{heard}}. Anything else?" },
-  { key: "sites", question: "Which sites do you usually book on? I'll look there first.", askBack: "{{heard}}, as usual?" },
-];
+/** What each key needs and why, for the agent to ask in its own words. */
+export const NEEDS: Record<Key, string> = {
+  where: "where they would like to go",
+  when: "when they would like to go, and for how many nights",
+  who: "who is going, and how old each child is (fares, rooms and things to do depend on it)",
+  from: "where they will leave from, and whether they prefer flights or trains",
+  stay: "what kind of place they like (hotel, homestay, Airbnb, resort) and about how much a night, so only places that suit are found",
+  fare: "about how much per person for the flights",
+  musts: "anything they must have (kid-friendly, a pool, breakfast, free cancellation), and anything they want to do there",
+  sites: "which sites they usually book on, so those are looked at first",
+};
 
 /** The field (of set_brief or set_route) each key is filled by. A key's own name counts too. */
 export const FIELD_KEY: Record<string, Key> = {
