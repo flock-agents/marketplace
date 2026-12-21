@@ -4,7 +4,8 @@
 // family took off still on a plate, each tracked person's day totals against their targets, the new dishes against the week's
 // allowance, and what each changed meal changed against the plan before the request. The scorer (decide.ts) judges once: the meals
 // given and the meals the plan changed, the ask, variety, each target. When anything fails, its meals go back to the plan call
-// once with their reasons (revise), and that revise is the plan: it is not scored again, and nothing chooses between rounds.
+// once with their reasons (revise), and that revise is the plan: it is not scored again, and nothing chooses between rounds. When
+// the scorer fails it because the options ran out and says what is missing, dishes are found for it first (find.ts), for the revise.
 // Code keeps locked meals (a change the model returns for one is dropped), saved portion rows (withMealPortions), the family's dish
 // names (familyNames) and portions on their measure steps (onStep). Code never adds or takes off a dish.
 import type { Ask } from "./ask";
@@ -25,6 +26,7 @@ import { dayNumbers, gapText, plateNumbers, portionLines, servingsOf, portionsMi
 import { portionPeople, readNumbers, withPortions } from "./numbers";
 import { memoryStore } from "./ingredients";
 import type { HouseholdFacts } from "./setup";
+import { findDishes, foundLine, type FoundDish } from "./find";
 
 export type LoopInput = {
   household: Household; today: string;
@@ -58,12 +60,16 @@ export type LoopInput = {
   /** The plan as an earlier run made it (an eval's replay, evals/scorer-calib.ts): taken as the first plan with no plan call, each
    *  meal that differs from the range kept as a plan answer is (portions on their steps). */
   planned?: PlannedMeal[];
+  /** Keep the dishes found for what a failed plan is missing in the dish book, as suggestions (dishBook.ts keepFoundDishes). Left
+   *  out: they are given to the revise only. */
+  keepFound?: (found: FoundDish[]) => void;
 };
 /** `scores`: the one scoring, of the first plan (`revised`: the meals the revise changed after it, whose verdicts it no longer
  *  holds). `unfixed`: code's findings still on the plan, logged only. */
 export type LoopResult = { ok: true; plan: PlannedMeal[]; changed: PlannedMeal[]; scores: Scores; revised: string[]; newToFamily: string[]; trace: string[]; unfixed: string[];
   /** Default portions read this run for the plan's dishes, by person id, for the caller to keep. */ portions?: Map<string, Portion[]>;
-  /** What the plan (or its revise) left out, as the planner wrote it (plan.ts LeftOut). */ leftOut?: LeftOut[] }
+  /** What the plan (or its revise) left out, as the planner wrote it (plan.ts LeftOut). */ leftOut?: LeftOut[];
+  /** The dishes found before the revise (find.ts), used or not. */ found?: FoundDish[] }
   | { ok: false; code: string; message: string; trace: string[] };
 
 /** A measure word before a dish (the app's measures, measures.ts MEASURES, and "bowl", the measure's old name: upgrades.ts 5.7.7),
@@ -352,6 +358,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   let baseDays: DayNumbers[] = [];
   /** What the plan's call left out, with why. */
   let leftOut: LeftOut[] = [];
+  /** The dishes found for what the scored plan is missing (find.ts): the revise may use them. */
+  let found: FoundDish[] = [];
 
   // The one scoring: the meals the plan was given and the meals it changed are judged (a skipped meal aside); the rest of the plan
   // is context.
@@ -382,7 +390,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
     return planStep(ask, { household: hh(current), today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: notesOf(current).map((n) => `${n.key}: ${n.text}`),
-      ...(change ? { change } : {}), ...(numbersBook ? { numbersOf, theirs: theirNames } : {}), ...(i.told ? { told: i.told } : {}) }, purpose, log);
+      ...(change ? { change } : {}), ...(numbersBook ? { numbersOf, theirs: theirNames } : {}), ...(i.told ? { told: i.told } : {}),
+      ...(purpose === "revise" && found.length ? { found: found.map(foundLine) } : {}) }, purpose, log);
   };
 
   /** The portions now of the tracked people who eat a meal (nutrition.ts portionLines), for a portion step (PORTION_RULE). */
@@ -428,6 +437,20 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   }
   const fails = i.revise === false ? [] : [...failMap].filter(([k]) => given.has(k) && best.some((m) => mealKey(m) === k));
   let revised: string[] = [];
+  // Dishes for what the plan is missing (step 8b; owner, 21 Dec): only when the scorer failed it because the options ran out and
+  // said what is missing, once, before the one revise. They are kept in the dish book as suggestions, and their numbers are held
+  // like the run's own reads.
+  const missing = scores.missing?.trim() ?? "";
+  if (fails.length && missing) {
+    trace.push("find");
+    found = await findDishes(ask, { household: hh(best), missing, meals: [...new Set(fails.map(([k]) => best.find((m) => mealKey(m) === k)!.meal))], plan: best,
+      history: i.history, familyDishes: [...theirNames, ...i.range.flatMap(dishesOf)], src: i.numbers?.ingredients ?? { store: memoryStore(), log }, ...(has ? { has } : {}), log });
+    if (found.length) {
+      i.keepFound?.(found);
+      numbersBook?.keep(found.map((f) => ({ dish: f.dish, meal: f.meal, unit: f.unit, per: f.per, ...(f.ingredients ? { ingredients: f.ingredients } : {}) })));
+      for (const f of found) numbersKnown.delete(norm(f.dish));
+    }
+  }
   if (fails.length) {
     // Each with its portions now.
     const targets: Target[] = fails.map(([k, why]) => {
@@ -468,7 +491,7 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   flush(heldContents, bookBase?.keep, "contents");
   const portions = new Map<string, Portion[]>();
   for (const x of heldPortions.filter((y) => onPlan.has(norm(y.row.dish)))) portions.set(x.who, [...(portions.get(x.who) ?? []), x.row]);
-  return { ok: true, plan: best, changed, scores, revised, newToFamily: newSaved, trace, unfixed, portions, leftOut };
+  return { ok: true, plan: best, changed, scores, revised, newToFamily: newSaved, trace, unfixed, portions, leftOut, ...(found.length ? { found } : {}) };
 }
 
 /** The meals a plan changed against another, by key. */

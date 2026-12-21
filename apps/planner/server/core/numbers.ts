@@ -1,7 +1,8 @@
 // The numbers read: what one household measure of each home dish is made of, its main ingredients in raw grams (owner, 16 Dec:
 // code sums the dish's numbers from them, core/ingredients.ts), in batched calls of at most 25 dishes, and in the same call a
 // tracked person's usual portion of each dish on their plates the family has not told (round 6: per dish, no food kinds; fix I1:
-// no call of its own). Code only reads, sums and cleans the answers; it never asks the family and never changes a plan.
+// no call of its own). Code only reads, sums and cleans the answers; it never asks the family and never changes a plan. A dish the
+// read says it does not know has its recipe searched on the web by its name alone, and is read again with what was found (fix b5).
 import type { Ask, Asked } from "./ask";
 import { norm, type CatalogNumbers } from "./catalog";
 import { convert, MEASURES, NUTRIENTS, tracked, type Measure, type Numbers, type Portion, type DishNumbers } from "./nutrition";
@@ -73,6 +74,7 @@ of a curry, dal, vegetable or porridge; about 1 big bowl (300 ml) of rice or a r
 meal too (a big bowl holds two katoris); 1 glass of a drink; 1 cup of tea or coffee; 1-2 tbsp of a
 condiment; of pieces, as many as he eats at that meal. A snack, a side or a drink beside the meal is a small portion.
 Answer every dish given, by the name given. A name you do not know: your best reading of what the name says.
+knows: true when you know how this dish is made, false when you do not know the dish and read it only from its name.
 A name that gives a count of servings ("Four boiled eggs", never "Two-egg omelette" or "Five spice chicken"): answer per one of them.
 People, when given: for each dish, portions: each listed person's usual count of that dish at one home meal, only for the dishes
 listed for them, in the unit their dish gives (else the unit you answer); every dish carries portions then ([] for a dish no listed person has). Judge it from the dish and the person's life stage,
@@ -97,12 +99,12 @@ export const JUDGED_STAGES = ["child", "adult", "elder"] as const;
 const STAGE_KEPT: Record<PortionStage, (typeof JUDGED_STAGES)[number]> = { toddler: "child", child: "child", "teen girl": "adult", "teen boy": "adult", teen: "adult",
   woman: "adult", man: "adult", adult: "adult", elder: "elder" };
 export const NUMBERS_SCHEMA = { type: "object", properties: { dishes: { type: "array", items: { type: "object", properties: {
-  dish: { type: "string" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
+  dish: { type: "string" }, knows: { type: "boolean" }, unit: { type: "string", enum: [...MEASURES] }, weight_g: { type: "number" },
   ingredients: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" } }, required: ["name", "grams"] } },
   man: { type: "number", exclusiveMinimum: 0 },
   portions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 },
     stage: { type: "string", enum: Object.keys(STAGE_KEPT) } }, required: ["id", "count", "stage"] } } },
-  required: ["dish", "unit", "weight_g", "ingredients", "man"] } } }, required: ["dishes"] };
+  required: ["dish", "knows", "unit", "weight_g", "ingredients", "man"] } } }, required: ["dishes"] };
 /** The schema when people are asked: every row must carry portions (live run 6: optional, the model left them off every row of
  *  a call that asked several people, reproduced at 25 dishes and at 8; with one person it gave them). */
 const NUMBERS_SCHEMA_PEOPLE = { ...NUMBERS_SCHEMA, properties: { dishes: { ...NUMBERS_SCHEMA.properties.dishes, items: {
@@ -132,19 +134,22 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
  *  them (null while an ingredient has no values: the dish is not counted, and is read again the next time). `counts`: the people's
  *  portions of it asked with it (`readNumbers` people), each in their dish's unit or else this row's. */
 export type NumbersRow = { dish: string; unit: Measure; per: Numbers | null; ingredients: IngredientGrams[]; counts?: { who: string; count: number; stage?: Stage }[] };
-type ReadRow = Omit<NumbersRow, "per">;
+/** `unknown`: the read said it does not know how the dish is made (its recipe is searched: readNumbers). */
+type ReadRow = Omit<NumbersRow, "per"> & { unknown?: true };
 
 /** One numbers call. `portionOnly`: the dishes whose numbers are known (the catalog's, by normalised name, with its unit): only
  *  their portions are taken, so a row of one with no ingredients or no unit still gives its counts (it is never read for numbers). */
 async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Record<string, string>> = {}, people: readonly PortionPerson[] = [],
-  portionOnly: ReadonlyMap<string, Measure> = new Map(), log?: (l: string) => void): Promise<Asked<ReadRow[]>> {
+  portionOnly: ReadonlyMap<string, Measure> = new Map(), log?: (l: string) => void, found: Readonly<Record<string, string>> = {}): Promise<Asked<ReadRow[]>> {
   const said = dishes.filter((d) => notes[d]?.trim()).map((d) => `- ${d}: "${notes[d].trim()}"`);
   const here = new Set(dishes.map(norm));
   const who = people.map((p) => ({ ...p, dishes: (p.dishes ?? []).filter((x) => here.has(norm(x.dish))) })).filter((p) => p.dishes.length);
   // Each person as the read is told: their stage as code computed it (a woman, never just an adult: live run 7), their sex and
   // appetite words only when known.
   const told = who.map(({ sex, appetite, ...p }) => ({ ...p, stage: p.stage && p.stage !== "infant" ? p.stage : null, ...(sex ? { sex } : {}), ...(appetite ? { appetite } : {}) }));
+  const web = dishes.filter((d) => found[d]?.trim()).map((d) => `- ${d}:\n${found[d].trimEnd()}`);
   const user = `Dishes (JSON):\n${JSON.stringify(dishes)}${said.length ? `\n\nWhat the family says about how they make these (read the ingredients with it):\n${said.join("\n")}` : ""}`
+    + (web.length ? `\n\nWhat a web search found about how these are made (read the ingredients from it):\n${web.join("\n")}` : "")
     + (who.length ? `\n\nPeople (JSON):\n${JSON.stringify(told)}` : "");
   const schema = who.length ? NUMBERS_SCHEMA_PEOPLE : NUMBERS_SCHEMA;
   // One more try on a failed call (a schema miss is already retried by Flock's model call once).
@@ -184,7 +189,7 @@ async function readBatch(ask: Ask, dishes: readonly string[], notes: Readonly<Re
       const stage: Stage | undefined = p.stage && p.stage !== "infant" ? p.stage : STAGE_KEPT[c?.stage as PortionStage];
       return [{ who: id, count, ...(stage ? { stage } : {}) }];
     })];
-    out.set(dish, { dish, unit, ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}) });
+    out.set(dish, { dish, unit, ingredients: known ? [] : ingredients, ...(counts.length ? { counts } : {}), ...(!known && x.knows === false ? { unknown: true as const } : {}) });
   }
   return { ok: true, json: [...out.values()] };
 }
@@ -250,11 +255,32 @@ export async function readNumbers(ask: Ask, dishes: readonly string[], notes?: R
     }
     for (const p of missingOf()) src.log?.(`numbers: portions missing for ${p.name}: ${p.dishes.map((x) => x.dish).join(", ")}`);
   }
+  // A dish the read does not know how is made (fix b5): one web search for its recipe, with only the dish's name (never anything
+  // about the family), then the same read again for it with what the search found. Never for a dish the family said how they make,
+  // nor without a search on this Flock. A dish once read is kept in the dish book, so it is never searched again.
+  const unsure = rows.filter((x) => x.unknown && !notes?.[x.dish]?.trim() && !known.has(norm(x.dish)));
+  if (unsure.length && src.search) {
+    const search = src.search;
+    const pages: Record<string, string> = {};
+    await Promise.all(unsure.map(async (x) => {
+      const s = await search({ objective: `How ${x.dish} is made: its recipe's ingredients`, search_queries: [`${x.dish} recipe ingredients`], num: 5 })
+        .catch((e) => ({ ok: false as const, code: "unavailable", message: String(e) }));
+      if (s.ok && s.results.length) pages[x.dish] = s.results.slice(0, 5).map((y) => `  ${y.title}: ${y.snippet}`).join("\n");
+      else src.log?.(`numbers: no recipe found for ${x.dish} (${s.ok ? "no results" : s.code})`);
+    }));
+    const names = Object.keys(pages);
+    const again = names.length ? await readBatch(ask, names, notes, [], portionOnly, src.log, pages) : null;
+    if (again?.ok) for (const y of again.json) {
+      const at = rows.findIndex((r) => norm(r.dish) === norm(y.dish));
+      if (at >= 0 && y.ingredients.length) rows[at] = { ...y, ...(rows[at]!.counts ? { counts: rows[at]!.counts } : {}) };
+    }
+    if (names.length) src.log?.(`numbers: recipe searched for ${names.join(", ")}${again && !again.ok ? ` (read again failed: ${again.code})` : ""}`);
+  }
   const read = rows.filter((x) => !known.has(norm(x.dish)));
   const values = read.length ? await ingredientValues(ask, read.flatMap((x) => x.ingredients.map((g) => g.name)), src) : new Map();
   return { ok: true, json: [
     ...dishes.filter((d) => known.has(norm(d))).map((d) => fromCatalog(d, known.get(norm(d))!, rows.find((x) => norm(x.dish) === norm(d))?.counts)),
-    ...read.map((x) => {
+    ...read.map(({ unknown: _, ...x }) => {
       const per = dishPer(x.ingredients, values);
       return { ...x, per, ingredients: x.ingredients.map((g) => { const v = values.get(ingredientKey(g.name)); return v ? { ...g, source: v.source } : g; }) };
     }) ] };

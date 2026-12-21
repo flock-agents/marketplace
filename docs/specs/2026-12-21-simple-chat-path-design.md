@@ -106,3 +106,24 @@ Both Butler tools keep their names (`planner_tell`, `update_plan`). Only the log
 4. Ship the read-only get_plan with this change (plan questions; numbers).
 5. The planner changes only the meals the request names.
 6. The Butler clarifies a vague request before calling update_plan (unclear who, which meal, or whether it is lasting). A clear meal with no dish named is not vague: the planner picks.
+
+## After live 28: five fixes (owner, 21 Dec; 5.8.0-beta.5)
+1. **Find dishes (step 8b).** The scorer may say what dishes a failing plan is missing, only when it failed because the
+   options ran out (a target short with the family's dishes, the same dishes again, a rule leaving too few); a failed
+   portion, a missed ask or a broken rule says nothing there. Then, once and before the one revise, one model call names
+   about 8 to 12 real dishes from its own knowledge (no web search for ideas) that fit the family's cuisine, diet and rules.
+   Code reads their numbers through the numbers read (catalog first), leaves out any a hard rule code checks keeps off now
+   (by name or contents), and keeps the rest in the dish book as suggestions (never deleted). The revise gets them with the
+   numbers of one serving; they count as new dishes, except what the family asked for. The revise stays unscored (option A).
+   update_plan's facts list the found dishes the plan did not use (`found`); the Butler offers them once, and a yes goes to
+   `planner_tell { keep_dishes }`, which makes them the family's own.
+2. **A shortfall over every planned day ahead.** `still_short` counts each target over every planned day from today, never
+   only the days a change touched: it names every short day, and the said-once signature compares like with like, so a
+   change that does not move it says nothing new.
+3. **Scorer:** a meal the family asked to change gets a different dish; a portion changed alone does not make that change.
+4. **Scorer:** a side put on every plate for the request is cooked once for all: no fault and not others' food changed
+   unasked; any other change to their plates still is.
+5. **A recipe searched for a dish the model does not know.** The numbers read answers per dish whether it knows how the
+   dish is made. For one it does not know, with no words from the family about it and a search on this Flock: one web
+   search with only the dish's name, then the same read again for it with what was found. A dish once read is kept, so it is
+   never searched again.

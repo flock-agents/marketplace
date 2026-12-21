@@ -232,6 +232,9 @@ export type PlanInput = {
   theirs?: readonly string[];
   /** When the family was told a person's target is not reachable with their meals, else null (RESTING_TARGET_RULE). */
   told?: (who: string, nutrient: Nutrient) => string | null;
+  /** A revise's dishes found for what the plan is missing (find.ts foundLine; owner, 21 Dec): new to the family, each with the
+   *  numbers of one serving. */
+  found?: string[];
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -297,6 +300,7 @@ function reviseContext(i: PlanInput): string[] {
     "How they usually eat these meals:", ...meals.map((m) => routineAt(i.household, m)), ...(i.household.routine.words ?? []).map((w) => `- ${w}`), "",
     ...findingsSection(findings),
     ...densitySection(i),
+    ...(i.found?.length ? [`Dishes found for what the plan is missing, new to this family (they count against the week's new dishes, about ${i.newDishesPerWeek}, except what the family asked for), with the numbers of one serving:`, ...i.found, ""] : []),
   ];
 }
 

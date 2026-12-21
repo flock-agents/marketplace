@@ -206,20 +206,21 @@ export function dishNotes(db: Db): string[] {
       r.rating_note ? `last time "${r.rating_note}"` : null, r.disliked ? "not wanted again" : null].filter(Boolean).join(", ")}`);
 }
 
-/** The origin of a found dish the family said yes to (core/suggest.ts): one of theirs from then on. */
+/** The origin of a found dish the family said yes to (core/find.ts): one of theirs from then on. */
 export const TAKEN_UP = "suggestion_kept";
-/** A planner's suggestion found for a target (core/suggest.ts) and not taken up yet. */
+/** A planner's suggestion found for what a plan was missing (core/find.ts) and not taken up yet. */
 export const FOUND = "planner_suggested";
 
-/** Keep dishes found for a target in the book, numbers and contents cached, as suggestions (`suggested` 1) at the meal found for:
- *  never the family's own until they say yes (takeUpFound). A dish the book has already only gets numbers it lacked. */
-export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; unit: Measure; per: DishNumbers["per"]; contains: string[] }[], by: string, emit?: Emit): void {
+/** Keep dishes found for what a plan is missing (core/find.ts) in the book, numbers (with their ingredients) and contents cached, as
+ *  suggestions (`suggested` 1) at the meal found for: never the family's own until they say yes (takeUpFound), and never deleted. A
+ *  dish the book has already only gets numbers it lacked. */
+export function keepFoundDishes(db: Db, found: readonly { dish: string; meal: string; unit: Measure; per: DishNumbers["per"]; contains: string[]; ingredients?: IngredientGrams[] }[], by: string, emit?: Emit): void {
   const changes: Change[] = [];
   db.transaction((t) => {
     const tx = t as unknown as Db;
     for (const f of found) {
       if (!f.dish.trim() || !f.meal.trim()) continue;
-      const numbers = JSON.stringify({ unit: f.unit, per: f.per, from: "model" } satisfies DishNumbers);
+      const numbers = JSON.stringify({ unit: f.unit, per: f.per, from: "model", ...(f.ingredients?.length ? { ingredients: f.ingredients } : {}) } satisfies DishNumbers);
       const rows = rowsByKey(tx, f.dish);
       if (rows.length) {
         if (!rows.some((r) => numbersOfRow(r))) updateLibraryByName(tx, f.dish, { nutrition: numbers }, by, changes);

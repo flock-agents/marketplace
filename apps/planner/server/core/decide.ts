@@ -12,7 +12,8 @@
 //   - Each person with a target, from code's day numbers (before this request → now on a change).
 // The rubric is principles grounded in the family's own data code passes in (their recent days, words, code's numbers and findings,
 // which are facts to weigh, not verdicts): no word lists, dish names or example meals. Pass = no item fails; a plan that fails is
-// revised once and goes out (loop.ts). A call that fails is asked once more (fix round 2, 21 Dec).
+// revised once and goes out (loop.ts). A call that fails is asked once more (fix round 2, 21 Dec). A failing plan whose options ran
+// out also says what dishes it is missing (`missing`, owner 21 Dec): the loop's find step looks for them before the revise.
 import { dayLabel, weekdayOf } from "../dates";
 import { STOP_CODES } from "../model";
 import type { Ask, Asked } from "./ask";
@@ -70,6 +71,9 @@ code's "what changed" and numbers: a note on a plate changes no amount), when it
 ask for a small change), or when other people's food changed although cooking one meal for all did not need it. Something the
 planner left out, with a reason naming the rule or target it would break, does not fail the ask when that reason holds for this
 family's meals.
+A meal the family asked to change gets a different dish: a portion changed alone does not make that change.
+A side dish put on every plate at a meal for the request is cooked once for all: that is no fault and not other people's food
+changed unasked; any other change to their plates still is.
 
 The variety item is about the dishes that make each meal what it is. It fails when one of them comes at the same meal so often the
 family would tire of it: at that meal on about every other day of the week or more, clearly past what their recent days show, or
@@ -99,12 +103,17 @@ Answer every item id exactly once: why (one or two plain sentences: what is wron
 false), change (for a failing item: what to change, for the planner who will fix it; else empty), meals (for a failing ask, variety
 or target item: the ids of the meal items to change), quality (meal items only: 0 to 4 for the meal as a whole, 4 fits everyone well, 2
 acceptable, 0 not a meal for them; 2 is the bar: a meal fails only below the bar (quality under 2), so a meal at 2 or more is no
-fail). Return JSON.`;
+fail).
+
+When the plan fails because the options the planner had ran out (a target short with the family's dishes, the same dishes
+coming again, a rule leaving too few), say in missing, in plain words, what dishes the plan is missing; a failed portion, a
+missed ask or a broken rule needs no new dishes, so then leave missing empty. Return JSON.`;
 
 export const SCORER_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: {
   id: { type: "string" }, why: { type: "string" }, fail: { type: "boolean" }, change: { type: "string" },
   meals: { type: "array", items: { type: "string" } },
-  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2. Other items: null." } }, required: ["id", "why", "fail", "change"] } } }, required: ["items"] };
+  quality: { type: ["number", "null"], description: "Meal items: 0 to 4; 2 is the bar: a meal fails only below 2. Other items: null." } }, required: ["id", "why", "fail", "change"] } },
+  missing: { type: "string" } }, required: ["items"] };
 
 /** One item to judge: `id` code's (M1.. a meal, ASK, VARIETY, T1.. a target), `key` what the verdict is kept under (the meal's key,
  *  "ask", "variety", "<who>:<nutrient>"), `meals` a meal item's own key, `fallback` the meals to change when a failing ask or
@@ -340,7 +349,7 @@ export function scorerPrompt(i: ScoreInput, items: readonly ScoreItem[], again =
     again ? `Your last answer gave no verdict for these ids: ${ids.join(", ")}. Answer each of them now, with its exact id.` : `Answer each of these ids exactly once: ${ids.join(", ")}.`].join("\n") };
 }
 
-type Raw = { items?: { id?: unknown; why?: unknown; fail?: unknown; change?: unknown; meals?: unknown; quality?: unknown }[] };
+type Raw = { items?: { id?: unknown; why?: unknown; fail?: unknown; change?: unknown; meals?: unknown; quality?: unknown }[]; missing?: unknown };
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** The verdicts an answer gives, by item id (trimmed, any case); an answer under an id that is no item's is dropped, and one with no
@@ -372,6 +381,7 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
     const started = Date.now();
     const { items } = scoreItems(i);
     const got = new Map<string, Verdict>();
+    let missing = "";
     if (items.length) {
       // A call that fails (no JSON, the answer cap reached) is asked once more (fix round 2); a stop (credits, budget) is not.
       let r = await ask<Raw>("score", scorerPrompt(i, items));
@@ -381,11 +391,12 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
       }
       if (!r.ok) { log(`decide: the scorer did not answer (${r.code}): ${r.message}`); return { ok: false, code: r.code, message: `The plan could not be scored: ${r.message}` }; }
       for (const [k, v] of readVerdicts(r.json, items, log)) got.set(k, v);
-      const missing = items.filter((x) => !got.has(x.id));
-      if (missing.length) {
-        log(`decide: no verdict for ${missing.map((x) => x.id).join(", ")}: asked once more`);
-        const again = await ask<Raw>("score", scorerPrompt(i, missing, true));
-        if (again.ok) for (const [k, v] of readVerdicts(again.json, missing, log)) got.set(k, v);
+      missing = str(r.json?.missing);
+      const unanswered = items.filter((x) => !got.has(x.id));
+      if (unanswered.length) {
+        log(`decide: no verdict for ${unanswered.map((x) => x.id).join(", ")}: asked once more`);
+        const again = await ask<Raw>("score", scorerPrompt(i, unanswered, true));
+        if (again.ok) for (const [k, v] of readVerdicts(again.json, unanswered, log)) got.set(k, v);
         else log(`decide: asking again failed (${again.code})`);
       }
     }
@@ -395,7 +406,9 @@ export function planScorer(ask: Ask, log: (line: string) => void = () => {}): Sc
       log(`decide: WARNING no verdict for ${x.id} (${x.key}) after asking again: counted as a pass`);
       return { id: x.key, kind: x.kind, ok: true, why: "", change: "", meals: [], quality: null, ...(x.who ? { who: x.who } : {}) };
     });
-    log(`decide: ${items.length} items, ${verdicts.filter((x) => !x.ok).length} failing (${Date.now() - started}ms)`);
-    return { ok: true, json: { items: verdicts } };
+    const failed = verdicts.some((x) => !x.ok);
+    log(`decide: ${items.length} items, ${verdicts.filter((x) => !x.ok).length} failing (${Date.now() - started}ms)${failed && missing ? `; missing: ${missing}` : ""}`);
+    // What dishes the plan is missing holds only for a plan that fails (loop.ts: the find step).
+    return { ok: true, json: { items: verdicts, ...(failed && missing ? { missing } : {}) } };
   };
 }

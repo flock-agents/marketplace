@@ -30,6 +30,7 @@ import type { Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 import { assumedKinds, nightsAhead, PREP_CLARIFY_START, PREP_LINE_START, prepClarifyLine, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
 import { leftOutFacts } from "./inTheWay";
+import { servingText, type FoundDish } from "./find";
 import { checkPlan, namedIn } from "./check";
 import { childWeightLoss, NUTRITION_ASK_ID, nutritionAskOf, targetReplacesWish, unanswered } from "./nutritionAsk";
 
@@ -242,6 +243,10 @@ export type CycleDeps = {
   setContents?: (c: DishContentsSaid, by: string) => { name: string; has: string[]; not: string[] } | null;
   /** Keep the numbers the family gave a dish (dishBook.ts setFamilyNumbers): the dish's numbers as kept, null when it was not kept. */
   setNumbers?: (x: { dish: string; unit?: Measure; meal?: string; numbers: Numbers; ingredients?: IngredientGrams[] }, by: string) => DishNumbers | null;
+  /** Keep the dishes found for what a failed plan is missing as suggestions (dishBook.ts keepFoundDishes), and make the ones the
+   *  family said yes to theirs (takeUpFound): the names taken up. Left out: found dishes are given to the revise only. */
+  keepFound?: (found: FoundDish[], by: string) => void;
+  takeUpFound?: (dishes: string[], by: string) => string[];
   /** The family's prep habits (prep.ts), and keeping one they said. */
   prepHabits?: () => PrepHabit[];
   setPrepHabit?: (h: PrepHabit, by: string) => void;
@@ -566,8 +571,14 @@ export function cycle(d: CycleDeps) {
   /** The gaps as still_short facts (facts.ts shortOf, people as the chat names them). Said only when new (owner, 20 Dec: the
    *  first time, when its numbers change or a new week is planned), or for the people in `force` (their numbers or meals asked
    *  about; true: everyone, a week plan). */
-  const gapFacts = async (h: Household, gaps: Gap[], speaker: string | null = null, checked: ReadonlyMap<string, number> = new Map(),
-    force: ReadonlySet<string> | true = new Set()): Promise<Short[]> => {
+  // Fix b5 (live 28 t4, t12): a target said short is counted over every planned day ahead, from today, never only the days a change
+  // touched: the fact names every short day, and the said-once signature compares like with like, so a change that does not move
+  // it says nothing new. `gaps` picks the people and targets to say; their days are all the days ahead.
+  const gapFacts = async (h: Household, picked: Gap[], speaker: string | null = null, force: ReadonlySet<string> | true = new Set()): Promise<Short[]> => {
+    const keys = new Set(picked.map(shortKey));
+    const ahead = planAhead(d.households.load(), d.today());
+    let gaps = gapsNow(h, ahead).filter((g) => keys.has(shortKey(g)));
+    const checked = daysChecked(h, ahead, null);
     gaps = gaps.filter((g, n) => gaps.findIndex((x) => x.who === g.who && x.date === g.date && x.target.nutrient === g.target.nutrient) === n);
     const had = d.households.load().setup.shortSaidAs ?? {};
     const groups = [...byKey(gaps)];
@@ -691,7 +702,7 @@ export function cycle(d: CycleDeps) {
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets, ...(o.change ? { change: o.change } : {}),
       locked: o.hold?.size ? new Set([...locked, ...o.hold]) : locked, history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(),
       asked: Object.fromEntries(o.range.filter((m) => m.asked.length).map((m) => [mealKey(m), m.asked])), ...(d.contents ? { contents: d.contents } : {}), ...(d.numbers ? { numbers: d.numbers, facts: (await d.facts?.().catch(() => null)) ?? null } : {}),
-      told: toldOf(o.stored.household),
+      told: toldOf(o.stored.household), ...(d.keepFound && !o.quiet ? { keepFound: (f: FoundDish[]) => d.keepFound!(f, "app") } : {}),
       ...(o.quiet ? {} : { weekNew: weekNewOf(o.range, targets, o.start), ...(d.dishNames ? { familyDishes: d.dishNames(), newFrom: newFromOf(o.stored, o.start) } : {}) }) }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
@@ -900,13 +911,18 @@ export function cycle(d: CycleDeps) {
     const uncounted = uncountedNote(d.households.load().household, onDays);
     if (uncounted) facts.notes.push(uncounted);
     if (!facts.changed.length && !done.leftOut?.length) facts.notes.push(PLAN_FITS);
+    // The dishes found before the revise that the plan did not use, with their numbers, as information (owner, 21 Dec): the Butler
+    // may offer them once, and a yes makes them the family's (keepDishes).
+    const onPlan = new Set(all.flatMap((m) => [...m.dishes, ...m.plates.flatMap((p) => p.dishes)]).map(dishKey));
+    const unused = (done.found ?? []).filter((f) => !onPlan.has(dishKey(f.dish)));
+    if (unused.length) facts.found = unused.map((f) => ({ dish: f.dish, meal: f.meal, numbers: servingText(f) }));
     const now = d.households.load().household;
     // What the plan left out, as the planner wrote it, with code's day totals (owner, 21 Dec: the Butler phrases it).
     if (done.leftOut?.length) facts.left_out = await leftOutFacts(d.ask, { household: now, plan: all, ...(d.numbers ? { numbers: d.numbers } : {}), leftOut: done.leftOut,
       facts: (await d.facts?.().catch(() => null)) ?? null, log: d.log });
     // Targets still missed on the changed days, said only when new (owner, 20 Dec).
     const shownDays = new Set(facts.changed.map((m) => m.date));
-    facts.still_short = await gapFacts(now, gapsToSay(now, all, shownDays, new Set()), lastSpeaker(stored), daysChecked(now, all, shownDays));
+    facts.still_short = await gapFacts(now, gapsToSay(now, all, shownDays, new Set()), lastSpeaker(stored));
     const nAsk = await nutritionAskNow(now, lastSpeaker(stored));
     if (nAsk) facts.ask.push(nAsk);
     return { ok: true, facts };
@@ -938,6 +954,13 @@ export function cycle(d: CycleDeps) {
     const label = preferencesOf(household).find((x) => ids.has(x.id) || (p.kind === "target" && x.id === `${node.id}:${p.target!.nutrient}`))?.what ?? p.what;
     d.log(`saved ${p.kind} for ${node.id}: ${JSON.stringify(label)}${broken.length ? `; breaks ${broken.map(mealKey).join(", ")}` : ""}`);
     return { ok: true, saved: label, breaks: broken.map((m) => ({ date: m.date, day: weekdayLong(m.date), meal: m.meal, dishes: m.dishes.join(", ") })) };
+  }
+  /** planner_tell { keep_dishes }: the family said yes to dishes found and offered (update_plan's `found`): they become the family's
+   *  own (dishBook.ts takeUpFound). A dish the book does not have is skipped. */
+  function keepDishes(dishes: string[], by: string): { ok: true; kept: string[] } {
+    const kept = d.takeUpFound ? d.takeUpFound(dishes, by) : [];
+    d.log(`kept found dishes: ${kept.join(", ") || "none of them is in the dish book"}`);
+    return { ok: true, kept };
   }
   /** Drop a saved preference by the id get_plan shows (a need, or a person's target). */
   function removePreference(id: string, by: string): { ok: true; removed: string } | { ok: false; reason: string } {
@@ -1689,8 +1712,7 @@ export function cycle(d: CycleDeps) {
     // planned.
     const gapDays: ReadonlySet<string> = !dynamic || rangeRan || restDone ? planShown?.days ?? new Set()
       : new Set([...(shownMeals.meals ?? []).map((m) => m.date), ...changedDates(startPlan, plan)]);
-    const still = await gapFacts(next.household, gapsToSay(next.household, plan, gapDays, topic), speaker, daysChecked(next.household, plan, gapDays, topic),
-      rangeRan ? true : askedAbout);
+    const still = await gapFacts(next.household, gapsToSay(next.household, plan, gapDays, topic), speaker, rangeRan ? true : askedAbout);
     // The planner's own nutrition question (owner, 17 Dec): one follow-up for a number for a wish saved without one, asked once.
     const nAsk = await nutritionAskNow(known, speaker);
     if (nAsk) asks.push(nAsk);
@@ -1858,7 +1880,7 @@ export function cycle(d: CycleDeps) {
       // After the first plan (owner 19 Dec): the days planned as facts, with the Week page link of their week.
       if (!opts?.quick) Object.assign(facts, listedFacts(stored, r.list, d.link(mondayOf(r.from))));
       const plan = r.meals.length ? inOrder(stored, d.plans.list(r.from, r.to)) : [];
-      facts.still_short = await gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastSpeaker(stored), daysChecked(stored.household, plan, r.shown.days), true);
+      facts.still_short = await gapFacts(stored.household, gapsToSay(stored.household, plan, r.shown.days, new Set()), lastSpeaker(stored), true);
       const nAsk = await nutritionAskNow(stored.household, lastSpeaker(stored));
       if (nAsk) facts.ask.push(nAsk);
     }
@@ -1966,6 +1988,7 @@ export function cycle(d: CycleDeps) {
   const idle = (): Promise<void> => Promise.all([running, updating]).then(() => undefined);
   return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage, planFacts,
     setTracking: inTurn(setTracking), sizeMeal: inTurn(sizeMeal), idle, getPlan,
-    savePreference: inTurn(async (p: Preference, by: string) => savePreference(p, by)), removePreference: inTurn(async (id: string, by: string) => removePreference(id, by)) };
+    savePreference: inTurn(async (p: Preference, by: string) => savePreference(p, by)), removePreference: inTurn(async (id: string, by: string) => removePreference(id, by)),
+    keepDishes: inTurn(async (dishes: string[], by: string) => keepDishes(dishes, by)) };
 }
 export type Cycle = ReturnType<typeof cycle>;

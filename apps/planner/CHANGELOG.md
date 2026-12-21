@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.8.0-beta.5
+
+- When the scorer fails a plan because the options ran out, it says what dishes are missing; the planner then finds about 8 to 12 dishes that fit the family, before its one revise. Their numbers are read (the catalog first), any a hard rule keeps off are left out, and the rest are kept in the dish book as suggestions. The revise may use them. The dishes it did not use are listed in update_plan's answer with their numbers; the Butler offers them once, and a yes keeps them as the family's own (planner_tell keep_dishes).
+- A target still short is counted over every planned day ahead, not only the days a change touched (live 28: "short on all 5 days" when all 9 were short). A change that does not move it says nothing new.
+- The scorer: a meal the family asked to change gets a different dish, so a portion trim alone does not pass (live 28 t9). A side put on every plate for the request is cooked once for all, and is no fault (live 28 t3: curd on every dinner plate).
+- A dish the numbers read does not know gets one web search for its recipe, by its name only, and is read again with what was found.
+
 ## 5.8.0-beta.4
 
 - The plan prompt: what the family asks for in a request is made also past the week's new dishes; that count limits only what the planner chooses itself.

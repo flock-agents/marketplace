@@ -509,16 +509,17 @@ describe("the nutrition offer and the read-back", () => {
       expect(short(r)[0].have).toMatch(/^\d+(–\d+)? g$/);
       expect(short(r)[0].fact).toContain("Appa's target of at least 200 g protein a day is not reachable with the family's current meals");
       expect(JSON.stringify(r)).not.toContain("dish_offer");
-      // Only the day it changed.
-      expect(short(r)[0].dates).toEqual(["2026-12-03"]);
+      // Fix b5 (owner, 21 Dec): every planned day ahead, not only the day it changed.
+      expect(short(r)[0].dates).toEqual(["2026-12-02", "2026-12-03", "2026-12-04"]);
     });
 
     it("a planned range answers the gap beside the plan", async () => {
       const model = fakeModel({ ...answers(), revise: [{ meals: rest }] });
       const k = await tracked(model, [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Appa needs 200 g protein" } }]);
       const r = await k.op("plan", { from: "2026-12-05", days: 2 });
-      expect(short(r).map((x: { person: string; dates: string[] }) => `${x.person} ${x.dates.join(",")}`)).toEqual(["Appa 2026-12-05,2026-12-06"]);
-      expect(short(r)[0].fact).toContain("short on both days");
+      // Fix b5: the planned days before the range count too.
+      expect(short(r).map((x: { person: string; dates: string[] }) => `${x.person} ${x.dates.join(",")}`)).toEqual(["Appa 2026-12-02,2026-12-03,2026-12-04,2026-12-05,2026-12-06"]);
+      expect(short(r)[0].fact).toContain("short on all 5 days");
       expect(JSON.stringify(r)).not.toContain("dish_offer");
       expect(JSON.stringify(r.facts ?? {})).not.toContain("Appa is");
     });
@@ -543,20 +544,20 @@ describe("the nutrition offer and the read-back", () => {
     });
 
     // Round 4 (still_short only when it bears on this turn); owner, 20 Dec (said once): a target already said is not said again
-    // while its numbers stay; one never said is, on the changed days only.
-    it("a standing gap on a later change: not said again once said; else only the changed day's (review I2a, round 4)", async () => {
+    // while its numbers stay; one never said is, over every planned day ahead (fix b5).
+    it("a standing gap on a later change: not said again once said; else over every planned day ahead (review I2a, round 4; fix b5)", async () => {
       const lunch = { meals: day("2026-12-04", ["Curd rice"], ["Phulka", "Dal fry", "Cabbage sabzi"]).filter((m) => m.meal === "Lunch").map((m) => ({ ...m, dishes: [...m.dishes, "Papad"], plates: m.plates.map((p) => ({ ...p, dishes: [...p.dishes, "Papad"] })) })) };
       const model = fakeModel({ plan: [dinner, lunch], score: [allPass(FIRST.meals, NEEDS), allPass(FIRST.meals, NEEDS)], numbers: [numbersFor] });
       const k = await tracked(model, TARGET);
       const first = await k.op("update_plan", paneer);
       expect(short(first).length).toBe(1);
       expect(k.planner.week.households.load().setup.shortSaid).toEqual(["appa|protein_g|200|"]);
-      // As if never said (a home from before round 15): the changed day's gap only.
+      // As if never said (a home from before round 15): every planned day ahead (fix b5), not only the changed day.
       const cur = k.planner.week.households.load();
       k.planner.week.households.save({ ...cur, setup: { ...cur.setup, shortSaid: [], shortSaidAs: {} } }, "test");
       const r = await k.op("update_plan", { change: "papad with Friday lunch", meals: [{ date: "2026-12-04", meal: "Lunch" }] });
       expect(r.facts.changed.map((m: { date: string }) => m.date)).toEqual(["2026-12-04"]);
-      expect(short(r).flatMap((x: { dates: string[] }) => x.dates)).toEqual(["2026-12-04"]);
+      expect(short(r).flatMap((x: { dates: string[] }) => x.dates)).toEqual(["2026-12-02", "2026-12-03", "2026-12-04"]);
     });
 
     it("update_plan for an unrelated change that already fits says no standing gap (review I2b)", async () => {

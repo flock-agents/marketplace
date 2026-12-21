@@ -4,7 +4,7 @@
 // the Butler as the planner wrote it, with code's day totals; a target still missed is said once. No read, no reply call.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import { allPass, fakeModel, numbersAnswer } from "./fakeModel.fixture";
+import { allPass, fakeModel, numbersAnswer, scorerItems } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
 import { lockedSoon, PLAN_FITS } from "./cycle";
 
@@ -163,6 +163,33 @@ describe("update_plan with a target still missed", () => {
     expect(r.facts.left_out.map((x: { what: string }) => x.what)).toEqual(["Paneer tikka"]);
   });
 
+  // Fix b5 (live 28 t4: "short on all 5 days" for only the days the change touched, while all 9 were short; t12: a day no change
+  // had touched was said as new): the shortfall is counted over every planned day ahead, so it names every short day and the
+  // said-once signature compares like with like.
+  it("counted over every planned day ahead: a change touching 2 of 9 short days says all 9; one that moves nothing says nothing; one that moves it says it", async () => {
+    const dates = Array.from({ length: 9 }, (_, n) => `2026-12-${String(n + 2).padStart(2, "0")}`);
+    const nine = dates.flatMap((date) => [two(date, "Breakfast", ["Poha"]), two(date, "Lunch", ["Rice", "Toor dal"]), two(date, "Dinner", ["Roti", "Bhindi sabzi"])]);
+    const per = numbersAnswer((dish) => ({ unit: "katori", kcal: 200, protein_g: dish === "Cucumber salad" ? 1 : 6, carbs_g: 30, fat_g: 5, fibre_g: 3 }));
+    const pass = (req: { user: string }) => ({ items: scorerItems(req).map((x) => ({ id: x.id, fail: false, why: "fine", change: "", quality: 3 })) });
+    const model = fakeModel({ plan: [{ meals: [two(dates[0]!, "Breakfast", ["Upma"]), two(dates[1]!, "Breakfast", ["Upma"])] },
+      { meals: [two(dates[4]!, "Lunch", ["Rice", "Moong dal"])] }, { meals: [two(dates[5]!, "Breakfast", ["Cucumber salad"])] }], score: [pass], numbers: [per] });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true, plan: nine });
+    const stored = k.planner.week.households.load();
+    const tree = [...stored.household.tree.map((n) => (n.kind === "household" ? { ...n, nutrition: { on: true } } : n)), person("dad", "Dad"),
+      person("mom", "Mom", { targets: [{ id: "p", nutrient: "protein_g", min: 200, said: { quote: "Mom needs 200 g protein" } }] })];
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    const r1 = await k.op("update_plan", { change: "upma for breakfast Wednesday and Thursday", meals: dates.slice(0, 2).map((date) => ({ date, meal: "Breakfast" })) });
+    expect(r1.facts.changed.map((m: { date: string }) => m.date)).toEqual(dates.slice(0, 2));
+    const mom = r1.facts.still_short.find((x: { person: string }) => x.person === "Mom");
+    expect(mom.dates).toEqual(dates);
+    expect(mom.fact).toContain("short on all 9 days");
+    const r2 = await k.op("update_plan", { change: "moong dal Sunday lunch", meals: [{ date: dates[4]!, meal: "Lunch" }] });
+    expect(r2.facts.changed.map((m: { date: string }) => m.date)).toEqual([dates[4]]);
+    expect(r2.facts?.still_short).toBeUndefined();
+    const r3 = await k.op("update_plan", { change: "just a salad Monday breakfast", meals: [{ date: dates[5]!, meal: "Breakfast" }] });
+    expect(r3.facts.still_short.find((x: { person: string }) => x.person === "Mom").dates).toEqual(dates);
+  });
+
   it("the plan and revise prompts ask for the blocker in left_out, in plain words; the schema carries its fields", async () => {
     const { PLAN_SCHEMA, REVISE_SYSTEM, TARGET_HABIT_RULE } = await import("./plan");
     const flat = (t: string) => t.replace(/\s+/g, " ");
@@ -170,5 +197,49 @@ describe("update_plan with a target still missed", () => {
     expect(PLAN_SCHEMA.properties.left_out.items.properties.days.description).toBe("Only for a target still short: the dates (YYYY-MM-DD) it goes in.");
     expect(flat(REVISE_SYSTEM)).toContain(flat(TARGET_HABIT_RULE));
     expect(Object.keys(PLAN_SCHEMA.properties.left_out.items.properties)).toEqual(["what", "why", "who", "nutrient", "meal", "days", "instead"]);
+  });
+});
+
+// Fix b5 (owner, 21 Dec; steps 8b and 11): when the scorer fails the plan because the options ran out, dishes are found before the
+// one revise and kept as suggestions; update_plan's answer lists those the plan did not use, with their numbers, and a yes through
+// planner_tell's keep_dishes makes them the family's own.
+describe("update_plan: dishes found for what the plan is missing", () => {
+  it("found and kept as suggestions; the unused ones in the facts with their numbers; a yes keeps them; a rule-breaker never found", async () => {
+    const named = { date: "2026-12-02", meal: "Dinner" };
+    const fail = (req: { user: string }) => ({ items: scorerItems(req).map((x) => ({ id: x.id, fail: x.key === "2026-12-02 Dinner", why: x.key === "2026-12-02 Dinner" ? "the same sabzi again" : "fine",
+      change: x.key === "2026-12-02 Dinner" ? "a different dinner" : "", quality: x.key === "2026-12-02 Dinner" ? 1 : 3 })), missing: "new vegetarian dinners" });
+    const model = fakeModel({
+      plan: [{ meals: [meal("2026-12-02", "Dinner", ["Roti", "Aloo gobi"])] }],
+      score: [fail],
+      find: [{ dishes: [{ dish: "Chicken curry", meal: "Dinner", contains: ["chicken", "onion"] }, { dish: "Methi thepla", meal: "Dinner", contains: ["wheat flour", "fenugreek"] },
+        { dish: "Palak paneer", meal: "Dinner", contains: ["spinach", "paneer"] }] }],
+      numbers: [numbersAnswer(() => ({ unit: "katori", kcal: 200, protein_g: 9, carbs_g: 20, fat_g: 8, fibre_g: 3 }))],
+      revise: [{ meals: [meal("2026-12-02", "Dinner", ["Roti", "Palak paneer"])] }],
+    });
+    const k = await home(model, { firstPlan: PAST_WEEK, settled: true });
+    // A rule code checks ("no meat"): a dish it keeps off is never found.
+    const stored = k.planner.week.households.load();
+    const tree = stored.household.tree.map((n) => (n.kind === "household" ? { ...n, needs: [...n.needs, { id: "no-meat", text: "no meat", meals: [], hard: true, said: { quote: "no meat" } }] } : n));
+    k.planner.week.households.save({ ...stored, household: { ...stored.household, tree } as never }, "test");
+    const r = await k.op("update_plan", { change: "something new Wednesday dinner", meals: [named] });
+    expect(model.purposes().filter((p) => ["plan", "score", "find", "revise"].includes(p))).toEqual(["plan", "score", "find", "revise"]);
+    expect(model.calls.find((c) => c.purpose === "find")!.user).toContain("What the plan is missing: new vegetarian dinners");
+    expect(dinner(k, "2026-12-02")).toEqual(["Roti", "Palak paneer"]);
+    // The numbers come from the numbers read, the catalog first.
+    expect(r.facts.found).toEqual([{ dish: "Methi thepla", meal: "Dinner", numbers: expect.stringMatching(/^one (piece|katori): \d+ kcal, \d+ g protein, \d+ g carbs, \d+ g fat, \d+ g fibre$/) }]);
+    const revise = model.calls.find((c) => c.purpose === "revise")!.user;
+    expect(revise).toContain(`- Methi thepla (Dinner; ${r.facts.found[0].numbers})`);
+    expect(revise).not.toContain("Chicken curry");
+    expect(r.facts_say).toContain("`found` are dishes found for what the plan was missing that it did not use");
+    const { libraryNames } = await import("../dishBook");
+    const { library } = await import("../db/schema");
+    const db = k.kit.db as never as Parameters<typeof libraryNames>[0];
+    const book = db.select().from(library).all();
+    expect(book.filter((x) => x.suggested).map((x) => x.name).sort()).toEqual(["Methi thepla", "Palak paneer"]);
+    expect(book.some((x) => x.name === "Chicken curry")).toBe(false);
+    expect(libraryNames(db)).not.toContain("Methi thepla");
+    const kept = await k.op("tell", { keep_dishes: ["Methi thepla"] });
+    expect(kept).toMatchObject({ ok: true, kept: ["Methi thepla"] });
+    expect(libraryNames(db)).toContain("Methi thepla");
   });
 });

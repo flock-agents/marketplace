@@ -55,9 +55,9 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
 /** What an answer's facts carry beyond the plan's (factsSay): each tracked person's day totals, a target still missed, and what
  *  the plan left out. */
-export type FactsExtra = { numbers?: boolean; short?: boolean; leftOut?: boolean };
+export type FactsExtra = { numbers?: boolean; short?: boolean; leftOut?: boolean; found?: boolean };
 export const factsExtra = (f: PlanFacts): FactsExtra => ({ ...(f.nutrition?.length ? { numbers: true } : {}), ...(f.still_short?.length ? { short: true } : {}),
-  ...(f.left_out?.length ? { leftOut: true } : {}) });
+  ...(f.left_out?.length ? { leftOut: true } : {}), ...(f.found?.length ? { found: true } : {}) });
 /** After the first plan (owner 19 Dec: "After the first plan is made, everything is dynamic"): how the Butler answers `facts`.
  *  `withAsk`: the answer's `message` is the Meal Planner's own question (the grocery question), posted as written. `extra`: the
  *  nutrition facts it carries (owner 20 Dec: plain numbers; the plates and numbers stay on the Week page). */
@@ -75,6 +75,8 @@ export const factsSay = (withAsk: boolean, extra: FactsExtra = {}): string =>
   (extra.short ? " `still_short` is a target still missed: say its `fact` once, plainly, keeping its numbers and days; never per day, never as progress." : "") +
   // Owner, 21 Dec: what the planner left out, as it wrote it, with code's numbers; how to put it to the family is the Butler's own.
   (extra.leftOut ? " `left_out` is what the planner could not fit and why, with code's day totals where given: tell them plainly; nothing changes unless they ask." : "") +
+  // Owner, 21 Dec: dishes found for what the plan was missing and not used, offered once; a yes keeps them (planner_tell keep_dishes).
+  (extra.found ? " `found` are dishes found for what the plan was missing that it did not use, with the numbers of one serving: offer them once, as a choice; a yes is the family keeping them: planner_tell { keep_dishes }." : "") +
   (withAsk ? " `message` is the Meal Planner's own question, not part of these facts: it goes exactly as written, as its own message; never repeat or reword it in your answer." : "");
 /** The planner's own question (the grocery question) when it rides with an answer after the first plan: alone in `message`. */
 export const SEND_ASK = "Send message to the family exactly as written, as its own message, only to the people in send_to.";
@@ -120,7 +122,7 @@ export function planFactsOf(f: Facts): PlanFacts {
   const out: PlanFacts = { ...(f.changed.length ? { changed: f.changed.map(changedFact) } : {}), ...(f.meals?.length ? { meals: f.meals } : {}),
     ...(f.rules?.length ? { rules: f.rules } : {}), ...(notes.length ? { notes } : {}), ...(f.failed ? { failed: f.failed } : {}),
     ...(f.sources ? { sources: f.sources } : {}), ...(f.week_link ? { week_link: f.week_link } : {}), ...(f.nutrition?.length ? { nutrition: f.nutrition } : {}),
-    ...(ss.length ? { still_short: ss } : {}), ...(f.left_out?.length ? { left_out: f.left_out } : {}) };
+    ...(ss.length ? { still_short: ss } : {}), ...(f.left_out?.length ? { left_out: f.left_out } : {}), ...(f.found?.length ? { found: f.found } : {}) };
   return out;
 }
 /** After the first plan, the planner's own questions are asked first by the Butler, in its words (`confirm`): the which-dish
@@ -412,6 +414,13 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (body.remove !== undefined) {
       const r = await d.cycle.removePreference(str(body.remove) || refuse("remove must be the id of a saved preference, as get_plan lists it"), by);
       return r.ok ? { body: { ok: true, removed: r.removed } } : refuse(r.reason);
+    }
+    // keep_dishes: the family said yes to dishes found and offered (update_plan's found): theirs from now on.
+    if (body.keep_dishes !== undefined) {
+      const dishes = Array.isArray(body.keep_dishes) ? body.keep_dishes.map(str).filter(Boolean) : [];
+      if (!dishes.length) refuse("keep_dishes must be a list of the dishes found, as update_plan's found names them");
+      const r = await d.cycle.keepDishes(dishes, by);
+      return { body: { ok: true, kept: r.kept } };
     }
     if (body.kind !== undefined) {
       const r = await d.cycle.savePreference(preferenceOf(body), by);

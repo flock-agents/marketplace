@@ -16,7 +16,9 @@ export type ItemKind = "meal" | "ask" | "variety" | "target" | "need";
  *  `ok` false when it fails, `why` and what to `change` from the same answer, `meals` the meals to change when it fails (a meal item
  *  its own), `quality` 0 to 4 for a meal (logged), `who` the person a target item is about. */
 export type Verdict = { id: string; kind: ItemKind; ok: boolean; why: string; change: string; meals: string[]; quality: number | null; who?: string };
-export type Scores = { items: Verdict[] };
+/** `missing`: what dishes a failing plan is missing, in the scorer's plain words, when it failed because the options ran out (decide.ts;
+ *  the loop's find step reads it). */
+export type Scores = { items: Verdict[]; missing?: string };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
 three things and return JSON. Judge only from the household and the plan given (the family's own words first); never assume more.

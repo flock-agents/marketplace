@@ -10,13 +10,15 @@
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "people";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "contents" | "numbers" | "ingredients" | "ingredient_web" | "people" | "find";
 
 export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced-reasoning", contents: "fast", numbers: "fast",
   // An unknown ingredient (ingredients.ts): which USDA food it is, and its values read from web results; both small, on fast.
   ingredients: "fast", ingredient_web: "fast",
   // Who is who for portions in an older home (upgrade 5.7.5): each person's age and sex from their saved notes, once; small, on fast.
-  people: "fast" };
+  people: "fast",
+  // Dishes for what a failed plan is missing (find.ts, owner 21 Dec): one call naming real dishes for the family, on balanced.
+  find: "balanced" };
 export const DEFAULT_TIER: Tier = "balanced";
 
 /** The tier of a purpose; an unknown one is balanced, logged. */

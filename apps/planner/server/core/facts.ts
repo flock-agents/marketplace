@@ -51,6 +51,8 @@ export type Facts = { saved: string[]; changed: ChangedMeal[]; still_short: Shor
   meals?: MealFact[]; week_link?: string; rules?: string[]; failed?: string; nutrition?: DayTotal[]; kept?: Kept;
   /** What the plan left out, as the planner wrote it, with code's day totals (inTheWay.ts). */
   left_out?: LeftOutFact[];
+  /** Dishes found for what the plan was missing that it did not use (find.ts), with the numbers of one serving: information. */
+  found?: FoundFact[];
   /** What the read understood, in its own words, when code worded nothing it kept: for the Butler only, never read back. */
   said?: string[] };
 
@@ -86,7 +88,10 @@ export type ChangedFact = MealFact & { portions?: string[]; people?: string[] };
  *  page, when the whole plan or the rest of the week is the subject; `nutrition`, each tracked person's day totals for `meals`;
  *  `still_short`, a target still missed, only when new or asked about; `left_out`, what the plan left out, as the planner wrote it. */
 export type PlanFacts = { changed?: ChangedFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string;
-  nutrition?: DayTotal[]; still_short?: ShortFact[]; left_out?: LeftOutFact[] };
+  nutrition?: DayTotal[]; still_short?: ShortFact[]; left_out?: LeftOutFact[]; found?: FoundFact[] };
+/** A dish found for what a plan was missing and not used (update_plan's `found`): its name, the meal it was found for and the
+ *  numbers of one serving ("one katori: 180 kcal, 9 g protein, ..."). */
+export type FoundFact = { dish: string; meal: string; numbers: string };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 /** A changed meal as a fact: its dishes after the change (a meal with none now: "nothing planned"). */
 export const changedFact = (c: ChangedMeal): ChangedFact => ({ date: c.date, day: c.day, meal: c.meal, dishes: c.to.length ? c.to.join(", ") : "nothing planned",

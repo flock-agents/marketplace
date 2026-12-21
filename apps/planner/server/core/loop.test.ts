@@ -333,3 +333,74 @@ describe("fix round 4", () => {
     expect(portionHolders({ tree: [{ ...t.tree[0]!, nutrition: { on: false } }, t.tree[1]!] } as unknown as Household)).toEqual([]);
   });
 });
+
+// Fix b5 (owner, 21 Dec; step 8b): when the scorer fails a plan because the options ran out and says what is missing, dishes are
+// found for it once, before the one revise: one call names them, code reads their numbers, leaves out any a hard rule keeps off,
+// keeps the rest as suggestions and gives them to the revise with their numbers.
+describe("dishes found for what a failed plan is missing", () => {
+  const h = {
+    tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], said: [], presence: { usuallyHome: true } },
+      { id: "kid", kind: "person", name: "Kid", parent: "household", about: [], said: [], presence: { usuallyHome: true },
+        needs: [{ id: "no-egg", text: "No eggs for Kid", hard: true, meals: [], said: { quote: "no eggs" } }] },
+      { id: "mom", kind: "person", name: "Mom", parent: "household", about: [], needs: [], said: [], presence: { usuallyHome: true } }],
+    routine: { meals: [{ name: "Lunch", usual: "rice and dal" }], where: [], cooks: [], words: [] },
+    weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 }, bars: {},
+  } as unknown as Household;
+  const meal = (date: string, dish: string): PlannedMeal => ({ date, meal: "Lunch", status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] });
+  const range = [meal("2026-12-15", "Dal rice"), meal("2026-12-16", "Dal rice")];
+  const base = { household: h, today: "2026-12-14", range, locked: new Set<string>(), history: [], dishNotes: [], newDishesPerWeek: 2,
+    change: "more protein at lunch", targets: range.map((m) => ({ date: m.date, meal: m.meal })) };
+  const listed = (user: string) => [...user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]!);
+  // One ingredient a dish, 100 g, whose values per 100 g are the dish's: the numbers read sums them exactly.
+  const values: Record<string, { kcal: number; protein_g: number; carbs_g: number; fat_g: number; fibre_g: number }> = {
+    "moong dal": { kcal: 120, protein_g: 8, carbs_g: 15, fat_g: 3, fibre_g: 2 }, paneer: { kcal: 250, protein_g: 12, carbs_g: 20, fat_g: 14, fibre_g: 2 } };
+  const store = { get: (names: readonly string[]) => new Map(names.filter((n) => values[n]).map((n) => [n, { name: n, per: values[n]!, source: "test", at: "" }])), put: () => {} };
+  const numbers: NumbersBook = { of: () => null, keep: () => {}, ingredients: { store } };
+  const found = [{ dish: "Moong dal chilla", meal: "Lunch", contains: ["moong dal"] }, { dish: "Egg bhurji", meal: "Lunch", contains: ["egg", "onion"] },
+    { dish: "Shakshuka", meal: "Lunch", contains: ["egg", "tomato"] }, { dish: "Paneer paratha", meal: "Lunch", contains: ["paneer", "wheat flour"] }, { dish: "Dal rice", meal: "Lunch", contains: [] }];
+  const ingredient: Record<string, string> = { "Moong dal chilla": "moong dal", "Paneer paratha": "paneer" };
+  const run = async (scores: Scores) => {
+    const asked: { purpose: string; user: string }[] = [], kept: string[][] = [];
+    const ask: Ask = async (purpose, prompt) => {
+      asked.push({ purpose, user: prompt.user });
+      if (purpose === "find") return { ok: true, json: { dishes: found } as any };
+      if (purpose === "numbers") {
+        const dishes = JSON.parse(/Dishes \(JSON\):\n(.+)/.exec(prompt.user)![1]!) as string[];
+        return { ok: true, json: { dishes: dishes.map((dish) => ({ dish, knows: true, unit: "piece", weight_g: 100, ingredients: [{ name: ingredient[dish] ?? "moong dal", grams: 100 }], man: 2 })) } as any };
+      }
+      return { ok: true, json: { meals: listed(prompt.user).map((id) => ({ id, status: "cook", dishes: [`Pulao ${purpose}`], plates: [{ who: "household", dishes: [`Pulao ${purpose}`] }] })) } as any };
+    };
+    const r = await planLoop(ask, async () => ({ ok: true, json: scores }), { ...base, numbers, keepFound: (f) => kept.push(f.map((x) => x.dish)) });
+    if (!r.ok) throw new Error("loop failed");
+    return { r, asked, kept };
+  };
+  const failing = (missing?: string): Scores => ({ items: [{ id: "2026-12-15 Lunch", kind: "meal", ok: false, why: "no protein dish", change: "a protein-rich lunch", meals: ["2026-12-15 Lunch"], quality: 1 }],
+    ...(missing ? { missing } : {}) });
+
+  it("the scorer's words go to one find call; a dish a hard rule keeps off is left out; the rest are kept and reach the revise with their numbers", async () => {
+    const { r, asked, kept } = await run(failing("protein-rich lunches for Kid, without eggs"));
+    expect(r.trace).toEqual(["plan", "score", "find", "revise"]);
+    const find = asked.find((x) => x.purpose === "find")!;
+    expect(find.user).toContain("What the plan is missing: protein-rich lunches for Kid, without eggs");
+    expect(find.user).toContain("Hard rules:\n- Kid: No eggs for Kid");
+    expect(find.user).toContain("Meals: Lunch.");
+    expect(asked.filter((x) => x.purpose === "find")).toHaveLength(1);
+    // Egg bhurji by its name, Shakshuka by what it contains; Dal rice is theirs already.
+    expect(kept).toEqual([["Moong dal chilla", "Paneer paratha"]]);
+    expect(r.found!.map((f) => f.dish)).toEqual(["Moong dal chilla", "Paneer paratha"]);
+    const revise = asked.find((x) => x.purpose === "revise")!.user;
+    expect(revise).toContain("Dishes found for what the plan is missing, new to this family (they count against the week's new dishes, about 2, except what the family asked for), with the numbers of one serving:");
+    expect(revise).toContain("- Moong dal chilla (Lunch; one piece: 120 kcal, 8 g protein, 15 g carbs, 3 g fat, 2 g fibre)");
+    expect(revise).toContain("- Paneer paratha (Lunch; one piece: 250 kcal, 12 g protein, 20 g carbs, 14 g fat, 2 g fibre)");
+    expect(revise).not.toContain("Egg bhurji");
+  });
+
+  it("no find without the scorer's missing, or when nothing given fails (no revise)", async () => {
+    const none = await run(failing());
+    expect(none.r.trace).toEqual(["plan", "score", "revise"]);
+    expect(none.asked.find((x) => x.purpose === "revise")!.user).not.toContain("Dishes found");
+    const notGiven = await run({ items: [{ id: "2026-12-20 Lunch", kind: "meal", ok: false, why: "x", change: "y", meals: ["2026-12-20 Lunch"], quality: 1 }], missing: "more dishes" });
+    expect(notGiven.r.trace).toEqual(["plan", "score"]);
+    expect(notGiven.kept).toEqual([]);
+  });
+});

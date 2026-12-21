@@ -11,7 +11,7 @@ describe("an operation's fields", () => {
   test("a guessed field is still refused, with the fields the agent may send", () => {
     const r = checkFields("tell", { words: "no dal" });
     expect(r?.error).toContain("tell does not take words");
-    expect(r?.error).toContain("Its fields: lines, butler, who, meals, what, kind, target, remove.");
+    expect(r?.error).toContain("Its fields: lines, butler, who, meals, what, kind, target, remove, keep_dishes.");
   });
 
   test("joiner_apps takes apps and connect_offered only; status still takes person only", () => {

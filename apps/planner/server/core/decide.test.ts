@@ -454,3 +454,28 @@ describe("hard rules guide the scorer", () => {
     expect(JSON.stringify(SCORER_SCHEMA)).not.toContain("hard rule");
   });
 });
+
+// Fix b5 (owner, 21 Dec; live 28): the scorer says what dishes a plan is missing only when it fails for lack of options (the find
+// step reads it); a meal asked to change gets a different dish (t9: a portion trim passed); a side put on every plate is cooked once
+// for all (t3: curd on every plate failed the ask), and any other change to others' plates is still unasked.
+describe("fix b5", () => {
+  it("the rubric's three lines", () => {
+    const s = SCORER_SYSTEM.replace(/\s+/g, " ");
+    expect(s).toContain("When the plan fails because the options the planner had ran out (a target short with the family's dishes, the same dishes coming again, a rule leaving too few), say in missing, in plain words, what dishes the plan is missing; a failed portion, a missed ask or a broken rule needs no new dishes, so then leave missing empty.");
+    expect(s).toContain("A meal the family asked to change gets a different dish: a portion changed alone does not make that change.");
+    expect(s).toContain("A side dish put on every plate at a meal for the request is cooked once for all: that is no fault and not other people's food changed unasked; any other change to their plates still is.");
+    expect(s).toContain("or when other people's food changed although cooking one meal for all did not need it.");
+    expect((SCORER_SCHEMA as { required: string[] }).required).toEqual(["items"]);
+    expect(Object.keys(SCORER_SCHEMA.properties)).toEqual(["items", "missing"]);
+  });
+
+  it("what is missing comes with a failing plan only", async () => {
+    const plan = day("2026-12-03");
+    const { askWith } = await import("./ask");
+    const withMissing = (fail: Record<string, string>) => (req: ModelRequest) => ({ ...answer(fail)(req), missing: " protein-rich lunches for Asha " });
+    const failed = await planScorer(askWith(fakeModel({ score: [withMissing({ M1: "the same stew again" })] })))(input(plan));
+    expect(failed.ok && failed.json.missing).toBe("protein-rich lunches for Asha");
+    const passed = await planScorer(askWith(fakeModel({ score: [withMissing({})] })))(input(plan));
+    expect(passed.ok && "missing" in passed.json).toBe(false);
+  });
+});

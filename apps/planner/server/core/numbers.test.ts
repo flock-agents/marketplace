@@ -378,3 +378,55 @@ describe("a dish no catalog knows: the man's portion and the stage shares (evals
     expect(flat).toContain("a child's rice is about half of one");
   });
 });
+
+// Fix b5 (owner, 21 Dec; step 7): a dish the read does not know how is made gets one web search for its recipe, with only its
+// name, then the same read again with what was found. Never when it knows the dish, when the family said how they make it, or
+// when this Flock has no search.
+describe("a recipe searched for a dish the read does not know", () => {
+  const flour = { name: "Flour", grams: 100 };
+  const rice = { name: "Rice", grams: 50 };
+  const values = () => memoryStore([{ name: "flour", per: per5, source: "usda:1", at: "" }, { name: "rice", per: { kcal: 360, protein_g: 7, carbs_g: 80, fat_g: 1, fibre_g: 1 }, source: "usda:2", at: "" }]);
+  const run = async (o: { knows: boolean; notes?: Record<string, string>; search?: boolean; results?: number }) => {
+    const users: string[] = [], queries: unknown[] = [];
+    const ask: Ask = async (_p, prompt) => {
+      users.push(prompt.user);
+      const again = prompt.user.includes("What a web search found");
+      return { ok: true, json: { dishes: [{ dish: "Thalipeeth", knows: again || o.knows, unit: "piece", weight_g: 80, ingredients: [again ? rice : flour], man: 2 },
+        { dish: "Phulka", knows: true, unit: "piece", weight_g: 30, ingredients: [flour], man: 3 }].filter((x) => prompt.user.includes(`"${x.dish}"`)) } as any };
+    };
+    const search = async (req: unknown) => { queries.push(req); return { ok: true as const, results: Array.from({ length: o.results ?? 2 }, (_, n) => ({ title: `Thalipeeth recipe ${n + 1}`, url: `https://example.com/${n}`, snippet: "multigrain flour, rice flour, onion" })) }; };
+    const r = await readNumbers(ask, ["Thalipeeth", "Phulka"], o.notes, undefined, { store: values(), ...(o.search === false ? {} : { search }) });
+    if (!r.ok) throw new Error("read failed");
+    return { r, users, queries };
+  };
+
+  it("one search with only the dish's name, then that dish read again with what was found; its numbers from the second read", async () => {
+    const { r, users, queries } = await run({ knows: false });
+    expect(queries).toEqual([{ objective: "How Thalipeeth is made: its recipe's ingredients", search_queries: ["Thalipeeth recipe ingredients"], num: 5 }]);
+    expect(users).toHaveLength(2);
+    expect(users[1]).toContain('Dishes (JSON):\n["Thalipeeth"]');
+    expect(users[1]).toContain("What a web search found about how these are made (read the ingredients from it):\n- Thalipeeth:\n  Thalipeeth recipe 1: multigrain flour, rice flour, onion");
+    expect(r.json.find((x) => x.dish === "Thalipeeth")!.ingredients.map((g) => g.name)).toEqual(["Rice"]);
+    expect(r.json.find((x) => x.dish === "Thalipeeth")!.per!.kcal).toBe(180);
+    expect(r.json.find((x) => x.dish === "Phulka")!.ingredients.map((g) => g.name)).toEqual(["Flour"]);
+    expect("unknown" in r.json.find((x) => x.dish === "Thalipeeth")!).toBe(false);
+  });
+
+  it("no search when the read knows the dish, when the family said how they make it, or with no search on this Flock; none found keeps the first read", async () => {
+    for (const o of [{ knows: true }, { knows: false, notes: { Thalipeeth: "ours is made with jowar" } }, { knows: false, search: false }]) {
+      const { r, users, queries } = await run(o);
+      expect(queries).toEqual([]);
+      expect(users).toHaveLength(1);
+      expect(r.json.find((x) => x.dish === "Thalipeeth")!.ingredients.map((g) => g.name)).toEqual(["Flour"]);
+    }
+    const empty = await run({ knows: false, results: 0 });
+    expect(empty.queries).toHaveLength(1);
+    expect(empty.users).toHaveLength(1);
+    expect(empty.r.json.find((x) => x.dish === "Thalipeeth")!.ingredients.map((g) => g.name)).toEqual(["Flour"]);
+  });
+
+  it("the read is asked whether it knows each dish", () => {
+    expect(NUMBERS_SYSTEM).toContain("knows: true when you know how this dish is made, false when you do not know the dish and read it only from its name.");
+    expect(NUMBERS_SCHEMA.properties.dishes.items.required).toContain("knows");
+  });
+});
