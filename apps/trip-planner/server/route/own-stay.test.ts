@@ -24,7 +24,7 @@ const boot = async () => {
   const kit = await mountKit({ hono, env: { appId: "hyderabad-weekend-trip", dataDir: mkdtempSync(join(tmpdir(), "trip-own-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const searches: string[] = [];
-  routeRoutes(hono, kit, { intent: async () => ({ ok: true }), say: async () => ({ ok: true, delivered: "now" }),
+  routeRoutes(hono, kit, { intent: async () => ({ ok: true }),
     search: async (kind, body: any) => { searches.push(kind); return { ok: true, data: kind === "hotels"
       ? { options: [{ name: "NK Homes", rating_tier: "great", property_type: "hotel", offers: [{ seller: "Booking.com", total_price: 3591, url: "https://booking.example/s" }] }] }
       : { options: [] } }; } });

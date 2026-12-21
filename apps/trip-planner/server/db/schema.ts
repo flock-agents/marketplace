@@ -70,7 +70,7 @@ export const status_checks = sqliteTable("status_checks", {
   gate: text("gate"),
   seat_status: text("seat_status"),
   changed: integer("changed", { mode: "boolean" }).default(false),
-  said: text("said"),                                 // the one line the person was sent for this check, if any
+  said: text("said"),                                 // what changed and was handed to the agent for this check ("time,gate"), if anything
 });
 
 /** The trip's route as one ordered list: start, then leg / stop pairs, then end. Private: written by the route routes (operations set_route, change_route). Columns: status is todo | searching | options | book | booking | done | later | clash | no_answer; prefs is JSON { near?: string; parking?: boolean }, a stop's own stay preferences; chosen_id is the chosen candidate. The start row carries the trip start in depart_at, the end row the trip end in arrive_at. */
@@ -103,7 +103,7 @@ export const change_log = sqliteTable("change_log", {
   what: text("what").notNull(),
 });
 
-/** Asks the person sent the agent that it has not answered yet (Ideas, Find more): so a button keeps its loader after a reload. Private: written by the days and route routes. key names the item (swap:<activity>, ideas:<day>:<start>:<end>, more:<row>); base is what the item looked like at the ask (JSON): the ask is answered once it looks different. */
+/** Asks the person sent the agent that it has not answered yet (Ideas, Find more): so a button keeps its loader after a reload. Private: written by the days and route routes. key names the item (swap:<activity>, ideas:<day>:<start>:<end>, more:<row>, or news:<id>, news not handed to the agent yet, news.ts); base is what the item looked like at the ask (JSON): the ask is answered once it looks different. */
 export const asks = sqliteTable("asks", {
   ...kitColumns(),
   key: text("key").notNull(),

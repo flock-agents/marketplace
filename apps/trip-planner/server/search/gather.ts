@@ -16,7 +16,7 @@ import { normaliseRating, cleanPhotos, cleanReviews, unionPhotos } from "./intak
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
 import { tellRunDone } from "./shortlist";
-import { knownSite } from "./sites";
+import { inWords, knownSite } from "./sites";
 import type { SearchDeps } from "./routes";
 import { RATING_TIERS, type CandidateInput, type CandidateRow } from "./types";
 import { parseAvailability } from "./availability";
@@ -72,7 +72,6 @@ const LABELS: Record<string, string> = {
   from_place: "where you leave from", travel_modes: "flight or train", flight_budget_per_person: "the flight budget per person",
   travel_sites: "the travel booking sites",
 };
-const inWords = (xs: string[]) => xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** A travel search also needs where and when the trip is (the flights go there on the first day and back on the last). */
 const TRIP_BASICS = ["place", "start_date", "end_date", "adults"];
@@ -517,9 +516,9 @@ async function rankLooked(kit: K, deps: SearchDeps, run: Record<string, any>, b:
 /** The seams finishIfDone calls, kept on one object so a test can make ranking throw. */
 export const seams = { rankRun, sayRunDone };
 
-/** Tells the person the run is done (the one line, through intent tell-person), once per run. */
+/** Hands the agent the news that the run is done, once per run. */
 export async function sayRunDone(kit: K, deps: SearchDeps, run: Record<string, any>): Promise<void> {
-  await tellRunDone(kit, use(deps).intent, run);
+  await tellRunDone(kit, deps.tell, run);
 }
 
 /**

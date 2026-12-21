@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.3-beta.1
+
+The app hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). The agent decides whether, what and how to say it, and may say nothing. Names, dates, times and prices are never changed.
+
+- **Trip watch:** `record_status` answers what is new as facts (`about`, `changes`: cancelled, time, seat, gate), all of them at once, in place of a finished `say` line for the most important one. The routine's prompt says what they are for.
+- **News from the app:** options on the trip, a finished search, and a booking a mail added, moved or cancelled wake the agent through the `trip-watch` routine with `news`. The app posts nothing itself: `chat.say`, the `tell-person` job and the ready lines are gone. News a failed wake left goes with the next one; with the routine off there is none.
+- `add_booking`, `suggest_activities` and `change_route` still answer `said`, now as what was saved for the agent to tell from, not a line to pass on.
+
 ## 0.13.2
 - Release of the betas below as a plain version.
 

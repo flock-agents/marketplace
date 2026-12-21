@@ -11,7 +11,7 @@ import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { airportByName, nearestAirport } from "../search/iata";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
 import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, thingsToDo, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
-import { sayLine, type ChatSay } from "../chat-say";
+import type { News, TellNews } from "../news";
 import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
@@ -49,8 +49,8 @@ export interface RouteDeps {
   model?: SearchDeps["model"];
   /** The family calendar push, run after a change to a booked row. */
   push?: PushDeps;
-  /** platform.chat.say (Flock Task 12): the app's own line in its chat; the group's lines go there. */
-  say?: ChatSay;
+  /** Hands the agent news for the family (news.ts). */
+  tell?: TellNews;
   /** platform.search (Flock Task 8), for find's flights and stays; none on an older Flock (the agent's job looks instead). */
   search?: SearchCall;
   /** platform.household.get and platform.memory.search: what find gathers of the family's likes. */
@@ -199,56 +199,52 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
   return out;
 }
 
+/** The parts of the route one piece of options news lists; the rest are counted, and read with get_route. */
+const NEWS_ROWS = 12;
 /**
- * The group's line when the trip's options are on it (batch live 35895 d): each open row with options for its dates, its top
- * picks in the app's order with their price (a night for stays, a person for travel) and a train's best seats per class (owner
- * 2026-11-30); held to what was asked (a): when its first pick misses, it says nothing fits, then the nearest, each with how
- * it misses. Empty when nothing shows.
+ * The news when the trip's options are on it (batch live 35895 d), as facts: each open row with options for its dates, its
+ * first picks in the app's order with their price (a night for stays, a person for travel) and a train's best seats per class
+ * (owner 2026-11-30), held to what was asked (a): a pick that misses says how. Null when nothing shows.
  */
-export function optionsLine(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number }[]; misses?: string[] }[]>,
-  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date; modes?: string[] }): string {
+export function optionsNews(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number }[]; misses?: string[] }[]>,
+  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date; modes?: string[] }): News | null {
   const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
-  const parts: string[] = [];
+  const between = (i: number) => `${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}`;
+  const found: Record<string, unknown>[] = [];
   rows.forEach((r, i) => {
     if (r.type !== "leg" && r.type !== "stop") return;
     const list = (options[r.id] ?? []).filter((o) => !o.stale);
     if (!list.length) return;
     const span = ctx.spans[r.id];
-    const label = r.type === "stop"
-      ? `Stay in ${r.place ?? "?"}${span ? `, ${span.from.slice(0, 7) === span.to.slice(0, 7) ? dMonOf(span.from).split(" ")[0] : dMonOf(span.from)}–${dMonOf(span.to)}` : ""}`
-      : `${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}${list[0].trip?.depart_at ? `, ${dMonOf(String(list[0].trip.depart_at))}` : ""}`;
     const pick = (o: (typeof list)[number]) => {
       const dep = String(o.trip?.depart_at ?? "");
-      const time = /T\d{2}:\d{2}/.test(dep) ? ` at ${dep.slice(11, 16)}` : "";
       const total = Math.min(...(o.offers ?? []).map((x) => x.price_total).filter((x) => typeof x === "number"));
-      const price = o.misses?.length ? o.misses.join(", ")
-        : !Number.isFinite(total) ? "" : r.type === "stop" ? `${inr(total / Math.max(1, span?.nights ?? 1))} a night` : `${inr(total / Math.max(1, ctx.travellers))} per person`;
-      let seats = "";
-      if (o.kind === "train") {
-        const av = o.trip?.availability as ClassAvailability[] | undefined;
-        const top = av?.length ? [...av].sort((a, b) => availabilityTier([a]) - availabilityTier([b]))[0] : null;
-        seats = !av ? "availability not checked" : !top ? "availability could not be read" : `${classWords(top)}${checkedAge(av, ctx.now) ? ` (${checkedAge(av, ctx.now)})` : ""}`;
-      }
-      return [`${o.name ?? "Option"}${time}`, price, seats].filter(Boolean).join(", ");
+      const price = !Number.isFinite(total) ? null : r.type === "stop" ? `${inr(total / Math.max(1, span?.nights ?? 1))} a night` : `${inr(total / Math.max(1, ctx.travellers))} per person`;
+      return { name: o.name ?? "Option", ...(dep && { leaves: dep.replace("T", " ") }), ...(price && { price }), ...(o.misses?.length && { misses_what_they_asked: o.misses }),
+        ...(o.kind === "train" && { seats: seatWords(o.trip?.availability as ClassAvailability[] | undefined, ctx.now) }) };
     };
-    const top = list.slice(0, 3);
-    parts.push(`${label}: ${top[0].misses?.length ? "nothing fits what you asked; nearest: " : ""}${top.map(pick).join("; ")}.`);
+    found.push({ ...(r.type === "stop" ? { stay_in: r.place ?? "?", ...(span && { check_in: span.from, check_out: span.to }) } : { travel: between(i) }), options: list.slice(0, 3).map(pick), options_in_all: list.length });
   });
-  if (!parts.length) return "";
-  // (b, live 35895) the legs' top picks mix trains and flights though the family did not ask for both: say so and ask.
+  if (!found.length) return null;
+  // (b, live 35895) the legs' top picks mix trains and flights though the family did not ask for both: theirs to settle.
   const legTops = rows.map((r, i) => ({ r, i, top: (options[r.id] ?? []).find((o) => !o.stale) })).filter((x) => x.r.type === "leg" && x.top && (x.top.kind === "train" || x.top.kind === "flight"));
   const kinds = new Set(legTops.map((x) => x.top!.kind));
   const modes = ctx.modes ?? [];
-  if (kinds.has("train") && kinds.has("flight") && !(modes.includes("train") && modes.includes("flight"))) {
-    const waitlisted = legTops.filter((x) => x.top!.kind === "train" && availabilityTier(x.top!.trip?.availability) >= 3);
-    parts.push(waitlisted.length
-      ? `Trains ${waitlisted.map((x) => `${rows[x.i - 1]?.place ?? "?"} → ${rows[x.i + 1]?.place ?? "?"}`).join(" and ")} are waitlisted, so I've shown flights too. Fly both ways, or go by train both ways?`
-      : "The legs mix trains and flights. Fly both ways, or go by train both ways?");
-  }
-  return ["Options are on the trip now.", ...parts].join(" ");
+  const mixed = kinds.has("train") && kinds.has("flight") && !(modes.includes("train") && modes.includes("flight"));
+  const waitlisted = legTops.filter((x) => x.top!.kind === "train" && availabilityTier(x.top!.trip?.availability) >= 3).map((x) => between(x.i));
+  return {
+    kind: "options", for_each_part: found.slice(0, NEWS_ROWS), ...(found.length > NEWS_ROWS && { more_parts: found.length - NEWS_ROWS }),
+    ...(mixed && { mixes_trains_and_flights: { to_settle: "the family never said they want both: flights both ways, or trains both ways", ...(waitlisted.length && { waitlisted_trains: waitlisted }) } }),
+  };
 }
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const dMonOf = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}`;
+/** A train's best class with its seats, and how old the check is. */
+function seatWords(av: ClassAvailability[] | undefined, now: Date): string {
+  if (!av) return "availability not checked";
+  const top = [...av].sort((a, b) => availabilityTier([a]) - availabilityTier([b]))[0];
+  if (!top) return "availability could not be read";
+  const age = checkedAge(av, now);
+  return `${classWords(top)}${age ? ` (${age})` : ""}`;
+}
 
 export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const now = () => (deps.now ?? (() => new Date()))();
@@ -413,7 +409,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     return { ok: true as const, added, stale, status };
   };
 
-  /** The setup's own find (started when the setup closed): its one plain line to the group, once options are on the trip. */
+  /** The setup's own find (started when the setup closed): handed to the agent as news, once, when options are on the trip. */
   const SETUP_FIND = "setup-find";
   const setupFind = () => { const a = kit.db.select().from(asksTable).where(eq(asksTable.key, SETUP_FIND)).get() as any; return a ? { ...parse<Record<string, any>>(a.base, {}) } : null; };
   const tellSetupFind = async () => {
@@ -424,11 +420,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (rows.some((r) => (r.type === "leg" || r.type === "stop") && r.status === "searching")) return;
     const b = readBrief(kit) as Record<string, any> | null;
     const travellers = Math.max(1, (b?.adults ?? 1) + (Array.isArray(b?.children_ages) ? b!.children_ages.length : 0));
-    const text = optionsLine(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now(), modes: Array.isArray(b?.travel_modes) ? b!.travel_modes : [] });
-    if (!text) return;
+    const news = optionsNews(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now(), modes: Array.isArray(b?.travel_modes) ? b!.travel_modes : [] });
+    if (!news) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
-    // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).
-    await sayLine({ say: deps.say, intent: deps.intent }, text);
+    await deps.tell?.(news);
   };
 
   /** The job for a row the app cannot search itself: find-options for a leg, find-stays for a stay (no search on this Flock). */

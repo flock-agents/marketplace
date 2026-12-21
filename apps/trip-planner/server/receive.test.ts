@@ -18,6 +18,7 @@ import { setupRoutes } from "./setup/routes";
 import { receiveRoutes } from "./receive";
 import { agentOps } from "./agentOps";
 import { finderOf } from "./route/find";
+import type { News } from "./news";
 import type { RouteRow } from "./route/types";
 
 const hotels = (b: any) => ({ options: [{ name: `Sea View ${b.location}`, rating_tier: "great", offers: [{ seller: "Booking.com", total_price: 9000, url: "https://booking.example/sea" }] }] });
@@ -33,14 +34,15 @@ const boot = async () => {
   routeRoutes(hono, kit, { intent, search: async (kind, body) => { searches.push({ kind, body }); return { ok: true, data: kind === "hotels" ? hotels(body) : { options: [] } }; } });
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit);
-  receiveRoutes(hono, kit, { intent });
+  const news: News[][] = [];
+  receiveRoutes(hono, kit, { tell: async (...n) => { news.push(n); } });
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: null, pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const butler = { ...ctx, agentId: "butler" };
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: RouteRow[]; options: Record<string, any[]> };
   const settled = () => finderOf(kit)!.settled();
   const push = async (items: unknown[]) => (await ops.booking_changed({ source: "email:desk1", label: "Ankita's email", person: "u1", items }, ctx)) as { taken: string[]; ignored: string[] };
-  const told = () => sent.filter((s) => s.name === "tell-person").map((s) => s.payload.text as string);
+  const told = () => news.flat();
   return { hono, kit, ops, ctx, butler, route, settled, push, sent, searches, told };
 };
 
@@ -61,7 +63,7 @@ const varkala = async (opts: { trainBack?: boolean } = {}) => {
 const cancelOut = { ref: "<m1@irctc>#2026-12-25", match: ["<m1@irctc>", "4523011111"], kind: "event", title: "Train to Varkala", date: "2026-12-25", start_time: "22:00", cancelled: true, changed_at: "2026-11-28T10:00:00+05:30" };
 
 describe("booking_changed: a booking of this trip", () => {
-  it("a cancellation by PNR: the booking off its row, the row open again, find runs for it, one plain line", async () => {
+  it("a cancellation by PNR: the booking off its row, the row open again, find runs for it, one piece of news", async () => {
     const t = await varkala();
     expect(t.legOut.status).toBe("done");
     const r = await t.push([cancelOut]);
@@ -72,8 +74,7 @@ describe("booking_changed: a booking of this trip", () => {
     expect(leg.status).toBe("searching");
     expect(t.sent.filter((s) => s.name === "find-options").map((s) => s.payload.row_id)).toEqual([t.legOut.id]);
     const lines = t.told();
-    expect(lines).toEqual(["The train on 25 Dec (16526 Bengaluru → Varkala) is cancelled. Other ways to get to Varkala are being found and will be on the trip."]);
-    expect(lines[0]).not.toMatch(/https?:|open the app/i);
+    expect(lines).toEqual([{ kind: "booking", what: "cancelled", booking: "train on 25 Dec (16526 Bengaluru → Varkala)", being_found_for_the_trip: "ways to get to Varkala" }]);
   });
 
   it("the same cancellation again is a no-op", async () => {
@@ -103,7 +104,7 @@ describe("booking_changed: a booking of this trip", () => {
     // Only the stay moved (it now starts the 27th): found again; the booked train back is kept and not searched.
     expect(t.searches.map((s) => [s.kind, s.body.check_in_date])).toEqual([["hotels", "2026-12-27"]]);
     expect(rows.find((x) => x.id === t.legBack.id)!.status).toBe("done");
-    expect(t.told()).toEqual(["The train on 25 Dec (16526 Bengaluru → Varkala) now leaves 26 Dec at 22:00."]);
+    expect(t.told()).toMatchObject([{ kind: "booking", what: "moved", booking: "train on 25 Dec (16526 Bengaluru → Varkala)", was: { leaves: "2026-12-25 22:00" }, now: { leaves: "2026-12-26 22:00" } }]);
     // The same change again: nothing.
     const n = t.sent.length;
     await t.push([moved]);
@@ -135,7 +136,7 @@ describe("booking_changed: a new booking", () => {
     expect(leg.booking_id).toBeTruthy();
     const b = t.kit.sqlite.query("SELECT kind, ref, source FROM bookings WHERE id = ?").get(leg.booking_id) as any;
     expect(b).toEqual({ kind: "train", ref: "8123456789", source: "email" });
-    expect(t.told()).toEqual(["The train on 29 Dec (Varkala → Bengaluru) is on the trip now."]);
+    expect(t.told()).toMatchObject([{ kind: "booking", what: "added", booking: "train on 29 Dec (Varkala → Bengaluru)" }]);
     // The same item again: still ours, nothing new.
     const n = t.sent.length;
     expect((await t.push([item])).taken).toEqual([item.ref]);
@@ -205,7 +206,7 @@ describe("fix round 1: stays (I1, I2)", () => {
     expect(r.taken).toEqual([checkIn.ref]);
     const stay = (await t.route()).rows.find((x) => x.id === t.stay.id)!;
     expect(stay.status).toBe("done");
-    expect(t.told()).toEqual(["The stay at PADDLE CULT (26 Dec–29 Dec) is on the trip now."]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "added", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", now: { check_in: "2026-12-26", check_out: "2026-12-29" } }]);
     // The check-out item of the same mail sets check-out (here, the plan's own 29 Dec): nothing moves, nothing said.
     const checkOut = { ...checkIn, ref: "<m6@paddle>#2026-12-29", date: "2026-12-29", start_time: "11:00", notes: "Check-out 29 Dec." };
     expect((await t.push([checkOut])).taken).toEqual([checkOut.ref]);
@@ -233,7 +234,7 @@ describe("fix round 1: stays (I1, I2)", () => {
     // The plan counts the night train's night to the stop (25 Dec): 25 → 30 Dec is 5 nights.
     expect(stay.nights).toBe(5);
     expect(t.sent.filter((s) => s.name === "find-options").map((s) => s.payload.date)).toEqual(["2026-12-30"]);
-    expect(t.told()).toEqual(["The stay at PADDLE CULT (26 Dec–29 Dec) is now 26 Dec–30 Dec."]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", was: { check_in: "2026-12-26", check_out: "2026-12-29" }, now: { check_in: "2026-12-26", check_out: "2026-12-30" } }]);
   });
 });
 
@@ -265,14 +266,14 @@ describe("fix round 1: changes that apply to nothing, round trips, the cancel li
     await t.settled();
     await t.push([{ ref: "<m5@paddle>#2026-12-26", match: ["PCV9K2"], kind: "event", title: "Stay", date: "2026-12-26", cancelled: true }]);
     await t.settled();
-    expect(t.told()).toEqual(["The stay at PADDLE CULT (26 Dec–29 Dec) is cancelled. Other places to stay in Varkala are being found and will be on the trip."]);
+    expect(t.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "stay at PADDLE CULT (26 Dec–29 Dec)", being_found_for_the_trip: "places to stay in Varkala" }]);
     // A booking on Bookings only (it fits no row): no find, so no promise.
     const u = await varkala();
     await u.ops.add_booking({ kind: "flight", provider: "IndiGo", ref: "MUM111", travellers: ["Shiva"], source: "email", legs: [{ number: "6E 5001", from: "BLR", to: "BOM", depart_at: "2026-12-27T08:00", arrive_at: "2026-12-27T09:40" }] }, u.butler);
     await u.settled();
     await u.push([{ ref: "<x@6e>#2026-12-27", match: ["MUM111"], kind: "event", title: "Flight", date: "2026-12-27", cancelled: true }]);
     await u.settled();
-    expect(u.told()).toEqual(["The flight on 27 Dec (6E 5001 BLR → BOM) is cancelled."]);
+    expect(u.told()).toEqual([{ kind: "booking", what: "cancelled", booking: "flight on 27 Dec (6E 5001 BLR → BOM)" }]);
   });
   it("I5: a new journey to the trip's place that day from another origin is ignored; the leg's origin is never rewritten", async () => {
     const t = await varkala();
@@ -293,7 +294,7 @@ describe("fix round 2: every item of a push is placed against the booking as the
     expect((await t.push([dep, arr])).taken).toEqual([dep.ref, arr.ref]);
     await t.settled();
     expect(t.kit.sqlite.query("SELECT day, time, end_day, end_time FROM stops WHERE kind = 'train'").get()).toEqual({ day: "2026-12-26", time: "22:00", end_day: "2026-12-27", end_time: "06:00" });
-    expect(t.told()).toEqual(["The train on 25 Dec (16526 Bengaluru → Varkala) now leaves 26 Dec at 22:00."]);
+    expect(t.told()).toMatchObject([{ kind: "booking", what: "moved", booking: "train on 25 Dec (16526 Bengaluru → Varkala)", was: { leaves: "2026-12-25 22:00" }, now: { leaves: "2026-12-26 22:00" } }]);
   });
   it("a one-night stay moved a day: its check-in and check-out items move it exactly once, with one line", async () => {
     const t = await boot();
@@ -307,7 +308,7 @@ describe("fix round 2: every item of a push is placed against the booking as the
     await t.settled();
     expect(t.kit.sqlite.query("SELECT day, end_day FROM stops WHERE kind = 'stay'").get()).toEqual({ day: "2026-12-27", end_day: "2026-12-28" });
     expect((await t.route()).rows.find((r) => r.type === "stop")!.status).toBe("done");
-    expect(t.told()).toEqual(["The stay at PADDLE CULT (26 Dec–27 Dec) is now 27 Dec–28 Dec."]);
+    expect(t.told()).toMatchObject([{ kind: "booking", what: "moved", booking: "stay at PADDLE CULT (26 Dec–27 Dec)", now: { check_in: "2026-12-27", check_out: "2026-12-28" } }]);
   });
   it("a correction under Email Desk's suffixed ref (#date~2) moves the booking", async () => {
     const t = await varkala();

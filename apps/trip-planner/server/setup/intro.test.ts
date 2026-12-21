@@ -15,13 +15,14 @@ import { mountBriefRoutes } from "../search/routes";
 import { setupRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { finderOf } from "../route/find";
+import type { News } from "../news";
 
 const boot = async () => {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "europe-in-december", dataDir: mkdtempSync(join(tmpdir(), "trip-intro-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
-  const said: string[] = [];
-  routeRoutes(hono, kit, { intent: async () => ({ ok: true }), say: async (text) => { said.push(text); return { ok: true, delivered: "now" }; },
+  const news: News[] = [];
+  routeRoutes(hono, kit, { intent: async () => ({ ok: true }), tell: async (...n) => { news.push(...n); },
     search: async (kind, body: any) => ({ ok: true, data: kind === "hotels"
       ? { options: [{ name: `Sea View ${body.location}`, rating_tier: "great", property_type: "hotel", offers: [{ seller: "Booking.com", total_price: 9000, url: "https://booking.example/s" }] }] }
       : { options: [{ price: 7000, url: "https://air.example/b", outbound: { from: body.origins[0], to: body.destinations[0], depart_at: `${body.departure_date}T06:00`, arrive_at: `${body.departure_date}T07:15`, duration_min: 75, stops: 0, segments: [{ flight_number: "6E 101", airline: "IndiGo" }] } }] } }) });
@@ -33,7 +34,7 @@ const boot = async () => {
   await ops.set_brief({ place: "Europe", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["hotel"], stay_budget_per_night: 5000, flight_budget_per_person: 9000,
     must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, ctx);
   await ops.set_trip_name({ name: "Europe in December", auto: true }, ctx);
-  return { kit, ops, ctx, said, settled: () => finderOf(kit)!.settled() };
+  return { kit, ops, ctx, news, settled: () => finderOf(kit)!.settled() };
 };
 
 // The link ends the line, with no full stop after it (WhatsApp folds a trailing "." into the link).
@@ -45,15 +46,14 @@ describe("(f) the setup ends the Meal Planner way", () => {
     const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
     expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
     expect(r.intro).toBe(INTRO);
-    expect(r.instructions).toBe("Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once. The app posts the trip's options into the chat itself when they are ready.");
+    expect(r.instructions).toBe("Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once. You are woken with the trip's options, as facts, when they are on it.");
   });
-  it("the options message still comes by itself, with no link; status never hands out an intro", async () => {
+  it("the options reach the agent as news, with no link; status never hands out an intro", async () => {
     const t = await boot();
     await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
     await t.settled();
-    expect(t.said).toHaveLength(1);
-    expect(t.said[0]).toStartWith("Options are on the trip now.");
-    expect(t.said[0]).not.toContain("flock_scope");
+    expect(t.news.map((n) => n.kind)).toEqual(["options"]);
+    expect(JSON.stringify(t.news)).not.toContain("flock_scope");
     const s = await t.ops.status({}, t.ctx) as any;
     expect(s.done).toBe(true);
     expect(s.intro).toBeUndefined();
@@ -85,6 +85,6 @@ describe("(f) the setup ends the Meal Planner way", () => {
     const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
     expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
     expect(r.intro).toBe(INTRO);
-    expect(r.instructions).toContain("The app posts the trip's options into the chat itself when they are ready.");
+    expect(r.instructions).toContain("You are woken with the trip's options, as facts, when they are on it.");
   });
 });

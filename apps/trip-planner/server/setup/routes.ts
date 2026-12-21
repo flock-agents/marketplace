@@ -32,7 +32,7 @@ export const CLOSING_SAY = "Give me a minute, I'm putting your trip together.";
 export const CLOSING_SAY_BOOKED = "Your trip's all booked, I've put it together.";
 /** How to send say and intro; a fully booked trip (nothing to search) is promised no options. */
 export const CLOSING_INSTRUCTIONS_BOOKED = "Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once.";
-export const CLOSING_INSTRUCTIONS = `${CLOSING_INSTRUCTIONS_BOOKED} The app posts the trip's options into the chat itself when they are ready.`;
+export const CLOSING_INSTRUCTIONS = `${CLOSING_INSTRUCTIONS_BOOKED} You are woken with the trip's options, as facts, when they are on it.`;
 /** The dashboard's intro, with its link (built from the app's base path, as Meal Planner builds its own). */
 /** Every leg and stay of this trip's own route has nothing to book: the closing save's find searches nothing. With no route
  *  of its own yet, the find builds one from the brief and searches it. */

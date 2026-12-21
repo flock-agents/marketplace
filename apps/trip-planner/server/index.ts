@@ -5,6 +5,7 @@ import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
 import { WATCH_ROUTINE, watchRoutine } from "./watch";
+import { newsDesk } from "./news";
 import { SOON_JOB, soonWatch } from "./watch-soon";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
@@ -56,8 +57,11 @@ mountRoutes(flock.hono, kit, geo, push, {
 });
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
+// News for the family goes to the agent as facts, through the trip-watch routine: its reply is posted in the trip's own chat.
+const news = newsDesk(kit, (id, message, data) => flock.platform.routines!.wake(id, message, data));
 // Search: stays, travel and things to do. The agent runs Flock's search tool and sends the options with add_candidates.
 const searchDeps: SearchDeps = {
+  tell: news.tell,
   intent: (name, payload) => flock.platform.agent.intent(name, payload),
   model: flock.platform.model,
   now: () => new Date(),
@@ -76,21 +80,19 @@ void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-c
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 // find's own search (platform.search, Flock Task 8): read at each call, so an older Flock without it answers "no search" and the
 // row goes to the agent's job; and what it gathers of the family's likes (household facts, a short memory search).
-const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; chat?: { say?: (text: string) => Promise<unknown> }; app?: { rename?: (name: string) => Promise<unknown> } };
+const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; app?: { rename?: (name: string) => Promise<unknown> } };
 // With search in code, the setup's end finds things to do near each stop itself: no brief-wide suggest job (live 35895).
 searchDeps.placesInCode = typeof platform.search === "function";
 // The trip's name in Flock follows its own (platform.app.rename, Flock 7abcb6cc1); none on an older SDK.
 setAppRename(kit, typeof platform.app?.rename === "function" ? (name) => platform.app!.rename!(name) : undefined);
-// The group's lines: the app's own line in its chat (platform.chat.say, SDK 0.8.0), read at each call; undefined on an older SDK.
-const say = typeof platform.chat?.say === "function" ? (text: string) => platform.chat!.say!(text) : undefined;
 routeRoutes(flock.hono, kit, {
-  photos, logos, country: (q) => geo.country!(q), geocode: searchDeps.geocode, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push, say,
+  photos, logos, country: (q) => geo.country!(q), geocode: searchDeps.geocode, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push, tell: news.tell,
   search: async (kind, body) => (typeof platform.search === "function" ? platform.search(kind, body) : { ok: false, code: "no_search", message: "this Flock has no search for apps" }),
   household: async () => (platform.household ? platform.household.get() : { ok: false, reason: "no household" }),
   memory: (q, o) => platform.memory.search(q, o),
 });
 // Booking changes from the family's email (Flock's receive call, booking_changed): cancellations, moves and new bookings, in code.
-receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push, say });
+receiveRoutes(flock.hono, kit, { push, tell: news.tell });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // Compare stays: every stay option side by side, and the agent's stay-details job for their photos and reviews.
 compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, geocode: searchDeps.geocode });
@@ -116,7 +118,7 @@ const inCore = () => prepInCore(events);
 const soon = soonWatch({ kit, jobs: flock.platform.jobs, store: routineStateStore(kit.ctx.dataDir, "trip-watch-switch"), api: apiPath, inCore, holdBusy: flock.holdBusy });
 soon.followChanges();
 const watch = watchRoutine(kit, apiPath, undefined, inCore);
-flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await watch(ctx); } });
+flock.setRoutines({ [WATCH_ROUTINE]: async (ctx) => { await soon.watchRan(); await news.flush(); await watch(ctx); } });
 // A search run's deadline job finishes the run if its last batch never came; each flight's soon job looks it up.
 flock.setJobs({ [RUN_DEADLINE_JOB]: () => finishDueRuns(kit, searchDeps), [SOON_JOB]: (ctx, item) => soon.look(ctx, item) });
 flock.listen();
