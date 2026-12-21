@@ -218,7 +218,7 @@ describe("before the first plan: as before", () => {
     const k = await boot({ model: fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] }), now: () => at });
     const cur = k.planner.week.households.load();
     k.planner.week.households.save({ ...cur, household: { ...cur.household, routine: { meals: [{ name: "Dinner" }], where: [], cooks: [], words: [] } },
-      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner", "special"] } }, "test");
+      setup: { ...cur.setup, answered: ["familyBreakfast", "familyLunch", "familyDinner"] } }, "test");
     const first = await k.op("plan", {});
     expect(first.ok).toBe(true);
     expect(first.post_message).toBe(true);

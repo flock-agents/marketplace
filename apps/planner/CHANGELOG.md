@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.6.3-beta.5
+
+- The planner no longer asks "Anything special, like something someone doesn't eat, an allergy, ...", during setup or after it. Setup is one question about what you usually eat, then your first plan. A home where that question was still open simply goes on.
+- An allergy, a diet or a fast you mention yourself is saved and followed as before.
+
 ## 5.6.3-beta.3
 
 Your assistant decides what to tell you (owner, 21 Dec: the app informs, the agent decides what and how to share, if at all).

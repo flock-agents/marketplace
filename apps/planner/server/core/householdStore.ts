@@ -14,7 +14,7 @@ import type { JoinerState } from "./joinerSetup";
 export const MODEL_VERSION = 2;
 
 /** How often each setup question was asked, by its id (SetupState.asks). */
-export type Asks = Record<string, { n: number; since?: string; late?: number }>;
+export type Asks = Record<string, { n: number; since?: string }>;
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
 /** A chat line kept for the read's context. */
@@ -32,7 +32,7 @@ export type SetupState = {
   chat: ChatLine[];
   /** An open setup question answered in part, by its id: only the missing piece, worded by the read to recall what was said. */
   recall?: Record<string, string>;
-  /** Questions handed out by the status ("anything special?"): a family reply that answers them closes them (cycle.ts closeHandedOut). */
+  /** Questions handed out by the status (a child's name): a family reply that answers them closes them (cycle.ts closeHandedOut). */
   handedOut?: string[];
   /** When each handed-out question was handed out (ISO): a family line said before it (Flock's line ids start with their
    *  time) never closes it, so the reply that named the grocery apps never answers the connect offer made after it. */
@@ -42,8 +42,7 @@ export type SetupState = {
   handedAsk?: Record<string, string>;
   /** How often each setup question was asked (setup.ts MAX_ASKS), by its id: `n` the family replies after it was put to them
    *  with no answer read for it (never a failed read), `since` when it was last put to them and not replied to yet (routes.ts
-   *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it), `late` how often it was handed to the agent after a
-   *  plan was made ("anything special?" only: setup.ts lateSpecial). */
+   *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it). */
   asks?: Asks;
   /** The planner's own questions given with a morning message (questions.ts), by id: the mornings each was given (setup.ts MAX_ASKS
    *  at most). Given is not asked. */

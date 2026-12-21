@@ -13,7 +13,7 @@ import type { PlanStore } from "./planStore";
 import { askingIds, FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
 import { namesShopApp, personOf, planningAdults, spouseReached } from "./grocery";
-import { AFTER_PLAN, QUESTIONS, SPECIAL_ID } from "../setupQuestions";
+import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
@@ -103,18 +103,18 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const flockHousehold = (): Promise<unknown> => d.household().catch(() => null);
   /** `read`: a status read, which never asks what it does not keep as asked. The spouse the planner's own messages reach is
    *  asked by its routine, in its chat (grocery.ts spouseAskDue), never in a focus. */
-  const statusOf = (stored: Stored, household: unknown, person?: string, read = false, mayAsk = false): SetupStatus => {
+  const statusOf = (stored: Stored, household: unknown, person?: string, read = false): SetupStatus => {
     const { connected, connections } = shoppingApps(d.db);
     return setupStatus({ person, stored, facts: householdFacts(household), planned: plannedDates(), apps: { named: namedApps(d.db), connected, connections, names: houseAppNames(d.db) }, now: d.now(),
-      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read, mayAsk });
+      spouseReached: spouseReached(stored, sendTo(household, stored.household), d.attached?.() ?? null), read });
   };
 
   /** The status, with what it hands out marked (closed by the family's next reply) and setup's end kept. */
-  const statusNow = async (person?: string, read = false, mayAsk = false) => {
+  const statusNow = async (person?: string, read = false) => {
     // Flock's answer first: what is saved below is what was just loaded, or a need another tell saved while waiting is lost.
     const household = await flockHousehold();
     const stored = d.households.load();
-    const s = statusOf(stored, household, person, read, mayAsk);
+    const s = statusOf(stored, household, person, read);
     const handed = s.handOut.filter((id) => !(stored.setup.handedOut ?? []).includes(id));
     // Setup's end is kept once (doneAt: from the first plan on), and how it goes from here as told once (toldAt; null while
     // it is still to come).
@@ -131,9 +131,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     for (const id of new Set([...Object.keys(stored.setup.asks ?? {}), ...putNow])) {
       const a = stored.setup.asks?.[id] ?? { n: 0 };
       if (putNow.includes(id)) counts[id] = { ...a, since: a.since ?? at };
-      else if (a.n > 0 || a.late) { const { since: _since, ...kept } = a; counts[id] = kept; }
+      else if (a.n > 0) counts[id] = { n: a.n };
     }
-    if (s.step.do === "confirm" && s.step.late) { const a = counts[SPECIAL_ID] ?? { n: 0 }; counts[SPECIAL_ID] = { ...a, late: (a.late ?? 0) + 1 }; }
     const marked = JSON.stringify(counts) !== JSON.stringify(stored.setup.asks ?? {});
     if (handed.length || done || told || marked) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
       handedAt: { ...stored.setup.handedAt, ...Object.fromEntries(handed.map((id) => [id, at])) },
@@ -153,25 +152,18 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
       answered: [...new Set([...stored.setup.answered, "apps", "connectLater"])] } }, "app");
   };
 
-  /** A question of the planner's own was given today, with the morning message or in an answer: their reply may still come. */
-  const askedToday = (): boolean => {
-    const today = todayStr(householdClock(d.now()));
-    return Object.values(d.households.load().setup.given ?? {}).some((g) => g.days.includes(today));
-  };
-
   /** tell's answer, as the Butler reads it: what was read, the plan's message when meals changed, the question to ask first,
    *  and the setup's fresh focus. Lines not read answer 503, so Flock keeps its setup chat lines and sends them again. */
   /** The writer's connect ask is never posted here: the focus has the Butler ask it, and the tell whose focus asks it keeps it
    *  as asked. */
-  const answer = async (r: MessageResult, setupDone: boolean, lines: readonly ChatLine[], toAgent: boolean) => {
+  const answer = async (r: MessageResult, setupDone: boolean, lines: readonly ChatLine[]) => {
     // The grocery question goes with this answer, after the reply to what they said (the rest of the week and the Week page
     // message, on their OK to the first plan), never in its place (fix round 1: "khichdi sometimes on Sundays" was answered with
     // the grocery question alone). It is due only after the first plan (setup.ts groceryStep).
     if (r.ok) await answeredByNaming(lines);
     // Not read: no focus, whose question their words may just have answered.
     if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [] } };
-    // "Anything special?" left open after a plan goes only where nothing else is asked, now or by a question given today.
-    const s = await statusNow(undefined, false, toAgent && !r.question && !r.message && !r.then?.length && !r.planUpdate && !askedToday());
+    const s = await statusNow();
     // The connect ask is in the focus only. A tell is the Butler mid-turn, so it asks in this same reply: kept as asked now
     // (their next line with a Flock id answers it, in any chat: grocery.ts answerOffers), once in total. A status read never
     // carries the connect ask (only the grocery question, when no tell has sent it yet: the status route).
@@ -262,8 +254,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // After the first plan nothing is asked as setup (owner, 17 Dec): a question of the read's is asked as in a finished home.
     const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
-    // The agent's own call has its `lines`; Flock's own pass at a turn's end has only the `chat`, and no agent reads its answer.
-    return answer(r, setupDone, named, b.lines !== undefined);
+    return answer(r, setupDone, named);
   });
 
   /** After the first plan (owner 19 Dec): the answer is facts for the Butler's own words, never plan text to send. */

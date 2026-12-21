@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.6.3-beta.3",
+  "version": "5.6.3-beta.5",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -223,45 +223,6 @@
       "help": "pastWeek.dinner: what the family generally eats for dinner, with the meals they recalled as examples, in their words: each dish, who had it when not everyone, the days they order in or eat out and any special day, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "dinner's usual plates"
-    },
-    {
-      "id": "differently",
-      "fixed": true,
-      "ask": "Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?",
-      "recall": "You mentioned {{heard}}. Anything else, for anyone, like an allergy or a fasting day?",
-      "reask": "Is there anything someone at home doesn't eat, or eats differently?",
-      "fills": [
-        "differently:text"
-      ],
-      "required": "later",
-      "help": "differently: what anyone eats differently (something they don't eat, an allergy, less spice or salt, a fasting day, something extra), in their words, with who; \"\" for nobody.",
-      "core": "each person's and the home's diet, allergies and health (musts structured)"
-    },
-    {
-      "id": "ownDish",
-      "fixed": true,
-      "when": "undecided",
-      "ask": "Is a different dish made for {{undecided}}, or do they eat the family's food adjusted?",
-      "reask": "Does anyone get a dish of their own, or does everyone eat the family's food, adjusted?",
-      "fallback": "Is a different dish made for anyone whose food differs, or do they eat the family's food adjusted?",
-      "fills": [
-        "ownDish:text"
-      ],
-      "help": "ownDish: for each person named, whether a different dish is made for them (which meal, what) or they eat the family's food adjusted, in their words. One common menu is the default; a dish of their own only when their needs differ.",
-      "required": "later",
-      "core": "for each person whose needs differ: a dish of their own, or the family's food adjusted"
-    },
-    {
-      "id": "special",
-      "fixed": true,
-      "ask": "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?",
-      "reask": "Is anything different for someone at home, like an allergy or a fasting day?",
-      "fills": [
-        "special:text"
-      ],
-      "help": "special: something someone doesn't eat, an allergy, a fasting day or a meal that is different, in their words, with who; \"\" for nothing.",
-      "required": "first_plan",
-      "core": "asked once before the first plan: anything someone doesn't eat, an allergy or a fasting day"
     },
     {
       "id": "subscriptions",

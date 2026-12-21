@@ -1,7 +1,7 @@
 // What Flock's Butler reads each setup turn (agentInterface.setup.status; design 05 "Core and app boundary"): { done, focus,
 // act_now? }. `focus` is the whole instruction for this turn in plain text, written here: Flock adds it as it is and never
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
-import type { Gap, OpenAsk, SetupStatus, Step } from "./core/setup";
+import type { Gap, SetupStatus, Step } from "./core/setup";
 import { appName, GROCERY_QUESTION } from "./core/grocery";
 import { JOINER_APPS_ASK, type JoinerStep } from "./core/joinerSetup";
 
@@ -31,9 +31,6 @@ export const PAUSED = [
   "When they ask for a plan, call planner_plan { from, days } for the days they asked for: its message offers the questions again; send it as it is. When they say to go on with the questions, pass it to planner_tell and do what its focus says.",
   "Setup is not finished: never say it is.",
 ].join("\n");
-
-/** "Anything special?" left open when their plan was made (core/setup.ts lateSpecial): the one question still asked. */
-export const LATE_SPECIAL = "One question is still open since their plan was made, the only one you ask, and never beside another question: whether there is an allergy or anything someone can't eat. Answer what they said first; it never holds up what they ask for. When your chat shows you asked it already and they answered, do not ask again: pass that message of yours and their answer to planner_tell.";
 
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
@@ -156,15 +153,6 @@ function askPart(gaps: Gap[], one?: string): string {
   return [`Ask next, as one natural question short enough for one voice note:`, ...asks.map((g, i) => `${i + 1}. ${g.ask} (id ${g.id})`)].join("\n");
 }
 
-/** The confirms after the rounds (spec "Confirms"): only these, "anything special?" among them, in one message, each asked once. */
-function confirmPart(asks: OpenAsk[]): string {
-  const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
-  return [list,
-    "Ask them as worded, warmer if you like; nothing else in the message, and nothing said or saved read back. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
-    "Their reply: planner_tell { lines }, with your own message that asked before it, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
-  ].join("\n");
-}
-
 /** After the 3-day first plan (owner, 17 Dec): setup is complete and nothing is asked. Their answer to the plan (an OK, a change)
  *  still goes to planner_tell, which plans the rest of the week on an OK; anything else is ordinary chat. From the first plan on
  *  tell answers facts, never plan text (owner 19 Dec: "After the first plan is made, everything is dynamic"). */
@@ -187,7 +175,6 @@ function reviewPart(known: string[]): string {
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
-    case "confirm": return step.late ? [s.stage === "asking" ? PAUSED : s.next ?? "", LATE_SPECIAL, confirmPart(step.asks), HOW_TO_ASK].filter(Boolean).join("\n\n") : [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
     case "review": return [reviewPart(step.known), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "after_plan": return AFTER_PLAN_FOCUS;
