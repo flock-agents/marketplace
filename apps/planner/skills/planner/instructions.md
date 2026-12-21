@@ -99,7 +99,6 @@ The wake gives `which` (`morning` or `prep`), `date`, `connected` and `since`. I
 - **A new time** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM` moves the morning message; a time with no message named is always this one. Only when they ask to move the prep reminder ("send the prep at 9 pm"): `set_reminder_time { time, which: "prep" }` (17:00 to 22:00 only).
   Say its `said` when it has one; `ok: false` with none: say you could not change it.
 - **To "Want me to connect your grocery app?"** (the last line of a morning message): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
-- **To "Anything special, like something someone doesn't eat, an allergy, ..."** (once, at the end of a morning message, when it was never answered): `tell` with that question (who: your name) and their reply, a "no" too; it orders nothing.
 - **To the plan message** (it ends with the meals and asks nothing; a reply about this plan is a change or an ok): a change
   ("change Tuesday dinner") goes to `tell`, in their words; "ok" or "go ahead" needs no call. Never add a question of your own.
 - **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about

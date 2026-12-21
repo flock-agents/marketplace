@@ -67,7 +67,7 @@ async function family() {
   k.planner.week.households.save({ household: { ...h, tree: [...h.tree, ...F.people.map((p: { name: string }) =>
     ({ id: p.name.toLowerCase(), kind: "person", name: p.name, parent: "household", about: [], presence: { usuallyHome: true }, said: [] }))] },
     // The week is the family's first plan (routines/reminders.ts hasPlan).
-    setup: { ...emptySetup(), answered: ["special"], firstPlan: { from: MON, to: SUN } } }, "app");
+    setup: { ...emptySetup(), firstPlan: { from: MON, to: SUN } } }, "app");
   routineEnv.week = k.planner.week;
   const { plans } = k.planner.week;
   for (const { meal, dishes } of weekMeals()) {

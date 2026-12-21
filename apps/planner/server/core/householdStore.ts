@@ -14,7 +14,7 @@ import type { JoinerState } from "./joinerSetup";
 export const MODEL_VERSION = 2;
 
 /** How often each setup question was asked, by its id (SetupState.asks). */
-export type Asks = Record<string, { n: number; since?: string; morning?: string }>;
+export type Asks = Record<string, { n: number; since?: string; late?: number }>;
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
 /** A chat line kept for the read's context. */
@@ -42,8 +42,8 @@ export type SetupState = {
   handedAsk?: Record<string, string>;
   /** How often each setup question was asked (setup.ts MAX_ASKS), by its id: `n` the family replies after it was put to them
    *  with no answer read for it (never a failed read), `since` when it was last put to them and not replied to yet (routes.ts
-   *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it), `morning` the morning message that asked it
-   *  (setup.ts askedByMorning). */
+   *  statusNow sets it; cycle.ts countAsks counts a reply after it and clears it), `late` how often it was handed to the agent after a
+   *  plan was made ("anything special?" only: setup.ts lateSpecial). */
   asks?: Asks;
   /** The setup's first plan: its days, `sentAt`, when it went (ISO; cycle.ts markFirst), and `sent`, the household day it
    *  went (the 9 am grocery question goes on a later morning: setup.ts groceryMorningDue); `changed`, when a change they asked for was first applied to it (cycle.ts: the

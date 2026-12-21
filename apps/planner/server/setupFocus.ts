@@ -33,7 +33,7 @@ export const PAUSED = [
 ].join("\n");
 
 /** "Anything special?" left open when their plan was made (core/setup.ts lateSpecial): the one question still asked. */
-export const LATE_SPECIAL = "One question is still open since their plan was made, the only one you ask: whether there is an allergy or anything someone can't eat. Answer what they said first; it never holds up what they ask for. When your chat shows you asked it already and they answered, do not ask again: pass that message of yours and their answer to planner_tell.";
+export const LATE_SPECIAL = "One question is still open since their plan was made, the only one you ask, and never beside another question: whether there is an allergy or anything someone can't eat. Answer what they said first; it never holds up what they ask for. When your chat shows you asked it already and they answered, do not ask again: pass that message of yours and their answer to planner_tell.";
 
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [

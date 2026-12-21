@@ -61,10 +61,9 @@ export function groceryMorningDue(setup: SetupState, apps: { named: string[]; co
   const fp = setup.firstPlan;
   if (!fp || !groceryToCome(setup, today) || !firstPlanUnanswered(setup, today)) return false;
   if (apps.named.length || apps.connected.length || apps.connections.length) return false;
-  return today > firstPlanSentDay(fp);
+  const sentDay = fp.sent ?? (fp.sentAt ? todayStr(householdClock(new Date(fp.sentAt))) : fp.from);
+  return today > sentDay;
 }
-/** The day the first plan went. */
-const firstPlanSentDay = (fp: NonNullable<SetupState["firstPlan"]>): string => fp.sent ?? (fp.sentAt ? todayStr(householdClock(new Date(fp.sentAt))) : fp.from);
 /** What a plan asked for before the setup questions are done ends with (owner, 7 Dec): the plan answers what they asked, the
  *  questions go on only on their yes. */
 export const SETUP_OFFER = "I have a few more questions so I can plan your full week properly. Shall I continue with them?";
@@ -91,7 +90,7 @@ export const MAX_ASKS = 2;
 /** The setup questions a status puts to the family now: an ask step's ids, or the confirms it hands out ("anything special?",
  *  a child's name). Their ask is counted (routes.ts statusNow marks when each was put, setup.asks[id].since). */
 export const askingIds = (s: Pick<SetupStatus, "step" | "handOut">): string[] =>
-  s.step.do === "ask" ? s.step.ids : s.step.do === "confirm" ? s.handOut.filter((id) => id !== REVIEW_ID) : [];
+  s.step.do === "ask" ? s.step.ids : s.step.do === "confirm" && !s.step.late ? s.handOut.filter((id) => id !== REVIEW_ID) : [];
 
 /** The family asked to do the setup over (owner, 8 Dec): what they told us stays (answered, questions, chat, read) and the
  *  household with it; the first plan, its feedback, the offer and the pause go, and so do skipped questions (they asked for the
@@ -146,7 +145,7 @@ export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookN
  *  message, never a focus. `read`: a status read, which never asks anything it does not keep as asked. */
 /** `planned`: the dates with a saved slot-day (the setup week's rest is open until each of its days has one); not given, the
  *  rest of the week is not looked at (a status built without the plan rows). */
-export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[]; names?: Record<string, string> }; now: Date; spouseReached?: boolean; read?: boolean };
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned?: string[]; apps: { named: string[]; connected: string[]; connections?: Connection[]; names?: Record<string, string> }; now: Date; spouseReached?: boolean; read?: boolean; mayAsk?: boolean };
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: the meals stay planned a week ahead, and on Sunday a short note says next week is planned, with its page; at 9 am tomorrow's meals and tomorrow's cart, which they can change or say order; at 7 pm, only on a day with prep to do, what to do tonight; nothing is ordered or paid without their yes; and a reel they send can be saved as a recipe";
 /** The same with no grocery app connected (live run 17 Dec: after "Not now" it promised a cart and ordering): no cart, no ordering. */
@@ -339,8 +338,7 @@ function statusOf(i: StatusInput): SetupStatus {
     // A plan they asked for during the questions ended with the offer to go on: nothing is asked until they answer it; a "not
     // now" pauses the questions until the next plan they ask for offers them again.
     if (setup.offer) return { ...base, stage: "asking", gaps: [], step: { do: "offered" } };
-    if (setup.paused) return i.planned?.length && !closed(SPECIAL_ID) ? lateSpecial({ ...base, stage: "asking", gaps: [], step: { do: "paused" } })
-      : { ...base, stage: "asking", gaps: [], step: { do: "paused" } };
+    if (setup.paused) return lateSpecial(i, { ...base, stage: "asking", gaps: [], step: { do: "paused" } });
     return s;
   }
 
@@ -349,31 +347,25 @@ function statusOf(i: StatusInput): SetupStatus {
   if (setupTold(setup)) {
     const own = connectOwn(i, true);
     if (own) return { ...base, stage: "done", gaps: [], ...own, next: doneNext(i, true) };
-    const done: SetupStatus = { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i, true) };
-    return closed(SPECIAL_ID) ? done : lateSpecial(done);
+    return lateSpecial(i, { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i, true) });
   }
   return afterFirstPlan(i, base);
 }
 
 /** "Anything special?" (allergies) still open though their plan was made (they said to go ahead, or an earlier version made it):
- *  put to them after it, once nothing else is being asked. It closes under the same rules (cycle.ts closeHandedOut, countAsks). */
-const lateSpecial = (s: SetupStatus): SetupStatus => ({ ...s, step: { do: "confirm", asks: [{ text: SPECIAL_ASK }], late: true }, handOut: [SPECIAL_ID] });
-
-/** The 9 am message puts it to a home whose first plan went on an earlier day, once (`setup.asks.special.morning`, the message's
- *  own key, so the same message built again says it again): a home that writes nothing about food gets no focus. */
-export function specialMorningDue(setup: SetupState, today: string, key: string): boolean {
-  if (!setup.firstPlan || [...setup.answered, ...setup.skipped].includes(SPECIAL_ID)) return false;
-  const a = setup.asks?.[SPECIAL_ID];
-  return a?.morning ? a.morning === key : (a?.n ?? 0) < MAX_ASKS && today > firstPlanSentDay(setup.firstPlan);
+ *  handed to the agent with an answer that asks nothing else (`mayAsk`), MAX_ASKS times in all. Counted as it is handed out
+ *  (routes.ts statusNow), never by the reply: a finished home's lines may carry no time and not the agent's own. */
+function lateSpecial(i: StatusInput, s: SetupStatus): SetupStatus {
+  const { setup, household } = i.stored;
+  if (!i.mayAsk || !i.planned?.length || [...setup.answered, ...setup.skipped].includes(SPECIAL_ID)
+    || (setup.asks?.[SPECIAL_ID]?.late ?? 0) >= MAX_ASKS || limitSaved(household.tree)) return s;
+  return { ...s, step: { do: "confirm", asks: [{ text: SPECIAL_ASK }], late: true }, handOut: [SPECIAL_ID] };
 }
-/** Kept as asked by the message `key`: one ask of MAX_ASKS, handed out, and in the chat the read is given, so a "no" is read as its
- *  answer. */
-export function askedByMorning(setup: SetupState, key: string, at: string): SetupState {
-  if (setup.asks?.[SPECIAL_ID]?.morning === key) return setup;
-  return { ...setup, asks: { ...setup.asks, [SPECIAL_ID]: { n: (setup.asks?.[SPECIAL_ID]?.n ?? 0) + 1, morning: key } },
-    handedOut: [...new Set([...(setup.handedOut ?? []), SPECIAL_ID])], handedAt: { ...setup.handedAt, [SPECIAL_ID]: at }, handedAsk: { ...setup.handedAsk, [SPECIAL_ID]: SPECIAL_ASK },
-    chat: [...setup.chat, { who: ASSISTANT, text: SPECIAL_ASK, at }] };
-}
+/** What a diet leaves out (vegetarian, no beef): saved, it says nothing about an allergy. */
+const DIET_GROUPS = new Set(["egg", "meat", "chicken", "mutton", "pork", "beef", "fish", "seafood"]);
+/** A food someone can never have is saved: a hard need, every day and for good, whose shape keeps off more than a diet does. */
+const limitSaved = (tree: Stored["household"]["tree"]): boolean => tree.some((n) => n.needs.some((x) => x.hard && !x.days && !x.to
+  && !!x.shape && "exclude" in x.shape && x.shape.exclude.some((t) => !("group" in t) || !DIET_GROUPS.has(t.group))));
 
 /** After the 3-day first plan (owner, 17 Dec: "The 3-day plan is the setup-complete step"; 18 Dec: setup is done the moment it
  *  is sent): the stage is "done" (the status's `done: true`, kept as setup.doneAt by routes.ts statusNow), nothing is asked as

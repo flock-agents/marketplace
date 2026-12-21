@@ -142,8 +142,8 @@ export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[], as
     const replied = !Number.isNaN(at) && family.some((t) => t >= at);
     if (!replied || (id === SPECIAL_ID && !wasPut(setup, fresh, id, SPECIAL_ASK, at, asked))) {
       asks[id] = a;
-      // Asked for the last time by the morning message (askedByMorning), which nobody handed out again: their next line ends it.
-      if (a.n >= MAX_ASKS && family.length) capped.push(id);
+      // Handed out MAX_ASKS times after their plan (setup.ts lateSpecial): their next line ends it, answered or not.
+      if ((a.late ?? 0) >= MAX_ASKS && family.length) capped.push(id);
       continue;
     }
     const { since: _since, ...kept } = a;
