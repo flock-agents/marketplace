@@ -134,14 +134,19 @@ describe("the plan cycle: one score, one revise", () => {
     expect(r.revised).toEqual([]);
   });
 
-  it("what the plan leaves out goes to the scorer with the planner's reason, and out with the result; a revise's own replaces it", async () => {
-    const seen: ScoreInput[] = [];
-    const ask: Ask = async (purpose) => ({ ok: true, json: { meals: [{ id: "2026-12-16|Lunch", status: "cook", dishes: [`Pulao ${purpose}`], plates: [{ who: "household", dishes: [`Pulao ${purpose}`] }] }],
-      left_out: [{ what: purpose === "plan" ? "pasta" : "noodles", why: "every meal it could go in would break the vegetarian rule" }] } as any });
-    const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: scores(["2026-12-16 Lunch"]) }; }, { ...base, change: "Anay likes pasta", targets: wed });
-    if (!r.ok) throw new Error("loop failed");
-    expect(seen[0]!.leftOut).toEqual([{ what: "pasta", why: "every meal it could go in would break the vegetarian rule" }]);
-    expect(r.leftOut).toEqual([{ what: "noodles", why: "every meal it could go in would break the vegetarian rule" }]);
+  it("what the plan leaves out goes to the scorer with the planner's reason, and out with the result; after a revise, only the revise's", async () => {
+    const run = async (reviseLeaves: boolean) => {
+      const seen: ScoreInput[] = [];
+      const ask: Ask = async (purpose) => ({ ok: true, json: { meals: [{ id: "2026-12-16|Lunch", status: "cook", dishes: [`Pulao ${purpose}`], plates: [{ who: "household", dishes: [`Pulao ${purpose}`] }] }],
+        left_out: purpose === "plan" ? [{ what: "pasta", why: "every meal it could go in would break the vegetarian rule" }] : reviseLeaves ? [{ what: "noodles", why: "every meal it could go in would break the vegetarian rule" }] : [] } as any });
+      const r = await planLoop(ask, async (i) => { seen.push(i); return { ok: true, json: scores(["2026-12-16 Lunch"]) }; }, { ...base, change: "Anay likes pasta", targets: wed });
+      if (!r.ok) throw new Error("loop failed");
+      expect(seen[0]!.leftOut).toEqual([{ what: "pasta", why: "every meal it could go in would break the vegetarian rule" }]);
+      return r.leftOut;
+    };
+    expect(await run(true)).toEqual([{ what: "noodles", why: "every meal it could go in would break the vegetarian rule" }]);
+    // Eval 8: a revise that leaves nothing out goes out with no left_out; the first plan's never says "couldn't" beside its trims.
+    expect(await run(false)).toEqual([]);
   });
 
   describe("targets as findings", () => {

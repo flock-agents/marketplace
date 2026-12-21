@@ -108,8 +108,8 @@ beats a wish they saved before. A scoring call that fails is asked once more; a 
 **The plan loop (`core/loop.ts planLoop`; owner, 21 Dec 2026).** Plan the meals given (a fresh plan's every meal; a change's
 named meals only: a meal the model returns that it was not given is dropped), then code's numbers and findings, then the scorer
 once. When meals it was given fail, they are revised once, with the scorer's reasons and what each was before the request; that
-revise goes out as it is, never scored again (`LoopResult.revised` names the meals it moved; its `left_out` replaces the plan's
-when it gives one). No keep-the-better-round rule, no second round, and code never adds a meal to a change. A failing variety or
+revise goes out as it is, never scored again (`LoopResult.revised` names the meals it moved; its `left_out` replaces the plan's,
+none when it gives none). A change's plan and the revise both get each meal's portions now (`nutrition.ts portionLines`). No keep-the-better-round rule, no second round, and code never adds a meal to a change. A failing variety or
 target item on meals the run was not given is only reported (`still_short`, `left_out`). `revise: false` scores only (the
 scorer calibration eval).
 

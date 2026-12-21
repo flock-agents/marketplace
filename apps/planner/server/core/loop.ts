@@ -385,9 +385,17 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       ...(change ? { change } : {}), ...(numbersBook ? { numbersOf, theirs: theirNames } : {}), ...(i.told ? { told: i.told } : {}) }, purpose, log);
   };
 
-  // The plan: the meals given, with the family's request when there is one (it returns those it changes).
+  /** The portions now of the tracked people who eat a meal (nutrition.ts portionLines), for a portion step (PORTION_RULE). */
+  const portionsAt = (m: PlannedMeal | undefined, current: PlannedMeal[]): { portions?: string[] } => {
+    const portions = numbersBook && m ? portionLines(m, hh(current), numbersOf) : [];
+    return portions.length ? { portions } : {};
+  };
+
+  // The plan: the meals given, with the family's request when there is one (it returns those it changes). With a request, each
+  // meal goes with its portions now, so a change about how much someone eats is a portion row (as before 5.8.0-beta.1).
   let best = i.range;
-  const first0 = i.targets.filter((t) => !i.locked.has(mealKey(t)));
+  const first0 = i.targets.filter((t) => !i.locked.has(mealKey(t)))
+    .map((t) => (i.change ? { ...t, ...portionsAt(i.range.find((m) => mealKey(m) === mealKey(t)), i.range) } : t));
   if (i.planned) best = merge(i.range, take(i.planned.filter((m) => startLine.get(mealKey(m)) !== mealLine(m)), i.range));
   else if (first0.length) {
     const first = await plan(first0, i.range, "plan", i.change);
@@ -412,13 +420,12 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const fails = i.revise === false ? [] : [...failing(scores)].filter(([k]) => given.has(k) && best.some((m) => mealKey(m) === k));
   let revised: string[] = [];
   if (fails.length) {
-    // Each with the portions now of the tracked people who eat it (nutrition.ts portionLines), for a portion step (PORTION_RULE).
+    // Each with its portions now.
     const targets: Target[] = fails.map(([k, why]) => {
       const m = best.find((x) => mealKey(x) === k)!;
-      const portions = numbersBook ? portionLines(m, hh(best), numbersOf) : [];
       // What it was before this request, when this run changed it: the revise may put it back (owner, after eval 6).
       const before = startLine.get(k);
-      return { date: m.date, meal: m.meal, why, ...(portions.length ? { portions } : {}), ...(before && before !== mealLine(m) ? { before } : {}) };
+      return { date: m.date, meal: m.meal, why, ...portionsAt(m, best), ...(before && before !== mealLine(m) ? { before } : {}) };
     });
     const next = await plan(targets, best, "revise");
     if (!next.ok) log(`loop: revise failed (${next.code}): the plan is kept as it was scored`);
@@ -427,8 +434,8 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
       const after = merge(best, take(next.json.meals, best));
       revised = [...movedFrom(best, after)];
       best = after;
-      // A revise's own left_out replaces the plan's; one that gives none keeps it.
-      if (next.json.leftOut?.length) leftOut = next.json.leftOut;
+      // The revise's answer is the plan that goes out: its own left_out only (none: none), never the first plan's.
+      leftOut = next.json.leftOut ?? [];
       // Its numbers are read for the facts; its contents are not (nothing scores it again: only the log would read them).
       await learnNumbers(best);
       log(`loop: revised ${targets.map(mealKey).join(", ")}: goes out as it is (${revised.length} changed)`);

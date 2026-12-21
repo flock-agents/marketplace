@@ -171,6 +171,9 @@ describe("a portion a revise changed (owner, 16 Dec)", () => {
     k.planner.week.plans.save([meal("2026-12-04", "Dinner", dishes)], "app");
     const done = await k.op("update_plan", { change: "make Friday dinner lighter for Appa", meals: [{ date: "2026-12-04", meal: "Dinner" }] });
     expect(model.purposes()).toContain("revise");
+    // Eval 8: the first plan of the change is given Appa's portions now too, as the revise is.
+    const plan = model.calls.find((c) => c.purpose === "plan")!;
+    expect(plan.user).toContain("  portions now (each in its dish's unit):\n    - appa (Appa): Phulka 2 piece (set by the family; ≈ 140 kcal), Boiled eggs 3 piece (≈ 210 kcal)");
     // The revise prompt said the sanity rule and Appa's portions now.
     const revise = model.calls.find((c) => c.purpose === "revise")!;
     expect(revise.system.replace(/\s+/g, " ")).toContain("never more than a bigger eater at that meal has of it");

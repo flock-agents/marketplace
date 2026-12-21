@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.2
+
+- A change's first plan is again given each meal's portions now, as the revise is, so "eat a bit lighter" can trim a portion on the first try. `left_out` after a revise is only the revise's, never the first plan's.
+
 ## 5.8.0-beta.1
 
 The chat path after the setup is simpler (design: docs/specs/2026-12-21-simple-chat-path-design.md). The Butler picks one of three tools for each message, and nothing in the app reads its chat lines after the setup.
