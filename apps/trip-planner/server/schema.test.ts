@@ -62,7 +62,7 @@ describe("the manifest", () => {
     const code = sources(join(root, "server")).map((f) => readFileSync(f, "utf8")).join("\n");
     const sent = new Set([...code.matchAll(/\b(?:ask|stampThenAsk)\("([a-z-]+)"/g), ...code.matchAll(/_INTENT = "([a-z-]+)"/g)].map((m) => m[1]));
     const declared = app.agentInterface.intents.map((i: { name: string }) => i.name);
-    expect([...sent].sort()).toEqual(expect.arrayContaining(["find-options", "find-stays", "book", "fix-clash", "ideas", "swap", "fit-in", "search-site", "tell-person"]));
+    expect([...sent].sort()).toEqual(expect.arrayContaining(["find-options", "find-stays", "book", "fix-clash", "ideas", "swap", "fit-in", "search-site"]));
     for (const n of sent) expect(declared).toContain(n);
     for (const n of declared) expect([...sent]).toContain(n);
   });
@@ -112,14 +112,14 @@ describe("the manifest", () => {
   });
   // The Flock with data apps (customize: owner tables and pages, row pages), which also runs app jobs and events.
   const MIN_FLOCK = "0.34.0";
-  it(`is one version everywhere: 0.13.1, needing Flock ${MIN_FLOCK}`, () => {
+  it(`is one version everywhere: 0.13.3-beta.1, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     // catalog.json is generated (gen-schemas) and carries the version, not the Flock it needs.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.1\n/); continue; }
-      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.1"]); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.1", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.13\.3-beta\.1\n/); continue; }
+      if (f === "catalog.json") { expect([f, json(f).version]).toEqual([f, "0.13.3-beta.1"]); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion]).toEqual([f, "0.13.3-beta.1", MIN_FLOCK]);
     }
   });
   // 0.12.0: the trip writes Flock's event store, which takes writes only from a package that declares it.

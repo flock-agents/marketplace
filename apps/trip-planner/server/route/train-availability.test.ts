@@ -14,7 +14,7 @@ import { routeRoutes } from "./routes";
 import { mountBriefRoutes } from "../search/routes";
 import { agentOps } from "../agentOps";
 import { answeringFinds } from "./test-find";
-import { optionsLine } from "./routes";
+import { optionsNews } from "./routes";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
 const boot = async () => {
@@ -86,14 +86,17 @@ describe("train options carry their ticket availability", () => {
     expect(app.agentInterface.instructions).toContain("availability");
   });
 
-  it("the group's line names each train leg's best availability, not just the times", async () => {
+  it("the options news names each train leg's best availability, not just the times", async () => {
     const t = await boot();
     await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-12-25", items: [
       train("16526", "22:00", [{ class: "3A", status: "AVAILABLE-42", checked_at: at }, { class: "2A", status: "GNWL 12", checked_at: at }]),
       train("1", "06:00", [{ class: "3A", status: "WL 20", checked_at: at }]),
     ] }, t.ctx);
     const r = await t.route();
-    expect(optionsLine(r.rows, r.options, { travellers: 3, spans: r.stops, now: NOW })).toBe("Options are on the trip now. Bengaluru → Varkala, 25 Dec: Express 16526 at 22:00, ₹1,333 per person, 3A Available 42 (checked 2h ago); Express 1 at 06:00, ₹1,333 per person, 3A WL 20 (checked 2h ago).");
+    expect((optionsNews(r.rows, r.options, { travellers: 3, spans: r.stops, now: NOW })!.for_each_part as any[])[0].options).toEqual([
+      { name: "Express 16526", leaves: "2026-12-25 22:00", price: "₹1,333 per person", seats: "3A Available 42 (checked 2h ago)" },
+      { name: "Express 1", leaves: "2026-12-25 06:00", price: "₹1,333 per person", seats: "3A WL 20 (checked 2h ago)" },
+    ]);
   });
 
   it("review TP-5: within a row, the current find's options come before an older find's (stale) ones", async () => {

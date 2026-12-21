@@ -1,12 +1,12 @@
 // The watch: daily, the app picks the flights and waitlisted trains worth looking up; about 3 hours before each flight, a
 // one-off job looks that flight up (watch-soon.ts). Either wakes the agent only when there are some. The agent looks each one up and calls record_status; the app
-// decides what changed and the one line to send.
+// answers what changed, as facts: whether, what and how to tell the family is the agent's.
 import { desc, eq, gte, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import type { RoutineContext } from "@flock/app-sdk";
 import { bookings, status_checks, stops, CHECK_STATUSES } from "./db/schema";
 import { DATE_TIME } from "./bookings";
-import { dMon, hhmm } from "./format";
+import { hhmm } from "./format";
 import type { StopRow } from "./gaps";
 
 export const WATCH_ROUTINE = "trip-watch";
@@ -16,7 +16,11 @@ export const WATCH_MESSAGE = "Bookings to check are below.";
 type BookingRow = typeof bookings.$inferSelect;
 export type Due = { booking_id: string; stop_id: string; number: string; from: string; to: string; depart_at: string; provider: string; ref: string; seat_status?: string };
 export type StatusInput = { stop_id: string; status: (typeof CHECK_STATUSES)[number]; depart_at?: string; arrive_at?: string; gate?: string; seat_status?: string };
-export type StatusResult = { ok: true; changed: boolean; say?: string } | { ok: false; say: string };
+/** What a check changed, as facts. `about`: which journey. `arrives` only as the look-up reported it; with none reported,
+ *  `late_for_check_in` is worked out from the delay and says so. Times are local, "YYYY-MM-DD HH:MM". */
+export type Change = { what: "cancelled" } | { what: "time"; leaves: string; was: string; arrives?: string; late_for_check_in?: { stay: string; check_in: string; if_the_flight_takes_as_long?: true } }
+  | { what: "seat"; now: string; was: string | null } | { what: "gate"; gate: string };
+export type StatusResult = { ok: true; changed: boolean; about?: { journey: string; from: string | null; to: string | null; date: string }; changes?: Change[] } | { ok: false; say: string };
 
 const WINDOW_MIN = 72 * 60;
 const GATE_MIN = 6 * 60;
@@ -30,6 +34,7 @@ const minutes = (dt: string) => Date.parse(`${dt}:00Z`) / 60000;
 const departOf = (s: StopRow) => `${s.day}T${s.time ?? "23:59"}`;
 /** `YYYY-MM-DDTHH:MM` of a minute count from `minutes`. */
 const fromMinutes = (m: number) => new Date(m * 60000).toISOString().slice(0, 16);
+const spaced = (dt: string) => dt.replace("T", " ");
 /** A seat status as IRCTC writes it any way: "cnf/b2-34" and "CNF B2 34" are the same seat. */
 const seatKey = (s: string | null | undefined) => (s ?? "").toUpperCase().replace(/[\s/-]+/g, " ").trim();
 const waitlisted = (seat: string | null) => !!seat && /^(WL|RAC)/i.test(seat.trim());
@@ -134,7 +139,7 @@ function problem(input: unknown): string | null {
   return null;
 }
 
-/** Records one looked-up status: always a status_checks row; the stop updated and one plain line when something changed. */
+/** Records one looked-up status: always a status_checks row; the stop updated and what changed, as facts, when something did. */
 export function recordStatus(kit: Kit, input: unknown, by: string, now: string = localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata")): StatusResult {
   const bad = problem(input);
   if (bad) return { ok: false, say: bad };
@@ -147,25 +152,22 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
   const gate = p.gate?.trim() || undefined;
   const seat = p.seat_status?.trim() || undefined;
   const oldDepart = departOf(stop);
-  const route = `${stop.number ?? stop.title} ${stop.place ?? ""}→${stop.to_place ?? ""}`;
   type Patch = Partial<typeof stops.$inferInsert>;
-  // Each change with its line, most important first: cancel > time > seat > gate. Only the first is said, and only its fields
-  // are saved: a change not said stays different from the stop, so the next check says it.
-  const found: { line: string; patch: Patch }[] = [];
+  const changes: Change[] = [];
+  const patch: Patch = {};
 
   if (p.status === "cancelled" && stop.status !== "cancelled") {
-    found.push({ line: `${route} on ${dMon(stop.day)} is cancelled.`, patch: { status: "cancelled" } });
+    changes.push({ what: "cancelled" });
+    patch.status = "cancelled";
   }
-  let timePatch: Patch | null = null;
   if (p.status !== "cancelled" && p.depart_at && stop.time !== null && p.depart_at !== oldDepart) {
     const newDay = p.depart_at.slice(0, 10);
-    const patch: Patch = { day: newDay, time: hhmm(p.depart_at), status: "changed" };
+    Object.assign(patch, { day: newDay, time: hhmm(p.depart_at), status: "changed" });
     // The arrival: as reported, else moved by as much as the departure moved, so it never comes before the departure.
     const oldArrive = stop.end_time ? `${stop.end_day ?? stop.day}T${stop.end_time}` : null;
     const newArrive = p.arrive_at ?? (oldArrive ? fromMinutes(minutes(oldArrive) + minutes(p.depart_at) - minutes(oldDepart)) : null);
     if (newArrive) Object.assign(patch, { end_day: newArrive.slice(0, 10), end_time: hhmm(newArrive) });
-    const show = (dt: string) => (newDay !== stop.day ? `${dMon(dt)} ${hhmm(dt)}` : hhmm(dt));
-    let line = `${route} now leaves ${show(p.depart_at)} (was ${show(oldDepart)}).`;
+    const change: Change = { what: "time", leaves: spaced(p.depart_at), was: spaced(oldDepart), ...(p.arrive_at && { arrives: spaced(p.arrive_at) }) };
     if (stop.kind === "flight" && oldArrive && newArrive) {
       // Only a delay that makes them late: the old arrival was in time for check-in, the new one is not.
       const stay = db.select().from(stops).where(eq(stops.kind, "stay")).all().find((s) => {
@@ -173,27 +175,23 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
         const checkIn = `${s.day}T${s.time}`;
         return oldArrive <= checkIn && newArrive > checkIn;
       });
-      if (stay) line += ` Check-in at ${stay.title} is ${stay.time}; tell them you'll be late?`;
+      if (stay) change.late_for_check_in = { stay: stay.title, check_in: stay.time!, ...(!p.arrive_at && { if_the_flight_takes_as_long: true }) };
     }
-    found.push({ line, patch });
-    timePatch = patch;
+    changes.push(change);
   }
   if (p.status !== "cancelled" && seat && seatKey(seat) !== seatKey(stop.seat_status)) {
-    const was = stop.seat_status ?? "none";
-    found.push({ line: stop.kind === "train" ? `Train ${stop.number ?? stop.title} on ${dMon(stop.day)}: now ${seat} (was ${was}).` : `${route} on ${dMon(stop.day)}: now ${seat} (was ${was}).`, patch: { seat_status: seat } });
+    changes.push({ what: "seat", now: seat, was: stop.seat_status });
+    patch.seat_status = seat;
   }
   if (p.status !== "cancelled" && gate) {
-    // Compared with the gate last actually said, so a gate seen early, or beside a bigger change, is still said near departure.
-    const gateLine = (g: string) => `${stop.number ?? stop.title} leaves from gate ${g}.`;
-    const said = db.select().from(status_checks).where(eq(status_checks.stop_id, stop.id)).orderBy(desc(status_checks.checked_at), sql`rowid desc`).all()
-      .find((c) => c.gate && c.said === gateLine(c.gate));
-    const toGo = minutes(timePatch ? `${timePatch.day}T${timePatch.time}` : oldDepart) - minutes(now);
-    if (gate !== said?.gate && toGo >= 0 && toGo <= GATE_MIN) found.push({ line: gateLine(gate), patch: {} });
+    // Compared with the gate last handed over, so a gate seen early is still handed over near departure.
+    const told = db.select().from(status_checks).where(eq(status_checks.stop_id, stop.id)).orderBy(desc(status_checks.checked_at), sql`rowid desc`).all()
+      .find((c) => c.gate && c.said?.split(",").includes("gate"));
+    const toGo = minutes(patch.time ? `${patch.day}T${patch.time}` : oldDepart) - minutes(now);
+    if (gate !== told?.gate && toGo >= 0 && toGo <= GATE_MIN) changes.push({ what: "gate", gate });
   }
 
-  const say = found[0]?.line;
-  const patch: Patch = found[0]?.patch ?? {};
-  const changed = !!say;
+  const changed = changes.length > 0;
   // A booking whose every stop is now cancelled is cancelled too.
   const siblings = patch.status === "cancelled" && stop.booking_id ? db.select().from(stops).where(eq(stops.booking_id, stop.booking_id)).all() : [];
   const bookingCancelled = siblings.length > 0 && siblings.every((s) => s.id === stop.id || s.status === "cancelled");
@@ -202,9 +200,10 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
     if (Object.keys(patch).length) db.update(stops).set({ ...patch, ...stamp }).where(eq(stops.id, stop.id)).run();
     if (bookingCancelled) db.update(bookings).set({ status: "cancelled", ...stamp }).where(eq(bookings.id, stop.booking_id!)).run();
     db.insert(status_checks).values({ booking_id: stop.booking_id, stop_id: stop.id, checked_at: new Date().toISOString(), status: p.status,
-      depart_at: p.depart_at ?? null, arrive_at: p.arrive_at ?? null, gate: gate ?? null, seat_status: seat ?? null, changed, said: say ?? null, updated_by: by }).run();
+      depart_at: p.depart_at ?? null, arrive_at: p.arrive_at ?? null, gate: gate ?? null, seat_status: seat ?? null, changed, said: changes.map((c) => c.what).join(",") || null, updated_by: by }).run();
   })();
   if (Object.keys(patch).length) kit.emitChange("stops", stop.id, "update", by);
   if (bookingCancelled) kit.emitChange("bookings", stop.booking_id!, "update", by);
-  return changed ? { ok: true, changed, say } : { ok: true, changed };
+  if (!changed) return { ok: true, changed };
+  return { ok: true, changed, about: { journey: stop.number ?? stop.title, from: stop.place, to: stop.to_place, date: stop.day }, changes };
 }

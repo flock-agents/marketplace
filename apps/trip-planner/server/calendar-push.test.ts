@@ -394,7 +394,10 @@ describe.skipIf(!fcSource)("through Family Calendar's real merge", () => {
     for (const dir of ["server", "src"]) cpSync(join(fcSource!, "..", dir), join(at, dir), { recursive: true, filter: (f) => !/\.test\.tsx?$/.test(f) });
     afterAll(() => rmSync(at, { recursive: true, force: true }));
     const { boot: fcBoot } = await import(join(at, "server", "testkit.ts"));
-    const k = await fcBoot({ now: () => new Date(2026, 3, 1, 10, 0) });
+    // The kit reads the manifest of the folder it starts in: never the trip's own, whatever folder the tests run from.
+    const cwd = process.cwd();
+    process.chdir(at);
+    const k = await fcBoot({ now: () => new Date(2026, 3, 1, 10, 0) }).finally(() => process.chdir(cwd));
     const family: FamilyPush = { importEvents: async (p) => ({ ok: true, data: { answer: await k.op("import_events", p), marked: 0 } }) };
     const live = () => (k.rows("events") as any[]).filter((e) => e.status === "active");
     return { k, family, live };

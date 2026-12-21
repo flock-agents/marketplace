@@ -168,7 +168,7 @@ describe("the trip-setup skill", () => {
     expect(skill).not.toContain("never in the family group");
   });
   it("(b, live 35895) the mix of trains and flights is the family's call: their answer is saved and found again", () => {
-    expect(skill).toContain("Fly both ways, or go by train both ways?");
+    expect(skill).toContain("flights both ways or trains both ways is the family's to settle");
     expect(skill).toContain("save their answer with `set_brief { travel_modes }`, then `find` for the legs");
   });
 });

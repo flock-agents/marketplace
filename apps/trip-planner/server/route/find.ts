@@ -204,26 +204,29 @@ const finders = new WeakMap<object, Finder>();
 export const setFinder = (kit: object, f: Finder) => { finders.set(kit, f); };
 export const finderOf = (kit: object): Finder | undefined => finders.get(kit);
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+/** An amount in its own currency: "₹5,063", "EUR 58". */
+export const money = (n: number, currency = "INR") => (currency === "INR" ? `₹${Math.round(n).toLocaleString("en-IN")}` : `${currency} ${Math.round(n).toLocaleString("en")}`);
 const KIND_FITS: Record<string, string[]> = { hotel: ["hotel", "resort", "other"], vacation_rental: ["homestay", "airbnb", "other"] };
 const TYPE_WORDS: Record<string, string> = { hotel: "a hotel", vacation_rental: "a holiday rental" };
 const KIND_WORDS: Record<string, string> = { hotel: "a hotel", resort: "a resort", homestay: "a homestay", airbnb: "an Airbnb", other: "another kind of stay" };
 
+/** An option's price, only when it can be held against the brief's budgets: those are in rupees (search/schema.ts). */
+const rupeePrice = (item: CandidateInput): number | undefined => ((item.offer?.currency ?? "INR") === "INR" ? item.offer?.price_total : undefined);
 /**
  * How an option misses what the family asked (batch live 35895 a), in their words: a stay's price a night against their range,
  * its kind against theirs, a must-have its data says it lacks; a flight's price a person against their budget. [] when it fits.
- * What the data cannot show is never a miss (Task 9 fix C1).
+ * What the data cannot show is never a miss (Task 9 fix C1), and nor is a price in another currency than the budget's.
  */
 export function missesOf(item: CandidateInput, brief: Record<string, any> | null, o: { nights: number; travellers: number }): string[] {
   const out: string[] = [];
-  const price = item.offer?.price_total;
+  const price = rupeePrice(item);
   if (item.kind === "stay") {
     const max = brief?.stay_budget_per_night, min = brief?.stay_budget_min_per_night;
-    const range = min != null && max != null ? `${inr(min)}–${Math.round(max).toLocaleString("en-IN")}` : max != null ? inr(max) : min != null ? inr(min) : "";
+    const range = min != null && max != null ? `${money(min)}–${Math.round(max).toLocaleString("en-IN")}` : max != null ? money(max) : min != null ? money(min) : "";
     if (typeof price === "number" && o.nights > 0) {
       const night = price / o.nights;
-      if (max != null && night > max) out.push(`${inr(night)} a night, over your ${range}`);
-      else if (min != null && night < min) out.push(`${inr(night)} a night, under your ${range}`);
+      if (max != null && night > max) out.push(`${money(night)} a night, over your ${range}`);
+      else if (min != null && night < min) out.push(`${money(night)} a night, under your ${range}`);
     }
     const kinds: string[] = Array.isArray(brief?.stay_kinds) ? brief!.stay_kinds : [];
     if (kinds.length && item.property_type && !(KIND_FITS[item.property_type] ?? []).some((k) => kinds.includes(k)))
@@ -233,13 +236,13 @@ export function missesOf(item: CandidateInput, brief: Record<string, any> | null
     if (musts.includes("free_cancellation") && typeof terms === "string" && terms.trim() && !/\bfree\b/i.test(terms)) out.push("no free cancellation");
   } else {
     const max = brief?.flight_budget_per_person;
-    if (item.kind === "flight" && max != null && typeof price === "number" && o.travellers > 0 && price / o.travellers > max) out.push(`${inr(price / o.travellers)} per person, over your ${inr(max)}`);
+    if (item.kind === "flight" && max != null && typeof price === "number" && o.travellers > 0 && price / o.travellers > max) out.push(`${money(price / o.travellers)} per person, over your ${money(max)}`);
   }
   return out;
 }
 /** How far an option is from fitting, for the nearest ones when none fits: its price's distance from the budget. */
 export function missDistance(item: CandidateInput, brief: Record<string, any> | null, o: { nights: number; travellers: number }): number {
-  const price = item.offer?.price_total ?? Infinity;
+  const price = rupeePrice(item) ?? Infinity;
   if (item.kind === "stay") {
     const night = price / Math.max(1, o.nights), max = brief?.stay_budget_per_night, min = brief?.stay_budget_min_per_night;
     return max != null && night > max ? night - max : min != null && night < min ? min - night : 0;

@@ -118,7 +118,7 @@ const bootRun = async (hotels: CandidateInput[] = PARALLEL) => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const woken: { name: string; payload: any }[] = [];
   let clock = new Date("2026-11-23T10:00:00Z");
-  const deps = { hotels, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock };
+  const deps = { hotels, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock, tell: async (news: any) => { woken.push({ name: "news", payload: news }); } };
   searchRoutes(hono, kit, deps);
   const r = setBrief(kit, { place: "Munnar", start_date: "2026-12-20", end_date: "2026-12-24", adults: 2, children_ages: [6], stay_budget_per_night: 6000, stay_sites: ["google"] }, "user:o");
   if (!r.ok) throw new Error(r.say);
@@ -126,7 +126,7 @@ const bootRun = async (hotels: CandidateInput[] = PARALLEL) => {
   const byName = (id: string) => Object.fromEntries((kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, id)).all() as any[]).map((c) => [c.name, c]));
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
-  const told = () => woken.filter((w) => w.name === "tell-person").map((w) => w.payload.text);
+  const told = () => woken.filter((w) => w.name === "news").map((w) => w.payload);
   return { hono, kit, deps, woken, run, byName, ops, ctx, told, setClock: (d: Date) => { clock = d; } };
 };
 const roomShots = (name: string) => [1, 2, 3].map((i) => ({ url: `https://seller/${name}/room${i}.jpg`, room: true }));
@@ -178,7 +178,7 @@ describe("look closer", () => {
     expect([rows["Misty Hills"].state, rows["Misty Hills"].reason, rows["Misty Hills"].rating]).toEqual(["dropped", "rating", 9]);
     expect([rows["Rose Cottage"].state, rows["Rose Cottage"].reason]).toEqual(["dropped", "few_reviews"]);
     expect(rows["Full House"].state).toBe("shown");
-    expect(told()).toEqual(["Found 2 stays for Munnar, take a look."]);
+    expect(told()).toEqual([{ kind: "search_done", place: "Munnar", stays_found: 2, travel_options_found: 0 }]);
     // The look is over: later details are refused.
     expect(await ops.add_details({ run_id, done: true, items: [] }, ctx)).toMatchObject({ code: "APP_REFUSED", status: 409 });
   });
