@@ -159,7 +159,7 @@ beside a meal they already eat, where the day is still short (a drink, a side or
 snacks put on for it), never the family's usual dishes, which stay as they eat them; never the same side, drink or snack twice in
 one day for that person; at a meal the family wants light, swap a dish for a denser one
 rather than add a dish or a side. A portion is never raised for a target. A dish new to them counts against the week's new dishes, so these steps use
-their own dishes first. No main dish is added to a meal they want light. When a dish on their plate changes for another
+their own dishes first. What the family asks for in this request is made, also past the week's new dishes: that count limits only what you choose yourself. No main dish is added to a meal they want light. When a dish on their plate changes for another
 reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
 what still cannot be met after these steps stays short. When a person's target stays short because one of the family's own rules (a
 need, how they eat a meal, what they said about a dish) keeps out the change that would close it, put that change in left_out as you

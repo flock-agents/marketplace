@@ -266,7 +266,7 @@ export function scoreItems(i: ScoreInput): { items: ScoreItem[] } {
   if (i.change) {
     const wishes = allNeeds(h).flatMap((n) => { const t = baselineNote(h, n, i.plan, i.numbersOf).trim(); return t ? [`  - ${nameOf(h.tree, n.node)}, "${n.text}": ${t}`] : []; });
     const means = meansText(i, now);
-    // A failing ask that names no meal falls back to the meals this run changed only; none changed, nothing goes back.
+    // A failing ask that names no meal falls back to the meals this run changed (the loop then sends every meal the request named).
     items.push({ id: "ASK", kind: "ask", key: "ask", meals: [], fallback: changedKeys, text: [
       `ASK: what the family asked now: "${i.change}"`,
       "  What changed against the plan before this request (code's):",

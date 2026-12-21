@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.8.0-beta.4
+
+- The plan prompt: what the family asks for in a request is made also past the week's new dishes; that count limits only what the planner chooses itself.
+- A failing ask sends every meal the request named back to the revise, not only the meals the scorer listed (live 27: "a protein-rich dish or snack every day" could change only the dinners). Other failing items keep their meals.
+- The Butler's skill: a liking alone is only saved, with nothing offered for it; a meal named with no dish goes straight to update_plan, never "what instead"; a target still short is said once in the chat, after that only when asked.
+
 ## 5.8.0-beta.3
 
 - The Butler's skill: how someone should eat (a target, eating lighter, more or less of something) is saved when it lasts and then also changes the meals already planned, through update_plan; a liking alone is only saved. An answer to the Butler's own offer to change meals is a request to change them. A target still short is said once, when new.

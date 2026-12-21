@@ -303,6 +303,29 @@ describe("fix round 4", () => {
     expect(r.plan.find((m) => m.date === "2026-12-17")).toEqual(range[2]);
   });
 
+  // Live 27 t5 (owner, 21 Dec): "a protein-rich dish or snack every day" changed nothing, and the ask failed naming only the dinners.
+  // The ask is about the whole request: every meal it named goes back to the revise; a meal it did not name never does.
+  it("a failing ask that names only the dinners sends every meal the request named to the revise", async () => {
+    const h3 = { ...h, routine: { ...h.routine, meals: [{ name: "Breakfast" }, { name: "Lunch" }, { name: "Dinner" }] } } as unknown as Household;
+    const at = (date: string, slot: string, dish: string): PlannedMeal => ({ date, meal: slot, status: "cook", dishes: [dish], plates: [{ who: "household", dishes: [dish] }] });
+    const day = (date: string) => [at(date, "Breakfast", "Poha"), at(date, "Lunch", "Dal rice"), at(date, "Dinner", "Phulka sabzi")];
+    const range3 = [...day("2026-12-15"), ...day("2026-12-16"), ...day("2026-12-17")];
+    const named = range3.filter((m) => m.date !== "2026-12-17").map((m) => ({ date: m.date, meal: m.meal }));
+    const listed = (user: string) => [...user.matchAll(/^- (\d{4}-\d{2}-\d{2}\|.+)$/gm)].map((m) => m[1]!).sort();
+    const asked: { purpose: string; ids: string[]; user: string }[] = [];
+    // The plan changes nothing; the revise returns each meal it is given as it was.
+    const ask: Ask = async (purpose, prompt) => { asked.push({ purpose, ids: listed(prompt.user), user: prompt.user }); return { ok: true, json: { meals: [] } as any }; };
+    const scorer: Scorer = async () => ({ ok: true, json: { items: [
+      v("ask", "ask", false, { why: "no meal changed", change: "add a protein-rich dish or snack each day", meals: ["2026-12-15 Dinner", "2026-12-16 Dinner"] }),
+      v("variety", "variety", false, { why: "poha twice", change: "vary a breakfast", meals: ["2026-12-17 Breakfast"] }),
+    ] } as Scores });
+    await planLoop(ask, scorer, { ...base, household: h3, range: range3, change: "a protein-rich dish or snack every day", targets: named, planned: range3 });
+    const revise = asked.find((x) => x.purpose === "revise")!;
+    expect(revise.ids).toEqual(named.map((t) => `${t.date}|${t.meal}`).sort());
+    expect(revise.user).toContain("the change asked: no meal changed What to change: add a protein-rich dish or snack each day");
+    expect(revise.ids).not.toContain("2026-12-17|Breakfast");
+  });
+
   // Ruling 2: every tracked person may get a portion row, not only those with a target or an amount wish.
   it("every tracked person is a portion holder when tracking is on", () => {
     const t = { tree: [{ id: "household", kind: "household", nutrition: { on: true } }, { id: "a", kind: "person", needs: [] }, { id: "b", kind: "person", needs: [], targets: [{ nutrient: "protein_g", min: 60 }] }] } as unknown as Household;

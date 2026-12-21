@@ -18,7 +18,7 @@ import { checkPlan, forbiddenBy, hardNeedBreakList, isPairing, pairingParts, typ
 export { forbiddenBy, hardNeedBreakList, pairingParts, type HardBreak };
 import { readContents, type ContentsBook, type ContentsRead } from "./contents";
 import { planStep, type LeftOut, type Target } from "./plan";
-import { failing, failingCount, scoresLog, total, type Note, type ScoreInput, type Scorer, type Scores } from "./score";
+import { failing, failingCount, reasonOf, scoresLog, total, type Note, type ScoreInput, type Scorer, type Scores } from "./score";
 import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 import { dayNumbers, gapText, plateNumbers, portionLines, servingsOf, portionsMissing, staleNumbers, targetGaps, tracked, withMealPortions, type DayNumbers, type DishNumbers, type Nutrient, type NumbersBook, type NumbersRead, type Portion } from "./nutrition";
@@ -417,7 +417,16 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   const scores: Scores = scored.ok ? scored.json : { items: [] };
   // One revise, of the failing meals the plan was given, with every failing item's why and what to change (score.ts failing). Its
   // answer is the plan: no second scoring, no choosing between rounds.
-  const fails = i.revise === false ? [] : [...failing(scores)].filter(([k]) => given.has(k) && best.some((m) => mealKey(m) === k));
+  // A failing ask is about the whole request: the revise gets every meal the request named, not only the meals the scorer listed
+  // (owner, 21 Dec; live 27 t5: "every day" failed at the dinners only, so her breakfasts and lunches could not change). Every
+  // other failing item keeps its own meals.
+  const failMap = failing(scores);
+  const askWhy = scores.items.filter((x) => !x.ok && x.kind === "ask" && reasonOf(x)).map((x) => `the change asked: ${reasonOf(x)}`);
+  if (askWhy.length) for (const k of given) {
+    const had = failMap.get(k) ?? [];
+    if (!had.some((w) => askWhy.includes(w))) failMap.set(k, [...had, ...askWhy]);
+  }
+  const fails = i.revise === false ? [] : [...failMap].filter(([k]) => given.has(k) && best.some((m) => mealKey(m) === k));
   let revised: string[] = [];
   if (fails.length) {
     // Each with its portions now.
