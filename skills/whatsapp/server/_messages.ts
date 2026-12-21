@@ -3,6 +3,7 @@
  * document or sticker as a short placeholder with what WhatsApp says about it (kind, caption, file
  * name, size). Media is never downloaded: nothing here reads a message's url or media key.
  */
+import { createHash } from "crypto";
 
 export type MediaKind = "photo" | "video" | "voice" | "audio" | "document" | "sticker" | "location" | "contact" | "poll";
 
@@ -11,7 +12,18 @@ export interface MediaNote { kind: MediaKind; caption?: string; fileName?: strin
 
 /** One message as stored. `at` is ms since the epoch. `from` is the sender's name when it came; who sent it is
  *  worked out again from `fromJid` when it is read (Store.senderOf). */
-export interface StoredMessage { id: string; at: number; fromJid: string; from: string; mine: boolean; text: string; media?: MediaNote }
+export interface StoredMessage { id: string; at: number; fromJid: string; from: string; mine: boolean; text: string; media?: MediaNote;
+  /** The sender's other id (a phone number's private @lid, or the reverse), when WhatsApp gave both. */
+  fromAlt?: string;
+  /** Its flockMark before it was edited or deleted: a reader may have marked it as it was. */
+  markBefore?: string }
+
+/** How earlier Flock versions marked the last message a routine read (they keep no message id), so it goes on from there. */
+export const flockMark = (m: { from: string; time: string; text: string }): string =>
+  createHash("sha256").update(JSON.stringify([m.from, m.time, m.text])).digest("hex").slice(0, 24);
+
+/** Deleted by its sender or an admin: its row stays, with no text, since a reader may go on from it; it is never shown. */
+export const isDeleted = (m: StoredMessage): boolean => !m.text;
 
 /** The jids that are never a chat of the person's: status updates, broadcast lists, channels. */
 export function isIgnoredJid(jid: string | null | undefined): boolean {
@@ -73,16 +85,18 @@ export function mediaOf(content: any): MediaNote | undefined {
 /** What WhatsApp uses for housekeeping, never shown as a message. */
 function isHousekeeping(content: any): boolean {
   if (!content) return true;
-  if (content.protocolMessage || content.reactionMessage || content.pollUpdateMessage || content.keepInChatMessage) return true;
+  if (content.protocolMessage || content.reactionMessage || content.pollUpdateMessage || content.keepInChatMessage || content.secretEncryptedMessage) return true;
   if (content.senderKeyDistributionMessage && Object.keys(content).length === 1) return true;
   return false;
 }
 
 const MAX_TEXT = 4000;
 
+const wordsOf = (content: any): string | undefined => clean(content?.conversation) ?? clean(content?.extendedTextMessage?.text);
+
 /** The text a message shows: its words, else a placeholder such as `[photo]` with the caption. */
 export function textOf(content: any, media?: MediaNote): string {
-  const words = clean(content?.conversation) ?? clean(content?.extendedTextMessage?.text);
+  const words = wordsOf(content);
   if (words) return words.length > MAX_TEXT ? `${words.slice(0, MAX_TEXT)} [message cut, ${words.length} characters]` : words;
   if (media) return `[${media.kind}]${media.caption ? ` ${media.caption}` : ""}`;
   return "[message]";
@@ -111,6 +125,7 @@ export function toStored(msg: any, nameOf: (jid: string) => string): StoredMessa
   if (isHousekeeping(content)) return null;
   const mine = !!msg.key?.fromMe;
   const fromJid = mine ? "me" : senderJidOf(msg.key, chat);
+  const fromAlt = mine || !isGroupJid(chat) ? undefined : [msg.key.participant, msg.key.participantAlt].find((id) => id && id !== fromJid);
   const media = mediaOf(content);
   const seconds = toNumber(msg.messageTimestamp) ?? 0;
   const from = mine ? "me" : clean(msg.pushName) ?? nameOf(fromJid);
@@ -122,7 +137,28 @@ export function toStored(msg: any, nameOf: (jid: string) => string): StoredMessa
     mine,
     text: textOf(content, media),
     ...(media ? { media } : {}),
+    ...(fromAlt ? { fromAlt } : {}),
   };
+}
+
+/** What WhatsApp's `update` of the message `m` makes of it: the new words of an edit (a file keeps its name and label), or
+ *  no text for a deletion; null for any other update (read, starred, an edit with no content). */
+export function changeOf(update: any, m: StoredMessage): Pick<StoredMessage, "text" | "media"> | null {
+  if (update?.message === null) return { text: "", media: undefined };
+  const content = unwrap(update?.message);
+  const words = wordsOf(content);
+  const media = mediaOf(content);
+  if (!words && !media) return null;
+  if (!m.media && !media) return { text: textOf(content) };
+  const file = { ...m.media, ...media, caption: words?.slice(0, 500) ?? media?.caption } as MediaNote;
+  return { text: textOf(null, file), media: file };
+}
+
+/** Whether the sender in `key` wrote `m`, by either of their ids: only they may edit it (anyone's app can claim to). */
+export function isAuthor(key: any, m: StoredMessage): boolean {
+  if (m.mine || key?.fromMe) return m.mine === !!key?.fromMe;
+  if (!isGroupJid(chatJidOf(key))) return true;
+  return [key?.participant, key?.participantAlt].some((id) => !!id && (id === m.fromJid || id === m.fromAlt));
 }
 
 /** A jid's phone number as a person reads it ("+919812345678"), or the jid's own id. */

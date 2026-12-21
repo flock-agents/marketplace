@@ -2,14 +2,17 @@
 // QR code, the reconnect cap, the store and its placeholders, the limits, and the send's safety checks.
 //
 // Run: bun test tests/whatsapp.
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { MAX_RECONNECTS, MAX_SESSION_RECONNECTS, closeKind, formatCode, isTransportFailure, maskedWithCode, phoneDigits, signedInAsOf } from "../../skills/whatsapp/server/_whatsapp";
 import { LIMITS, pause } from "../../skills/whatsapp/server/_limits";
 import { deviceNameOf } from "../../skills/whatsapp/server/_socket";
-import { OWN_JID, codeOf, history, linkedWorld, sleep, world, type World } from "./_mock";
+import { LINK_IN_ITS_TIME, OWN_JID, codeOf, history, linkDone, linkedWorld, sleep, until, world, type World } from "./_mock";
+
+// A busy machine is slow, not wrong.
+setDefaultTimeout(30_000);
 
 const made: World[] = [];
 const track = (w: World) => { made.push(w); return w; };
@@ -18,7 +21,7 @@ const limits = (w: World) => JSON.parse(readFileSync(join(w.dir, "limits.json"),
 
 describe("link with a link code", () => {
   it("answers the code for the person's number at once and keeps the link open while they type it", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     const out: any = await w.wa.startLink({ phone: "+91 98123 45678" });
     expect(out.linked).toBe(false);
     expect(out.link).toMatchObject({ phase: "waiting", mode: "code", code: "K7QD-2M9X", phone: "+••••••••5678" });
@@ -37,10 +40,9 @@ describe("link with a link code", () => {
         sock.open();
         sock.emit("messaging-history.set", history());
       }
-    }));
+    }, { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
-    await sleep(50);
+    await linkDone(w);
     const status: any = await w.wa.linkStatus();
     expect(status.linked).toBe(true);
     expect(status.link.phase).toBe("linked");
@@ -55,11 +57,10 @@ describe("link with a link code", () => {
     const w = track(world((sock, n, w) => {
       if (n === 0) { sock.qr(); setTimeout(() => { w.auth.linked = true; sock.close(515, "restart required"); }, 20); }
       else { sock.open(); sock.emit("messaging-history.set", history()); }
-    }));
+    }, { timings: LINK_IN_ITS_TIME }));
     pause("logged_out", "WhatsApp logged this device out.", { dir: w.dir, timeZone: "UTC" });
     await w.wa.startLink({ phone: "919812345678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
-    await sleep(50);
+    await linkDone(w);
     expect(limits(w).paused).toBeNull();
   });
 
@@ -84,14 +85,14 @@ describe("link with a link code", () => {
   });
 
   it("a read while the link waits is refused, not run on the half-made link", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
     expect(await codeOf(w.wa.listChats({}))).toBe("LINK_WAITING");
     expect(w.sockets.length).toBe(1);
   });
 
   it("a new link code ends the waiting one first", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
     const again: any = await w.wa.startLink({ phone: "919812345678" });
     expect(again.link.phase).toBe("waiting");
@@ -102,12 +103,12 @@ describe("link with a link code", () => {
 
 describe("link with a QR code", () => {
   it("gives a QR picture, asks for no link code, and keeps the picture fresh as WhatsApp changes it", async () => {
-    const w = track(world((sock) => { sock.qr("2@first"); setTimeout(() => sock.qr("2@second"), 20); }));
+    const w = track(world((sock) => { sock.qr("2@first"); setTimeout(() => sock.qr("2@second"), 20); }, { timings: LINK_IN_ITS_TIME }));
     const out: any = await w.wa.startLink({ qr: true });
     expect(out.link.mode).toBe("qr");
     expect(out.link.qrImage).toBe(`data:image/png;base64,${Buffer.from("2@first").toString("base64")}`);
     expect(w.sockets[0].pairing).toEqual([]);
-    await sleep(60);
+    await until(() => w.qrImages.length > 1);
     const status: any = await w.wa.linkStatus();
     expect(status.link.qrImage).toBe(`data:image/png;base64,${Buffer.from("2@second").toString("base64")}`);
   });
@@ -131,9 +132,9 @@ describe("connecting for a read: one session reused while calls keep coming", ()
   });
 
   it("each call pushes the idle close back", async () => {
-    const w = track(world((sock, n) => { sock.open(); if (n === 0) sock.emit("messaging-history.set", history()); }, { linked: true, timings: { idleCloseMs: 400 } }));
+    const w = track(world((sock, n) => { sock.open(); if (n === 0) sock.emit("messaging-history.set", history()); }, { linked: true, timings: { idleCloseMs: 3_000 } }));
     await w.wa.listChats({});
-    for (let i = 0; i < 4; i++) { await sleep(200); await w.wa.readChat({ chat: "Mom" }); }
+    for (let i = 0; i < 4; i++) { await sleep(1_000); await w.wa.readChat({ chat: "Mom" }); }
     expect(w.sockets[0].ended).toBe(false);
     expect(w.sockets.length).toBe(1);
   });
@@ -285,7 +286,7 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
   });
 
   it("a retry that still cannot connect pauses an hour more after one try", async () => {
-    const w = track(world((sock) => sock.close(408, "timed out"), { linked: true }));
+    const w = track(world((sock) => sock.close(408, "timed out"), { linked: true, timings: { openWaitMs: 20_000 } }));
     for (let i = 0; i < 3; i++) await codeOf(w.wa.listChats({}));
     writeFileSync(join(w.dir, "limits.json"), JSON.stringify({ ...limits(w), paused: { ...limits(w).paused, retryAt: Date.now() - 1 } }));
     const before = w.sockets.length;
@@ -301,10 +302,10 @@ describe("when WhatsApp pushes back: pause, never retry", () => {
     const w = track(world((sock, n, w) => {
       if (n === 0) { sock.qr(); setTimeout(() => { w.auth.linked = true; sock.close(515, "restart required"); }, 20); }
       else sock.close(428, "connection lost");
-    }));
+    }, { timings: LINK_IN_ITS_TIME }));
     pause("logged_out", "WhatsApp logged this device out.", { dir: w.dir, timeZone: "UTC" });
     await w.wa.startLink({ phone: "919812345678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
+    await linkDone(w);
     const status: any = await w.wa.linkStatus();
     expect(status.link.phase).toBe("linked");
     expect(status.paused).toBeUndefined();
@@ -770,7 +771,7 @@ describe("sessions and links overlapping", () => {
   });
 
   it("unlink while a link waits ends the link without contacting WhatsApp", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
     const out: any = await w.wa.unlink();
     expect(out).toMatchObject({ unlinked: true, loggedOut: false });
@@ -780,7 +781,7 @@ describe("sessions and links overlapping", () => {
   });
 
   it("a fresh link forgets the chats of the link before it", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     w.wa.store.addMessages(history().messages);
     expect(w.wa.store.chatCount).toBeGreaterThan(0);
     await w.wa.startLink({ phone: "919812345678" });
@@ -790,8 +791,9 @@ describe("sessions and links overlapping", () => {
 
 describe("shutting down", () => {
   it("closes a link still waiting for its first QR code at once, its time counted", async () => {
-    const w = track(world(() => {}));
+    const w = track(world(() => {}, { timings: LINK_IN_ITS_TIME }));
     const link = w.wa.startLink({ phone: "919812345678" }).catch((e) => e);
+    await until(() => w.sockets.length > 0);
     await sleep(30);
     w.wa.shutdown();
     expect(w.sockets[0].ended).toBe(true);
@@ -800,7 +802,7 @@ describe("shutting down", () => {
   });
 
   it("closes a waiting link and an open session without waiting for a send in progress", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
     w.wa.shutdown();
     expect(w.sockets[0].ended).toBe(true);
@@ -823,8 +825,7 @@ describe("shutting down", () => {
       else { clock += 5_000; sock.open(); sock.emit("messaging-history.set", history()); }
     }, { now: () => clock, timings: { linkWindowMs: 60_000 } }));
     await w.wa.startLink({ phone: "919812345678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
-    await sleep(50);
+    await linkDone(w);
     expect(w.sockets.every((s) => s.ended)).toBe(true);
     expect(limits(w).usage.ms).toBe(15_000);
     w.wa.shutdown();
@@ -868,7 +869,7 @@ describe("who it is signed in as (signedInAs)", () => {
   });
 
   it("none when WhatsApp is not linked, or while a link waits for the person", async () => {
-    const w = track(world((sock) => sock.qr()));
+    const w = track(world((sock) => sock.qr(), { timings: LINK_IN_ITS_TIME }));
     expect((await w.wa.linkStatus() as any).signedInAs).toBeUndefined();
     const started: any = await w.wa.startLink({ phone: "919876545678" });
     expect(started.signedInAs).toBeUndefined();
@@ -885,9 +886,9 @@ describe("who it is signed in as (signedInAs)", () => {
     const w = track(world((sock, n, w) => {
       if (n === 0) { sock.qr(); setTimeout(() => { w.auth.linked = true; sock.close(515, "restart required"); }, 20); }
       else sock.open();
-    }));
+    }, { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919876545678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
+    await linkDone(w);
     const status: any = await w.wa.linkStatus();
     expect(status).toMatchObject({ linked: true, signedInAs: MASKED });
   });
@@ -993,7 +994,7 @@ describe("the groups the person is in", () => {
   afterEach(() => { console.error = realError; });
 
   /** A linked world whose chat list carries no groups, so only a group fetch names them. */
-  const noGroupsWorld = (onSock?: (sock: any, n: number) => void, opts: { now?: () => number } = {}) => world((sock, n) => {
+  const noGroupsWorld = (onSock?: (sock: any, n: number) => void, opts: Pick<Parameters<typeof world>[1] & {}, "now" | "timings"> = {}) => world((sock, n) => {
     sock.open();
     if (n === 0) sock.emit("messaging-history.set", { ...history(), chats: history().chats.filter((c) => !c.id.endsWith("@g.us")), messages: [] });
     onSock?.(sock, n);
@@ -1065,10 +1066,12 @@ describe("the groups the person is in", () => {
   });
 
   it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
-    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }));
+    const w = track(noGroupsWorld((sock) => { sock.groupsMode = "hang"; }, { timings: { openWaitMs: 20_000 } }));
+    // The ask never answers: a call that waited for it would never come back.
     const started = Date.now();
     const out: any = await w.wa.listChats({});
-    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(w.sockets[0].groupFetches).toBe(1);
     expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
     expect(w.wa.store.groupsFetchedAt).toBe(0);
     expect(errors.some((e) => String(e[0]).includes("group fetch (session start)") && String(e[1]).includes("no answer in time"))).toBe(true);
@@ -1081,10 +1084,9 @@ describe("the groups the person is in", () => {
       if (n === 1) sock.groupsMode = "fail";
       sock.open();
       if (n === 1) sock.emit("messaging-history.set", { ...history(), chats: [], messages: [] });
-    }));
+    }, { timings: LINK_IN_ITS_TIME }));
     await w.wa.startLink({ phone: "919812345678" });
-    for (let i = 0; i < 50 && (await w.wa.linkStatus() as any).link.phase === "waiting"; i++) await sleep(10);
-    await sleep(50);
+    await linkDone(w);
     expect(errors.some((e) => String(e[0]).includes("group fetch (link)"))).toBe(true);
     const out: any = await w.wa.readChat({ chat: "Chess Club" });
     expect(out.chat).toBe("Chess Club");

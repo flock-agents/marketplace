@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.5-beta.1
+
+- Everything that came while Flock was away arrives on one connection (prod 2026-12-20: groups ran 15 to 21 hours behind). The WhatsApp library asked for one batch of 100 waiting items per connection and never for the next. The fix is upstream's own (Baileys PR #3014, released in 7.2.0), carried as a patch on the pinned 7.0.0-rc14, so the saved link is read and written exactly as before, in both directions.
+- A read says how complete it is (`freshness: {complete}`, and for a read of one chat `newestAt`, when its newest message was sent). Only WhatsApp's own end marker makes it complete; before, a 15 second wait that ran out counted as up to date. This is for the agent only: no person is told a read is incomplete, a scheduled run with nothing useful says nothing, and only someone who asks about a chat hears up to when it was read. After a gap, a scheduled run passes on only what is still useful now, never a summary of old messages. Calls wait at most 40 seconds for the rest; the connection then stays open while messages keep coming, about 6 minutes after the last call at most. A chat not found meanwhile is `STILL_CATCHING_UP`, not gone.
+- `read-chat` takes `after` (the `next` of an earlier answer): the messages that came since, at most 30 a page, with `more: true` while more wait. A reader goes on in the order messages came, so none is skipped: neither past 30, nor one that comes late with an earlier time. The mark an earlier Flock kept is understood.
+- Each message says when it was `sent` on the family's clock, beside the time `now`, so an old message's "today" is not taken for today.
+- While everything that waited comes in, it is on disk about 3 seconds after WhatsApp handed it over (the library alone holds it back up to 30 seconds), and at once when a connection closes or the server stops: WhatsApp never sends it again, so a hard kill loses those 3 seconds at most. 150 messages are kept per chat (was 60): over a day of the busiest group seen, so what a reader has not had yet is still here.
+- A message edited or deleted after it came is read as it is now, also when the change comes on a later connection: the new words in its place (a file keeps its name and label), a deleted one not at all. Only the message's own sender can edit it, whatever another member's app claims; for that the library no longer merges an edit into its message (one line in our patch). A change to a message already given to a routine is not given again.
+
 ## 2.3.4
 - Release of the betas below as a plain version.
 

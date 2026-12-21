@@ -1,0 +1,148 @@
+diff --git a/lib/Defaults/index.js b/lib/Defaults/index.js
+index b341e9d4c78de85f77a32869fb81c83e54788e0b..80018852e41308e9ae842494625ce7ff161412c4 100644
+--- a/lib/Defaults/index.js
++++ b/lib/Defaults/index.js
+@@ -118,6 +118,10 @@ export const MEDIA_KEYS = Object.keys(MEDIA_PATH_MAP);
+ /** 120s timeout for history sync stall detection, same as WA Web's handleChunkProgress / restartPausedTimer (g = 120) */
+ export const HISTORY_SYNC_PAUSED_TIMEOUT_MS = 120000;
+ export const MIN_PREKEY_COUNT = 5;
++/** stanzas asked for in each offline_batch request during the offline catch-up */
++export const OFFLINE_BATCH_SIZE = 100;
++/** quiet time after the last offline stanza before the next batch is requested, same as WA Web's WAWebOfflineHandler (E = 100) */
++export const OFFLINE_BATCH_DEBOUNCE_MS = 100;
+ export const INITIAL_PREKEY_COUNT = 812;
+ export const UPLOAD_TIMEOUT = 30000; // 30 seconds
+ export const TimeMs = {
+diff --git a/lib/Socket/socket.js b/lib/Socket/socket.js
+index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc86243679 100644
+--- a/lib/Socket/socket.js
++++ b/lib/Socket/socket.js
+@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
+ import { URL } from 'url';
+ import { promisify } from 'util';
+ import { proto } from '../../WAProto/index.js';
+-import { DEF_CALLBACK_PREFIX, DEF_TAG_PREFIX, INITIAL_PREKEY_COUNT, MIN_PREKEY_COUNT, NOISE_WA_HEADER, PROCESSABLE_HISTORY_TYPES, TimeMs, UPLOAD_TIMEOUT } from '../Defaults/index.js';
++import { DEF_CALLBACK_PREFIX, DEF_TAG_PREFIX, INITIAL_PREKEY_COUNT, MIN_PREKEY_COUNT, NOISE_WA_HEADER, OFFLINE_BATCH_DEBOUNCE_MS, OFFLINE_BATCH_SIZE, PROCESSABLE_HISTORY_TYPES, TimeMs, UPLOAD_TIMEOUT } from '../Defaults/index.js';
+ import { QueryIds, ReachoutTimelockEnforcementType } from '../Types/index.js';
+ import { DisconnectReason, XWAPaths } from '../Types/index.js';
+ import { addTransactionCapability, aesEncryptCTR, bindWaitForConnectionUpdate, buildPairingQRData, bytesToCrockford, configureSuccessfulPairing, Curve, derivePairingCodeKey, generateLoginNode, generateMdTagPrefix, generateRegistrationNode, getCodeFromWSError, getCompanionPlatformId, getErrorCodeFromStreamError, getNextPreKeysNode, makeEventBuffer, makeNoiseHandler, promiseTimeout, signedKeyPair, xmppSignedPreKey } from '../Utils/index.js';
+@@ -273,6 +273,11 @@ export const makeSocket = (config) => {
+     let epoch = 1;
+     let keepAliveReq;
+     let qrTimer;
++    /** true between the offline_preview and the offline end marker of the current connection */
++    let offlineCatchUpActive = false;
++    /** offline stanzas received since the last offline_batch request */
++    let offlineStanzasSinceRequest = 0;
++    let offlineBatchTimer;
+     let closed = false;
+     const socketEndHandlers = [];
+     /** log & process any unexpected errors */
+@@ -442,6 +447,9 @@ export const makeSocket = (config) => {
+         await noise.decodeFrame(data, frame => {
+             // reset ping timeout
+             lastDateRecv = new Date();
++            if (!(frame instanceof Uint8Array)) {
++                noteOfflineStanza(frame);
++            }
+             let anyTriggered = false;
+             anyTriggered = ws.emit('frame', frame);
+             // if it's a binary node
+@@ -478,6 +486,7 @@ export const makeSocket = (config) => {
+         logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed');
+         clearInterval(keepAliveReq);
+         clearTimeout(qrTimer);
++        stopOfflineCatchUp();
+         ws.removeAllListeners('close');
+         ws.removeAllListeners('open');
+         ws.removeAllListeners('message');
+@@ -802,13 +811,63 @@ export const makeSocket = (config) => {
+     ws.on('CB:ib,,downgrade_webclient', () => {
+         void end(new Boom('Multi-device beta not joined', { statusCode: DisconnectReason.multideviceMismatch }));
+     });
++    /**
++     * The server delivers the offline catch-up one batch per offline_batch request and
++     * holds the rest, live stanzas included, until asked again. WA Web
++     * (WAWebOfflineHandler) asks for the next batch as soon as the previous one
++     * has arrived, so keep asking until the offline end marker comes.
++     */
++    const requestOfflineBatch = async () => {
++        offlineStanzasSinceRequest = 0;
++        try {
++            await sendNode({
++                tag: 'ib',
++                attrs: {},
++                content: [{ tag: 'offline_batch', attrs: { count: OFFLINE_BATCH_SIZE.toString() } }]
++            });
++        }
++        catch (error) {
++            logger.warn({ error }, 'failed to request offline batch');
++            // the server holds everything after the current batch until it is asked again,
++            // so a lost request would stall the catch-up while the socket stays open
++            if (offlineCatchUpActive && !closed && ws.isOpen) {
++                clearTimeout(offlineBatchTimer);
++                offlineBatchTimer = setTimeout(() => {
++                    offlineBatchTimer = undefined;
++                    if (offlineCatchUpActive && !closed) {
++                        void requestOfflineBatch();
++                    }
++                }, OFFLINE_BATCH_DEBOUNCE_MS);
++            }
++        }
++    };
++    const stopOfflineCatchUp = () => {
++        offlineCatchUpActive = false;
++        offlineStanzasSinceRequest = 0;
++        clearTimeout(offlineBatchTimer);
++        offlineBatchTimer = undefined;
++    };
++    /** counts a stanza of the offline catch-up and asks for the next batch once the current one stops arriving */
++    const noteOfflineStanza = (frame) => {
++        if (!offlineCatchUpActive || frame.attrs?.offline === undefined) {
++            return;
++        }
++        offlineStanzasSinceRequest += 1;
++        clearTimeout(offlineBatchTimer);
++        offlineBatchTimer = setTimeout(() => {
++            offlineBatchTimer = undefined;
++            if (closed || !offlineCatchUpActive || !offlineStanzasSinceRequest) {
++                return;
++            }
++            logger.debug({ received: offlineStanzasSinceRequest }, 'requesting next offline batch');
++            void requestOfflineBatch();
++        }, OFFLINE_BATCH_DEBOUNCE_MS);
++    };
+     ws.on('CB:ib,,offline_preview', async (node) => {
+         logger.info('offline preview received', JSON.stringify(node));
+-        await sendNode({
+-            tag: 'ib',
+-            attrs: {},
+-            content: [{ tag: 'offline_batch', attrs: { count: '100' } }]
+-        });
++        stopOfflineCatchUp();
++        offlineCatchUpActive = true;
++        await requestOfflineBatch();
+     });
+     ws.on('CB:ib,,edge_routing', (node) => {
+         const edgeRoutingNode = getBinaryNodeChild(node, 'edge_routing');
+@@ -830,6 +889,7 @@ export const makeSocket = (config) => {
+     });
+     // called when all offline notifs are handled
+     ws.on('CB:ib,,offline', (node) => {
++        stopOfflineCatchUp();
+         const child = getBinaryNodeChild(node, 'offline');
+         const offlineNotifs = +(child?.attrs.count || 0);
+         logger.info(`handled ${offlineNotifs} offline messages/notifications`);
+diff --git a/lib/Utils/event-buffer.js b/lib/Utils/event-buffer.js
+--- a/lib/Utils/event-buffer.js
++++ b/lib/Utils/event-buffer.js
+@@ -425,7 +425,8 @@
+         case 'messages.update':
+             const msgUpdates = eventData;
+             for (const { key, update } of msgUpdates) {
+-                const keyStr = stringifyMessageKey(key);
++                // an edit is given out on its own, one per sender, never merged into the message: who sent it stays known
++                const keyStr = stringifyMessageKey(key) + (update.message ? `,${key.participant}` : '');
+                 const existing = data.historySets.messages[keyStr] || data.messageUpserts[keyStr]?.message;
+                 if (existing) {
+                     Object.assign(existing, update);
