@@ -159,7 +159,7 @@ function confirmPart(asks: OpenAsk[]): string {
   const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
   return [list,
     "Ask them as worded, warmer if you like; nothing else in the message, and nothing said or saved read back. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
-    "Their reply: planner_tell { lines }, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
+    "Their reply: planner_tell { lines }, with your own message that asked before it, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
   ].join("\n");
 }
 

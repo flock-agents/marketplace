@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.6.3-beta.2
+
+- "Anything special, like something someone doesn't eat, an allergy, ..." is no longer passed over. Before your first plan it now closes only when you were really asked and replied, or when you gave the answer yourself. Before, two replies to other messages, or two messages the planner could not read, closed it, and the first plan could be made without anyone asking about allergies.
+- It is still asked twice at most: say no, or leave it twice, and your plan follows.
+- A message the planner could not read no longer counts as your answer to any setup question; it is read again.
+- The same short answer given twice ("no" to one question, then "no" to the next) is read both times.
+
 ## 5.6.3-beta.1
 
 - "This is what your home buys regularly: ... Do you want me to remind you when things might be running out?" now comes at the end of the next morning message, once, instead of the moment your orders were read, in the middle of whatever you were talking about.

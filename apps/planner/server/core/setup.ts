@@ -84,7 +84,7 @@ export const CONFIRM_MAX = 2;
 export const REVIEW_ID = "review";
 
 /** No setup question is asked more than this many times (owner, 17 Dec: live, one was asked 6 times). Each family reply after
- *  a question was put to them with no answer read for it counts one ask (cycle.ts countAsks, a failed read too); at this many
+ *  a question was put to them with no answer read for it counts one ask (cycle.ts countAsks; never a failed read); at this many
  *  it is closed (cycle.ts capAsks) and the flow moves on. Kept in setup.asks. */
 export const MAX_ASKS = 2;
 /** The setup questions a status puts to the family now: an ask step's ids, or the confirms it hands out ("anything special?",
