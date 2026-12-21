@@ -115,8 +115,7 @@ export function planMessage(r: ReminderText): string {
 
 /** The shopping message, on the morning message only (owner, 14 Dec; the morning since 18 Dec): tomorrow's cart on each shop, once ("Tomorrow's cart on Zepto: milk,
  *  curd, about ₹95. Remove any, or say order."), with how far a shop copied in the evening is from free delivery; or what was
- *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block, so it reads the same on
- *  WhatsApp, in the family group and in the app chat. "" when there is nothing on tomorrow's cart. */
+ *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block. "" when there is nothing on tomorrow's cart. */
 export function shoppingMessage(r: ReminderText): string {
   if (r.empty || r.which !== "morning") return "";
   const head: string[] = [];
@@ -146,10 +145,6 @@ export const reminderMessages = (r: ReminderText): string[] => [planMessage(r), 
 /** The link to the Week page, opening the week planned (`weekStart`, its Monday). `flock_scope=app` marks it for Flock, which signs
  *  the person in to this app only and drops the marker. */
 export function weekLink(basePath: string, weekStart?: string): string { return `${basePath}/?flock_scope=app#/week${weekStart ? `?week=${weekStart}` : ""}`; }
-
-/** What the agent is told to do with a planned week's message: the message as it is (its link is the only one, signed in to
- *  this app), and nothing after. */
-export const WEEK_SEND_TEXT = "Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. After sending it, end your turn.";
 
 // ── Recipe links ──
 

@@ -19,7 +19,7 @@
 // runs the same re-read on the person's press (settleForPress, R34): it sends only when the read shows nothing went out.
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "../store";
-import { extractEmailAddress } from "../lib/draft-eligibility";
+import { extractEmailAddress } from "../lib/email-address";
 import { parseGmailDateTime } from "../lib/gmail-date";
 import type { ReadTurnResult } from "../platform-ext";
 import { sendUnconfirmedRefusal, sentRefusal, type DraftRefusal } from "./rules";

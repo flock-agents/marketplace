@@ -127,7 +127,7 @@ function connectOwnPart(step: Extract<Step, { do: "connect_own" }>, interview = 
   ].join("\n");
 }
 
-export const SEND_PLAN_RULE = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
+export const SEND_PLAN_RULE = "send its message as it is, with nothing of your own before or after it";
 
 /** Each planner_ tool is one of the app's operations, also reachable by its route when the tool is not there (a run where
  *  planner_plan was missing ended with no plan and the family told it was all set). */

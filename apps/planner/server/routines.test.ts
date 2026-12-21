@@ -12,7 +12,6 @@ import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
-import { SEND_TO_LINE } from "./core/sendTo";
 import { mountOrderJobs, orderJobHandlers } from "./orderJobs";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import { PLAN_LATER, type Cycle, type TopUpResult } from "./core/cycle";
@@ -97,18 +96,18 @@ describe("weekly plan", () => {
     expect(flockRefusal(k.wakes[0].message, k.wakes[0].data)).toBeNull();
     expect(k.house().plan_time).toBe("11:00");
     const { message, data } = k.wakes[0];
-    expect(message).toBe(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
+    expect(message).toBe(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${FESTIVAL_PROMPT(MON)}`);
     for (const banned of ["saturday", "long-life", "long life", "place_order"]) expect(message.toLowerCase()).not.toContain(banned);
     // What the festival question is judged from: the family's names and their own words about fasts.
-    expect(data).toEqual({ week_start: MON, message: "Your week is planned.", send_to: ["Asha"], family: ["Asha"], observances: ["Thursday fast"] });
+    expect(data).toEqual({ week_start: MON, message: "Your week is planned.", family: ["Asha"], observances: ["Thursday fast"] });
   });
 
   it("the festival question is the agent's own judgement, always a question, never a change it makes, the date checked when it can", () => {
     const p = FESTIVAL_PROMPT(MON);
-    for (const said of ["Mon 23 Nov to Sun 29 Nov", "people's names in `family`", "`observances`", "calendar or search tool", "Want any changes?", "Always as a question", "Never change the plan", "No such day: send nothing more"])
+    for (const said of ["Mon 23 Nov to Sun 29 Nov", "people's names in `family`", "`observances`", "calendar or search tool", "Want any changes?", "Always as a question", "Never change the plan", "No such day: add nothing more"])
       expect(p).toContain(said);
     expect(p).not.toContain("\u2014");
-    expect(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
+    expect(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
   });
 
   it("a run on a Monday is about the week after", async () => {
@@ -302,7 +301,7 @@ describe("the reminders", () => {
     await run(k, "prep", MON_7PM);
     expect(k.wakes).toEqual([]);
     await run(k, "morning", MON_9AM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {} } }]);
     // The dry run changed nothing.
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("item_events")).toEqual([]);
@@ -347,20 +346,15 @@ describe("the reminders", () => {
     });
   });
 
-  it("the message goes only to the people usually home and the cook, never a visitor", async () => {
-    const k = await family({ dinner: true });
-    k.knownFamily([person("Asha"), person("Nani", false)]);
-    const platform = platformOf({ people: [{ name: "Asha" }, { name: "Nani" }], help: [{ name: "Ravi", role: "cook" }, { name: "Sunil", role: "driver" }] });
-    await reminder(k.ctx(DAILY_9AM, undefined, platform), "morning", MON_9AM);
-    expect(k.wakes[0].data.send_to).toEqual(["Asha", "Ravi"]);
-    expect(REMINDER_PROMPT("morning")).toContain(SEND_TO_LINE);
-    expect(REMINDER_PROMPT("prep")).toContain(SEND_TO_LINE);
+  it("the routines' words are only what to tell them: where it goes is Flock's", () => {
+    for (const p of [REMINDER_PROMPT("morning"), REMINDER_PROMPT("prep"), DELIVER_PROMPT, NEWS_PROMPT, FESTIVAL_PROMPT(MON)])
+      expect(p).not.toMatch(/send_to|send this message|in every chat|--- between/i);
   });
 
   it("the morning run's dry run puts nothing on a cart", async () => {
     const k = await family({ dinner: true, curd: true });
     await run(k, "morning", MON_9AM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("morning"), data: { which: "morning", date: TUE, connected: ["zepto"], since: {} } }]);
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("order_lines")).toEqual([]);
   });
@@ -372,7 +366,7 @@ describe("the reminders", () => {
     expect(k.wakes).toHaveLength(1);
     const { message, data } = k.wakes[0];
     expect(flockRefusal(message, data)).toBeNull();
-    expect(data).toEqual({ which: "morning", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" }, send_to: ["Asha"] });
+    expect(data).toEqual({ which: "morning", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" } });
     // `since` is the woken agent's own reading. Another person's agent read its own account of the same app further: the
     // wake of this agent does not move, so none of its own orders are skipped.
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-22", order_ref: "M1", items: [{ item: "milk", group: "daily", pack: "500 ml" }] }] }, "meera-agent");
@@ -396,7 +390,7 @@ describe("the reminders", () => {
     expect(message).toContain("Never read the shops' orders yourself");
     for (const s of ["import_order_history", "about 8 orders a call", "read_orders_first"]) expect(message, s).not.toContain(s);
     for (const s of ["get_reminder", "`date`", "`since`", "`empty`", "`messages`", "word for word",
-      "as its own message, in order", "nothing added", "never send a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "set_cart_line",
+      "each its own message, in order", "nothing added", "never a block", "sync: true", "sync_cart", "`ordered`", "record_order", "delivery_gap", "the app's cart as it is", "set_cart_line",
       "order_cart"]) expect(message, s).toContain(s);
     expect(message).not.toContain("answer_running_low");
     // The steps in their order: history, the message, copy its carts to the apps, the message again, send, check out, replies.
@@ -408,7 +402,7 @@ describe("the reminders", () => {
       expect(steps.every((i) => i >= 0)).toBe(true);
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       expect(p).toContain("again with the same date");
-      expect(p).toContain("Send each of that answer's `messages` as its own message, in order, word for word, nothing added");
+      expect(p).toContain("that answer's `messages`: each its own message, in order, word for word, nothing added");
       for (const old of ["`text`", "`app_text`", "`block` in"]) expect(p).not.toContain(old);
       // The family's replies to tomorrow's cart: remove is qty 0, add is set_cart_line, and a yes orders first, before payment.
       for (const s of ["\"remove the curd\"", "set_cart_line { item, qty: 0 }", "order_cart { app } for every app in `tomorrow`, called FIRST",

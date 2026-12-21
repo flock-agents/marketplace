@@ -270,6 +270,8 @@ function createSchema(db: Database): void {
   addColumns(db, "follow_up_state", [["fallback", "TEXT"]]);
   // Who the draft's reply reaches (drafts/addressing.ts, Ruling P3-R5): JSON { to, cc, recipients }, or NULL when unknown.
   addColumns(db, "draft_records", [["reply_all", "TEXT"]]);
+  // Who Gmail put on the reply it composed (drafts/addressing.ts ComposedReply), shown on the card: JSON { to, cc }, or NULL.
+  addColumns(db, "draft_records", [["composed_reply", "TEXT"]]);
   // A draft made in one of the copy's routine runs (Ruling P3-R14/R15): only these may be sent by a standing mail rule.
   addColumns(db, "draft_records", [["automated", "INTEGER NOT NULL DEFAULT 0"]]);
 }

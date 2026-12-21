@@ -23,6 +23,9 @@
 // The executor's re-check closes most of it; what remains is a seconds-wide
 // window, and the owner has accepted that.
 
+import { extractEmailAddress } from "./email-address";
+import { isOwnMessage, ownAddressSet, type OwnAddresses } from "./own-message";
+
 /** Mirror of skills/gmail/scripts/_printView PRINT_VIEW_SHOWS_DRAFTS (owner ruling 2026-09-24:
  *  print reads never answer "is a draft open"). server/ cannot import skills/ (skills ship as
  *  installed packages on real instances, not code server/src can reach); a test in
@@ -76,20 +79,13 @@ export interface EligibilityContext {
    * recipients on the card before Approve). Every other rule stands.
    */
   ownerAskedInCardChat?: boolean;
+  /** The person's other own addresses (own-message.ts), when known: a message from any of them is theirs. */
+  ownAddresses?: OwnAddresses;
 }
 
 export type Eligibility =
   | { ok: true }
   | { ok: false; reason: string; code: string };
-
-// "Display Name <a@b.com>" -> "a@b.com"; a bare address passes through.
-// Lowercased for comparison. getThread composes `from` with composeFrom(), so the
-// angle-bracket form is the norm and a bare value is the fallback.
-export function extractEmailAddress(raw: string): string {
-  const value = (raw || "").trim();
-  const m = value.match(/<([^>]+)>\s*$/);
-  return (m ? m[1] : value).trim().toLowerCase();
-}
 
 /**
  * Decide whether `thread` warrants an auto-drafted reply for `ownerEmail`.
@@ -145,9 +141,8 @@ export function decideDraftEligibility(
   // unanswered question TO them. Matching on the ADDRESS cannot make that
   // mistake, and unlike a prompt rule an agent's retry cannot talk its way past
   // it.
-  const fromOf = (m: EligibilityMessage | undefined) => extractEmailAddress(typeof m?.from === "string" ? m.from : "");
-  const fromAddr = fromOf(triggering);
-  if (fromAddr && fromAddr === owner) {
+  const own = ownAddressSet([owner, ...(context.ownAddresses ?? [])]);
+  if (isOwnMessage(triggering ?? {}, own)) {
     if (!context.ownerAskedInCardChat) {
       return refuse(
         "The newest message on this thread is your own. Nothing is waiting on a reply.",
@@ -156,7 +151,7 @@ export function decideDraftEligibility(
     }
     // R73: the owner's own ask for an update. The recipient rules read the newest message from
     // someone else; a thread only the owner has written to has no correspondent to answer.
-    const other = [...messages].reverse().find((m) => fromOf(m) !== owner);
+    const other = [...messages].reverse().find((m) => !isOwnMessage(m, own));
     if (!other) {
       return refuse(
         "Only you have written on this thread. There is no one else's message to reply to.",

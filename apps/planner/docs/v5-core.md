@@ -248,7 +248,7 @@ server/core/
   cycle.ts           the operations: message (update / feedback), plan a range
   setup.ts           status: the setup questions as the Butler asks them (before the first plan: the meals question,
                      "anything special?", the planner's own follow-ups, prep, a child's name; each asked at most twice)
-  sendTo.ts          who gets the plan message
+  sendTo.ts          who is in the planner's chat (for the spouse's own ask)
   routes.ts          the HTTP routes behind the ops
   app.ts             puts it together (database, model, clock and household facts handed in)
 ```
@@ -267,7 +267,7 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
 - `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
   in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
   Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
-  `{ applied, saved, confirm, changed, message?, post_message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+  `{ applied, saved, confirm, changed, message?, post_message?, done, focus, act_now?, not_read_yet?, say? }`.
   A `message` comes with `post_message: true`: Flock posts it in the chat itself as its own message and tells the Butler it
   went (`message_sent`), so the focus's next question is a message of its own after it (owner, 7 Dec). The planner's own
   grocery question goes the same way when it is due (only after the first plan since 5.6.1-beta.6: with the reply to their
@@ -279,10 +279,10 @@ The planner has its own agent (the cycle); the Butler only relays. Three meal to
   plan answers the note "The rest of the week is planned: <day> to <day>." and the `week_link`, no day list. With a plan
   update owed, `next` says to call update_plan in the same turn and answer from its facts.
 - `update_plan { meals? }`: re-plans the meals tell's `plan_update` named. Before the first plan `{ ok, message, changed }`;
-  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, send_to, kept?, kept_say? }`, or
+  after it `{ ok, changed, facts: { changed?, meals?, notes?, week_link? }, facts_say, kept?, kept_say? }`, or
   `{ ok: false, facts: { failed }, facts_say }`; no reply-writer call.
 - `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week. After the first plan
-  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, send_to, confirm }` (days already
+  (not a quick plan) it answers `{ ok, from, to, facts: { meals, week_link }, facts_say, confirm }` (days already
   planned: those days' facts, `already_planned: true`).
 
 Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use
