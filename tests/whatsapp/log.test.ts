@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "os";
 import { join } from "path";
 import { errorKind } from "../../skills/whatsapp/server/_log";
+import * as bundle from "../../skills/whatsapp/server/lib/baileys.bundle.js";
+import { realSocketFactory, type BaileysLib } from "../../skills/whatsapp/server/_socket";
 import { Store } from "../../skills/whatsapp/server/_store";
 import { linkedWorld } from "./_mock";
 
@@ -34,6 +36,17 @@ describe("an error in the log", () => {
   it("goes through _log.ts everywhere: no other file of the server writes to the console", () => {
     const writing = readdirSync(serverDir).filter((f) => f.endsWith(".ts") && /console\.|process\.stderr/.test(readFileSync(join(serverDir, f), "utf8")));
     expect(writing).toEqual(["_log.ts"]);
+  });
+});
+
+describe("the library's own log", () => {
+  it("is silent, and no setting turns it on", async () => {
+    let logger: any;
+    const lib = { ...bundle, fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1], isLatest: true }), makeWASocket: (config: any) => { logger = config.logger; return {}; } } as unknown as BaileysLib;
+    const auth = { state: { creds: {}, keys: {} }, saveCreds: async () => {}, registered: () => true };
+    const anySetting = new Proxy({}, { get: (_, name) => (String(name).includes("LOG") ? "trace" : undefined) });
+    await realSocketFactory(lib, anySetting)(auth);
+    expect([logger.level, logger.child({}).level]).toEqual(["silent", "silent"]);
   });
 });
 

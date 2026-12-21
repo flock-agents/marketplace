@@ -212,7 +212,8 @@ export function clearAuth(dataDir: string): void {
 
 /** The real factory: a Baileys socket on the saved link. */
 export function realSocketFactory(lib: BaileysLib, env: Record<string, string | undefined>) {
-  const logger = lib.pino({ level: env.WHATSAPP_LOG_LEVEL || "silent" });
+  // Its own lines hold whole messages: they are never written, and nothing turns them on.
+  const logger = lib.pino({ level: "silent" });
   return async (auth: AuthHandle): Promise<WASocketLike> => {
     const version = await waVersion(lib, egressOf(env));
     return lib.makeWASocket(socketConfig(lib, { env, auth, version, logger }));
