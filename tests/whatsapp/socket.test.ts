@@ -110,7 +110,7 @@ describe("WhatsApp Web's version", () => {
     _resetVersionForTesting();
     const broken = { ...lib, fetchLatestWaWebVersion: async () => { throw new Error("offline"); } } as BaileysLib;
     expect(await waVersion(broken)).toEqual(lib.DEFAULT_CONNECTION_CONFIG.version);
-    expect(lib.DEFAULT_CONNECTION_CONFIG.version).toEqual([2, 3000, 1043857760]);
+    expect(lib.DEFAULT_CONNECTION_CONFIG.version).toEqual([2, 3000, 1056491763]);
   });
 });
 

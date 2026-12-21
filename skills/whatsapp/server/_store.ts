@@ -7,6 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
+import { logFailure } from "./_log";
 import { changeOf, clean, flockMark, isAuthor, isDeleted, isGroupJid, isIgnoredJid, numberOf, toNumber, toStored, chatJidOf, type StoredMessage } from "./_messages";
 
 export const MAX_CHATS = 300;
@@ -103,7 +104,7 @@ export class Store {
     if (this.saving) return;
     this.saving = setTimeout(() => {
       this.saving = null;
-      try { this.save(); } catch (e) { console.error("[whatsapp] saving the chats failed:", (e as Error)?.message ?? e); }
+      try { this.save(); } catch (e) { logFailure("saving the chats failed", e); }
     }, SAVE_DELAY_MS);
     (this.saving as any)?.unref?.();
   }

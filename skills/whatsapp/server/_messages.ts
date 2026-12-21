@@ -85,7 +85,7 @@ export function mediaOf(content: any): MediaNote | undefined {
 /** What WhatsApp uses for housekeeping, never shown as a message. */
 function isHousekeeping(content: any): boolean {
   if (!content) return true;
-  if (content.protocolMessage || content.reactionMessage || content.pollUpdateMessage || content.keepInChatMessage || content.secretEncryptedMessage) return true;
+  if (content.protocolMessage || content.reactionMessage || content.pollUpdateMessage || content.keepInChatMessage || content.pinInChatMessage || content.secretEncryptedMessage) return true;
   if (content.senderKeyDistributionMessage && Object.keys(content).length === 1) return true;
   return false;
 }

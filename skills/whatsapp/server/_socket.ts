@@ -18,6 +18,7 @@ import { spawnSync } from "child_process";
 import { chmodSync, mkdirSync, readdirSync, rmdirSync, unlinkSync } from "fs";
 import { platform, release } from "os";
 import { join } from "path";
+import { logFailure } from "./_log";
 import { isIgnoredJid } from "./_messages";
 
 /** The parts of a Baileys socket the server uses. */
@@ -137,6 +138,19 @@ export async function contactsSynced(auth: AuthHandle): Promise<boolean> {
   } catch { return false; }
 }
 
+/** What Baileys logs for an error it catches itself: data it cannot read, a handler that failed, a message lost to either. */
+const CAUGHT_BY_BAILEYS = new Set(["error in decoding frame", "error in handling received frame", "failed to decrypt message", "error in handling message"]);
+
+/** `logger`, silent as it may be, with a line on stderr for each error Baileys catches itself. */
+export function tracingCaughtErrors(logger: any): any {
+  return Object.assign(Object.create(logger), {
+    error(details: any, message?: string): void {
+      if (message && CAUGHT_BY_BAILEYS.has(message)) logFailure(message, details?.err ?? details?.error);
+      logger.error(details, message);
+    },
+  });
+}
+
 /** Baileys' settings for one connection. */
 export function socketConfig(lib: BaileysLib, opts: { env: Record<string, string | undefined>; auth: AuthHandle; version: number[]; logger: any; bunVersion?: string }): Record<string, unknown> {
   const proxy = egressOf(opts.env, opts.bunVersion);
@@ -144,7 +158,7 @@ export function socketConfig(lib: BaileysLib, opts: { env: Record<string, string
   return {
     version: opts.version,
     auth: { creds: opts.auth.state.creds, keys: lib.makeCacheableSignalKeyStore(opts.auth.state.keys, opts.logger) },
-    logger: opts.logger,
+    logger: tracingCaughtErrors(opts.logger),
     browser: BROWSER,
     ...(agent ? { agent } : {}),
     connectTimeoutMs: 20_000,
@@ -198,7 +212,8 @@ export function clearAuth(dataDir: string): void {
 
 /** The real factory: a Baileys socket on the saved link. */
 export function realSocketFactory(lib: BaileysLib, env: Record<string, string | undefined>) {
-  const logger = lib.pino({ level: env.WHATSAPP_LOG_LEVEL || "silent" });
+  // Its own lines hold whole messages: they are never written, and nothing turns them on.
+  const logger = lib.pino({ level: "silent" });
   return async (auth: AuthHandle): Promise<WASocketLike> => {
     const version = await waVersion(lib, egressOf(env));
     return lib.makeWASocket(socketConfig(lib, { env, auth, version, logger }));

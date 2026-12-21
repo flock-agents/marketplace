@@ -74,7 +74,7 @@ export class MockSocket implements WASocketLike {
   groupsMode: "ok" | "fail" | "hang" = "ok";
   async groupFetchAllParticipating() {
     this.groupFetches++;
-    if (this.groupsMode === "fail") throw new Error("rate-overlimit");
+    if (this.groupsMode === "fail") throw Object.assign(new Error("rate-overlimit"), { data: 429 });
     if (this.groupsMode === "hang") return new Promise<never>(() => {});
     return this.groups;
   }

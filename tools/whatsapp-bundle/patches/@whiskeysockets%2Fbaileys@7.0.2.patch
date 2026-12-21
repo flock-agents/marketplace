@@ -1,8 +1,7 @@
 diff --git a/lib/Defaults/index.js b/lib/Defaults/index.js
-index b341e9d4c78de85f77a32869fb81c83e54788e0b..80018852e41308e9ae842494625ce7ff161412c4 100644
 --- a/lib/Defaults/index.js
 +++ b/lib/Defaults/index.js
-@@ -118,6 +118,10 @@ export const MEDIA_KEYS = Object.keys(MEDIA_PATH_MAP);
+@@ -118,6 +118,10 @@
  /** 120s timeout for history sync stall detection, same as WA Web's handleChunkProgress / restartPausedTimer (g = 120) */
  export const HISTORY_SYNC_PAUSED_TIMEOUT_MS = 120000;
  export const MIN_PREKEY_COUNT = 5;
@@ -13,11 +12,23 @@ index b341e9d4c78de85f77a32869fb81c83e54788e0b..80018852e41308e9ae842494625ce7ff
  export const INITIAL_PREKEY_COUNT = 812;
  export const UPLOAD_TIMEOUT = 30000; // 30 seconds
  export const TimeMs = {
+diff --git a/lib/Socket/communities.js b/lib/Socket/communities.js
+--- a/lib/Socket/communities.js
++++ b/lib/Socket/communities.js
+@@ -65,7 +65,8 @@
+                 return metadata ? metadata : Optional.empty();
+             }
+             catch (error) {
+-                console.error('Error parsing group metadata:', error);
++                // Its kind only: an error's text can hold what was read.
++                console.error('Error parsing group metadata:', error?.name);
+                 return Optional.empty();
+             }
+         }
 diff --git a/lib/Socket/socket.js b/lib/Socket/socket.js
-index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc86243679 100644
 --- a/lib/Socket/socket.js
 +++ b/lib/Socket/socket.js
-@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
+@@ -3,7 +3,7 @@
  import { URL } from 'url';
  import { promisify } from 'util';
  import { proto } from '../../WAProto/index.js';
@@ -26,7 +37,7 @@ index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc
  import { QueryIds, ReachoutTimelockEnforcementType } from '../Types/index.js';
  import { DisconnectReason, XWAPaths } from '../Types/index.js';
  import { addTransactionCapability, aesEncryptCTR, bindWaitForConnectionUpdate, buildPairingQRData, bytesToCrockford, configureSuccessfulPairing, Curve, derivePairingCodeKey, generateLoginNode, generateMdTagPrefix, generateRegistrationNode, getCodeFromWSError, getCompanionPlatformId, getErrorCodeFromStreamError, getNextPreKeysNode, makeEventBuffer, makeNoiseHandler, promiseTimeout, signedKeyPair, xmppSignedPreKey } from '../Utils/index.js';
-@@ -273,6 +273,11 @@ export const makeSocket = (config) => {
+@@ -274,6 +274,11 @@
      let epoch = 1;
      let keepAliveReq;
      let qrTimer;
@@ -38,17 +49,17 @@ index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc
      let closed = false;
      const socketEndHandlers = [];
      /** log & process any unexpected errors */
-@@ -442,6 +447,9 @@ export const makeSocket = (config) => {
-         await noise.decodeFrame(data, frame => {
-             // reset ping timeout
-             lastDateRecv = new Date();
-+            if (!(frame instanceof Uint8Array)) {
-+                noteOfflineStanza(frame);
-+            }
-             let anyTriggered = false;
-             anyTriggered = ws.emit('frame', frame);
-             // if it's a binary node
-@@ -478,6 +486,7 @@ export const makeSocket = (config) => {
+@@ -460,6 +465,9 @@
+     const handleFrame = (frame) => {
+         // reset ping timeout
+         lastDateRecv = new Date();
++        if (!(frame instanceof Uint8Array)) {
++            noteOfflineStanza(frame);
++        }
+         let anyTriggered = false;
+         anyTriggered = emitFrameEvent('frame', frame);
+         // if it's a binary node
+@@ -514,6 +522,7 @@
          logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed');
          clearInterval(keepAliveReq);
          clearTimeout(qrTimer);
@@ -56,7 +67,7 @@ index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc
          ws.removeAllListeners('close');
          ws.removeAllListeners('open');
          ws.removeAllListeners('message');
-@@ -802,13 +811,63 @@ export const makeSocket = (config) => {
+@@ -838,13 +847,63 @@
      ws.on('CB:ib,,downgrade_webclient', () => {
          void end(new Boom('Multi-device beta not joined', { statusCode: DisconnectReason.multideviceMismatch }));
      });
@@ -125,7 +136,7 @@ index ae34a8f315a0b9fd101472cc69e59624c6c63861..fc8e6b19125716a799b83a7139e53ccc
      });
      ws.on('CB:ib,,edge_routing', (node) => {
          const edgeRoutingNode = getBinaryNodeChild(node, 'edge_routing');
-@@ -830,6 +889,7 @@ export const makeSocket = (config) => {
+@@ -866,6 +925,7 @@
      });
      // called when all offline notifs are handled
      ws.on('CB:ib,,offline', (node) => {

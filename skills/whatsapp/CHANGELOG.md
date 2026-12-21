@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.6-beta.1
+
+- The WhatsApp library is Baileys 7.0.2 (was 7.0.0-rc14), upstream's security release of December 2026, with libsignal 6.0.1. It refuses a server whose certificate WhatsApp did not sign, never sends a received message again as the person's own when a forged receipt asks for it, and a malformed message no longer ends the process. The saved link is read and written as before, so a linked account stays linked, also when going back to 2.3.5.
+- Contacts' status updates that wait with the messages are now acknowledged (and still never read), so they no longer hold back what is queued behind them.
+- Our patch carries on: upstream's catch-up fix (PR #3014, in 7.2.0) and edits given out on their own.
+- Pinning a message no longer shows as an empty "[message]".
+- The log (stderr) never holds an error's text or stack: they can hold a word of a message, a phone number or a part of a key. Each line says what failed, the error's kind, and its code when that is a plain one (`Error 429`). That goes for every line of the connector and the library's own, and an error the library now catches itself (data it cannot read, a handler that failed) leaves such a line too, and so does a message it cannot decrypt or handle. The library's own log, which holds whole messages, can no longer be turned on.
+
 ## 2.3.5-beta.1
 
 - Everything that came while Flock was away arrives on one connection (prod 2026-12-20: groups ran 15 to 21 hours behind). The WhatsApp library asked for one batch of 100 waiting items per connection and never for the next. The fix is upstream's own (Baileys PR #3014, released in 7.2.0), carried as a patch on the pinned 7.0.0-rc14, so the saved link is read and written exactly as before, in both directions.

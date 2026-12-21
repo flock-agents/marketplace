@@ -4,11 +4,13 @@
 // WebSocket are stood in for. package.test.ts checks the shipped bundle is built from these same patched files.
 //
 // Needs tools/whatsapp-bundle installed (bun install there). Run: bun test tests/whatsapp/offline-batches.test.ts
-import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
+import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { EventEmitter } from "events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { deflateSync } from "zlib";
 import { WhatsAppService } from "../../skills/whatsapp/server/_whatsapp";
 import { loadAuth, socketConfig, type BaileysLib } from "../../skills/whatsapp/server/_socket";
 import { until } from "./_mock";
@@ -23,19 +25,23 @@ type Node = { tag: string; attrs: Record<string, string>; content?: any };
 /** What waits for this device on WhatsApp's server, and how often it was asked for. */
 let queue: Node[] = [];
 let asked = 0;
+/** What this device said it received. */
+let acked: string[] = [];
 /** WhatsApp says it sent everything once nothing is left. */
 let saysDone = true;
 /** What the server waits for before it hands over batch `n`. */
 let beforeBatch: (n: number) => Promise<void> = async () => {};
 let decode: (b: Buffer) => Promise<Node>;
+/** The connection open now. */
+let server: FakeServer;
 
 class FakeServer extends EventEmitter {
   isOpen = false; isClosed = false; isClosing = false; isConnecting = false;
-  constructor(public url: URL, public config: any) { super(); this.setMaxListeners(0); }
+  constructor(public url: URL, public config: any) { super(); this.setMaxListeners(0); server = this; }
   connect(): void { this.isOpen = true; setTimeout(() => this.emit("open"), 1); }
   async close(): Promise<void> { this.isOpen = false; this.isClosed = true; }
   send(data: Uint8Array, cb?: (e?: Error) => void): boolean { cb?.(); void this.answer(Buffer.from(data)); return true; }
-  private give(...nodes: any[]): void { this.emit("message", nodes); }
+  give(...nodes: any[]): void { this.emit("message", nodes); }
 
   private async answer(data: Buffer): Promise<void> {
     const node = await decode(data).catch(() => null);
@@ -44,6 +50,7 @@ class FakeServer extends EventEmitter {
       else this.give({ tag: "success", attrs: { t: "1" } }, { tag: "ib", attrs: { from: SERVER }, content: [{ tag: "offline_preview", attrs: { count: String(queue.length) } }] });
       return;
     }
+    if (node.tag === "ack") acked.push(node.attrs.id);
     if (node.tag === "iq") this.give({ tag: "iq", attrs: { id: node.attrs.id, type: "result", from: SERVER }, content: [{ tag: "count", attrs: { value: "100" } }] });
     if (node.tag === "ib" && node.content?.[0]?.tag === "offline_batch") {
       await beforeBatch(++asked);
@@ -62,6 +69,7 @@ let lib: BaileysLib & { decodeBinaryNode: typeof decode };
 /** The service over the real library, with `count` messages of two groups waiting for it. */
 async function serviceWith(count: number): Promise<{ wa: WhatsAppService; dir: string }> {
   asked = 0;
+  acked = [];
   const start = Math.floor(Date.now() / 1000) - 24 * 3600;
   queue = Array.from({ length: count }, (_, i) => ({
     tag: "message",
@@ -103,7 +111,7 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
     mock.module(join(LIB, "Utils/noise-handler.js"), () => ({
       makeNoiseHandler: () => ({
         encodeFrame: (d: Uint8Array) => d, encrypt: (d: Uint8Array) => d, processHandshake: () => new Uint8Array(), finishInit: async () => {},
-        decodeFrame: async (frames: any[], onFrame: (f: any) => void) => { for (const f of frames) onFrame(f); },
+        decodeFrame: async (frames: any[], onFrame: (f: any) => void) => { for (const f of frames) { if (f?.unreadable) throw new Error(f.unreadable); onFrame(f); } },
       }),
     }));
     mock.module(join(LIB, "Socket/Client/index.js"), () => ({ WebSocketClient: FakeServer }));
@@ -153,6 +161,96 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
       expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "moved to 5", "moved to 6"]);
     } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("a contact's status update that waits among them is acknowledged, never read: it holds nothing back", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(4);
+    const status = Buffer.from(lib.proto.Message.encode({ conversation: "on holiday" }).finish());
+    queue.splice(1, 0, { tag: "status", attrs: { id: "ST", from: "status@broadcast", participant: `919833333333@${SERVER}`, t: "1766300000", type: "text", offline: "0" }, content: [{ tag: "plaintext", attrs: {}, content: status }] });
+    try {
+      const { chats }: any = await wa.listChats({});
+      expect(chats.map((c: any) => c.id).sort()).toEqual(GROUPS);
+      await until(() => acked.includes("ST"));
+      expect(acked).toContain("ST");
+      expect(((await wa.search({ query: "on holiday" })) as any).messages).toEqual([]);
+    } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("what the library cannot read or handle leaves one line with the error's kind, never its text; the other messages still come", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(6);
+    const words = "919822222222 wrote: fees are due";
+    queue.splice(3, 0, { tag: "message", get attrs(): Record<string, string> { throw new TypeError(words); } });
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    const lines = () => said.mock.calls.map((c) => c.join(" "));
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
+      expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "notice 2", "notice 4"]);
+      expect(lines()).toEqual(["[whatsapp] error in handling received frame: TypeError"]);
+      server.give({ unreadable: words });
+      await until(() => lines().length === 2);
+      expect(lines()[1]).toBe("[whatsapp] error in decoding frame: Error");
+    } finally { said.mockRestore(); wa.shutdown(); }
+  }, 60_000);
+
+  /** Reads six waiting messages with `broken` among them; what the log says. */
+  async function logOfReading(broken: Node): Promise<string[]> {
+    saysDone = true;
+    const { wa } = await serviceWith(6);
+    queue.splice(3, 0, broken);
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
+      expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "notice 2", "notice 4"]);
+      return said.mock.calls.map((c) => c.join(" "));
+    } finally { said.mockRestore(); wa.shutdown(); }
+  }
+  const waiting = (attrs: Record<string, string>, content: unknown): Node =>
+    ({ tag: "message", attrs: { id: "BROKEN", from: GROUPS[0], participant: `919833333333@${SERVER}`, t: "1766300000", type: "text", offline: "0", ...attrs }, content });
+
+  it("a waiting message that cannot be decrypted leaves one line with the error's kind", async () => {
+    const lines = await logOfReading(waiting({}, [{ tag: "enc", attrs: { type: "skmsg", v: "2" }, content: Buffer.from("fees are due") }]));
+    expect(lines).toEqual([expect.stringMatching(/^\[whatsapp\] failed to decrypt message: \w+$/)]);
+  });
+
+  it("a waiting message that cannot be handled, its sender unreadable, leaves one line with the error's kind", async () => {
+    const lines = await logOfReading(waiting({ from: "919833333333 wrote" }, [{ tag: "plaintext", attrs: {}, content: Buffer.from("fees are due") }]));
+    expect(lines).toEqual(["[whatsapp] error in handling message: Error 500"]);
+  });
+
+  it("a signature made with someone else's key is refused (what the check of WhatsApp's own certificate rests on)", () => {
+    const { Curve } = lib as any;
+    const [own, other] = [Curve.generateKeyPair(), Curve.generateKeyPair()];
+    const signature = Curve.sign(own.private, Buffer.from("certificate"));
+    expect([own, other].map((k) => Curve.verify(k.public, Buffer.from("certificate"), signature))).toEqual([true, false]);
+  });
+
+  it("the chat list and the saved contact names, which come as encrypted files, are unpacked; a file changed on the way is refused", async () => {
+    const l = lib as any;
+    const realFetch = globalThis.fetch;
+    /** What WhatsApp's file server holds for `content`: encrypted, with its check at the end. */
+    const file = async (content: Uint8Array, type: string) => {
+      const mediaKey = randomBytes(32);
+      const { iv, cipherKey, macKey } = await l.getMediaKeys(mediaKey, type);
+      const cipher = createCipheriv("aes-256-cbc", cipherKey, iv);
+      const sealed = Buffer.concat([cipher.update(content), cipher.final()]);
+      return { ref: { mediaKey, directPath: "/v/t62/file.enc" }, bytes: Buffer.concat([sealed, createHmac("sha256", macKey).update(iv).update(sealed).digest().subarray(0, 10)]) };
+    };
+    const serve = (bytes: Buffer) => { globalThis.fetch = (async () => new Response(new Uint8Array(bytes))) as any; };
+    try {
+      // Large enough to come in several pieces.
+      const conversations = Array.from({ length: 3_000 }, (_, i) => ({ id: `12036300${i}@g.us`, name: `Group ${i} ${randomBytes(40).toString("hex")}` }));
+      const { INITIAL_BOOTSTRAP } = l.proto.HistorySync.HistorySyncType;
+      const list = await file(deflateSync(l.proto.HistorySync.encode({ syncType: INITIAL_BOOTSTRAP, conversations }).finish()), "md-msg-hist");
+      serve(list.bytes);
+      expect((await l.downloadAndProcessHistorySyncNotification(list.ref, {})).chats).toHaveLength(3_000);
+      const names = await file(Buffer.from("saved names"), "md-app-state");
+      serve(names.bytes);
+      expect((await l.downloadExternalBlob(names.ref, {})).toString()).toBe("saved names");
+      names.bytes[0] ^= 1;
+      await expect(l.downloadExternalBlob(names.ref, {})).rejects.toThrow("Media MAC mismatch");
+    } finally { globalThis.fetch = realFetch; }
   }, 60_000);
 
   it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {
