@@ -15,6 +15,7 @@
 // the reply it composed really goes to, and they are exactly the set (confirmedByWrite). Not reported, or anyone more or
 // fewer: no set, and the draft waits for the person's Send.
 import { extractEmailAddress } from "../lib/email-address";
+import { parseGmailDateTime } from "../lib/gmail-date";
 import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
 
 export interface ReplyAddressing {
@@ -49,7 +50,8 @@ export function replyAddressingOf(read: unknown, own: OwnAddresses): ReplyAddres
   const others: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || isOwnAddress(a, own) || a === from || others.includes(a)) continue;
+    if (!a) return null; // someone the read names with no address: whom the reply reaches is not known
+    if (isOwnAddress(a, own) || a === from || others.includes(a)) continue;
     others.push(a);
   }
   return { to: String(last.from).trim(), cc: others.join(", "), recipients: [from, ...others] };
@@ -75,22 +77,27 @@ export function followUpAddressingOf(read: unknown, own: OwnAddresses): ReplyAdd
   const recipients: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || isOwnAddress(a, own) || recipients.includes(a)) continue;
+    if (!a) return null; // as in replyAddressingOf
+    if (isOwnAddress(a, own) || recipients.includes(a)) continue;
     recipients.push(a);
   }
   return { to: firstTo.trim(), cc: recipients.slice(1).join(", "), recipients };
 }
 
-/** Which message is the read's newest: its sender, date and the start of its text. Null when the read holds none. */
+/** A message as both Gmail's read and its compose name it: sender and minute. The two views write one time differently
+ *  ("Mon, Nov 23, 2026, 9:00 AM", "Nov 23, 2026, 9:00 AM"); a time that does not parse is compared as written. */
+function messageKey(m: { from?: unknown; date?: unknown } | null | undefined): string | null {
+  const from = address(m?.from);
+  const date = typeof m?.date === "string" ? m.date.replace(/\s+/g, " ").trim() : "";
+  if (!from || !date) return null;
+  const at = parseGmailDateTime(date);
+  return `${from}|${at === null ? date : Math.floor(at / 60_000)}`;
+}
+
+/** Which message is the read's newest. Null when the read holds none, or not its sender and time. */
 export function newestMessageKey(read: unknown): string | null {
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
-  const last = messages[messages.length - 1];
-  if (!last || typeof last !== "object") return null;
-  const from = address(last.from);
-  if (!from) return null;
-  const date = typeof last.date === "string" ? last.date.trim() : "";
-  const body = typeof last.body === "string" ? last.body.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  return `${from}|${date}|${body}`;
+  return messageKey(messages[messages.length - 1]);
 }
 
 /** What a draft written from a read reaches, bound to the read's newest message. */
@@ -124,23 +131,16 @@ export function addressingForDraft(accountId: string, threadId: string, replyMod
   return fits ? { addressing: set, newestKey: read.newestKey } : null;
 }
 
-const oneSpace = (s: string) => s.replace(/\s+/g, " ").trim();
-
 /**
  * The set, confirmed by what createReplyDraft read from the reply it had just composed (gmail 1.6.8+): the compose's own
  * recipients (`reply`) and the thread's newest message (`newestMessage`, the one it answers). Holds only when that message is
- * the read's newest (same sender, same time) and the compose reaches exactly the set, the person's own addresses aside (their
+ * the read's newest (same sender, same minute) and the compose reaches exactly the set, the person's own addresses aside (their
  * other mailbox can be on the thread): no one more, no one less, no Bcc. Null otherwise.
  */
 export function confirmedByWrite(candidate: DraftAddressing, written: unknown, own: OwnAddresses): ReplyAddressing | null {
   const w = (written ?? {}) as { reply?: { to?: unknown; cc?: unknown; bcc?: unknown }; newestMessage?: { from?: unknown; date?: unknown } };
-  const newest = w.newestMessage;
   const reply = w.reply;
-  if (!newest || typeof newest !== "object" || !reply || typeof reply !== "object") return null;
-  const from = address(newest.from);
-  const date = typeof newest.date === "string" ? oneSpace(newest.date) : "";
-  const [keyFrom, keyDate] = candidate.newestKey.split("|");
-  if (!from || !date || from !== keyFrom || date !== oneSpace(keyDate ?? "")) return null;
+  if (!reply || typeof reply !== "object" || messageKey(w.newestMessage) !== candidate.newestKey) return null;
   const lists = [reply.to, reply.cc, reply.bcc ?? []];
   if (!lists.every(Array.isArray) || (reply.to as unknown[]).length === 0) return null;
   const reached: string[] = [];

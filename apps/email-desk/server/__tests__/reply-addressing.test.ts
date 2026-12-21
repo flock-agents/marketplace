@@ -401,6 +401,50 @@ describe("only the write's own facts confirm the set", () => {
     });
   }
 
+  // The read is the print view, the compose the conversation view: each writes the same minute its own way.
+  for (const [read, compose] of [
+    ["Mon, Nov 23, 2026, 9:00 AM", "Nov 23, 2026, 9:00 AM"],
+    ["Mon, 23 Nov 2026, 09:00", "Nov 23, 2026, 9:00\u202fAM"],
+    ["23 Nov 2026 at 14:05", "Mon, Nov 23, 2026, 2:05 PM"],
+  ] as const) {
+    test(`one minute written as "${read}" and "${compose}" is one message; a minute later is not`, async () => {
+      gmailThread = threadWith({ date: read });
+      await call("reply_context", { threadId: T1 });
+      writeFacts = facts({ newestMessage: { from: "Asha Rao <asha@acme.com>", date: compose } });
+      await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
+      expect(cardContext().replyAllRecipients).toEqual(STAMP);
+      db.run("DELETE FROM draft_records");
+      writeFacts = facts({ newestMessage: { from: "Asha Rao <asha@acme.com>", date: compose.replace(/:0(\d)/, (_, m) => `:0${Number(m) + 1}`) } });
+      await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
+      expect(cardContext().replyAllRecipients).toBeUndefined();
+    });
+  }
+
+  test("a time Gmail writes in a way we cannot read counts only when both write it the same", () => {
+    const candidate = { addressing: replyAddressingOf(threadWith(), OWN)!, newestKey: newestMessageKey(threadWith({ date: "gestern um 9" }))! };
+    const at = (date: string) => confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date } }), OWN);
+    expect(at("gestern um  9")).toEqual(candidate.addressing);
+    expect(at("gestern um 10")).toBeNull();
+    expect(at("Mon, 23 Nov 2026, 09:00")).toBeNull();
+    expect(at("")).toBeNull();
+    expect(newestMessageKey(threadWith({ date: "" }))).toBeNull();
+  });
+
+  test("a second message in the same minute: from someone else, or reaching anyone else, no set; the same sender to the same people, the set still holds", () => {
+    const candidate = { addressing: replyAddressingOf(threadWith(), OWN)!, newestKey: newestMessageKey(threadWith())! };
+    const same = "Nov 23, 2026, 9:00 AM";
+    expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "sam@acme.com", date: same } }), OWN)).toBeNull();
+    expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date: same }, reply: { to: ["asha@acme.com"], cc: ["sam@acme.com", "ravi@acme.com", "kim@acme.com"], bcc: [] } }), OWN)).toBeNull();
+    expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date: same } }), OWN)).toEqual(candidate.addressing);
+  });
+
+  test("someone on To or Cc with no address: whom the reply reaches is not known, so no set", () => {
+    expect(replyAddressingOf(threadWith({ cc: ["sam@acme.com", "Kim"] }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ to: [ME, "Kim"] }), OWN)).toBeNull();
+    const sent = { messages: [newest({ from: ME, to: ["asha@acme.com"], cc: ["Kim"] })] };
+    expect(followUpAddressingOf(sent, OWN)).toBeNull();
+  });
+
   test("confirmedByWrite: order and case of addresses do not matter; spacing in the time does not either", () => {
     const candidate = { addressing: replyAddressingOf(threadWith(), OWN)!, newestKey: newestMessageKey(threadWith())! };
     expect(confirmedByWrite(candidate, facts({ reply: { to: ["ASHA@acme.com"], cc: ["ravi@acme.com", "sam@acme.com"], bcc: [] } }), OWN)).toEqual(candidate.addressing);
