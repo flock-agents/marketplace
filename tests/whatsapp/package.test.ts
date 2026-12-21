@@ -54,7 +54,7 @@ describe("the manifest", () => {
 describe("the package's files", () => {
   it("ships the server, its parts and the one bundle, and no browser script", () => {
     const scripts = readdirSync(join(skillDir, "server")).sort();
-    expect(scripts).toEqual(["_guide.ts", "_limits.ts", "_mcp.ts", "_messages.ts", "_socket.ts", "_store.ts", "_tools.ts", "_whatsapp.ts", "lib", "server.ts"]);
+    expect(scripts).toEqual(["_guide.ts", "_limits.ts", "_log.ts", "_mcp.ts", "_messages.ts", "_socket.ts", "_store.ts", "_tools.ts", "_whatsapp.ts", "lib", "server.ts"]);
     expect(readdirSync(join(skillDir, "server/lib"))).toEqual(["baileys.bundle.js"]);
     const size = statSync(join(skillDir, "server/lib/baileys.bundle.js")).size;
     expect(size).toBeGreaterThan(1_000_000);
@@ -89,7 +89,11 @@ describe("the package's files", () => {
     const bundleDir = join(root, "tools/whatsapp-bundle");
     const pkg = JSON.parse(readFileSync(join(bundleDir, "package.json"), "utf8"));
     expect(readFileSync(join(bundleDir, pkg.patchedDependencies["@whiskeysockets/baileys@7.0.2"]), "utf8")).toContain("requesting next offline batch");
-    expect(readFileSync(join(skillDir, "server/lib/baileys.bundle.js"), "utf8")).toContain("requesting next offline batch");
+    const bundle = readFileSync(join(skillDir, "server/lib/baileys.bundle.js"), "utf8");
+    expect(bundle).toContain("requesting next offline batch");
+    // The library's own lines give an error's kind, never its text (libsignal's patch, and a line of Baileys').
+    expect(bundle).toMatch(/"Session error:",\w+\?\.name\)/);
+    expect(bundle).toMatch(/"Error parsing group metadata:",\w+\?\.name\)/);
   });
 });
 

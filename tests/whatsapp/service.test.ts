@@ -1062,7 +1062,7 @@ describe("the groups the person is in", () => {
     expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
     expect(await codeOf(w.wa.readChat({ chat: "Chess Club" }))).toBe("CHAT_NOT_FOUND");
     expect(w.wa.store.groupsFetchedAt).toBe(0);
-    expect(errors.some((e) => String(e[0]).includes("group fetch") && String(e[1]).includes("rate-overlimit"))).toBe(true);
+    expect(errors.map(String)).toContain("[whatsapp] group fetch (session start) failed: Error 429");
   });
 
   it("a hanging ask never holds up the call: it gives up after its wait, logged", async () => {
@@ -1074,7 +1074,7 @@ describe("the groups the person is in", () => {
     expect(w.sockets[0].groupFetches).toBe(1);
     expect(out.chats.map((c: any) => c.name)).toEqual(["Mom"]);
     expect(w.wa.store.groupsFetchedAt).toBe(0);
-    expect(errors.some((e) => String(e[0]).includes("group fetch (session start)") && String(e[1]).includes("no answer in time"))).toBe(true);
+    expect(errors.map(String)).toContain("[whatsapp] group fetch (session start) failed: Error NO_ANSWER_IN_TIME");
   });
 
   it("a failed ask at link time is logged, and the first session asks again", async () => {

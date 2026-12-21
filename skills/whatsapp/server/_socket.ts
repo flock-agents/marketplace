@@ -18,6 +18,7 @@ import { spawnSync } from "child_process";
 import { chmodSync, mkdirSync, readdirSync, rmdirSync, unlinkSync } from "fs";
 import { platform, release } from "os";
 import { join } from "path";
+import { logFailure } from "./_log";
 import { isIgnoredJid } from "./_messages";
 
 /** The parts of a Baileys socket the server uses. */
@@ -140,12 +141,11 @@ export async function contactsSynced(auth: AuthHandle): Promise<boolean> {
 /** What Baileys logs for an error it catches itself: data it cannot read, a handler that failed. */
 const CAUGHT_BY_BAILEYS = new Set(["error in decoding frame", "error in handling received frame"]);
 
-/** `logger`, silent as it may be, with a line on stderr for each error Baileys catches itself. Only the error's kind: its
- *  text can hold a word of a message, a phone number or a part of a key. */
+/** `logger`, silent as it may be, with a line on stderr for each error Baileys catches itself. */
 export function tracingCaughtErrors(logger: any): any {
   return Object.assign(Object.create(logger), {
     error(details: any, message?: string): void {
-      if (CAUGHT_BY_BAILEYS.has(message ?? "")) console.error(`[whatsapp] ${message}: ${details?.err instanceof Error ? details.err.name : "unknown"}`);
+      if (message && CAUGHT_BY_BAILEYS.has(message)) logFailure(message, details?.err);
       logger.error(details, message);
     },
   });

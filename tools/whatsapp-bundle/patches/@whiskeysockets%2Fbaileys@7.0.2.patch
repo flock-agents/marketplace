@@ -12,6 +12,19 @@ diff --git a/lib/Defaults/index.js b/lib/Defaults/index.js
  export const INITIAL_PREKEY_COUNT = 812;
  export const UPLOAD_TIMEOUT = 30000; // 30 seconds
  export const TimeMs = {
+diff --git a/lib/Socket/communities.js b/lib/Socket/communities.js
+--- a/lib/Socket/communities.js
++++ b/lib/Socket/communities.js
+@@ -65,7 +65,8 @@
+                 return metadata ? metadata : Optional.empty();
+             }
+             catch (error) {
+-                console.error('Error parsing group metadata:', error);
++                // Its kind only: an error's text can hold what was read.
++                console.error('Error parsing group metadata:', error?.name);
+                 return Optional.empty();
+             }
+         }
 diff --git a/lib/Socket/socket.js b/lib/Socket/socket.js
 --- a/lib/Socket/socket.js
 +++ b/lib/Socket/socket.js

@@ -13,6 +13,7 @@
     },
   },
   "patchedDependencies": {
+    "libsignal@6.0.1": "patches/libsignal@6.0.1.patch",
     "@whiskeysockets/baileys@7.0.2": "patches/@whiskeysockets%2Fbaileys@7.0.2.patch",
   },
   "packages": {

@@ -4,19 +4,20 @@
   "sourceVersion": "2.3.6-beta.1",
   "sourceTag": "whatsapp-v2.3.6-beta.1",
   "files": {
-    "CHANGELOG.md": "d9fa5a829b3712b7a2247c29869d6f95de8287223fcacaa74b81b90947ddd482",
+    "CHANGELOG.md": "d247182d779c44b9757e4b39b6ba3febbd295713e2b711e8f8ce1805e2275192",
     "flock.skill.json": "e20421c9148d74fd23da181a9ecec18a72aa2e32e38032c56c3ddbddc3b12fc8",
     "icon.svg": "1d9a927c3ad3cca31305211227611789007bb568d9414e9a78e1be9f84569e9f",
     "instructions.md": "38de754304754c77717e47be22d8b41b17467f72960ed62bebd76fc48ae9e019",
     "server/_guide.ts": "97138ea72b70c705f4800d31b73a4491e3562767a07915e9a34b7a7a77853415",
     "server/_limits.ts": "db80bfdda70268e3469fe50fe12d6bea0e19e2d93f4ebf4cb792d330a7b8e8b1",
+    "server/_log.ts": "6d1df5b69762b9ef3de3478b6435686e42a54e4ca2c16adddf1a48903494167e",
     "server/_mcp.ts": "38d08f5d89cd425bacb8ddf22748a3557088a69b96f798fcfdb5309aa81688cf",
     "server/_messages.ts": "02236991b4fee837da8a2b95159bce1538b0e31a4a99d7e8296a5564ae15c9a2",
-    "server/_socket.ts": "4aa344445f65448455d1149ba2b505e0234672a509dca47e5e1cebd10fcacb02",
-    "server/_store.ts": "f87268212ef4489e1f16afa015a764f6b6a591a6f81685f78a10fc2f2230639a",
+    "server/_socket.ts": "a7fe36cb70d449d31b78d49f16639fd72ec9c3df2c0a82c8dfefab311a66ef51",
+    "server/_store.ts": "b0a6e8ffef9c5f8d3d700d8ee7ce5bc56c5f24f1b2a1305e6c0316ccb6d54791",
     "server/_tools.ts": "6908777609d9cd3b0f6fbe8c1ddae4baf6e3cddaac8031f9e0e3015244c8a0e4",
-    "server/_whatsapp.ts": "44ad0c691c8092fc20138e9d3f61e200dd0ef54dd35b6345ace13b10ab39ad1e",
-    "server/lib/baileys.bundle.js": "33a466110f21e4d1c87121767f515cba4378f3ffac86f06f53234c36e3e23381",
-    "server/server.ts": "76a72fe255f98dc085dc785cb39cf0fb7e7f5d9622295f1f0db827709ed37fdf"
+    "server/_whatsapp.ts": "631f00140fc3e37e85658ea1bd9e1c5218fbcccbc5bd20323acf18787cdd18d8",
+    "server/lib/baileys.bundle.js": "c701af4ffbc3c409455f0ceb161aa7d9203cca696d1cb61d9a1571cacf19a0d4",
+    "server/server.ts": "3234ff8c5da9e3992d45ba59fb7884a25d574466174824df08c4c59b6d3eceaf"
   }
 }

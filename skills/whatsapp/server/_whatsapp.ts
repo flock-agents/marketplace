@@ -15,6 +15,7 @@ import {
 } from "./_limits";
 import { Store, newestIn, type StoredChat } from "./_store";
 import { flockMark, isDeleted, isGroupJid, type MediaNote, type StoredMessage } from "./_messages";
+import { logFailure } from "./_log";
 import { LINK_CODE_STEPS, LINK_QR_STEPS, QR_MESSAGE, linkCodeMessage } from "./_guide";
 import { CONTACTS_COLLECTION, contactsSynced, deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
 
@@ -160,7 +161,7 @@ class Connection {
 
   /** Baileys holds events back while it catches up; WhatsApp counts them as delivered, so neither a close nor a kill may drop them. */
   private takeHeldBack(): void {
-    try { this.sock.ev.flush?.(); } catch (e) { console.error("[whatsapp] taking in the last messages failed:", (e as Error)?.message ?? e); }
+    try { this.sock.ev.flush?.(); } catch (e) { logFailure("taking in the last messages failed", e); }
   }
 
   /** Everything that came while away is in the store: WhatsApp said it sent it all, and nothing more was unpacked for
@@ -484,7 +485,7 @@ export class WhatsAppService {
     if (!conn.sock.groupFetchAllParticipating) return false;
     this.groupsAskedAt = this.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeUp = new Promise<never>((_, reject) => { timer = unref(setTimeout(() => reject(new Error("no answer in time")), Math.min(this.t.groupsWaitMs, Math.max(0, left)))); });
+    const timeUp = new Promise<never>((_, reject) => { timer = unref(setTimeout(() => reject(Object.assign(new Error("no answer in time"), { code: "NO_ANSWER_IN_TIME" })), Math.min(this.t.groupsWaitMs, Math.max(0, left)))); });
     try {
       const groups = conn.sock.groupFetchAllParticipating();
       groups.catch(() => { /* an answer after the timeout is dropped */ });
@@ -493,7 +494,7 @@ export class WhatsAppService {
       this.store.save();
       return true;
     } catch (e) {
-      console.error(`[whatsapp] group fetch (${why}) failed:`, (e as Error)?.message ?? e);
+      logFailure(`group fetch (${why}) failed`, e);
       return false;
     } finally {
       clearTimeout(timer);
