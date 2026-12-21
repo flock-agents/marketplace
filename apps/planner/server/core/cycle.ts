@@ -10,12 +10,12 @@ import type { ContentsBook } from "./contents";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
-import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
+import { ASSISTANT, type Asks, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
-import { AFTER_PLAN, MEAL_QUESTIONS, QUESTIONS, SPECIAL_ID } from "../setupQuestions";
+import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ASK, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
@@ -67,9 +67,10 @@ const lineAt = (l: ChatLine): number => {
   const t = saidAt(l);
   return Number.isFinite(t) ? t : l.at ? Date.parse(l.at) : Infinity;
 };
-/** The words of a line already read, said again after that reading, by its Flock id's time: a new line, not a repeat. */
+/** The words of a line already read, said again after that reading, by its Flock id's time: a new line, not a repeat. Read before
+ *  the oldest line kept (CHAT_KEPT), they were read no later than it. */
 const saidAgain = (chat: readonly ChatLine[], l: ChatLine): boolean => {
-  const before = [...chat].reverse().find((x) => textKey(x) === textKey(l));
+  const before = [...chat].reverse().find((x) => textKey(x) === textKey(l)) ?? chat[0];
   const at = saidAt(l);
   return !!before && Number.isFinite(at) && at > (before.at ? Date.parse(before.at) : lineAt(before));
 };
@@ -95,7 +96,6 @@ export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answere
  *  carries it, or the read, which knows it in other words and languages, says so (`asked`). */
 const wasPut = (setup: Stored["setup"], lines: readonly ChatLine[], id: string, ask: string, at: number, asked: readonly string[]): boolean =>
   asked.includes(id) || [...setup.chat, ...lines].some((l) => l.who === ASSISTANT && (Number.isNaN(at) || lineAt(l) >= at) && carriesAsk(l.text, ask));
-const SPECIAL_ASK = QUESTIONS.find((q) => q.id === SPECIAL_ID)!.ask;
 
 /** What the read says of the open setup questions: which the assistant asked, and which the lines answer (read.ts). */
 type AskRead = { asked: readonly string[]; answered: readonly string[] };
@@ -133,15 +133,21 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
  *  carry the time) never counts. Whether the reply answered it is the read's, after this: `capped` lists the questions asked
  *  MAX_ASKS times, closed by capAsks unless the read answered them. "Anything special?" counts only when it was put to them
  *  (wasPut, `asked` the read's). A failed read counts nothing: its lines come again. */
-export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[], asked: readonly string[] = []): { asks: Record<string, { n: number; since?: string }>; capped: string[] } {
+export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[], asked: readonly string[] = []): { asks: Asks; capped: string[] } {
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
-  const asks: Record<string, { n: number; since?: string }> = {};
+  const asks: Asks = {};
   const capped: string[] = [];
   for (const [id, a] of Object.entries(setup.asks ?? {})) {
     const at = a.since ? Date.parse(a.since) : NaN;
     const replied = !Number.isNaN(at) && family.some((t) => t >= at);
-    if (!replied || (id === SPECIAL_ID && !wasPut(setup, fresh, id, SPECIAL_ASK, at, asked))) { asks[id] = a; continue; }
-    asks[id] = { n: a.n + 1 };
+    if (!replied || (id === SPECIAL_ID && !wasPut(setup, fresh, id, SPECIAL_ASK, at, asked))) {
+      asks[id] = a;
+      // Asked for the last time by the morning message (askedByMorning), which nobody handed out again: their next line ends it.
+      if (a.n >= MAX_ASKS && family.length) capped.push(id);
+      continue;
+    }
+    const { since: _since, ...kept } = a;
+    asks[id] = { ...kept, n: a.n + 1 };
     if (a.n + 1 >= MAX_ASKS) capped.push(id);
   }
   return { asks, capped };

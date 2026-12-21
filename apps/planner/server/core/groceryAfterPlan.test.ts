@@ -55,7 +55,7 @@ describe("the grocery question with the reply to the first plan's OK", () => {
     expect(setupStatus(input({ ...OKD, firstPlan: PLAN }, { named: ["zepto"], connected: [] })).step).toEqual({ do: "connect_apps", apps: ["zepto"] });
     expect(setupStatus(input({ ...OKD, firstPlan: PLAN }, { named: ["zepto"], connected: ["zepto"] })).groceryAsk).toBeUndefined();
     expect(setupStatus(input({ ...OKD, firstPlan: PLAN, answered: ["apps"] })).step.do).not.toBe("grocery_apps");
-    expect(setupStatus(input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt, toldAt: OKD.settledAt })).step.do).toBe("done");
+    expect(setupStatus(input({ ...OKD, firstPlan: PLAN, answered: ["special"], doneAt: OKD.settledAt, toldAt: OKD.settledAt })).step.do).toBe("done");
     // Done from the plan on but not told yet (toldAt null): the question still goes with the reply to their OK.
     expect(setupStatus({ ...input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt, toldAt: null }), planned: WEEK(PLAN.from) }).groceryAsk).toBe(GROCERY_ASK);
   });
@@ -353,7 +353,7 @@ describe("setup is done the moment the first plan went (owner, 17 and 18 Dec)", 
   });
 
   it("a home closed by an earlier build (doneAt, no toldAt) stays as it was: told, nothing more asked", () => {
-    const old = setupStatus({ ...input({ ...OKD, firstPlan: sentPlan, doneAt: SENT_AT }, undefined, at("2026-12-02", 9)), planned: WEEK(PLAN.from) });
+    const old = setupStatus({ ...input({ ...OKD, firstPlan: sentPlan, answered: ["special"], doneAt: SENT_AT }, undefined, at("2026-12-02", 9)), planned: WEEK(PLAN.from) });
     expect(old.step.do).toBe("done");
     expect(old.next).toBe(SETUP_DONE_TOLD);
     expect(old.groceryAsk).toBeUndefined();

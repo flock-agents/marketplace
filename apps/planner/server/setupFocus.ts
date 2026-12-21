@@ -32,6 +32,9 @@ export const PAUSED = [
   "Setup is not finished: never say it is.",
 ].join("\n");
 
+/** "Anything special?" left open when their plan was made (core/setup.ts lateSpecial): the one question still asked. */
+export const LATE_SPECIAL = "One question is still open since their plan was made, the only one you ask: whether there is an allergy or anything someone can't eat. Answer what they said first; it never holds up what they ask for. When your chat shows you asked it already and they answered, do not ask again: pass that message of yours and their answer to planner_tell.";
+
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
   "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
@@ -185,7 +188,7 @@ function reviewPart(known: string[]): string {
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
-    case "confirm": return [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
+    case "confirm": return step.late ? [s.stage === "asking" ? PAUSED : s.next ?? "", LATE_SPECIAL, confirmPart(step.asks), HOW_TO_ASK].filter(Boolean).join("\n\n") : [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
     case "review": return [reviewPart(step.known), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "after_plan": return AFTER_PLAN_FOCUS;

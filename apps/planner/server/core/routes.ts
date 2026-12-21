@@ -8,7 +8,7 @@ import { joinerFocus, setupFocus } from "../setupFocus";
 import { joinerStep, nextJoinerState, readJoinerApps, type Who } from "./joinerSetup";
 import { afterFirstPlan, hasFacts, type Cycle, type MessageResult, type PlanFacts } from "./cycle";
 import { datesFrom } from "./calendar";
-import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
+import { ASSISTANT, type Asks, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import type { PlanStore } from "./planStore";
 import { askingIds, FIRST_PLAN_DAYS, firstPlanDay, firstPlanStart, householdFacts, interviewOpen, QUICK_PLAN_DAYS, setupStatus, type SetupStatus } from "./setup";
 import { sendTo } from "./sendTo";
@@ -19,6 +19,8 @@ import { AFTER_PLAN, QUESTIONS } from "../setupQuestions";
 /** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
 export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, and ask nothing with it: what they just said may be the answer. Nothing is lost.";
+/** How far back a saved plan says a home had one. */
+const PLANNED_BACK_DAYS = 60;
 /** How the Butler sends a plan's message. */
 export const SEND_PLAN = "Send message to the family word for word as one message; it holds the only link they need. Then end your turn.";
 /** In tell's answer when meals are owed (plan_update): the instruction itself, ahead of the focus, which may say something else.
@@ -100,9 +102,10 @@ export function tellLines(b: Record<string, unknown>): ChatLine[] {
 export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const write = writeRoutes(hono);
 
+  /** The dates with a saved plan, far enough back to know a home had one. */
   const plannedDates = (): string[] => {
     const today = todayStr(householdClock(d.now()));
-    return [...new Set(d.plans.list(addDays(today, -14), addDays(today, 30)).map((m) => m.date))];
+    return [...new Set(d.plans.list(addDays(today, -PLANNED_BACK_DAYS), addDays(today, 30)).map((m) => m.date))];
   };
   /** `read`: a status read, which never asks what it does not keep as asked. The spouse the planner's own messages reach is
    *  asked by its routine, in its chat (grocery.ts spouseAskDue), never in a focus. */
@@ -129,11 +132,11 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // Each question put to them now is marked as put (setup.asks[id].since, once until their reply counts it: cycle.ts
     // countAsks); a question no longer put to them is waiting for nothing.
     const putNow = askingIds(s);
-    const counts: Record<string, { n: number; since?: string }> = {};
+    const counts: Asks = {};
     for (const id of new Set([...Object.keys(stored.setup.asks ?? {}), ...putNow])) {
       const a = stored.setup.asks?.[id] ?? { n: 0 };
-      if (putNow.includes(id)) counts[id] = { n: a.n, since: a.since ?? at };
-      else if (a.n > 0) counts[id] = { n: a.n };
+      if (putNow.includes(id)) counts[id] = { ...a, since: a.since ?? at };
+      else if (a.n > 0) { const { since: _since, ...kept } = a; counts[id] = kept; }
     }
     const marked = JSON.stringify(counts) !== JSON.stringify(stored.setup.asks ?? {});
     if (handed.length || done || told || marked) d.households.save({ ...stored, setup: { ...stored.setup, handedOut: [...(stored.setup.handedOut ?? []), ...handed],
@@ -230,7 +233,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     const s = await statusNow(typeof b?.person === "string" ? b.person : undefined, true);
     // The planner's grocery question, read before any tell: its focus has the Butler send it word for word, and keeps saying so
     // on every read until a tell shows it went (groceryAsk above): a read never keeps it as asked (final review C1).
-    return c.json(setupFocus(s));
+    const asks = s.step.do === "ask" || s.step.do === "confirm";
+    return c.json({ ...setupFocus(s), ...(comeBack === "read" && asks ? { act_now: true } : {}) });
   });
 
   // joiner_apps { apps?, connect_offered? }: a joiner's own grocery apps ([] for none or a skip), kept per person. Joiners
@@ -259,6 +263,9 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // tell { lines?: [{ id?, text, who?, relation? }], chat?: [{ id, who, text, relation? }] }: everything the family says about food or the plan,
   // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids
   // (its Butler's lines as "Butler"); the Butler's `lines` follow, a line already there by id or words kept once.
+  /** A read failed, so the agent said it comes back to it (`failed`); Flock's own pass of those lines at the turn's end was then
+   *  read (`read`), and what is next is still the agent's to ask: the status wakes it once (act_now). Until the next tell. */
+  let comeBack: "failed" | "read" | null = null;
   write("/api/tell", async (b, by) => {
     const named = tellLines(b);
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
@@ -266,6 +273,8 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     // After the first plan nothing is asked as setup (owner, 17 Dec): a question of the read's is asked as in a finished home.
     const setupDone = !!before.doneAt || !!before.firstPlan;
     const r = await d.cycle.message(named, { by });
+    // The agent's own call has its `lines`; Flock's own pass has only the `chat`.
+    comeBack = !r.ok ? "failed" : comeBack === "failed" && b.lines === undefined ? "read" : null;
     return answer(r, setupDone, named);
   });
 

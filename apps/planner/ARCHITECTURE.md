@@ -105,6 +105,12 @@ else ("can you plan my son's birthday party?", a bill reminder) leaves every han
 "Anything special?" (allergies) also closes, and counts as asked, only when it was put to them (`cycle.ts wasPut`): an assistant
 line since then carries its words, or the read's `asked` names it (asked in other words or another language). Without that a
 reply closes it only when the read lists it in `answered`: the new lines are its answer.
+Still open once a plan was made (they paused the questions, or an earlier version made the first plan with it open), it is the one
+question left (`setup.ts lateSpecial`): in the focus of the next answer once nothing else is asked, and once with a morning message
+(`specialMorningDue`, `reminder.ts specialLine`), which counts as one of the two asks. Worked out from the stored setup, so homes in
+that state get it with no upgrade.
+A read that failed hands out no question. When Flock's own pass of those lines at the turn's end is read, `status` says `act_now`
+once if a question is next (`routes.ts comeBack`, in memory), so the agent asks it then.
 After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the planner's own grocery question (`grocery.ts GROCERY_ASK`) goes
 once: with the reply to their OK or to a change to the plan (`cycle.ts` marks `firstPlan.changed`; `routes.ts groceryAsk`
 puts it alone in the tell's `message`, the rest of the week or the changed plan's close going as facts beside it); or, when

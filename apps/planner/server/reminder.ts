@@ -27,7 +27,8 @@ import { reminderMessages, type TomorrowCart } from "./messages";
 import { ORDERS_FRESH_MS, readRunning } from "./ordersRead";
 import { sayTime, timeAskLine, connectLineDue, CONNECT_LINE, inPrepWindow, MORNING_TIME, MOVED_LINE, PREP_TIME, PREP_WINDOW_SAID } from "./reminderAsks";
 import { refillAsked, refillOn, refillQuestion } from "./refill";
-import { groceryMorningDue } from "./core/setup";
+import { askedByMorning, groceryMorningDue, specialMorningDue } from "./core/setup";
+import { SPECIAL_ASK } from "./setupQuestions";
 import { groceryMorningAsk } from "./core/grocery";
 
 /** The furthest evening ahead a prep is said (sprouts: two). */
@@ -131,6 +132,15 @@ function groceryMorningLine(tx: Db, d: WeekDeps, key: string, today: string, dry
       handedAt: { ...setup.handedAt, apps: at, connectLater: at } } }, "app");
   }
   return groceryMorningAsk(link ? link(mondayOf(fp.from)) : null);
+}
+
+/** "Anything special?" (allergies) when it was still open after the first plan (setup.ts specialMorningDue), as the morning
+ *  message's last message: kept as asked when built for real, never by a dry run. Null when not due. */
+function specialLine(d: WeekDeps, key: string, today: string, dry: boolean, now: Date): string | null {
+  const stored = d.households.load();
+  if (!specialMorningDue(stored.setup, today, key)) return null;
+  if (!dry) d.households.save({ ...stored, setup: askedByMorning(stored.setup, key, now.toISOString()) }, "app");
+  return SPECIAL_ASK;
 }
 
 /** The refill question (refill.ts), once, as the morning message's last message: kept as asked when built for real, never by a
@@ -290,11 +300,11 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
   // Copied now: a cart of a shop copied ahead, signed in to, with changes not copied yet (sync_state pending).
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
     sync: c.status === "open" && copiesEvening(c.app) && shop.connected.includes(c.app as GroceryApp) && c.sync_state === "pending" }));
-  // The planner's own question, one a morning, as its own last message: the grocery question after a first plan with no reply,
+  // The planner's own question, one a morning, as its own last message: the allergy question left open, else the grocery question after a first plan with no reply,
   // else the refill question; on a morning with nothing else to say it is the message (the routine wakes the agent for it).
   // Only the scheduled message (`given`: the date its wake carries) asks, or says a once-only line. A read with no date, in any
   // chat at any hour, neither shows nor uses one up; with the daily message turned off none is said.
-  const lastAsk = given ? groceryMorningLine(tx, d, key, today, dry, now, link) ?? refillLine(tx, d, key, dry, now) : null;
+  const lastAsk = given ? specialLine(d, key, today, dry, now) ?? groceryMorningLine(tx, d, key, today, dry, now, link) ?? refillLine(tx, d, key, dry, now) : null;
   const r: Reminder = { which, date, meals, added, cart_items, tomorrow: tomorrowView, prep,
     delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !prep.length && !cart_items.length && !ordered.length && !lastAsk, messages: [], carts };

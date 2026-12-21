@@ -129,6 +129,20 @@ describe("never a question without end", () => {
     expect(k.setupOf().answered).toContain("special");
   });
 
+  it("the same \"no\" said long ago, its line no longer kept, is still read as the answer now", async () => {
+    const k = await asking([read({ answers_ask: false }), ...Array.from({ length: 12 }, () => read({ answers_ask: false })), read()]);
+    // Each line kept is read when it was said, by the clock the lines carry.
+    const readNow = () => { const s = k.planner.week.households.load(); k.planner.week.households.save({ ...s, setup: { ...s.setup, chat: s.setup.chat.map((l) => ({ ...l, at: new Date(Number(l.id!.split("-")[0])).toISOString() })) } }, "test"); };
+    await k.tell(butler("Shall I tell you a food joke?"), asha("no"));
+    readNow();
+    for (let n = 0; n < 12; n++) { await k.tell(butler(`Noted ${n}.`), asha(`something else ${n}`)); readNow(); }
+    expect(k.setupOf().chat.some((l) => l.text === "no")).toBe(false);
+    expect(k.closed()).toBe(false);
+    await k.tell(butler(ASK), asha("no"));
+    expect(k.setupOf().answered).toContain("special");
+    expect(k.step()).toBe("first_plan");
+  });
+
   it("the very same line passed twice is still read once", async () => {
     const k = await asking([read({ answers_ask: false })]);
     const said = asha("one sec");
@@ -145,6 +159,36 @@ describe("never a question without end", () => {
     expect(plan.ok).toBe(true);
     expect(plan.message).toContain("Poha");
     expect(k.closed()).toBe(false);
+  });
+});
+
+describe("a failed read, then Flock's own pass of the same lines", () => {
+  it("read then, with a question next: the status wakes the agent for it, until the next tell", async () => {
+    const k = await asking([read({ answers_ask: false })]);
+    const said = asha("one sec");
+    k.flock.down = true;
+    await k.op("tell", { lines: [said], chat: [said] });
+    expect((await k.op("status", {})).act_now).toBeUndefined();
+    k.flock.down = false;
+    await k.tell(said);
+    const s = await k.op("status", {});
+    expect(s.act_now).toBe(true);
+    expect(s.focus).toContain("Anything special");
+    // The woken agent asked: its line alone ends the wake.
+    await k.tell(butler(ASK));
+    expect((await k.op("status", {})).act_now).toBeUndefined();
+  });
+
+  it("the agent's own call that is read never wakes it again, nor does a pass with no failure before it", async () => {
+    const k = await asking([read({ answers_ask: false })]);
+    await k.tell(asha("one sec"));
+    expect((await k.op("status", {})).act_now).toBeUndefined();
+    k.flock.down = true;
+    const said = asha("hello");
+    await k.op("tell", { lines: [said] });
+    k.flock.down = false;
+    await k.op("tell", { lines: [said] });
+    expect((await k.op("status", {})).act_now).toBeUndefined();
   });
 });
 

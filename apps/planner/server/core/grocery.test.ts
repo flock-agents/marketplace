@@ -306,7 +306,7 @@ describe("every planning adult connects their own (family-a)", () => {
 
   it("a setup done before Navi was asked asks him once when he writes, and nobody else", () => {
     const zepto = { named: ["zepto"], connected: ["zepto"], connections: [{ app: "zepto" as const, person: "self" }] };
-    const done = familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" });
+    const done = familyA({ answered: ["connectLater", "special"], doneAt: "2026-12-08T09:30:00Z" });
     expect(setupStatus(input(done, zepto, "Navi")).step.do).toBe("connect_own");
     expect(setupStatus(input(done, zepto, "Jaya")).step.do).toBe("done");
     expect(setupStatus(input({ ...done, setup: { ...done.setup, grocery: { declined: ["husband"] } } }, zepto, "Navi")).step.do).toBe("done");

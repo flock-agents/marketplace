@@ -5,7 +5,7 @@
 // a birthday party to plan, leaves them open: cycle.ts closeHandedOut). No model call; nothing here reads meaning.
 import { addDays, householdClock, todayStr } from "../dates";
 import { andList } from "../messages";
-import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
+import { AFTER_PLAN, IN_SPECIAL, MEAL_QUESTIONS, QUESTIONS, ROUNDS, SPECIAL_ASK, SPECIAL_ID, type Question } from "../setupQuestions";
 import { ASSISTANT, type SetupState, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
 import { appOf } from "../db/constants";
@@ -61,9 +61,10 @@ export function groceryMorningDue(setup: SetupState, apps: { named: string[]; co
   const fp = setup.firstPlan;
   if (!fp || !groceryToCome(setup, today) || !firstPlanUnanswered(setup, today)) return false;
   if (apps.named.length || apps.connected.length || apps.connections.length) return false;
-  const sentDay = fp.sent ?? (fp.sentAt ? todayStr(householdClock(new Date(fp.sentAt))) : fp.from);
-  return today > sentDay;
+  return today > firstPlanSentDay(fp);
 }
+/** The day the first plan went. */
+const firstPlanSentDay = (fp: NonNullable<SetupState["firstPlan"]>): string => fp.sent ?? (fp.sentAt ? todayStr(householdClock(new Date(fp.sentAt))) : fp.from);
 /** What a plan asked for before the setup questions are done ends with (owner, 7 Dec): the plan answers what they asked, the
  *  questions go on only on their yes. */
 export const SETUP_OFFER = "I have a few more questions so I can plan your full week properly. Shall I continue with them?";
@@ -107,7 +108,8 @@ export type Gap = { id: string; ask: string; topic: string };
 export type OpenAsk = { text: string };
 export type Step =
   | { do: "ask"; ids: string[]; ask?: string }
-  | { do: "confirm"; asks: OpenAsk[] }
+  /** `late`: "anything special?" alone, left open when their plan was made (lateSpecial). */
+  | { do: "confirm"; asks: OpenAsk[]; late?: true }
   | { do: "review"; known: string[] }
   | { do: "first_plan"; from: string; days: number }
   /** The first plan is sent: setup is complete and nothing is asked (owner, 17 Dec). Their answer to the plan still goes to
@@ -337,7 +339,8 @@ function statusOf(i: StatusInput): SetupStatus {
     // A plan they asked for during the questions ended with the offer to go on: nothing is asked until they answer it; a "not
     // now" pauses the questions until the next plan they ask for offers them again.
     if (setup.offer) return { ...base, stage: "asking", gaps: [], step: { do: "offered" } };
-    if (setup.paused) return { ...base, stage: "asking", gaps: [], step: { do: "paused" } };
+    if (setup.paused) return i.planned?.length && !closed(SPECIAL_ID) ? lateSpecial({ ...base, stage: "asking", gaps: [], step: { do: "paused" } })
+      : { ...base, stage: "asking", gaps: [], step: { do: "paused" } };
     return s;
   }
 
@@ -345,9 +348,31 @@ function statusOf(i: StatusInput): SetupStatus {
   // 8 Dec: Navi never was) still asks the one who writes, once.
   if (setupTold(setup)) {
     const own = connectOwn(i, true);
-    return own ? { ...base, stage: "done", gaps: [], ...own, next: doneNext(i, true) } : { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i, true) };
+    if (own) return { ...base, stage: "done", gaps: [], ...own, next: doneNext(i, true) };
+    const done: SetupStatus = { ...base, stage: "done", gaps: [], step: { do: "done" }, next: doneNext(i, true) };
+    return closed(SPECIAL_ID) ? done : lateSpecial(done);
   }
   return afterFirstPlan(i, base);
+}
+
+/** "Anything special?" (allergies) still open though their plan was made (they said to go ahead, or an earlier version made it):
+ *  put to them after it, once nothing else is being asked. It closes under the same rules (cycle.ts closeHandedOut, countAsks). */
+const lateSpecial = (s: SetupStatus): SetupStatus => ({ ...s, step: { do: "confirm", asks: [{ text: SPECIAL_ASK }], late: true }, handOut: [SPECIAL_ID] });
+
+/** The 9 am message puts it to a home whose first plan went on an earlier day, once (`setup.asks.special.morning`, the message's
+ *  own key, so the same message built again says it again): a home that writes nothing about food gets no focus. */
+export function specialMorningDue(setup: SetupState, today: string, key: string): boolean {
+  if (!setup.firstPlan || [...setup.answered, ...setup.skipped].includes(SPECIAL_ID)) return false;
+  const a = setup.asks?.[SPECIAL_ID];
+  return a?.morning ? a.morning === key : (a?.n ?? 0) < MAX_ASKS && today > firstPlanSentDay(setup.firstPlan);
+}
+/** Kept as asked by the message `key`: one ask of MAX_ASKS, handed out, and in the chat the read is given, so a "no" is read as its
+ *  answer. */
+export function askedByMorning(setup: SetupState, key: string, at: string): SetupState {
+  if (setup.asks?.[SPECIAL_ID]?.morning === key) return setup;
+  return { ...setup, asks: { ...setup.asks, [SPECIAL_ID]: { n: (setup.asks?.[SPECIAL_ID]?.n ?? 0) + 1, morning: key } },
+    handedOut: [...new Set([...(setup.handedOut ?? []), SPECIAL_ID])], handedAt: { ...setup.handedAt, [SPECIAL_ID]: at }, handedAsk: { ...setup.handedAsk, [SPECIAL_ID]: SPECIAL_ASK },
+    chat: [...setup.chat, { who: ASSISTANT, text: SPECIAL_ASK, at }] };
 }
 
 /** After the 3-day first plan (owner, 17 Dec: "The 3-day plan is the setup-complete step"; 18 Dec: setup is done the moment it
