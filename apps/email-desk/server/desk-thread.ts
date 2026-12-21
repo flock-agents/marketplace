@@ -8,7 +8,7 @@
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
 import { appendEvents, GMAIL_SOURCE, normalizeInboxRow, setEventBody } from "./journal";
-import { extractEmailAddress } from "./lib/draft-eligibility";
+import { isOwnMessage, ownAddressSet, type OwnAddresses } from "./lib/own-message";
 import { threadText } from "./routines/gather";
 import { gmailRefusal, notInMailboxRefusal, type DraftRefusal } from "./drafts/rules";
 import type { ReadTurnResult } from "./platform-ext";
@@ -79,11 +79,10 @@ async function copyAccounts(platform: PlatformContext): Promise<Array<{ accountI
 }
 
 /** Keeps an on-demand read in the journal like a gathered thread: one row for its newest message from someone other than
- *  the mailbox (else its newest), with the thread's text parked on it. */
-function keepThread(accountId: string, threadId: string, read: any, mailbox: string): void {
+ *  the person (else its newest), with the thread's text parked on it. */
+function keepThread(accountId: string, threadId: string, read: any, own: OwnAddresses): void {
   const messages: any[] = read.messages;
-  const own = extractEmailAddress(mailbox);
-  const theirs = [...messages].reverse().find((m) => own && extractEmailAddress(str(m?.from)) !== own) ?? messages[messages.length - 1];
+  const theirs = [...messages].reverse().find((m) => !isOwnMessage(m ?? {}, own)) ?? messages[messages.length - 1];
   const body = str(theirs?.body);
   const row = normalizeInboxRow({
     id: threadId, from: str(theirs?.from), subject: str(read.subject), snippet: body.slice(0, 200), dateFull: str(theirs?.date),
@@ -111,7 +110,7 @@ export async function resolveDeskThread(
   for (const a of candidates) {
     const got = await readThreadInTurn(platform, a.accountId, threadId);
     if (got.status === "found") {
-      keepThread(a.accountId, threadId, got.read, a.email);
+      keepThread(a.accountId, threadId, got.read, ownAddressSet(accounts.map((x) => x.email)));
       return { accountId: a.accountId, read: got.read };
     }
     if (got.status === "failed") failed ??= got.reason;

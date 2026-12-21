@@ -9,10 +9,11 @@
 import type { PlatformContext } from "@flock/app-sdk";
 import { getStore } from "./store";
 import { THREAD_BODY_SEPARATOR } from "./lib/thread-format";
-import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, type ContextThread } from "./lib/reply-context";
+import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type ContextThread, type WroteLast } from "./lib/reply-context";
 import type { DraftRefusal } from "./drafts/rules";
 import { getDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
+import { ownAddresses } from "./own-addresses";
 import { readThreadInTurn, resolveDeskThread } from "./desk-thread";
 import { voiceStateFor as crawlVoiceState, type VoiceState } from "./voice/crawl";
 import { followUpAddressingOf, newestMessageKey, noteThreadRead, replyAddressingOf } from "./drafts/addressing";
@@ -21,6 +22,8 @@ export type { VoiceState };
 
 export interface ReplyContextAnswer {
   thread: ContextThread;
+  /** Who wrote the newest message, by address and never by name: when it is the person, they have already answered. */
+  wroteLast: WroteLast | null;
   sender: { facts: string[] };
   voice: string | null;
   voiceState: VoiceState;
@@ -61,14 +64,9 @@ function storedThread(accountId: string, threadId: string): ContextThread | null
 
 export { REPLY_CONTEXT_CONSUMER } from "./desk-thread";
 
-/** Gmail's own read of a thread (getThread under the mailbox's read turn), as it answered; null when it could not be read.
- *  A turn that is refused (busy, paused, not this person's) or a failed read answers null, and the caller uses the stored
- *  text: the agent's call never waits behind the mailbox. */
-export async function liveThreadRead(platform: PlatformContext, accountId: string, threadId: string): Promise<unknown | null> {
-  const live = await liveThread(platform, accountId, threadId);
-  return live ? live.read : null;
-}
-
+/** Gmail's own read of a thread (getThread under the mailbox's read turn); null when it could not be read. A turn that is
+ *  refused (busy, paused, not this person's) or a failed read answers null, and the caller uses the stored text: the agent's
+ *  call never waits behind the mailbox. */
 async function liveThread(platform: PlatformContext, accountId: string, threadId: string): Promise<{ thread: ContextThread; read: unknown } | null> {
   const got = await readThreadInTurn(platform, accountId, threadId);
   return got.status === "found" ? fromRead(got.read) : null;
@@ -84,16 +82,6 @@ async function readThread(ctx: OpCtx, accountId: string, threadId: string, fetch
   // A thread just read on demand (desk-thread.ts) is not read again.
   const live = (fetched !== undefined ? fromRead(fetched) : null) ?? await liveThread(ctx.platform, accountId, threadId);
   return live ?? { thread: storedThread(accountId, threadId), read: null };
-}
-
-
-/** The copy's own address for a mailbox, to tell the person's messages from the sender's. */
-export async function mailboxAddress(platform: PlatformContext, accountId: string): Promise<string> {
-  try {
-    const r = await platform.connectors.accounts?.("gmail");
-    if (r?.ok) return (r.data?.accounts ?? []).find((a) => a.accountId === accountId)?.email ?? "";
-  } catch { /* the sender then falls back to the newest message's */ }
-  return "";
 }
 
 /** What memory holds on the thread's topic, else on its sender (keyword search needs every term to match, so the topic
@@ -121,19 +109,20 @@ export async function replyContext(
 
   const got = await readThread(ctx, accountId, threadId, where.read);
   const thread = got.thread ?? { subject: "", messages: [] };
-  const mailbox = await mailboxAddress(ctx.platform, accountId);
-  const sender = senderOf(thread.messages, mailbox);
+  const own = await ownAddresses(ctx.platform);
+  const sender = senderOf(thread.messages, own);
   // Who a reply written from this read reaches (drafts/addressing.ts): only Gmail's own read can say; a journal read
   // cannot, and replaces an earlier read that could.
   // A follow-up on the person's own newest message (an "always" rule's) reaches that message's To and Cc.
-  noteThreadRead(accountId, threadId, got.read ? replyAddressingOf(got.read, mailbox) : null, got.read ? newestMessageKey(got.read) : null,
-    got.read ? followUpAddressingOf(got.read, mailbox) : null);
+  noteThreadRead(accountId, threadId, got.read ? replyAddressingOf(got.read, own) : null, got.read ? newestMessageKey(got.read) : null,
+    got.read ? followUpAddressingOf(got.read, own) : null);
   const facts = await senderFacts(ctx.platform, thread.subject, sender);
 
   const voice = voiceBlockFor(accountId);
   const draft = getDraftForThread(getStore(), accountId, threadId);
   return {
     thread,
+    wroteLast: wroteLastOf(thread.messages, own),
     sender: { facts },
     voice,
     // A block is a voice to write with; without one, "learning" only while a crawl is in flight (never "ready").

@@ -66,7 +66,7 @@ ordinary ask.
    led by "Your week is planned: <week page link>." in place of asking about the plan again. Naming apps is the yes: each is
    signed in **in this person's own chat**; the first named is the main app (never asked). No reply: nothing more about
    groceries until they write. Never ask who orders the groceries. When the first read of a shop's orders has something to
-   show, the planner asks once whether to remind them when things might be running out; refill reminders are off until a yes.
+   show, the next morning message asks once whether to remind them when things might be running out; refill reminders are off until a yes.
 
 Removed: `differently` from the first round (it is the outline's "anything special", with `ownDish`); the groceries
 half of `roles` ("who orders the groceries"); the rule "whoever orders connects in their own chat" (connectRules).

@@ -21,10 +21,12 @@ import {
   FOLLOW_UP_CONSUMER, FOLLOW_UP_TURN_TTL_MS, type FollowUpDeps,
 } from "../routines/follow-up";
 import { stopReason } from "../routines/gather";
+import { ownAddressSet } from "../lib/own-message";
 import { recordMailDeleted } from "../mail-data";
 import { getFollowUp, putFollowUp, lastFollowUpRunAt, listFollowUpsOfferedSince, recordFollowUpRun, markFollowUpDrafted } from "../routines/follow-up-store";
 
 const OWNER = "shiva@bimacred.com";
+const OWN = ownAddressSet([OWNER]);
 const ACCT = "acct-1";
 const IST = "Asia/Kolkata";
 const NOW = Date.parse("2026-09-30T12:00:00+05:30"); // Wed
@@ -53,6 +55,8 @@ afterEach(() => { _setStoreForTesting(null); db.close(); });
 interface WorldOpts {
   threads?: Record<string, Thread>;
   rows?: any[];
+  /** The person's other mailboxes, as Flock lists them. */
+  otherMailboxes?: string[];
   turn?: any;
   list?: () => any;
   publishOk?: boolean;
@@ -87,7 +91,7 @@ function world(o: WorldOpts = {}) {
   const platform: any = {
     appId: "email-desk-p1", pairedAgent: o.pairedAgent === undefined ? { id: "pa-1", name: "Butler" } : o.pairedAgent, dataDir: "test", configured: true,
     connectors: {
-      accounts: async () => ({ ok: true, data: { accounts: [{ accountId: ACCT, email: OWNER, label: "Shiva" }] } }),
+      accounts: async () => ({ ok: true, data: { accounts: [{ accountId: ACCT, email: OWNER, label: "Shiva" }, ...(o.otherMailboxes ?? []).map((email, i) => ({ accountId: `other-${i}`, email, label: null }))] } }),
       // The routine handler's reads reach the platform's exec (routineCtx carries the read turn there); `opts` is kept in the
       // routine ctx's shape so both paths read the same in the tests.
       exec: (req: any) => exec(req.skillId, req.functionName, req.params, { account: req.accountHint, turnId: req.turnId, timeoutMs: req.timeoutMs, routineId: req.routineId }),
@@ -120,32 +124,32 @@ const run = (w: ReturnType<typeof world>, cfg = CFG) => runFollowUpForAccount(w.
 describe("decideNudgeEligibility (the gate)", () => {
   const thread = (...messages: any[]) => ({ messages, incomplete: false });
   test("owner spoke last, long enough ago, to someone else: ok", () => {
-    expect(decideNudgeEligibility(OWNER, thread(priya(OLD), me(OLD)), NOW, 3, IST)).toEqual({ ok: true });
+    expect(decideNudgeEligibility(OWN, thread(priya(OLD), me(OLD)), NOW, 3, IST)).toEqual({ ok: true });
   });
   test("someone else spoke last: draft_not_owner_last", () => {
-    expect(decideNudgeEligibility(OWNER, thread(me(OLD), priya("Tue, 29 Sept 2026, 10:00")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_not_owner_last" });
+    expect(decideNudgeEligibility(OWN, thread(me(OLD), priya("Tue, 29 Sept 2026, 10:00")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_not_owner_last" });
   });
   test("too recent: draft_nudge_too_soon", () => {
-    expect(decideNudgeEligibility(OWNER, thread(me("Tue, 29 Sept 2026, 10:00")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
+    expect(decideNudgeEligibility(OWN, thread(me("Tue, 29 Sept 2026, 10:00")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
   });
   test("note to self: draft_nudge_self", () => {
-    expect(decideNudgeEligibility(OWNER, thread(me(OLD, { to: [OWNER.toUpperCase()], cc: [] })), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_self" });
+    expect(decideNudgeEligibility(OWN, thread(me(OLD, { to: [OWNER.toUpperCase()], cc: [] })), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_self" });
   });
   test("a message with an unsubscribe link is bulk: draft_bulk_mail", () => {
-    expect(decideNudgeEligibility(OWNER, thread(me(OLD, { unsubscribeLink: true })), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_bulk_mail" });
+    expect(decideNudgeEligibility(OWN, thread(me(OLD, { unsubscribeLink: true })), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_bulk_mail" });
   });
   test("unparseable date, incomplete read, no owner address: refuse (fail closed)", () => {
-    expect(decideNudgeEligibility(OWNER, thread(me("yesterday")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_undated" });
-    expect(decideNudgeEligibility(OWNER, { ...thread(me(OLD)), incomplete: true }, NOW, 3, IST)).toMatchObject({ ok: false });
-    expect(decideNudgeEligibility("", thread(me(OLD)), NOW, 3, IST)).toMatchObject({ ok: false });
+    expect(decideNudgeEligibility(OWN, thread(me("yesterday")), NOW, 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_undated" });
+    expect(decideNudgeEligibility(OWN, { ...thread(me(OLD)), incomplete: true }, NOW, 3, IST)).toMatchObject({ ok: false });
+    expect(decideNudgeEligibility(ownAddressSet([]), thread(me(OLD)), NOW, 3, IST)).toMatchObject({ ok: false });
   });
   test("business days skip weekends: a Friday message is due on Wednesday, not Monday", () => {
     const fri = thread(me("Fri, 25 Sept 2026, 10:00"));
-    expect(decideNudgeEligibility(OWNER, fri, Date.parse("2026-09-28T12:00:00+05:30"), 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
-    expect(decideNudgeEligibility(OWNER, fri, Date.parse("2026-09-29T12:00:00+05:30"), 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
-    expect(decideNudgeEligibility(OWNER, fri, Date.parse("2026-09-30T12:00:00+05:30"), 3, IST)).toEqual({ ok: true });
+    expect(decideNudgeEligibility(OWN, fri, Date.parse("2026-09-28T12:00:00+05:30"), 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
+    expect(decideNudgeEligibility(OWN, fri, Date.parse("2026-09-29T12:00:00+05:30"), 3, IST)).toMatchObject({ ok: false, code: "draft_nudge_too_soon" });
+    expect(decideNudgeEligibility(OWN, fri, Date.parse("2026-09-30T12:00:00+05:30"), 3, IST)).toEqual({ ok: true });
     // One business day later is Monday.
-    expect(decideNudgeEligibility(OWNER, fri, Date.parse("2026-09-28T12:00:00+05:30"), 1, IST)).toEqual({ ok: true });
+    expect(decideNudgeEligibility(OWN, fri, Date.parse("2026-09-28T12:00:00+05:30"), 1, IST)).toEqual({ ok: true });
   });
 });
 
@@ -244,6 +248,34 @@ describe("runFollowUpForAccount", () => {
     expect(p.deeplink).toContain(THREAD);
     expect(t).toMatchObject({ completed: true, listed: 3, offered: 1 });
     expect(getFollowUp(ACCT, THREAD)).toMatchObject({ status: "offered", ownerMsgKey: ownerMsgKey({ date: OLD }), recipientName: "Priya", offeredAt: NOW });
+  });
+
+  test("the person's own other mailbox is never who is followed up with", async () => {
+    const HOME = "me@home.com";
+    const w = world({ otherMailboxes: [HOME], threads: {
+      [THREAD]: th(me(OLD, { to: [HOME, "Priya Shah <priya@acme.com>"], cc: [] })),
+      "t-self": th(me(OLD, { to: [HOME], cc: [] })),
+    }, rows: [{ id: THREAD, dateFull: OLD }, { id: "t-self", dateFull: OLD }] });
+    await run(w);
+    expect(w.published.map((p) => [p.sourceRef, p.title])).toEqual([[`follow-up:${THREAD}`, "Follow up with Priya"]]);
+  });
+
+  test("a thread held in two of the person's mailboxes raises one follow-up, from the mailbox that wrote last; the other's comes down", async () => {
+    const HOME = "me@home.com";
+    // The shared mail went out from the work mailbox first: its follow-up is up.
+    const first = world({ otherMailboxes: [HOME], threads: { [THREAD]: th(me(OLDER)) }, rows: [{ id: THREAD, dateFull: OLDER }] });
+    await run(first);
+    expect(first.published).toHaveLength(1);
+    // Then the person wrote again from home, their work mailbox on Cc. Each mailbox holds the thread under its own id.
+    const LATER = "Wed, 30 Sept 2026, 18:00", now = () => Date.parse("2026-10-07T12:00:00+05:30");
+    const shared = th(me(OLDER), msg(`Me <${HOME}>`, LATER, { to: ["Priya Shah <priya@acme.com>"], cc: [OWNER] }));
+    const work = world({ otherMailboxes: [HOME], now, threads: { [THREAD]: shared }, rows: [{ id: THREAD, dateFull: LATER }] });
+    const home = world({ otherMailboxes: [HOME], now, threads: { "t-home": shared }, rows: [{ id: "t-home", dateFull: LATER }] });
+    await run(work);
+    await runFollowUpForAccount(home.ctx, "other-0", HOME, CFG, home.deps);
+    expect(work.withdrawn).toEqual([`follow-up:${THREAD}`]);
+    expect(work.published).toEqual([]);
+    expect(home.published.map((p) => [p.sourceRef, p.context.accountId, p.title])).toEqual([["follow-up:t-home", "other-0", "Follow up with Priya"]]);
   });
 
   test("a second run raises nothing more for the same thread (idempotent across runs)", async () => {

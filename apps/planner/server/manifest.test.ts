@@ -8,6 +8,8 @@ import { PLAN_SYSTEM } from "./core/plan";
 import { READ_SYSTEM } from "./core/read";
 import { REPLY_SYSTEM } from "./core/reply";
 import { SCORE_SYSTEM } from "./core/score";
+import { factsSay, SEND_ASK, SEND_PLAN } from "./core/routes";
+import { SEND_PLAN_RULE } from "./setupFocus";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
 import { REMINDER_PROMPT } from "./routines/reminders";
 import { PREP_EARLIEST, PREP_LATEST } from "./reminderAsks";
@@ -40,7 +42,7 @@ describe("the routines start when the planner is ready", () => {
     // The Flock that moves a routine's time by its `timeMoves`, reads `offer.tipSolo` and words `kept` itself (owner
     // 18 Dec: this planner never installs on an older Flock). Flock 0.32.0-beta.1 brought platform.jobs and agent-job.ended.
     expect(manifest.minFlockVersion).toBe("0.35.0");
-    expect(manifest.version).toBe("5.6.2");
+    expect(manifest.version).toBe("5.6.3-beta.1");
     // The planner is not customizable: every copy runs exactly this code, and Flock puts it back over any change.
     expect(manifest.customizable).toBe(false);
     expect(manifest.routines.map((r: { id: string }) => r.id).sort()).toEqual(Object.keys(said).sort());
@@ -178,7 +180,7 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "joiner_apps"] });
     expect(manifest.agentInterface.setup.joiner.update).toBeUndefined();
     expect(operations.map((o) => o.name)).toContain("joiner_apps");
-    expect(manifest.version).toBe("5.6.2");
+    expect(manifest.version).toBe("5.6.3-beta.1");
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -379,7 +381,7 @@ describe("the agent's interface", () => {
     const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
     const g = guide.replace(/\s+/g, " ");
     expect(setupSkill).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
-    expect(g).toContain("Send it in that turn, exactly as written, as its own message (a line with only `---` between it and your words), even when the turn is about something else");
+    expect(g).toContain("Send it in that turn, exactly as written, as its own message, even when the turn is about something else");
     expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`.");
     expect(g).toContain("(only the household read below is allowed); operations are fine.");
     // Owner 19 Dec: after the first plan everything is dynamic: facts answered in the Butler's own words, as facts_say says.
@@ -388,6 +390,12 @@ describe("the agent's interface", () => {
     expect(setupSkill).toContain("Their OK: say the rest of the week is planned and send the Week page link from `week_link`; never list the days one by one.");
     expect(g).not.toContain("api/_data");
     expect(setupSkill).not.toMatch(/who else eats/i);
+  });
+
+  it("no prompt says how or where a message is delivered: that is Flock's", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8");
+    const prompts = [guide, setupSkill, JSON.stringify(operations), SEND_PLAN, SEND_ASK, factsSay(true), SEND_PLAN_RULE];
+    for (const text of prompts) expect(text).not.toMatch(/send_to|same in every chat|only `?---|Flock sends each part/i);
   });
 
   it("the instructions and the guide name only operations the app has", () => {

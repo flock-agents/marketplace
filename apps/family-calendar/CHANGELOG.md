@@ -9,6 +9,10 @@ The calendar hands the agent facts, never words to send (owner 2026-12-21: "Apps
 - **An offer handed over is `handed`, not `asked`:** the app knows only that the agent was given it. A wake that failed leaves it due. `trip_offers` answers each offer's dates and travel in place of `line`; `trip_offer_events` drops `line`.
 - Going back to 4.4.2: an offer still waiting is not posted there until its travel changes (its line is empty; Flock takes none), and one handed over is not in its `trip_offers` list. Both show again on this version.
 
+## 4.4.3-beta.1
+
+- **A cancelled event is told in the next brief, once** (owner 2026-12-21), whatever day it is on and whoever cancelled it (a mail, a chat, Flock). Before, one on another day was told only when this calendar's own import cancelled it, and one on the brief's day was listed among the events. It is now in `changed` only; one no brief ever saw is not told. One told as cancelled that is on again is in the next brief's `changed` once, as `on_again`.
+
 ## 4.4.2
 - Release of the betas below as a plain version.
 
