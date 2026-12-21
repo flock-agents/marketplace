@@ -138,14 +138,14 @@ export async function contactsSynced(auth: AuthHandle): Promise<boolean> {
   } catch { return false; }
 }
 
-/** What Baileys logs for an error it catches itself: data it cannot read, a handler that failed. */
-const CAUGHT_BY_BAILEYS = new Set(["error in decoding frame", "error in handling received frame"]);
+/** What Baileys logs for an error it catches itself: data it cannot read, a handler that failed, a message lost to either. */
+const CAUGHT_BY_BAILEYS = new Set(["error in decoding frame", "error in handling received frame", "failed to decrypt message", "error in handling message"]);
 
 /** `logger`, silent as it may be, with a line on stderr for each error Baileys catches itself. */
 export function tracingCaughtErrors(logger: any): any {
   return Object.assign(Object.create(logger), {
     error(details: any, message?: string): void {
-      if (message && CAUGHT_BY_BAILEYS.has(message)) logFailure(message, details?.err);
+      if (message && CAUGHT_BY_BAILEYS.has(message)) logFailure(message, details?.err ?? details?.error);
       logger.error(details, message);
     },
   });

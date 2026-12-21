@@ -194,6 +194,31 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
     } finally { said.mockRestore(); wa.shutdown(); }
   }, 60_000);
 
+  /** Reads six waiting messages with `broken` among them; what the log says. */
+  async function logOfReading(broken: Node): Promise<string[]> {
+    saysDone = true;
+    const { wa } = await serviceWith(6);
+    queue.splice(3, 0, broken);
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r: any = await wa.readChat({ chat: GROUPS[0], count: 30, after: "none" });
+      expect(r.messages.map((m: any) => m.text)).toEqual(["notice 0", "notice 2", "notice 4"]);
+      return said.mock.calls.map((c) => c.join(" "));
+    } finally { said.mockRestore(); wa.shutdown(); }
+  }
+  const waiting = (attrs: Record<string, string>, content: unknown): Node =>
+    ({ tag: "message", attrs: { id: "BROKEN", from: GROUPS[0], participant: `919833333333@${SERVER}`, t: "1766300000", type: "text", offline: "0", ...attrs }, content });
+
+  it("a waiting message that cannot be decrypted leaves one line with the error's kind", async () => {
+    const lines = await logOfReading(waiting({}, [{ tag: "enc", attrs: { type: "skmsg", v: "2" }, content: Buffer.from("fees are due") }]));
+    expect(lines).toEqual([expect.stringMatching(/^\[whatsapp\] failed to decrypt message: \w+$/)]);
+  });
+
+  it("a waiting message that cannot be handled, its sender unreadable, leaves one line with the error's kind", async () => {
+    const lines = await logOfReading(waiting({ from: "919833333333 wrote" }, [{ tag: "plaintext", attrs: {}, content: Buffer.from("fees are due") }]));
+    expect(lines).toEqual(["[whatsapp] error in handling message: Error 500"]);
+  });
+
   it("a signature made with someone else's key is refused (what the check of WhatsApp's own certificate rests on)", () => {
     const { Curve } = lib as any;
     const [own, other] = [Curve.generateKeyPair(), Curve.generateKeyPair()];
