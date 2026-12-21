@@ -84,6 +84,13 @@ describe("the package's files", () => {
     expect(Object.values(pkg.dependencies).every((v) => /^\d/.test(String(v)))).toBe(true);
     expect(existsSync(join(root, "tools/whatsapp-bundle/bun.lock"))).toBe(true);
   });
+
+  it("the pinned library carries upstream's catch-up fix (PR #3014), and the shipped bundle has it", () => {
+    const bundleDir = join(root, "tools/whatsapp-bundle");
+    const pkg = JSON.parse(readFileSync(join(bundleDir, "package.json"), "utf8"));
+    expect(readFileSync(join(bundleDir, pkg.patchedDependencies["@whiskeysockets/baileys@7.0.0-rc14"]), "utf8")).toContain("requesting next offline batch");
+    expect(readFileSync(join(skillDir, "server/lib/baileys.bundle.js"), "utf8")).toContain("requesting next offline batch");
+  });
 });
 
 describe("the catalog entry", () => {

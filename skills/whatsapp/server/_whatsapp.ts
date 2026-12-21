@@ -2,17 +2,20 @@
  * WhatsApp: what the connector does, on top of one Baileys connection at a time.
  *
  * A session: the first call connects (taking in what arrived while away), later calls reuse that
- * connection, and it closes after a few idle minutes or when today's connected time runs out. A link
+ * connection, and it closes after a few idle minutes or when today's connected time runs out. WhatsApp
+ * sends what came while away in batches and then says it is done: until it does, every read says it is
+ * still catching up (`freshness`), and the connection stays open a little longer to take in the rest. A link
  * keeps its own connection while it waits for the person. Reads answer from the store (_store.ts).
  * The safety limits are in _limits.ts: sessions, connected time, a runaway guard on calls, the send
  * limits and pacing, and a pause when WhatsApp logs the device out or keeps refusing it.
  */
+import { createHash } from "crypto";
 import {
   addConnectedTime, clearPause, connectTimeLeft, LimitHit, LIMITS, minutesLeftToday, noteConnect, pause, pausedState, unreachableMessage,
-  reserveSend, takeCall, takeSession, type LimitOpts,
+  reserveSend, takeCall, takeSession, timeZoneOf, type LimitOpts,
 } from "./_limits";
-import { Store, type StoredChat } from "./_store";
-import { isGroupJid } from "./_messages";
+import { Store, newestIn, type StoredChat } from "./_store";
+import { isGroupJid, type MediaNote, type StoredMessage } from "./_messages";
 import { LINK_CODE_STEPS, LINK_QR_STEPS, QR_MESSAGE, linkCodeMessage } from "./_guide";
 import { CONTACTS_COLLECTION, contactsSynced, deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
 
@@ -21,7 +24,12 @@ export class Fail extends Error { constructor(public code: string, msg: string) 
 export const fail = (code: string, msg: string): never => { throw new Fail(code, msg); };
 
 export interface Timings {
-  openWaitMs: number; pendingWaitMs: number; settleMs: number; linkWindowMs: number;
+  openWaitMs: number; settleMs: number; linkWindowMs: number;
+  /** The longest calls wait, from when a connection was started, for WhatsApp to send all that came while away. */
+  catchUpWaitMs: number;
+  /** The longest a connection still catching up stays open after the last call. Under the 10 idle minutes after
+   *  which Flock freezes this server: a frozen one would lose what comes. */
+  catchUpStayMs: number;
   firstQrWaitMs: number; historyWaitMs: number; contactsWaitMs: number; reconnectDelayMs: number;
   idleCloseMs: number; sendGapMs: number; sendJitterMinMs: number; sendJitterMaxMs: number;
   /** How old the stored groups may get before a session start asks WhatsApp for them again. */
@@ -32,7 +40,7 @@ export interface Timings {
   groupsWaitMs: number;
 }
 export const TIMINGS: Timings = {
-  openWaitMs: 30_000, pendingWaitMs: 15_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
+  openWaitMs: 30_000, catchUpWaitMs: 40_000, catchUpStayMs: 9 * 60_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
   firstQrWaitMs: 30_000, historyWaitMs: 40_000, contactsWaitMs: 20_000, reconnectDelayMs: 2_000,
   idleCloseMs: 3 * 60_000, sendGapMs: LIMITS.sendGapMs, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
   groupsRefreshMs: 24 * 60 * 60_000, groupsRetryGapMs: 10 * 60_000, groupsWaitMs: 15_000,
@@ -89,7 +97,7 @@ export function closeKind(code: number, message: string): CloseKind {
   return "failed";
 }
 
-type Update = { kind: "qr"; qr: string } | { kind: "open" } | { kind: "pending" } | { kind: "newLogin" } | { kind: "closed"; code: number; message: string };
+type Update = { kind: "qr"; qr: string } | { kind: "open" } | { kind: "newLogin" } | { kind: "closed"; code: number; message: string };
 
 /** One socket with its events fed into the store, and its connection updates queued for whoever waits. */
 class Connection {
@@ -97,6 +105,9 @@ class Connection {
   private waiters: Array<() => void> = [];
   historyDone = false;
   lastMessageAt = 0;
+  /** When WhatsApp said it had sent everything that came while away (0: not yet). */
+  private sentAllAt = 0;
+  private allTakenIn = false;
   ended = false;
   /** WhatsApp's close code once it closed (0: closed here). */
   closeCode = 0;
@@ -112,10 +123,11 @@ class Connection {
     ev.on("creds.update", () => { auth.saveCreds().catch(() => {}); });
     ev.on("messaging-history.set", (h: any) => {
       store.applyContacts(h?.contacts); store.applyChats(h?.chats); store.addMessages(h?.messages);
+      store.saveSoon();
       if (h?.isLatest || h?.progress === 100) this.historyDone = true;
       this.wake();
     });
-    ev.on("messages.upsert", (u: any) => { store.addMessages(u?.messages, u?.type === "notify"); this.lastMessageAt = now(); });
+    ev.on("messages.upsert", (u: any) => { store.addMessages(u?.messages, u?.type === "notify"); store.saveSoon(); this.lastMessageAt = Date.now(); });
     ev.on("chats.upsert", (c: any) => store.applyChats(c));
     ev.on("chats.update", (c: any) => store.applyChats(c));
     ev.on("contacts.upsert", (c: any) => store.applyContacts(c));
@@ -126,8 +138,9 @@ class Connection {
       if (u?.qr) this.push({ kind: "qr", qr: u.qr });
       if (u?.isNewLogin) this.push({ kind: "newLogin" });
       if (u?.connection === "open") this.push({ kind: "open" });
-      if (u?.receivedPendingNotifications) this.push({ kind: "pending" });
+      if (u?.receivedPendingNotifications) { this.sentAllAt ||= Date.now(); this.wake(); }
       if (u?.connection === "close") {
+        this.takeHeldBack();
         const err = u?.lastDisconnect?.error;
         this.ended = true;
         this.closedAt ||= now();
@@ -136,6 +149,18 @@ class Connection {
         this.push({ kind: "closed", code: this.closeCode, message: this.closeMessage });
       }
     });
+  }
+
+  /** Baileys holds events back while it catches up; WhatsApp counts them as delivered, so a close must not drop them. */
+  private takeHeldBack(): void {
+    try { this.sock.ev.flush?.(); } catch (e) { console.error("[whatsapp] taking in the last messages failed:", (e as Error)?.message ?? e); }
+  }
+
+  /** Everything that came while away is in the store: WhatsApp said it sent it all, and nothing more was unpacked for
+   *  `settleMs`. Stays so for this connection. */
+  caughtUp(settleMs: number): boolean {
+    this.allTakenIn ||= this.sentAllAt > 0 && Date.now() - Math.max(this.sentAllAt, this.lastMessageAt) >= settleMs;
+    return this.allTakenIn;
   }
 
   private push(u: Update): void { this.updates.push(u); this.wake(); }
@@ -165,6 +190,7 @@ class Connection {
   end(): void {
     if (this.endCalled) return;
     this.endCalled = true;
+    this.takeHeldBack();
     try { this.sock.end(undefined); } catch { /* already closed */ }
     if (this.ended) return;
     this.ended = true;
@@ -294,13 +320,27 @@ export class WhatsAppService {
   }
 
   /** Closes the session after a few idle minutes, in turn with the calls. A call that ran in between
-   *  (and so started a new idle wait) keeps it open. */
-  private scheduleIdleClose(): void {
+   *  (and so started a new idle wait) keeps it open; so does a catch-up still bringing messages, up to
+   *  `catchUpStayMs` after the last call. */
+  private scheduleIdleClose(lastCallAt = Date.now()): void {
     const s = this.session;
     if (!s) return;
     if (s.idle) clearTimeout(s.idle);
-    const idle = unref(setTimeout(() => { void this.exclusive(async () => { if (this.session === s && s.idle === idle) this.endSession(); }); }, this.t.idleCloseMs));
+    const idle = unref(setTimeout(() => {
+      void this.exclusive(async () => {
+        if (this.session !== s || s.idle !== idle) return;
+        if (this.catchUpGoesOn(s.conn, lastCallAt)) this.scheduleIdleClose(lastCallAt);
+        else this.endSession();
+      });
+    }, this.t.idleCloseMs));
     s.idle = idle;
+  }
+
+  /** The connection is still taking in what came while away, and another idle wait fits before `catchUpStayMs`. */
+  private catchUpGoesOn(conn: Connection | null, lastCallAt: number): boolean {
+    if (!conn || conn.ended || conn.caughtUp(this.t.settleMs)) return false;
+    const bringing = Date.now() - conn.lastMessageAt < this.t.idleCloseMs;
+    return bringing && Date.now() - lastCallAt + this.t.idleCloseMs <= this.t.catchUpStayMs;
   }
 
   /** Closes whatever is open and counts its time, at once and without waiting for a call in progress:
@@ -366,7 +406,7 @@ export class WhatsAppService {
   /** The session's open connection, reconnecting a dropped one or starting a new session. */
   private async liveConnection(): Promise<Connection> {
     const s = this.session;
-    if (s?.conn && !s.conn.ended) return s.conn;
+    if (s?.conn && !s.conn.ended) { await this.catchUp(s.conn); return s.conn; }
     if (s?.conn?.ended) {
       const dropped = s.conn;
       this.retire(dropped);
@@ -396,11 +436,9 @@ export class WhatsAppService {
         fail("NOT_LINKED", "WhatsApp asked to be linked again. Link it with `link`.");
       }
       if (first?.kind === "open") {
-        await conn.next((u) => u.kind === "pending", Math.min(this.t.pendingWaitMs, left));
-        await conn.until(() => this.now() - conn.lastMessageAt >= this.t.settleMs, Math.min(this.t.pendingWaitMs, left));
+        await this.catchUp(conn, left);
         if (this.groupsDue()) await this.fetchGroups(conn, "session start", left);
         await this.syncContactNames(conn, left);
-        this.store.markSynced(this.now());
         noteConnect(true, "", this.limitOpts);
         return conn;
       }
@@ -416,6 +454,13 @@ export class WhatsAppService {
       }
       await this.sleep(this.t.reconnectDelayMs * (attempt + 1));
     }
+  }
+
+  /** Waits for WhatsApp to send everything that came while away, until `catchUpWaitMs` after the connection was started
+   *  (or `left`). What is not in by then keeps coming while the connection is open; reads say so meanwhile. */
+  private async catchUp(conn: Connection, left = Infinity): Promise<void> {
+    const wait = Math.min(conn.openedAt + this.t.catchUpWaitMs - this.now(), left);
+    await conn.until(() => conn.ended || conn.caughtUp(this.t.settleMs), wait);
   }
 
   /** Whether a session start should ask for the groups: never fetched since linking, or a day old.
@@ -560,7 +605,6 @@ export class WhatsAppService {
           await current.until(() => current.historyDone, Math.min(this.t.historyWaitMs, Math.max(0, link.endsAt - this.now())));
           await this.fetchGroups(current, "link", link.endsAt - this.now());
           await this.syncContactNames(current, link.endsAt - this.now());
-          this.store.markSynced(this.now());
           return;
         }
         if (u.kind !== "closed") continue;
@@ -630,16 +674,28 @@ export class WhatsAppService {
 
   // --- Reads ---
 
-  /** A fresh read: on the session's connection, so the store has what arrived since. Gives the link it used. */
-  private async refresh(): Promise<AuthHandle> {
-    return this.withConnection(async (conn) => conn.auth);
+  /** A fresh read: on the session's connection, so the store has what arrived since. */
+  private async refresh(): Promise<Connection> {
+    return this.withConnection(async (conn) => conn);
   }
+
+  /** How complete a read is, for Flock and the agent alike: `complete` only once WhatsApp has sent everything that came
+   *  while away; `newestAt` is when the newest message it has (`newest`, ms) was sent. */
+  private freshness(conn: Connection, newest: number): { freshness: Freshness; notes: string[] } {
+    const complete = conn.caughtUp(this.t.settleMs);
+    return { freshness: { complete, newestAt: newest ? new Date(newest).toISOString() : null }, notes: complete ? [] : [catchingUpNote(newest ? this.sent(newest) : null)] };
+  }
+
+  /** When a message was sent, on the family's clock and with its day: "Fri, 18 Dec 2026, 18:40 GMT+5:30". */
+  private sent(at: number): string { return sentWords(at, timeZoneOf(this.limitOpts)); }
 
   async listChats(params: { max?: unknown }): Promise<Record<string, unknown>> {
     return this.call("list-chats", async () => {
-      const auth = await this.refresh();
+      const conn = await this.refresh();
       const chats = this.store.listChats(count(params.max, 20, 50));
-      return this.answer({ chats, ...(chats.length ? {} : { note: "No chats yet: WhatsApp sends the chat list just after linking, and new messages as they come." }) }, auth);
+      const { freshness, notes } = this.freshness(conn, this.store.newestAt);
+      if (!chats.length) notes.push("No chats yet: WhatsApp sends the chat list just after linking, and new messages as they come.");
+      return this.answer({ chats, freshness, ...noteOf(notes) }, conn.auth);
     });
   }
 
@@ -651,6 +707,7 @@ export class WhatsAppService {
     if (found.length === 0 && this.now() - this.groupsAskedAt >= this.t.groupsRetryGapMs && await this.fetchGroups(conn, "lookup")) {
       found = look();
     }
+    if (found.length === 0 && !conn.caughtUp(this.t.settleMs)) fail("STILL_CATCHING_UP", `No chat named "${chat}" has come across yet: WhatsApp is still sending what came while Flock was away. Try again later, not in a loop.`);
     if (found.length === 0) fail("CHAT_NOT_FOUND", chatGone(chat, sending));
     if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${chat}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
     return found[0];
@@ -676,19 +733,43 @@ export class WhatsAppService {
     return this.store.chatById(jid) ?? { jid, name: `+${digits}`, kind: "person", lastAt: 0, unread: 0, messages: [] };
   }
 
-  async readChat(params: { chat?: unknown; count?: unknown }): Promise<Record<string, unknown>> {
+  /** A message as a read shows it. */
+  private shown(m: StoredMessage): ShownMessage {
+    return { from: this.store.senderOf(m), time: new Date(m.at).toISOString(), sent: this.sent(m.at), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}) };
+  }
+
+  /** The last `max` messages of a chat. Reading goes on after all that is here now: what is older is skipped knowingly. */
+  private lastPage(chat: StoredChat, max: number): Page {
+    return { messages: this.store.latest(chat, max).map((m) => this.shown(m)), next: chat.messages.at(-1)?.id, more: false, notes: [] };
+  }
+
+  /** The next `max` messages that came after the message `after` (the `next` of an earlier page), in the order they came.
+   *  One not kept any more: from the oldest kept. */
+  private pageAfter(chat: StoredChat, after: string, max: number): Page {
+    const at = chat.messages.findLastIndex((m) => m.id === after || flockMark(this.shown(m)) === after);
+    const waiting = chat.messages.slice(at + 1);
+    const page = waiting.slice(0, max);
+    const more = waiting.length > max;
+    return {
+      messages: page.map((m) => this.shown(m)), next: page.at(-1)?.id ?? after, more,
+      notes: [...(at < 0 && waiting.length ? [GAP_NOTE] : []), ...(more ? [MORE_NOTE] : [])],
+    };
+  }
+
+  /** The last messages of a chat; with `after` (an earlier answer's `next`), the ones that came since, page by page. */
+  async readChat(params: { chat?: unknown; count?: unknown; after?: unknown }): Promise<Record<string, unknown>> {
     const name = text(params.chat);
     if (!name || Array.isArray(params.chat)) fail("MISSING_PARAM", "Give chat: the chat's exact name or id as list-chats shows it.");
     const n = count(params.count, 10, 30);
+    const after = text(params.after);
     return this.call("read-chat", async () => {
       return this.withConnection(async (conn) => {
         const chat = await this.chatNamed(conn, name);
-        const messages = chat.messages.slice(-n).map((m) => ({
-          from: this.store.senderOf(m), time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
-        }));
-        const thin = messages.length < n;
+        const page = after ? this.pageAfter(chat, after, n) : this.lastPage(chat, n);
+        const { freshness, notes } = this.freshness(conn, newestIn(chat));
+        const thin = !after && freshness.complete && page.messages.length < n;
         const profileName = this.store.profileNameOf(chat);
-        return this.answer({ chat: chat.name, ...(profileName ? { profileName } : {}), id: chat.jid, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, conn.auth);
+        return this.answer({ chat: chat.name, ...(profileName ? { profileName } : {}), id: chat.jid, kind: chat.kind, now: this.sent(this.now()), messages: page.messages, ...(page.next ? { next: page.next } : {}), ...(page.more ? { more: true } : {}), freshness, ...noteOf([...page.notes, ...notes, ...(thin ? [THIN_NOTE] : [])]) }, conn.auth);
       });
     });
   }
@@ -697,8 +778,9 @@ export class WhatsAppService {
     const query = text(params.query);
     if (!query) fail("MISSING_PARAM", "Give query: the words to look for.");
     return this.call("search", async () => {
-      const auth = await this.refresh();
-      return this.answer({ query, ...this.store.search(query, count(params.max, 10, 30)) }, auth);
+      const conn = await this.refresh();
+      const { freshness, notes } = this.freshness(conn, this.store.newestAt);
+      return this.answer({ query, ...this.store.search(query, count(params.max, 10, 30)), freshness, ...noteOf(notes) }, conn.auth);
     });
   }
 
@@ -731,6 +813,30 @@ export class WhatsAppService {
     });
   }
 }
+
+/** How complete a read is: Flock reads this field on any connector's answer. */
+export interface Freshness { complete: boolean; newestAt: string | null }
+
+interface ShownMessage { from: string; time: string; sent: string; text: string; mine: boolean; media?: MediaNote }
+
+/** One answer's messages; `next` is where the read after it goes on. */
+interface Page { messages: ShownMessage[]; next?: string; more: boolean; notes: string[] }
+
+const MORE_NOTE = "More new messages of this chat are waiting: read it again now for the next ones, until an answer has no `more`.";
+const GAP_NOTE = "Some messages from before these are not kept here any more.";
+const THIN_NOTE = "These are all the messages here: only a few from before WhatsApp was linked, then everything since.";
+const catchingUpNote = (newest: string | null): string =>
+  `Still catching up with WhatsApp: ${newest ? `the newest message here so far was sent ${newest}` : "no message has come yet"}, and newer ones may be on their way. ` +
+  "Never say there is nothing new, and do not wait for them: a later read has them.";
+const noteOf = (notes: string[]): { note?: string } => (notes.length ? { note: notes.join(" ") } : {});
+
+/** A time in the person's time zone, in words with its day. */
+export const sentWords = (at: number, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" }).format(at);
+
+/** How earlier Flock versions marked the last message a routine read (they keep no message id), so it goes on from there. */
+const flockMark = (m: { from: string; time: string; text: string }): string =>
+  createHash("sha256").update(JSON.stringify([m.from, m.time, m.text])).digest("hex").slice(0, 24);
 
 /** A chat that is not on this WhatsApp (any more): final, never a hint to try again or wait. */
 export const chatGone = (chat: string, sending = false): string =>

@@ -22,7 +22,8 @@ import { isIgnoredJid } from "./_messages";
 
 /** The parts of a Baileys socket the server uses. */
 export interface WASocketLike {
-  ev: { on(event: string, fn: (arg: any) => void): void; off?(event: string, fn: (arg: any) => void): void };
+  /** `flush` gives out at once the events Baileys still holds back while WhatsApp sends what came while away. */
+  ev: { on(event: string, fn: (arg: any) => void): void; off?(event: string, fn: (arg: any) => void): void; flush?(): unknown };
   user?: { id?: string; name?: string } | null;
   requestPairingCode(phone: string): Promise<string>;
   sendMessage(jid: string, content: Record<string, unknown>): Promise<any>;
