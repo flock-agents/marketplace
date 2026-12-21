@@ -125,6 +125,7 @@ describe("trip-offer", () => {
 
   it("a due reminder is always told, only the words are the agent's; nothing invites silence", () => {
     expect(DUE_PROMPT).toContain("tell them each one, in your own words, with names, dates, times and places exactly as given");
+    expect(DUE_PROMPT).toContain("These are the family's own reminders from their calendar, a person's request, so each one is said.");
     expect(DUE_PROMPT).not.toMatch(/NOTHING_NEW|yours to decide|week ahead|word for word/);
   });
 

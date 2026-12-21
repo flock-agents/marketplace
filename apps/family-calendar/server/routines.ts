@@ -37,7 +37,7 @@ export const LOOK_BACK_MIN = 60;
 /** Where the last send stopped (fc_meta), shared by the nudge jobs and the daily run so a reminder goes once. */
 export const REMINDED_KEY = "reminders_until";
 
-export const DUE_PROMPT = `These Family Calendar events and due dates have come due for a reminder: the people they are for count on hearing of every one, in time. \`who\` names whose each is (several names: they share it; none: the whole family's); kind "deadline" is something due by that day. Your reply here is posted in the family's chat: tell them each one, in your own words, with names, dates, times and places exactly as given. Do not wait for an answer.`;
+export const DUE_PROMPT = `These Family Calendar events and due dates have come due for a reminder. These are the family's own reminders from their calendar, a person's request, so each one is said. \`who\` names whose each is (several names: they share it; none: the whole family's); kind "deadline" is something due by that day. Your reply here is posted in the family's chat: tell them each one, in your own words, with names, dates, times and places exactly as given. Do not wait for an answer.`;
 
 /** A local moment, `YYYY-MM-DDTHH:MM`. */
 const local = (d: Date): string => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
