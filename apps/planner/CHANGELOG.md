@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.8.0-beta.3
+
+- The Butler's skill: how someone should eat (a target, eating lighter, more or less of something) is saved when it lasts and then also changes the meals already planned, through update_plan; a liking alone is only saved. An answer to the Butler's own offer to change meals is a request to change them. A target still short is said once, when new.
+
 ## 5.8.0-beta.2
 
 - A change's first plan is again given each meal's portions now, as the revise is, so "eat a bit lighter" can trim a portion on the first try. `left_out` after a revise is only the revise's, never the first plan's.
