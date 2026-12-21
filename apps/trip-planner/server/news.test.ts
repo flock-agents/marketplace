@@ -1,6 +1,6 @@
 // News for the family (news.ts): what the app worked out itself reaches the agent as facts, in a wake of the trip-news
 // routine. The app words nothing and posts nothing itself (owner 2026-12-21).
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 import { mkdtempSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -59,25 +59,49 @@ describe("news for the family", () => {
     expect(t.wakes.at(-1)!.data.news).toEqual([{ at: LOCAL, ...cancelled }]);
     expect(t.waiting()).toBe(0);
   });
-  it("more news than one wake holds: what fits goes, one that is too large never blocks the rest", async () => {
+  it("more news than one wake holds: bookings go first, then what fits; the rest in the next", async () => {
     let up = false;
     const t = await boot(() => ({ ok: up }));
-    const long = (place: string, size: number) => ({ kind: "search_done" as const, place, notes: "x".repeat(size) });
-    await t.desk.tell(long("too large", WAKE_DATA_MAX), long("a", 8000), long("b", 8000), long("c", 8000));
+    const long = (place: string) => ({ kind: "search_done" as const, place, notes: "x".repeat(8000) });
+    await t.desk.tell(long("a"), long("b"), long("c"), { ...cancelled, notes: "x".repeat(8000) });
     up = true;
     t.wakes.length = 0;
     await t.desk.flush();
-    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.place))).toEqual([["a", "b"]]);
+    expect(t.wakes.map((w) => w.data.news.map((n: any) => n.booking ?? n.place))).toEqual([[cancelled.booking, "a"]]);
     expect(JSON.stringify(t.wakes[0].data, null, 2).length).toBeLessThanOrEqual(WAKE_DATA_MAX);
     await t.desk.flush();   // the next news or the daily run
-    expect(t.wakes[1].data.news.map((n: any) => n.place)).toEqual(["c"]);
+    expect(t.wakes[1].data.news.map((n: any) => n.place)).toEqual(["b", "c"]);
+  });
+  it("a piece too large for any wake is dropped and logged by id and size, never its text", async () => {
+    const t = await boot();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await t.desk.tell({ kind: "booking", what: "added", booking: "secret".repeat(WAKE_DATA_MAX) }, cancelled);
+      const lines = warn.mock.calls.map((c) => c.join(" "));
+      expect(t.wakes.map((w) => w.data.news)).toEqual([[{ at: LOCAL, ...cancelled }]]);
+      expect(t.waiting()).toBe(0);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/^\[news\] .*[0-9a-f-]{8,}.* \d{6} characters/);
+      expect(lines[0]).not.toContain("secret");
+    } finally { warn.mockRestore(); }
+  });
+  it("a booking cancelled or moved on its day of travel is still told the next morning, not a day later", async () => {
+    for (const what of ["cancelled", "moved"]) for (const [morning, told] of [["2026-12-21T01:40:00.000Z", 1], ["2026-12-22T01:40:00.000Z", 0]] as const) {
+      let up = false, now = AT;
+      const t = await boot(() => ({ ok: up }), () => new Date(now));
+      await t.desk.tell({ ...cancelled, what, last_day: "2026-12-20" });
+      up = true; now = morning; t.wakes.length = 0;
+      await t.desk.flush();   // the daily run, 07:10
+      expect(t.wakes).toHaveLength(told);
+      expect(t.waiting()).toBe(0);
+    }
   });
   it("after a long time off, only what can still matter: no booking whose day has passed, no options or search over two days old", async () => {
     let off = true, now = "2026-12-01T10:00:00.000Z";
     const t = await boot(() => ({ ok: !off }), () => new Date(now));
     const added = (booking: string, last_day: string) => ({ kind: "booking" as const, what: "added", booking, last_day });
     const cancelledAhead = { ...cancelled, last_day: "2026-12-25" }, today = added("stay ending today", "2026-12-20");
-    await t.desk.tell(added("a train long gone", "2026-12-05"), today, { ...cancelled, last_day: "2026-12-19" }, cancelledAhead, found, { kind: "options" });
+    await t.desk.tell(added("a train long gone", "2026-12-05"), today, { ...cancelled, last_day: "2026-12-18" }, cancelledAhead, found, { kind: "options" });
     now = "2026-12-18T11:00:00.000Z";
     await t.desk.tell({ ...found, place: "Varkala" });
     off = false;
