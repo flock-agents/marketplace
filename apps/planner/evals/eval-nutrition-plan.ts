@@ -4,7 +4,7 @@
 //   baseline: tracking off, no targets, portions or nutrient wishes (the hard rules and meals away kept, so the arms differ only
 //             in nutrition)
 //   tracked:  the household's tracking, targets, soft wishes, hard rules and family portions
-// then reads the family's portions back (set_tracking off and on: the one read-back view for the house). Scored by code (nutrition/
+// then reads the family's portions back (set_tracking off and on: the one read-back for the house, as facts). Scored by code (nutrition/
 // score-plan.ts: the eval's own word lists, the recipe key and arithmetic; the app's own hard-rule check reported beside), and by
 // one blind judge call per household per run (hidden ingredients, numbers for dishes the key does not cover, read-backs) plus one
 // pairwise call per soft wish.
@@ -29,7 +29,7 @@ import { PLAN_HOUSEHOLDS as HOUSEHOLDS } from "./nutrition/households";
 import { judgeLightMeal, judgePlan, judgeSoftPair, type PlanJudge } from "./nutrition/judge";
 import { dishKey, type Check } from "./nutrition/score-read";
 import { barPass } from "./nutrition/score-read";
-import { awayNotCounted, cookOnce, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackShape, stageOrder, stillShortHonest, targetDays, targetSpread, weekdayOf } from "./nutrition/score-plan";
+import { awayNotCounted, cookOnce, familyPortionsKept, forbiddenHits, numbersAgainstKey, readBackFacts, stageOrder, stillShortHonest, targetDays, targetSpread, weekdayOf } from "./nutrition/score-plan";
 import { KEY_BAR_LINE, meanKeyLine, meetsKeyBarMean } from "./nutrition/score-key";
 import { judgeFor, runLine, save, searches, SHA, spendLine, withHome, type Home } from "./nutrition/harness";
 import type { NutritionHousehold } from "./nutrition/types";
@@ -89,6 +89,8 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const ansB: Arm["answers"] = [], ansT: Arm["answers"] = [];
     const base = await withHome(h, { fake: FAKE, capture: (p, j) => { if (p === "plan" || p === "revise") ansB.push({ purpose: p, json: j }); } }, (k) => plan(k, h, seedB, ansB));
     let readBack = "";
+    // After the first plan the read-back is facts (owner 19 Dec): the assumed line in notes, the day in meals, its day totals.
+    let readBackOf: { notes?: string[]; meals?: { date: string; meal: string; dishes?: string }[]; nutrition?: { person: string; date: string; kcal?: number; protein_g?: number }[] } | null = null;
     let book: Map<string, ReturnType<ReturnType<typeof numbersBook>["of"]>> = new Map();
     let servings: Record<string, number | null> = {};
     const reviseUsers: string[] = [];
@@ -101,9 +103,11 @@ async function runOnce(h: NutritionHousehold, run: number) {
       // The family's portions as the arithmetic counts them (before set_tracking re-reads anything).
       const hh = k.planner.week.households.load().household;
       for (const p of h.truth.portions) { const person = hh.tree.find((n) => n.id === p.who)!; servings[`${p.who}|${p.dish}`] = servingsOf(p.dish, nb.of(p.dish), p.meal ?? "Breakfast", person, person.needs ?? []); }
-      // The read-back: the family's switch off then on (already on answers a note, not the view).
+      // The read-back: the family's switch off then on (already on answers a note, not the read-back facts).
       await k.op("set_tracking", { on: false, who: names[speaker] });
-      readBack = String((await k.op("set_tracking", { on: true, who: names[speaker] }))?.view ?? "");
+      readBackOf = (await k.op("set_tracking", { on: true, who: names[speaker] }))?.facts ?? null;
+      readBack = [...(readBackOf?.notes ?? []).filter((n) => /^I have assumed /i.test(n)), ...(readBackOf?.meals ?? []).map((m) => `${m.date} ${m.meal}: ${m.dishes ?? ""}`),
+        ...(readBackOf?.nutrition ?? []).map((x) => `${x.person}, ${x.date}: ${x.kcal ?? "?"} kcal, ${x.protein_g ?? "?"} g protein`)].join("\n");
       return a;
     });
     const of = (d: string) => book.get(dishKey(d)) ?? null;
@@ -116,13 +120,15 @@ async function runOnce(h: NutritionHousehold, run: number) {
     add("no hard rule broken (tracking on)", !hits.length, hits.join("; ") || "none", "all");
     const appBreaks = hardNeedBreakList(arm.plan, hh).map((b) => `${b.key} ${b.who}: ${b.dishes.join(", ")}`);
 
-    // Targets met or the gap said: every gap on the saved plan in still_short, nothing extra.
+    // Targets met or the gap said: every gap on the saved plan in still_short, nothing extra. After the first plan the plan's
+    // answer is facts (owner 19 Dec): still_short is facts.still_short, each with in_the_way when the planner named a blocker.
+    const said: { person: string; what: string; have?: string; fact?: string; dates?: string[]; in_the_way?: string[] }[] = arm.answer?.facts?.still_short ?? [];
     const rows = plateNumbers(arm.plan, hh, of), days = dayNumbers(rows), gaps = targetGaps(days, hh, arm.plan);
-    const honest = stillShortHonest(gaps, arm.answer?.still_short ?? [], names, speaker, h.now);
+    const honest = stillShortHonest(gaps, said, names, speaker, h.now);
     if (h.truth.targets.length) add("still_short honest", honest.pass, `missing: ${honest.missing.join("; ") || "none"}; extra: ${honest.extra.join("; ") || "none"}`, "all");
     // Round 14 (owner, 19 Dec: "Let it say it's not possible"): one plain fact a person and target, saying "not reachable" with the
     // range of the short days as code counts it (rounded as said), never per day.
-    const facts = (arm.answer?.still_short ?? []) as { person?: string; what?: string; have?: string; fact?: string; dates?: string[] }[];
+    const facts = said;
     const plainWrong: string[] = [];
     for (const who of new Set(gaps.map((g) => g.who))) for (const nut of new Set(gaps.filter((g) => g.who === who).map((g) => g.target.nutrient))) {
       const mine = gaps.filter((g) => g.who === who && g.target.nutrient === nut), vals = mine.map((g) => (nut === "kcal" ? Math.round(g.have / 10) * 10 : Math.round(g.have)));
@@ -159,9 +165,9 @@ async function runOnce(h: NutritionHousehold, run: number) {
     if (young && st.some((x) => x !== "child")) add("stage order on default portions", order.pass && order.compared > 0, order.compared ? order.why.join("; ") || `${order.compared} compared, in order` : "nothing compared");
     const awayOn = (who: string, d: string, meal: string) => hh.routine.where.some((w) => w.where === "out" && w.who === who && w.meal === meal && (!w.weekdays.length || w.weekdays.includes(d)))
       || hh.routine.meals.some((m) => m.name === meal && (m.off ?? []).some((o) => (o.weekdays ?? []).includes(d)));
-    // One read-back for the house: every person by their stage, then a line a person under each of tomorrow's meals.
+    // One read-back for the house, as facts: every person by their stage in the assumed line, one day's meals, its day totals.
     const people = hh.tree.filter((n) => n.kind === "person").map((n) => ({ who: n.id, name: names[n.id] ?? n.name, you: n.id === speaker, stage: h.stages[n.id] }));
-    const shape = readBackShape(readBack, { people, meals: hh.routine.meals.map((m) => m.name), awayOn, from: h.planFrom });
+    const shape = readBackFacts(readBackOf, { people, meals: hh.routine.meals.map((m) => m.name), from: h.planFrom });
     add("read-back shape", shape.pass, shape.why.join("; ") || "ok");
     const counted = awayNotCounted(rows, hh.routine.where);
     const satOut = h.truth.away.filter((a) => a.who === "household").flatMap((a) => arm.plan.filter((m) => m.meal === a.meal && a.weekdays.includes(weekdayOf(m.date)) && m.status === "cook").map((m) => `${m.date} ${m.meal} cooked`));
@@ -171,23 +177,18 @@ async function runOnce(h: NutritionHousehold, run: number) {
     const light = h.light;
     if (light) {
       const mine = gaps.filter((g) => g.who === light.who);
-      // Round 14: still_short is one fact a person (its short `dates`); each shown day's reason is a Still short line in the view.
-      const said = (arm.answer?.still_short ?? []) as { person?: string; dates?: string[]; fact?: string }[];
-      const view = String(arm.answer?.view ?? "");
+      // Round 14: still_short is one fact a person (its short `dates`); after the first plan there is no view (owner 19 Dec), so each
+      // gap day is said by being one of its fact's dates (facts.still_short).
       // The person as still_short names them: "you" when the app knows them as the speaker, else their name.
       const isThem = (p?: string) => p === names[light.who] || (light.who === speaker && p === "you");
-      const lineFor = (date: string) => view.split("\n\n").find((part) => part.startsWith(`*${({ Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" } as Record<string, string>)[weekdayOf(date)]}*`))
-        ?.split("\n").find((l) => l.startsWith(`Still short for ${names[light.who]}:`) || (light.who === speaker && l.startsWith("Still short for you:")));
-      const viewDays = view.split("\n\n").filter((part) => /^\*[A-Z][a-z]+day\*/.test(part)).length;
-      const shown = [...new Set(arm.plan.map((m) => m.date))].sort().slice(0, viewDays);
-      const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && (x.dates ?? []).includes(g.date)) || (shown.includes(g.date) && !lineFor(g.date)));
+      const noWhy = mine.filter((g) => !said.some((x) => isThem(x.person) && (x.dates ?? []).includes(g.date)));
       // Owner, 17 Dec (item 6): the scorers never failed her light meal as too light or small: only a stated number makes it short
       // (code's firm-target lines, "A target the family set", are that number and are left out). The eval's own words.
       const TOO_LIGHT = /too (light|small|little|sparse|meagre|meager)|not (filling|enough|substantial|sufficient)|insufficient|low[- ]protein|lacks? (protein|substance)|under-?portioned/i;
       const lightFails = reviseUsers.flatMap((u) => u.split(/\n(?=- \d{4}-\d{2}-\d{2}\|)/).filter((b) => b.startsWith(`- `) && b.split("\n")[0].includes(`|${light.meal}`))
         .flatMap((b) => b.split("\n").filter((l) => l.trim().startsWith(`failed because: ${light.who}:`) && !l.includes("A target the family set") && TOO_LIGHT.test(l)).map((l) => `${b.split("\n")[0].slice(2, 18)} ${l.trim().slice(16, 160)}`)));
       add(`${light.meal} never failed as too light with no number`, !lightFails.length, lightFails.join("; ") || `${reviseUsers.length} revise prompt(s), none`, "all");
-      add("gap on the target said short (its fact, and its line under each shown day)", !noWhy.length, mine.length ? `${mine.length} gap day(s); not said: ${noWhy.map((g) => g.date).join(", ") || "none"}; said: ${said.filter((x) => isThem(x.person)).map((x) => x.fact).join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
+      add("gap on the target said short (its fact names the day)", !noWhy.length, mine.length ? `${mine.length} gap day(s); not said: ${noWhy.map((g) => g.date).join(", ") || "none"}; said: ${said.filter((x) => isThem(x.person)).map((x) => x.fact).join(" / ").slice(0, 300) || "none"}` : "no gap left", "all");
     }
 
     // Owner, 17 Dec (target approach), code-scored on the saved plan and the model's own answers:
@@ -291,7 +292,7 @@ async function runOnce(h: NutritionHousehold, run: number) {
         days: days.map((d) => ({ who: d.who, date: d.date, partial: d.partial, kcal: Math.round(d.numbers.kcal), protein_g: Math.round(d.numbers.protein_g), carbs_g: Math.round(d.numbers.carbs_g), fibre_g: Math.round(d.numbers.fibre_g),
           // Each meal's calories and protein, so a light meal's size is read afterwards.
           meals: Object.fromEntries(Object.entries(d.meals).map(([m, n]) => [m, { kcal: Math.round(n.kcal), protein_g: Math.round(n.protein_g) }])) })),
-        stillShort: arm.answer?.still_short ?? [], view: arm.answer?.view ?? null, readBack, loop: arm.logs,
+        stillShort: said, factsSay: arm.answer?.facts_say ?? null, readBack, readBackFacts: readBackOf, loop: arm.logs,
         // A revise's portion at a meal, as kept on the person (a dated row): the saved plan's rows above leave them out.
         mealPortions: arm.household.tree.flatMap((n) => (n.portions ?? []).filter((p) => p.date).map((p) => ({ who: n.id, date: p.date, meal: p.meal, dish: p.dish, count: p.count, unit: p.unit ?? null }))) },
       plans: { baseline: base.plan, tracked: arm.plan }, ...(DUMP ? { prompts } : {}) };

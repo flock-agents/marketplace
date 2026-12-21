@@ -17,12 +17,14 @@ export function answerText(r: any): string {
     .filter(Boolean).join("\n\n");
 }
 
-/** tell, then update_plan with tell's plan_update meals when it answered one, as the Butler does in one turn: both answers' facts
- *  together (update_plan's first) and update_plan's view when it has one. */
-export async function tellTurn(k: { op: (name: string, payload?: object) => Promise<any> }, payload: object): Promise<any> {
+/** tell, then update_plan when it answered a plan_update, as the Butler does in one turn: the change in the family's words (the
+ *  lines' text) and `meals`, the dated meals the line names (none by default: fix round 31, code reads no meal out of the words);
+ *  both answers' facts together (update_plan's first) and update_plan's view when it has one. */
+export async function tellTurn(k: { op: (name: string, payload?: object) => Promise<any> }, payload: { lines?: { text: string; [k: string]: unknown }[] }, meals: { date: string; meal: string; want?: string; remove?: string[] }[] = []): Promise<any> {
   const told = await k.op("tell", payload);
   if (!told?.plan_update) return told;
-  const done = await k.op("update_plan", told.plan_update);
+  const change = (payload.lines ?? []).map((l) => l.text).join(" ");
+  const done = await k.op("update_plan", { ...told.plan_update, change, meals });
   const both = (f: string) => [...(done?.[f] ?? []), ...(told[f] ?? [])];
   return { ...told, view: done?.view ?? told.view, saved: both("saved"), notes: both("notes"), still_short: both("still_short"), ask: both("ask"),
     changed: done?.changed ?? [], update: done };

@@ -50,12 +50,14 @@ async function runOnce(run: number) {
       const hh = k.planner.week.households.load().household, nb = numbersBook(k.kit.db);
       return Object.fromEntries(dayNumbers(plateNumbers(list(), hh, (d) => nb.of(d))).filter((d) => d.who === who && !d.partial).map((d) => [d.date, Math.round(d.numbers.kcal)]));
     };
-    const short = (r: { still_short?: { person: string }[] } | null | undefined) => (r?.still_short ?? []).map((x) => x.person);
+    // After the first plan every answer is facts (owner 19 Dec): still_short, notes and next_plan are under `facts`.
+    const short = (r: { facts?: { still_short?: { person: string }[] } } | null | undefined) => (r?.facts?.still_short ?? []).map((x) => x.person);
     const plannedShort = short(planned);
     const turn = async (text: string) => {
       const n0 = k.calls.length, l0 = k.logs.length;
       const told = await k.op("tell", { lines: [{ text, who: names.self }] });
-      const done = told?.plan_update ? await k.op("update_plan", told.plan_update) : null;
+      // As the Butler calls it (fix round 31): the change in the family's words and the meals it names; these lines name none.
+      const done = told?.plan_update ? await k.op("update_plan", { ...told.plan_update, change: text, meals: [] }) : null;
       return { told, done, calls: k.calls.slice(n0), logs: k.logs.slice(l0) };
     };
     const wish = await turn(WISH);
@@ -72,8 +74,10 @@ async function runOnce(run: number) {
     const ektaWithHim = changedAt(TARGET_WHO).filter((m) => hisMeals.has(`${m.date}|${m.meal}`)).map(line);
     const ektaChanged = changedAt(TARGET_WHO).filter((m) => !hisMeals.has(`${m.date}|${m.meal}`)).map(line);
     const likedOn = plansAfter.filter((m) => (plate(plansAfter, m, LIKE_WHO) ?? []).some((d) => LIKED.test(d))).map((m) => `${m.date} ${m.meal}`);
-    const notes: string[] = [...(like.done?.notes ?? []), ...(like.told?.notes ?? [])];
-    const saidCouldNot = notes.some((n) => /is not met by the plan yet|was not done|could not/i.test(n));
+    const notes: string[] = [...(like.done?.facts?.notes ?? []), ...(like.told?.facts?.notes ?? [])];
+    // Said plainly it could not be fitted: a not-met note, or the like saved for the next plan (facts.next_plan).
+    const nextPlan: string[] = [...(like.done?.facts?.next_plan ?? []), ...(like.told?.facts?.next_plan ?? [])];
+    const saidCouldNot = notes.some((n) => /is not met by the plan yet|was not done|could not/i.test(n)) || nextPlan.length > 0;
     // Viru's trims: his day's calories hold on every day none of his plates changed.
     const hisDays = Object.keys(viruBefore).filter((d) => plansAfter.filter((m) => m.date === d).every((m) => same(plate(plansBefore, m, WISH_WHO), plate(plansAfter, m, WISH_WHO))));
     const viruMoved = hisDays.filter((d) => viruBefore[d] !== viruAfter[d]).map((d) => `${d} ${viruBefore[d]}→${viruAfter[d]}`);
@@ -83,7 +87,7 @@ async function runOnce(run: number) {
     const reviseRounds = like.calls.filter((c: { purpose: string }) => c.purpose === "revise").length;
     const pass = !ektaChanged.length && !ektaShortAgain && (likedOn.length > 0 || saidCouldNot) && !viruMoved.length && !chased;
     return { run, ok: planned?.ok === true, ms: Date.now() - t0, pass, plannedShort, wishShort: short(wish.done), likeShort, ektaShortAgain, ektaChanged, ektaWithHim, likedOn, saidCouldNot,
-      notes, viruMoved, viruDaysChecked: hisDays.length, chased, reviseRounds, likeChanged: like.done?.changed ?? [], likeOwed: like.told?.plan_update?.meals ?? [],
+      notes, nextPlan, viruMoved, viruDaysChecked: hisDays.length, chased, reviseRounds, likeChanged: like.done?.facts?.changed ?? [], likePlanUpdate: like.told?.plan_update ?? null,
       loop: like.logs.filter((l: string) => /^(loop|update_plan|still short)/.test(l)).slice(-40), calls: like.calls.map((c: { purpose: string }) => c.purpose),
       cost: k.calls.reduce((a: number, c: { cost: number }) => a + c.cost, 0) };
   });

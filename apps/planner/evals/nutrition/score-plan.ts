@@ -83,6 +83,58 @@ export function stageOrder(saved: readonly TreeNode[], stages: Record<string, Li
   return { pass: !why.length, compared, why };
 }
 
+type ReadBackPerson = { who: string; name: string; you: boolean; stage: string };
+/** The read-back's "I have assumed <stage> portion sizes for <names>, and <stage> for <names>, correct me if I am wrong." line:
+ *  each person of `people` named exactly once ("you" for the speaker) with their expected stage (anyone with no stage word listed
+ *  first, without one). `what`: how a missing line is named in the reason. */
+export function assumedWhy(line: string, people: readonly ReadBackPerson[], what: string): string[] {
+  const why: string[] = [];
+  const said = (p: { name: string; you: boolean }) => (p.you ? "you" : p.name.toLowerCase());
+  const head = /^I have assumed (.+), correct me if I am wrong\.$/i.exec(line.trim());
+  if (!head) return [`${what}: ${JSON.stringify(line)}`];
+  // "<stage> portion sizes for A and B, <stage> for C, and <stage> for D" (or "portion sizes for E, ..." with no stage word).
+  const named = new Map<string, string | null>();
+  // A stage word may be two words ("teen boy": owner, 16 Dec, stages by age and sex).
+  const part = /(?:^|,\s+(?:and\s+)?)(?:(\w+(?:\s+\w+)?)\s+)?(?:portion sizes\s+)?for\s+(.+?)(?=,\s+(?:and\s+)?\w+(?:\s+\w+)?\s+for\s|$)/gi;
+  for (const m of head[1]!.matchAll(part)) {
+    const stage = m[1] && !/^portion\b/i.test(m[1]) ? m[1].toLowerCase() : null;
+    for (const n of m[2]!.split(/,\s+|\s+and\s+/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+      if (named.has(n)) why.push(`${n} named twice`);
+      named.set(n, stage);
+    }
+  }
+  for (const p of people) {
+    if (!named.has(said(p))) { why.push(`${p.you ? "you" : p.name} not named`); continue; }
+    if (named.get(said(p)) !== p.stage) why.push(`stage ${named.get(said(p)) ?? "none"} for ${said(p)}, expected ${p.stage}`);
+  }
+  for (const n of named.keys()) if (!people.some((p) => said(p) === n)) why.push(`"${n}" named, not expected`);
+  return why;
+}
+
+/** The read-back after the first plan (owner 19 Dec: no read-back text; set_tracking answers facts): the "I have assumed ..." line
+ *  in `notes` (assumedWhy), the one day it shows in `meals` (on or after `from`, its meals in the routine's order), and that day's
+ *  totals in `nutrition` for every person of `people` (the speaker by name or as "you"). */
+export function readBackFacts(f: { notes?: string[]; meals?: { date: string; meal: string }[]; nutrition?: { person: string; date: string }[] } | null | undefined,
+  o: { people: readonly ReadBackPerson[]; meals: string[]; from: string }): { pass: boolean; why: string[] } {
+  const why: string[] = [];
+  const line = (f?.notes ?? []).find((n) => /^I have assumed /i.test(n.trim()));
+  why.push(...assumedWhy(line ?? "", o.people, "no assumed line in notes"));
+  const meals = f?.meals ?? [], dates = [...new Set(meals.map((m) => m.date))];
+  if (!meals.length) why.push("no day in meals");
+  else if (dates.length > 1) why.push(`more than one day in meals: ${dates.join(", ")}`);
+  else if (dates[0]! < o.from) why.push(`day ${dates[0]} before ${o.from}`);
+  let last = -1;
+  for (const m of meals) {
+    const at = o.meals.findIndex((x) => x.toLowerCase() === m.meal.trim().toLowerCase());
+    if (at < 0) why.push(`unknown meal ${m.meal}`); else if (at <= last) why.push(`meals out of order at ${m.meal}`); else last = at;
+  }
+  if (dates.length === 1) for (const p of o.people) {
+    const has = (f?.nutrition ?? []).some((x) => x.date === dates[0] && [p.name.toLowerCase(), ...(p.you ? ["you"] : [])].includes(x.person.trim().toLowerCase()));
+    if (!has) why.push(`no day totals for ${p.name} on ${dates[0]}`);
+  }
+  return { pass: !why.length, why };
+}
+
 /** The family's one read-back (owner, 16 Dec): "I have assumed <stage> portion sizes for <names>, and <stage> for <names>, correct
  *  me if I am wrong." naming each person of `people` exactly once ("you" for the speaker) with their expected stage (anyone with
  *  no stage word listed first, without one), a day line, then each home meal in the routine's order as "<Meal>:" with one line a
@@ -90,27 +142,7 @@ export function stageOrder(saved: readonly TreeNode[], stages: Record<string, Li
  *  counted yet)". */
 export function readBackShape(view: string, o: { people: { who: string; name: string; you: boolean; stage: string }[]; meals: string[]; awayOn: (who: string, weekday: Weekday, meal: string) => boolean; from: string }): { pass: boolean; why: string[] } {
   const lines = String(view ?? "").split("\n").map((l) => l.trim()).filter(Boolean), why: string[] = [];
-  const said = (p: { name: string; you: boolean }) => (p.you ? "you" : p.name.toLowerCase());
-  const head = /^I have assumed (.+), correct me if I am wrong\.$/i.exec(lines[0] ?? "");
-  if (!head) why.push(`first line: ${JSON.stringify(lines[0] ?? "")}`);
-  else {
-    // "<stage> portion sizes for A and B, <stage> for C, and <stage> for D" (or "portion sizes for E, ..." with no stage word).
-    const named = new Map<string, string | null>();
-    // A stage word may be two words ("teen boy": owner, 16 Dec, stages by age and sex).
-    const part = /(?:^|,\s+(?:and\s+)?)(?:(\w+(?:\s+\w+)?)\s+)?(?:portion sizes\s+)?for\s+(.+?)(?=,\s+(?:and\s+)?\w+(?:\s+\w+)?\s+for\s|$)/gi;
-    for (const m of head[1].matchAll(part)) {
-      const stage = m[1] && !/^portion\b/i.test(m[1]) ? m[1].toLowerCase() : null;
-      for (const n of m[2].split(/,\s+|\s+and\s+/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
-        if (named.has(n)) why.push(`${n} named twice`);
-        named.set(n, stage);
-      }
-    }
-    for (const p of o.people) {
-      if (!named.has(said(p))) { why.push(`${p.you ? "you" : p.name} not named`); continue; }
-      if (named.get(said(p)) !== p.stage) why.push(`stage ${named.get(said(p)) ?? "none"} for ${said(p)}, expected ${p.stage}`);
-    }
-    for (const n of named.keys()) if (!o.people.some((p) => said(p) === n)) why.push(`"${n}" named, not expected`);
-  }
+  why.push(...assumedWhy(lines[0] ?? "", o.people, "first line"));
   const DAYS: Record<string, Weekday> = { monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri", saturday: "Sat", sunday: "Sun" };
   const dayLine = /^(Tomorrow|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday):$/i.exec(lines[1] ?? "");
   if (!dayLine) why.push(`day line: ${JSON.stringify(lines[1] ?? "")}`);

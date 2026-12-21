@@ -46,12 +46,14 @@ async function runOnce(run: number) {
     const before = kcalDays(), plansBefore = list();
     const n0 = k.calls.length;
     const told = await k.op("tell", { lines: [{ text: LINE.text, who: names[LINE.who] ?? LINE.who }] });
-    const done = told?.plan_update ? await k.op("update_plan", told.plan_update) : null;
+    // As the Butler calls it (fix round 31): the change in the family's words and the meals it names; this line names none.
+    const done = told?.plan_update ? await k.op("update_plan", { ...told.plan_update, change: LINE.text, meals: [] }) : null;
     const after = kcalDays(), plansAfter = list();
     const mean = (xs: { kcal: number }[]) => (xs.length ? Math.round(xs.reduce((a, x) => a + x.kcal, 0) / xs.length) : null);
     const mb = mean(before), ma = mean(after);
     const lighter = mb !== null && ma !== null && ma <= mb * (1 - WISH_STEP);
-    const notes: string[] = [...(done?.notes ?? []), ...(told?.notes ?? [])];
+    // After the first plan every answer is facts (owner 19 Dec): notes and changed are under `facts`.
+    const notes: string[] = [...(done?.facts?.notes ?? []), ...(told?.facts?.notes ?? [])];
     const saidCouldNot = notes.some((n) => /is not met by the plan yet/.test(n));
     // Nobody else's plate changed.
     const plate = (ms: PlannedMeal[], m: PlannedMeal, who: string) => JSON.stringify(ms.find((x) => x.date === m.date && x.meal === m.meal)?.plates.find((p) => p.who === who)?.dishes ?? null);
@@ -59,10 +61,10 @@ async function runOnce(run: number) {
     const othersChanged = plansAfter.flatMap((m) => others.filter((w) => plate(plansBefore, m, w) !== plate(plansAfter, m, w)).map((w) => `${m.date} ${m.meal} ${w}`));
     const hisChanged = plansAfter.filter((m) => plate(plansBefore, m, WHO) !== plate(plansAfter, m, WHO)).length;
     // His portion changes as update_plan said them (changed[].portions, in plain words).
-    const portions: string[] = (done?.changed ?? []).flatMap((c: { date?: string; meal: string; portions?: string[] }) => (c.portions ?? []).filter((p) => p.startsWith(`${names[WHO]}:`)).map((p) => `${c.date ?? ""} ${c.meal} ${p}`));
+    const portions: string[] = (done?.facts?.changed ?? []).flatMap((c: { date?: string; meal: string; portions?: string[] }) => (c.portions ?? []).filter((p) => p.startsWith(`${names[WHO]}:`)).map((p) => `${c.date ?? ""} ${c.meal} ${p}`));
     return { run, ok: planned?.ok === true, ms: Date.now() - t0, before, after, meanBefore: mb, meanAfter: ma, lighter, saidCouldNot,
       pass: (lighter || saidCouldNot) && !othersChanged.length, othersChanged, hisPlatesChanged: hisChanged, hisPortions: portions,
-      saved: told?.saved ?? [], notes, owed: told?.plan_update?.meals?.length ?? 0, changed: done?.changed ?? [], updateOk: done?.ok ?? null,
+      saved: told?.saved ?? [], notes, planUpdate: told?.plan_update ?? null, changed: done?.facts?.changed ?? [], updateOk: done?.ok ?? null,
       loop: k.logs.filter((l) => /^(loop|update_plan): /.test(l)).slice(-40), calls: k.calls.slice(n0).map((c) => c.purpose), cost: k.calls.reduce((a, c) => a + c.cost, 0) };
   });
 }
