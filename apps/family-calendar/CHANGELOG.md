@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.4.3-beta.3
+
+The setup hands the agent what it needs to know, never words to send (owner 2026-12-21).
+
+- **Setup:** `status` says what the setup needs to know and why, and the agent asks in its own words. The promise a yes is given on stays exact, word for word; a question that never had one has none. The `calendar-setup` skill no longer repeats the questions `status` gives. How the school app's job ended is told from facts, with the reason when it failed. What was asked is kept by item, as before, never by text.
+- **The school app's daily routine** decides which of the new items are worth telling the family.
+
 ## 4.4.3-beta.2
 
 The calendar hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). Names, dates, times and links are never changed.
