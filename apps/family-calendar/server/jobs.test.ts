@@ -202,7 +202,8 @@ describe("trip offers", () => {
     expect(k.flock.scheduled.get("trip-offers")).toMatchObject({ handler: "tripOffers" });
     await tripOffers(k.ctx, { kind: "job", key: "trip-offers" }, NOW);
     const woken = k.flock.wakes.filter((w) => w.routine === "trip-offer");
-    expect(woken.map((w) => w.data.offers)).toEqual([[{ offer_id: expect.any(String), trip: "train to Chennai on 28 Nov", first_date: "2026-11-28", last_date: "2026-11-28" }]]);
+    expect(woken.map((w) => w.data.offers)).toEqual([[{ offer_id: expect.any(String), first_date: "2026-11-28", last_date: "2026-11-28",
+      events: [{ title: "Train to Chennai", date: "2026-11-28", end_date: null, start_time: "06:00", location: null }] }]]);
     // Asked once: nothing more is due, so no offer is armed.
     k.flock.scheduled.clear();
     await afterPlanDone(k.ctx, NOW);

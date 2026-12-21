@@ -2,10 +2,12 @@
 
 ## 4.4.3-beta.2
 
-The calendar hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). The agent decides whether, what and how to say it, and may say nothing. Names, dates, times and links are never changed.
+The calendar hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). Names, dates, times and links are never changed.
 
-- **Reminders** wake the agent with whose, what, when, where and the notes of each event due, no longer a finished line to pass on.
-- **Trip offers** go to the agent as facts (`offers: [{ offer_id, trip, first_date, last_date }]`), in a wake of the `trip-offer` routine. The app posts nothing itself: `chat.say` is gone from the app, with its hourly retry. An offer counts as asked once the agent was woken with it; a wake that failed leaves it due. `trip_offers` and `trip_offer_events` answer `trip` (a few words) in place of `line`.
+- **Reminders** wake the agent with whose, what, when, where and the notes of each event due, no longer a finished line to pass on. Every reminder is still told; only the words are the agent's.
+- **Trip offers** go to the agent as facts (`offers: [{ offer_id, first_date, last_date, events }]`), in a wake of the `trip-offer` routine that says the offer is new and nobody has been told of it. Whether to offer it is the agent's. The app posts nothing itself: `chat.say` is gone from the app, with its hourly retry, and so is the code that named a trip for the line.
+- **An offer handed over is `handed`, not `asked`:** the app knows only that the agent was given it. A wake that failed leaves it due. `trip_offers` answers each offer's dates and travel in place of `line`; `trip_offer_events` drops `line`.
+- Going back to 4.4.2: an offer still waiting is not posted there until its travel changes (its line is empty; Flock takes none), and one handed over is not in its `trip_offers` list. Both show again on this version.
 
 ## 4.4.2
 - Release of the betas below as a plain version.

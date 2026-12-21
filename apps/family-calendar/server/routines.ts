@@ -1,8 +1,8 @@
 // The app's three routines. Each is the owner's switch; Flock runs it once a day as a catch-up, and the app's own jobs with
 // Flock (jobs.ts) do the work as things happen, only while the routine is on (switches.ts).
 // - `due-reminders`: what has come due (an event's own nudge, `reminder_minutes` before its start, every week for a weekly
-//   event; a deadline's notice a week before) is handed to the agent as facts. The app decides what is due; whether, what and
-//   how to tell anyone is the agent's (owner 2026-12-21). Each event's next nudge is a one-off job `nudge:<event id>` at its time, armed here for
+//   event; a deadline's notice a week before) is handed to the agent as facts. The app decides what is due and every reminder
+//   is told; the words are the agent's (owner 2026-12-21). Each event's next nudge is a one-off job `nudge:<event id>` at its time, armed here for
 //   the day ahead at the daily run and again whenever the event is saved. Nothing due: no wake, so no model call.
 // - `plan-prep`: imported events that are new or have moved are handed to the agent with the manifest's planning prompt;
 //   its answer comes back through plan_done (calendar.ts). Run for the saved events when they are saved. Nothing to plan: no wake.
@@ -14,7 +14,7 @@
 // so nothing is prepared twice. Until then they run as before, over the store's events when Flock has the store.
 import { realEvents } from "./samples";
 import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, lastDay, pad, starts, weekday } from "../src/pages/dates";
-import { getMeta, markTripOfferAsked, planPrep, PLAN_WAIT_MS, setMeta, tripOffersDue, type Cal, type KitLike, type TasksPlatform, type TravelSnap, type Wake } from "./calendar";
+import { getMeta, markTripOfferHanded, planPrep, PLAN_WAIT_MS, setMeta, tripOffersDue, type Cal, type KitLike, type TasksPlatform, type TravelSnap, type Wake } from "./calendar";
 import type { EventRow } from "./samples";
 import { listRows, prepInCore, storeOf, type StoreRow } from "./store";
 import { ensureMigrated } from "./store-migrate";
@@ -37,10 +37,7 @@ export const LOOK_BACK_MIN = 60;
 /** Where the last send stopped (fc_meta), shared by the nudge jobs and the daily run so a reminder goes once. */
 export const REMINDED_KEY = "reminders_until";
 
-/** What every hand-over to the agent says: facts, not words to send (owner 2026-12-21). */
-const YOURS_TO_TELL = "Your reply here is posted in the family's chat. Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and places stay exactly as given. Nothing worth saying now: reply exactly NOTHING_NEW.";
-
-export const DUE_PROMPT = `These Family Calendar events and due dates have come due for a reminder: the people they are for count on hearing of them in time. \`who\` names whose each is (several names: they share it; none: the whole family's); kind "deadline" is something due by that day, told a week ahead. ${YOURS_TO_TELL} Do not wait for an answer.`;
+export const DUE_PROMPT = `These Family Calendar events and due dates have come due for a reminder: the people they are for count on hearing of every one, in time. \`who\` names whose each is (several names: they share it; none: the whole family's); kind "deadline" is something due by that day. Your reply here is posted in the family's chat: tell them each one, in your own words, with names, dates, times and places exactly as given. Do not wait for an answer.`;
 
 /** A local moment, `YYYY-MM-DDTHH:MM`. */
 const local = (d: Date): string => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -202,10 +199,10 @@ export async function planNextAfterDone(ctx: Omit<RoutineCtx, "wakeAgent">, now:
   else await jobs.cancel(PLAN_NEXT_KEY);
 }
 
-export const TRIP_OFFER_PROMPT = `The family has travel on the calendar that no trip dashboard covers, and has not been asked about it. A trip dashboard (the Trip Planner app) keeps a trip's bookings, plan and changes in one place, and you can make one for them. Each of \`offers\` is one trip: what it is and its dates; trip_offer_events reads its bookings. This hand-over comes once for each trip, so it is the time to offer it, if you judge they would want one. A yes or no comes back to you through trip_offers and trip_offer_answer. ${YOURS_TO_TELL}`;
+export const TRIP_OFFER_PROMPT = `New on the family's calendar: travel that no trip dashboard covers. You are handed each trip once, now, and nobody has told the family about it or asked them, even if an earlier trip in this chat looks like it. A trip dashboard (the Trip Planner app) keeps a trip's bookings, plan and changes in one place, and you can make one for them. Each of \`offers\` is one trip: its dates and its travel; trip_offer_events reads its bookings. Offer it now, if you judge they would want one, and store their yes or no with trip_offer_answer. Your reply here is posted in the family's chat. Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and places stay exactly as given. If you judge they would not want one, reply exactly NOTHING_NEW.`;
 
 /** One trip-offer run: every offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) goes to the
- *  agent in one wake, as facts. An offer counts as asked once the wake was taken; a wake that failed leaves it due. */
+ *  agent in one wake, as facts. It is `handed` once the wake was taken, which says nothing of the family; a wake that failed leaves it due. */
 export async function tripOfferRoutine(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
   if (await prepInCore(ctx.platform)) return;
   const kit = ctx.kit;
@@ -218,9 +215,9 @@ export async function tripOfferRoutine(ctx: RoutineCtx, now: Date = new Date()):
   }
   const due = tripOffersDue({ kit, now: () => now }, snap);
   if (!due.length) return;
-  const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due.map((o) => ({ offer_id: o.id, trip: o.title_line, first_date: o.first_date, last_date: o.last_date })) });
+  const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due });
   if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
-  markTripOfferAsked(kit.sqlite, due.map((o) => o.id), now.getTime());
+  markTripOfferHanded(kit.sqlite, due.map((o) => o.offer_id), now.getTime());
 }
 
 export const TRIP_OFFERS_HANDLER = "tripOffers";

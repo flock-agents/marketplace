@@ -78,7 +78,7 @@ describe("until then, the routines run over the store's events", () => {
     await planPrepRoutine(k.ctx, new Date(NOW.getTime() + 4 * 3600_000));
     expect(k.wakes).toEqual([]);
     await tripOfferRoutine(k.ctx, NOW);
-    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.trip))).toEqual([["train to Chennai on 28 Nov"]]);
+    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.events.map((e: any) => [e.title, e.date])))).toEqual([[[["Train to Chennai", "2026-11-28"]]]]);
   });
 
   it("a closed step is never proposed again", async () => {

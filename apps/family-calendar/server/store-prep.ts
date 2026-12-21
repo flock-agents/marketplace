@@ -217,7 +217,7 @@ export async function storeTravel(cal: Cal, store: StoreApi, rows?: StoreRow[] |
 }
 
 /** trip_offer_events over the store: the offer's events with each source and the booking refs the event holds. */
-export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { id: string; state: string; title_line: string; first_date: string; last_date: string; event_ids: string }) {
+export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { id: string; state: string; first_date: string; last_date: string; event_ids: string }) {
   const types = typesOf(cal.kit.sqlite);
   let ids: string[] = [];
   try { ids = JSON.parse(offer.event_ids); } catch { /* none */ }
@@ -237,7 +237,7 @@ export async function storeTripOfferEvents(cal: Cal, store: StoreApi, offer: { i
       status: e.status, travellers, changed_at: e.changed_at != null ? new Date(e.changed_at).toISOString() : null,
       sources: r.ok ? (r.data.sources ?? []).map((s) => ({ source: s.source, label: s.label, match: e.refs })) : [] };
   }));
-  return { offer_id: offer.id, state: offer.state, trip: offer.title_line, events };
+  return { offer_id: offer.id, state: offer.state, events };
 }
 
 /** get_booking_travellers over the store: the first active event holding one of the refs that has passengers. */

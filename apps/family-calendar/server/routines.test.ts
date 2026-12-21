@@ -99,7 +99,8 @@ import { planPrep } from "./calendar";
 import { TRIP_OFFER_PROMPT, tripOfferRoutine } from "./routines";
 
 describe("trip-offer", () => {
-  const TRIP = "flight to Goa on 14 Jan";
+  const FLIGHT = { title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", end_date: null, start_time: "07:10", location: "Kempegowda International Airport" };
+  const STAY = { title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17", start_time: null, location: null };
   async function offered() {
     const k = await boot({ now: () => new Date(2026, 10, 22, 10, 0) });
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10", location: "Kempegowda International Airport" },
@@ -114,21 +115,24 @@ describe("trip-offer", () => {
     return Object.assign(k, { wakes, offerId, run: () => tripOfferRoutine({ kit: k.kit, wakeAgent }), fail: (v: boolean) => { ok = !v; } });
   }
 
-  it("the agent gets each trip as facts, once, and decides itself; asked once the wake was taken", async () => {
+  it("the agent gets each trip as facts, once, and decides itself; handed, never called asked, once the wake was taken", async () => {
     const k = await offered();
     await k.run();
-    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, trip: TRIP, first_date: "2027-01-14", last_date: "2027-01-17" }] } }]);
-    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "asked" });
+    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, first_date: "2027-01-14", last_date: "2027-01-17", events: [STAY, FLIGHT] }] } }]);
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "handed" });
     expect(k.rows("trip_offers")[0].asked_at).toBeNumber();
   });
 
-  it("both hand-overs leave whether, what and how to the agent, facts unchanged, silence allowed", () => {
-    for (const prompt of [DUE_PROMPT, TRIP_OFFER_PROMPT]) {
-      expect(prompt).toContain("Whether to say anything, what and how is yours to decide, in your own words");
-      expect(prompt).toContain("names, dates, times and places stay exactly as given");
-      expect(prompt).toContain("reply exactly NOTHING_NEW");
-      expect(prompt).not.toMatch(/word for word|as it is/);
-    }
+  it("a due reminder is always told, only the words are the agent's; nothing invites silence", () => {
+    expect(DUE_PROMPT).toContain("tell them each one, in your own words, with names, dates, times and places exactly as given");
+    expect(DUE_PROMPT).not.toMatch(/NOTHING_NEW|yours to decide|week ahead|word for word/);
+  });
+
+  it("a trip offer says it is new and nobody was told; whether, what and how is the agent's, silence allowed", () => {
+    expect(TRIP_OFFER_PROMPT).toContain("nobody has told the family about it or asked them, even if an earlier trip in this chat looks like it");
+    expect(TRIP_OFFER_PROMPT).toContain("Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and places stay exactly as given.");
+    expect(TRIP_OFFER_PROMPT).toContain("reply exactly NOTHING_NEW");
+    expect(TRIP_OFFER_PROMPT).not.toMatch(/word for word|as it is/);
   });
 
   it("a wake that did not go is a failed run: the offer stays due and goes on the next run", async () => {
@@ -139,14 +143,15 @@ describe("trip-offer", () => {
     k.fail(false);
     await k.run();
     expect(k.wakes).toHaveLength(1);
-    expect(k.rows("trip_offers")[0].state).toBe("asked");
+    expect(k.rows("trip_offers")[0].state).toBe("handed");
   });
 
   it("an offer still waiting with an older version's ready line is handed over as facts", async () => {
     const k = await offered();
     k.kit.sqlite.run("UPDATE trip_offers SET title_line = 'Want a trip dashboard for it?'");
     await k.run();
-    expect(k.wakes[0].data.offers[0].trip).toBe(TRIP);
+    expect(k.wakes[0].data.offers).toEqual([{ offer_id: k.offerId, first_date: "2027-01-14", last_date: "2027-01-17", events: [STAY, FLIGHT] }]);
+    expect(k.rows("trip_offers")[0].title_line).toBe("");
   });
 
   it("a trip push lands after plan_done → the offer is withdrawn, no ask, and cannot be answered", async () => {
@@ -158,11 +163,11 @@ describe("trip-offer", () => {
     expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 409 });
   });
 
-  it("flight cancelled before :35 → no ask for it: the stay left is asked about; all cancelled, no ask at all", async () => {
+  it("flight cancelled before :35 → no offer for it: the stay left is offered; all cancelled, no ask at all", async () => {
     const k = await offered();
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true }] });
     await k.run();
-    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.trip))).toEqual([["stay at Taj Fort Aguada on 14 Jan"]]);
+    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.events))).toEqual([[[STAY]]]);
     expect(JSON.parse(k.rows("trip_offers")[0].event_ids)).toHaveLength(1);
     const j = await offered();
     await j.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true },
@@ -172,7 +177,7 @@ describe("trip-offer", () => {
     expect(j.rows("trip_offers")[0].state).toBe("void");
   });
 
-  it("an asked offer is never handed over again, answered or not", async () => {
+  it("an offer handed over is never handed over again, answered or not", async () => {
     const k = await offered();
     await k.run();
     await k.run();
@@ -210,7 +215,7 @@ describe("trip-offer", () => {
 
   it("trip_offer_events also gives the trip's travel that came after the ask (the train back), never a cancelled one", async () => {
     const k = await offered();
-    await k.run(); // asked: later travel of this trip no longer joins the offer
+    await k.run(); // handed over: later travel of this trip no longer joins the offer
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [
       { ref: "t2", title: "Train to Bengaluru", date: "2027-01-17", start_time: "21:00", match: ["PNR4411"] },
       { ref: "t0", title: "Train to Goa", date: "2027-01-13", cancelled: true },
@@ -224,11 +229,11 @@ describe("trip-offer", () => {
       ["Stay at Taj Fort Aguada", "active"], ["Flight to Goa, IndiGo 6E 512", "active"], ["Train to Bengaluru", "active"]]);
   });
 
-  it("trip_offers lists the offers the family was asked about, with their ids, so an answer in another chat finds its offer", async () => {
+  it("trip_offers lists the offers handed over, with their ids and travel, so an answer in another chat finds its offer; it never says the family was asked", async () => {
     const k = await offered();
-    expect((await k.op("trip_offers", {})).offers).toEqual([]); // due, not yet asked
+    expect((await k.op("trip_offers", {})).offers).toEqual([]); // due, not yet handed over
     await k.run();
-    expect((await k.op("trip_offers", {})).offers).toEqual([{ offer_id: k.offerId, state: "asked", trip: TRIP, first_date: "2027-01-14", last_date: "2027-01-17" }]);
+    expect((await k.op("trip_offers", {})).offers).toEqual([{ offer_id: k.offerId, state: "handed", first_date: "2027-01-14", last_date: "2027-01-17", events: [STAY, FLIGHT] }]);
     await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" });
     expect((await k.op("trip_offers", {})).offers.map((o: any) => o.state)).toEqual(["yes"]);
     expect(await k.op("trip_offers", { offer_id: "x" })).toMatchObject({ code: "APP_REFUSED" });
@@ -237,7 +242,7 @@ describe("trip-offer", () => {
   it("trip_offer_events answers the offer's events with times, places and their sources' match ids", async () => {
     const k = await offered();
     const r = await k.op("trip_offer_events", { offer_id: k.offerId });
-    expect(r).toMatchObject({ offer_id: k.offerId, state: "due", trip: TRIP });
+    expect(r).toMatchObject({ offer_id: k.offerId, state: "due" });
     expect(r.events.map((e: any) => [e.title, e.type, e.date, e.end_date, e.start_time])).toEqual([
       ["Stay at Taj Fort Aguada", "stay", "2027-01-14", "2027-01-17", null], ["Flight to Goa, IndiGo 6E 512", "journey", "2027-01-14", null, "07:10"]]);
     expect(r.events[1]).toMatchObject({ location: "Kempegowda International Airport", status: "active", sources: [{ source: "email:shiva", label: "Shiva's email", match: [] }] });
