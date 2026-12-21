@@ -5,10 +5,12 @@
 //
 // Needs tools/whatsapp-bundle installed (bun install there). Run: bun test tests/whatsapp/offline-batches.test.ts
 import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
+import { createCipheriv, createHmac, randomBytes } from "crypto";
 import { EventEmitter } from "events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { deflateSync } from "zlib";
 import { WhatsAppService } from "../../skills/whatsapp/server/_whatsapp";
 import { loadAuth, socketConfig, type BaileysLib } from "../../skills/whatsapp/server/_socket";
 import { until } from "./_mock";
@@ -179,6 +181,33 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
     const signature = Curve.sign(own.private, Buffer.from("certificate"));
     expect([own, other].map((k) => Curve.verify(k.public, Buffer.from("certificate"), signature))).toEqual([true, false]);
   });
+
+  it("the chat list and the saved contact names, which come as encrypted files, are unpacked; a file changed on the way is refused", async () => {
+    const l = lib as any;
+    const realFetch = globalThis.fetch;
+    /** What WhatsApp's file server holds for `content`: encrypted, with its check at the end. */
+    const file = async (content: Uint8Array, type: string) => {
+      const mediaKey = randomBytes(32);
+      const { iv, cipherKey, macKey } = await l.getMediaKeys(mediaKey, type);
+      const cipher = createCipheriv("aes-256-cbc", cipherKey, iv);
+      const sealed = Buffer.concat([cipher.update(content), cipher.final()]);
+      return { ref: { mediaKey, directPath: "/v/t62/file.enc" }, bytes: Buffer.concat([sealed, createHmac("sha256", macKey).update(iv).update(sealed).digest().subarray(0, 10)]) };
+    };
+    const serve = (bytes: Buffer) => { globalThis.fetch = (async () => new Response(new Uint8Array(bytes))) as any; };
+    try {
+      // Large enough to come in several pieces.
+      const conversations = Array.from({ length: 3_000 }, (_, i) => ({ id: `12036300${i}@g.us`, name: `Group ${i} ${randomBytes(40).toString("hex")}` }));
+      const { INITIAL_BOOTSTRAP } = l.proto.HistorySync.HistorySyncType;
+      const list = await file(deflateSync(l.proto.HistorySync.encode({ syncType: INITIAL_BOOTSTRAP, conversations }).finish()), "md-msg-hist");
+      serve(list.bytes);
+      expect((await l.downloadAndProcessHistorySyncNotification(list.ref, {})).chats).toHaveLength(3_000);
+      const names = await file(Buffer.from("saved names"), "md-app-state");
+      serve(names.bytes);
+      expect((await l.downloadExternalBlob(names.ref, {})).toString()).toBe("saved names");
+      names.bytes[0] ^= 1;
+      await expect(l.downloadExternalBlob(names.ref, {})).rejects.toThrow("Media MAC mismatch");
+    } finally { globalThis.fetch = realFetch; }
+  }, 60_000);
 
   it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {
     saysDone = false;
