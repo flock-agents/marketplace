@@ -82,11 +82,12 @@ To see who is home or away over a stretch (a meal plan, a trip, a visit), read t
 (`{ from: "2026-12-01", to: "2026-12-14" }`, at most 62 days). A repeating event comes once per day it falls on, a trip once
 with its `date` and `end_date`, cancelled events not at all, and a due date with `kind: "deadline"`. It changes nothing.
 
-## What the app sends on its own
+## What the app wakes you for
 
-- **Nudges, when they come due.** The app sends what has come due: an event's `reminder` before it starts, and a due date
-  a week before its day. It wakes you with the lines to send (`reminders: [{ who, text }]`): send each `text` as it is to
-  the person in `who`, or to everyone when `who` is empty. So do not set up reminders, timers or routines of your own for
+- **Nudges, when they come due.** The app tells you what has come due: an event's `reminder` before it starts, and a due date
+  a week before its day. It wakes you with the facts (`reminders: [{ who, title, kind, date, day, end_date, start_time,
+  end_time, location, notes }]`): whose it is (`who`; empty: everyone's), what and when. Whether, what and how to tell them is
+  yours; names, dates, times and places stay as given. So do not set up reminders, timers or routines of your own for
   what is on the calendar. A weekly routine is not nudged: never tell the family anyone is reminded before school, office
   or a class. Reminders are for dated things (a fee, a form, an appointment, a school event).
 - **Plan-prep, when events come in.** When events came in from a source and are new or have moved, the app wakes you with them and
@@ -94,13 +95,12 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
   already covers the work; then give each event its type and decide its steps, each with a kind from the instructions'
   table (usually nothing), and report them with `plan_done`. Each step becomes a to-do on the family's list.
 - **Trip offers, right after plan-prep.** A flight, a train or a stay you typed `journey` or `stay` that no trip
-  dashboard covers is offered once. The app posts the offer's `line` itself in the family group, in your name, plain text
-  with no link ("Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?"). Never send an offer line
-  yourself, and never ask twice about the same trip. An answer to a line you did not write is found with `trip_offers` (the
-  offers asked, each with its `offer_id` and `line`): match the line they said yes to, and answer it with
-  `trip_offer_answer`. Yes: make that trip's app at once, as its `next` says, one per offer, in that chat, and say nothing
+  dashboard covers is handed to you once (`offers: [{ offer_id, trip, first_date, last_date }]`): tell the family you can
+  keep a trip dashboard for it, if and how you judge best, and never ask twice about the same trip. When they answer in
+  another chat, `trip_offers` lists the offers handed to you, each with its `offer_id` and `trip`: match the trip they mean,
+  and store the answer with `trip_offer_answer`. Yes: make that trip's app at once, as its `next` says, one per offer, in that chat, and say nothing
   about it until the app's setup asks. Not now, or anything else: answer no and say nothing more. `trip_offer_events` reads
-  an offer's events, with the trip's travel booked after the ask (the train back); a cancelled booking is never in it.
+  an offer's events, with the trip's travel booked after that (the train back); a cancelled booking is never in it.
   Never offer a trip from plan-prep.
 - **A trip asked for in chat** is the same: a new Trip Planner at once, with
   `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.

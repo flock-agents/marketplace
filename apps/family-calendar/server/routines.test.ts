@@ -1,10 +1,11 @@
-// The due-reminders routine: what came due since the last run is handed to the agent with the words to send, once. 3.0: no
+// The due-reminders routine: what came due since the last run is handed to the agent as facts, never as words to send, once. 3.0: no
 // "evening before" (the 9 pm brief covers tomorrow), a deadline is spoken of a week before, a cancelled event never.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { DUE_PROMPT, dueBetween, dueReminders, REMINDED_KEY } from "./routines";
 import { getMeta } from "./calendar";
 
+const SKATING = { who: "Agastya", title: "Skating class", kind: "event", end_date: null, start_time: "16:00", end_time: "17:30", location: null, notes: "Gowri Shankar drops and picks up" };
 const at = (day: number, hour: number, min = 0) => new Date(2026, 10, day, hour, min);
 
 /** The family's week as add_events put it there, a fee due by a day, and a routine run as Flock makes it. */
@@ -31,8 +32,7 @@ describe("due-reminders", () => {
     await k.run(at(23, 19, 0));                       // Monday 7 pm: once the evening before Tuesday's skating, now nothing
     expect(k.wakes).toEqual([]);
     await k.run(at(24, 15, 30));                      // Tuesday 3:30 pm: skating at 4
-    expect(k.wakes).toEqual([{ message: DUE_PROMPT, data: { reminders: [
-      { who: "Agastya", text: "Skating class: today, 4 pm to 5:30 pm. Gowri Shankar drops and picks up" }] } }]);
+    expect(k.wakes).toEqual([{ message: DUE_PROMPT, data: { today: "2026-11-24", reminders: [{ ...SKATING, date: "2026-11-24", day: "today" }] } }]);
     await k.run(at(24, 15, 45));
     expect(k.wakes).toHaveLength(1);
     expect(k.state()).toEqual({ until: "2026-11-24T15:45" });
@@ -48,7 +48,7 @@ describe("due-reminders", () => {
   it("an hour before when it says so; none when it says none; a yearly all-day event has no nudge", async () => {
     const k = await start();
     await k.run(at(21, 15, 0));                       // Saturday 3 pm: keyboard at 4
-    expect(k.wakes[0].data.reminders).toEqual([{ who: "Agastya", text: "Keyboard class: today, 4 pm, Music school" }]);
+    expect(k.wakes[0].data.reminders).toMatchObject([{ who: "Agastya", title: "Keyboard class", day: "today", start_time: "16:00", location: "Music school" }]);
     await k.run(at(27, 16, 30));                      // Friday: art class at 5 has no nudge
     await k.run(at(27, 19, 0));
     expect(JSON.stringify(k.wakes)).not.toContain("Art class");
@@ -59,13 +59,13 @@ describe("due-reminders", () => {
     const k = await start();
     await k.run(at(26, 8, 45));
     await k.run(at(26, 9, 0));                        // Thursday 26 Nov: the fee is due Thursday 3 Dec
-    expect(k.wakes.map((w) => w.data.reminders)).toEqual([[{ who: "Shiva", text: "School fee due: due in a week, on Thu Dec 3" }]]);
+    expect(k.wakes.map((w) => w.data.reminders)).toMatchObject([[{ who: "Shiva", title: "School fee due", kind: "deadline", date: "2026-12-03", day: "Thu" }]]);
   });
 
   it("a trip over several days is nudged before its first day only, and says its last", async () => {
     const k = await start();
     await k.op("add_events", { events: [{ title: "Goa trip", date: "2026-12-20", end_date: "2026-12-23", start_time: "09:00" }] });
-    expect(dueBetween(k.kit.db, "2026-12-20T08:15", "2026-12-20T08:30")).toEqual([{ who: null, text: "Goa trip: today to Wed Dec 23, 9 am", at: "2026-12-20T08:30" }]);
+    expect(dueBetween(k.kit.db, "2026-12-20T08:15", "2026-12-20T08:30")).toMatchObject([{ who: null, title: "Goa trip", date: "2026-12-20", end_date: "2026-12-23", start_time: "09:00", at: "2026-12-20T08:30" }]);
     for (const d of ["21", "22", "23"]) expect(dueBetween(k.kit.db, `2026-12-${d}T08:15`, `2026-12-${d}T08:30`)).toEqual([]);
   });
 
@@ -87,20 +87,19 @@ describe("due-reminders", () => {
     expect(k.wakes.map((w) => w.data.reminders.length)).toEqual([1]);
     // Stopped for two days: only the last hour is looked at.
     await k.run(at(26, 15, 30));
-    expect(k.wakes[1].data.reminders).toEqual([{ who: "Agastya", text: "Skating class: today, 4 pm to 5:30 pm. Gowri Shankar drops and picks up" }]);
+    expect(k.wakes[1].data.reminders).toEqual([{ ...SKATING, date: "2026-11-26", day: "today" }]);
     expect(dueBetween(k.kit.db, "2026-11-26T15:30", "2026-11-26T15:45")).toEqual([]);
   });
 });
 
-// 3.2: the trip-offer routine asks Butler, in a wake of its own after plan-prep, to offer a trip dashboard once for each offer
-// that is due; the family's answer is stored on the offer with trip_offer_answer and is final.
+// 3.2: the trip-offer routine tells Butler once, in a wake of its own after plan-prep, of each offer due, as facts; the family's answer is stored on the offer with trip_offer_answer and is final.
 import { readFileSync } from "fs";
 import { join } from "path";
 import { planPrep } from "./calendar";
-import { tripOfferRoutine } from "./routines";
+import { TRIP_OFFER_PROMPT, tripOfferRoutine } from "./routines";
 
 describe("trip-offer", () => {
-  const LINE = "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?";
+  const TRIP = "flight to Goa on 14 Jan";
   async function offered() {
     const k = await boot({ now: () => new Date(2026, 10, 22, 10, 0) });
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10", location: "Kempegowda International Airport" },
@@ -108,58 +107,53 @@ describe("trip-offer", () => {
     let plan: any = null;
     await planPrep(k.cal, async (_m, d) => { plan = d; return { ok: true }; });
     await k.op("plan_done", { planId: plan.planId, events: plan.events.map((e: any) => ({ event: e.ref, type: e.title.startsWith("Stay") ? "stay" : "journey", steps: [] })) });
-    // 3.3.0 (live 35871): the app posts each offer line itself, with chat.say into its own chat (the family group); Butler is
-    // never woken to post it.
-    const said: string[] = [], wakes: unknown[] = [];
-    let answer: (text: string) => unknown = () => ({ ok: true, delivered: "now" });
-    let platform: any = { chat: { say: async (text: string) => { const r: any = answer(text); if (r?.ok) said.push(text); return r; } } };
-    const ctx = { kit: k.kit, get platform() { return platform; }, state: { get: () => null, set: () => {} }, wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; } };
+    const wakes: { message: string; data: any }[] = [];
+    let ok = true;
+    const wakeAgent = async (message: string, data?: unknown) => { if (ok) wakes.push({ message, data }); return ok ? { ok: true } : { ok: false, reason: "busy" }; };
     const offerId = k.rows("trip_offers")[0].id as string;
-    return Object.assign(k, { said, wakes, offerId, run: () => tripOfferRoutine(ctx as any),
-      refuse: (code: string | null) => { answer = code ? () => ({ ok: false, code, message: code }) : () => ({ ok: true, delivered: "now" }); },
-      noSay: () => { platform = {}; } });
+    return Object.assign(k, { wakes, offerId, run: () => tripOfferRoutine({ kit: k.kit, wakeAgent }), fail: (v: boolean) => { ok = !v; } });
   }
 
-  it("3.3.0: the app posts the exact line itself with chat.say, marked asked once it is taken; Butler is never woken", async () => {
+  it("the agent gets each trip as facts, once, and decides itself; asked once the wake was taken", async () => {
     const k = await offered();
     await k.run();
-    expect(k.said).toEqual([LINE]);
-    expect(k.wakes).toEqual([]);
+    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, trip: TRIP, first_date: "2027-01-14", last_date: "2027-01-17" }] } }]);
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "asked" });
     expect(k.rows("trip_offers")[0].asked_at).toBeNumber();
   });
 
-  it("3.3.0: a refused line (rate limit, not plain) or a Flock with no chat.say leaves the offer due, never woken", async () => {
-    for (const code of ["rate_limited", "not_plain", "daily_budget"]) {
-      const k = await offered();
-      k.refuse(code);
-      await k.run();
-      expect(k.said).toEqual([]);
-      expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
+  it("both hand-overs leave whether, what and how to the agent, facts unchanged, silence allowed", () => {
+    for (const prompt of [DUE_PROMPT, TRIP_OFFER_PROMPT]) {
+      expect(prompt).toContain("Whether to say anything, what and how is yours to decide, in your own words");
+      expect(prompt).toContain("names, dates, times and places stay exactly as given");
+      expect(prompt).toContain("reply exactly NOTHING_NEW");
+      expect(prompt).not.toMatch(/word for word|as it is/);
     }
-    const k = await offered();
-    k.noSay();
-    await k.run();
-    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
-    expect(k.wakes).toEqual([]);
   });
 
-  it("a refused line stays due and goes on the next run", async () => {
+  it("a wake that did not go is a failed run: the offer stays due and goes on the next run", async () => {
     const k = await offered();
-    k.refuse("rate_limited");
-    await k.run();
+    k.fail(true);
+    await expect(k.run()).rejects.toThrow("the agent was not woken: busy");
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
-    k.refuse(null);
+    k.fail(false);
     await k.run();
-    expect(k.said).toHaveLength(1);
+    expect(k.wakes).toHaveLength(1);
     expect(k.rows("trip_offers")[0].state).toBe("asked");
+  });
+
+  it("an offer still waiting with an older version's ready line is handed over as facts", async () => {
+    const k = await offered();
+    k.kit.sqlite.run("UPDATE trip_offers SET title_line = 'Want a trip dashboard for it?'");
+    await k.run();
+    expect(k.wakes[0].data.offers[0].trip).toBe(TRIP);
   });
 
   it("a trip push lands after plan_done → the offer is withdrawn, no ask, and cannot be answered", async () => {
     const k = await offered();
     await k.op("import_events", { source: "trip:trip-goa", label: "Trip: Goa", items: [{ ref: "trip:trip-goa:booking:b1:0", match: ["TAJ7781"], kind: "event", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17" }] });
     await k.run();
-    expect(k.said).toEqual([]);
+    expect(k.wakes).toEqual([]);
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "void", asked_at: null });
     expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 409 });
   });
@@ -168,24 +162,24 @@ describe("trip-offer", () => {
     const k = await offered();
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true }] });
     await k.run();
-    expect(k.said).toEqual(["Your stay at Taj Fort Aguada on 14 Jan is on the calendar. Want a trip dashboard for it?"]);
+    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.trip))).toEqual([["stay at Taj Fort Aguada on 14 Jan"]]);
     expect(JSON.parse(k.rows("trip_offers")[0].event_ids)).toHaveLength(1);
     const j = await offered();
     await j.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true },
       { ref: "s1", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17", cancelled: true }] });
     await j.run();
-    expect(j.said).toEqual([]);
+    expect(j.wakes).toEqual([]);
     expect(j.rows("trip_offers")[0].state).toBe("void");
   });
 
-  it("an asked offer is never posted again, answered or not", async () => {
+  it("an asked offer is never handed over again, answered or not", async () => {
     const k = await offered();
     await k.run();
     await k.run();
-    expect(k.said).toHaveLength(1);
+    expect(k.wakes).toHaveLength(1);
     expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "no" })).toEqual({ offer_id: k.offerId, state: "no" });
     await k.run();
-    expect(k.said).toHaveLength(1);
+    expect(k.wakes).toHaveLength(1);
   });
 
   it("trip_offer_answer stores yes/no; a second answer is refused; a wrong one says what it takes", async () => {
@@ -234,7 +228,7 @@ describe("trip-offer", () => {
     const k = await offered();
     expect((await k.op("trip_offers", {})).offers).toEqual([]); // due, not yet asked
     await k.run();
-    expect((await k.op("trip_offers", {})).offers).toEqual([{ offer_id: k.offerId, state: "asked", line: LINE, first_date: "2027-01-14", last_date: "2027-01-17" }]);
+    expect((await k.op("trip_offers", {})).offers).toEqual([{ offer_id: k.offerId, state: "asked", trip: TRIP, first_date: "2027-01-14", last_date: "2027-01-17" }]);
     await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" });
     expect((await k.op("trip_offers", {})).offers.map((o: any) => o.state)).toEqual(["yes"]);
     expect(await k.op("trip_offers", { offer_id: "x" })).toMatchObject({ code: "APP_REFUSED" });
@@ -243,7 +237,7 @@ describe("trip-offer", () => {
   it("trip_offer_events answers the offer's events with times, places and their sources' match ids", async () => {
     const k = await offered();
     const r = await k.op("trip_offer_events", { offer_id: k.offerId });
-    expect(r).toMatchObject({ offer_id: k.offerId, state: "due", line: LINE });
+    expect(r).toMatchObject({ offer_id: k.offerId, state: "due", trip: TRIP });
     expect(r.events.map((e: any) => [e.title, e.type, e.date, e.end_date, e.start_time])).toEqual([
       ["Stay at Taj Fort Aguada", "stay", "2027-01-14", "2027-01-17", null], ["Flight to Goa, IndiGo 6E 512", "journey", "2027-01-14", null, "07:10"]]);
     expect(r.events[1]).toMatchObject({ location: "Kempegowda International Airport", status: "active", sources: [{ source: "email:shiva", label: "Shiva's email", match: [] }] });
@@ -251,11 +245,11 @@ describe("trip-offer", () => {
     expect(await k.op("trip_offer_events", { offer_id: "nope" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
   });
 
-  it("3.3.0: the manifest's trip-offer routine runs the handler daily at 9:35 (4.3.1: right after plan_done too), wakes nobody (no prompt), and the app may say its lines", () => {
+  it("3.3.0: the manifest's trip-offer routine runs the handler daily at 9:35 (4.3.1: right after plan_done too), no prompt of its own, and the app never posts itself", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const r = manifest.routines.find((x: any) => x.id === "trip-offer");
     expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 9 * * *" } });
     expect(r.prompt).toBeUndefined();
-    expect(manifest.chat).toEqual({ say: true, placement: "side" });
+    expect(manifest.chat).toEqual({ placement: "side" });
   });
 });

@@ -1,7 +1,7 @@
 // A trip's town (trip-town.ts) for the trip offer.
 import { describe, it, expect } from "bun:test";
 import { tripDestination, destinationOf, cityOf, townOfStop, sameTown } from "./trip-town";
-import { tripOfferLine } from "./calendar";
+import { tripLabel } from "./calendar";
 
 
 describe("a trip offer names the trip's town, from its live shapes", () => {
@@ -18,9 +18,9 @@ describe("a trip offer names the trip's town, from its live shapes", () => {
   it("names the trip's town, not the station", () => {
     expect(tripDestination(all, types)).toBe("Varkala");
     const group = all.map((e) => ({ e: e as any, type: (types as Record<string, string>)[e.id] }));
-    expect(tripOfferLine(group)).toBe("Your train to Varkala on 25 Dec is on the calendar. Want a trip dashboard for it?");
+    expect(tripLabel(group)).toBe("train to Varkala on 25 Dec");
     // No town known: today's wording, the words after "to".
-    expect(tripOfferLine([{ e: { ...onward, title: "Train to KCG", location: null } as any, type: "journey" }])).toBe("Your train to KCG on 25 Dec is on the calendar. Want a trip dashboard for it?");
+    expect(tripLabel([{ e: { ...onward, title: "Train to KCG", location: null } as any, type: "journey" }])).toBe("train to KCG on 25 Dec");
   });
 
   it("never names home: the household's town, else where the first journey left from", () => {

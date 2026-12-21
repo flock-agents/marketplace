@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.4.3-beta.2
+
+The calendar hands the agent facts, never words to send (owner 2026-12-21: "Apps should not force a content ever"). The agent decides whether, what and how to say it, and may say nothing. Names, dates, times and links are never changed.
+
+- **Reminders** wake the agent with whose, what, when, where and the notes of each event due, no longer a finished line to pass on.
+- **Trip offers** go to the agent as facts (`offers: [{ offer_id, trip, first_date, last_date }]`), in a wake of the `trip-offer` routine. The app posts nothing itself: `chat.say` is gone from the app, with its hourly retry. An offer counts as asked once the agent was woken with it; a wake that failed leaves it due. `trip_offers` and `trip_offer_events` answer `trip` (a few words) in place of `line`.
+
 ## 4.4.2
 - Release of the betas below as a plain version.
 

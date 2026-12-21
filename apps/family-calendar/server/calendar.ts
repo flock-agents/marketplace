@@ -11,7 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { events, event_sources, members, members as membersTable, todos } from "./db/schema";
 import { realEvents } from "./samples";
 import { COLOURS, KINDS } from "./db/constants";
-import { addDays, clock12, isoDate, lastDay, nextOccurrence, occurrences, pad, parseClock, parseDate, repeats, shortDate, toMin, weekday } from "../src/pages/dates";
+import { addDays, isoDate, lastDay, nextOccurrence, occurrences, pad, parseClock, parseDate, repeats, shortDate, toMin, weekday } from "../src/pages/dates";
 import { defaultShowFrom, slug } from "./db/reminder-events";
 import * as K from "./kinds";
 import { placeState, placeTally, tally, type TallyRow } from "./tally";
@@ -793,22 +793,14 @@ export function extras(db: Db): Record<string, { sources: string[]; todos: TodoV
   return out;
 }
 
-/** "Skating class: tomorrow, 4 pm to 5:30 pm, Rink. Lakshmi drops": what a nudge says. */
-export function eventLine(e: { title: string; start_time: string | null; end_time: string | null; location: string | null; notes: string | null; date?: string; repeat?: string | null; end_date?: string | null }, date: string, today: string, prefix?: string): string {
-  // An event over several days says its last: "Goa trip: today to Wed Dec 23".
-  const last = e.date && lastDay({ date: e.date, repeat: e.repeat, end_date: e.end_date });
-  const day = (prefix ?? (date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${weekday(date)} ${shortDate(date)}`)) + (last && !prefix ? ` to ${weekday(last)} ${shortDate(last)}` : "");
-  const time = e.start_time ? `, ${clock12(e.start_time)}${e.end_time ? ` to ${clock12(e.end_time)}` : ""}` : "";
-  return [`${e.title}: ${day}${time}${e.location ? `, ${e.location}` : ""}`, e.notes].filter(Boolean).join(". ");
-}
 export { nextOccurrence };
 
 // ---- Trip offers ------------------------------------------------------------------------------------------------------------
 // After plan_done types an event `journey` or `stay`, travel no trip covers gets an offer of a trip dashboard (the internal
-// `trip_offers` table): the trip-offer routine (routines.ts) has the agent ask the family once, in a wake of its own, and the
+// `trip_offers` table): the trip-offer routine (routines.ts) tells the agent once, in a wake of its own, and the
 // answer is stored here. Plan-prep itself never asks.
 
-/** `void`: withdrawn before it was sent (its travel is now covered by a trip, cancelled or gone); never woken, never answered. */
+/** `void`: withdrawn before the agent was told of it (its travel is now covered by a trip, cancelled or gone); never answered. */
 export type TripOfferState = "due" | "asked" | "yes" | "no" | "void";
 type TripOfferRow = { id: string; event_ids: string; first_date: string; last_date: string; title_line: string; state: TripOfferState; asked_at: number | null; answered_at: number | null };
 type Clocked = { kit: KitLike; now: () => Date };
@@ -820,8 +812,9 @@ const dayMonth = (date: string) => { const [m, d] = shortDate(date).split(" "); 
 const overlaps = (e: EventRow, [from, to]: [string, string]) => e.date <= to && endOf(e) >= from;
 const byStart = (a: EventRow, b: EventRow) => (a.date === b.date ? (a.start_time ?? "").localeCompare(b.start_time ?? "") : a.date.localeCompare(b.date));
 
-/** The offer's line, exactly as the family reads it: the first journey's word and the trip's town (tripDestination), else the stay's place. */
-export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
+/** What the trip is, a few words kept in `title_line` ("flight to Goa on 14 Jan"): the first journey's word and the trip's town
+ *  (tripDestination), else the stay's place. */
+export function tripLabel(group: { e: EventRow; type: string }[]): string {
   const journey = group.find((g) => g.type === "journey");
   if (journey) {
     const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
@@ -829,11 +822,11 @@ export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
     // The trip's town (a stay's address first, never home), else the words after "to".
     const to = tripDestination(group.map((g) => g.e), Object.fromEntries(group.map((g) => [g.e.id, g.type])))
       ?? /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
-    return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;
+    return `${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)}`;
   }
   const stay = group[0].e;
   const place = /^stay at\s+([^,(]+)/i.exec(stay.title.trim())?.[1]?.trim() || text(stay.location) || stay.title.trim();
-  return `Your stay at ${place} on ${dayMonth(stay.date)} is on the calendar. Want a trip dashboard for it?`;
+  return `stay at ${place} on ${dayMonth(stay.date)}`;
 }
 
 /** What decides whether travel is still to offer, read once: the plan's types, every event, and each trip's span (its active
@@ -868,10 +861,10 @@ function travelState(cal: Clocked, snap: TravelSnap = tableTravel(cal)) {
   return { all, byId, uncovered, grouped };
 }
 
-/** Writes an offer's events, dates and line again (its travel grew or shrank). */
+/** Writes an offer's events, dates and label again (its travel grew or shrank). */
 function rewriteOffer(sqlite: Database, id: string, g: { e: EventRow; type: string }[]) {
   sqlite.run("UPDATE trip_offers SET event_ids = ?, first_date = ?, last_date = ?, title_line = ? WHERE id = ?",
-    [JSON.stringify(g.map((x) => x.e.id)), g[0].e.date, g.map((x) => endOf(x.e)).sort().at(-1)!, tripOfferLine(g), id]);
+    [JSON.stringify(g.map((x) => x.e.id)), g[0].e.date, g.map((x) => endOf(x.e)).sort().at(-1)!, tripLabel(g), id]);
 }
 
 /** Marks the travel no trip covers as offers due (at the end of plan_done), and answers how many offers it made. Uncovered
@@ -905,13 +898,12 @@ export function markTripOffers(cal: Clocked, snap?: TravelSnap): number {
   }
   for (const g of groups)
     sqlite.run("INSERT INTO trip_offers (id, event_ids, first_date, last_date, title_line, state) VALUES (?, ?, ?, ?, ?, 'due')",
-      [crypto.randomUUID(), JSON.stringify(g.map((e) => e.id)), g[0].date, g.map(endOf).sort().at(-1)!, tripOfferLine(grouped(g))]);
+      [crypto.randomUUID(), JSON.stringify(g.map((e) => e.id)), g[0].date, g.map(endOf).sort().at(-1)!, tripLabel(grouped(g))]);
   return groups.length;
 }
 
-/** The offers to send now, checked again first (a trip push, a cancel or a removal may have landed since plan_done): an offer
- *  whose travel is all covered, cancelled, over or gone is withdrawn (`void`, never sent); one partly so keeps the rest, with
- *  its dates and line made again. */
+/** The offers to hand over now, checked again first (a trip push, a cancel or a removal may have landed since plan_done): an offer
+ *  whose travel is all covered, cancelled, over or gone is withdrawn (`void`, never sent); one partly so keeps the rest. */
 export function tripOffersDue(cal: Clocked, snap?: TravelSnap): TripOfferRow[] {
   const { sqlite } = cal.kit;
   const due = sqlite.query("SELECT * FROM trip_offers WHERE state = 'due' ORDER BY first_date, rowid").all() as TripOfferRow[];
@@ -919,9 +911,9 @@ export function tripOffersDue(cal: Clocked, snap?: TravelSnap): TripOfferRow[] {
   const { byId, uncovered, grouped } = travelState(cal, snap);
   const out: TripOfferRow[] = [];
   for (const o of due) {
-    const ids = idsOf(o.event_ids), keep = ids.map((id) => byId.get(id)).filter(uncovered).sort(byStart);
+    const keep = idsOf(o.event_ids).map((id) => byId.get(id)).filter(uncovered).sort(byStart);
     if (!keep.length) { sqlite.run("UPDATE trip_offers SET state = 'void' WHERE id = ? AND state = 'due'", [o.id]); continue; }
-    if (keep.length !== ids.length) rewriteOffer(sqlite, o.id, grouped(keep));
+    rewriteOffer(sqlite, o.id, grouped(keep));
     out.push(sqlite.query("SELECT * FROM trip_offers WHERE id = ?").get(o.id) as TripOfferRow);
   }
   return out;
@@ -939,7 +931,7 @@ export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_i
   if (!o) return refuse("offer_id is not an offer of this calendar: use an offer_id from trip_offers", 404);
   if (p.answer !== "yes" && p.answer !== "no") return refuse("answer must be \"yes\" or \"no\" (Not now, or anything that is not a yes, is no)");
   if (o.state === "yes" || o.state === "no") return refuse(`this offer was already answered ${o.state}: an answer is final`, 409);
-  if (o.state === "void") return refuse("this offer was withdrawn before it was sent (its travel is now covered by a trip, or cancelled): nothing to answer", 409);
+  if (o.state === "void") return refuse("this offer was withdrawn before the agent was told of it (its travel is now covered by a trip, or cancelled): nothing to answer", 409);
   cal.kit.sqlite.run("UPDATE trip_offers SET state = ?, answered_at = ? WHERE id = ?", [p.answer, cal.now().getTime(), o.id]);
   // Live run 5: after yes, Butler said the trips were "being set up" and made nothing for 13 minutes. The answer is the next step.
   return p.answer === "yes" ? { offer_id: o.id, state: "yes", next: TRIP_OFFER_NEXT } : { offer_id: o.id, state: p.answer };
@@ -977,7 +969,7 @@ export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { tr
  *  the wake that asked, and `trip_offer_answer` and `trip_offer_events` take the id. */
 export function tripOffers(cal: Cal) {
   const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
-  return { offers: rows.map((o) => ({ offer_id: o.id, state: o.state, line: o.title_line, first_date: o.first_date, last_date: o.last_date })) };
+  return { offers: rows.map((o) => ({ offer_id: o.id, state: o.state, trip: o.title_line, first_date: o.first_date, last_date: o.last_date })) };
 }
 
 export const TRIP_OFFER_EVENTS_FIELDS = ["offer_id"];
@@ -1001,7 +993,7 @@ export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
     && e.status !== "cancelled" && overlaps(e, span));
   const list = [...own, ...later].sort(byStart);
   return {
-    offer_id: o.id, state: o.state, line: o.title_line,
+    offer_id: o.id, state: o.state, trip: o.title_line,
     events: list.map((e) => ({
       id: e.id, title: e.title, type: types[e.id] ?? null, date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time,
       location: e.location, who: e.who, notes: e.notes, status: e.status, travellers: travellersOf(e),

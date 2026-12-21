@@ -14,11 +14,9 @@ async function start(opts: Parameters<typeof fakeStore>[0] = {}) {
   // The app has moved in already: boot ran the first start's move (nothing to move).
   let state: unknown = null;
   const wakes: { message: string; data: any }[] = [];
-  const said: string[] = [];
-  const platform = Object.assign(Object.create(k.tasks.platform), { chat: { say: async (t: string) => { said.push(t); return { ok: true, delivered: true }; } } });
-  const ctx = { kit: k.kit, platform, state: { get: <T,>() => state as T | null, set: (v: unknown) => { state = v; } },
+  const ctx = { kit: k.kit, platform: k.tasks.platform, state: { get: <T,>() => state as T | null, set: (v: unknown) => { state = v; } },
     wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; } };
-  return Object.assign(k, { store, ctx, wakes, said });
+  return Object.assign(k, { store, ctx, wakes });
 }
 
 describe("prep in core turns the old routines off", () => {
@@ -42,7 +40,6 @@ describe("prep in core turns the old routines off", () => {
     for (const id of ["due-reminders", "plan-prep", "trip-offer"] as const) await routines[id](k.ctx);
     await dueReminders(k.ctx, NOW);
     expect(k.wakes).toEqual([]);
-    expect(k.said).toEqual([]);
     expect(k.store.lists).toHaveLength(lists);   // not even read
   });
 });
@@ -52,7 +49,7 @@ describe("until then, the routines run over the store's events", () => {
     const k = await start();
     k.store.as("email:mail", { ref: "m1", title: "Dentist", date: "2026-11-23", startTime: "16:00", reminderMinutes: 30, people: ["Aarav"] });
     await dueReminders(k.ctx, NOW);
-    expect(k.wakes).toEqual([{ message: DUE_PROMPT, data: { reminders: [{ who: "Aarav", text: "Dentist: today, 4 pm" }] } }]);
+    expect(k.wakes).toEqual([{ message: DUE_PROMPT, data: { today: "2026-11-23", reminders: [{ who: "Aarav", title: "Dentist", kind: "event", date: "2026-11-23", day: "today", end_date: null, start_time: "16:00", end_time: null, location: null, notes: null }] } }]);
   });
 
   it("plan-prep offers the events that came in, never the typed ones; plan_done keeps the steps on the store event with their to-dos", async () => {
@@ -81,7 +78,7 @@ describe("until then, the routines run over the store's events", () => {
     await planPrepRoutine(k.ctx, new Date(NOW.getTime() + 4 * 3600_000));
     expect(k.wakes).toEqual([]);
     await tripOfferRoutine(k.ctx, NOW);
-    expect(k.said).toEqual(["Your train to Chennai on 28 Nov is on the calendar. Want a trip dashboard for it?"]);
+    expect(k.wakes.map((w) => w.data.offers.map((o: any) => o.trip))).toEqual([["train to Chennai on 28 Nov"]]);
   });
 
   it("a closed step is never proposed again", async () => {

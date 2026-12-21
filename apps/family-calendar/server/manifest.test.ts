@@ -40,7 +40,7 @@ describe("the agent's interface", () => {
     for (const f of ["offer_id", "match", "start_time", "location", "sources"]) expect(desc("trip_offer_events"), f).toContain(f);
     expect(FIELDS_SECTION).toContain("- trip_offer_answer { offer_id, answer: yes | no }");
     expect(FIELDS_SECTION).toContain("- trip_offer_events { offer_id }");
-    for (const f of ["offer_id", "asked", "yes", "line"]) expect(desc("trip_offers"), f).toContain(f);
+    for (const f of ["offer_id", "asked", "yes", "trip"]) expect(desc("trip_offers"), f).toContain(f);
     expect(FIELDS_SECTION).toContain("- trip_offers {}");
   });
 
@@ -75,7 +75,7 @@ describe("the agent's interface", () => {
       expect(text).not.toMatch(/evening before"? reminder|reminder: "evening before"/);
     }
     expect(guide).toContain("## The calendar holds events");
-    expect(guide).toContain("## What the app sends on its own");
+    expect(guide).toContain("## What the app wakes you for");
     expect(instructions.length).toBeLessThanOrEqual(1200);
     for (const t of [guide, instructions, prompt, ...operations.map((o) => o.description)]) expect(t).not.toContain("—");
   });
@@ -97,14 +97,14 @@ describe("the agent's interface", () => {
     expect(manifest.agentInterface.setup.joiner).toEqual({ tools: ["status", "setup_answered"] });
     for (const op of manifest.agentInterface.setup.joiner.tools) expect(operations.map((o) => o.name), op).toContain(op);
     expect(manifest.agentInterface.setup).toMatchObject({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
-    expect(manifest.version).toBe("4.4.2");
+    expect(manifest.version).toBe("4.4.3-beta.2");
     // Not customizable (soft-and-hard app updates, 2026-12-16): every copy runs this code.
     expect(manifest.customizable).toBe(false);
     expect(manifest.minFlockVersion).toBe("0.34.0");
   });
 
   // 3.6.1 (Butler 1.13.0: its SOUL is personality only): the Butler always has these instructions, so the reminder
-  // and trip rules its old SOUL held live here, and the guide says how the app's own offer lines are answered.
+  // and trip rules its old SOUL held live here, and the guide says how a trip offer is answered.
   it("a 'remind us' is a todos TODO, never add_events; a trip asked in chat is a new Trip Planner at once", () => {
     const g = guide.replace(/\s+/g, " ");
     expect(instructions).toContain('A "remind us" is a todos TODO in the chat it was asked in, never add_events.');
@@ -113,14 +113,16 @@ describe("the agent's interface", () => {
     expect(g).toContain('**A trip asked for in chat** is the same: a new Trip Planner at once, with `member_choose_help { app: "trip-planner", new_copy: true, name }`, never a plan, a card or a mini app in the chat.');
   });
 
-  it("the app posts its trip offers itself: the guide never has the agent send one, and an answer is found with trip_offers", () => {
+  it("the app hands over facts and posts nothing itself: whether, what and how to tell the family is the agent's (owner 2026-12-21)", () => {
     const g = guide.replace(/\s+/g, " ");
-    expect(g).toContain("The app posts the offer's `line` itself in the family group, in your name, plain text with no link");
-    expect(g).toContain("Never send an offer line yourself, and never ask twice about the same trip.");
-    expect(g).toContain("match the line they said yes to, and answer it with `trip_offer_answer`");
+    expect(manifest.chat).toEqual({ placement: "side" });   // no chat.say
+    expect(instructions).toContain("with the facts: what to tell, if anything, is yours");
+    for (const t of [instructions, g, FIELDS_SECTION, desc("trip_offers"), desc("trip_offer_answer"), desc("trip_offer_events")]) expect(t).not.toMatch(/word for word|as it is to/);
+    expect(g).toContain("Whether, what and how to tell them is yours; names, dates, times and places stay as given.");
+    expect(g).toContain("tell the family you can keep a trip dashboard for it, if and how you judge best, and never ask twice about the same trip.");
+    expect(g).toContain("match the trip they mean, and store the answer with `trip_offer_answer`");
     expect(g).toContain("Yes: make that trip's app at once, as its `next` says, one per offer, in that chat");
     expect(g).toContain("Not now, or anything else: answer no and say nothing more.");
-    expect(g).not.toMatch(/wakes you with each offer|Send it to the family as plain text/);
     for (const t of [guide, desc("trip_offer_answer"), desc("trip_offers"), FIELDS_SECTION]) expect(t).not.toContain("trip-offer wake");
   });
 
