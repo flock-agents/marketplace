@@ -1,4 +1,6 @@
 import { describe, it, expect } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { coachRoutine } from "./routines";
 
 type Wake = { message: string; data: unknown };
@@ -22,4 +24,17 @@ describe("coachRoutine", () => {
     const { ctx } = context({ ok: false, reason: "agent_busy" });
     await expect(coachRoutine(() => true, "x", () => "/a/fit/api")(ctx)).rejects.toThrow("agent_busy");
   });
+});
+
+// Owner 2026-12-21: the app informs the agent; the agent decides whether, what and how to tell the person, and may say nothing.
+describe("what the routines hand the coach", () => {
+  const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "flock.app.json"), "utf8"));
+  for (const id of ["tracker-sync", "daily-plan", "weekly-review"])
+    it(`${id}: whether, what and how to say it is the coach's, and quiet is an answer`, () => {
+      const prompt = manifest.routines.find((r: { id: string }) => r.id === id).prompt as string;
+      expect(prompt).toMatch(/what and how is yours to decide/);
+      expect(prompt).toMatch(/the numbers (stay )?(exactly )?as (given|you read them|they are in the plan)/);
+      expect(prompt).toContain("reply exactly NOTHING_NEW");
+      expect(prompt).not.toMatch(/send (them|the person) one short/i);
+    });
 });
