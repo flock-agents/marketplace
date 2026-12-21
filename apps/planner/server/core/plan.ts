@@ -48,6 +48,7 @@ const MEAL_RULES = `What a good plan is:
   a dish a firm rule names with a count keeps that count). A dish of the family's own keeps their name for it word for word. Another
   grain or flour than theirs only where they eat it or a need asks, on that person's plate. A plate is complete with its staple, a
   main and what the family usually adds, and stays about that person's usual size: a dish added takes the place of part of it.
+  Each dish comes with what it is eaten with in the family's cuisine.
 - Fair to each person. Someone's own dish (their usual dish, what a diet, a visitor or a need requires) is one more dish on their
   plate only, beside the family's meal, never replacing it. A dish one person likes or asks for is made for everyone at a meal where
   this family eats that kind of dish, in place of a dish of the same role; only someone it breaks or who strongly dislikes it gets a
@@ -57,6 +58,7 @@ const MEAL_RULES = `What a good plan is:
 - Their kind of week. Each meal rotates through about as many options as their own recent weeks show. No dish on two days running
   or twice in a day, no main food twice in a day; a dish they swapped out stays out; a set-day dish comes on its day only; repeats
   they asked for are kept.
+  Across the week, spread the dishes and where a nutrient comes from; no dish more than twice in a week unless the family asks for it.
 - True to the routine. A meal eaten out, ordered in, of leftovers or nobody's has that status and no dishes. Someone fasting through
   a meal gets a plate with no dishes. A packed plate (packed: true) exists only on the days that person carries one: it takes that
   meal's dish in a form that travels, plus only the extras the family named for it; a box that is a slot of its own is planned as
