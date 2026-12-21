@@ -34,170 +34,97 @@ export type Target = { date: string; meal: string; now?: PlannedMeal | null; wan
 export type LeftOut = { what: string; why: string; who?: string; nutrient?: string; meal?: string; days?: string[]; instead?: string | null };
 export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[]; leftOut?: LeftOut[] };
 
-/** How a meal is planned: shared by the plan and the revise prompts. */
-const MEAL_RULES = `How a meal is planned:
-- Each meal to plan lists who is eating it (and who is not). Plan for exactly those people, against their own needs and the needs of
-  the groups they belong to. Someone who is not at a meal does not shape it: a dish that suits only them does not go there.
-- A meal is one set of dishes cooked together ("dishes"), and each person eating it gets a plate: the dishes of that set they eat
-  ("plates": one for every person listed as eating, by their id; a group whose members all eat the same may share one plate).
-  Plates can differ: something special for a child while the adults eat something lighter; a shared dish is on several plates.
-  Cook no dish that is on nobody's plate.
-- Someone's own dish is one more dish of that meal, on their plate only, while the others eat the family's dishes: a person's usual
-  dish ("she mostly has oats in the morning"), a diabetic elder's millet roti, a light dinner after a fast. It never replaces the
-  family's meal, also when the family asks where it went.
-- A meal is cooked once: the people at it share the same dishes, and a plate differs from the others only where that person's own
-  needs or what the family said about that meal for them ask for it (their usual dish, the staple they eat instead, a rule). Plan
-  the fewest dishes for the meal that meet everyone's needs and targets: two people who eat the same kind of dish there share one.
-- A dish added or swapped in for one person's nutrition target goes on every plate at that meal, except a plate where it breaks
-  that person's needs or what the family said about that meal for them, which keeps what it had. A packed plate, and a meal
-  eaten away from the table, takes such a dish only when it fits how that meal is packed and eaten (the family's words for it);
-  otherwise that plate keeps what it had. The same holds for a dish
-  brought in for a wish about a nutrient (more or less of it), with or without a number. A wish about one person's amount
-  (eating lighter, less or more) changes only that person's portions or their own dish; the others' plates stay as they were.
-- A dish one person likes or asks for is made for everyone at that meal; only someone who strongly dislikes it, or whose needs it
-  breaks, gets a separate dish of their own on their plate instead.
-- A dish liked by one person goes at a meal where this family eats that kind of dish (their own days and words for that meal), and
-  takes the place of a dish of the same role on the plate (a base for a base, a main for a main), never beside it.
-- A dish added to a plate takes the place of part of it (another dish, or part of one): the plate stays about that person's usual
-  size, never a full meal with the new dish stacked on top.
-- Someone listed as eating who fasts through this meal (a fast till evening at breakfast and lunch) gets a plate with no dishes.
-- When people at a meal need different things, prefer one shared base with small variations per person over separate dishes: a
-  variation from the same dough, batter or pan costs the cook little (plain phulka for adults on low oil and high protein, and a
-  missi roti or paratha for the child from the same dough; a ghee roast dosa from the same batter; a less spicy portion set aside
-  before the tempering, as its own dish on the child's plate). Put each person's variation on their own plate.
-- Every dish is one specific dish someone can cook from its name, never a category of food. Category: "Dal", "Sabzi",
-  "Usual sabji", "Dry sabzi", "Curry", "Gravy", "Rice dish", "Salad", "Snack", "Some poriyal", "Egg dish". Dish: "Moong dal",
-  "Toor dal tadka", "Bhindi sabzi", "Aloo gobi", "Beans poriyal", "Jeera rice", "Kachumber salad", "Egg bhurji". When the family's
-  words are categories ("roti, sabzi and dal"), pick a specific dish of each kind from their words, their history or what suits
-  them. Plain staples eaten as they are ("Phulka", "Steamed rice", "Curd") are dishes. A regional or family dish name you do not
-  know is a dish.
-- A dish is named as the family would say it ("Bhindi sabzi", "Phulka", "Rajma chawal"), never with how a need changes its cooking
-  ("Low-oil", "Mild", "Low-salt", "Plain", "Sugar-free"): the cook knows the needs. A person's variation is a dish of its own only
-  when it is really another dish ("Missi roti", "Ghee phulka", "Curd rice").
-- Staples are the family's own: their roti, rice or dosa as they make it. Another flour or grain (jowar, bajra, ragi, millet, multigrain)
-  only where the family eats it or a need asks for it, and then only on the plate of the person it is for.
-- Sambar, rasam, dal and gravies are mains; curd, raita, chutney, papad, pickle and salad are sides. A plate is complete with its
-  staple (rice or roti), a main and what the family usually adds.
-- A packed plate (packed: true) is a box, only on the days that person carries one. A young child's school box is one simple dish
-  that travels well (no gravy that can leak), unless the family said otherwise.
-- A packed plate of a meal takes that meal's dish (the family's breakfast main, not another main of its own): one breakfast item a day for
-  everyone. Add only the extras the family named (fruit, nuts), at the meal they named and not at another. A second main dish on a
-  plate only when a saved need asks for it. A box that is a slot of its own (a snack box, a bus snack) is planned as that slot, for the
-  child who eats it only.
-- Visitors and anyone with a diet: nothing on their plate they cannot eat; if the household's dish does not suit them, they get
-  one more dish that is easy to make (from the same base where possible), on their plate only, while the others keep the
-  family's dishes.
-- A meal eaten out or ordered in has status eat_out or order_in and no dishes; the leftovers of the meal before, leftovers. A meal
-  nobody eats has status skip.
-- A dish the family keeps for a set day ("Friday is khichdi night") comes on that day and not on other days.
-- Variety: no dish two days running, at any meals of the two days (rajma at Saturday lunch and again at Sunday dinner is two days
-  running), or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
-  family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept. Across the plan's days each
-  meal rotates through its options about as much as this family's own recent weeks do (their recent meals are listed): never a
-  cycle of two options at a meal unless their own weeks show one.
-- Fit the cook: what shares a dough, batter, pan or pot is one piece of work (roti and a paratha from the same dough, rice and curd
-  rice from one pot); a dish with its own separate preparation is more.
-- Needs and preferences ("less oil", "less spicy", "extra ghee on her chapati") are kept by the dishes you choose and
-  are never written as notes, also on a plate that differs: the cook knows them. A note goes on a person's plate only for a one-off
-  instruction for this meal only ("no rice" where the others have rice). No other notes: no reminders, no prep notes
-  ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text, reasons or scores.
-- A dish name never carries a count ("Phulka", never "2 Phulka" or "Phulka 2"): how many someone has is their portion. The one
-  exception is a dish a hard rule names with a count, written with that count ("2 plain parathas" for a rule of 2 plain parathas).
-  Never a weight or volume in a dish name ("Scrambled eggs", not "200 g scrambled eggs"; "Porridge", not "2 cups porridge"): how much someone
-  eats is their portion, which the family says and code keeps. A dish of the family's own keeps the name they gave it, word for
-  word, amount words included: the same dish under a shorter name is not another dish. A plate's note is only for an
-  instruction that no dish on the plate says ("no rice", "less spicy"); it never restates or counts a dish that is
-  on that plate. A change to how much someone eats is never a note: it is a portion row (the meal's portions), or no change.
-- Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
-  also a meal nobody cooks (ordered in, eaten out, leftovers, skipped), with its status and no dishes.
-- A meal listed with what it is now: change only what the family wants there or what failed, and keep the rest.
-- In a change the family asked for, a plate this request does not ask about stays as it is, unless a hard rule breaks on it or
-  a dish asked for at that meal goes on it because the meal is cooked once.
-- When the family asks for one dish instead of another, they want the swap, not both.
-- Findings, when given, are automatic observations from code (a rule a dish breaks, a person's day off their target), not
-  rules; they may be wrong or not matter.
-- new_to_family: the dishes you planned that this family has not mentioned or had before.
-- prep_ahead: for each meal, every dish of it that needs work done ahead, with which: soak (rajma, chole, chana soaked overnight),
-  batter (idli or dosa batter fermented overnight), sprout (moong or matki sprouted over two nights), dough (bhatura or kulcha dough
-  rested), marinate (meat marinated), set_curd (curd set at home); a dish that needs several lists them all (chole bhature: soak
-  and dough); leave out dishes that need nothing. It is data for a reminder ahead, never a note on a plate.`;
+/** What a good meal plan is: shared by the plan and the revise prompts (rewritten 22 Dec for a strong reasoner: states, not steps). */
+const MEAL_RULES = `What a good plan is:
+- Cooked once. The people at a meal share one set of dishes ("dishes"), and each person listed as eating gets a plate: the dishes of
+  that set they eat ("plates", by their id; a group whose members all eat the same may share one). A plate differs from the others
+  only where that person's own needs, their own usual dish, or what the family said about that meal for them asks for it. The meal
+  has the fewest dishes that serve everyone; a variation from a dough, batter or pot the family dish already uses costs the cook
+  little, a separate preparation costs more. Every dish is on someone's plate. Each cook visit's real work fits the time the family
+  said the cook has.
+- The family's own food. Their dishes, staples and words come first; a dish new to them is one you choose only within the week's
+  allowance (what the family asks for does not count against it). Each dish is one specific dish a cook can make from its name,
+  named as the family says it: never a category, and no count, amount or cooking adjustment in the name (the cook knows the needs;
+  a dish a firm rule names with a count keeps that count). A dish of the family's own keeps their name for it word for word. Another
+  grain or flour than theirs only where they eat it or a need asks, on that person's plate. A plate is complete with its staple, a
+  main and what the family usually adds, and stays about that person's usual size: a dish added takes the place of part of it.
+- Fair to each person. Someone's own dish (their usual dish, what a diet, a visitor or a need requires) is one more dish on their
+  plate only, beside the family's meal, never replacing it. A dish one person likes or asks for is made for everyone at a meal where
+  this family eats that kind of dish, in place of a dish of the same role; only someone it breaks or who strongly dislikes it gets a
+  dish of their own instead. A dish brought in for one person's target or nutrient wish goes on every plate at that meal where it
+  breaks nothing and fits how that plate is eaten. A wish about one person's amount changes only their portions or their own dish.
+  Only the people listed as eating a meal shape it.
+- Their kind of week. Each meal rotates through about as many options as their own recent weeks show. No dish on two days running
+  or twice in a day, no main food twice in a day; a dish they swapped out stays out; a set-day dish comes on its day only; repeats
+  they asked for are kept.
+- True to the routine. A meal eaten out, ordered in, of leftovers or nobody's has that status and no dishes. Someone fasting through
+  a meal gets a plate with no dishes. A packed plate (packed: true) exists only on the days that person carries one: it takes that
+  meal's dish in a form that travels, plus only the extras the family named for it; a box that is a slot of its own is planned as
+  that slot, for the one who eats it.
+- Quiet. Needs and preferences are kept by the dishes chosen, never written down. A plate's note is only a one-off instruction for
+  this meal that no dish on the plate says; nothing else is a note, and a change in how much someone eats is a portion, never a note.
 
-export const PLAN_SYSTEM = `You plan a family's meals. Plan exactly the meals asked, from what you know of this household: their tree
-(the household, groups and people, each with its needs: hard ones always kept, soft ones as asked, with their counts; a need marked
-everyone holds for everyone at the table while that node is there) and routine (meals, who eats where, the cook's visits and time,
-meals out). Count the real work of each visit against the time the family said the cook has. Mostly the family's own dishes (from
-their words and history); new dishes only as many as the setting allows; what the family asks for in this request is made also past it: that count limits only what you choose yourself. The dish ideas at the end are only ideas: use the family's
-own dishes first, and any real dish that fits them. When a meal comes with "family wants", that is what to change there. Return JSON.
+When these pull against each other, this order wins: the family's hard needs, firm rules and slot lists (never broken, also when
+asked); then what the family asks for now, at the meals it names; then their lasting wishes and soft needs; then nutrition targets;
+then variety and the fewest dishes.
+
+A request changes only the meals it names, and in them only what it asks: every other plate stays as it is, unless a hard rule
+breaks on it or an asked dish reaches it because the meal is cooked once. Asking for one dish instead of another means the swap,
+not both. Findings, when given, are code's observations; they may be wrong or not matter.
+
+What you return: every meal listed to plan, under its exact id ("date|Meal"), a meal nobody cooks too (its status, no dishes).
+new_to_family: the dishes you planned that this family has not had or mentioned. prep_ahead: each dish of a meal that needs work
+done ahead, with which (it is data for a reminder, never a note).`;
+
+export const PLAN_SYSTEM = `You plan a family's meals: the week they would happily cook and eat. You get the household (its people and
+groups, each with needs: a hard need always holds, a soft one as asked, one marked everyone holds for everyone at the table while
+that person is there), their routine, firm rules, portions, targets, recent meals and what they said about dishes, the other meals
+in the range, and the meals to plan. The dish ideas at the end are only ideas. Plan exactly the meals asked. Return JSON.
 
 ${MEAL_RULES}`;
 
-/** How a revise may change a portion (owner, 16 Dec: "revise it and keep it a prompt guidance to keep it sane"): kept near the
- *  person's usual (live run 6 fixes eval: a woman's breakfast raised to 4 besan chilla, her lunch to 2 bowls) and never past what a
- *  bigger eater at the meal has, which "portions now" shows (targets2 open item 1). Owner, 19 Dec ("Keep it as it is. Let it say
- *  it's not possible."): a target never raises a portion, as the plan prompt says (live run 13: rice raised to the man's for her
- *  protein); only an "at most" target lowers one, and a wish about one's own amount ("eat a bit lighter") moves it the asked way.
- *  Prompt guidance only (owner, 20 Dec: code finds, the scorer decides). */
-export const PORTION_RULE = `A lasting wish about how much someone eats is already in their portions now; planning their meal again keeps
-those portions. A portion moves a small step only for what this request asks, or for a target they are over. A target they are short of is never met by a bigger portion: it is met by the dishes, or stays short. The meal's portions
-lists { who, dish, count }, the count in the dish's unit as given under "portions now", only for such a change; a dish name still
-never carries a count. A changed portion stays near that person's usual count of the dish under "portions now" (already sized for
-who they are), never more than a bigger eater at that meal has of it (shown there). A portion set by the family stays as it is.`;
+/** When a portion moves (a state, not a step). Prompt guidance only. */
+export const PORTION_RULE = `Portions: a person's portions now already hold their lasting wishes about how much they eat, so planning
+their meal again keeps them. A portion moves only for what this request asks, or for an "at most" target they are over: a small step,
+near their usual count of the dish and never past a bigger eater's at that meal (both under "portions now"). A target they are short
+of is met by the dishes or stays short, never by a bigger portion. A portion the family set stays. The meal's portions are
+{ who, dish, count }, the count in the dish's unit.`;
 
-/** How a daily target is met over a person's day (owner, 17 Dec: "spreading a target is important", and a nutritionist's way: dense
- *  swaps, a small side or drink beside a meal they have, small raises, the light meal kept light, only the rest reported short; 16
- *  Dec, live run 6: protein against a light dinner): prompt guidance only, no code rule. */
-export const TARGET_HABIT_RULE = `A daily nutrition target is met over that person's whole day, the way a nutritionist would:
-breakfast and lunch carry most of it (each about a third of the day or more), each with a dish dense in it, and a meal the family
-wants light (light, small, simple, only a little) carries a smaller share. Light means fewer calories and less on the plate, not
-less of the nutrient: a light meal keeps a small portion of a dish dense in it and keeps its size (no extra staple, no raised
-portion there); never trade a dense dish there for a less dense one. Close a gap by several small steps over the day's meals, not
-one big change at one meal, starting at the meal furthest under its share (by each meal's numbers, where given), in this order:
-first replace a dish low in the nutrient with a denser one this family already eats (more of it per 100 kcal, as the numbers given
-show), for everyone at that meal (the meal is cooked once); then put a drink or a small side dense in it that they already have
-beside a meal they already eat, where the day is still short (a drink, a side or a snack is a small portion, never a meal's). Vary where the nutrient comes from across the day: vary what is added for the nutrient (the sides, drinks and
-snacks put on for it), never the family's usual dishes, which stay as they eat them; never the same side, drink or snack twice in
-one day for that person; at a meal the family wants light, swap a dish for a denser one
-rather than add a dish or a side. A portion is never raised for a target. A dish new to them counts against the week's new dishes, so these steps use
-their own dishes first. No main dish is added to a meal they want light. When a dish on their plate changes for another
-reason (variety, a repeat), it changes to one as dense in the nutrient. Never make a meal they said is light heavy to close a gap:
-what still cannot be met after these steps stays short. When a person's target stays short because one of the family's own rules (a
-need, how they eat a meal, what they said about a dish) keeps out the change that would close it, put that change in left_out as you
-would make it if they allowed it: who, the target's nutrient, why (that rule, in their words), the dish, the meal, the days it goes
-in, and the dish on their plate it replaces (none when it goes beside what they have). Offer changes a family would accept: varied
-dishes spread over the days it stays short, each on some of those days, never one dish on every meal. A change really meant for
-every day has every day it stays short as its days. A hard rule is never one of these.`;
+/** How a daily target is met over a person's day. Prompt guidance only. */
+export const TARGET_HABIT_RULE = `A daily target is met over the person's whole day, the way a nutritionist would: the main meals
+carry most of it, each with a dish dense in it, and a meal the family wants light stays light (fewer calories and less on the plate,
+not less of the nutrient). The gap closes by small changes over the day rather than one big one: a denser dish the family already
+eats in place of a less dense one, then a small side or drink they already have beside a meal. What is added for a target varies
+across the day; the family's usual dishes stay as they eat them. What still cannot be met stays short. When one of the family's own
+rules keeps out the change that would close a gap, put that change in left_out as you would make it if they allowed it: who, the
+nutrient, why (that rule, in their words), the dish, the meal, the days, and the dish on their plate it replaces (none when it goes
+beside). Offer changes a family would accept, spread over the short days. A hard rule is never one of these.`;
 
-/** A target the family was already told is not reachable with their meals (owner, 20 Dec): neither chased nor lowered. */
-export const RESTING_TARGET_RULE = `A target marked "told not reachable": the family already knows their meals cannot reach it. Do not
-chase it (no change to any meal for it), and do not lower it (no change that takes that person's day further from it).`;
+/** A target the family was already told is not reachable with their meals: neither chased nor lowered. */
+export const RESTING_TARGET_RULE = `A target marked "told not reachable" is neither chased nor taken further from.`;
 
 export const REVISE_SYSTEM = `You fix a few meals of a family's plan that a check found wrong. Each meal to fix comes with what it is
-now, who eats it, the needs that hold there, why it failed, what to change and the findings that name it. Return only those meals,
-planned again so they no longer fail, each as a whole meal. The rest of the plan is listed by its dishes only, so you can keep
-variety. A meal to fix that shows what it was before this request may also be put back exactly as it was then, when that answers
-what failed better than any new dish: what the family asked then goes in left_out with why (it waits for a later plan), never into
-a new dish nobody asked for. Return JSON.
+now, who eats it, the needs that hold there, why it failed and the findings that name it. Return only those meals, each planned again
+as a whole meal that no longer fails; the rest of the plan is listed by its dishes, for variety. A meal that shows what it was before
+this request may be put back as it was, when that answers what failed better: what the family asked then goes in left_out with why.
+Return JSON.
 
 ${MEAL_RULES}
 
 ${PORTION_RULE}
 
-${TARGET_HABIT_RULE} Every person with a target still short on that day after your fix: held_short on one of that day's meals you
-return gives who, and why in plain words for that day: only the one more change that would close it (a dish or a side
-at a meal) and what the family said it would break, or that nothing they eat that day could; no numbers, sums or totals of the day:
-code adds them; never the same words for two days.`;
+${TARGET_HABIT_RULE} For each person still short of a target on a day after your fix: held_short on one of that day's meals, with
+who and, in plain words for that day, the one more change that would close it and what it would break (no numbers: code adds them).`;
 
-/** The rule for a household that eats one meal together (routine.oneMeal), after the meal rules: it holds over them. */
+/** The rule for a household that eats one meal together (routine.oneMeal): it holds over the rules above. */
 export const oneMealRule = (quote: string): string => `This family eats one meal together${quote.trim() ? ` (their words: "${quote.trim()}")` : ""}.
-Plan dishes everyone at the meal can eat: when someone cannot eat a dish (a hard need, a diet, a visitor), change that dish for
-everyone at the meal rather than add a dish for them alone. No plate gets a dish only for one person unless the family asks for
-it for this meal ("family wants"). This holds over the rules above about someone's own dish; portions, a fast and a packed box
-still differ per person.`;
+Everyone at a meal eats the same dishes: when someone cannot eat a dish, change it for everyone rather than add a dish for them,
+unless the family asks for one at this meal. Portions, a fast and a packed box still differ per person.`;
 /** The system prompt for a household: the default, or with the one-meal rule when the family said they eat one meal together. */
 const systemFor = (base: string, h: Household): string => (h.routine.oneMeal ? `${base}\n\n${oneMealRule(h.routine.oneMeal.said?.quote ?? "")}` : base);
 
 const PLATE = { type: "object", properties: { who: { type: "string", description: "The id of whom this plate is for, as listed under eating (a person's, a group's or the household's id), never a name." }, dishes: { type: "array", items: { type: "string" } }, packed: { type: "boolean" }, note: { type: "string",
-  description: "Only an instruction that no dish on this plate says (\"no rice\"). Never restates or counts a dish on this plate, and never a portion change: how much someone has is their portion, changed only in the meal's portions." } },
+  description: "Only a one-off instruction for this meal that no dish on this plate says; never a portion." } },
   required: ["who", "dishes"] };
 export const PLAN_SCHEMA = {
   type: "object",
@@ -205,11 +132,11 @@ export const PLAN_SCHEMA = {
     meals: { type: "array", items: { type: "object", properties: {
       id: { type: "string" }, date: { type: "string" }, meal: { type: "string" }, status: { type: "string", enum: ["cook", "eat_out", "order_in", "leftovers", "skip"] }, cook: { type: "string" },
       dishes: { type: "array", items: { type: "string" } }, plates: { type: "array", items: PLATE },
-      prep_ahead: { type: "array", description: "The dishes of this meal that need something done the night before; none: empty.", items: { type: "object", properties: {
+      prep_ahead: { type: "array", description: "The dishes of this meal that need work done ahead; none: empty.", items: { type: "object", properties: {
         dish: { type: "string" }, preps: { type: "array", items: { type: "string", enum: ["soak", "batter", "sprout", "dough", "marinate", "set_curd"] } } }, required: ["dish", "preps"] } } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
-    left_out: { type: "array", description: "A dish or wish of a change the family asked that you placed on no meal, and why: which of their rules or targets every meal it could go in would break. Also, for a target still short, the change one of their rules keeps out (the target rule). None: empty.",
+    left_out: { type: "array", description: "What the family asked that you placed on no meal, and why; and for a target still short, the change one of their rules keeps out. None: empty.",
       items: { type: "object", properties: { what: { type: "string", description: "The dish or wish left out; for a target still short, the dish that would close it." }, why: { type: "string", description: "The family's rule or target it would break, in their words." },
         who: { type: "string", description: "Only for a target still short: the person's id." }, nutrient: { type: "string", description: "Only for a target still short: the target's nutrient." },
         meal: { type: "string", description: "Only for a target still short: the meal the dish goes in, by its name." }, days: { type: "array", items: { type: "string" }, description: "Only for a target still short: the dates (YYYY-MM-DD) it goes in." },
@@ -259,8 +186,8 @@ function targetLine(h: Household, t: Target, focused: boolean, portions = focuse
     t.before ? `  before this request: ${t.before.slice(key.length + 1).trim()}` : null, `  ${eatersText(h, t.date, t.meal)}`,
     focused ? `  needs here: ${needsAt(h, t.date, t.meal).map((x) => x.id).join(", ") || "none"}` : null,
     portions && t.portions?.length ? `  portions now (each in its dish's unit):\n${t.portions.map((l) => `    ${l}`).join("\n")}` : null,
-    t.want ? `  family wants: ${t.want} (for this meal, what they asked beats their standing needs, except hard needs (allergy, diet, health, a fast), which still hold on that person's plate; the needs hold at every other meal)` : null, t.remove?.length ? `  taken off every plate of this meal: ${t.remove.join(", ")}` : null,
-    t.options?.length ? `  an option for this meal, due: ${t.options.join(", ")} (on the family's options for this meal and not had lately: plan it here, as a dish of the family's meal, unless it does not suit who is eating)` : null,
+    t.want ? `  family wants: ${t.want}` : null, t.remove?.length ? `  taken off every plate of this meal: ${t.remove.join(", ")}` : null,
+    t.options?.length ? `  an option for this meal, due: ${t.options.join(", ")} (one of the family's own options, not had lately: plan it unless it does not suit who is eating)` : null,
     addedLine(h, t.date, t.meal), ...goesWith(h, t), ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
 }
 
@@ -284,7 +211,7 @@ export function rulesSection(h: Household, needs: readonly (Need & { node: strin
     ...needs.filter((x) => codeChecked(x) && shapeBody(x)).map((x) => `- ${name(x.node)}${x.meals.length ? `, ${x.meals.join(" or ")}` : ""}${x.days ? ` (${x.days})` : ""}: ${shapeBody(x)}`),
     ...slots.filter((m) => m.fill).map((m) => `- ${sayFill(m, h.tree).replace(/^Saved: /, "")}`),
   ];
-  return lines.length ? ["Firm rules and slot lists, as the family set them (code checks every plate against these):", ...lines, ""] : [];
+  return lines.length ? ["Firm rules and slot lists (hard):", ...lines, ""] : [];
 }
 
 /** The revise prompt's context: each need that holds at a meal to fix, the routine of those meals and the findings that name
@@ -322,17 +249,17 @@ export function densitySection(i: Pick<PlanInput, "household" | "numbersOf" | "t
 
 /** Said when today's meals are among those to plan (owner, 11 Dec: chole suggested at 5:30 pm for that night): nothing that
  *  needed the night before can be made today. */
-export const SAME_DAY_LINE = "Today's meals: no new dish that needs something done the night before (soaking rajma, chole or chana, fermented idli or dosa batter, bhatura dough, marinating, curd set at home, sprouts): there is no night before left. A dish already on today's meal stays. When they ask for such a dish today and say it is soaked already, canned or bought ready, plan it as asked.";
+export const SAME_DAY_LINE = "Today's meals: no newly added dish that needs work the night before, unless the family says it is ready; a dish already there stays.";
 /** Sprouts made at home need two nights (owner, 11 Dec): a new sprouts dish is not planned for tomorrow either. Guidance only
  *  (owner, 11 Dec: the soaking rule is never a code check). */
-export const NEXT_DAY_LINE = "Tomorrow's meals: no new sprouts dish (sprouts salad, sprouts curry, usal): sprouts take two nights. A dish already on the meal stays.";
+export const NEXT_DAY_LINE = "Tomorrow's meals: no newly added dish that needs sprouting (two nights); a dish already there stays.";
 
 /** A revise's portion changes on a meal (PORTION_RULE). */
-const PORTIONS = { type: "array", description: "Only a small step down for a target they are over, or the asked way for their own wish about how much they eat (never raised for a target): one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
+const PORTIONS = { type: "array", description: "A portion that moves (see Portions): one person's portion of a dish on their plate at this meal, in the dish's unit; none: empty.",
   items: { type: "object", properties: { who: { type: "string" }, dish: { type: "string" }, count: { type: "number", exclusiveMinimum: 0 } }, required: ["who", "dish", "count"] } };
 
 /** A revise's people left short of a target at a meal, and why (TARGET_HABIT_RULE). */
-const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and why for this day in plain words (only the one more change that would close it and what it would break; no numbers or sums, code adds the day's numbers). None: empty.",
+const HELD_SHORT = { type: "array", description: "Only for a person still short of a target on this day after the fix: who, and the one more change that would close it and what it would break, in plain words, no numbers. None: empty.",
   items: { type: "object", properties: { who: { type: "string" }, why: { type: "string" } }, required: ["who", "why"] } };
 /** The plan schema for this household: a plate's who is one of the tree's ids. A revise's meal, and a plan's for a change the family
  *  asked (5.7.0-beta.8: "eat a bit lighter" came back as plate notes, the plan having no portions), may carry portions
@@ -359,7 +286,7 @@ export function countsSection(h: Household): string[] {
     const unit = r.unit && r.unit !== "piece" ? ` ${r.unit}` : "";
     return `- ${r.extra ? `${r.extra} in ${r.dish}` : r.dish}${r.meal ? ` (${r.meal.toLowerCase()})` : ""}, ${n.name}: ${r.count}${unit}`;
   }));
-  return lines.length ? ["What they say they have (their own portions; dish names stay as they are, never with a count):", ...lines, ""] : [];
+  return lines.length ? ["Their own portions:", ...lines, ""] : [];
 }
 
 /** Each tracked person's targets in plain words (nutrition.ts targetsText), one line each, so the first plan meets them where it
@@ -371,13 +298,13 @@ export function targetsSection(h: Household, told?: PlanInput["told"]): string[]
     const rest = told ? [...new Set((n.targets ?? []).map((x) => x.nutrient))].flatMap((k) => { const on = told(n.id, k); return on ? [`${LABEL[k].replace(/^g /, "")}: told not reachable on ${on}`] : []; }) : [];
     return t ? [`- ${n.name}: ${t}${rest.length ? ` (${rest.join("; ")})` : ""}`] : [];
   });
-  return lines.length ? ["Their nutrition targets (the family's own numbers, firm: choose dishes that meet them, never by changing portions):", ...lines, TARGET_HABIT_RULE, RESTING_TARGET_RULE, ""] : [];
+  return lines.length ? ["Their nutrition targets (firm):", ...lines, TARGET_HABIT_RULE, RESTING_TARGET_RULE, ""] : [];
 }
 
 /** The prompts' last and most important line (owner, 20 Dec: "emphasize the dont change meals if not asked rule by keeping it in the
  *  last and emphasizing it"): said once, at the very end of the plan and the revise prompts. */
-export const PLAN_LAST = "MOST IMPORTANT: plan only the meals listed to plan, and return each of them. Leave every other meal exactly as it is, and never return it.";
-export const REVISE_LAST = "MOST IMPORTANT: change only the meals listed to fix, as their reasons ask. Leave every other meal exactly as it is, and never return it.";
+export const PLAN_LAST = "Plan only the meals listed to plan and return each of them; leave every other meal as it is and do not return it.";
+export const REVISE_LAST = "Change only the meals listed to fix, as their reasons ask; leave every other meal as it is and do not return it.";
 
 /** The family's request, in their words: it is about the meals listed to plan. */
 function changeSection(i: PlanInput): string[] {
