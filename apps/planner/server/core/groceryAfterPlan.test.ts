@@ -9,8 +9,8 @@ import { describe, expect, it } from "bun:test";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { firstPlanOpen, groceryMorningDue, HOW_IT_WORKS_NEXT, HOW_IT_WORKS_NO_SHOP, SETUP_DONE_TOLD, setupStatus, type StatusInput } from "./setup";
 import { AFTER_PLAN_FOCUS, GROCERY_ASKED, setupFocus } from "../setupFocus";
-import { GROCERY_ASK, groceryMorningAsk } from "./grocery";
-import { connectLineDue } from "../reminderAsks";
+import { GROCERY_ASK, GROCERY_QUESTION } from "./grocery";
+import { connectQuestionDue } from "../reminderAsks";
 import { boot } from "../testkit";
 import { routines } from "../routines";
 import { routineEnv } from "../routines/ctx";
@@ -204,48 +204,50 @@ describe("a first plan with no reply: the grocery question on the next 9 am mess
     const get = (date: string): Promise<any> => k.op("get_reminder", { which: "morning", date });
     return Object.assign(k, { wakes, run, get, WED, clock: (d: Date) => { t = d.getTime(); } });
   }
+  /** The question as an agent might word it: closing it never depends on the planner's own words. */
+  const ASKED_IN_OWN_WORDS = "By the way, should I take care of the groceries too? Which app do you usually order from?";
   const LINK = "/a/t/?flock_scope=app#/week?week=2026-11-23";
 
-  it("the morning message carries it once, last, with the week's page; built again it says it again; never on a later morning", async () => {
+  it("the morning message carries it once, with the week's page; built again it has it again; never on a later morning", async () => {
     const k = await home();
     await k.run(24);
     expect(k.wakes).toHaveLength(1);
     // Looking at it with no date asks nothing and leaves the question to the scheduled message.
-    expect((await k.op("get_reminder", { which: "morning" })).messages.join("\n")).not.toContain(GROCERY_ASK);
+    expect((await k.op("get_reminder", { which: "morning" })).facts.open_questions).toBeUndefined();
     expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
     const r = await k.get(k.WED);
-    expect(r.messages).toHaveLength(2);
-    expect(r.messages[0]).toContain("Rajma");
-    expect(r.messages[1]).toBe(groceryMorningAsk(LINK));
-    expect(r.messages[1]).toBe(`Your week is planned: [Week page](${LINK}).\n\n${GROCERY_ASK}`);
+    expect(r.facts.meals.map((m: any) => m.dishes)).toEqual(["Rajma"]);
+    // With the message's own time, asked once too.
+    expect(r.facts.open_questions.map((q: any) => q.id)).toEqual(["message_time", "grocery_apps"]);
+    expect(r.facts.open_questions[1]).toEqual(GROCERY_QUESTION);
+    expect(r.facts.week_link).toBe(LINK);
     const setup = k.planner.week.households.load().setup;
     expect(setup.grocery?.askedAt).toBeTruthy();
     expect(setup.grocery?.askedIn).toBe(`${k.WED}:morning`);
     expect(setup.handedOut).toEqual(expect.arrayContaining(["apps", "connectLater"]));
-    // The agent's second call of the same message: the same lines.
-    expect((await k.get(k.WED)).messages).toEqual(r.messages);
-    // The next morning: not again, and no connect line either (the question went).
+    // The agent's second call of the same message: the same facts.
+    expect((await k.get(k.WED)).facts).toEqual(r.facts);
+    // The next morning: not again, and no connect question either (the question went).
     k.plan([{ date: "2026-11-26", slot: "Dinner", dishes: [{ name: "Dal" }] }]);
     k.clock(new Date(2026, 10, 25, 9, 0));
     const next = await k.get("2026-11-26");
-    expect(next.messages.join("\n")).not.toContain(GROCERY_ASK);
-    expect(next.messages.join("\n")).not.toContain("connect your grocery app");
+    expect(next.facts.open_questions).toBeUndefined();
   });
 
-  it("a morning with nothing else to say is still sent, for the question alone", async () => {
+  it("a morning with nothing else to say still wakes the agent, for the question alone", async () => {
     const k = await home({ meals: false });
     await k.run(24);
     expect(k.wakes).toHaveLength(1);
     const r = await k.get(k.WED);
     expect(r.empty).toBe(false);
-    expect(r.messages).toEqual([groceryMorningAsk(LINK)]);
+    expect(r.facts).toEqual({ open_questions: [GROCERY_QUESTION], week_link: LINK });
   });
 
   it("any reply after it is its answer: closed, never asked again, and they are told how it works, once", async () => {
     const k = await home();
     await k.get(k.WED);
     k.clock(new Date(2026, 10, 24, 9, 30));
-    const r = await k.op("tell", { chat: [{ id: `${new Date(2026, 10, 24, 9, 0, 5).getTime()}-q`, who: "Butler", text: groceryMorningAsk(LINK) },
+    const r = await k.op("tell", { chat: [{ id: `${new Date(2026, 10, 24, 9, 0, 5).getTime()}-q`, who: "Butler", text: ASKED_IN_OWN_WORDS },
       { id: `${new Date(2026, 10, 24, 9, 20).getTime()}-a`, who: "Owner", text: "not now" }] });
     const setup = k.planner.week.households.load().setup;
     expect(setup.answered).toEqual(expect.arrayContaining(["apps", "connectLater"]));
@@ -258,12 +260,12 @@ describe("a first plan with no reply: the grocery question on the next 9 am mess
     expect(after.focus).not.toContain(HOW_IT_WORKS_NO_SHOP);
   });
 
-  it("the morning's connect line waits while the grocery question may still come", () => {
+  it("the morning's connect question waits while the grocery question may still come", () => {
     const shop = { connected: [], connections: [] };
-    expect(connectLineDue(input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt }).stored, shop, "k", "2026-12-02")).toBe(true);
-    expect(connectLineDue(input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt, grocery: { askedAt: "2026-12-01T09:05:00Z" } }).stored, shop, "k", "2026-12-02")).toBe(false);
-    // Done from the plan on, no reply yet: the 9 am question is still to come, so no connect line.
-    expect(connectLineDue(input({ firstPlan: { ...PLAN, sent: "2026-12-01" }, doneAt: SENT_AT, toldAt: null }).stored, shop, "k", "2026-12-02")).toBe(false);
+    expect(connectQuestionDue(input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt }).stored, shop, "k", "2026-12-02")).toBe(true);
+    expect(connectQuestionDue(input({ ...OKD, firstPlan: PLAN, doneAt: OKD.settledAt, grocery: { askedAt: "2026-12-01T09:05:00Z" } }).stored, shop, "k", "2026-12-02")).toBe(false);
+    // Done from the plan on, no reply yet: the 9 am question is still to come, so no connect question.
+    expect(connectQuestionDue(input({ firstPlan: { ...PLAN, sent: "2026-12-01" }, doneAt: SENT_AT, toldAt: null }).stored, shop, "k", "2026-12-02")).toBe(false);
   });
 });
 

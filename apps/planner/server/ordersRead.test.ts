@@ -31,7 +31,7 @@ describe("get_reminder and the shops' orders", () => {
     expect(lists).toHaveLength(1);
     const first = await k.op("get_reminder", { which: "morning" });
     expect(first.read_orders_first).toBeUndefined();
-    expect(first.messages).toBeDefined();
+    expect(first.facts).toBeDefined();
     await k.reads.idle();
     expect(lists).toHaveLength(1);
     t += ORDERS_FRESH_MS + 60_000;

@@ -11,7 +11,7 @@ import { item_events } from "./db/schema";
 import { appOf, type GroceryApp } from "./db/constants";
 import { refuse, shoppingApps, writeRoutes, type Db } from "./family";
 import { boughtList } from "./items";
-import { andList } from "./messages";
+import type { OpenQuestion } from "./dailyFacts";
 import { householdStore, type HouseholdStore, type Stored } from "./core/householdStore";
 
 /** Are refill reminders on: only after their yes (setup.grocery.refill; a home that connected a shop before 5.6.1 is set on by
@@ -19,13 +19,15 @@ import { householdStore, type HouseholdStore, type Stored } from "./core/househo
 export const refillOn = (stored: Stored): boolean => stored.setup.grocery?.refill === true;
 export const refillOnIn = (db: Db): boolean => refillOn(householdStore(db, () => {}).load());
 
-/** The planner's question, word for word, from what the house buys regularly (items.ts boughtList). */
-export const refillAsk = (items: readonly string[]): string =>
-  `This is what your home buys regularly: ${andList([...items])}. Do you want me to remind you when things might be running out?`;
+/** The question for the agent, from what the house buys regularly (items.ts boughtList). */
+export const refillAsk = (items: readonly string[]): OpenQuestion => ({ id: "refill_reminders",
+  find_out: "whether they want to be reminded when things might be running out",
+  why: `from their orders, this is what the home buys regularly: ${items.join("; ")}. Until they say yes nothing goes on a cart because it is running out`,
+  then: "a yes is set_refill_reminders { on: true }, a no { on: false }; neither orders anything" });
 
 /** The question when it is due on the morning message `key` (reminder.ts), else null: a read made it due and it has not gone, or
  *  it went with this same message, built again. Never once they answered. */
-export function refillQuestion(db: Db, stored: Stored, key: string): string | null {
+export function refillQuestion(db: Db, stored: Stored, key: string): OpenQuestion | null {
   const g = stored.setup.grocery;
   if (!g || g.refill !== undefined) return null;
   const due = g.refillAskedAt ? g.refillAskedIn === key : g.refillAskDue === true;
@@ -35,10 +37,6 @@ export function refillQuestion(db: Db, stored: Stored, key: string): string | nu
 /** The question went with the morning message `key`: asked once, whatever is read later. */
 export const refillAsked = (stored: Stored, key: string, at: string): Stored =>
   ({ ...stored, setup: { ...stored.setup, grocery: { ...stored.setup.grocery, refillAskDue: false, refillAskedAt: at, refillAskedIn: key } } });
-
-/** What set_refill_reminders answers, said word for word. */
-export const REFILL_ON_SAID = "Okay, I'll remind you when things might be running out.";
-export const REFILL_OFF_SAID = "Okay, no refill reminders. Just ask whenever you want to order.";
 
 /** The app the house's past orders came from most (distinct orders per app, a connected app only); null when none, or a tie. */
 export function mostOrderedApp(db: Db): GroceryApp | null {
@@ -78,7 +76,7 @@ export function mountRefillRoutes(hono: Hono<any>, households: HouseholdStore) {
     const cur = households.load();
     households.save({ ...cur, setup: { ...cur.setup, grocery: { ...cur.setup.grocery, refill: b.on as boolean,
       refillAskedAt: cur.setup.grocery?.refillAskedAt ?? new Date().toISOString() } } }, by);
-    return { body: { ok: true, on: b.on, said: b.on ? REFILL_ON_SAID : REFILL_OFF_SAID } };
+    return { body: { ok: true, on: b.on } };
   });
 }
 

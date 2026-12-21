@@ -15,7 +15,7 @@ import { appLabel, list, refuse, shoppingApps, type Db, type Emit } from "./fami
 import { itemFor, recomputeItem, recordPurchase, type ItemRow } from "./items";
 import { imageFor, normItem, parsePack, productFor, setItemImage } from "./products";
 import { todayStr } from "./dates";
-import { orderingNowText } from "./messages";
+import { totalOf } from "./dailyFacts";
 
 export type OrderRow = typeof orders.$inferSelect;
 export type LineRow = typeof order_lines.$inferSelect;
@@ -194,12 +194,12 @@ export function startOrdering(tx: Db, cart: OrderRow, by: string, opts: CartOpts
   opts.changes?.push(["orders", cart.id, "update", by]);
 }
 
-export type OrderAnswer = { order_id: string; app: string; lines: LineRow[]; message: string; already?: true };
+export type OrderAnswer = { order_id: string; app: string; app_name: string; lines: LineRow[]; total: number | null; already?: true };
 
-/** What is being ordered on a cart, and the message said before it is placed. */
+/** What is being ordered on a cart: its lines and what they cost (null when a line has no price). */
 export function orderAnswer(db: Db, o: OrderRow, already = false): OrderAnswer {
   const lines = linesOf(db, o.id).filter((l) => (l.qty ?? 0) > 0);
-  return { order_id: o.id, app: o.app, lines, message: orderingNowText({ app: o.app, app_name: appLabel(db, o.app), lines }), ...(already ? { already: true as const } : {}) };
+  return { order_id: o.id, app: o.app, app_name: appLabel(db, o.app), lines, total: totalOf(lines), ...(already ? { already: true as const } : {}) };
 }
 
 /** A yes to one app's cart: order_cart, and the reminder when Order without asking is on. One order at a time per app: while one

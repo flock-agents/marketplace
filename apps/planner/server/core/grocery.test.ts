@@ -313,65 +313,47 @@ describe("every planning adult connects their own (family-a)", () => {
   });
 });
 
-describe("the planner asks the spouse itself, in the chat it is attached to (owner, 9 Dec)", () => {
+describe("the spouse's own account: the planner asks the agent to find out, in the chat it is attached to (owner, 9 and 21 Dec)", () => {
   const FAMILY = { household: { people: [{ name: "Jaya" }, { name: "Navi" }] } };
-  const ASK = "Navi, Jaya's Zepto is connected. Want to connect your own Zepto too?";
   /** Family-a after the grocery step, Jaya's Zepto connected (the house's old row: hers), the planner shared with the family. */
   const home = async () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
     k.planner.week.households.save(familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" }), "test");
     legacyZepto(k);
     routineEnv.week = k.planner.week;
-    // Navi has written in the planner's own chat (its paired agent relayed him): the planner may say the ask there (I2).
+    // Navi has written in the planner's own chat (its paired agent relayed him): the planner may ask there (I2).
     await k.op("tell", { lines: [said("hi all", "Navi", 1, "husband")] });
     return { k, g: () => k.planner.week.households.load().setup.grocery };
   };
-  /** The planner's routine run: its own chat line (platform.chat.say, Flock's answer as given) and the agent's wake. */
-  const routine = (k: Awaited<ReturnType<typeof boot>>, wakes: { message: string; data: any }[], spoken: string[] = [],
-    answer: unknown = { ok: true, delivered: "now" }) => ({
+  /** The planner's routine run; `refuse`: Flock does not wake the agent. */
+  const routine = (k: Awaited<ReturnType<typeof boot>>, wakes: { message: string; data: any }[], refuse = false) => ({
     kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange }, routine: { trigger: { type: "schedule", cron: "0 15 * * *" } }, agentId: "meal-agent",
-    platform: { household: { get: async () => ({ ok: true, data: FAMILY }) }, chat: { say: async (text: string) => { spoken.push(text); return answer; } } },
-    wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; } });
+    platform: { household: { get: async () => ({ ok: true, data: FAMILY }) } },
+    wakeAgent: async (message: string, data?: unknown) => { if (refuse) return { ok: false, reason: "agent busy" }; wakes.push({ message, data }); return { ok: true }; } });
 
-  it("the planner says the ask itself, word for word, in its own chat once, and keeps it as asked when Flock said it", async () => {
-    const { k, g } = await home();
-    const wakes: { message: string; data: any }[] = [], spoken: string[] = [];
-    await reminder(routine(k, wakes, spoken) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(spoken).toEqual([ASK]);
-    // No model says it: no wake carries the ask or asks the agent to send it.
-    for (const w of wakes) { expect(w.data?.ask).toBeUndefined(); expect(w.message).not.toContain("Want to connect"); }
-    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T15:00:00").toISOString());
-    expect(g()?.offered?.self).toBeUndefined();
-    await reminder(routine(k, wakes, spoken) as never, "morning", new Date("2026-12-08T19:00:00"));
-    expect(spoken).toEqual([ASK]);
-  });
-
-  it("a line Flock said after the turn there is still said: kept as asked", async () => {
-    const { k, g } = await home();
-    await reminder(routine(k, [], [], { ok: true, delivered: "after_turn" }) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(g()?.offered?.husband).toBeTruthy();
-  });
-
-  it("a line Flock did not say keeps nothing, and the next run says it", async () => {
-    const { k, g } = await home();
-    for (const refused of [{ ok: false, code: "rate_limited", message: "10 an hour" }, { ok: false, code: "no_chat", message: "no chat" }, { ok: true }, null]) {
-      await reminder(routine(k, [], [], refused) as never, "morning", new Date("2026-12-08T15:00:00"));
-      expect(g()?.offered?.husband).toBeUndefined();
-    }
-    const spoken: string[] = [];
-    await reminder(routine(k, [], spoken) as never, "morning", new Date("2026-12-08T19:00:00"));
-    expect(spoken).toEqual([ASK]);
-    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T19:00:00").toISOString());
-  });
-
-  it("a Flock with no chat line for apps: nothing said, nothing kept, the reminder still goes", async () => {
+  it("the wake carries what to find out from the spouse, why and what to do with the answer, once; kept as asked once the wake went", async () => {
     const { k, g } = await home();
     const wakes: { message: string; data: any }[] = [];
-    const ctx = routine(k, wakes) as any;
-    ctx.platform = { household: ctx.platform.household };
-    await reminder(ctx as never, "morning", new Date("2026-12-08T19:00:00"));
+    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T15:00:00"));
+    expect(wakes).toHaveLength(1);
+    const q = wakes[0].data.open_question;
+    expect(q).toMatchObject({ id: "own_account", find_out: "from Navi, by name: whether they want to connect their own Zepto account too" });
+    expect(q.why).toContain("Jaya's Zepto is connected");
+    expect(q.then).toContain("pass their reply to tell");
+    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T15:00:00").toISOString());
+    expect(g()?.offered?.self).toBeUndefined();
+    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T19:00:00"));
+    expect(wakes.slice(1).every((w) => w.data.open_question === undefined)).toBe(true);
+  });
+
+  it("a wake that did not go keeps nothing, and the next run has it again", async () => {
+    const { k, g } = await home();
+    await expect(reminder(routine(k, [], true) as never, "morning", new Date("2026-12-08T15:00:00"))).rejects.toThrow("agent busy");
     expect(g()?.offered?.husband).toBeUndefined();
-    expect(wakes.every((w) => w.data?.ask === undefined)).toBe(true);
+    const wakes: { message: string; data: any }[] = [];
+    await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-08T19:00:00"));
+    expect(wakes[0].data.open_question.id).toBe("own_account");
+    expect(g()?.offered?.husband).toBe(new Date("2026-12-08T19:00:00").toISOString());
   });
 
   it("a tell or a status from Jaya's chat never carries the ask, and a status read never keeps one", async () => {
@@ -380,7 +362,7 @@ describe("the planner asks the spouse itself, in the chat it is attached to (own
       expect(r.focus).not.toContain("connect your own");
       expect(String(r.message ?? "")).not.toContain("connect your own");
     }
-    // Navi's own line before the routine ran: still the planner's ask to send, never a focus.
+    // Navi's own line before the routine ran: still the morning's question, never a focus.
     const navi = await k.op("tell", { lines: [said("hi", "Navi", 6, "husband")] });
     expect(navi.focus).not.toContain("connect your own");
     expect(await k.op("status", { person: "Navi" })).not.toHaveProperty("focus", expect.stringContaining("Want to connect"));
@@ -396,7 +378,7 @@ describe("the planner asks the spouse itself, in the chat it is attached to (own
     expect(g()?.declined).toEqual(["husband"]);
     const wakes: { message: string; data: any }[] = [];
     await reminder(routine(k, wakes) as never, "morning", new Date("2026-12-09T15:00:00"));
-    expect(wakes.filter((w) => w.data?.ask)).toHaveLength(0);
+    expect(wakes.filter((w) => w.data?.open_question)).toHaveLength(0);
   });
 
   it("Navi's \"yes\": the focus names Flock's phone sign-in, forbids delegating it, and asks the number and code in the chat", async () => {
@@ -427,11 +409,9 @@ describe("the planner asks the spouse itself, in the chat it is attached to (own
     legacyZepto(k);
     routineEnv.week = k.planner.week;
     const wakes: { message: string; data: any }[] = [];
-    const spoken: string[] = [];
-    const ctx = { ...routine(k, wakes, spoken), platform: { household: { get: async () => ({ ok: true, data: { household: { people: [{ name: "Jaya" }] } } }) }, chat: { say: async (t: string) => { spoken.push(t); return { ok: true, delivered: "now" }; } } } };
+    const ctx = { ...routine(k, wakes), platform: { household: { get: async () => ({ ok: true, data: { household: { people: [{ name: "Jaya" }] } } }) } } };
     await reminder(ctx as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(wakes.filter((w) => w.data?.ask)).toHaveLength(0);
-    expect(spoken).toEqual([]);
+    expect(wakes.filter((w) => w.data?.open_question)).toHaveLength(0);
     expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
   });
 });
@@ -482,11 +462,10 @@ describe("a shared (group) Butler never removes anyone's grocery account", () =>
 
 // Final review I2: Flock's household list (send_to) said Navi was "reached", but a planner attached to Jaya's own chat said
 // "Navi, Jaya's Zepto is connected…" in JAYA's chat, stamped Navi as asked, and his next unrelated line ("we are out on Sunday")
-// became his answer, the line after it a decline: he was never asked. The planner now says the ask only in the chat it is
+// became his answer, the line after it a decline: he was never asked. The planner now asks only in the chat it is
 // attached to when Navi has written there (through its paired agent), and counts only a reply that answers the ask.
 describe("the spouse's ask only where the spouse is, and only a reply to it counts", () => {
   const FAMILY = { household: { people: [{ name: "Jaya" }, { name: "Navi" }] } };
-  const ASK = "Navi, Jaya's Zepto is connected. Want to connect your own Zepto too?";
   const home = async () => {
     const k = await boot({ model: fakeModel({ read: [quiet] }), now: () => NOW, household: async () => FAMILY.household });
     k.planner.week.households.save(familyA({ answered: ["connectLater"], doneAt: "2026-12-08T09:30:00Z" }), "test");
@@ -494,37 +473,37 @@ describe("the spouse's ask only where the spouse is, and only a reply to it coun
     routineEnv.week = k.planner.week;
     return { k, g: () => k.planner.week.households.load().setup.grocery };
   };
-  /** The routine of a planner paired to `agent` (the agent of the chat it is attached to). */
-  const routine = (k: Awaited<ReturnType<typeof boot>>, spoken: string[], agent: string | null = "meal-agent") => ({
+  /** The routine of a planner paired to `agent` (the agent of the chat it is attached to); `asked` gets each question a wake carries. */
+  const routine = (k: Awaited<ReturnType<typeof boot>>, asked: string[], agent: string | null = "meal-agent") => ({
     kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange }, routine: { trigger: { type: "schedule", cron: "0 15 * * *" } }, ...(agent ? { agentId: agent } : {}),
-    platform: { household: { get: async () => ({ ok: true, data: FAMILY }) }, chat: { say: async (text: string) => { spoken.push(text); return { ok: true, delivered: "now" }; } } },
-    wakeAgent: async () => ({ ok: true }) });
+    platform: { household: { get: async () => ({ ok: true, data: FAMILY }) } },
+    wakeAgent: async (_message: string, data?: any) => { if (data?.open_question) asked.push(data.open_question.id); return { ok: true }; } });
 
-  it("a planner in Jaya's own chat, Navi a Flock household member who wrote only through his own Butler: nothing is said in Jaya's chat; Navi is asked in his", async () => {
+  it("a planner in Jaya's own chat, Navi a Flock household member who wrote only through his own Butler: nothing is asked in Jaya's chat; Navi is asked in his", async () => {
     const { k, g } = await home();
     await k.op("tell", { lines: [said("plan looks good", "Jaya", 5)] });
-    const spoken: string[] = [];
-    await reminder(routine(k, spoken) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(spoken).toEqual([]);
+    const asked: string[] = [];
+    await reminder(routine(k, asked) as never, "morning", new Date("2026-12-08T15:00:00"));
+    expect(asked).toEqual([]);
     expect(g()?.offered?.husband).toBeUndefined();
     expect((await k.op("tell", { lines: [said("hi", "Navi", 10, "husband")] }, "navi-agent")).focus).toContain(ASKS("Navi"));
   });
 
-  it("Navi has written in the chat the planner is attached to: the planner says it there", async () => {
+  it("Navi has written in the chat the planner is attached to: it is asked there", async () => {
     const { k, g } = await home();
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
-    const spoken: string[] = [];
-    await reminder(routine(k, spoken) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(spoken).toEqual([ASK]);
+    const asked: string[] = [];
+    await reminder(routine(k, asked) as never, "morning", new Date("2026-12-08T15:00:00"));
+    expect(asked).toEqual(["own_account"]);
     expect(g()?.offered?.husband).toBeTruthy();
   });
 
   it("a routine that does not say which agent it runs for says nothing", async () => {
     const { k } = await home();
     await k.op("tell", { lines: [said("hi all", "Navi", 5, "husband")] });
-    const spoken: string[] = [];
-    await reminder(routine(k, spoken, null) as never, "morning", new Date("2026-12-08T15:00:00"));
-    expect(spoken).toEqual([]);
+    const asked: string[] = [];
+    await reminder(routine(k, asked, null) as never, "morning", new Date("2026-12-08T15:00:00"));
+    expect(asked).toEqual([]);
   });
 
   it("after the ask, \"we are out on Sunday\" is no answer to it; \"no, use hers\" is, and only the line after that settles it", async () => {

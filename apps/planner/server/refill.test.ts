@@ -5,7 +5,7 @@
 // needs go on either way. When a read ends, the main app becomes the one ordered from most.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { afterRead, mostOrderedApp, REFILL_OFF_SAID, REFILL_ON_SAID, refillAsk } from "./refill";
+import { afterRead, mostOrderedApp, refillAsk } from "./refill";
 import { shoppingApps } from "./family";
 import { buildReminder } from "./reminder";
 import { order_lines, orders } from "./db/schema";
@@ -24,10 +24,12 @@ async function home(now: () => Date = () => NOW) {
 const hook = (k: K) => afterRead({ db: k.kit.db, households: k.planner.week.households, learn: (key, v) => { k.kit.settings.learn(key, v); } });
 const grocery = (k: K) => k.planner.week.households.load().setup.grocery;
 const TUE = "2026-11-24", WED = "2026-11-25";
-const QUESTION = /^This is what your home buys regularly: milk \(.+\)\. Do you want me to remind you when things might be running out\?$/;
+const asked = (r: any): any => (r.facts.open_questions ?? []).find((q: any) => q.id === "refill_reminders");
+/** The question, with what the home buys regularly in its why. */
+const QUESTION = expect.objectContaining({ id: "refill_reminders", why: expect.stringMatching(/regularly: milk \(.+\)\./) });
 
 describe("the refill question when a read ends", () => {
-  it("something to show: due, and the next morning message ends with it, once per home", async () => {
+  it("something to show: due, and the next morning message carries it, once per home", async () => {
     let now = new Date(2026, 10, 23, 9);
     const k = await home(() => now);
     hook(k)({ state: "done" });
@@ -35,18 +37,20 @@ describe("the refill question when a read ends", () => {
     expect(grocery(k)?.refillAskedAt).toBeUndefined();
     // Checking whether there is anything to say keeps nothing: the question is still due.
     const dry = buildReminder(k.kit.db, k.planner.week, "morning", now, { dryRun: true, date: TUE });
-    expect([dry.empty, dry.messages.at(-1)]).toEqual([false, expect.stringMatching(QUESTION)]);
+    expect([dry.empty, asked(dry)]).toEqual([false, QUESTION]);
     expect(grocery(k)?.refillAskDue).toBe(true);
     // The evening message never carries it; the morning one does, and says it again when the same message is built again.
-    expect((await k.op("get_reminder", { which: "prep", date: TUE })).messages).toEqual([]);
+    expect((await k.op("get_reminder", { which: "prep", date: TUE })).facts).toEqual({});
     const first = await k.op("get_reminder", { which: "morning", date: TUE });
-    expect(first.messages.at(-1)).toMatch(QUESTION);
-    expect((await k.op("get_reminder", { which: "morning", date: TUE })).messages).toEqual(first.messages);
+    expect(asked(first)).toEqual(QUESTION);
+    expect((await k.op("get_reminder", { which: "morning", date: TUE })).facts).toEqual(first.facts);
     // Another read, another morning: not asked again.
     hook(k)({ state: "done" });
     now = new Date(2026, 10, 24, 9);
-    expect((await k.op("get_reminder", { which: "morning", date: WED })).messages.join("\n")).not.toContain("buys regularly");
-    expect(refillAsk(["milk (1 l every 2 days)", "eggs (30 pc once a week)"])).toBe("This is what your home buys regularly: milk (1 l every 2 days) and eggs (30 pc once a week). Do you want me to remind you when things might be running out?");
+    expect(asked(await k.op("get_reminder", { which: "morning", date: WED }))).toBeUndefined();
+    const q = refillAsk(["milk (1 l every 2 days)", "eggs (30 pc once a week)"]);
+    expect(q.why).toContain("milk (1 l every 2 days); eggs (30 pc once a week)");
+    expect(q.then).toContain("set_refill_reminders { on: true }");
   });
 
   it("only the scheduled message asks: a plain read (no date), in the evening too, neither shows the question nor uses it up", async () => {
@@ -54,23 +58,23 @@ describe("the refill question when a read ends", () => {
     const k = await home(() => now);
     hook(k)({ state: "done" });
     const looked = await k.op("get_reminder", { which: "morning" });
-    expect(looked.messages.join("\n")).not.toContain("buys regularly");
+    expect(asked(looked)).toBeUndefined();
     expect(grocery(k)).toMatchObject({ refillAskDue: true });
     expect(grocery(k)?.refillAskedAt).toBeUndefined();
     now = new Date(2026, 10, 24, 9);
-    expect((await k.op("get_reminder", { which: "morning", date: WED })).messages.at(-1)).toMatch(QUESTION);
+    expect(asked(await k.op("get_reminder", { which: "morning", date: WED }))).toEqual(QUESTION);
     // Asked this morning: looking at the same day's message in the evening does not ask it again.
     now = new Date(2026, 10, 24, 20);
-    expect((await k.op("get_reminder", { which: "morning" })).messages.join("\n")).not.toContain("buys regularly");
+    expect(asked(await k.op("get_reminder", { which: "morning" }))).toBeUndefined();
   });
 
   it("a run cut short after the message was built loses nothing: run again with its date, past midnight too, it still asks", async () => {
     let now = new Date(2026, 10, 23, 23, 50);
     const k = await home(() => now);
     hook(k)({ state: "done" });
-    expect((await k.op("get_reminder", { which: "morning", date: TUE })).messages.at(-1)).toMatch(QUESTION);
+    expect(asked(await k.op("get_reminder", { which: "morning", date: TUE }))).toEqual(QUESTION);
     now = new Date(2026, 10, 24, 0, 10);
-    expect((await k.op("get_reminder", { which: "morning", date: TUE })).messages.at(-1)).toMatch(QUESTION);
+    expect(asked(await k.op("get_reminder", { which: "morning", date: TUE }))).toEqual(QUESTION);
     // A build that fails before it is done keeps nothing: the question is still due.
     const other = await home(() => now);
     hook(other)({ state: "done" });
@@ -86,12 +90,12 @@ describe("the refill question when a read ends", () => {
     for (const day of [23, 24, 25]) {
       now = new Date(2026, 10, day, 20);
       hook(k)({ state: "done" });
-      for (const which of ["morning", "prep"]) expect((await k.op("get_reminder", { which })).messages.join("\n")).not.toContain("buys regularly");
+      for (const which of ["morning", "prep"]) expect(asked(await k.op("get_reminder", { which }))).toBeUndefined();
     }
     now = new Date(2026, 10, 26, 9);
-    expect((await k.op("get_reminder", { which: "morning", date: "2026-11-27" })).messages.join("\n").split("buys regularly")).toHaveLength(2);
+    expect(asked(await k.op("get_reminder", { which: "morning", date: "2026-11-27" }))).toEqual(QUESTION);
     now = new Date(2026, 10, 27, 9);
-    expect((await k.op("get_reminder", { which: "morning", date: "2026-11-28" })).messages.join("\n")).not.toContain("buys regularly");
+    expect(asked(await k.op("get_reminder", { which: "morning", date: "2026-11-28" }))).toBeUndefined();
   });
 
   it("a read that stopped, or nothing to show, makes nothing due; an answer before it went drops it", async () => {
@@ -104,14 +108,14 @@ describe("the refill question when a read ends", () => {
     expect(grocery(empty)?.refillAskDue).toBeUndefined();
     hook(k)({ state: "done" });
     await k.op("set_refill_reminders", { on: false });
-    expect((await k.op("get_reminder", { which: "morning", date: TUE })).messages.join("\n")).not.toContain("buys regularly");
+    expect(asked(await k.op("get_reminder", { which: "morning", date: TUE }))).toBeUndefined();
   });
 
-  it("set_refill_reminders keeps their answer, says it in code's words, and the question never goes after it", async () => {
+  it("set_refill_reminders keeps their answer, and the question never goes after it", async () => {
     const k = await home();
-    expect(await k.op("set_refill_reminders", { on: true })).toMatchObject({ ok: true, on: true, said: REFILL_ON_SAID });
+    expect(await k.op("set_refill_reminders", { on: true })).toEqual({ ok: true, on: true });
     expect(k.planner.week.households.load().setup.grocery?.refill).toBe(true);
-    expect((await k.op("set_refill_reminders", { on: false })).said).toBe(REFILL_OFF_SAID);
+    expect(await k.op("set_refill_reminders", { on: false })).toEqual({ ok: true, on: false });
     expect(k.planner.week.households.load().setup.grocery?.refill).toBe(false);
     expect(JSON.stringify(await k.op("set_refill_reminders", { on: "yes" }).catch((e: unknown) => e))).toContain("on must be true");
     hook(k)({ state: "done" });
@@ -133,13 +137,13 @@ describe("refill reminders off until their yes", () => {
     await k.op("set_item", { item: "curd", usual_amount: 400, unit: "g", every_days: 1 });
     const pantryDue = async () => (await k.owner("GET", "/api/pantry")).body;
     const off = await k.op("get_reminder", { which: "morning" });
-    expect(off.cart_items ?? []).toEqual([]);
+    expect(off.facts.cart).toBeUndefined();
     expect(k.rows("order_lines").filter((l) => l.source === "low")).toHaveLength(0);
     const offPantry = await pantryDue();
     expect(JSON.stringify(offPantry)).not.toContain('"status":"Due"');
     await k.op("set_refill_reminders", { on: true });
     const on = await k.op("get_reminder", { which: "morning" });
-    expect(on.cart_items).toContain("curd");
+    expect(on.facts.cart[0].items.map((i: any) => i.item)).toContain("curd");
     expect(JSON.stringify(await pantryDue())).toContain('"status":"Due"');
   });
 
@@ -153,7 +157,7 @@ describe("refill reminders off until their yes", () => {
       { order_id: cart.id, item: "rajma", qty: 1, source: "added", for_date: "2026-11-24" },
       { order_id: cart.id, item: "curd", qty: 1, source: "low", for_date: "2026-11-24" }]).run();
     const r = await k.op("get_reminder", { which: "morning" });
-    expect(r.ordered).toHaveLength(1);
+    expect(r.facts.ordered).toHaveLength(1);
     const ordering = k.rows("orders").filter((o) => o.status === "ordering");
     expect(ordering).toHaveLength(1);
     expect(k.rows("order_lines").filter((l) => l.order_id === ordering[0].id).map((l) => [l.item, l.source])).toEqual([["rajma", "added"]]);

@@ -2,7 +2,7 @@
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf, weekdayLong, weekdayOf } from "../dates";
-import { andList, WEEK_PLANNED, WEEK_PLANNED_QUESTION } from "../messages";
+import { andList } from "../messages";
 import type { Ask } from "./ask";
 import { mealLine, needsText, sourcesText } from "./context";
 import { applyChanges, attributeQuotes, changesAnything, dishSpan, nameSpeakers, needShape, quoteSource, quoteWords, withoutRemovals, type Changes } from "./edits";
@@ -23,7 +23,7 @@ import { daysText, inDayOrder, linkLast, mealFacts, mealText, messageText, named
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
 import { allNeeds, mealKey, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
-import { assumedKinds, nightsAhead, PREP_CLARIFY_START, PREP_LINE_START, prepClarifyLine, prepHabitLine, weekPrepLine, type PrepHabit } from "./prep";
+import { assumedKinds, nightsAhead, PREP_KIND_SAID, prepHabitLine, weekPrep, type PrepHabit } from "./prep";
 import { addOwed, clearOwedSeqs, entryMeals, isOwed, joinOwed, type Owed, type OwedTarget } from "./owed";
 
 /** A line's words as lines are compared for repeats. */
@@ -265,6 +265,8 @@ export const afterFirstPlan = (setup: Pick<Stored["setup"], "firstPlan" | "doneA
  *  first plan's close); `failed`, why nothing could be done; `sources`, who said each rule the plan follows (a "why is this in
  *  the plan?"); `week_link`, the Week page, when the whole plan or the rest of the week is the subject. */
 export type PlanFacts = { changed?: MealFact[]; meals?: MealFact[]; rules?: string[]; notes?: string[]; failed?: string; sources?: string; week_link?: string };
+/** The coming week as the Sunday run gives it to the agent (weekFacts). */
+export type WeekFacts = PlanFacts & { prep?: string[]; prep_assumed?: string[] };
 export const hasFacts = (f: PlanFacts | undefined): f is PlanFacts => !!f && Object.values(f).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 /** The meals of `after` the family would see differently from `before` (new, or other dishes, people or status), by the chat's
  *  own words for each meal. */
@@ -1008,17 +1010,10 @@ export function cycle(d: CycleDeps) {
       const line = contentsLine(saved.name, saved.has, saved.not);
       if (line && !contentsLines.includes(line)) contentsLines.push(line);
     }
-    // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words. Where it was
-    // heard: a reply to the Sunday "Night-before prep" line, to the evening prep message, else the chat (setup asks no prep
-    // question since owner 18 Dec: a habit said during setup is heard here like any other).
-    const lastSaid = [...stored.setup.chat, ...fresh].filter((l) => l.who === ASSISTANT).at(-1)?.text ?? "";
-    const sunday = lastSaid.includes(PREP_LINE_START);
-    // A reply to the 19:00 prep statement or the line under it (when Flock relays that message as the Assistant's).
-    const evening = !sunday && (lastSaid.includes("Tonight: ") || lastSaid.includes(PREP_CLARIFY_START));
+    // Prep habits and a dish's own prep, as they said them (owner, 11 Dec): kept (newest wins), said in code's words.
     for (const h of r.prepHabits ?? []) {
       if (!d.setPrepHabit) break;
-      const from = sunday ? "sunday" : evening ? "reminder" : "chat";
-      d.setPrepHabit({ kind: h.kind, item: h.item, value: h.value, quote: h.quote || null, at: now, from }, opts.by);
+      d.setPrepHabit({ kind: h.kind, item: h.item, value: h.value, quote: h.quote || null, at: now, from: "chat" }, opts.by);
       const line = prepHabitLine(h.kind, h.item, h.value);
       if (!contentsLines.includes(line)) contentsLines.push(line);
     }
@@ -1577,22 +1572,18 @@ export function cycle(d: CycleDeps) {
     return { ok: true, filled };
   }
 
-  /** The Sunday post of the coming week (owner, 14 Dec: a summary only, no day-by-day meals): one line that the week is planned
-   *  with the Week page link of `from`'s week, the change question, and the week's night-before prep line. Null with no meal saved. */
-  function savedMessage(from: string, days: number): string | null {
-    const stored = d.households.load();
-    const saved = d.plans.list(from, addDays(from, days - 1));
-    const meals = inOrder(stored, saved);
-    if (!meals.length) return null;
-    // The week's prep done at home, by the evening it is done (owner, 11 Dec): a reply to it about a habit goes to tell.
-    const cooked = saved.filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) }));
+  /** The coming week for the Sunday run, as facts: every meal of the days from `from`, the prep done at home by the evening it is
+   *  done (owner, 11 Dec), the kinds of it only assumed to be made at home, and the Week page. Null with no meal saved. */
+  function weekFacts(from: string, days: number): WeekFacts | null {
+    const to = addDays(from, days - 1);
+    const facts = planFacts(from, to);
+    if (!facts.meals) return null;
+    const cooked = d.plans.list(from, to).filter((m) => m.status === "cook").map((m) => ({ date: m.date, dishes: m.dishRows.map((x) => ({ name: x.name, prep: x.prep })) }));
     const habits = d.prepHabits?.() ?? [];
-    const prep = weekPrepLine(cooked, habits, d.today());
-    // Under it, while a batter or sprouts habit it includes is only assumed: "If you buy batter ready, tell me …" (owner, 17 Dec).
-    const inLine = cooked.flatMap((m) => m.dishes.flatMap((x) => x.prep.map((p) => ({ dish: x.name, prep: p, date: m.date }))))
+    const ahead = cooked.flatMap((m) => m.dishes.flatMap((x) => x.prep.map((p) => ({ dish: x.name, prep: p, date: m.date }))))
       .filter((x) => { const n = nightsAhead(habits, x.prep, x.dish); return n > 0 && addDays(x.date, -n) >= d.today(); });
-    const clarify = prep ? prepClarifyLine(assumedKinds(inLine, habits)) : null;
-    return [WEEK_PLANNED(d.link(mondayOf(from))), "", WEEK_PLANNED_QUESTION, ...(prep ? ["", prep] : []), ...(clarify ? [clarify] : [])].join("\n");
+    const prep = weekPrep(cooked, habits, d.today()), assumed = assumedKinds(ahead, habits).map((k) => PREP_KIND_SAID[k]);
+    return { ...facts, ...(prep.length ? { prep } : {}), ...(assumed.length ? { prep_assumed: assumed } : {}) };
   }
 
   // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
@@ -1608,6 +1599,6 @@ export function cycle(d: CycleDeps) {
     const meals = inOrder(stored, d.plans.list(from, to));
     return { ...(meals.length ? { meals: mealFacts(meals, view(stored).tree, stored.household.routine.meals) } : {}), week_link: d.link(mondayOf(from)) };
   }
-  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), savedMessage, planFacts };
+  return { message: inTurn(message), planRange: inTurn(planRange), updatePlan, topUp: inTurn(topUp), weekFacts, planFacts };
 }
 export type Cycle = ReturnType<typeof cycle>;

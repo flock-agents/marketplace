@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a message each morning with tomorrow's meals and one cart per shopping app that is ordered only when they say yes, and an evening prep reminder on days that need one; not for school runs, chores or appointments.",
-  "version": "5.6.3-beta.1",
+  "version": "5.6.3-beta.2",
   "minFlockVersion": "0.35.0",
   "type": "fullstack",
   "access": "private",
@@ -63,7 +63,7 @@
     "grocery-bag"
   ],
   "nav": "top",
-  "chat": { "say": true, "placement": "side" },
+  "chat": { "placement": "side" },
   "labels": {
     "nav.week": "Week",
     "nav.shopping": "Shopping",
@@ -326,7 +326,7 @@
         }
       ],
       "required": "later",
-      "help": "Sent by the Meal Planner itself, once per home, with the next morning message after a read of a shop's orders ends with something to show (nothing is said otherwise); boughtSaid is what the app worked out from the orders. refill: true on a yes (refill reminders on), false on a no; until a yes nothing due by its cycle goes on a cart."
+      "help": "Handed to the agent as an open question, once per home, with the next morning's facts after a read of a shop's orders ends with something to show (nothing otherwise); boughtSaid is what the app worked out from the orders. refill: true on a yes (refill reminders on), false on a no; until a yes nothing due by its cycle goes on a cart."
     },
     {
       "id": "final",
@@ -344,7 +344,7 @@
       "startsWhen": "Starts once your first week of meals is planned",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
-      "description": "Every Sunday at 11, a reminder of next week's meals: plans any day of it that has none yet, then asks the agent only to send the family the week as it is planned, with one line of the week's night-before prep. Nothing is bought.",
+      "description": "Every Sunday at 11, next week's meals: plans any day of it that has none yet, then gives the agent the week as it is planned and its night-before prep, so your family hears about it in time to change it. Nothing is bought.",
       "trigger": {
         "type": "schedule",
         "cron": "0 11 * * 0"
@@ -1113,7 +1113,7 @@
       },
       {
         "name": "get_reminder",
-        "description": "The daily message to send now, built from the plan and the carts. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message); without it you are only looking, and no question of the planner's own comes with it }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, meals, added, cart_items, tomorrow: [{ app, items, total }], delivery_gap, prep, ordered: [{ order_id, app, message }], empty, messages, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing to tell them. Each of messages is its own message, in order, word for word, nothing added (the plan, then the shopping, then a question of the planner's own when one is due); never a block. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in ordered (Order without asking is on; a retry lists the same ones): say its message, check out, record_order.",
+        "description": "What today's daily message is about, as facts, built from the plan and the carts; whether, what and how to tell the family is yours to decide. { which: morning | prep, date?: the date the message's wake gave, YYYY-MM-DD (so a call after midnight builds that same message); without it you are only looking, and no question of the planner's own comes with it }. morning is tomorrow's meals and tomorrow's cart: it puts on what is due by each item's cycle and what the meals ahead need, each for tomorrow, once however often you call it; when the prep message is set to the same time, tonight's prep is in it too. prep is tonight's prep only, and empty on a day with nothing to do tonight or when the morning message carries it. Nothing is asked about stock. Answers { which, date, empty, facts: { meals?, dish_notes?, prep?, prep_assumed?, cart?: [{ app, items, from_before?, total? }], free_delivery_short?, ordered?: [{ order_id, app, items, total? }], notes?, open_questions?: [{ id, find_out, why, then }], week_link? }, facts_say, added, carts: [{ order_id, app, status, lines, sync }] }. empty: nothing they need to hear. facts_say says what each fact is. Copy each cart with sync: true (a Zepto or Instamart cart with changes) to its app, then sync_cart, then call get_reminder again with the same which and date and use that answer. Check out every cart in facts.ordered (Order without asking is on; a retry lists the same ones), then record_order.",
         "use": "A daily message wake: build the morning message or the evening prep message to send.",
         "input": {
           "type": "object",
@@ -1138,7 +1138,7 @@
       },
       {
         "name": "set_reminder_time",
-        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\"). { time: 24-hour HH:MM, which?: morning | prep }. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. Answers { ok: true, said } and you say `said`; { ok: false, said } (a prep time outside the evening) and you say `said`; or { ok: false } when Flock could not change it: say you could not change the time.",
+        "description": "Change the time of one of the two daily messages, when the family asks (\"send it at 8\"). { time: 24-hour HH:MM, which?: morning | prep }. morning (the default, also when they name no message) is tomorrow's meals and cart, any time of day; prep is the evening prep reminder, only from 17:00 to 22:00. Both at the same time go as one message. Answers { ok: true, which, time }; { ok: false, reason } for a prep time outside the evening; or { ok: false } when Flock could not change it: tell them the time is as it was.",
         "use": "Change the time of the morning message or the evening prep reminder when the family asks for another.",
         "input": {
           "type": "object",
@@ -1164,7 +1164,7 @@
       },
       {
         "name": "set_refill_reminders",
-        "description": "Refill reminders on or off: their answer to the Meal Planner's \"Do you want me to remind you when things might be running out?\", or whenever they ask to have them on or off. { on: true for a yes, false for a no }. Until a yes, nothing due by its buying cycle goes on a cart or is ordered by itself; the plan's own needs and ordering when they ask work either way. Answers { ok, on, said }: send `said` word for word.",
+        "description": "Refill reminders on or off: their answer to the open question refill_reminders, or whenever they ask to have them on or off. { on: true for a yes, false for a no }. Until a yes, nothing due by its buying cycle goes on a cart or is ordered by itself; the plan's own needs and ordering when they ask work either way. Answers { ok, on }.",
         "use": "Their yes or no to refill reminders.",
         "input": {
           "type": "object",
@@ -1289,7 +1289,7 @@
       },
       {
         "name": "order_cart",
-        "description": "The family said yes to ordering one app's cart (\"order\", \"yes\", or the message \"Order my <App> cart\" from the Order button). { app }. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Send its message word for word, check out on the app, then record_order. Asked again while that order is being placed, it answers the same order. Answers { order_id, app, lines, message }; an empty cart is refused (409).",
+        "description": "The family said yes to ordering one app's cart (\"order\", \"yes\", or the message \"Order my <App> cart\" from the Order button). { app }. Call it first, before anything else, the payment question included. The cart is being ordered from now on, and anything added later goes to a new cart. Tell them what is being ordered from its lines and total, every item, quantity and price as given, then check out on the app and record_order. Asked again while that order is being placed, it answers the same order. Answers { order_id, app, app_name, lines, total (null when only the checkout knows it), already? }; an empty cart is refused (409).",
         "use": "The family said yes to ordering one app's cart, or sent \"Order my <App> cart\".",
         "input": {
           "type": "object",
@@ -1684,6 +1684,6 @@
         ]
       }
     },
-    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). What the app writes for the family (the first plan's message, the Meal Planner's own grocery question, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); tell answers plan_update: null, or the meals to update; then call update_plan next with those meals, as soon as tell finishes, in the same turn; plan plans some days or a week; status says where setup is (follow the planner-setup skill). Once the first plan is made, tell, update_plan and plan answer facts, never plan text: you answer in your own words as their facts_say says (short is fine; send the Week page link when the whole plan or the rest of the week is the subject). A daily message and an order are facts too: whether, what and how to tell the family is yours, with every meal, dish, quantity and price as given. What the app still writes itself (the first plan's message, the Meal Planner's own grocery question) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

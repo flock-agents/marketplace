@@ -332,9 +332,8 @@ ${LAYOUT_RULES}${FILL_EXAMPLES}- routine.cooks: each cook's visit, one item a vi
   dish is made ("it already has egg, so no egg curry beside it") is still read as before, beside this. The fact itself is
   never also a need or a routine word.
 - prep_habits: whether the family makes a prep item at home or buys it ready, said in any words, or as the answer to a question
-  about it (the setup's "do you make them at home or buy them ready?", the Sunday "Night-before prep" line, the evening's "Tonight:
-  soak …" line and the "If you buy batter ready, tell me …" line under it: "we buy it" there is the kinds that line named, buy;
-  "we make it at home" is home): "we get batter from
+  about it (the assistant's Sunday or evening message about the prep to do, in any words, or its question whether they make batter
+  or sprouts at home: "we buy it" there is the kinds that message named, buy; "we make it at home" is home): "we get batter from
   the shop": { kind: "batter", value: "buy" }; "I set curd at home": { kind: "set_curd", value: "home" }; "we buy marinated
   chicken": { kind: "marinate", item: "chicken", value: "buy" }; "by the way we use canned chole, no soaking needed": { kind:
   "soak", item: "chole", value: "buy" } (canned, ready or bought means no soaking: buy); "we soak our own rajma": { kind: "soak",

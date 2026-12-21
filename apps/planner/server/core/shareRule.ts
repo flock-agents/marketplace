@@ -1,0 +1,6 @@
+// The one rule on what the agent does with the planner's facts (owner, 21 Dec: "Apps should not force a content ever. The app or
+// routine informs the agent and the agent should decide what/how to share something (if at all)."). Guidance only: nothing
+// checks what the agent sends.
+export const SHARE_RULE = "Whether to tell them, what and how is yours to decide: use your own words, or say nothing when there is no need. "
+  + "When you do share a day's meals, include every meal of that day and every dish in it, a box and a dish made for one person too: "
+  + "a dropped dish means someone goes without. Never change a name, a day, a quantity or a price.";

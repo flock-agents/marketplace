@@ -20,14 +20,14 @@ The app keeps the family's household (who eats at home, their food and rules, in
 - **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool). A `planner_X` tool is operation X: when the tool is not there, `POST /api/apps/planner/ops/X` does the same.
 - **Reading:** the plan, a day or a week: ask `planner_tell`. The cart and orders: `planner_get_cart`, `planner_get_reminder`. Only for the household's own people and rules, where `planner_tell` does not answer: `GET /a/<this app>/api/family`. Never write a table: what the family says about food goes to `tell`, and the app changes the plan itself.
 - **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the row is in a state the call does not fit. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
-- **Words to the family are plain:** "what you buy every day", "your cart", "tomorrow's cart", never an operation's or a field's name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (the first plan's `message`, the Meal Planner's grocery question, a reminder's `messages`, an order's `message`): send those word for word. Facts (`facts`) are for your own words.
+- **Words to the family are plain:** "what you buy every day", "your cart", "tomorrow's cart", never an operation's or a field's name. Say "you"; the cook is "the cook" or their name. Facts (`facts`, an order's `lines` and `total`, an open question) are for your own words: whether to tell them, what and how is yours to decide. The app still writes two messages itself, the first plan's `message` and its grocery question in tell's `message`: send those word for word.
 
 ## The two problems and the loop
 
-1. **What to eat.** The app keeps the next 7 days planned: every morning, before tomorrow's meals go out, it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you to send next week's plan as a reminder. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
+1. **What to eat.** The app keeps the next 7 days planned: every morning, before tomorrow's meals go out, it plans any day ahead that has no meals yet. Every Sunday at 11 it wakes you with next week's plan, so the family can hear about it in time to change it. The plan is kept whether or not anyone replies; the family changes a meal by replying or on the Week page.
 2. **What to order.** The app works out from the paid orders when each item runs out, and keeps one open cart per
    shopping app. Two daily messages wake you. The **morning message** (9 am, movable to any time) is tomorrow's meals and tomorrow's cart (what is due and what the meals need, said once), so they have the day to order.
-   The **evening prep message** (7 pm, movable only within 17:00 to 22:00) is only tonight's prep and its "If you buy ... ready" line, sent only on a day with prep. Both at one time go as one message. Nothing is asked about stock.
+   The **evening prep message** (7 pm, movable only within 17:00 to 22:00) is only tonight's prep, and you are woken for it only on a day with prep. Both at one time go as one message. Nothing is asked about stock.
 
 **Nothing is ordered until the family replies or taps Order**, except with the setting Order without asking (off unless
 turned on): the morning message then lists the carts in `ordered`, and you order those.
@@ -59,8 +59,8 @@ Each day's meals have their dishes and each person's or group's plate (a person'
 the days there is one). A plan is a suggestion, not a record of what was eaten. A meal eaten out or ordered in has no dishes,
 so nothing is bought for it. Every dish is a specific dish, never a category.
 
-- **The weekly run:** the app keeps the week planned itself and on Sunday wakes you only to send the family next week's
-  `message` word for word: plan nothing then.
+- **The weekly run:** the app keeps the week planned itself and on Sunday wakes you with next week as `facts`: plan nothing then. A short note
+  with the Week page link is usually enough; when you list a day, list every meal and dish of it.
 - **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
   `plan { from, days }` for some days ("next 3 days"). Once the first plan is made it answers `facts` (the days' `meals` and the `week_link`): tell them in your own words that those days are planned, with the Week page link, listing meals only as far as it helps; ask its `confirm` when it has one. `failed` in its facts: say it in your own words.
 - **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
@@ -80,27 +80,29 @@ pack_unit }` keeps the product an item is bought as: `item` is the family's word
 
 ## A daily message
 
-The wake gives `which` (`morning` or `prep`), `date`, `connected` and `since`. In this order:
+The wake gives `which` (`morning` or `prep`), `date`, `connected`, `since` and, at times, an `open_question`. In this order:
 1. Never read orders yourself: the planner reads the shops' orders, and the reminder holds back what it cannot know yet.
-2. `get_reminder { which, date }` with the wake's `date`. When it is `empty`, stop and send nothing.
+2. `get_reminder { which, date }` with the wake's `date`. When it is `empty` and the wake had no `open_question`, stop: there is nothing new for them.
 3. Copy each cart in `carts` with `sync: true` (only a Zepto or Instamart cart with changes; a Blinkit, BigBasket or Amazon cart is built on the shop only when the family says order) to its app with its connector, or, for an app with a profile skill, with Grocery shop and that profile, then `sync_cart` what the app's cart now
    holds (the delivery gap included).
-4. `get_reminder` again, same `which` and `date`: nothing is added twice, and its `delivery_gap` is now the
-   app's cart. What you tell them is that answer's `messages`: each its own message, in order, word for word, nothing
-   added: the plan first, then the shopping (left out when there is none). Never send a block.
-5. Check out every cart in `ordered` (see the next section), and send its `message` first.
+4. `get_reminder` again, same `which` and `date`: nothing is added twice, and its `free_delivery_short` is now from the
+   app's cart. Decide whether, what and how to tell them from its `facts`, as its `facts_say` says. When you share tomorrow's
+   meals, include every meal and every dish in them, a box and a dish made for one person too; when you share the cart, every
+   item with its quantity, and prices as given. A long day is easier to read one meal a line.
+5. Check out every cart in `facts.ordered` (see the next section); they set it to order without asking, so tell them what is being ordered.
+6. An open question (`open_questions`, `open_question`) comes to you once: `find_out` is what the Meal Planner needs to know, `why` is why it helps them, `then` is what to do with the answer. Ask it in your own words.
 
 ## What the family replies
 
-- **To the shopping message** ("Tomorrow's cart on Zepto: ... Remove any, or say order."): "remove the curd" or "we
+- **About tomorrow's cart:** "remove the curd" or "we
   still have curd" is `set_cart_line { item, qty: 0 }` (the app then leaves it for one more cycle); "add dal" is
-  `set_cart_line { item, qty }`; "order" or "yes" orders every app in the reminder's `tomorrow` (below).
-- **To "Do you want me to remind you when things might be running out?"** (the Meal Planner's own question, once, at the end of a morning message after it read their orders; a plain "yes" to that message answers it and orders nothing): a yes is `set_refill_reminders { on: true }`, a no `set_refill_reminders { on: false }`; send its `said` word for word. So is any later "remind me when things run out" or "stop the refill reminders". Until a yes, nothing due by its cycle goes on a cart.
+  `set_cart_line { item, qty }`; "order" or "yes" orders every app in the message's `facts.cart` (below).
+- **About refill reminders** (the open question `refill_reminders`, once, after the planner read their orders): a yes is `set_refill_reminders { on: true }`, a no `set_refill_reminders { on: false }`; neither orders anything. When a plain "yes" could also mean the cart, ask which they meant before you order. So is any later "remind me when things run out" or "stop the refill reminders". Until a yes, nothing due by its cycle goes on a cart.
 - **A new time** ("send it at 8"): `set_reminder_time { time }` in 24-hour `HH:MM` moves the morning message; a time with no message named is always this one. Only when they ask to move the prep reminder ("send the prep at 9 pm"): `set_reminder_time { time, which: "prep" }` (17:00 to 22:00 only).
-  Say its `said` when it has one; `ok: false` with none: say you could not change it.
-- **To "Want me to connect your grocery app?"** (the last line of a morning message): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
-- **To the plan message** (it ends with the meals and asks nothing; a reply about this plan is a change or an ok): a change
-  ("change Tuesday dinner") goes to `tell`, in their words; "ok" or "go ahead" needs no call. Never add a question of your own.
+  `ok: false`: the time is as it was; its `reason`, when it has one, says why.
+- **About connecting their grocery app** (the open question `connect_app`): a yes connects the app here in this chat with its connector (the apps they named, else ask which); an app with no connector is set up through the Flock Assistant as the answer's `next` says, then `set_shopping_apps` with `signed_in` as in the table above; a no or "later" is final. Pass their reply to `tell` too.
+- **About the meals or the prep:** a change ("change Tuesday dinner", "we buy the batter ready") goes to `tell`, in their
+  words, after your own line that they answer (`who: "Butler"`); "ok" or "go ahead" needs no call.
 - **How a dish went**, said any time ("the bhindi was too oily"): `tell`, in their words. The reminders never ask about
   dishes; never ask whether the plan was cooked or how a dish went: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Never put ghee on
@@ -119,14 +121,14 @@ Each shopping app has one open cart (`get_cart`), shown on the Shopping page.
 - **Each person's food needs:** the needs the family told the app are per person (`GET /a/<this app>/api/family`). When
   someone asks for an item a stored need rules out for the people it is for, check gently, then do what they answer: "Just
   checking, you said no nuts for <name>. Still add the almonds?" Never block it.
-- **A cart in a message** is a numbered list, one line per item, so the family can say "take off 3".
+- **A cart you list** is easier to answer numbered, one line per item: the family can say "take off 3".
 - **A cart being ordered:** only lower or remove one of its lines ("remove the ghee"); anything else goes to the open
   cart, which `set_cart_line` does for you. **The `sync-cart` ask** (edits on the Cart page): make the app's cart hold
   exactly its lines, then `sync_cart`.
 - **Not on the app today** (`in_stock: false` in `sync_cart`): with a fallback app set, take the line off its app with
   `set_cart_line { item, qty: 0, app }`, move it with `set_cart_line { item, qty, app: <fallback> }`, copy both carts. Else leave it marked.
 
-To order: `order_cart { app }` first and send its `message` word for word, then make the app's cart match its lines.
+To order: `order_cart { app }` first, and tell them what is being ordered from its `lines` and `total`: every item with its quantity, prices exactly as given, and with no `total` say that the price comes at checkout. Then make the app's cart match its lines.
 Check out with the app's connector, or, for an app with a profile skill, with Grocery shop and that profile (it stops at "Pay ₹<total> at <App>?" and goes on only after the yes, then walks to the UPI payment card), and ask the family again only if something changed (out of stock, a substitute, a
 higher total):
 - **Zepto:** read the total with `get_payment_methods`; never `create_order` to read a price.

@@ -1,34 +1,43 @@
-// The weekly run (Sunday 11:00): a reminder of the coming week (owner, 11 Dec: "The Sunday message is just a reminder to the
-// user for the upcoming week"). The plan is kept 7 days ahead every day by the morning run's top-up (reminders.ts topUpAhead);
-// here any day of next Monday to Sunday still with no meal is filled the same way (cycle.ts topUp, a safety net), and the agent
-// is woken only to give the family the week as saved, in the app's words (cycle.ts savedMessage), with one question when a
-// festival the family likely keeps is near (FESTIVAL_PROMPT). Nothing is bought or put on a cart here.
+// The weekly run (Sunday 11:00): what the coming week holds (owner, 11 Dec: "The Sunday message is just a reminder to the user for
+// the upcoming week"). The plan is kept 7 days ahead every day by the morning run's top-up (reminders.ts topUpAhead); here any day
+// of next Monday to Sunday still with no meal is filled the same way (cycle.ts topUp, a safety net), and the agent is woken with
+// the week as saved, as facts (cycle.ts weekFacts): it decides whether, what and how to tell the family, and whether a festival
+// the family likely keeps is worth asking about (FESTIVAL_PROMPT). Nothing is bought or put on a cart here.
 import { addDays, dayLabel, nextMonday, todayStr } from "../dates";
-import { hasModel, stopSaid } from "../model";
-import { PLAN_LATER } from "../core/cycle";
+import { hasModel } from "../model";
+import { PREP_ASSUMED_SAY } from "../dailyFacts";
+import { SHARE_RULE } from "../core/shareRule";
 import { allNeeds } from "../core/types";
-import { routineEnv, wake, type RoutineCtx } from "./ctx";
+import { fitsWake, routineEnv, wake, type RoutineCtx } from "./ctx";
 import { householdStore } from "../core/householdStore";
 import { firstPlanUnanswered } from "../core/setup";
 import { recordTime, scheduleTime } from "./reminders";
 
-/** The wake with the coming week as saved: what the app wrote, nothing else. */
-export const DELIVER_PROMPT =
-  "The week's message for the family is `message` in the data below: use it word for word, as one message. It already holds the only links they need "
-  + "(the Week page, signed in to this app, and a dish's video when it has one): add no other link. Plan nothing and change nothing: the week is already saved.";
+/** What the week's facts are and what they are for. */
+export const WEEK_PROMPT =
+  "`facts` in the data below is next week as the Meal Planner saved it, so the family knows it is planned and has the time to change it: `meals` (every meal of each day with its dishes, whom a dish is for when it is not for everyone), "
+  + "`prep` (what is done at home on which evenings before), `week_link` (the Week page, sent as [Week page](week_link)), `failed` (why there is no plan). "
+  + `${PREP_ASSUMED_SAY}. `
+  + "The Week page shows them every meal, so a short note with the link is usually enough. " + SHARE_RULE
+  + " What they answer about the meals or the prep goes to tell. Plan nothing yourself: the week is already saved.";
+/** In place of the meals, for a week too long for a wake's data. */
+export const MEALS_LEFT_OUT = "The meals are too many to list here: plan { from: week_start, days: 7 } answers them, and plans nothing again.";
+/** Why next week has no meals. */
+export const WEEK_NOT_PLANNED = "Next week's meals could not be planned yet. The Meal Planner tries again every morning.";
+export const FLOCK_CANNOT_PLAN = "This version of Flock cannot plan meals. Once Flock is updated, they can ask for the week to be planned.";
 
 /** The safety net of the weekly run (design 03 "After setup"): before the week goes out, the agent passes on anything new about
  *  the family's food it heard that week and did not send yet; update plans again only the meals it changes. */
 export const NEWS_PROMPT = "First, check your memory and this week's chats for anything new about the family's food you have not passed on yet "
   + "(a new diet, a dislike, a visit, a fast): send it to the Meal Planner's update in the family's own words. It plans again only the meals it changes. "
-  + "Then give the week as below; if update answered a `message`, add it right after, word for word, as its own message.";
+  + "For a meal it changes, its answer replaces what the data below says.";
 
 /** The festival question (spec §5.6): not a table or a list, the agent's own judgement, always asked, never assumed. */
 export const FESTIVAL_PROMPT = (weekStart: string): string =>
   `Before ending your turn, look at the week of ${dayLabel(weekStart)} to ${dayLabel(addDays(weekStart, 6))}: if a festival or observance this family likely keeps falls in it `
   + "(judge from the people's names in `family` and what they said about fasts or observances in `observances`; check the date with a calendar or search tool when you have one), "
-  + "add one more short line after the message, asking whether to change anything for it, for example \"<festival> is around <weekday>. Want any changes?\". "
-  + "Always as a question: dates of lunar festivals can be off by a day. Never change the plan for it yourself. No such day: add nothing more.";
+  + "it is worth asking whether they want anything changed for it. "
+  + "Ask, never state: dates of lunar festivals can be off by a day. Never change the plan for it yourself.";
 
 export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
   // Its own rule first (routines/starts.ts): a person who switched it on by hand early gets nothing until the first week is planned.
@@ -52,16 +61,14 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
     console.warn("[planner] weekly: the setup still waits for the first plan's answer; nothing sent");
     return;
   }
-  const message = cycle.savedMessage(weekStart, 7);
-  if (!message) {
-    // Nothing saved for next week: the family is told plainly (a Flock with no model call: to update it).
-    await wake(ctx, DELIVER_PROMPT, { week_start: weekStart, message: model ? PLAN_LATER : stopSaid("not_declared") });
-    return;
-  }
+  const facts = cycle.weekFacts(weekStart, 7);
+  if (!facts) return wake(ctx, WEEK_PROMPT, { week_start: weekStart, facts: { failed: model ? WEEK_NOT_PLANNED : FLOCK_CANNOT_PLAN } });
   // What the festival question is judged from: the family's names and their own words about fasts and observances.
   const h = week.households.load().household;
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);
   const observances = allNeeds(h).map((x) => x.said.quote).filter(Boolean);
-  await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT} ${FESTIVAL_PROMPT(weekStart)}`,
-    { week_start: weekStart, message, family, ...(observances.length ? { observances } : {}) });
+  const data = { week_start: weekStart, facts, family, ...(observances.length ? { observances } : {}) };
+  const { meals: _tooMany, ...rest } = facts;
+  await wake(ctx, `${NEWS_PROMPT} ${WEEK_PROMPT} ${FESTIVAL_PROMPT(weekStart)}`,
+    fitsWake(data) ? data : { ...data, facts: { ...rest, notes: [MEALS_LEFT_OUT] } });
 }

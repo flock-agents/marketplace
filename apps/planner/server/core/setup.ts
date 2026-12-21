@@ -47,14 +47,14 @@ export function firstPlanOpen(setup: Pick<SetupState, "firstPlan" | "settledAt" 
 export const setupTold = (setup: Pick<SetupState, "doneAt" | "toldAt">): boolean =>
   !!setup.toldAt || (!!setup.doneAt && setup.toldAt === undefined);
 /** The planner's own grocery question may still go (it was never asked or answered, setup not told, an answer to the plan or
- *  the 9 am morning still ahead of it): the morning's connect line waits for it (reminderAsks.ts connectLineDue). */
+ *  the 9 am morning still ahead of it): the morning's connect question waits for it (reminderAsks.ts connectQuestionDue). */
 export function groceryToCome(setup: SetupState, today: string): boolean {
   const fp = setup.firstPlan;
   if (!fp || setupTold(setup) || setup.grocery?.askedAt || [...setup.answered, ...setup.skipped].includes("apps")) return false;
   return firstPlanUnanswered(setup, today) || !!setup.settledAt || !!fp.changed;
 }
 /** The grocery question goes once with the planner's 9 am morning message (owner, 18 Dec: "it was supposed to go on the 9 am
- *  reminder"), led by the week's page (grocery.ts groceryMorningAsk), when the first plan had no reply at all: on a morning
+ *  reminder"), beside the week's page (grocery.ts GROCERY_QUESTION), when the first plan had no reply at all: on a morning
  *  after the day it went (`today`, the message's run day), its week not over, no app named or connected, never asked or
  *  answered. reminder.ts keeps it as asked and hands it out, so a reply that answers it closes it (cycle.ts closeHandedOut). */
 export function groceryMorningDue(setup: SetupState, apps: { named: string[]; connected: string[]; connections: Connection[] }, today: string): boolean {

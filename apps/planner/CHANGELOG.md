@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.6.3-beta.2
+
+Your assistant decides what to tell you (owner, 21 Dec: the app informs, the agent decides what and how to share, if at all).
+
+- The morning message, the evening prep, Sunday's week and an order being placed are no longer texts the planner writes. The planner hands your assistant every fact (each meal with every dish and whom it is for, the cart with quantities and prices, the prep) and your assistant tells you in its own words, or says nothing when there is no need. When it shares a day it shares all of it, and names, quantities and prices stay as they are.
+- The planner's questions (the message's time, refill reminders, connecting a grocery app, the groceries after a first plan with no reply) come as what it would like to know and why; your assistant asks in its own words. The planner no longer writes in the chat itself: the question whether your partner wants to connect their own account comes the same way.
+- For agents: `get_reminder` answers `facts` and `facts_say` (no `messages`, `meals`, `cart_items`, `tomorrow`, `delivery_gap`, `prep` or `ordered` beside them); the weekly wake carries `facts`; `order_cart` answers `app_name`, `lines` and `total`, no `message`; `set_reminder_time` and `set_refill_reminders` answer no `said`. Works on Flock 0.35.0.
+- The first plan, setup and the grocery question asked in a chat reply are as before.
+
 ## 5.6.3-beta.1
 
 - "This is what your home buys regularly: ... Do you want me to remind you when things might be running out?" now comes at the end of the next morning message, once, instead of the moment your orders were read, in the middle of whatever you were talking about.

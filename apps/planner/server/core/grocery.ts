@@ -5,6 +5,7 @@
 import { appName as appNameOf, appOf, knownAppOf, type GroceryApp } from "../db/constants";
 import { findPerson, relationWord } from "./edits";
 import { ASSISTANT, type ChatLine, type Stored } from "./householdStore";
+import type { OpenQuestion } from "../dailyFacts";
 
 /** One app one person signed in to, by their tree id ("self", "husband", …). */
 export type Connection = { app: GroceryApp; person: string };
@@ -17,7 +18,7 @@ export type GroceryState = {
   askedIn?: string | null;
   /** When the old next-day nudge went (homes from before 5.6.1-beta.6; no nudge is sent any more: owner, 17 Dec). */
   nudgedAt?: string | null;
-  /** When the evening reminder's connect line went (reminderAsks.ts connectLineDue), kept under that reminder's key: never a
+  /** When the morning message's connect question went (reminderAsks.ts connectQuestionDue), kept under that reminder's key: never a
    *  second time. Missing (a home from before it was kept) is as null: not yet said. */
   reofferedAt?: string | null;
   /** The planner's "This is what your home buys regularly" question waits for the next morning message: a read of a shop's orders
@@ -55,15 +56,15 @@ export type GroceryState = {
 
 /** The planner's own grocery question, in its words (owner, 17 Dec): asked once, after the first plan (setup.ts groceryStep):
  *  with the reply to their OK to it or to a change, kept as asked only once a tell shows it went; or, when the plan had no
- *  reply at all, on the next morning's 9 am message (groceryMorningAsk, setup.ts groceryMorningDue). Naming the apps is the yes: each gets its sign-in. */
+ *  reply at all, on the next morning's 9 am message (GROCERY_QUESTION, setup.ts groceryMorningDue). Naming the apps is the yes: each gets its sign-in. */
 export const GROCERY_ASK = "Want me to help you order groceries for this plan? Even if not, connect your home's grocery accounts and I'll remind you when things need a refill. Which apps do you order on?";
-/** The grocery question on the 9 am message after a first plan that had no reply (owner, 18 Dec; reminder.ts): one line with
- *  the week's page, then the question, in place of asking again whether the plan is OK. */
-export const groceryMorningAsk = (weekLink: string | null | undefined): string =>
-  `${weekLink ? `Your week is planned: [Week page](${weekLink}).` : "Your week is planned."}\n\n${GROCERY_ASK}`;
+/** The grocery question on the 9 am message after a first plan that had no reply (owner, 18 Dec; reminder.ts), as the agent gets it. */
+export const GROCERY_QUESTION: OpenQuestion = { id: "grocery_apps",
+  find_out: "whether they want help ordering groceries for this plan, and which apps they order on",
+  why: "their week is planned; with their grocery accounts connected you can fill the cart, and remind them when things need a refill even if they order themselves",
+  then: "pass the question as you asked it, as your own line ({ who: \"Butler\" }), then their reply, to tell { lines }; apps they name are connected as its answer says" };
 const words = (t: string): string => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-/** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word; the morning's
- *  lead line before it changes nothing)? */
+/** Does a line carry the planner's grocery question (its first sentence, as the Butler sent it word for word)? */
 export const carriesGroceryAsk = (text: string): boolean => words(text).includes(words(GROCERY_ASK.split("?")[0]));
 /** The words a family uses for the grocery apps (constants.ts SHOP_APPS, APP_NAMES). Never a food or shopping app's bare name
  *  ("swiggy", "zomato", "amazon"): "we order dinner on Zomato" names no grocery app. */
@@ -208,17 +209,27 @@ export function spouseReached(stored: Stored, sendTo: readonly string[], attache
   return (stored.setup.grocery?.heard?.[spouse.id] ?? []).includes(attached);
 }
 
-/** The spouse's own-account ask the planner sends itself, into the chat it is attached to (owner, 9 Dec: "shouldnt the planner
- *  send to the chat it is attached to?"), worded in code: "Navi, Jaya's Zepto is connected. Want to connect your own Zepto
- *  too?". Due once someone else's account is connected and the spouse, known by name and reached by the planner's messages,
- *  has neither connected, nor said for themselves, nor been asked. Null when not due. */
-export function spouseAskDue(stored: Stored, connections: readonly Connection[], named: readonly string[], sendTo: readonly string[], attached: string | null, names: Readonly<Record<string, string>> = {}): { person: string; name: string; app: string; text: string } | null {
+/** The question to the spouse about their own account, for the agent of the chat the planner is attached to (owner, 9 Dec:
+ *  "shouldnt the planner send to the chat it is attached to?"). Due once someone else's account is connected and the spouse,
+ *  known by name and reached there, has neither connected, nor said for themselves, nor been asked. Null when not due. */
+export function spouseAskDue(stored: Stored, connections: readonly Connection[], named: readonly string[], sendTo: readonly string[], attached: string | null, names: Readonly<Record<string, string>> = {}): { person: string; question: OpenQuestion } | null {
   const spouse = planningAdults(stored)[1];
   const g = stored.setup.grocery ?? {};
   if (!spouse?.name || !stored.setup.feedbackAt || !spouseReached(stored, sendTo, attached)) return null;
   if (g.offered?.[spouse.id] || g.replied?.[spouse.id] || !adultsToConnect(stored, connections, named).includes(spouse.id)) return null;
-  const ask = ownAsk(stored, spouse, connections, named, names), app = askedApp(spouse, connections, named, names);
-  return ask && app ? { person: spouse.id, name: spouse.name, app, text: `${spouse.name}, ${ask}` } : null;
+  const c = othersConnection(spouse, connections, named);
+  if (!c) return null;
+  const app = appName(c.app, names), owner = connectedBy(stored, c);
+  return { person: spouse.id, question: { id: "own_account", find_out: `from ${spouse.name}, by name: whether they want to connect their own ${app} account too`,
+    why: `${owner ? `${owner}'s` : "the family's"} ${app} is connected; ${spouse.name}'s own orders count for the home as well`,
+    then: "pass their reply to tell; its answer says how to connect. Ask no one else about it" } };
+}
+
+/** Whose connection it is, by the name the family uses; "" when no one is known by name. */
+function connectedBy(stored: Stored, c: Connection): string {
+  const by = planningAdults(stored).find((a) => a.id === c.person || (isOwnerId(a.id) && isOwnerId(c.person)));
+  const node = stored.household.tree.find((n) => n.id === c.person);
+  return by?.name || (node && !unnamed(node) ? node.name : "");
 }
 
 /** What the connect step says to an adult who has none, when someone else's is connected: "Jaya's Zepto is connected. Want to
@@ -226,9 +237,7 @@ export function spouseAskDue(stored: Stored, connections: readonly Connection[],
 export function ownAsk(stored: Stored, adult: Adult, connections: readonly Connection[], named: readonly string[], names: Readonly<Record<string, string>> = {}): string | null {
   const c = othersConnection(adult, connections, named);
   if (!c) return null;
-  const by = planningAdults(stored).find((a) => a.id === c.person || (isOwnerId(a.id) && isOwnerId(c.person)));
-  const node = stored.household.tree.find((n) => n.id === c.person);
-  const name = by?.name || (node && !unnamed(node) ? node.name : "");
+  const name = connectedBy(stored, c);
   const label = appName(c.app, names);
   return name ? connectOwnAsk(name, label) : `Your family's ${label} is connected. Want to connect your own ${label} too?`;
 }

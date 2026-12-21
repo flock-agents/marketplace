@@ -19,8 +19,7 @@ import { boot } from "./testkit";
 import { reminder as routineReminder } from "./routines/reminders";
 import { routineEnv } from "./routines/ctx";
 import { inSlotOrder } from "./core/slots";
-import { reminderMessages } from "./messages";
-import { timeAskLine } from "./reminderAsks";
+import type { OrderedFact } from "./dailyFacts";
 import { emptyHousehold, emptySetup } from "./core/householdStore";
 import type { PlannedMeal, Plate } from "./core/types";
 import type { Which } from "./reminder";
@@ -165,12 +164,12 @@ describe("a week of shopping", () => {
       // Sunday night: the agent checks out the order the reminder made by itself, and records it placed and paid.
       [`${SUN}:evening`]: async (r) => {
         k.clock(SUN, 20);
-        await k.op("record_order", { order_id: r.ordered[0].order_id, placed: true, app_order_ref: "ZO-auto" });
-        await k.op("record_order", { order_id: r.ordered[0].order_id, paid: true });
+        await k.op("record_order", { order_id: r.facts.ordered[0].order_id, placed: true, app_order_ref: "ZO-auto" });
+        await k.op("record_order", { order_id: r.facts.ordered[0].order_id, paid: true });
       },
     };
 
-    type Row = { day: string; which: Which; meals: string[]; added: string[]; cart: string[]; ordered: string[]; feedback: string[] };
+    type Row = { day: string; which: Which; meals: string[]; added: string[]; cart: string[]; ordered: OrderedFact[] };
     const table: Row[] = [];
     for (const day of WEEK) for (const step of ["afternoon", "evening"] as const) {
       const key = `${day}:${step}`;
@@ -180,9 +179,8 @@ describe("a week of shopping", () => {
       const which: Which = "morning", date = nextDay(day);
       const outOfOpen = k.rows("orders").filter((o) => o.status !== "open").length;
       const ran = await k.run(which, day);
-      // The first message's last part also asks its time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
-      const once = key === `${MON}:evening` ? `\n\n${timeAskLine(null)}` : "";
-      const withOnce = (m: string[]) => [...m.slice(0, -1), `${m.at(-1)}${once}`];
+      // The first message also asks its time, once (reminderAsks.ts; Zepto is connected, so no connect offer).
+      const questions = key === `${MON}:evening` ? ["message_time"] : [];
       // Every message this week has something to say (and it always wakes the agent: Zepto is connected).
       expect(ran, key).not.toBeNull();
       const { wake, first: r, again } = ran!;
@@ -192,12 +190,12 @@ describe("a week of shopping", () => {
       const due = mealsDue(k, date);
       // In the day's reading order: Breakfast, then Kabir's tiffin (no slot time saved: a box is packed in the morning, slots.ts
       // byName), Lunch, Dinner.
-      expect(r.meals.map((m: any) => `${m.date} ${m.slot}`)).toEqual(inSlotOrder([], due, (m) => m.meal).map((m) => `${m.date} ${m.meal}`));
-      for (const m of r.messages) expect(m).not.toContain("Do you have");
-      // 3. A meal eaten out or ordered in has no dishes.
-      for (const m of r.meals.filter((x: any) => x.skip)) expect(m.dishes).toEqual([]);
-      // The second call (the agent's step 4, the messages it sends) is the same reminder: nothing added twice.
-      expect(again.messages).toEqual(withOnce(reminderMessages({ ...r, added: [] })));
+      const meals: any[] = r.facts.meals ?? [];
+      expect(meals.map((m) => `${m.date} ${m.meal}`)).toEqual(inSlotOrder([], due, (m) => m.meal).map((m) => `${m.date} ${m.meal}`));
+      // 3. Every dish of every meal is there; a meal eaten out or ordered in says so.
+      for (const m of due) for (const dish of m.dishRows) expect(meals.find((x) => x.meal === m.meal).dishes.toLowerCase(), `${date} ${m.meal}`).toContain(dish.name.toLowerCase());
+      // The second call (the agent's step 4, the facts it shares) is the same reminder: nothing added twice.
+      expect(again.facts).toEqual(r.facts);
       expect(again.added).toEqual([]);
       // Items due go on for tomorrow at the usual packs; one line per item and date across every cart, ever; none at 0.
       const tomorrow = nextDay(day);
@@ -206,25 +204,25 @@ describe("a week of shopping", () => {
       const lines = k.rows("order_lines");
       expect(lines.filter((l) => !l.qty)).toEqual([]);
       for (const l of lines) expect(lines.filter((x) => x.item === l.item && x.for_date === l.for_date)).toHaveLength(1);
-      // The shopping message says exactly tomorrow's lines on the open cart, once.
-      if (!r.ordered.length) {
+      // The cart is exactly tomorrow's lines on the open cart, once.
+      const cart = (r.facts.cart ?? []).flatMap((c: any) => c.items.map((i: any) => i.item));
+      if (!r.facts.ordered) {
         const open = k.rows("orders").find((o) => o.status === "open");
         const forTomorrow = open ? lines.filter((l) => l.order_id === open.id && l.for_date === tomorrow).map((l) => l.item) : [];
-        expect(r.cart_items).toEqual(forTomorrow);
+        expect(cart).toEqual(forTomorrow);
       }
       // 6. Nothing leaves an open cart without her yes, but on Sunday night, with Order without asking on.
       expect(k.rows("orders").filter((o) => o.status !== "open").length - outOfOpen).toBe(key === `${SUN}:evening` ? 1 : 0);
-      if (key !== `${SUN}:evening`) expect(r.ordered).toEqual([]);
-      // 7. No reminder asks about a dish (owner, 11 Dec): the plan message is the plan (none on a day with no meals), then the
-      //    shopping message.
-      expect(r.messages).toEqual(withOnce(reminderMessages(r)));
+      if (key !== `${SUN}:evening`) expect(r.facts.ordered).toBeUndefined();
+      // 7. No reminder asks about a dish (owner, 11 Dec): the only question all week is the message's time.
+      expect((r.facts.open_questions ?? []).map((q: any) => q.id)).toEqual(questions);
 
-      table.push({ day, which, meals: r.meals.map((m: any) => `${m.slot}${m.skip ? ` (${m.skip.replace("_", " ")})` : ""}`),
-        added: r.added.map((a: any) => a.item), cart: r.cart_items, ordered: r.ordered.map((o: any) => o.message), feedback: r.messages.filter((m: string) => /did you like it|OK to make (it|them)/i.test(m)) });
+      table.push({ day, which, meals: meals.map((m) => (due.find((x) => x.meal === m.meal)!.status === "cook" ? m.meal : `${m.meal} (${m.dishes})`)),
+        added: r.added.map((a: any) => a.item), cart, ordered: r.facts.ordered ?? [] });
       await after[key]?.(r);
     }
     if (process.env.SHOPPING_WEEK_TABLE) console.log(table.map((x) => [x.day.slice(5), x.which, x.meals.join(", ") || "-",
-      x.added.join(", ") || "-", x.cart.join(", ") || "-", x.feedback.join(", ") || "-", x.ordered.join(" ") || "-"].join(" | ")).join("\n"));
+      x.added.join(", ") || "-", x.cart.join(", ") || "-", JSON.stringify(x.ordered)].join(" | ")).join("\n"));
 
     const ALL = ["Breakfast", "Kabir's tiffin", "Lunch", "Dinner"];
     // The whole week, as the family saw it: meals covered, items put on, tomorrow's cart as said, next-day question.
@@ -232,14 +230,14 @@ describe("a week of shopping", () => {
     // out, so after each paid order it comes back on that window. A line not ordered is kept and not said again: Thursday and
     // Saturday evening have nothing new, so nothing is said (owner, 14 Dec evening). Thursday 8 pm orders Wednesday night's
     // lines, delivered Thursday, so bread is due again on Friday.
-    expect(table.map((x) => [x.day, x.which, x.meals, x.added, x.cart, x.feedback])).toEqual([
-      [MON, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [TUE, "morning", ALL, ["milk", "curd"], ["kabuli chana", "milk", "curd"], []],
-      [WED, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [THU, "morning", ALL, [], [], []],
-      [FRI, "morning", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"], []],
-      [SAT, "morning", ["Breakfast", "Lunch (eaten out)", "Dinner"], [], [], []],
-      [SUN, "morning", [], ["atta", "milk", "curd", "bread"], [], []],
+    expect(table.map((x) => [x.day, x.which, x.meals, x.added, x.cart])).toEqual([
+      [MON, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
+      [TUE, "morning", ALL, ["milk", "curd"], ["kabuli chana", "milk", "curd"]],
+      [WED, "morning", ALL, ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
+      [THU, "morning", ALL, [], []],
+      [FRI, "morning", ["Breakfast", "Lunch", "Dinner (ordering in)"], ["milk", "curd", "bread"], ["milk", "curd", "bread"]],
+      [SAT, "morning", ["Breakfast", "Lunch (eating out)", "Dinner"], [], []],
+      [SUN, "morning", [], ["atta", "milk", "curd", "bread"], []],
     ]);
 
     // Paid orders are purchases on their delivery day: milk, curd and bread were bought for these days.
@@ -266,12 +264,12 @@ describe("a week of shopping", () => {
     const auto = k.rows("orders").find((o) => o.reminder_key === `${NEXT_MON}:morning`);
     expect(auto).toMatchObject({ status: "paid", app_order_ref: "ZO-auto" });
     expect(k.rows("order_lines").filter((l) => l.order_id === auto.id).map((l) => [l.item, l.qty, l.source])).toEqual([["atta", 1, "low"], ["milk", 2, "low"], ["curd", 1, "low"], ["bread", 1, "low"]]);
-    expect(table.at(-1)!.ordered).toEqual(["Ordering this now: atta, Amul Taaza toned milk ×2, Mother Dairy dahi, Harvest Gold white bread on Zepto"]);   // atta has no price: no total
+    expect(table.at(-1)!.ordered.map((o) => [o.app, o.items.map((i) => [i.name_on_app ?? i.item, i.qty]), o.total])).toEqual([
+      ["Zepto", [["atta", 1], ["Amul Taaza toned milk", 2], ["Mother Dairy dahi", 1], ["Harvest Gold white bread", 1]], undefined]]);   // atta has no price: no total
     // Every other order was her yes.
     expect(k.rows("orders").filter((o) => o.status !== "open")).toHaveLength(yeses + 1);
 
-    // 7. No dish question all week (owner, 11 Dec); what she said of the besan cheela on her own is still kept.
-    expect(table.filter((x) => x.feedback.length)).toEqual([]);
+    // 7. What she said of the besan cheela on her own is kept.
     expect(k.rows("library").find((l) => l.name === "Besan cheela")).toBeTruthy();
   }, WEEK_TEST_MS);
 });
