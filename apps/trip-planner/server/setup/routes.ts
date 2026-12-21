@@ -27,7 +27,7 @@ export type SetupDeps = { model?: SetupModel; now?: () => Date; /** The app's ow
 
 /** What to do with the closing facts; `link` is the only thing in them that is passed on as it is. */
 const CLOSING_NOTE = "The setup is done, and the family does not know it yet. Tell them what helps, in your own words, in this chat: what happens now, and that the trip has a dashboard with its link (the link exactly as given, with nothing after it).";
-const CLOSING_NOTE_SEARCHING = `${CLOSING_NOTE} The app is finding options for what is not booked: a minute or so for flights and stays, longer for trains. You are woken with them when they are on the trip, so promise no time and look for none yourself.`;
+const CLOSING_NOTE_SEARCHING = `${CLOSING_NOTE} The app is finding options for what is not booked: a minute or so for flights and stays, longer for trains. Any that are found reach you as news; when none are, no news comes, so promise neither options nor a time, and look for none yourself. get_route shows where each part stands.`;
 /** Every leg and stay of this trip's own route has nothing to book: the closing save's find searches nothing. With no route
  *  of its own yet, the find builds one from the brief and searches it. */
 export function nothingToSearch(kit: Kit): boolean {

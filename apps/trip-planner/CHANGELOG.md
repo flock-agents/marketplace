@@ -4,8 +4,8 @@
 
 The setup hands the agent what it needs to know, never words to send (owner 2026-12-21).
 
-- `status` says what is still to find out, and why where it helps; the agent asks in its own words. What was asked is kept by item, as before, never by text.
-- The save that closes the setup answers `setup_closed` in place of `say`, `intro` and `instructions`: whether options are being found or everything is booked, and the dashboard with what it holds and its link. The agent tells the family what helps; the link goes exactly as given.
+- `status` says what is still to find out, by its key, and why where it helps (the skill no longer repeats it); the agent asks in its own words. What was asked is kept by item, as before, never by text.
+- The save that closes the setup answers `setup_closed` in place of `say`, `intro` and `instructions`: whether options are being found or everything is booked, and the dashboard with what it holds and its link. The agent tells the family what helps; the link goes exactly as given. Options that are found come as news; none found, none comes, and the note says so.
 
 ## 0.13.3-beta.1
 

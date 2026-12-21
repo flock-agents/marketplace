@@ -45,7 +45,8 @@ describe("(f) the save that closes the setup hands the agent the facts to tell t
     expect(r.setup_closed).toMatchObject({ trip: "Europe in December", everything_booked: false, finding_options: true, dashboard: { holds: "the route, stays and travel options", link: LINK } });
     expect(r.setup_closed.note).toContain("in your own words");
     expect(r.setup_closed.note).toContain("the link exactly as given, with nothing after it");
-    expect(r.setup_closed.note).toContain("You are woken with them when they are on the trip");
+    expect(r.setup_closed.note).toContain("when none are, no news comes, so promise neither options nor a time");
+    expect(r.setup_closed.note).not.toContain("You are woken with them");
     for (const k of ["say", "intro", "instructions"]) expect(r[k]).toBeUndefined();
   });
   it("the options reach the agent as news, with no link; status hands out no closing facts", async () => {

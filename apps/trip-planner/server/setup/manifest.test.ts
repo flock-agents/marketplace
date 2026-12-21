@@ -4,7 +4,6 @@ import { describe, it, expect } from "bun:test";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { OPERATION_NAMES } from "../agentOps";
-import { KEYS } from "./items";
 
 const root = join(import.meta.dir, "..", "..");
 const app = JSON.parse(readFileSync(join(root, "flock.app.json"), "utf8"));
@@ -90,7 +89,9 @@ describe("the trip-setup skill", () => {
     expect(skill).toContain("Ask none of its questions yet");
   });
   it("lists what each key needs, for the agent to ask in its own words (owner 2026-12-21)", () => {
-    for (const k of KEYS) expect(skill).toContain(`| ${k} | `);
+    // What each key needs is written once, in status (items.ts NEEDS).
+    expect(skill).not.toContain("| Key |");
+    expect(skill).toContain("`status` names each item by\nits key and says what it needs");
     expect(skill).toContain("The words are yours; a known answer is asked back with what was saved, for a yes or a correction");
     expect(skill).not.toMatch(/word for word|\{\{heard\}\}/);
   });
@@ -157,7 +158,7 @@ describe("the trip-setup skill", () => {
   it("(f, live 35895) the setup's end: the save that closes it answers the facts, told once in the agent's own words, the link as given", () => {
     const t = skill.replace(/\s+/g, " ");
     expect(t).toContain("The save that closes the setup answers `setup_closed`");
-    expect(t).toContain("Tell the family what helps, once, in your own words; the link goes exactly as given.");
+    expect(t).toContain("where the trip stands, and in its `note` what to do with it");   // how to tell it is said once, in the note
   });
   it("(b, live 35895) the mix of trains and flights is the family's call: their answer is saved and found again", () => {
     expect(skill).toContain("flights both ways or trains both ways is the family's to settle");

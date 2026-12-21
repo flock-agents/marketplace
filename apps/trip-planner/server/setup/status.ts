@@ -21,7 +21,7 @@ export function setupStatus(kit: Pick<Kit, "db">): SetupStatus {
     if (state === "skipped") continue;
     const heard = heardOf(key, v);
     const answered = filled(key, v) || (state === "confirmed" && NOTHING_IS_AN_ANSWER.includes(key));
-    if (!answered) { asked.push(key); open.push(`Still to find out: ${NEEDS[key]}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); continue; }
+    if (!answered) { asked.push(key); open.push(`Still to find out: ${key}: ${NEEDS[key]}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); continue; }
     if (state === "confirmed") continue;
     // Known, or saved before this setup kept states: asked back, never closed on its own.
     asked.push(key);

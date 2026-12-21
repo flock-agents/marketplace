@@ -69,7 +69,7 @@ describe("the trip's setup status", () => {
     expect(back[1]).toContain("30 Dec");
     expect(back[2]).toContain("2 adults");
     expect(back[2]).toContain("6");
-    expect(asks(s.focus)).toEqual([`Still to find out: ${NEEDS.musts}`]);
+    expect(asks(s.focus)).toEqual([`Still to find out: musts: ${NEEDS.musts}`]);
     for (const k of ["from", "stay", "fare", "sites"] as const) expect(s.focus).not.toContain(NEEDS[k]);
     expect(s.focus).toContain("Ask all of these in one short message");
     expect(s.act_now).toBeUndefined();
