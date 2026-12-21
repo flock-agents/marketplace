@@ -476,7 +476,7 @@ describe("fix round 6", () => {
 describe("a plate this request does not ask about", () => {
   it("fails only for a broken hard rule in the scorer, and stays as it is in the plan and the revise unless a hard rule breaks on it", () => {
     expect(SCORER_SYSTEM.replace(/\s+/g, " ")).toContain("In a change, a plate that is as it was before this request (no change shown for that person at this meal) and that this request does not ask about fails only for a broken hard rule, never for a wish.");
-    const rule = "In a change the family asked for, a plate this request does not ask about stays as it is, unless a hard rule breaks on it.";
+    const rule = "In a change the family asked for, a plate this request does not ask about stays as it is, unless a hard rule breaks on it or a dish asked for at that meal goes on it because the meal is cooked once.";
     const base = { household: HOME, today: "2026-12-01", targets: [], fixed: [], history: [], dishNotes: [], newDishesPerWeek: 2 };
     for (const purpose of ["plan", "revise"] as const) expect(planPrompt(base as never, purpose).system.replace(/\s+/g, " ")).toContain(rule);
   });

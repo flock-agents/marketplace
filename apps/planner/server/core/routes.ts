@@ -54,7 +54,7 @@ export function withShortLines(view: string | null, short: readonly Short[], dat
 /** How the Butler sends a plan's message (before the first plan). */
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
 /** What the Butler writes for update_plan (owner, 21 Dec): plan_update only says a change is needed and carries none of its words. */
-export const WRITE_CHANGE = "plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), and pass plan_update's own fields as they are";
+export const WRITE_CHANGE = "plan_update only says the plan needs a change: write the whole change yourself, from what the family said and what you said just before (who it is for, which meals, what it replaces or adds, in the family's words where you can), list each meal it names in `meals`, one entry per date and meal, and pass plan_update's own fields as they are";
 /** In tell's answer when a plan update is owed (plan_update): the instruction itself, ahead of the focus, which may say something
  *  else. After the first plan (owner 19 Dec) update_plan answers facts, which the Butler answers in its own words. */
 export const UPDATE_PLAN_NEXT = "Call planner_update_plan now (" + WRITE_CHANGE + "), in this same turn, before you reply; then answer the family from its answer as its `facts_say` says (`ok: false`: as its `facts_say` says too). Say nothing before it.";
