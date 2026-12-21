@@ -25,8 +25,10 @@ import { _setLogForTesting } from "../drafts/card";
 import { allOps } from "../registry";
 import { replyAddressingOf, followUpAddressingOf, confirmedByWrite, newestMessageKey, _resetAddressingForTesting, ADDRESSING_FRESH_MS } from "../drafts/addressing";
 import { getFollowUp, putFollowUp } from "../routines/follow-up-store";
+import { ownAddressSet } from "../lib/own-message";
 
 const ME = "me@acme.com";
+const OWN = ownAddressSet([ME]);
 const A1 = "acct-1";
 const T1 = "thread-1";
 const TOKEN = "app-token";
@@ -45,7 +47,7 @@ function platform(): any {
   return {
     appId: "email-desk", pairedAgent: { id: "ia-1", name: "Inbox Assistant" }, dataDir: "test", configured: true,
     connectors: {
-      accounts: async () => ({ ok: true, data: { accounts: [{ accountId: A1, email: ME, label: null }] } }),
+      accounts: async () => ({ ok: true, data: { accounts: [{ accountId: A1, email: ME, label: null }, { accountId: "acct-2", email: "me@home.com", label: null }] } }),
       readTurn: async (account: string) => ({ ok: true, data: { turnId: `turn-${account}`, accountId: account, release: async () => {} } }),
       exec: async (req: any) => {
         if (req.functionName === "getThread") { threadReads++; return gmailFails ? { ok: false, reason: "mailbox busy" } : { ok: true, data: gmailThread }; }
@@ -103,23 +105,41 @@ afterEach(() => {
 const cardContext = () => published[published.length - 1]?.context ?? null;
 const STAMP = ["asha@acme.com", "sam@acme.com", "ravi@acme.com"];
 
+describe("the person's other mailbox is the person", () => {
+  const BOTH = ownAddressSet([ME, "me@home.com"]);
+  test("a message from it is not someone to answer, and it is never among who the reply reaches", () => {
+    expect(replyAddressingOf(threadWith({ from: "Me <me@home.com>" }), BOTH)).toBeNull();
+    expect(replyAddressingOf(threadWith({ to: [ME, "me@home.com"] }), BOTH)?.recipients).toEqual(STAMP);
+  });
+  test("the card's set leaves it out", async () => {
+    gmailThread = threadWith({ to: [ME, "me@home.com"] });
+    await call("reply_context", { threadId: T1 });
+    await call("create_draft", { threadId: T1, body: "Hi all, Tuesday works." });
+    expect(cardContext().replyAllRecipients).toEqual(STAMP);
+  });
+  test("a follow-up on a message sent from it reaches that message's To and Cc, the person left out", () => {
+    const sent = { messages: [newest({ from: "Me <me@home.com>", to: ["me@acme.com", "Asha Rao <asha@acme.com>"], cc: ["sam@acme.com"], replyTo: ["me@home.com"] })] };
+    expect(followUpAddressingOf(sent, BOTH)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com", recipients: ["asha@acme.com", "sam@acme.com"] });
+  });
+});
+
 describe("replyAddressingOf", () => {
   test("the newest message's sender, then its To and Cc, minus the mailbox", () => {
-    expect(replyAddressingOf(threadWith(), ME)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com, ravi@acme.com", recipients: STAMP });
-    expect(replyAddressingOf(threadWith({ cc: [] }), "ME@acme.com")).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "", recipients: ["asha@acme.com"] });
+    expect(replyAddressingOf(threadWith(), OWN)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com, ravi@acme.com", recipients: STAMP });
+    expect(replyAddressingOf(threadWith({ cc: [] }), ownAddressSet(["ME@acme.com"]))).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "", recipients: ["asha@acme.com"] });
     // A Reply-To that is the sender itself changes nothing.
-    expect(replyAddressingOf(threadWith({ replyTo: ["asha@ACME.com"] }), ME)?.recipients).toEqual(STAMP);
+    expect(replyAddressingOf(threadWith({ replyTo: ["asha@ACME.com"] }), OWN)?.recipients).toEqual(STAMP);
   });
 
   test("null when the read cannot say who Reply all reaches", () => {
-    expect(replyAddressingOf(threadWith({ replyTo: ["lists@acme.com"] }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith({ replyToKnown: false }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith({ replyToKnown: undefined, replyTo: undefined }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith({ from: `Me <${ME}>` }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith({ cc: undefined }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith({ from: "Asha" }), ME)).toBeNull();
-    expect(replyAddressingOf(threadWith(), "")).toBeNull();
-    expect(replyAddressingOf({ messages: [] }, ME)).toBeNull();
+    expect(replyAddressingOf(threadWith({ replyTo: ["lists@acme.com"] }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ replyToKnown: false }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ replyToKnown: undefined, replyTo: undefined }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ from: `Me <${ME}>` }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ cc: undefined }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith({ from: "Asha" }), OWN)).toBeNull();
+    expect(replyAddressingOf(threadWith(), ownAddressSet([]))).toBeNull();
+    expect(replyAddressingOf({ messages: [] }, OWN)).toBeNull();
   });
 });
 
@@ -298,14 +318,14 @@ describe("a follow-up draft the routine woke the agent for", () => {
   });
 
   test("followUpAddressingOf: the person's newest message reaches its To and Cc; anyone else's, or a foreign Reply-To, none", () => {
-    expect(followUpAddressingOf(followUpThread(), ME)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com", recipients: ["asha@acme.com", "sam@acme.com"] });
-    expect(followUpAddressingOf(threadWith(), ME)).toBeNull();
+    expect(followUpAddressingOf(followUpThread(), OWN)).toEqual({ to: "Asha Rao <asha@acme.com>", cc: "sam@acme.com", recipients: ["asha@acme.com", "sam@acme.com"] });
+    expect(followUpAddressingOf(threadWith(), OWN)).toBeNull();
     const t = followUpThread();
     t.messages[1] = { ...t.messages[1]!, replyTo: ["other@acme.com"] } as any;
-    expect(followUpAddressingOf(t, ME)).toBeNull();
+    expect(followUpAddressingOf(t, OWN)).toBeNull();
     const u = followUpThread();
     u.messages[1] = { ...u.messages[1]!, replyToKnown: false } as any;
-    expect(followUpAddressingOf(u, ME)).toBeNull();
+    expect(followUpAddressingOf(u, OWN)).toBeNull();
   });
 });
 
@@ -355,7 +375,7 @@ describe("the write's own facts confirm the set without a second read", () => {
   });
 
   test("confirmedByWrite: order and case of addresses do not matter; spacing in the time does not either", () => {
-    const candidate = { addressing: replyAddressingOf(threadWith(), ME)!, newestKey: newestMessageKey(threadWith())! };
+    const candidate = { addressing: replyAddressingOf(threadWith(), OWN)!, newestKey: newestMessageKey(threadWith())! };
     expect(confirmedByWrite(candidate, facts({ reply: { to: ["ASHA@acme.com"], cc: ["ravi@acme.com", "sam@acme.com"], bcc: [] } }))).toEqual(candidate.addressing);
     expect(confirmedByWrite(candidate, facts({ newestMessage: { from: "asha@acme.com", date: "Mon,\u202f23 Nov 2026,  09:00" } }))).toEqual(candidate.addressing);
     expect(confirmedByWrite(candidate, null)).toBeNull();

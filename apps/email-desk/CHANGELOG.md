@@ -3,8 +3,8 @@
 ## 3.3.3-beta.1
 
 - A run that read your mail no longer posts a line about each mail, or that no drafts were made. A draft shows itself; mail that needs no reply is not news.
-- A draft is never titled or addressed to you because you had already answered in Gmail. Whether a message is yours is decided in one place: sent mail, any of your own addresses, or the address Gmail itself marks as "me".
-- The card and its chat line name the people Gmail put on the reply, Cc included.
+- A draft is never titled or addressed to you because you had already answered in Gmail. Whether a message is yours is decided in one place: sent mail, any of your own addresses, or an address Gmail itself marks as "me" on the thread. Follow-ups, who a reply reaches and who wrote last all use it, so your other mailbox or an alias is never someone else.
+- The card and its chat line name the people Gmail put on the reply, Cc included. The title names the first of them who is not you.
 - `reply_context` says who wrote last and when (`wroteLast`). When it was you, your assistant writes nothing, unless it is a follow-up or you asked.
 - Your assistant now judges for itself whether a mail reads as sent by a system, whatever address it comes from.
 

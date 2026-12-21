@@ -25,7 +25,7 @@ import { releaseThreadHold, settleUnconfirmedSend, threadSendInDoubt } from "./d
 import { tryAfterText, voiceStateFor, voiceLearningUntil } from "./voice/crawl";
 import { processTimezone } from "./lib/local-day";
 import { resolveDeskThread } from "./desk-thread";
-import { ownAddresses } from "./own-addresses";
+import { ownAddressesOn } from "./own-addresses";
 import { followUpAwaitingDraft, markFollowUpDrafted } from "./routines/follow-up-store";
 
 export interface OpCtx {
@@ -184,7 +184,7 @@ async function writeNewDraft(accountId: string, threadId: string, body: string, 
     await withdrawDraftCard(ctx.platform, open.id);
   }
 
-  const answered = answeredMessage(db, accountId, threadId, await ownAddresses(ctx.platform));
+  const answered = answeredMessage(db, accountId, threadId, await ownAddressesOn(ctx.platform, accountId, threadId));
   // Gmail's own Reply all sets who the reply reaches; the skill still asks for a `to` and a subject.
   const params: Record<string, unknown> = { threadId, to: answered?.address || answered?.from || "", body };
   if (answered?.subject) params.subject = answered.subject;
@@ -228,9 +228,9 @@ async function confirmAfterWrite(
   platform: PlatformContext, accountId: string, threadId: string, candidate: DraftAddressing, followUp = false,
 ): Promise<ReplyAddressing | null> {
   try {
-    const { liveThreadRead, mailboxAddress } = await import("./reply-context");
+    const { liveThreadRead } = await import("./reply-context");
     const reread = await liveThreadRead(platform, accountId, threadId);
-    return confirmedAddressing(candidate, reread, await mailboxAddress(platform, accountId), followUp);
+    return confirmedAddressing(candidate, reread, await ownAddressesOn(platform, accountId, threadId), followUp);
   } catch { return null; }
 }
 

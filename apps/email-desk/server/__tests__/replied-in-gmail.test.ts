@@ -17,6 +17,7 @@ import { closeIfRepliedInGmail, _setRepliedLogForTesting } from "../replied-in-g
 import { runFollowUpForAccount, _resetFollowUpPassMemoryForTesting, type FollowUpDeps } from "../routines/follow-up";
 import { readThreadInTurn } from "../desk-thread";
 import { gatherNewMail } from "../routines/gather";
+import { appendEvents, normalizeInboxRow } from "../journal";
 
 const OWNER = "shiva@bimacred.com";
 const OTHER_OWN = "shiva.home@gmail.com";
@@ -124,6 +125,14 @@ describe("the person replied in Gmail", () => {
     const draft = seedDraft();
     const { p } = platform();
     const out = await closeIfRepliedInGmail(p, ACCT, THREAD, read(priya(PRIYA_AT), me(MY_REPLY_AT, OTHER_OWN)));
+    expect(out.draftClosed).toBe(true);
+    expect(getDraft(db, draft.id)!.sentBy).toBe("replied-in-gmail");
+  });
+
+  test("a reply from an alias Gmail marks me on the thread's listed row counts as the person's", async () => {
+    const draft = seedDraft();
+    appendEvents(db, ACCT, [normalizeInboxRow({ id: THREAD, from: "me <desk@example.com>", subject: "MSA", chips: [{ name: "me", email: "desk@example.com" }] }, ACCT)]);
+    const out = await closeIfRepliedInGmail(platform().p, ACCT, THREAD, read(priya(PRIYA_AT), me(MY_REPLY_AT, "desk@example.com")));
     expect(out.draftClosed).toBe(true);
     expect(getDraft(db, draft.id)!.sentBy).toBe("replied-in-gmail");
   });

@@ -171,6 +171,14 @@ describe("reply_context", () => {
     expect((await call("reply_context", { threadId: T1 })).json.wroteLast).toBeNull();
   });
 
+  test("wroteLast: an alias Gmail marks me on the thread's listed row is the person; the same address with no mark is not", async () => {
+    gmailThread.messages.push({ from: "Desk <hello@acme.com>", to: ["asha@acme.com"], cc: [], date: "Mon, 23 Nov 2026, 10:15", body: "Yes, see you then." });
+    expect((await call("reply_context", { threadId: T1 })).json.wroteLast.who).toBe("someone else");
+    appendEvents(db, A1, [normalizeInboxRow({ id: T1, from: "me <hello@acme.com>", subject: "Tuesday?", snippet: "Yes, see you then.", dateFull: "Mon, Nov 23, 2026, 10:15 AM",
+      chips: [{ name: "Asha Rao", email: "asha@acme.com" }, { name: "me", email: "hello@acme.com" }] }, A1, new Date(Date.UTC(2026, 10, 23, 10, 15)))]);
+    expect((await call("reply_context", { threadId: T1 })).json.wroteLast.who).toBe("the person");
+  });
+
   test("an open draft shows as existingDraft; a sent one does not", async () => {
     const made = await call("create_draft", { threadId: T1, body: "Hi Asha, Tuesday works." });
     expect(made.json.id).toBeTruthy();

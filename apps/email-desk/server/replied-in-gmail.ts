@@ -18,7 +18,7 @@ import { createTransport, readAppEnv, type PlatformContext, type Result } from "
 import { getStore } from "./store";
 import { extractEmailAddress } from "./lib/email-address";
 import { isOwnMessage, ownAddressSet } from "./lib/own-message";
-import { ownAddresses } from "./own-addresses";
+import { ownAddresses, withThreadAliases } from "./own-addresses";
 import { parseGmailDateTime } from "./lib/gmail-date";
 import { markDraftRepliedInGmail, openDraftForThread } from "./drafts/records";
 import { withdrawDraftCard } from "./drafts/card";
@@ -71,7 +71,7 @@ export async function closeIfRepliedInGmail(
     if (!accountId || !threadId || !newest || typeof newest !== "object") return NOTHING;
     const from = extractEmailAddress(str(newest.from));
     if (!from) return NOTHING;
-    const own = opts.own ? ownAddressSet(opts.own) : await ownAddresses(platform);
+    const own = withThreadAliases(opts.own ? ownAddressSet(opts.own) : await ownAddresses(platform), accountId, threadId);
     if (!isOwnMessage(newest, own)) return NOTHING;
 
     const out: RepliedOutcome = { ...NOTHING, replied: true };

@@ -13,7 +13,7 @@ import { MEMORY_FACTS, senderOf, threadFromRead, topicTerms, wroteLastOf, type C
 import type { DraftRefusal } from "./drafts/rules";
 import { getDraftForThread } from "./drafts/records";
 import type { OpCtx } from "./ops";
-import { ownAddresses } from "./own-addresses";
+import { ownAddressesOn } from "./own-addresses";
 import { readThreadInTurn, resolveDeskThread } from "./desk-thread";
 import { voiceStateFor as crawlVoiceState, type VoiceState } from "./voice/crawl";
 import { followUpAddressingOf, newestMessageKey, noteThreadRead, replyAddressingOf } from "./drafts/addressing";
@@ -89,16 +89,6 @@ async function readThread(ctx: OpCtx, accountId: string, threadId: string, fetch
   return live ?? { thread: storedThread(accountId, threadId), read: null };
 }
 
-
-/** The copy's own address for a mailbox, to tell the person's messages from the sender's. */
-export async function mailboxAddress(platform: PlatformContext, accountId: string): Promise<string> {
-  try {
-    const r = await platform.connectors.accounts?.("gmail");
-    if (r?.ok) return (r.data?.accounts ?? []).find((a) => a.accountId === accountId)?.email ?? "";
-  } catch { /* the sender then falls back to the newest message's */ }
-  return "";
-}
-
 /** What memory holds on the thread's topic, else on its sender (keyword search needs every term to match, so the topic
  *  alone; the sender only as a fallback). Best effort: a draft from the thread alone is better than none. */
 async function senderFacts(platform: PlatformContext, subject: string, sender: string): Promise<string[]> {
@@ -124,14 +114,13 @@ export async function replyContext(
 
   const got = await readThread(ctx, accountId, threadId, where.read);
   const thread = got.thread ?? { subject: "", messages: [] };
-  const mailbox = await mailboxAddress(ctx.platform, accountId);
-  const own = await ownAddresses(ctx.platform);
+  const own = await ownAddressesOn(ctx.platform, accountId, threadId);
   const sender = senderOf(thread.messages, own);
   // Who a reply written from this read reaches (drafts/addressing.ts): only Gmail's own read can say; a journal read
   // cannot, and replaces an earlier read that could.
   // A follow-up on the person's own newest message (an "always" rule's) reaches that message's To and Cc.
-  noteThreadRead(accountId, threadId, got.read ? replyAddressingOf(got.read, mailbox) : null, got.read ? newestMessageKey(got.read) : null,
-    got.read ? followUpAddressingOf(got.read, mailbox) : null);
+  noteThreadRead(accountId, threadId, got.read ? replyAddressingOf(got.read, own) : null, got.read ? newestMessageKey(got.read) : null,
+    got.read ? followUpAddressingOf(got.read, own) : null);
   const facts = await senderFacts(ctx.platform, thread.subject, sender);
 
   const voice = voiceBlockFor(accountId);

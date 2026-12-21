@@ -1,8 +1,9 @@
-// Is this message the person's own? The one answer to that question, for the card, the draft gate, reply_context and the
-// follow-up settle. A message is theirs when it is a sent-folder row, when it is from one of their own addresses, or when
-// Gmail itself labels its sender "me" (the address may then be an alias Flock does not list). An inbox read lists a thread
-// by its newest message, so the person's own reply is journaled from there too, with no folder mark: the folder alone
-// never answers this.
+// Is this the person themselves: a message of theirs (isOwnMessage), an address of theirs (isOwnAddress)? The one answer to
+// that question, for the card, who a reply reaches, the draft gate, reply_context and the follow-ups. A message is theirs when
+// it is a sent-folder row, when it is from one of their own addresses, or when Gmail itself labels its sender "me" (the address
+// may then be an alias Flock does not list). An inbox read lists a thread by its newest message, so the person's own reply is
+// journaled from there too, with no folder mark: the folder alone never answers this. Which addresses are theirs is
+// own-addresses.ts's.
 import { extractEmailAddress, isAddress } from "./email-address";
 
 export const SENT_FOLDER = "sent";
@@ -27,9 +28,13 @@ export function meChipAddress(raw: Raw): string {
   return me ? String(me.email).trim() : "";
 }
 
+/** One address, bare or as "Name <address>". */
+export const isOwnAddress = (address: unknown, own: OwnAddresses): boolean =>
+  typeof address === "string" && own.has(extractEmailAddress(address));
+
 /** `from`: the sender, as an address or "Name <address>". `raw`: the listed row, when the message came from the journal. */
 export function isOwnMessage(m: { from?: unknown; raw?: Raw }, own: OwnAddresses): boolean {
   if (isSentRow(m)) return true;
   const from = typeof m.from === "string" ? extractEmailAddress(m.from) : "";
-  return !!from && (own.has(from) || from === meChipAddress(m.raw).toLowerCase());
+  return !!from && (isOwnAddress(from, own) || from === meChipAddress(m.raw).toLowerCase());
 }

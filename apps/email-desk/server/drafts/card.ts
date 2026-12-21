@@ -8,8 +8,8 @@
 import type { Database } from "bun:sqlite";
 import type { PlatformContext } from "@flock/app-sdk";
 import { rfc5322Actor } from "../journal";
-import { isOwnMessage, type OwnAddresses } from "../lib/own-message";
-import { ownAddresses } from "../own-addresses";
+import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
+import { ownAddressesOn } from "../own-addresses";
 import { PREVIEW_SEPARATOR, THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { getStore } from "../store";
 import type { DraftRecord } from "./records";
@@ -116,22 +116,25 @@ export function answeredMessage(db: Database, accountId: string, threadId: strin
 }
 
 /** Who the draft goes to, as the card and Flock's line say it: the people Gmail put on the reply, else the set a rule may
- *  send to, else the sender of the message being answered. `name` is the first of them, for the title. */
-function recipientsShown(draft: DraftRecord, m: AnsweredMessage | null): { to: string; cc: string; name: string } {
+ *  send to, else the sender of the message being answered. `name` is the first of them who is not the person, for the title
+ *  (Gmail puts the person's own other mailbox first when it wrote last). */
+function recipientsShown(draft: DraftRecord, m: AnsweredMessage | null, own: OwnAddresses): { to: string; cc: string; name: string } {
   const composed = draft.composedReply;
   if (!composed) return { to: draft.replyAll?.to ?? m?.from ?? "", cc: draft.replyAll?.cc ?? "", name: rfc5322Actor(draft.replyAll?.to ?? "").name || m?.name || "" };
   // Gmail's compose gives bare addresses; the names are the ones already known on this thread.
   const known = new Map([m?.from, draft.replyAll?.to].map((who) => rfc5322Actor(who)).filter((a) => a.email).map((a) => [a.email.toLowerCase(), a.name]));
   const nameOf = (address: string): string => known.get(address) || address;
-  return { to: composed.to.map((a) => shown(nameOf(a), a)).join(", "), cc: composed.cc.join(", "), name: nameOf(composed.to[0]!) };
+  const other = [...composed.to, ...composed.cc].find((a) => !isOwnAddress(a, own)) ?? composed.to[0]!;
+  return { to: composed.to.map((a) => shown(nameOf(a), a)).join(", "), cc: composed.cc.join(", "), name: nameOf(other) };
 }
 
 /** Publishes (or re-publishes) the draft's card as it stands now. Never throws: the draft is already in Gmail, and a card
  *  that failed is logged, not a failed draft. */
 export async function publishDraftCard(platform: PlatformContext, draft: DraftRecord, opts: { republished?: boolean } = {}): Promise<boolean> {
   try {
-    const m = answeredMessage(getStore(), draft.accountId, draft.threadId, await ownAddresses(platform));
-    const goesTo = recipientsShown(draft, m);
+    const own = await ownAddressesOn(platform, draft.accountId, draft.threadId);
+    const m = answeredMessage(getStore(), draft.accountId, draft.threadId, own);
+    const goesTo = recipientsShown(draft, m, own);
     const blocks: Record<string, unknown>[] = [];
     if (m) {
       blocks.push({

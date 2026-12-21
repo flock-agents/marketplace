@@ -35,7 +35,7 @@ describe("the card", () => {
   let published: any[];
   const platform = () => ({
     pairedAgent: { id: "ia-1", name: "Inbox Assistant" },
-    connectors: { accounts: async () => ({ ok: true, data: { accounts: [{ accountId: ACCOUNT, email: ME, label: null }] } }) },
+    connectors: { accounts: async () => ({ ok: true, data: { accounts: [{ accountId: ACCOUNT, email: ME, label: null }, { accountId: "acct-2", email: "me@home.com", label: null }] } }) },
     tasks: { publish: async (t: any) => { published.push(t); return { ok: true, data: {} }; } },
   }) as any;
   const at = (hour: number) => new Date(Date.UTC(2026, 10, 23, hour));
@@ -66,6 +66,13 @@ describe("the card", () => {
     expect(c.draft).toMatchObject({ to: "ravi@acme.com, Asha Rao <asha@acme.com>", cc: "sam@acme.com" });
     expect(c.context.replyAllRecipients).toBeUndefined();
     expect(c.context.to).toBeUndefined();
+  });
+
+  test("the person's other mailbox wrote last, so Gmail puts it first in To: the title names the other person", async () => {
+    inbox("Asha Rao <asha@acme.com>", "Are you free on Tuesday?", 9);
+    inbox("Me <me@home.com>", "Yes, I am.", 10);
+    expect((await publish({ reply: { to: ["me@home.com", "asha@acme.com"], cc: [], bcc: [] } })).title).toBe("Reply to Asha Rao");
+    expect((await publish({ reply: { to: ["me@home.com"], cc: ["asha@acme.com"], bcc: [] } })).title).toBe("Reply to Asha Rao");
   });
 
   test("a thread only the person wrote on: Gmail's To names who it goes to", async () => {

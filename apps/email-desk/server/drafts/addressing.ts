@@ -3,9 +3,9 @@
 // reply reaches (`to`, `cc`) and the set itself (`replyAllRecipients`), never the model's words.
 //
 // The set comes from Gmail's own read of the thread (reply_context's live getThread, the read the reply is written from):
-// the newest message's sender plus everyone on its To and Cc, minus the mailbox. Gmail's Reply all on that message reaches
-// exactly them, and only when nothing points the reply elsewhere: a Reply-To naming anyone but the sender, or a read that
-// could not tell (no verified header rows, a cached read), gives no set. Nor does a newest message the person wrote
+// the newest message's sender plus everyone on its To and Cc, minus the person (own-message.ts). Gmail's Reply all on that
+// message reaches exactly them, and only when nothing points the reply elsewhere: a Reply-To naming anyone but the sender,
+// or a read that could not tell (no verified header rows, a cached read), gives no set. Nor does a newest message the person wrote
 // themselves, a read older than ADDRESSING_FRESH_MS when the draft is written, or a draft Gmail did not open as the reply
 // the set needs (more than one person and not Reply all). No set: the card carries none, and no rule sends it (fail
 // closed). The set is kept on the draft's row, so every publish of its card carries the same.
@@ -15,6 +15,7 @@
 // again once the draft is written (confirmedAddressing): only when that read's newest message is the same one, reaching
 // the same people, does the draft keep the set. A message that came in between, or a read that fails, gives none.
 import { extractEmailAddress } from "../lib/email-address";
+import { isOwnAddress, isOwnMessage, type OwnAddresses } from "../lib/own-message";
 
 export interface ReplyAddressing {
   /** The newest message's sender, as Gmail shows it ("Name <addr>"). */
@@ -35,48 +36,46 @@ const address = (raw: unknown): string | null => {
 };
 
 /** Who Gmail's Reply all on the read's newest message reaches, or null when the read cannot say (see the file header). */
-export function replyAddressingOf(read: unknown, mailbox: string): ReplyAddressing | null {
-  const own = (mailbox || "").trim().toLowerCase();
-  if (!own) return null;
+export function replyAddressingOf(read: unknown, own: OwnAddresses): ReplyAddressing | null {
+  if (own.size === 0) return null;
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
   const last = messages[messages.length - 1];
   if (!last || typeof last !== "object") return null;
   const from = address(last.from);
-  if (!from || from === own) return null;
+  if (!from || isOwnMessage(last, own)) return null;
   if (last.replyToKnown !== true || !Array.isArray(last.replyTo)) return null;
   if (!last.replyTo.every((r: unknown) => address(r) === from)) return null;
   if (!Array.isArray(last.to) || !Array.isArray(last.cc)) return null;
   const others: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || a === own || a === from || others.includes(a)) continue;
+    if (!a || isOwnAddress(a, own) || a === from || others.includes(a)) continue;
     others.push(a);
   }
   return { to: String(last.from).trim(), cc: others.join(", "), recipients: [from, ...others] };
 }
 
 /**
- * Who Gmail's Reply all on the person's OWN newest message reaches: its To and Cc, minus the mailbox (owner decision
+ * Who Gmail's Reply all on the person's OWN newest message reaches: its To and Cc, minus the person (owner decision
  * 2026-11-23: an "always follow up" rule's draft is a reply to the person's own unanswered message). Null when the newest
  * message is anyone else's, or when the read cannot say (no verified header rows, a Reply-To naming anyone else, no To or
  * Cc list). `to` is the first To as shown, `cc` everyone else.
  */
-export function followUpAddressingOf(read: unknown, mailbox: string): ReplyAddressing | null {
-  const own = (mailbox || "").trim().toLowerCase();
-  if (!own) return null;
+export function followUpAddressingOf(read: unknown, own: OwnAddresses): ReplyAddressing | null {
+  if (own.size === 0) return null;
   const messages = Array.isArray((read as { messages?: unknown })?.messages) ? (read as { messages: any[] }).messages : [];
   const last = messages[messages.length - 1];
   if (!last || typeof last !== "object") return null;
-  if (address(last.from) !== own) return null;
+  if (!isOwnMessage(last, own)) return null;
   if (last.replyToKnown !== true || !Array.isArray(last.replyTo)) return null;
-  if (!last.replyTo.every((r: unknown) => address(r) === own)) return null;
+  if (!last.replyTo.every((r: unknown) => isOwnAddress(r, own))) return null;
   if (!Array.isArray(last.to) || !Array.isArray(last.cc)) return null;
-  const firstTo = last.to.find((raw: unknown) => { const a = address(raw); return !!a && a !== own; });
+  const firstTo = last.to.find((raw: unknown) => { const a = address(raw); return !!a && !isOwnAddress(a, own); });
   if (typeof firstTo !== "string") return null;
   const recipients: string[] = [];
   for (const raw of [...last.to, ...last.cc]) {
     const a = address(raw);
-    if (!a || a === own || recipients.includes(a)) continue;
+    if (!a || isOwnAddress(a, own) || recipients.includes(a)) continue;
     recipients.push(a);
   }
   return { to: firstTo.trim(), cc: recipients.slice(1).join(", "), recipients };
@@ -127,9 +126,9 @@ export function addressingForDraft(accountId: string, threadId: string, replyMod
 
 /** The set, when Gmail's read of the thread taken after the draft was written (`reread`, null when it failed) shows the
  *  same newest message reaching the same people; else null. */
-export function confirmedAddressing(candidate: DraftAddressing, reread: unknown, mailbox: string, followUp = false): ReplyAddressing | null {
+export function confirmedAddressing(candidate: DraftAddressing, reread: unknown, own: OwnAddresses, followUp = false): ReplyAddressing | null {
   if (!reread || newestMessageKey(reread) !== candidate.newestKey) return null;
-  const now = followUp ? followUpAddressingOf(reread, mailbox) : replyAddressingOf(reread, mailbox);
+  const now = followUp ? followUpAddressingOf(reread, own) : replyAddressingOf(reread, own);
   if (!now || now.to !== candidate.addressing.to || now.cc !== candidate.addressing.cc
     || now.recipients.join(",") !== candidate.addressing.recipients.join(",")) return null;
   return candidate.addressing;
