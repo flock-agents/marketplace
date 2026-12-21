@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.8.0-beta.1
+
+The chat path after the setup is simpler (design: docs/specs/2026-12-21-simple-chat-path-design.md). The Butler picks one of three tools for each message, and nothing in the app reads its chat lines after the setup.
+
+- `planner_tell` now only saves what lasts: the family's words say always, every day, daily, never or from now on. The Butler sends who it is for, the meals it is about, what it is and its kind: a wish, always, never, or a daily target. The app saves it exactly as sent and changes no meal. The answer lists any planned meals that a hard rule saved now goes against, as information only. To drop something saved, the Butler sends `remove` with its id from `get_plan`. During the setup, tell still reads the family's messages as before.
+- `planner_update_plan` takes the family's request in their words and the dated meals it names, and changes only those meals. A request no longer arrives as a plan_update from tell. The app no longer adds meals to a change: not ones a new rule breaks, and not ones it reads out of the words.
+- The new `planner_get_plan` is read only. It answers a question about the plan with the planned meals, each tracked person's day totals, and every saved rule, wish and target with its id.
+- The plan is scored once. When something fails, the failing meals it was given are revised once, and that revise goes out without a second scoring. The second revise round and the keep-the-better-round rule are gone.
+- A hard rule code finds broken on a plate is now a strong note for the scorer, not an automatic fail.
+- What the planner left out reaches the Butler as `left_out`, in the planner's own words, with code's day totals where it names a person, a nutrient and a meal. The old `in_the_way` choices and the "all together" line are gone.
+- The planner prompt no longer has the rule for where a liked dish goes when no meal is named, or the "every meal only when they say every day" rule. The planner is given only the meals to change.
+- Evals and replay scripts use the new shapes. A line that names meals goes to update_plan with them, and the revise-rounds setting is gone.
+
 ## 5.7.0-beta.31
 
 - The Butler now hands update_plan every meal a change names, one per date and meal, and the Meal Planner changes only those. The app no longer reads a weekday and meal out of the change's words itself. A change that names no dish goes on as it is and the Meal Planner picks the dish; a day named with no date is the next one ahead, and the Butler no longer asks which one or what instead.
