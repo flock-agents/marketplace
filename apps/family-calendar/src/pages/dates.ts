@@ -41,9 +41,6 @@ export function parseClock(s: unknown): string | null {
 }
 export const toMin = (hhmm: string): number => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 
-/** "4:30 pm", "4 pm" */
-export const clock12 = (hhmm: string): string => { const [h, m] = hhmm.split(":").map(Number); return `${h % 12 || 12}${m ? `:${pad(m)}` : ""} ${h < 12 ? "am" : "pm"}`; };
-
 /** The same day `n` years on; a 29 February lands on the 28th in a year without one. */
 export const addYears = (s: string, n: number): string => addMonths(s, 12 * n);
 

@@ -1,19 +1,20 @@
 // The app's three routines. Each is the owner's switch; Flock runs it once a day as a catch-up, and the app's own jobs with
 // Flock (jobs.ts) do the work as things happen, only while the routine is on (switches.ts).
 // - `due-reminders`: what has come due (an event's own nudge, `reminder_minutes` before its start, every week for a weekly
-//   event; a deadline's notice a week before) is handed to the agent to send. The app decides what is due and what each line
-//   says; the agent only delivers it. Each event's next nudge is a one-off job `nudge:<event id>` at its time, armed here for
+//   event; a deadline's notice a week before) is handed to the agent as facts. The app decides what is due and every reminder
+//   is told; the words are the agent's (owner 2026-12-21). Each event's next nudge is a one-off job `nudge:<event id>` at its time, armed here for
 //   the day ahead at the daily run and again whenever the event is saved. Nothing due: no wake, so no model call.
 // - `plan-prep`: imported events that are new or have moved are handed to the agent with the manifest's planning prompt;
 //   its answer comes back through plan_done (calendar.ts). Run for the saved events when they are saved. Nothing to plan: no wake.
-// - `trip-offer`: travel plan_done typed that no trip covers (calendar.ts markTripOffers) is offered once: the app posts each
-//   offer's line to the family and the agent stores their answer with trip_offer_answer. Run right after plan_done.
+// - `trip-offer`: travel plan_done typed that no trip covers (calendar.ts markTripOffers) is handed to the
+//   agent once, as facts, to offer a trip dashboard for it; the agent stores the family's answer with trip_offer_answer. Run
+//   right after plan_done.
 //
 // Family Calendar 4.0: once Flock preps this group itself (contract E, platform.events.prepInCore), all three return at once,
 // so nothing is prepared twice. Until then they run as before, over the store's events when Flock has the store.
 import { realEvents } from "./samples";
-import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, pad, shortDate, starts, weekday } from "../src/pages/dates";
-import { eventLine, getMeta, markTripOfferAsked, planPrep, PLAN_WAIT_MS, setMeta, tripOffersDue, type Cal, type KitLike, type TasksPlatform, type TravelSnap, type Wake } from "./calendar";
+import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, lastDay, pad, starts, weekday } from "../src/pages/dates";
+import { getMeta, markTripOfferHanded, planPrep, PLAN_WAIT_MS, setMeta, tripOffersDue, type Cal, type KitLike, type TasksPlatform, type TravelSnap, type Wake } from "./calendar";
 import type { EventRow } from "./samples";
 import { listRows, prepInCore, storeOf, type StoreRow } from "./store";
 import { ensureMigrated } from "./store-migrate";
@@ -28,33 +29,39 @@ export type RoutineCtx = {
   platform?: TasksPlatform;
   wakeAgent: Wake;
 };
-export type Due = { who: string | null; text: string; at: string };
+/** One thing due, as facts for the agent. `day`: "today", "tomorrow", else its weekday. */
+export type Due = Pick<EventRow, "who" | "title" | "kind" | "start_time" | "end_time" | "location" | "notes"> & { date: string; day: string; end_date: string | null };
 
 /** A send looks back no further than this: a first one, or one after the app was stopped for a day, does not send a backlog. */
 export const LOOK_BACK_MIN = 60;
 /** Where the last send stopped (fc_meta), shared by the nudge jobs and the daily run so a reminder goes once. */
 export const REMINDED_KEY = "reminders_until";
 
-export const DUE_PROMPT = "These Family Calendar reminders are due now. Tell each person the reminders that are theirs: `who` names the family member (several names, comma-separated, for one event they share: still one message), and an empty `who` is for everyone in the family. Send each `text` as it is, one short message per person, and nothing else. Do not ask anything and do not wait for a reply.";
+export const DUE_PROMPT = `These Family Calendar events and due dates have come due for a reminder. These are the family's own reminders from their calendar, a person's request, so each one is said. \`who\` names whose each is (several names: they share it; none: the whole family's); kind "deadline" is something due by that day. Your reply here is posted in the family's chat: tell them each one, in your own words, with names, dates, times and places exactly as given. Do not wait for an answer.`;
 
 /** A local moment, `YYYY-MM-DDTHH:MM`. */
 const local = (d: Date): string => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+const factsOf = (e: EventRow, date: string, today: string): Due => ({
+  who: e.who, title: e.title, kind: e.kind, date, day: date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : weekday(date),
+  end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time, location: e.location, notes: e.notes,
+});
+
 /** Everything due after `from` and up to `to` (local moments), soonest first. A cancelled event says nothing. */
-export function dueBetween(db: KitLike["db"], from: string, to: string): Due[] {
+export function dueBetween(db: KitLike["db"], from: string, to: string): (Due & { at: string })[] {
   return dueOf(realEvents(db), from, to);
 }
 /** The same, for these events (4.0: the store's). */
-export function dueOf(rows: EventRow[], from: string, to: string): Due[] {
-  const today = to.slice(0, 10), out: Due[] = [];
+export function dueOf(rows: EventRow[], from: string, to: string): (Due & { at: string })[] {
+  const today = to.slice(0, 10), out: (Due & { at: string })[] = [];
   for (const e of rows) {
     if (e.status === "cancelled") continue;
-    for (const r of eventRemindersDue(e, from, to)) out.push({ who: e.who, text: eventLine(e, r.date, today), at: r.at });
+    for (const r of eventRemindersDue(e, from, to)) out.push({ ...factsOf(e, r.date, today), at: r.at });
     // A deadline, a week before its day.
     if (e.kind === "deadline")
       for (const date of starts(e, addDays(from.slice(0, 10), DEADLINE_NOTICE_DAYS), addDays(to.slice(0, 10), DEADLINE_NOTICE_DAYS))) {
         const at = deadlineNoticeAt(date);
-        if (at > from && at <= to) out.push({ who: e.who, text: eventLine({ ...e, start_time: null, end_time: null, notes: null }, date, today, `due in a week, on ${weekday(date)} ${shortDate(date)}`), at });
+        if (at > from && at <= to) out.push({ ...factsOf(e, date, today), at });
       }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
@@ -71,7 +78,7 @@ export async function dueReminders(ctx: RoutineCtx, now: Date = new Date(), opts
   const last = getMeta<{ until?: string }>(sqlite, REMINDED_KEY)?.until;
   const from = typeof last === "string" && last > floor && last <= to ? last : floor;
   const store = storeOf(ctx.platform);
-  let due: Due[];
+  let due: (Due & { at: string })[];
   if (store) {
     await ensureMigrated(calOf(ctx, now));
     // A deadline is told a week ahead: the store is read through then.
@@ -80,7 +87,7 @@ export async function dueReminders(ctx: RoutineCtx, now: Date = new Date(), opts
     due = dueOf(r.data, from, to);
   } else due = dueBetween(ctx.kit.db, from, to);
   if (due.length) {
-    const r = await ctx.wakeAgent(DUE_PROMPT, { reminders: due.map(({ who, text }) => ({ who, text })) });
+    const r = await ctx.wakeAgent(DUE_PROMPT, { today: to.slice(0, 10), reminders: due.map(({ at: _at, ...facts }) => facts) });
     if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
   }
   setMeta(sqlite, REMINDED_KEY, { until: to });
@@ -192,17 +199,11 @@ export async function planNextAfterDone(ctx: Omit<RoutineCtx, "wakeAgent">, now:
   else await jobs.cancel(PLAN_NEXT_KEY);
 }
 
-/** chat.say as the platform gives it (SDK 0.8.0): `{ ok: true, delivered } | { ok: false, code, message }`; never throws. */
-type ChatSay = (text: string) => Promise<unknown>;
+export const TRIP_OFFER_PROMPT = `New on the family's calendar: travel that no trip dashboard covers. You are handed each trip once, now, and nobody has told the family about it or asked them, even if an earlier trip in this chat looks like it. A trip dashboard (the Trip Planner app) keeps a trip's bookings, plan and changes in one place, and you can make one for them. Each of \`offers\` is one trip: its dates and its travel; trip_offer_events reads its bookings. Offer it now, if you judge they would want one, and store their yes or no with trip_offer_answer. Your reply here is posted in the family's chat. Whether to say anything, what and how is yours to decide, in your own words; names, dates, times and places stay exactly as given. If you judge they would not want one, reply exactly NOTHING_NEW.`;
 
-/**
- * One trip-offer run (3.3.0, live 35871: a wake in the long routine chat kept answering NOTHING_NEW, so no offer went out). Every
- * offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) is posted by the app itself, its exact
- * line, plain, in its own chat (the family group) with chat.say: no agent woken. Butler reads the line there and takes the
- * family's answer through trip_offers and trip_offer_answer. An offer is asked only once chat.say took its line; a refused line
- * (its limits, not plain) stays due, logged. Answers "rate_limited" when the hour's limit left lines waiting.
- */
-export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now: Date = new Date()): Promise<"rate_limited" | void> {
+/** One trip-offer run: every offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) goes to the
+ *  agent in one wake, as facts. It is `handed` once the wake was taken, which says nothing of the family; a wake that failed leaves it due. */
+export async function tripOfferRoutine(ctx: RoutineCtx, now: Date = new Date()): Promise<void> {
   if (await prepInCore(ctx.platform)) return;
   const kit = ctx.kit;
   const store = storeOf(ctx.platform);
@@ -214,31 +215,17 @@ export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform
   }
   const due = tripOffersDue({ kit, now: () => now }, snap);
   if (!due.length) return;
-  const say = (ctx.platform as { chat?: { say?: ChatSay } } | undefined)?.chat?.say;
-  if (typeof say !== "function") { console.warn(`[family-calendar] trip-offer: this Flock gives the app no chat.say; ${due.length} offer(s) stay due`); return; }
-  for (const o of due) {
-    let r: any;
-    try { r = await say.call((ctx.platform as any).chat, o.title_line); } catch (e) { r = { ok: false, code: "error", message: (e as Error).message }; }
-    if (r?.ok === true) { markTripOfferAsked(kit.sqlite, [o.id], now.getTime()); continue; }
-    console.warn(`[family-calendar] trip-offer: the line for ${o.id} was not taken (${r?.code ?? "no answer"}); it stays due`);
-    // Its limits are the app's for the hour or the day: the rest wait too.
-    if (r?.code === "rate_limited") return "rate_limited";
-    if (r?.code === "daily_budget") return;
-  }
+  const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due });
+  if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
+  markTripOfferHanded(kit.sqlite, due.map((o) => o.offer_id), now.getTime());
 }
 
 export const TRIP_OFFERS_HANDLER = "tripOffers";
-const HOUR_MS = 3600_000;
 
-/** A one-off job that posts the offers due at `at` (now: right after plan_done). */
+/** A one-off job that hands over the offers due at `at` (now: right after plan_done). */
 export async function armTripOffers(platform: unknown, at: Date): Promise<void> {
   const jobs = jobsOf(platform);
   if (jobs) await scheduleJob(jobs, TRIP_OFFERS_KEY, { handler: TRIP_OFFERS_HANDLER, at: at.toISOString() });
-}
-
-/** The trip offers, and when the hour's limit left lines waiting, one more go an hour on. */
-export async function runTripOffers(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now: Date = new Date()): Promise<void> {
-  if ((await tripOfferRoutine(ctx, now)) === "rate_limited") await armTripOffers(ctx.platform, new Date(now.getTime() + HOUR_MS));
 }
 
 /** The run's calendar: the kit, the clock and Flock. The app's own id (a person's copy has a suffixed one) is the SDK
@@ -259,5 +246,5 @@ const daily = (id: RoutineId, work: (ctx: DailyRun) => Promise<void>) => async (
 export const routines: Record<RoutineId, (ctx: any) => Promise<void>> = {
   "due-reminders": daily("due-reminders", async (ctx) => { await armAllNudgesOrRetry(ctx); await dueReminders(ctx); }),
   "plan-prep": daily("plan-prep", (ctx) => planPrepRoutine(ctx)),
-  "trip-offer": daily("trip-offer", (ctx) => runTripOffers(ctx)),
+  "trip-offer": daily("trip-offer", (ctx) => tripOfferRoutine(ctx)),
 };
