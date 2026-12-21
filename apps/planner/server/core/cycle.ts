@@ -10,12 +10,12 @@ import type { ContentsBook } from "./contents";
 import { keepWhatWasSaid } from "./guard";
 import { askedAsOption, choiceFor, contentsLine, choiceQuestion, dropOneMealNeeds, changedSlotLines, dropOptionNeeds, FIRST_PLAN_CLOSE, firstPlanMessage, holdBack, keepLine, keptFacts, longDay, needAt, oneEntryFor, ontoSaved, pairingChoice, pairsAt, removedNeedLine, savedLine, pairingDish, pairingLine, oneMealLine, pickRule, removedLine, routineLines, rulesText, samePairing, savedRules, settleChoice, speakerRelation, weekdayOfNeed, type OptionAsked, type PendingChoice } from "./keep";
 import type { LibraryDish } from "../dishBook";
-import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
+import { ASSISTANT, type Asks, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { changeScope, dishKey, plainDislike, planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { mealMinutes, slotDays, slotsToRead } from "./slots";
-import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ID } from "../setupQuestions";
+import { AFTER_PLAN, MEAL_QUESTIONS, SPECIAL_ASK, SPECIAL_ID } from "../setupQuestions";
 import { FIRST_PLAN_LEAD_HOURS, firstPlanOpen, MAX_ASKS, firstPlanUnanswered, isOwnQuestionId, setupTold, ownQuestionId, REVIEW_ID, restartSetup, restOfWeek, SETUP_OFFER, SETUP_WEEK_DAYS } from "./setup";
 import { answerOffers, noteSpeakers } from "./grocery";
 import { readStep, withoutOneMeal, type DishContentsSaid, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
@@ -67,6 +67,13 @@ const lineAt = (l: ChatLine): number => {
   const t = saidAt(l);
   return Number.isFinite(t) ? t : l.at ? Date.parse(l.at) : Infinity;
 };
+/** The words of a line already read, said again after that reading, by its Flock id's time: a new line, not a repeat. Read before
+ *  the oldest line kept (CHAT_KEPT), they were read no later than it. */
+const saidAgain = (chat: readonly ChatLine[], l: ChatLine): boolean => {
+  const before = [...chat].reverse().find((x) => textKey(x) === textKey(l)) ?? chat[0];
+  const at = saidAt(l);
+  return !!before && Number.isFinite(at) && at > (before.at ? Date.parse(before.at) : lineAt(before));
+};
 const FILLER = new Set(["that", "this", "with", "what", "when", "does", "have", "your", "from", "they", "them", "there", "which", "about",
   "would", "could", "should", "anything", "else", "just", "like", "also", "much", "many", "some"]);
 const askWords = (t: string): Set<string> => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !FILLER.has(w)).map((w) => w.replace(/s$/, "")));
@@ -85,6 +92,15 @@ export const carriesAsk = (line: string, ask: string): boolean => {
 export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answered">): string[] =>
   Object.entries(MEAL_QUESTIONS).filter(([id]) => setup.skipped.includes(id) && !setup.answered.includes(id)).map(([, meal]) => meal);
 
+/** Was this handed-out question put to the family since `at` (its words `ask`): an assistant line among `lines` or the chat kept
+ *  carries it, or the read, which knows it in other words and languages, says so (`asked`). */
+const wasPut = (setup: Stored["setup"], lines: readonly ChatLine[], id: string, ask: string, at: number, asked: readonly string[]): boolean =>
+  asked.includes(id) || [...setup.chat, ...lines].some((l) => l.who === ASSISTANT && (Number.isNaN(at) || lineAt(l) >= at) && carriesAsk(l.text, ask));
+
+/** What the read says of the open setup questions: which the assistant asked, and which the lines answer (read.ts). */
+type AskRead = { asked: readonly string[]; answered: readonly string[] };
+const NOTHING_READ: AskRead = { asked: [], answered: [] };
+
 /** The handed-out questions a family line among `fresh` closes, and those still open. A family line said after the hand-out is
  *  needed (the line that named the grocery apps came before the connect offer and never answers it), and it must answer: when
  *  the read says the lines are about something else entirely (`answers` false, answersAsk below: owner, 19 Dec, live "can you
@@ -92,8 +108,10 @@ export const skippedMealsOf = (setup: Pick<Stored["setup"], "skipped" | "answere
  *  question stays open and owed. A bare "no" or "nothing special" is an answer. A setup question asked
  *  before the first plan (its ask kept in handedAsk) is closed only when its ask was really sent (owner, 7 Dec: recall asks were
  *  handed out, the Butler planned instead, and the next reply closed them): an assistant line since the hand-out, in the chat
- *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it. */
-export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[], answers = true): { closed: string[]; open: string[] } {
+ *  Flock adds or the Butler's own lines, carries it. When no assistant line since then is in view at all, the reply closes it;
+ *  never "anything special?" (allergies), which closes only when it was put to them (wasPut) or the read says the lines are its
+ *  answer. */
+export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[], answers = true, read: AskRead = NOTHING_READ): { closed: string[]; open: string[] } {
   if (!answers) return { closed: [], open: [...(setup.handedOut ?? [])] };
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
   const butler = [...setup.chat, ...fresh].filter((l) => l.who === ASSISTANT);
@@ -103,7 +121,8 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
     const replied = Number.isNaN(at) || family.some((t) => t >= at);
     const ask = setup.handedAsk?.[id];
     const since = butler.filter((l) => Number.isNaN(at) || lineAt(l) >= at);
-    const sent = !ask || !since.length || since.some((l) => carriesAsk(l.text, ask));
+    const sent = id === SPECIAL_ID ? read.answered.includes(id) || wasPut(setup, fresh, id, SPECIAL_ASK, at, read.asked)
+      : !ask || !since.length || since.some((l) => carriesAsk(l.text, ask));
     (replied && sent ? closed : open).push(id);
   }
   return { closed, open };
@@ -112,15 +131,23 @@ export function closeHandedOut(setup: Stored["setup"], fresh: readonly ChatLine[
 /** The asks a family reply among `fresh` counts (setup.ts MAX_ASKS): each question put to them (`since` set) with a family line
  *  said at or after that counts one ask, and is waiting for its next ask (`since` cleared); a line said before it (Flock's ids
  *  carry the time) never counts. Whether the reply answered it is the read's, after this: `capped` lists the questions asked
- *  MAX_ASKS times, closed by capAsks unless the read answered them. Run on every reply, a failed read too. */
-export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[]): { asks: Record<string, { n: number; since?: string }>; capped: string[] } {
+ *  MAX_ASKS times, closed by capAsks unless the read answered them. "Anything special?" counts only when it was put to them
+ *  (wasPut, `asked` the read's). A failed read counts nothing: its lines come again. */
+export function countAsks(setup: Stored["setup"], fresh: readonly ChatLine[], asked: readonly string[] = []): { asks: Asks; capped: string[] } {
   const family = fresh.filter((l) => l.who !== ASSISTANT).map(saidAt);
-  const asks: Record<string, { n: number; since?: string }> = {};
+  const asks: Asks = {};
   const capped: string[] = [];
   for (const [id, a] of Object.entries(setup.asks ?? {})) {
     const at = a.since ? Date.parse(a.since) : NaN;
-    if (Number.isNaN(at) || !family.some((t) => t >= at)) { asks[id] = a; continue; }
-    asks[id] = { n: a.n + 1 };
+    const replied = !Number.isNaN(at) && family.some((t) => t >= at);
+    if (!replied || (id === SPECIAL_ID && !wasPut(setup, fresh, id, SPECIAL_ASK, at, asked))) {
+      asks[id] = a;
+      // Handed out MAX_ASKS times after their plan (setup.ts lateSpecial): their next line ends it, answered or not.
+      if ((a.late ?? 0) >= MAX_ASKS && family.length) capped.push(id);
+      continue;
+    }
+    const { since: _since, ...kept } = a;
+    asks[id] = { ...kept, n: a.n + 1 };
     if (a.n + 1 >= MAX_ASKS) capped.push(id);
   }
   return { asks, capped };
@@ -710,9 +737,10 @@ export function cycle(d: CycleDeps) {
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
     const stored = d.households.load();
-    // A line already read, by its id or its very words, is never read again (a repeated call changes nothing).
+    // A line already read, by its id or its very words, is never read again (a repeated call changes nothing);
+    // the same words said again later ("no" to the next question) are a new line (saidAgain).
     const seen = new Set(stored.setup.read);
-    const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
+    const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && (!seen.has(textKey(l)) || saidAgain(stored.setup.chat, l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
     const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => [...(l.id ? [l.id] : []), textKey(l)])].slice(-1000);
     const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, applied: [], trace };
     if (!fresh.length) return none;
@@ -755,15 +783,8 @@ export function cycle(d: CycleDeps) {
     const known = nameSpeakers(stored.household, fresh, ASSISTANT);
     if (known !== stored.household) d.log(`speakers named: ${known.tree.filter((n, i) => n.name !== stored.household.tree[i]?.name).map((n) => `${n.id} = ${n.name}`).join(", ")}`);
     const read = await readStep(d.ask, { household: known, today, time: d.time?.(), lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
-    // Their reply counts the asks put to them before it (countAsks), read or not: a failed read never lets a question be asked
-    // a third time.
-    const askCount = countAsks(stored.setup, fresh);
     if (!read.ok) {
       d.log(`read failed: ${read.code} ${read.message}`);
-      if (Object.keys(stored.setup.asks ?? {}).length) {
-        const cur = d.households.load();
-        d.households.save({ ...cur, setup: capAsks({ ...cur.setup, asks: askCount.asks }, askCount.capped, new Date().toISOString()) }, opts.by);
-      }
       return { ok: false, notRead: true, trace };
     }
     // Each quote goes under whoever said it, the new lines first; greetings and the assistant's words are no quotes. What goes
@@ -921,7 +942,9 @@ export function cycle(d: CycleDeps) {
     // A handed-out question closes only on a reply that answers it (answersAsk): lines about something else leave it open.
     const answering = answersAsk(r);
     if (!answering && (stored.setup.handedOut ?? []).length) d.log(`not an answer: ${stored.setup.handedOut!.join(", ")} stay open`);
-    const handed = closeHandedOut(stored.setup, fresh, answering);
+    // An ask of the Butler's in the same words as its last one is no new line without an id: it still shows it was asked now.
+    const withAsks = [...fresh, ...lines.filter((l) => l.who === ASSISTANT && !fresh.includes(l))];
+    const handed = closeHandedOut(stored.setup, withAsks, answering, r), askCount = countAsks(stored.setup, withAsks, r.asked);
     const offer = offerAnswer(stored.setup, fresh, r);
     // Feedback on the first plan is only what is about the plan (owner, 8 Dec: a snack question for the movies counted, and
     // the grocery question never went): a change to a planned meal, a yes to the plan, a question about it, how a dish went.

@@ -36,6 +36,6 @@ describe("the connect offer is answered by the next reply", () => {
     expect(closeHandedOut(setup, [{ id: "2000000005000-cc", who: "Lata", text: "later" }])).toEqual({ closed: ["connectLater"], open: [] });
     expect(closeHandedOut(setup, [{ text: "no thanks", who: "Lata" }])).toEqual({ closed: ["connectLater"], open: [] });
     // Handed out before handedAt was kept: any reply closes it, as before.
-    expect(closeHandedOut({ ...emptySetup(), handedOut: ["special"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["special"]);
+    expect(closeHandedOut({ ...emptySetup(), handedOut: ["connectLater"] }, [{ id: "1-x", who: "Lata", text: "no" }]).closed).toEqual(["connectLater"]);
   });
 });

@@ -97,11 +97,19 @@ status asks only the one meals question (`setup.ts mealsAsk`, code's words) and 
 follow-ups and a child's name (5.6.1-beta.6: who cooks, who eats where, the children's food and box and the
 grocery apps are no longer asked; what the family says about them is still read). No setup question is asked more than
 `MAX_ASKS` (2) times: `routes.ts statusNow` marks when each was put (`setup.asks[id].since`), `cycle.ts countAsks` counts a
-family reply after it (a failed read too) and `capAsks` closes one asked twice that the read did not answer.
+family reply after it (a failed read counts nothing: its lines come again) and `capAsks` closes one asked twice that the read did not answer.
 A handed-out question ("anything special?", the planner's own, a child's name, the review, the grocery question and the
 connect offer) closes only on a reply that answers it (owner, 19 Dec): the read's `answers_ask` (`read.ts`; a bare "no",
 "nothing special", "ok" or "skip" is an answer) or feedback on the plan (`cycle.ts answersAsk`). A reply wholly about something
 else ("can you plan my son's birthday party?", a bill reminder) leaves every handed-out question open and owed (`closeHandedOut`).
+"Anything special?" (allergies) also closes, and counts as asked, only when it was put to them (`cycle.ts wasPut`): an assistant
+line since then carries its words, or the read's `asked` names it (asked in other words or another language). Without that a
+reply closes it only when the read lists it in `answered`: the new lines are its answer.
+Still open once a plan was made (they paused the questions, or an earlier version made the first plan with it open), `tell` hands
+it to the agent in an answer that asks nothing else (`setup.ts lateSpecial`, `routes.ts answer`), twice in all
+(`asks.special.late`, counted as it is handed out: a finished home's lines may carry no time), then their next line closes it.
+Never on a status read, in the morning message, on a day that message asked a question of the planner's own, or when a hard limit
+other than a diet is saved (`limitSaved`). Worked out from the stored setup, so homes in that state get it with no upgrade.
 After the first plan (`setup.ts groceryStep`, 5.6.1-beta.6) the planner's own grocery question (`grocery.ts GROCERY_ASK`) goes
 once: with the reply to their OK or to a change to the plan (`cycle.ts` marks `firstPlan.changed`; `routes.ts groceryAsk`
 puts it alone in the tell's `message`, the rest of the week or the changed plan's close going as facts beside it); or, when

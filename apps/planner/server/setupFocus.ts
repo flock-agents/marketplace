@@ -32,6 +32,9 @@ export const PAUSED = [
   "Setup is not finished: never say it is.",
 ].join("\n");
 
+/** "Anything special?" left open when their plan was made (core/setup.ts lateSpecial): the one question still asked. */
+export const LATE_SPECIAL = "One question is still open since their plan was made, the only one you ask, and never beside another question: whether there is an allergy or anything someone can't eat. Answer what they said first; it never holds up what they ask for. When your chat shows you asked it already and they answered, do not ask again: pass that message of yours and their answer to planner_tell.";
+
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
   "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
@@ -159,7 +162,7 @@ function confirmPart(asks: OpenAsk[]): string {
   const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
   return [list,
     "Ask them as worded, warmer if you like; nothing else in the message, and nothing said or saved read back. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
-    "Their reply: planner_tell { lines }, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
+    "Their reply: planner_tell { lines }, with your own message that asked before it, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
   ].join("\n");
 }
 
@@ -185,7 +188,7 @@ function reviewPart(known: string[]): string {
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
-    case "confirm": return [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
+    case "confirm": return step.late ? [s.stage === "asking" ? PAUSED : s.next ?? "", LATE_SPECIAL, confirmPart(step.asks), HOW_TO_ASK].filter(Boolean).join("\n\n") : [confirmPart(step.asks), HOW_TO_ASK, ...(s.stage === "asking" ? [PLAN_DURING_SETUP] : [])].join("\n\n");
     case "review": return [reviewPart(step.known), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "after_plan": return AFTER_PLAN_FOCUS;
