@@ -70,7 +70,9 @@ describe("a read while WhatsApp still sends what came while away", () => {
     expect(r.note).toContain("Only if a person asked about this, say in plain words up to when you have read.");
     expect(r.note).not.toContain("These are all the messages");
     for (const other of [await w.wa.listChats({}), await w.wa.search({ query: "notice" })] as any[]) {
-      expect(other.freshness.complete).toBe(false);
+      // No time of the newest message: it may be of a chat this reader was not given.
+      expect(other.freshness).toEqual({ complete: false });
+      expect(other.note).not.toContain("was sent");
       expect(other.note).toContain("Never tell anyone a read is incomplete");
     }
   });
@@ -100,6 +102,17 @@ describe("a read while WhatsApp still sends what came while away", () => {
     expect((await readPage(w, "M3")).freshness.complete).toBe(false);
     await eventually(() => w.sockets[0].ended);
     expect(new Store(w.dir).chatById("1203630001@g.us")!.messages.filter((m) => m.text.startsWith("notice"))).toHaveLength(40);
+  });
+
+  it("a catch-up that never ends closes at the last idle check that fits, not later", async () => {
+    let feed: ReturnType<typeof setInterval> | undefined;
+    const w = groupWorld((sock) => { let i = 0; feed = setInterval(() => upsert(sock, waiting(1, i++)), 50); }, { catchUpWaitMs: 50, idleCloseMs: 1_000, catchUpStayMs: 3_000 });
+    try {
+      await readPage(w, "M3");
+      const from = Date.now();
+      await eventually(() => w.sockets[0].ended);
+      expect(Date.now() - from).toBeGreaterThan(1_900);
+    } finally { clearInterval(feed); }
   });
 
   it("a catch-up that brings nothing does not hold the connection open", async () => {

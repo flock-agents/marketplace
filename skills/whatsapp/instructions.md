@@ -22,7 +22,7 @@ This is the person's own WhatsApp account. It is not the Flock WhatsApp number t
 
 Run each with the run_skill tool, skill `whatsapp`, function the name below, params as shown. Every answer says `minutesLeftToday`.
 
-Every read says how complete it is, for you only: `freshness: {complete, newestAt}`. `complete: false` means a later read may have newer messages, and `newestAt` is when the newest one here was sent. Use what is here and do not wait. Never tell anyone that a read is incomplete, late or still coming in: with nothing useful in it, a scheduled run says nothing, and the next run reads on. Only when a person asks you about that chat, say in plain words up to when you have read it.
+Every read says how complete it is, for you only: `freshness: {complete, newestAt?}`. `complete: false` means a later read may have newer messages; `newestAt`, on `read-chat`, is when that chat's newest one here was sent. Use what is here and do not wait. Never tell anyone that a read is incomplete, late or still coming in: with nothing useful in it, a scheduled run says nothing, and the next run reads on. Only when a person asks you about that chat, say in plain words up to when you have read it.
 
 Many old messages can come at once. A scheduled run passes on only what is still useful now, going by when each was `sent` and the time `now`: nothing whose time has passed, and no summary of old messages.
 

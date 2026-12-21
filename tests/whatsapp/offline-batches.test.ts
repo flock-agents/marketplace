@@ -4,13 +4,14 @@
 // WebSocket are stood in for. package.test.ts checks the shipped bundle is built from these same patched files.
 //
 // Needs tools/whatsapp-bundle installed (bun install there). Run: bun test tests/whatsapp/offline-batches.test.ts
-import { afterAll, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
 import { EventEmitter } from "events";
-import { existsSync, mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { WhatsAppService } from "../../skills/whatsapp/server/_whatsapp";
 import { loadAuth, socketConfig, type BaileysLib } from "../../skills/whatsapp/server/_socket";
+import { until } from "./_mock";
 
 const LIB = join(import.meta.dir, "../../tools/whatsapp-bundle/node_modules/@whiskeysockets/baileys/lib");
 const installed = existsSync(LIB);
@@ -22,6 +23,8 @@ type Node = { tag: string; attrs: Record<string, string>; content?: any };
 /** What waits for this device on WhatsApp's server, and how often it was asked for. */
 let queue: Node[] = [];
 let asked = 0;
+/** WhatsApp says it sent everything once nothing is left. */
+let saysDone = true;
 let decode: (b: Buffer) => Promise<Node>;
 
 class FakeServer extends EventEmitter {
@@ -43,7 +46,7 @@ class FakeServer extends EventEmitter {
     if (node.tag === "ib" && node.content?.[0]?.tag === "offline_batch") {
       asked++;
       this.give(...queue.splice(0, Number(node.content[0].attrs.count)));
-      if (!queue.length) this.give({ tag: "ib", attrs: { from: SERVER }, content: [{ tag: "offline", attrs: { count: "0" } }] });
+      if (!queue.length && saysDone) this.give({ tag: "ib", attrs: { from: SERVER }, content: [{ tag: "offline", attrs: { count: "0" } }] });
     }
   }
   private greeted = false;
@@ -52,8 +55,42 @@ class FakeServer extends EventEmitter {
 const dirs: string[] = [];
 afterAll(() => { mock.restore(); for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
+let lib: BaileysLib & { decodeBinaryNode: typeof decode };
+
+/** The service over the real library, with `count` messages of two groups waiting for it. */
+async function serviceWith(count: number): Promise<{ wa: WhatsAppService; dir: string }> {
+  asked = 0;
+  const start = Math.floor(Date.now() / 1000) - 24 * 3600;
+  queue = Array.from({ length: count }, (_, i) => ({
+    tag: "message",
+    attrs: { id: `W${i}`, from: GROUPS[i % 2], participant: `919822222222@${SERVER}`, t: String(start + i * 60), type: "text", notify: "Ravi", offline: "0" },
+    content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ conversation: `notice ${i}` }).finish() }],
+  }));
+  const dir = mkdtempSync(join(tmpdir(), "wa-offline-"));
+  dirs.push(dir);
+  const silent: any = { level: "silent", child: () => silent, trace() {}, debug() {}, info() {}, warn() {}, error() {} };
+  const wa = new WhatsAppService({
+    dataDir: dir, timeZone: "UTC", qrImage: async () => "", clearAuth: () => {},
+    loadAuth: async () => {
+      const auth = await loadAuth(lib, dir);
+      Object.assign(auth.state.creds, { registered: true, accountSyncCounter: 1, me: { id: `919876545678:7@${SERVER}`, name: "Asha" } });
+      return auth;
+    },
+    openSocket: async (auth) => lib.makeWASocket(socketConfig(lib, { env: {}, auth, version: [2, 3000, 1], logger: silent })),
+    timings: { catchUpWaitMs: 20_000, settleMs: 300, groupsWaitMs: 100, contactsWaitMs: 100 },
+  });
+  return { wa, dir };
+}
+
+/** The messages on disk: what a hard kill now would leave. */
+function onDisk(dir: string): number {
+  const file = join(dir, "store.json");
+  if (!existsSync(file)) return 0;
+  return Object.values(JSON.parse(readFileSync(file, "utf8")).chats as Record<string, { messages: unknown[] }>).reduce((sum, c) => sum + c.messages.length, 0);
+}
+
 describe.skipIf(!installed)("what waited while away, over the real library", () => {
-  it("250 waiting messages all arrive on one connection, asked for batch by batch, then the read is complete", async () => {
+  beforeAll(async () => {
     mock.module(join(LIB, "Utils/noise-handler.js"), () => ({
       makeNoiseHandler: () => ({
         encodeFrame: (d: Uint8Array) => d, encrypt: (d: Uint8Array) => d, processHandshake: () => new Uint8Array(), finishInit: async () => {},
@@ -61,28 +98,13 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       }),
     }));
     mock.module(join(LIB, "Socket/Client/index.js"), () => ({ WebSocketClient: FakeServer }));
-    const lib = (await import(join(LIB, "index.js"))) as unknown as BaileysLib & { decodeBinaryNode: typeof decode };
+    lib = (await import(join(LIB, "index.js"))) as unknown as typeof lib;
     decode = lib.decodeBinaryNode;
-    const start = Math.floor(Date.now() / 1000) - 24 * 3600;
-    queue = Array.from({ length: 250 }, (_, i) => ({
-      tag: "message",
-      attrs: { id: `W${i}`, from: GROUPS[i % 2], participant: `919822222222@${SERVER}`, t: String(start + i * 60), type: "text", notify: "Ravi", offline: "0" },
-      content: [{ tag: "plaintext", attrs: {}, content: lib.proto.Message.encode({ conversation: `notice ${i}` }).finish() }],
-    }));
+  });
 
-    const dir = mkdtempSync(join(tmpdir(), "wa-offline-"));
-    dirs.push(dir);
-    const silent: any = { level: "silent", child: () => silent, trace() {}, debug() {}, info() {}, warn() {}, error() {} };
-    const wa = new WhatsAppService({
-      dataDir: dir, timeZone: "UTC", qrImage: async () => "", clearAuth: () => {},
-      loadAuth: async () => {
-        const auth = await loadAuth(lib, dir);
-        Object.assign(auth.state.creds, { registered: true, accountSyncCounter: 1, me: { id: `919876545678:7@${SERVER}`, name: "Asha" } });
-        return auth;
-      },
-      openSocket: async (auth) => lib.makeWASocket(socketConfig(lib, { env: {}, auth, version: [2, 3000, 1], logger: silent })),
-      timings: { catchUpWaitMs: 20_000, settleMs: 300, groupsWaitMs: 100, contactsWaitMs: 100 },
-    });
+  it("250 waiting messages all arrive on one connection, asked for batch by batch, then the read is complete", async () => {
+    saysDone = true;
+    const { wa } = await serviceWith(250);
     try {
       for (const [g, chat] of GROUPS.entries()) {
         const texts: string[] = [];
@@ -96,5 +118,19 @@ describe.skipIf(!installed)("what waited while away, over the real library", () 
       }
       expect(asked).toBe(Math.ceil(250 / BATCH));
     } finally { wa.shutdown(); }
+  }, 60_000);
+
+  it("what WhatsApp handed over is on disk within seconds, long before it says it is done: a hard kill loses none of it", async () => {
+    saysDone = false;
+    const { wa, dir } = await serviceWith(280);
+    const list = wa.listChats({}).catch(() => {});
+    try {
+      await until(() => asked > 0 && !queue.length);
+      const from = Date.now();
+      await until(() => onDisk(dir) === 280);
+      expect(onDisk(dir)).toBe(280);
+      // The library alone gives it out after 30 seconds.
+      expect(Date.now() - from).toBeLessThan(15_000);
+    } finally { wa.shutdown(); await list; }
   }, 60_000);
 });

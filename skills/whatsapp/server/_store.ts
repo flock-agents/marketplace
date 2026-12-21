@@ -259,9 +259,6 @@ export class Store {
     return community ? this.groupsIn(community.jid).map((c) => c.name) : [];
   }
 
-  /** When the newest message here was sent (0: none). */
-  get newestAt(): number { return Object.values(this.data.chats).reduce((max, c) => Math.max(max, newestIn(c)), 0); }
-
   /** The last `max` messages of a chat, by when they were sent. */
   latest(c: StoredChat, max: number): StoredMessage[] {
     return [...c.messages].sort((a, b) => a.at - b.at).slice(-max);
