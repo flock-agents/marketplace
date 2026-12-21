@@ -115,8 +115,7 @@ export function planMessage(r: ReminderText): string {
 
 /** The shopping message, on the morning message only (owner, 14 Dec; the morning since 18 Dec): tomorrow's cart on each shop, once ("Tomorrow's cart on Zepto: milk,
  *  curd, about ₹95. Remove any, or say order."), with how far a shop copied in the evening is from free delivery; or what was
- *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block, so it reads the same on
- *  WhatsApp, in the family group and in the app chat. "" when there is nothing on tomorrow's cart. */
+ *  ordered without asking. Each line is said once, the evening before its day. Plain text: no block. "" when there is nothing on tomorrow's cart. */
 export function shoppingMessage(r: ReminderText): string {
   if (r.empty || r.which !== "morning") return "";
   const head: string[] = [];

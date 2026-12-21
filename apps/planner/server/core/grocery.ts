@@ -198,7 +198,7 @@ export function askedApp(adult: Adult, connections: readonly Connection[], named
   return app ? appName(app, names) : null;
 }
 
-/** The spouse is in the chat the planner is attached to: among the people its own messages go to (its `send_to`, from Flock's
+/** The spouse is in the chat the planner is attached to: among the people its own messages go to (sendTo.ts, from Flock's
  *  household), and they have written there, their lines relayed by its paired agent (`attached`, `agent:<id>`). Flock's
  *  household list alone is no chat's members (final review I2: a planner in the owner's own chat said the ask there), and Flock
  *  tells the app nothing of its chat's members. When not, the spouse is asked on their own first line, through their own Butler. */

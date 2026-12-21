@@ -210,6 +210,9 @@ describe("a first plan with no reply: the grocery question on the next 9 am mess
     const k = await home();
     await k.run(24);
     expect(k.wakes).toHaveLength(1);
+    // Looking at it with no date asks nothing and leaves the question to the scheduled message.
+    expect((await k.op("get_reminder", { which: "morning" })).messages.join("\n")).not.toContain(GROCERY_ASK);
+    expect(k.planner.week.households.load().setup.grocery?.askedAt).toBeFalsy();
     const r = await k.get(k.WED);
     expect(r.messages).toHaveLength(2);
     expect(r.messages[0]).toContain("Rajma");

@@ -144,7 +144,7 @@ meals a question is about or the days ahead, each `{ date, day, meal, dishes }` 
 `notes` short facts like `restPlanned` "The rest of the week is planned: Saturday to Tuesday." or `PLAN_FITS`; `failed`;
 `sources` for "why is that a rule"; `week_link`) with one instruction, `facts_say` (`routes.ts factsSay`): the Butler answers in
 its own words, short, dish names and days as given, the whole plan only when asked, the Week page link when the whole plan
-or the rest of the week is the subject, only to `send_to`. `message` and `post_message` are left out, so Flock passes the
+or the rest of the week is the subject. `message` and `post_message` are left out, so Flock passes the
 fields through. The one exception is the planner's own grocery question (`grocery.ts GROCERY_ASK`): exact, alone in
 `message` with `post_message: true` and `instructions` `routes.ts SEND_ASK`; `facts_say` then says that message goes as its own
 and is never repeated. `kept` goes with the facts (`keptSay("facts")`: in the same reply). tell's `next` for an owed plan
@@ -153,7 +153,7 @@ update is `UPDATE_PLAN_NEXT` (call update_plan in this turn, then answer from it
 (a question about the plan, `update_plan`, `plan` already planned); it is kept where its `question` is still wanted, the
 change path and the ranges tell and `plan` make (a clash of their own rules, asked as `confirm`), its words never sent (a
 confirm's reason goes as a note). The first plan itself, the setup's plans before it, the 9 am and 7 pm messages, order and
-cart messages, the Sunday note (`messages.ts WEEK_SEND_TEXT`) and the interview are unchanged.
+cart messages, the Sunday note (`routines/weekly-plan.ts DELIVER_PROMPT`) and the interview are unchanged.
 
 **People with no name of their own** (`names.ts`, owner 17 Dec). A person node whose name is only a spouse or child word or
 description ("Husband", "my little one", "the toddler") or its own id, or a group named "kids", is said to the family as the
@@ -193,7 +193,7 @@ only: `from: "request"`). Precedence (`withHabit`, `habitFor`): what the family 
 replaces a said one of the same kind and item, a said one replaces an inferred one; among inferred ones the newest wins; in
 `habitFor` said item, said kind, inferred item, inferred kind, in that order. An inferred habit counts as answered for the line.
 **Refill reminders** (`refill.ts`) are off until a yes: when a shop's read ends with something to show (`items.ts boughtList`),
-the question is due, and the next morning message ends with it, once per home (`reminder.ts refillLine`): "This is what your home buys regularly: … Do you want me to remind you when
+the question is due, and the next scheduled morning message ends with it, once per home (`reminder.ts refillLine`; `get_reminder` with no `date` is only a look: it neither shows nor uses up a question, so with the message turned off it is never asked): "This is what your home buys regularly: … Do you want me to remind you when
 things might be running out?"; the answer is `set_refill_reminders`. Off, nothing due by its cycle goes on a cart (`reminder.ts
 fillTomorrow`), or shows as Due (`estimate.ts pantryStatus`), and Order without asking leaves such lines out; plan lines and ordering on demand work
 either way. Homes connected before 5.6.1 are set on by the upgrade (`upgrades.ts refillKept`).
@@ -272,7 +272,8 @@ only, and nothing on a day without prep. Both at the same time (`reminder.ts dai
 `house.prep_time`) are one message, the morning one with the prep after the plan; the prep one is then empty. Each run
 records the time it really runs at; `set_reminder_time` sets either one on Flock (`platform.routines.setDailyTime`) and on
 the house. The morning message's once-only lines: its time asked once ("I send this every day at 9 am. ..."), the connect
-offer, and for an upgraded home the change said once (`moved_note`).
+offer, and for an upgraded home the change said once (`moved_note`); like the planner's questions, only in the scheduled
+message (`get_reminder` with the wake's `date`).
 `weekly-plan` (Sunday 11:00) is a reminder: it fills any empty day of next week the same way and wakes the agent only
 to send next week as saved (nothing is sent while the first plan is out and not answered, `setup.ts firstPlanUnanswered`) (cycle.ts `savedMessage`) and, once, the intro, with one question when a festival the family likely keeps is near (the agent judges it
 from the people's names and their fasts; always asked, never assumed). A Flock with no model call is told to update. The two

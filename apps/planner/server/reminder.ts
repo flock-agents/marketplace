@@ -59,7 +59,7 @@ export type Reminder = { which: Which; date: string /* the meals' date: tomorrow
   prep: string[];
   ordered: { order_id: string; app: GroceryApp; app_name?: string; message: string }[]; empty: boolean;
   /** What the agent sends, each its own message, in order, word for word: the plan, then (morning) the shopping (left out
-   *  when tomorrow's cart is empty). No block, in every chat. */
+   *  when tomorrow's cart is empty). No block. */
   messages: string[];
   /** `sync`: copy this cart to its shop now (a shop copied ahead, connected, with changes not yet copied). */
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
@@ -290,16 +290,16 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
   // Copied now: a cart of a shop copied ahead, signed in to, with changes not copied yet (sync_state pending).
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
     sync: c.status === "open" && copiesEvening(c.app) && shop.connected.includes(c.app as GroceryApp) && c.sync_state === "pending" }));
-  // The grocery question after a first plan with no reply: once, as its own last message; on a morning with nothing else to
-  // say it is the message (the routine wakes the agent for it).
-  const groceryAsk = groceryMorningLine(tx, d, key, today, dry, now, link);
-  // One question a morning: the refill question waits for the next one.
-  const lastAsk = groceryAsk ?? refillLine(tx, d, key, dry, now);
+  // The planner's own question, one a morning, as its own last message: the grocery question after a first plan with no reply,
+  // else the refill question; on a morning with nothing else to say it is the message (the routine wakes the agent for it).
+  // Only the scheduled message (`given`: the date its wake carries) asks, or says a once-only line. A read with no date, in any
+  // chat at any hour, neither shows nor uses one up; with the daily message turned off none is said.
+  const lastAsk = given ? groceryMorningLine(tx, d, key, today, dry, now, link) ?? refillLine(tx, d, key, dry, now) : null;
   const r: Reminder = { which, date, meals, added, cart_items, tomorrow: tomorrowView, prep,
     delivery_gap: short ? { app: appLabel(tx, short.app), rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !prep.length && !cart_items.length && !ordered.length && !lastAsk, messages: [], carts };
   r.messages = reminderMessages(r);
-  if (!r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, today, r.messages, by, changes, dry, now);
+  if (given && !r.empty && r.messages.length) r.messages = withOnceLines(tx, d, key, today, r.messages, by, changes, dry, now);
   if (lastAsk) r.messages = [...r.messages, lastAsk];
   return r;
 }
@@ -307,7 +307,8 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
 /** The reminder `which` at `now`. With `dryRun` nothing is kept (everything is rolled back) and the answer is the same; else
  *  the changes are told to `emit` once they are committed, and a cart it orders drops its app's waiting copy (`schedule`).
  *  `date`: the reminder's date (its meals' day) as the routine that woke the agent worked it out, so the agent's call builds
- *  the reminder the routine checked even when it runs after midnight; without it, the reminder of `now`. */
+ *  the reminder the routine checked even when it runs after midnight; without it, the reminder of `now`, only looked at: none
+ *  of the planner's own questions and once-only lines is in it. */
 export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts: { dryRun: boolean; by?: string; emit?: Emit; schedule?: Schedule; date?: string; link?: Link }): Reminder {
   const changes: Change[] = [];
   let out = null as Reminder | null;

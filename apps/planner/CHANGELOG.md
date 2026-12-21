@@ -3,7 +3,8 @@
 ## 5.6.3-beta.1
 
 - "This is what your home buys regularly: ... Do you want me to remind you when things might be running out?" now comes at the end of the next morning message, once, instead of the moment your orders were read, in the middle of whatever you were talking about.
-- The weekly, morning and evening routines give your assistant only what to say. Where it goes is Flock's to decide, so `send_to` is gone from their data; the planner's answers in a chat are unchanged.
+- That question, the ones about your grocery apps and the message's time are asked only by the morning message itself. Asking your assistant about tomorrow's message in a chat never uses one up, and with the morning message turned off they are not asked.
+- The weekly, morning and evening routines give your assistant only what to say. Where it goes is Flock's to decide, so `send_to` and every line about how or where to send are gone from their data, the planner's answers, its operations and its skills.
 
 ## 5.6.2
 - Release of the betas below as a plain version. Needs Flock 0.35.0 or later.

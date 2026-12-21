@@ -1,5 +1,5 @@
-// Who gets the plan's message: the people Flock knows in the household and its cook, never someone the family tree holds as a
-// visitor.
+// Who is reached in the planner's own chat (grocery.ts spouseReached): the people Flock knows in the household and its cook,
+// never someone the family tree holds as a visitor. Where a message goes is Flock's to decide: no answer or prompt names it.
 import type { Household } from "./types";
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
